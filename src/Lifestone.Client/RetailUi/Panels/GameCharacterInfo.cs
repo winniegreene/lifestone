@@ -20,9 +20,9 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// not a list of skills and vitals: those are the Skills page and the vitals window.
 /// </summary>
 /// <remarks>
-/// A line whose quality the description lacks is left out, as retail's <c>InqInt</c> calls leave it; nothing is invented. Not built: <c>UpdateAugmentations</c> and the carrying-augmentation line of <c>UpdateLoad</c> (a new character has none; the
-/// <c>TODO(g6-character-info-augmentations)</c> line is logged once), the played-time format (<c>TimeUtils::QueryDuration</c> is a table-driven format Lifestone has not read: a labelled compact form,
-/// <c>TODO(g6-duration-format)</c>) and the variable names of the dat strings that did not render (each logs once).
+/// A line whose quality the description lacks is left out, as retail's <c>InqInt</c> calls leave it; nothing is invented. <c>UpdateAugmentations</c> and the carrying-augmentation line of <c>UpdateLoad</c>
+/// are <see cref="CharacterInfoAugmentations"/>' (retail-gap S15; the luminance header shows even with no luminance line, as retail). The played time is <c>TimeUtils::QueryDuration</c>'s
+/// (<see cref="DurationText"/>, the dat's <c>ID_DurationFormat</c>). A string that does not render leaves its line out and logs once.
 /// </remarks>
 public sealed class GameCharacterInfo : IDisposable
 {
@@ -39,7 +39,6 @@ public sealed class GameCharacterInfo : IDisposable
     private readonly GamePanelHost _host;
     private readonly UiTextElement? _text;
     private readonly IDisposable _subscription;
-    private bool _augmentationsTodoLogged;
 
     /// <summary>The page in <paramref name="host"/>; registers itself as the handler of page 3.</summary>
     public GameCharacterInfo(UiLoginContext context, GamePanelHost host)
@@ -93,17 +92,27 @@ public sealed class GameCharacterInfo : IDisposable
         Blank();
         FakeSkills(q);
         Blank();
-        if (!_augmentationsTodoLogged)
-        {
-            _augmentationsTodoLogged = true;
-            _context.Manager.Services.Log.Warn("retailui", "TODO(g6-character-info-augmentations): gmCharacterInfoUI::UpdateAugmentations (11.6096 0x004B9C90, masteries, luminance and augmentation lines) is not built; the report omits them");
-        }
-
+        Augmentations(q);
         Blank();
         Load(q);
     }
 
     private void Blank() => _text!.AppendText("\n");
+
+    /// <summary><c>gmCharacterInfoUI::UpdateAugmentations</c> (11.6096 0x004B9C90): the masteries, the luminance header and lines, and the augmentation lines (<see cref="CharacterInfoAugmentations"/>).</summary>
+    private void Augmentations(Lifestone.Client.Session.Contracts.PlayerQualities q)
+    {
+        foreach (var line in CharacterInfoAugmentations.Lines(q))
+        {
+            UiStringVariables? variables = line.Variable switch
+            {
+                null => null,
+                CharacterInfoAugmentations.Mastery => new UiStringVariables().SetText(line.Variable, line.Text ?? string.Empty),
+                _ => Integers((line.Variable, line.Number)),
+            };
+            Append(line.Token, variables);
+        }
+    }
 
     private void Append(string token, UiStringVariables? variables = null)
     {
@@ -137,18 +146,20 @@ public sealed class GameCharacterInfo : IDisposable
         return variables;
     }
 
+    /// <summary>The birth date's text: <paramref name="birth"/> (the player's quality 0x62, CreationTimestamp, Unix seconds) as <see cref="RetailTimeText.Local"/> in <paramref name="zone"/>.</summary>
+    internal static string BirthText(int birth, TimeZoneInfo zone) => RetailTimeText.Local(birth, zone);
+
     private void BirthAgeDeaths(Lifestone.Client.Session.Contracts.PlayerQualities q)
     {
         if (q.TryGetInt(0x62, out var birth)) // CreationTimestamp
         {
-            // C's %c in the "C" locale (MSVC): month/day/year hours:minutes:seconds, in local time.
-            var local = DateTimeOffset.FromUnixTimeSeconds((uint)birth).LocalDateTime;
-            Append("ID_CharacterInfo_Birth", new UiStringVariables().SetText("DATE", local.ToString("MM/dd/yy HH:mm:ss", CultureInfo.InvariantCulture)));
+            // gmCharacterInfoUI::UpdatePlayerBirthAgeDeaths (11.6096 0x004B98D0, 11.4186 0x004B8CB0): localtime then strftime "%c" in the "English" locale the client sets at start (RetailTimeText).
+            Append("ID_CharacterInfo_Birth", new UiStringVariables().SetText("DATE", BirthText(birth, _context.Session.Clock.Time.LocalTimeZone)));
         }
 
         if (q.TryGetInt(0x7D, out var age)) // Age (seconds played)
         {
-            Append("ID_CharacterInfo_Played", new UiStringVariables().SetText("DURATION", Duration(age)));
+            PlayedLine(age);
         }
 
         q.TryGetInt(0x2B, out var deaths); // DeathCount
@@ -167,13 +178,27 @@ public sealed class GameCharacterInfo : IDisposable
                 Append("ID_CharacterInfo_Deaths_Many", Integers(("DEATHS", deaths)));
                 break;
         }
+
+        // 11.6096's body (0x004B98D0) adds this line after the deaths; the 11.4186 body (0x004B8CB0) has no such block. PropertyInt 390 is Enlightenment.
+        if (q.TryGetInt(0x186, out var tiers) && tiers > 0)
+        {
+            Append("ID_CharacterInfo_Enlightenment_Tiers", Integers(("ENLIGHTENMENT", tiers)));
+        }
     }
 
-    /// <summary>TODO(g6-duration-format): <c>TimeUtils::QueryDuration</c> builds a string-table text; this compact form is a labelled placeholder.</summary>
-    internal static string Duration(int seconds)
+    /// <summary>
+    /// The played time (<c>UpdatePlayerBirthAgeDeaths</c> nests <c>TimeUtils::QueryDuration</c>, 11.6096 0x00685170, as the DURATION variable): the dat's <c>ID_DurationFormat</c> through
+    /// <see cref="DurationText"/>. A duration that does not render leaves the line out, as any string of the page that does not render does.
+    /// </summary>
+    private void PlayedLine(int seconds)
     {
-        var span = TimeSpan.FromSeconds(Math.Max(0, seconds));
-        return span.TotalDays >= 1 ? $"{(int)span.TotalDays}d {span.Hours}h {span.Minutes}m {span.Seconds}s" : $"{span.Hours}h {span.Minutes}m {span.Seconds}s";
+        if (DurationText.Render(seconds, _context.Manager.Services.Strings) is not { } text)
+        {
+            _context.Manager.LogOnce("charinfo:duration", LogSeverity.Warning, $"gmCharacterInfoUI: the duration string {DurationText.Token} (STRINGTABLE enum {DurationText.TableEnum}, TimeUtils::QueryDuration 11.6096 0x00685170) does not render; the played line is left out (TODO(g6-character-info-strings))");
+            return;
+        }
+
+        Append("ID_CharacterInfo_Played", new UiStringVariables().SetText("DURATION", text));
     }
 
     private static uint Raw(Lifestone.Client.Session.Contracts.PlayerQualities q, uint id) => q.TryGetAttributeLevels(id, out _, out var raw) ? raw : 0;
@@ -229,6 +254,12 @@ public sealed class GameCharacterInfo : IDisposable
         else
         {
             Append("ID_CharacterInfo_Load_None");
+        }
+
+        // UpdateLoad (11.6096 0x004B9640): with carrying augmentations, their count and the 20 a piece they add (ADDITIONAL_LOAD, a float of precision 0: the integer).
+        if (CharacterInfoAugmentations.LoadAugmentation(q) is { } carrying)
+        {
+            Append("ID_CharacterInfo_Load_Augmentations", Integers((CharacterInfoAugmentations.NumAugmentations, carrying.Count), (CharacterInfoAugmentations.AdditionalLoad, carrying.AdditionalLoad)));
         }
     }
 

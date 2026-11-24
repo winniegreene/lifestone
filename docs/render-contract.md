@@ -32,6 +32,11 @@ Declared in `project.godot` (`[shader_globals]`) so shaders compile against them
 | `ac_fog_enabled` | bool | World fog on | `SkyFog.Enabled` |
 | `ac_max_mip_level` | float | Highest mip level sampled (3 = retail's ≤4 levels) | `--max-mip`, default 3 |
 | `ac_byte_space` | bool | Shaders output raw byte-space values; the tonemap pass decodes the frame once (§2.3). Project default false (linear) for scenes that never select a space | `ByteSpaceBlending.Select`, from `--blend-space` (default byte) |
+| `ac_tex_filter` | int | The Config tab's texture filter: 0 Bilinear, 1 Trilinear, 2 Sharp, 3 Anisotropic (§2.5). Project default 1 | `RenderGlobals.ApplyTextures`, from `PreferencesApplier` |
+| `ac_tex_mip_bias` | float | The filter's mip LOD bias on every sampler: Sharp's -1.4, else 0 | the same |
+| `ac_land_mip_floor` | float | The merged landscape texture's halvings (terrain only). Project default 0 | the same |
+| `ac_surface_mip_floor` | float | A surface texture's halvings. Project default 0 | the same |
+| `ac_detail_on` | bool | Buildings and cells draw their detail pass (§2.4). Project default true | `RenderGlobals.ApplyDetail` |
 | `ac_cm_ambient` | vec3 | *(M2.)* Creature mode's ambient (retail 0.3 white). Read only by `CreatureMode` variants | `CreatureModeLighting.Apply` (`CreatureModeView`, wave 2) |
 | `ac_cm_light_dir` | vec3 | *(M2.)* Unit vector **towards** creature mode's distant light, Godot axes (the sense of `ac_sun_dir`) | `CreatureModeLighting.Apply`; the portal tunnel's is the AC vector (0.3, −1.9, 0.65) normalised |
 | `ac_cm_light_color` | vec3 | *(M2.)* The distant light's diffuse colour × its intensity (the tunnel's: white × 2.0) | `CreatureModeLighting.Apply` |
@@ -207,10 +212,38 @@ Fly path Holtburg → Arwic at 200 m/s, vsync off, 1280×720, Debug build, round
 - **Lifestone.**
   - `RenderResources.PrepareSurface` adds `SurfaceDetail.Environment` to every EnvCell-lighting request; the objects layer (and with it the spell viewer) asks for `SurfaceDetail.Building` for building shells.
   - `SurfaceShaderVariant.WithDetail` keeps it only on textured, opaque surfaces without an alpha test. On alpha-tested ones the pass never survives the test, since the detail alpha of 24–46 is below 200.
-  - The detail variant folds the second pass into the opaque draw, which is exact in one pass for an opaque base. `--detail=off` turns it off.
+  - The detail variant folds the second pass into the opaque draw, which is exact in one pass for an opaque base. `--detail=off` loads no detail texture, so no variant carries the pass.
+  - The Config tab's building detail textures switch it at once (`SmartBox::SetDetailTexturing`, 11.6096 0x00451E30, from `Render::UpdateFromPreferences`): the variant draws the pass only while `ac_detail_on` holds, and off it draws as the plain variant does. `--detail=off` pins the switch off.
 - **Left out (documented).** The pass over blended subsets would also scale what shows through them. The dats have no textured blended building surface and one textured blended cell surface (12 of 734,976 cells), so it is not drawn there.
 - **Measured.** At close range (about 1 m) it adds the stone grain retail shows; see `pairs-detail/redoubt-x11-crop.png`, `hotel-floor-crop.png` and `bldg-f-crop.png`. At 3–10 m the texture is minified to its mean, so walls change by under 1 level on average (about 7% darker in dim dungeons, `1 − 0.13 + 0.17 × light`).
   - Cost: 2 extra shader variants (opaque WRAP/CLAMP with building detail) plus their EnvCell counterparts. Some materials are no longer shared between buildings and statics: Holtburg uses 513 materials instead of 507.
+
+### 2.5 The Config tab's texture detail and filter
+
+`Render::UpdateFromPreferences` (11.6096 0x0054E460; 11.4186 0x0054D850) applies three of the Config tab's rows (docs/retail-ui.md section 21.8.1). The rules are `Client/Preferences/RenderPreferenceRules.cs`; `PreferencesApplier` sets the globals of §1.
+- **Texture detail.** Retail reloads its textures smaller (`Render::FlushGraphicsResources`). The scale is the value minus 1, floored at 0, so High and VeryHigh both give full size. Environment Texture Detail also picks a two-level SurfaceTexture's level in retail, which Lifestone does not (below).
+  - The merged landscape texture's side is `base_tex_size >> ImageShift[scale]`, with `ImageShift` = {0, 1, 2, 4, 8} (acclient.c:40343, 306252). Medium, retail's start value, halves it once; VeryLow shifts by 4.
+  - A surface texture (objects, buildings, cells, the sky) shifts each side by the scale itself, never below 8 texels (`ImgTex::CreateD3DTexture` 0x0053FB10, `ImgTex::min_tex_size`).
+  - Lifestone keeps the full chain and starts sampling that many levels down (`ac_land_mip_floor`, `ac_surface_mip_floor`). Retail's four levels then start there too. A surface stops where its shorter side would go under 8 texels.
+- **Texture filter** (`RenderDeviceD3D::SetSamplerFilterMode` 0x005A4460, `BeginScene` 0x005A0D90, `SetDefaultD3DStates` 0x005A4910):
+  - Bilinear samples one mip level (MIPFILTER POINT).
+  - Trilinear is the default.
+  - Sharp adds a mip LOD bias of -1.4 to every sampler. A sharp creature view's own -1.4 (`CreatureMode::Render` 0x00452A10) holds only under Bilinear and Trilinear.
+  - Anisotropic uses the device's highest anisotropy. The root viewport's `AnisotropicFilteringLevel` is 16x then, and off otherwise. The shader passes gradients scaled to the chosen level (`textureGrad`), so the hardware filters along the long axis. Sub-viewports (the sky's before pass, creature views) keep the project's level.
+- **One sampling function.** Every surface and sky texture is sampled by `RenderGlobals.SurfaceSampleCode` (`ac_surface_sample`); a surface's detail texture by the same function under its own name (`DetailSampleCode`, `ac_detail_sample`), because Godot refuses one function whose sampler argument is given textures with different repeat hints. The terrain shader does the same for its merged level. The samplers, the terrain's `terrain_layers` and `alpha_layers` among them, carry the `filter_linear_mipmap_anisotropic` hint, which the explicit-level path does not use (`TerrainShaderGlobalsTests` checks the terrain's).
+- **Left out (documented).**
+  - Under Anisotropic with a halved texture, the hardware may read up to its anisotropy's levels finer than the floor along the long axis, where retail's halved texture has no finer level.
+  - Retail clamps each side of a halved surface texture to 8 texels on its own (`ImgTex::CreateD3DTexture`), so 64x8 at scale 2 is 16x8. One mip level halves both sides, so Lifestone's floor stops both where the shorter side would go under 8: that texture stays 64x8.
+  - **Lifestone's choice:** with `client_highres.dat` present, retail draws a two-level SurfaceTexture's high-resolution level 0 only at VeryHigh. Below it, `Render::ShouldDropHighDetail` (11.6096 0x0054D310) makes `ImgTex::GetSurfaceDID` (0x0053FE40) take the portal's level 1. Lifestone draws level 0 at every value, the divergence docs/textures.md section 4 records, so High looks as VeryHigh does. `RenderPreferenceRules.RetailDrawsHighResLevel` holds the rule, and `PreferencesApplier` logs `TODO(texture-detail-level)` once for each value below VeryHigh.
+
+### 2.6 Multi-pass alpha
+
+The Config tab's multi-pass alpha draws clip-mapped surfaces a second time to soften their edges. It is read by `D3DPolyRender::DrawMesh` (11.6096 0x0059E5B0, the read at 0x0059E64A; 11.4186 0x0059D4A0).
+- **Retail.** While it is on, a clip-mapped subset is drawn as always, alpha-tested, and also added to the clip alpha list (`AddMeshToAlphaList` 0x0059D240 with the clip-map override). `FlushAlphaList` (0x0059E3F0) draws that list after the opaque scene. With the override, `D3DPolyRender::SetSurface` (0x0059D520) blends SRCALPHA/INVSRCALPHA (SRCALPHA/ONE on an additive surface) and leaves the alpha test off. The texels the test cut away are drawn again at their own alpha, which softens the edge.
+- **When not.** `DrawMesh` defers nothing while a detail surface is current (building shells and EnvCell meshes with detail textures on), and nothing when its alpha-delay mask is 0.
+- **Lifestone.** `MaterialFactory.SetMultiPassAlpha` gives every alpha-tested material a `next_pass` of `SurfaceShaderVariant.MultiPassAlphaSecondPass()`: blended, untested, no depth write (Lifestone's depth rule: blended without the test), no detail. Its parameters are copied when it is made, and its texture follows the material's binding while it is attached. Turning the preference off frees the passes, so the next on makes them again from the materials as they are then. Materials made later get it at creation. Godot draws the pass with the transparent objects, sorted by distance, where retail draws its list in submission order.
+  - A cell mesh's pass (EnvCell lighting) discards while `ac_detail_on` holds, as `RenderDeviceD3D::DrawEnvCell` (0x005A0280) keeps the environment detail surface current around its `DrawMesh` (`SurfaceShaderVariant.MultiPassSkipsWithDetail`). `--detail=off` loads no detail surface and sets `ac_detail_on` off, so the pass draws there.
+- **Left out (documented).** The second pass also covers alpha-tested subsets of building shells while their detail is on, which retail skips (`RenderDeviceD3D::DrawBuilding`, 0x005A03B0, keeps the building detail surface current). A shell's clip-mapped material is the same as a static object's, since an alpha-tested variant carries no detail, so the pass cannot tell them apart. Materials made outside `MaterialFactory` (the sky's objects, the particles) get no second pass.
 
 ## 3. Textures (`TextureCache`)
 
@@ -227,8 +260,8 @@ Fly path Holtburg → Arwic at 200 m/s, vsync off, 1280×720, Debug build, round
     - **Measured:** the Holtburg view uploads 102 of its 211 textures as blocks, and texture memory is 14 MB instead of 48 MB expanded.
   - **DXT, `--dxt=expand`:** every DXT texture is decoded to RGBA8 with Godot-generated mips. It uses 4–8× the memory and has no re-encoding.
   - JPEG: `Image.LoadJpgFromBuffer`, an ordinary decode with no channel swap.
-- **Mipmaps.** Godot's `GenerateMipmaps` builds the full chain with a 2×2 box filter on raw bytes. Retail builds at most 4 box-filtered levels (`ImgTex::CreateD3DTexture`, `D3DX_FILTER_BOX`; docs/textures.md §7). Instead of truncating the chain, which an `ImageTexture` cannot do, the surface shader samples `textureLod(tex, uv, clamp(textureQueryLod(tex, uv).y, 0, ac_max_mip_level))`, which never minifies past level 3, as retail. Distant textures therefore shimmer as they did in retail; `--max-mip=16` shows Godot's full chain.
-- **Filtering:** `filter_linear_mipmap` (retail LINEAR min/mag/mip), no anisotropy.
+- **Mipmaps.** Godot's `GenerateMipmaps` builds the full chain with a 2×2 box filter on raw bytes. Retail builds at most 4 box-filtered levels (`ImgTex::CreateD3DTexture`, `D3DX_FILTER_BOX`; docs/textures.md §7). Instead of truncating the chain, which an `ImageTexture` cannot do, the surface shader samples at `clamp(textureQueryLod(tex, uv).y + bias, floor, floor + ac_max_mip_level)` (§2.5), which never minifies past retail's last level. Distant textures therefore shimmer as they did in retail; `--max-mip=16` shows Godot's full chain.
+- **Filtering:** retail's LINEAR min/mag/mip by default; the Config tab's filter changes it (§2.5).
 
 ## 4. Meshes and the main-thread split
 

@@ -115,7 +115,7 @@ public sealed class GameSelectionTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.Contains(field.Desc.BaseState.Media, m => m is Lifestone.Data.Ui.UiImageMedia { File: 0x06001126 });
         foreach (var id in GameSelection.StackIds)
         {
-            Assert.False(screen.Toolbar!.GetChildRecursive(id)!.Visible); // TODO(p2-stack-initial)
+            Assert.False(screen.Toolbar!.GetChildRecursive(id)!.Visible); // gmToolbarUI::PostInit (11.6096 0x004BF710) hides them
         }
 
         held.Value = Statue;

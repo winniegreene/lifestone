@@ -1,6 +1,7 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.RetailUi.Input;
+using Lifestone.Client.RetailUi.Rendering;
 using Lifestone.Client.RetailUi.Widgets;
 
 namespace Lifestone.Client.RetailUi;
@@ -40,7 +41,8 @@ public enum UiDragEnd
 /// <param name="SourceList">The list the cell belongs to.</param>
 /// <param name="Stack">True when the cell shows a stack of more than one (it is dragged whole).</param>
 /// <param name="SpellId">The spell the pressed cell shows (a spellbook or spell-bar cell, M5 6 s1), read at mouse down as <paramref name="ItemId"/> is; 0 for an item. A spell drag has no item (<paramref name="ItemId"/> is 0), so every item target refuses it.</param>
-public readonly record struct UiDragPayload(uint ItemId, UiItem Source, UiItemList? SourceList, bool Stack, uint SpellId = 0);
+/// <param name="Amount">How many of the item the drop moves (retail-gap S10: <c>ItemHolder::GetObjectSplitSize</c>, 11.6096 0x00587D30, the toolbar's split for the selected stack, else the whole stack); 0 when no split is wired (the whole stack).</param>
+public readonly record struct UiDragPayload(uint ItemId, UiItem Source, UiItemList? SourceList, bool Stack, uint SpellId = 0, int Amount = 0);
 
 /// <summary>An element that takes a dragged item (registered with <see cref="UiDrag.RegisterTarget"/>).</summary>
 public interface IUiDropTarget
@@ -59,6 +61,21 @@ public interface IUiDropTarget
 
     /// <summary>The item was released here and <see cref="Accepts"/> said yes: the target acts, through the Action API only.</summary>
     void Drop(in UiDragPayload drag, UiItem? cell);
+
+    /// <summary>The item was released here and <see cref="Accepts"/> said no: a target whose retail release says why on screen does it here (the salvage list's "You can only salvage items that you own!"). Nothing by default.</summary>
+    void Refused(in UiDragPayload drag, UiItem? cell)
+    {
+    }
+
+    /// <summary>Whether the cell under the pointer shows this target's answer for <paramref name="drag"/> (when <see cref="HighlightsCell"/>): false for a drag retail gives no accept state at all. Must not allocate.</summary>
+    bool ShowsAnswerFor(in UiDragPayload drag) => HighlightsCell;
+}
+
+/// <summary>A drop target that chooses the state of the highlighted cell's drag-accept frame (<c>UIElement_ItemList::ItemList_DragOver</c>, 11.6096 0x004E4090). Must not allocate.</summary>
+public interface IUiDragAcceptState
+{
+    /// <summary>The state the highlighted cell's drag-accept frame takes for this drag (<c>UIElement_UIItem::SetDragAcceptState</c>, 11.6096 0x004E1F20), or 0 to leave it to the accept answer alone.</summary>
+    uint DragAcceptState(in UiDragPayload drag, UiItem? cell);
 }
 
 /// <summary>
@@ -76,29 +93,38 @@ public interface IUiDragSourceOwner
 }
 
 /// <summary>
-/// Drag and drop of item cells in the UI runtime (M4 2.2 s3, D4): <b>retail's functions have no address in the docs (address unknown, <c>TODO(m4-retail-drag)</c>)</b>. <c>UIElementManager::StartDragandDrop</c> is the only name the
-/// runtime knows (the input router's old TODO) and <c>UIElement_Field::MouseOverTop</c> and <c>CatchDroppedItem</c> (11.6096 0x00472720, 0x00472810) show the drop-target half; the rest is re-expressed from the layouts and from
-/// the behaviour the owner described.
+/// Drag and drop of item cells in the UI runtime (M4 2.2 s3, D4; retail-gap S10 read retail's): <c>UIElement_ItemList::ItemList_BeginDrag</c> (11.6096 0x004E3F60), <c>ItemList_DragOver</c> (0x004E4090), <c>HandleDropRelease</c>
+/// (0x004E5420) and <c>AcceptDragObject</c> (0x004E4EE0, re-expressed in <c>Panels.GamePlaceRules</c>) over <c>UIElementManager::StartDragandDrop</c> (0x0045E120); <c>UIElement_Field::MouseOverTop</c> and
+/// <c>CatchDroppedItem</c> (0x00472720, 0x00472810) show the drop-target half.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>The state machine.</b> A press (left button down) on a non-empty <see cref="UiItem"/> (an item, or a spell of the spellbook or a spell bar, M5 6 s1: its payload carries <see cref="UiDragPayload.SpellId"/> and no item, so every item target refuses it) whose list is a <see cref="UiItemList.DragSource"/> arms the drag (<see cref="UiDragPhase.Pressed"/>) and fixes <see cref="ItemId"/>
 /// from the pressed cell right then (OpenAC #206: "a quick press-and-drag picked up the item that was pressed": a pointer that has already moved on to another cell by the first move event still carries the pressed item). The drag
-/// begins (<see cref="UiDragPhase.Dragging"/>) when the pointer has moved <see cref="StartDistancePixels"/> from the press with the button held (retail's distance is unknown: <c>TODO(m4-retail-drag)</c>); the source cell lets go of the
-/// mouse capture so the elements under the pointer hear it, an icon of the item follows the pointer (a top-layer root element made once, from the list's own cell template: no Godot node and no allocation per move) and
+/// begins (<see cref="UiDragPhase.Dragging"/>) when the pointer has moved <see cref="StartDistancePixels"/> from the press with the button held (retail's: <c>StartDragandDrop</c> starts at a squared distance of 16); the source cell lets go of the
+/// mouse capture so the elements under the pointer hear it, the item's drag graphic follows the pointer held at (16, 16) from its top left (element 0x10000345 of the item layout, <c>UIElement_UIItem::PostInit</c> 0x004E2500, showing
+/// <c>ACCWeenieObject::GetDragIcon</c> 0x0058F490: a top-layer root element made once, no Godot node and no allocation per move), the dragged item becomes the selection (<see cref="SelectOnBegin"/>), the source cell is ghosted
+/// until the move is answered (<c>UIElement_UIItem::SetWaitingState</c> 0x004E1E40; not in a vendor, salvage or shortcut list) and
 /// <see cref="UiInputRouter.DragElement"/> answers the pressed cell (which <see cref="UiField"/>'s drag-rollover reads). A release over a target that accepts the item calls <see cref="IUiDropTarget.Drop"/>; a release over a
 /// non-target, on the source cell, Escape, a lost focus or a deleted element ends the drag and sends nothing. A press that is released before the distance is a plain click (the cell's selection and double click are unchanged).
 /// </para>
 /// <para>
 /// <b>Targets</b> are elements registered with <see cref="RegisterTarget"/>; the pointer's element and its parents are searched for the first registered one, and the item cell met on the way up is handed to the target. A target that
 /// <see cref="IUiDropTarget.HighlightsCell"/> shows its answer on that cell (<see cref="UiItem.ShowDragRollover"/>: the drag-accept frame and the field's rollover states), cleared when the pointer leaves or the drag ends (OpenAC #146).
-/// A pointer over no element at all, or over the full-screen 3D viewport, goes to <see cref="NoElementTarget"/> (the world) only where <see cref="WorldPoint"/> says the point is the world; over a panel's empty area the release cancels (M4 2.2 fix R4). A stack is dragged whole: a shift-drag split is <c>TODO(m4-drag-stack-split)</c>, logged once.
+/// A pointer over no element at all, or over the full-screen 3D viewport, goes to <see cref="NoElementTarget"/> (the world) only where <see cref="WorldPoint"/> says the point is the world; over a panel's empty area the release cancels (M4 2.2 fix R4). A stack carries
+/// <see cref="UiDragPayload.Amount"/> (<see cref="AmountOf"/>: the toolbar's split for the selected stack, retail-gap S10). Retail has no shift-drag split: a split is the selection's slider or entry box, then the drag.
 /// </para>
 /// </remarks>
-public sealed class UiDrag
+public sealed partial class UiDrag
 {
-    /// <summary>How far the pointer moves from the press, in logical pixels, before the press becomes a drag (retail's value is unknown: <c>TODO(m4-retail-drag)</c>).</summary>
+    /// <summary>How far the pointer moves from the press, in logical pixels, before the press becomes a drag (<c>UIElementManager::StartDragandDrop</c>, 11.6096 0x0045E120: a squared distance of 16).</summary>
     public const int StartDistancePixels = 4;
+
+    /// <summary>The drag icon element of the item layout (<c>UIElement_UIItem::PostInit</c>, 11.6096 0x004E2500: <c>m_dragIcon</c>).</summary>
+    public const uint DragIconElementId = 0x10000345;
+
+    /// <summary>Where the pointer holds the drag icon, from its top left (<c>StartDragandDrop(icon, 16, 16)</c> in <c>ItemList_BeginDrag</c>).</summary>
+    public const int IconHotSpot = 16;
 
     private readonly UiElementManager _manager;
     private readonly Dictionary<UiElement, IUiDropTarget> _targets = [];
@@ -112,8 +138,14 @@ public sealed class UiDrag
     private int _pressX;
     private int _pressY;
     private UiItem? _hoverCell;
-    private UiItem? _icon;
+    private UiElement? _icon;
     private bool _iconFailed;
+    private UiItemIcon? _iconFields;
+    private UiSpellIcon? _iconSpell;
+    private UiItem? _ghosted;
+    private Lifestone.Client.Session.Contracts.ActionHandle? _ghostHandle;
+    private bool _ghostKept;
+    private readonly List<(UiItem Cell, uint Item)> _waitingForServer = [];
 
     internal UiDrag(UiElementManager manager) => _manager = manager;
 
@@ -133,7 +165,16 @@ public sealed class UiDrag
     public UiItem? HoverCell => _hoverCell;
 
     /// <summary>The icon element that follows the pointer (a root element of the UI), or null before the first drag. It is hidden between drags.</summary>
-    public UiItem? Icon => _icon;
+    public UiElement? Icon => _icon;
+
+    /// <summary>The item the icon shows while a drag is on (0 for none or a spell).</summary>
+    public uint IconItemId { get; private set; }
+
+    /// <summary>The spell the icon shows while a spell drag is on, or 0.</summary>
+    public uint IconSpellId { get; private set; }
+
+    /// <summary>True while the icon's picture is still decoding (it is composed again on the next pointer move).</summary>
+    public bool IconPending { get; private set; }
 
     /// <summary>The icon as the hit test must skip it (null before the first drag).</summary>
     internal UiElement? IconRoot => _icon;
@@ -156,6 +197,108 @@ public sealed class UiDrag
     /// SmartBox viewport to compare with): every point that hits no element is the world, as before. Called on every pointer move while an item is carried: it must not allocate.
     /// </summary>
     public Func<int, int, bool>? WorldPoint { get; set; }
+
+    /// <summary>The split amount of an item (retail-gap S10, <c>ItemHolder::GetObjectSplitSize</c>); null: every stack moves whole (the payload's <see cref="UiDragPayload.Amount"/> is 0).</summary>
+    public Func<uint, int>? AmountOf { get; set; }
+
+    /// <summary>Makes the dragged item the selection when its cell is not the selected one (<c>ItemList_BeginDrag</c>: <c>ACCWeenieObject::SetSelectedObject</c> 0x0058D110); null selects nothing.</summary>
+    public Action<uint>? SelectOnBegin { get; set; }
+
+    /// <summary>The screen point of the last release, set before a target's <see cref="IUiDropTarget.Drop"/> (the world drop picks the object there).</summary>
+    public int LastReleaseX { get; private set; }
+
+    /// <summary>The screen point of the last release, set before a target's <see cref="IUiDropTarget.Drop"/>.</summary>
+    public int LastReleaseY { get; private set; }
+
+    /// <summary>The cell ghosted while its move waits for the server (<c>SetWaitingState</c>), or null.</summary>
+    public UiItem? Ghosted => _ghosted;
+
+    /// <summary>Where the pointer is while a press or a drag is on (the last move or press), in logical pixels.</summary>
+    public int PointerX { get; private set; }
+
+    /// <summary>Where the pointer is while a press or a drag is on.</summary>
+    public int PointerY { get; private set; }
+
+    /// <summary>
+    /// The server answered for <paramref name="item"/> (an inventory change or refusal): a ghost <c>--retail-drag-ghost</c> kept after a drag that sent nothing goes, as retail's waiting state clears on the server's answer
+    /// (<c>ACCWeenieObject::ServerSaysMoveItem</c>, <c>ServerSaysAttemptFailed</c>). The S10 wiring calls it.
+    /// </summary>
+    public void ServerAnswered(uint item)
+    {
+        if (item == 0)
+        {
+            return;
+        }
+
+        for (var i = _waitingForServer.Count - 1; i >= 0; i--)
+        {
+            var (cell, waits) = _waitingForServer[i];
+            if (waits != item)
+            {
+                continue;
+            }
+
+            _waitingForServer.RemoveAt(i);
+            if (!ReferenceEquals(cell, _ghosted))
+            {
+                cell.SetGhosted(false);
+            }
+        }
+    }
+
+    /// <summary>The cells <c>--retail-drag-ghost</c> keeps ghosted after drags that sent nothing, each until the server answers for its item (retail's waiting state is each cell's own).</summary>
+    public int GhostsWaitingForServer => _waitingForServer.Count;
+
+    /// <summary>
+    /// A drop sent <paramref name="handle"/> for the dragged item: the source cell stays ghosted until it completes (any outcome), as retail's waiting state clears on the server's answer. A target calls it from its
+    /// <see cref="IUiDropTarget.Drop"/>; a drop that keeps no handle un-ghosts the cell when the release ends.
+    /// </summary>
+    public void KeepGhostUntil(Lifestone.Client.Session.Contracts.ActionHandle? handle)
+    {
+        if (_ghosted is null || handle is null || handle.IsCompleted)
+        {
+            return;
+        }
+
+        _ghostHandle = handle;
+        _ghostKept = true;
+    }
+
+    /// <summary>Clears the ghost when the move it waits for has completed (the router calls it on each pointer event and the shell on each frame through <see cref="UiInputRouter"/>).</summary>
+    public void StepGhost()
+    {
+        if (_ghostHandle is { IsCompleted: true })
+        {
+            ClearGhost();
+        }
+    }
+
+    // A drag ended with nothing sent: the waiting ghost goes at once (the glitch fixed), or with --retail-drag-ghost it stays until the server answers for the item, as retail's catch and clear paths reset no waiting state.
+    // The kept cell leaves the drag's own ghost, so a later drag of another cell does not clear it.
+    private void EndGhostOfUnsentDrag(uint item)
+    {
+        if (_ghosted is { } cell && item != 0 && _manager.Services.RetailDragGhost)
+        {
+            _waitingForServer.Add((cell, item));
+            _ghosted = null;
+            _ghostHandle = null;
+            _ghostKept = false;
+            return;
+        }
+
+        ClearGhost();
+    }
+
+    private void ClearGhost()
+    {
+        _ghostHandle = null;
+        _ghostKept = false;
+        if (_ghosted is { } cell)
+        {
+            _ghosted = null;
+            cell.SetGhosted(false);
+        }
+    }
 
     /// <summary>How many drags began.</summary>
     public int Started { get; private set; }
@@ -205,7 +348,10 @@ public sealed class UiDrag
     public void UnregisterTarget(UiElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
-        _targets.Remove(element);
+        if (_targets.Remove(element, out var removed))
+        {
+            ForgetHoverTarget(removed);
+        }
     }
 
     /// <summary>True when <paramref name="element"/> is a registered target.</summary>
@@ -220,7 +366,9 @@ public sealed class UiDrag
         }
 
         var dragging = _phase == UiDragPhase.Dragging;
+        var item = _itemId;
         EndDrag();
+        EndGhostOfUnsentDrag(item); // UIElementManager::ClearDragandDrop (11.6096 0x00459400) resets no waiting state
         if (dragging)
         {
             Cancelled++;
@@ -243,7 +391,7 @@ public sealed class UiDrag
 
         if (over is not UiItem { IsEmpty: false } cell || ListOf(cell) is not { DragSource: true } list)
         {
-            return false;
+            return TryPressSource(over, x, y); // retail-gap slice S16: an element that carries a cell of its own (the paperdoll's figure, UiDrag.Sources.cs)
         }
 
         _source = cell;
@@ -253,6 +401,8 @@ public sealed class UiDrag
         _stack = cell.Quantity > 1;
         _pressX = x;
         _pressY = y;
+        PointerX = x;
+        PointerY = y;
         _phase = UiDragPhase.Pressed;
         return true;
     }
@@ -263,6 +413,8 @@ public sealed class UiDrag
     /// </summary>
     internal bool MovedTo(int x, int y)
     {
+        PointerX = x;
+        PointerY = y;
         if (_phase == UiDragPhase.Pressed)
         {
             var dx = x - _pressX;
@@ -296,17 +448,21 @@ public sealed class UiDrag
         Resolve(over, x, y, out var target, out var cell);
         UiItem? lit = null;
         var accept = false;
-        if (target is not null && (_sourceList is null || !_sourceOwners.TryGetValue(_sourceList, out var hoverOwner) || hoverOwner.OwnsTarget(target)))
+        uint acceptState = 0;
+        var answers = target is not null && (_sourceList is null || !_sourceOwners.TryGetValue(_sourceList, out var hoverOwner) || hoverOwner.OwnsTarget(target));
+        if (answers)
         {
             var payload = Payload();
-            accept = target.Accepts(payload, cell);
-            if (target.HighlightsCell && cell is not null && !ReferenceEquals(cell, _source))
+            accept = target!.Accepts(payload, cell);
+            if (target.HighlightsCell && cell is not null && !ReferenceEquals(cell, _source) && target.ShowsAnswerFor(payload))
             {
                 lit = cell;
+                acceptState = target is IUiDragAcceptState states ? states.DragAcceptState(payload, cell) : 0;
             }
         }
 
-        SetHover(lit, accept);
+        SetHover(lit, accept, acceptState);
+        HoverTarget(answers ? target : null); // a target whose release the source's owner keeps (DragReleasedAway) shows nothing
     }
 
     /// <summary>
@@ -330,12 +486,15 @@ public sealed class UiDrag
         var payload = Payload();
         var source = _source!;
         var owner = _sourceList is not null && _sourceOwners.TryGetValue(_sourceList, out var found) ? found : null;
+        LastReleaseX = x;
+        LastReleaseY = y;
         EndDrag();
         if (target is null && owner is not null)
         {
             Dropped++;
             LastEnd = UiDragEnd.Dropped;
             owner.DragReleasedAway(payload, null);
+            ClearGhost();
             return true;
         }
 
@@ -344,6 +503,15 @@ public sealed class UiDrag
             Cancelled++;
             LastEnd = UiDragEnd.Cancelled;
             _manager.Services.Log.Info("retailui", target is null ? "drag released over no target; nothing was sent" : "drag released on its own cell; nothing was sent");
+            if (target is null)
+            {
+                EndGhostOfUnsentDrag(payload.ItemId); // UIElement::CatchDroppedItem (11.6096 0x00461860): an element that catches nothing tells no list, so retail's waiting state stays
+            }
+            else
+            {
+                ClearGhost(); // the list's own HandleDropRelease (0x004E5420) clears the waiting state of an item dropped on its own cell
+            }
+
             return true;
         }
 
@@ -352,6 +520,7 @@ public sealed class UiDrag
             Dropped++;
             LastEnd = UiDragEnd.Dropped;
             owner.DragReleasedAway(payload, target);
+            ClearGhost();
             return true;
         }
 
@@ -361,20 +530,33 @@ public sealed class UiDrag
             LastEnd = UiDragEnd.Refused;
             var what = payload.SpellId != 0 ? $"spell {payload.SpellId}" : $"item 0x{payload.ItemId:X8}";
             _manager.Services.Log.Info("retailui", $"drag of {what} refused: {target.Refusal(payload, cell) ?? "the target does not take it"}; nothing was sent");
+            target.Refused(payload, cell);
+            ClearGhost();
             return true;
         }
 
         Dropped++;
         LastEnd = UiDragEnd.Dropped;
+        _ghostKept = false;
         target.Drop(payload, cell);
+        if (!_ghostKept)
+        {
+            ClearGhost(); // the target kept no handle (it sent nothing, or it was answered at once): the cell is not left ghosted
+        }
+
         return true;
     }
 
     /// <summary><paramref name="element"/> is being deleted: a drag that holds it ends, and it is no target.</summary>
     internal void Forget(UiElement element)
     {
-        _targets.Remove(element);
-        if (ReferenceEquals(_source, element) || ReferenceEquals(_hoverCell, element))
+        if (_targets.Remove(element, out var removed))
+        {
+            ForgetHoverTarget(removed);
+        }
+
+        _pressSources.Remove(element);
+        if (ReferenceEquals(_source, element) || ReferenceEquals(_hoverCell, element) || ReferenceEquals(_pressElement, element))
         {
             Cancel("an element of the drag was deleted");
         }
@@ -386,9 +568,9 @@ public sealed class UiDrag
     }
 
     /// <summary>The cell of the press as the router must release its mouse capture (set only while a drag is on).</summary>
-    internal UiItem? CaptureHolder => _phase == UiDragPhase.Dragging ? _source : null;
+    internal UiElement? CaptureHolder => _phase == UiDragPhase.Dragging ? (_pressElement ?? _source) : null;
 
-    private UiDragPayload Payload() => new(_itemId, _source!, _sourceList, _stack, _spellId);
+    private UiDragPayload Payload() => new(_itemId, _source!, _sourceList, _stack, _spellId, _itemId != 0 && AmountOf is { } amount ? amount(_itemId) : 0);
 
     private static UiItemList? ListOf(UiElement cell)
     {
@@ -442,33 +624,63 @@ public sealed class UiDrag
 
     private bool IsWorldPoint(int x, int y) => WorldPoint is null || WorldPoint(x, y);
 
-    private void SetHover(UiItem? lit, bool accept)
+    private void SetHover(UiItem? lit, bool accept, uint acceptState = 0)
     {
         var want = accept ? UiDragRollover.Accept : UiDragRollover.Reject;
-        if (ReferenceEquals(lit, _hoverCell) && (lit is null || lit.DragRollover == want))
+        if (ReferenceEquals(lit, _hoverCell) && (lit is null || (lit.DragRollover == want && lit.DragAcceptStateShown == acceptState)))
         {
             return;
         }
 
-        _hoverCell?.ClearDragRollover();
+        if (!ReferenceEquals(lit, _hoverCell))
+        {
+            _hoverCell?.ClearDragRollover();
+        }
+
         _hoverCell = lit;
-        lit?.ShowDragRollover(accept);
+        lit?.ShowDragRollover(accept, acceptState);
     }
 
     private void Begin()
     {
         _phase = UiDragPhase.Dragging;
         Started++;
-        _manager.LogOnce("drag:todo", LogSeverity.Warning, "TODO(m4-retail-drag): retail's drag functions have no address in the docs (address unknown); the drag is re-expressed from the layouts: it begins after a few pixels of movement, carries the pressed item and drops on the pack, a side pack, the container window, a paperdoll slot or the world view");
-        if (_stack || _manager.ShiftKeyDown)
+        if (_source is { IsSelected: false } && _sourceList is not null)
         {
-            _manager.LogOnce("drag:split", LogSeverity.Warning, "TODO(m4-drag-stack-split): a stack is dragged whole; a shift-drag split (SplitTo*) is not built");
+            // ItemList_BeginDrag (11.6096 0x004E3F60): an unselected cell's object becomes the selection, which resets the split to its whole stack. A spell cell has object 0, but the spell pages mark the
+            // pressed cell selected at the press, so a spell's drag does not reach this.
+            SelectOnBegin?.Invoke(_itemId);
+        }
+
+        // CM_Item::SendNotice_BeginDrag (11.6096 0x006A9640) reaches every item list: the lists that scroll for this kind of drag follow it (UIElement_ItemList::RecvNotice_BeginDrag 0x004E31D0).
+        var alias = _sourceList is { IsVendorList: true } or { IsSalvageList: true } or { IsShortcutList: true };
+        var elements = _manager.Elements;
+        for (var i = 0; i < elements.Count; i++)
+        {
+            if (elements[i] is UiItemList list)
+            {
+                list.BeginDragScroll(_itemId, _spellId, alias);
+            }
+        }
+
+        if (_itemId != 0 && _source is not null && _sourceList is { IsVendorList: false, IsShortcutList: false, IsSalvageList: false } && !_sourceOwners.ContainsKey(_sourceList))
+        {
+            ClearGhost();
+            _ghosted = _source;
+            _source.SetGhosted(true); // UIElement_UIItem::SetWaitingState (0x004E1E40): the ghosted frame 0x10000349 until the move is answered
+        }
+
+        if (_stack && AmountOf is { } amountOf)
+        {
+            _manager.Services.Log.Info("retailui", $"drag: 0x{_itemId:X8} carries {amountOf(_itemId)} of {_source?.Quantity ?? 0}");
         }
 
         var icon = EnsureIcon();
         if (icon is not null && _source is not null && _source.TryGetIcon(out var fields))
         {
-            icon.ShowItem(_itemId, fields with { Name = null, PluralName = null });
+            _iconFields = fields;
+            IconItemId = _itemId;
+            ComposeIcon(icon);
             icon.SetVisible(true);
             _manager.RootElement.BringChildToTop(icon);
         }
@@ -476,7 +688,9 @@ public sealed class UiDrag
         {
             if (SpellIconOf?.Invoke(_spellId) is { } spell)
             {
-                icon.ShowSpell(spell);
+                _iconSpell = spell;
+                IconSpellId = _spellId;
+                ComposeIcon(icon);
                 icon.SetVisible(true);
                 _manager.RootElement.BringChildToTop(icon);
             }
@@ -487,18 +701,53 @@ public sealed class UiDrag
         }
     }
 
-    private UiItem? EnsureIcon()
+    // UIElement_ItemList::PrepareDragIcon (0x004E36E0): the drag icon element, blit mode 3-alpha, shows ACCWeenieObject::GetDragIcon (0x0058F490), the drag graphic of IconData::RenderIcons (the icon, its overlay at 4-alpha and the
+    // effect over pure white; no type background, no underlay); a spell's is ClientMagicSystem::GetSpellIcon. A picture still decoding is composed again on the next move.
+    private void ComposeIcon(UiElement icon)
+    {
+        UiImage? picture = null;
+        var pending = false;
+        if (_iconFields is { } fields)
+        {
+            picture = UiItemIcons.Compose(_manager, fields, out pending, dragGraphic: true);
+        }
+        else if (_iconSpell is { } spell)
+        {
+            var lookup = _manager.SpellIcons.TryGetSpell(spell, out picture);
+            pending = lookup == UiImageLookup.Pending;
+        }
+
+        IconPending = pending;
+        if (pending || picture is null)
+        {
+            return;
+        }
+
+        icon.SetBlitMode(UiBlitMode.ThreeChannelAlpha);
+        icon.SetGeneratedImage(picture);
+    }
+
+    private UiElement? EnsureIcon()
     {
         if (_icon is not null || _iconFailed)
         {
             return _icon;
         }
 
-        if (_sourceList is null || !_sourceList.TryGetEnumProperty(UiItemList.TemplateProperty, out var template) || !_manager.Services.Descs.TryResolveLayoutEnum(UiItemList.ItemLayoutEnum, out var layout)
-            || _manager.CreateRootElementByDataId(layout, template) is not UiItem icon)
+        // UIElement_UIItem::PostInit (0x004E2500): the drag icon is element 0x10000345 of the item layout (enum 0x10000038), made once here for every drag (a world or figure drag has no source list, and one list's template
+        // must not stand for another's). Without it the source list's cell template stands in, named.
+        if (!_manager.Services.Descs.TryResolveLayoutEnum(UiItemList.ItemLayoutEnum, out var layout))
         {
             _iconFailed = true;
-            _manager.Services.Log.Warn("retailui", "the drag has no icon: the item cell template of the source list could not be made as a root element, so the composed icon (the cell's icon, underlay, overlay, type background and glow, UIElement_UIItem 0x004E2E60 over IconData::RenderIcons 0x0058DFB0) is not drawn under the pointer (the item is still carried; TODO(m4-drag-icon))");
+            _manager.Services.Log.Warn("retailui", "the drag has no icon: the item layout (enum 0x10000038) does not resolve (the item is still carried; TODO(s10-drag-icon-element))");
+            return null;
+        }
+
+        var icon = _manager.CreateRootElementByDataId(layout, DragIconElementId); // a plain field (the dats': not an item cell), showing a generated picture
+        if (icon is null)
+        {
+            _iconFailed = true;
+            _manager.Services.Log.Warn("retailui", $"the drag has no icon: element 0x{DragIconElementId:X8} of the item layout could not be made as a root element (the item is still carried; TODO(s10-drag-icon-element))");
             return null;
         }
 
@@ -514,15 +763,21 @@ public sealed class UiDrag
             return;
         }
 
+        if (IconPending)
+        {
+            ComposeIcon(icon);
+        }
+
         // A root element hangs from the display, so the display's origin comes off (as the tooltip's placing does).
         var (ox, oy) = _manager.DisplayOrigin;
-        icon.MoveTo(x - ox - icon.Box.Width / 2, y - oy - icon.Box.Height / 2);
+        icon.MoveTo(x - ox - IconHotSpot, y - oy - IconHotSpot); // StartDragandDrop(icon, 16, 16): the pointer holds the icon 16 pixels in
     }
 
     private void EndDrag()
     {
         var dragging = _phase == UiDragPhase.Dragging;
         SetHover(null, false);
+        EndHoverTarget();
         if (_icon is { } icon)
         {
             if (icon.Visible)
@@ -530,17 +785,24 @@ public sealed class UiDrag
                 icon.SetVisible(false);
             }
 
-            if (!icon.IsEmpty)
+            if (icon.GeneratedImage is not null)
             {
-                icon.Clear();
+                icon.ClearImage();
             }
         }
 
+        _iconFields = null;
+        _iconSpell = null;
+        IconItemId = 0;
+        IconSpellId = 0;
+        IconPending = false;
+
         if (dragging)
         {
-            _source?.CancelMouseDown(UiMouseActions.Left); // the press became a drag that ended elsewhere: no release message and no click follow (a plain click keeps its press)
+            (_pressElement ?? _source)?.CancelMouseDown(UiMouseActions.Left); // the press became a drag that ended elsewhere: no release message and no click follow (a plain click keeps its press)
         }
 
+        _pressElement = null;
         _phase = UiDragPhase.Idle;
         _source = null;
         _sourceList = null;

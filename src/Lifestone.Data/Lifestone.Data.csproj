@@ -24,6 +24,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Lifestone.Data.Tests" />
     <InternalsVisibleTo Include="Lifestone.Client.Tests" />
+    <!-- The retail oracle (tools/retail-oracle, docs/retail-oracle.md) calls the transition's internal sphere moves to compare them with the client's. -->
+    <InternalsVisibleTo Include="RetailOracle" />
   </ItemGroup>
 
   <ItemGroup>

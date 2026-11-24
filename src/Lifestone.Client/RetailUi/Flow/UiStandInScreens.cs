@@ -14,7 +14,7 @@ namespace Lifestone.Client.RetailUi.Flow;
 /// <remarks>
 /// The login screens (data check, disconnected, character management and character creation) run in a forced 800x600 display,
 /// centred in the window (<c>Device::ForceDisplayResolution</c>, docs/retail-ui.md §6); the game screen (<c>GamePlayScreen</c>) releases it, as
-/// <c>gmGamePlayUI</c>'s constructor does. The intro and the credits are skipped in M2 (D38), and the epilogue belongs to the
+/// <c>gmGamePlayUI</c>'s constructor does. The intro is skipped (D38) and the credits are their own screen, and the epilogue belongs to the
 /// game flow: those modes make no screen here, loudly.
 /// </remarks>
 public static class UiStandInScreens
@@ -39,7 +39,7 @@ public static class UiStandInScreens
             manager.LogOnce(
                 $"standin:{mode:X8}",
                 LogSeverity.Warning,
-                $"TODO(retailui-runtime): {UiModes.NameOf(mode)} (mode 0x{mode:X8}) has no stand-in screen: the intro and credits are skipped in M2 (D38) and the epilogue belongs to the game flow; the mode stays queued (placeholder)");
+                $"TODO(retailui-runtime): {UiModes.NameOf(mode)} (mode 0x{mode:X8}) has no stand-in screen: the intro is skipped (D38), the credits are their own screen and the epilogue belongs to the game flow; the mode stays queued (placeholder)");
             return null;
         }
 

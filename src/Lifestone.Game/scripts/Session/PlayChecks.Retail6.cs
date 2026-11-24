@@ -151,7 +151,7 @@ public sealed partial class PlayChecks
         var inMagic = await WaitFor(() => magic.IsCompleted && session.State.Self.Qualities.CombatMode == CombatModes.Magic, 10.0);
         window.OpenTabByClick(0);
         var opened = await OpenPanelAsync(shell, 13, 12);
-        opened &= shell.PanelHost?.ElementFor(13) is UiPanel page && (page.OpenTabId == 0x100002A9 || page.OpenTab(0x100002A9)); // the Spellbook tab (an earlier row may have left the page on Components)
+        opened &= shell.PanelHost?.ElementFor(13) is UiPanel page && (page.OpenTabId == GameSpellbookPage.TabButtonId || page.OpenTab(GameSpellbookPage.TabButtonId)); // the Spellbook tab (an earlier row may have left the page on Components)
         await Frames(6);
         UiItem? source = null;
         string? missed = null;
@@ -173,7 +173,7 @@ public sealed partial class PlayChecks
             }
         }
 
-        var edits = window.BarEdits.Count;
+        var edits = window.BarEdits; // the last gesture's actions: each drag or double click replaces the list, so a new one is told by reference
         var target = window.TabElement(0);
         var dropped = false;
         var hitSource = false;
@@ -206,7 +206,7 @@ public sealed partial class PlayChecks
             SaveCheckedFrame($"{failFolder}/c2-spellbook-drag-not-started.png", "c2-spellbook-drag-not-started"); // a failure's evidence: what the pointer was over
         }
 
-        var added = window.BarEdits.Count == edits + 1 ? window.BarEdits[^1] : null;
+        var added = !ReferenceEquals(window.BarEdits, edits) && window.BarEdits.Count == 1 ? window.BarEdits[0] : null;
         var addDone = added is not null && await WaitFor(() => added.IsCompleted, 10.0);
         await ClosePanelAsync(shell, 13);
         await Frames(4);

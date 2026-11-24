@@ -16,27 +16,44 @@ using Lifestone.Net.Session;
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// M4's hunt loop in its first form (<c>--scenario=hunt</c>, spec 5.10, plan 4.2 s4a): "Holtburg Hunter" binds at Holtburg's lifestone, goes to the Low B belt (<see cref="HuntGround.LowB"/>), fights the
-/// nearest creature of the belt's names until <see cref="HuntOptions.Kills"/> kills or <see cref="HuntOptions.Seconds"/>, and comes back to Holtburg before it logs off. It acts only through
-/// <see cref="IActionApi"/> and <see cref="PlayerTools"/>.
+/// The hunt loop (<c>--scenario=hunt</c>): the fighter binds at Holtburg's lifestone, goes to the Low B belt (<see
+/// cref="HuntGround.LowB"/>), fights the nearest creature of the belt's names until <see cref="HuntOptions.Kills"/>
+/// kills or <see cref="HuntOptions.Seconds"/>, and comes back to Holtburg before it logs off. It acts only through <see
+/// cref="IActionApi"/> and <see cref="PlayerTools"/>.
 /// </summary>
 /// <remarks>
-/// <para><b>Stages</b> (<see cref="Stage"/>): <c>login choosing entering arriving name</c> (the character is entered by name and never another: a pre-entered session is checked, <c>fighter=wrong</c> fails
-/// the run before anything is sent; with the player already in the world, as the gear scenario does, the login is skipped), <c>bind-*</c> (<c>place poi</c> Holtburg when the player is not in its landblock,
-/// a 3 s settle, the nearest lifestone object, <c>Use</c>; once per run, M3 D34), <c>health heal-use heal-wait</c> (M4 3.1 s3, the driver of <see cref="RecoveryRules"/>: before the first fight and between kills, under <c>--heal-below</c> (75%) of the maximum
-/// health a Handy Healing Kit by <c>UseWithTarget</c> while its estimated chance holds, else a Potion of Healing by <c>Drink</c>, else up to 300 s of regeneration, then a loud failure; never during a fight, where the retreat at 30% stays the rule, <c>TODO(m4-hunt-infight-heal)</c>;
-/// <c>--heal off</c> runs none), <c>swap-*</c> (missile only, capture.md C2's order: NonCombat, the Mace to the pack, the Shortbow
-/// wielded, the Arrows wielded), <c>acquire query mode fight-* kill-wait</c>, then the wind-down <c>wind-*</c> (cancel a running sequence, NonCombat, restore the Mace, <c>place poi</c> Holtburg, log off,
-/// quit). A failure after the character is verified goes through the same wind-down, so the run still returns; only a run that cannot return reports <c>returned=no</c>.</para>
-/// <para><b>The target.</b> <c>WorldObjectTable.NearestCreature</c> within 60 m (35 m under the bow) of the creatures whose weenie class id is in the ground's table
-/// (<see cref="HuntGround.LowBTable"/> for the belt, <see cref="HuntGround.LowNorthForestTable"/> for the forest: <c>--hunt-ground</c>, M4 3.1 s0) <b>and</b> whose level, read from that table (the level is not on the
-/// wire: <c>TODO(m4-creature-level)</c>), is in the ground's band (the belt's 8 to 20: the level-30 Tumerok Warrior is listed and filtered; the forest's 30 to 40). A creature that is not in the table is never a target. None in range: the next dry cell (at most <see cref="MaxCells"/> cells in all), then the run fails. A refused Attack (the 02EB "You cannot
-/// attack", ACE's 0x04EB, or any other non-Confirmed outcome) excludes that target and picks the next; nothing is sent twice for the same refusal.</para>
+/// <para><b>Stages</b> (<see cref="Stage"/>), in order:
+/// <c>login choosing entering arriving name</c>: the character is entered by name and never another. A pre-entered
+/// session is checked, and <c>fighter=wrong</c> fails the run before anything is sent. With the player already in the
+/// world, as the gear scenario does, the login is skipped.
+/// <c>bind-*</c>: <c>place poi</c> Holtburg when the player is not in its landblock, a 3 s settle, the nearest
+/// lifestone object, <c>Use</c>. Once per run.
+/// <c>health heal-use heal-wait</c>: the driver of <see cref="RecoveryRules"/>, before the first fight and between
+/// kills. Under <c>--heal-below</c> (75%) of the maximum health it uses a Handy Healing Kit by <c>UseWithTarget</c>
+/// while its estimated chance holds, else a Potion of Healing by <c>Drink</c>, else up to 300 s of regeneration, then a
+/// loud failure. It never runs during a fight, where the retreat at 30% stays the rule
+/// (<c>TODO(m4-hunt-infight-heal)</c>). <c>--heal off</c> runs none.
+/// <c>swap-*</c> (missile only, capture.md C2's order): NonCombat, the Mace to the pack, the Shortbow wielded, the
+/// Arrows wielded.
+/// <c>acquire query mode fight-* kill-wait</c>, then the wind-down <c>wind-*</c>: cancel a running sequence, NonCombat,
+/// restore the Mace, <c>place poi</c> Holtburg, log off, quit.
+/// A failure after the character is verified goes through the same wind-down, so the run still returns. Only a run that
+/// cannot return reports <c>returned=no</c>.</para>
+/// <para><b>The target.</b> <c>WorldObjectTable.NearestCreature</c> within 60 m (35 m under the bow) of the creatures
+/// whose weenie class id is in the ground's table (<see cref="HuntGround.LowBTable"/> for the belt, <see
+/// cref="HuntGround.LowNorthForestTable"/> for the forest: <c>--hunt-ground</c>) <b>and</b> whose level is in the
+/// ground's band. The level is read from that table, because it is not on the wire (<c>TODO(m4-creature-level)</c>).
+/// The belt's band is 8 to 20 (the level-30 Tumerok Warrior is listed and filtered), the forest's 30 to 40.
+/// A creature that is not in the table is never a target. None in range: the next dry cell (at most <see
+/// cref="MaxCells"/> cells in all), then the run fails. A refused Attack (the 02EB "You cannot attack", ACE's 0x04EB,
+/// or any other non-Confirmed outcome) excludes that target and picks the next; nothing is sent twice for the same
+/// refusal.</para>
 /// <para><b>The attack.</b> One <c>Attack</c> (or <c>MissileAttack</c>) per sequence: ACE walks the player in and repeats the swing or the shot by itself (capture.md C1, C3). The next is sent only when the
 /// sequence's Done (<see cref="AttackSequence"/>) is in and the target lives; a kill waits for the Done or <see cref="KillDoneSeconds"/> first (the Done trails the corpse by about a second, and an Attack
 /// sent in the meantime is queued and lost). A health fall under 30% mid-fight cancels the attack, goes to NonCombat and returns; the run fails (<c>returned=yes</c>).</para>
-/// <para><b>The verdict</b> (<see cref="VerdictFields"/>, logged as <c>[hunt] verdict ...</c>): <c>fighter=ok|wrong kills swings shots hits misses damage_dealt damage_taken hits_taken evades xp_gained
-/// returned=yes|no</c>. All are report-only in item 1.2 (the plan's section 5 item 3). <see cref="DetailFields"/> adds the run's own facts.</para>
+/// <para><b>The verdict</b> (<see cref="VerdictFields"/>, logged as <c>[hunt] verdict ...</c>): <c>fighter=ok|wrong
+/// kills swings shots hits misses damage_dealt damage_taken hits_taken evades xp_gained returned=yes|no</c>. <see
+/// cref="DetailFields"/> adds the run's own facts.</para>
 /// </remarks>
 public sealed partial class HuntScenario : IScenario
 {
@@ -46,7 +63,7 @@ public sealed partial class HuntScenario : IScenario
     /// <summary>The log category of the scenario's lines (<c>[hunt] ...</c>).</summary>
     public const string LogCategory = HuntGround.LogCategory;
 
-    /// <summary>The longest regeneration wait of one recovery, in seconds (<see cref="RecoveryRules.RegenSeconds"/>: 1.2's wait; live round 2: regeneration alone reached 77% in 300 s).</summary>
+    /// <summary>The longest regeneration wait of one recovery, in seconds (<see cref="RecoveryRules.RegenSeconds"/>: regeneration alone reached 77% in 300 s live).</summary>
     public const double RegenSeconds = RecoveryRules.RegenSeconds;
 
     /// <summary>The longest a heal's handle is waited for, in seconds (the Heal lane's own timeout is 20 s from the send).</summary>
@@ -62,9 +79,12 @@ public sealed partial class HuntScenario : IScenario
     public const int MaxHealBusyRetries = 10;
 
     /// <summary>
-    /// The wait before an Attack that ACE refused as busy is sent again at the same target, in seconds. ACE refuses a targeted attack while the player is busy (<c>Player_Melee.cs</c> 68-70 and <c>Player_Missile.cs</c> 59 @95ef426d:
-    /// <c>IsBusy</c>, a teleport or a suicide), which a pick-up's motion or the corpse's close just before leaves set for a moment: not a refusal of the target. P5a round 3: the level-55 Brawler's hunt excluded 8 live creatures this
-    /// way and ran the belt dry ("no creature of the table in the band"). Not retail: Lifestone's own bound.
+    /// The wait before an Attack that ACE refused as busy is sent again at the same target, in seconds. ACE refuses a
+    /// targeted attack while the player is busy (<c>Player_Melee.cs</c> 68-70 and <c>Player_Missile.cs</c> 59
+    /// @95ef426d: <c>IsBusy</c>, a teleport or a suicide), which a pick-up's motion or the corpse's close just before
+    /// leaves set for a moment: not a refusal of the target. Without the wait a level-55 Brawler's hunt excluded 8 live
+    /// creatures this way and ran the belt dry ("no creature of the table in the band"). Not retail: Lifestone's own
+    /// bound.
     /// </summary>
     public const double AttackBusyRetrySeconds = 1;
 
@@ -78,7 +98,7 @@ public sealed partial class HuntScenario : IScenario
     public const float RetreatShare = 0.3f;
 
     /// <summary>
-    /// The health fraction under which a missile fight is abandoned (M4 P4 sfix, <c>TODO(m4-archer-retreat)</c> closed in part): the archer has 199 health and an Olthoi Nymph of level 30 hits for about 67, a third of it, so two blows left it at 32%, over
+    /// The health fraction under which a missile fight is abandoned (<c>TODO(m4-archer-retreat)</c>, closed in part): the archer has 199 health and an Olthoi Nymph of level 30 hits for about 67, a third of it, so two blows left it at 32%, over
     /// <see cref="RetreatShare"/>, and the third killed it (proof-per-test.log, MissileLiveTests). At 50% the second blow ends the fight and the hunt places the player back, with the shooter's 20 m between it and the next blow.
     /// </summary>
     public const float MissileRetreatShare = 0.5f;
@@ -97,9 +117,11 @@ public sealed partial class HuntScenario : IScenario
     public const int MaxCells = 4;
 
     /// <summary>
-    /// The most cells a hunt on foot (a journey's, over a travel seam that is not <see cref="PlaceTravel"/>) stands in (M4 P5b fix FC-a3): gate round 1's serial archer found the forest emptied by the Godot archer's hunt
-    /// just before and failed after <see cref="MaxCells"/> ("no creature of the table in the band 20-30 within 35 m of the player after 4 cell(s)") with about 92 of its 300 s left. On foot the hunt searches on, bounded by these cells
-    /// and by its own time (<see cref="HuntOptions.Seconds"/>); the seek (<see cref="MaxSeeks"/>) runs at every cell as ever. Not retail: Lifestone's own bound.
+    /// The most cells a hunt on foot (a journey's, over a travel seam that is not <see cref="PlaceTravel"/>) stands in.
+    /// Another hunt can empty the forest just before: a serial archer failed after <see cref="MaxCells"/> ("no creature
+    /// of the table in the band 20-30 within 35 m of the player after 4 cell(s)") with about 92 of its 300 s left. On
+    /// foot the hunt searches on, bounded by these cells and by its own time (<see cref="HuntOptions.Seconds"/>); the
+    /// seek (<see cref="MaxSeeks"/>) runs at every cell as ever. Not retail: Lifestone's own bound.
     /// </summary>
     public const int OnFootMaxCells = 8;
 
@@ -110,14 +132,14 @@ public sealed partial class HuntScenario : IScenario
     public int CellLimit => OnFoot ? _ground.CellCap ?? OnFootMaxCells : MaxCells;
 
     /// <summary>
-    /// The environment misses in a row (no hit or evade between) after which a missile hunt cancels the attack and walks on (M4 P4 bow): ACE launches a real projectile and
+    /// The environment misses in a row (no hit or evade between) after which a missile hunt cancels the attack and walks on: ACE launches a real projectile and
     /// auto-repeats from one MissileAttack, so a trunk between the shooter and the target is hit again and again (the live forest run: 104 arrows, no hit). The shape of M3's
     /// <see cref="FightScenario.MissesBeforeWalking"/>; the count is fixed, not an option.
     /// </summary>
     public const int BlockedBeforeWalking = 3;
 
     /// <summary>
-    /// How far from the ground's current cell the hunt looks for a creature it already knows when none is in the acquire range (M4 P4 seek), in metres: the client holds the 3x3 landblocks around the player, and the
+    /// How far from the ground's current cell the hunt looks for a creature it already knows when none is in the acquire range, in metres: the client holds the 3x3 landblocks around the player, and the
     /// seek never takes the hunt off its ground.
     /// </summary>
     public const float SeekRadiusMetres = 250f;
@@ -157,10 +179,13 @@ public sealed partial class HuntScenario : IScenario
     public const float CorpseRangeMetres = 6f;
 
     /// <summary>
-    /// M4 P5b fix FA (P5b-R1): in a journey (on foot) a corpse farther than this from the client's body is travelled to first, an object goal of this range through the travel seam
-    /// (<see cref="TravelPurpose.Corpse"/>), then opened; the open is then within ACE's use radius and needs no walk-to-use of its own (live journey 3a: the archer opened from bow range, ACE's
-    /// walk-to-use timed out, UseDone 0 with no ViewContents). The death loop's corpse trip asks for the same range (<see cref="DeathScenario.CorpseTravelRangeMetres"/>);
-    /// TODO(m4-corpse-run-range): a first value until the lead's live journey. Over the default <see cref="PlaceTravel"/> nothing changes: the open is sent from where the player stands.
+    /// In a journey (on foot) a corpse farther than this from the client's body is travelled to first, an object goal
+    /// of this range through the travel seam (<see cref="TravelPurpose.Corpse"/>), then opened. The open is then within
+    /// ACE's use radius and needs no walk-to-use of its own: live, the archer opened from bow range, ACE's walk-to-use
+    /// timed out, and UseDone was 0 with no ViewContents. The death loop's corpse trip asks for the same range (<see
+    /// cref="DeathScenario.CorpseTravelRangeMetres"/>).
+    /// <c>TODO(m4-corpse-run-range)</c>: a first value until a live journey settles it. Over the default <see
+    /// cref="PlaceTravel"/> nothing changes: the open is sent from where the player stands.
     /// </summary>
     public const double CorpseReachMetres = DeathScenario.CorpseTravelRangeMetres;
 
@@ -225,7 +250,7 @@ public sealed partial class HuntScenario : IScenario
     private TeleportDestination? _placeDestination;
     private bool _placeHome;
 
-    // M4 P5b lane J2a: the travel seam, the stages and the keeper
+    // The travel seam, the stages and the keeper
     private readonly IJourneyTravel _travel;
     private readonly HuntStages _stages;
     private readonly VitalsKeeper? _keeper;
@@ -317,12 +342,12 @@ public sealed partial class HuntScenario : IScenario
         None,
         Seek,
 
-        /// <summary>M4 P5b fix FA: in a journey, the travel to a corpse beyond <see cref="CorpseReachMetres"/> before the open.</summary>
+        /// <summary>In a journey, the travel to a corpse beyond <see cref="CorpseReachMetres"/> before the open.</summary>
         Approach,
         Opening,
         Opened,
 
-        /// <summary>M4 2.2 s0: the contents are listed and the <see cref="CorpseLooter"/> is taking them, one pick-up at a time; the close waits for it.</summary>
+        /// <summary>The contents are listed and the <see cref="CorpseLooter"/> is taking them, one pick-up at a time; the close waits for it.</summary>
         Looting,
         Closing,
         Finished,
@@ -440,11 +465,10 @@ public sealed partial class HuntScenario : IScenario
     public bool CorpseOpen => _corpse is CorpsePhase.Opened or CorpsePhase.Looting;
 
     /// <summary>
-    /// True from a corpse's open being sent to its close being settled (or the sequence being abandoned, or the open refused): the window <see cref="LootFrameSampler"/> measures (<c>loot_frame_max_ms</c>, M4 2.2 s0).
+    /// True from a corpse's open being sent to its close being settled (or the sequence being abandoned, or the open refused): the window <see cref="LootFrameSampler"/> measures (<c>loot_frame_max_ms</c>).
     /// </summary>
     public bool CorpseWindow => _corpse is CorpsePhase.Opening or CorpsePhase.Opened or CorpsePhase.Looting or CorpsePhase.Closing;
 
-    /// <summary>True while the loot loop is taking items from the corpse (M4 2.2 s0).</summary>
     public bool Looting => _corpse == CorpsePhase.Looting;
 
     /// <summary>The items taken from the kills' corpses (<c>looted</c>; the PickUps Confirmed).</summary>
@@ -468,7 +492,7 @@ public sealed partial class HuntScenario : IScenario
     /// <summary>The Potions of Healing drunk (confirmed; <see cref="HealTally.Potions"/>).</summary>
     public int PotionsUsed => _healTally.Potions;
 
-    /// <summary>The heal counters (M4 3.1 s3): the kit's uses, the rolls won and lost, the potions, the points and the wasted drinks.</summary>
+    /// <summary>The heal counters: the kit's uses, the rolls won and lost, the potions, the points and the wasted drinks.</summary>
     public HealTally HealTally => _healTally;
 
     /// <summary>The recoveries that raised the health (<c>heals</c> on the leg line): kit uses whose roll won plus potions that restored something.</summary>
@@ -492,11 +516,11 @@ public sealed partial class HuntScenario : IScenario
     /// <summary>The Attack or MissileAttack sends.</summary>
     public int Attacks => _attacks;
 
-    /// <summary>The kills' corpses whose open was Confirmed (<c>corpses_opened</c>; M4 2.1 s4a).</summary>
+    /// <summary>The kills' corpses whose open was Confirmed (<c>corpses_opened</c>).</summary>
     public int CorpsesOpened => _corpsesOpened;
 
     /// <summary>
-    /// The kills of a target that took no damage line before it died (<c>one_blow_kills</c>; P5a round 3): ACE writes the attacker's damage notice only while the target lives (<c>Player_Combat.cs</c> 157 @95ef426d:
+    /// The kills of a target that took no damage line before it died (<c>one_blow_kills</c>): ACE writes the attacker's damage notice only while the target lives (<c>Player_Combat.cs</c> 157 @95ef426d:
     /// <c>damageEvent.HasDamage &amp;&amp; target.IsAlive</c>), so a lethal first blow is seen only by its kill notice (01AD). A level-55 fighter kills every belt creature this way.
     /// </summary>
     public int OneBlowKills => _oneBlowKills;
@@ -521,14 +545,14 @@ public sealed partial class HuntScenario : IScenario
         string.Create(CultureInfo.InvariantCulture, $"fighter={_fighter} {_tally.Fields()} returned={(!Has(HuntStages.Home) ? "n/a" : _returned ? "yes" : "no")}{(_keeper is null ? string.Empty : " infight_potions=" + InFightPotions.ToString(CultureInfo.InvariantCulture))}");
 
     /// <summary>
-    /// The counts the hunt's verdict judges that <see cref="VerdictFields"/> does not print (M4 4.2 J1: a station prints what it judges), for the journey's hunt station line: <c>looted= loot_skipped= corpses_opened= heals= kit_uses= one_blow_kills=</c>
+    /// The counts the hunt's verdict judges that <see cref="VerdictFields"/> does not print, for the journey's hunt station line: <c>looted= loot_skipped= corpses_opened= heals= kit_uses= one_blow_kills=</c>
     /// (<see cref="HuntLegVerdict.Compose"/> judges <c>looted</c>, <c>heals</c> and <c>one_blow_kills</c>; the others are their context).
     /// </summary>
     public string JudgedFields() =>
         string.Create(CultureInfo.InvariantCulture, $"looted={_tally.Looted} loot_skipped={_tally.LootSkipped} corpses_opened={_corpsesOpened} heals={Heals} kit_uses={KitUses} one_blow_kills={_oneBlowKills}");
 
     /// <summary>
-    /// The combat-mode watch this hunt runs (M4 4.2 J1, the journey's hunt station: <c>mode_mismatch</c>), or null for none. The hunt starts it with its tally on its first step and disposes it with its subscriptions; the count stays
+    /// The combat-mode watch this hunt runs (the journey's hunt station: <c>mode_mismatch</c>), or null for none. The hunt starts it with its tally on its first step and disposes it with its subscriptions; the count stays
     /// readable (<see cref="HuntLegVerdict.FromScenario"/> reads it).
     /// </summary>
     public CombatModeWatch? ModeWatch { get; init; }
@@ -585,7 +609,7 @@ public sealed partial class HuntScenario : IScenario
 
         if (_acting && Failure is null && session.Actions.KillSwitch)
         {
-            // M5 4 h2 (m5-hunt-host-sends): the hunt's sends are Automation now, so the switch refuses them; the hunt stops at once rather than ride out refusals. Its wind-down cancels the repeating swing as the host (CancelSource).
+            // The hunt's sends are Automation, so the switch refuses them; the hunt stops at once rather than ride out refusals. Its wind-down cancels the repeating swing as the host (CancelSource).
             return Fail(session, "hunt: Blocked why=kill-switch: the kill switch is on, the hunt sends nothing more");
         }
 
@@ -802,7 +826,7 @@ public sealed partial class HuntScenario : IScenario
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ground: expected yield before the walk: {spots} spot(s) of {_ground.Name} to visit, {perSpot:0.###} usable creature(s) a spot for the band {_ground.MinLevel}-{_ground.MaxLevel} ({_ground.InBandCount} of the {_ground.Table.Count} listed creatures; a camp counts once), {perSpot * spots:0.##} over the {spots} spot(s); the chance no spot holds one {none:0.####} (report-only)"));
     }
 
-    // ------------------------------------------------------------------------------------------------ the bind (M3 D34)
+    // ------------------------------------------------------------------------------------------------ the bind
 
     private ScenarioStatus BindStart(IGameSessionView session)
     {
@@ -872,7 +896,7 @@ public sealed partial class HuntScenario : IScenario
         return ScenarioStatus.Running;
     }
 
-    // ------------------------------------------------------------------------------------------------ health: the recovery rule's driver (M4 3.1 s3; closes TODO(m4-hunt-recovery))
+    // ------------------------------------------------------------------------------------------------ health: the recovery rule's driver (TODO(m4-hunt-recovery), closed)
 
     /// <summary>The health as a fraction of the maximum, or null when the vitals are not known.</summary>
     private static float? HealthShare(IGameSessionView session)
@@ -897,7 +921,7 @@ public sealed partial class HuntScenario : IScenario
     private static string PctOf(uint current, uint max) => max == 0 ? "unknown" : ((double)current * 100 / max).ToString("0", CultureInfo.InvariantCulture) + "%";
 
     /// <summary>
-    /// The health stage, the driver of <see cref="RecoveryRules"/> (M4 3.1 s3): run before the first fight (from the bind) and between kills (<see cref="BetweenKills"/>), never during a fight (the retreat at
+    /// The health stage, the driver of <see cref="RecoveryRules"/>: run before the first fight (from the bind) and between kills (<see cref="BetweenKills"/>), never during a fight (the retreat at
     /// <see cref="RetreatShare"/> stays the in-fight rule, <c>TODO(m4-hunt-infight-heal)</c>). Each look asks the rule (<see cref="RecoveryRules.Decide(in RecoveryInput, RecoveryOptions, out double)"/>): the kit by
     /// <c>UseWithTarget</c> on the player, a potion by <c>Drink</c>, a wait for regeneration (the stage <c>heal-wait</c>, this same look every tick), a loud failure, or nothing (the recovery is over). The Heal lane holds the
     /// busy chain: the next heal is sent as soon as the last one's outcome is in, and the lane releases it after the UseDone and the Ready.
@@ -1238,8 +1262,10 @@ public sealed partial class HuntScenario : IScenario
             return Send(session, "peace for the weapon swap", session.Actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Automation), "swap", fatal: true);
         }
 
-        // M4 3.1 fix2: the lookup lets an equipped instance win over a pack copy of its class (the loot adds duplicates; the gate's first hunter test waited for ever on a second Shortbow in the pack).
-        // The label names the guid, so the same step on another instance is a new step and the same step on the same instance is never sent twice.
+        // The lookup lets an equipped instance win over a pack copy of its class (the loot adds duplicates; a hunter
+        // test once waited for ever on a second Shortbow in the pack).
+        // The label names the guid, so the same step on another instance is a new step and the same step on the same
+        // instance is never sent twice.
         var state = session.State;
         if (FighterItems.Find(state, _scratch, _template.Kit.WeaponWcid, out var mace, out var maceWielded) && maceWielded)
         {
@@ -1248,7 +1274,7 @@ public sealed partial class HuntScenario : IScenario
             return Send(session, $"the Mace to the pack (ACE refuses the bow while it is wielded) 0x{mace:X8}", session.Actions.MoveToPack(mace, source: ActionSource.Automation), "swap", fatal: true);
         }
 
-        // M4 P4 arch: the kit's launcher and ammunition, never the other template's or an older build's (an Archer built before holds the Shortbow and the Arrows beside the Longbow and the Greater Frost
+        // The kit's launcher and ammunition, never the other template's or an older build's (an Archer built before holds the Shortbow and the Arrows beside the Longbow and the Greater Frost
         // Arrows): the lookup is by the kit's wcid, so both held means the kit's is chosen; a wielded launcher or ammunition of another class goes to the pack first (ammunition first).
         var launcherWcid = _template.Kit.LauncherWcid;
         var launcherName = _template.Kit.ItemOf(launcherWcid)?.Item.Name ?? "launcher";
@@ -1276,7 +1302,7 @@ public sealed partial class HuntScenario : IScenario
             return Send(session, $"wield the {launcherName} 0x{bow:X8}", session.Actions.Wield(bow, EquipMask.MissileWeapon, ActionSource.Automation), "swap", fatal: true);
         }
 
-        // Live round 3: the fighter-build top-up had added arrows as a second stack, and the wield of the first one found was never seen in the read model. Every Arrow stack is merged into the largest, which is
+        // A fighter-build top-up can add arrows as a second stack, and the wield of the first one found was never seen in the read model. Every Arrow stack is merged into the largest, which is
         // then wielded by its guid and checked by that guid (ACE: Player_Inventory.cs HandleActionStackableMerge; the merge is the tracker's, waited for by the step).
         var stacks = ArrowStacks(session);
         if (stacks.Count == 0)
@@ -1325,9 +1351,11 @@ public sealed partial class HuntScenario : IScenario
             return waiting;
         }
 
-        // The template's state (the Mace wielded; no launcher and no ammunition wielded) whatever the run did: the END STATE is read, not _swapped (1.2's fix), and a half-done swap is repaired the same way: a launcher
-        // that is still wielded is moved to the pack by ITS guid from the equipped list, and waited for, before the Mace is wielded (ACE refuses a melee weapon while a launcher is wielded; live round 4 saw that
-        // refusal, WeenieError 0, after the lookup had missed the wielded Shortbow). The ammunition goes first, the swap's stack when it is wielded (M4 3.1 fix2; every step is logged).
+        // The template's state (the Mace wielded; no launcher and no ammunition wielded) whatever the run did: the END
+        // STATE is read, not _swapped, and a half-done swap is repaired the same way. A launcher that is still wielded
+        // is moved to the pack by ITS guid from the equipped list, and waited for, before the Mace is wielded (ACE
+        // refuses a melee weapon while a launcher is wielded: WeenieError 0, seen live after the lookup had missed the
+        // wielded Shortbow). The ammunition goes first, the swap's stack when it is wielded. Every step is logged.
         var state = session.State;
         var ammunition = FighterItems.WieldedAmmunition(state, _arrowStack);
         if (ammunition != 0)
@@ -1504,7 +1532,7 @@ public sealed partial class HuntScenario : IScenario
         var listed = missile ? MissileRange : MeleeRange;
         if (OnFoot && SearchTimeUp(session))
         {
-            // FC-a3: the search on foot is bounded by the hunt's own time; a search that found nothing in it fails by the acquire's name, not the time's.
+            // The search on foot is bounded by the hunt's own time; a search that found nothing in it fails by the acquire's name, not the time's.
             return Fail(session, NoCreature(listed) + string.Create(CultureInfo.InvariantCulture, $"; the hunt's {_options.Seconds:0.#} s ran out while it searched ({_seeks} seek(s))"));
         }
 
@@ -1557,7 +1585,7 @@ public sealed partial class HuntScenario : IScenario
         !double.IsNaN(_huntStart) && _clock - _huntStart > _options.Seconds && !KillsDone() && !(HealthShare(session) is { } share && share < RetreatShareFor(_options.Weapon));
 
     /// <summary>
-    /// The seek (M4 P4 seek): nothing of the band is in the acquire range, but the client holds every creature ACE sent it (the 3x3 landblocks around the player). The nearest creature of the ground's table in its band,
+    /// The seek: nothing of the band is in the acquire range, but the client holds every creature ACE sent it (the 3x3 landblocks around the player). The nearest creature of the ground's table in its band,
     /// outdoors and within <see cref="SeekRadiusMetres"/> of the ground's current cell, that this run has not sought, is gone to: <c>place loc</c> to a dry point at the weapon's distance from it (the side the player is
     /// on first, then around it), facing it, then the acquire runs as ever. A creature with no dry point is skipped. False when there is none (the fixed cells follow).
     /// </summary>
@@ -1708,7 +1736,7 @@ public sealed partial class HuntScenario : IScenario
         {
             if (KillsDone())
             {
-                // P4 g4: the Archer reached its kills, then a creature kept hitting it while it looted; a retreat after the goal ends the hunt as done.
+                // A retreat after the kills goal ends the hunt as done (a creature can keep hitting the archer while it loots).
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"retreat: the health fell to {share * 100:0}% (under {RetreatShareFor(_options.Weapon) * 100:0}%) after the goal ({_tally.Kills} kill(s)); ending the hunt and returning{(_defending ? $" (the fight-back ends with the retreat after {_foughtBack.Count} attacker(s); the next station's pre-check is the fallback)" : string.Empty)}"));
                 return Succeed(session);
             }
@@ -1760,7 +1788,7 @@ public sealed partial class HuntScenario : IScenario
 
         if (session.Attack.Active)
         {
-            // A sequence still runs: an Attack now would be queued and lost when its Done lands. The wait is bounded (review 1.2-R4): a lost final 01A7, or a sequence left Active, would stall the hunt silently.
+            // A sequence still runs: an Attack now would be queued and lost when its Done lands. The wait is bounded: a lost final 01A7, or a sequence left Active, would stall the hunt silently.
             if (double.IsNaN(_activeSince))
             {
                 _activeSince = _clock;
@@ -1891,7 +1919,7 @@ public sealed partial class HuntScenario : IScenario
     /// Whether the hunt has its kills: the count reached and at least one damage line. ACE writes no damage line for a lethal blow
     /// (<c>W/Player_Combat.cs</c>: 01AD, never 01B1), so a first swing that kills leaves <c>damage_dealt</c> 0 and the judge
     /// (<c>kills&gt;=1 damage_dealt&gt;0</c>) would fail on a good kill: the hunt goes on, within its seconds limit, until a damage line, as
-    /// the M3 fight loop does (<see cref="FightScenario"/>, 3.1-R1). Found at item 1.2's live smoke (a one-shot kill, <c>damage_dealt=0</c>).
+    /// the fight loop (<see cref="FightScenario"/>) does.
     /// </summary>
     private bool KillsDone()
     {
@@ -1907,7 +1935,7 @@ public sealed partial class HuntScenario : IScenario
 
         if (_oneBlowKills > 0)
         {
-            // P5a round 3: the kills' own notices are the damage's evidence when a kill was one lethal blow (ACE: no damage line for it, Player_Combat.cs 157). Hunting on for a damage line never ends for a fighter that
+            // The kills' own notices are the damage's evidence when a kill was one lethal blow (ACE: no damage line for it, Player_Combat.cs 157). Hunting on for a damage line never ends for a fighter that
             // out-levels the ground: the Brawler hunted 13 kills for a goal of 3 and emptied the belt.
             if (!_oneBlowLogged)
             {
@@ -1933,7 +1961,7 @@ public sealed partial class HuntScenario : IScenario
         _corpseGuid = 0;
         if (_options.OpenCorpse && _tally.Kills > _killsAtTarget)
         {
-            // M4 2.1 s4a: the kill's corpse is opened at once (capture C2: ACE accepts the open in the combat stance), listed, looted by the rule (M4 2.2 s0: --loot, CorpseLooter) and closed once the loot is done and the attack's last 01A7 is in.
+            // The kill's corpse is opened at once (capture C2: ACE accepts the open in the combat stance), listed, looted by the rule (--loot, CorpseLooter) and closed once the loot is done and the attack's last 01A7 is in.
             _corpse = CorpsePhase.Seek;
             _corpsesBefore.Clear();
             foreach (var o in session.State.Objects.All)
@@ -1987,7 +2015,7 @@ public sealed partial class HuntScenario : IScenario
         return guid != 0;
     }
 
-    /// <summary>M4 P5b fix FA (P5b-R1): steps the travel to the corpse; at the arrival the open is sent; a failed or overlong walk gives the corpse up (counted in <c>corpses_refused</c>, never a failure).</summary>
+    /// <summary>Steps the travel to the corpse; at the arrival the open is sent; a failed or overlong walk gives the corpse up (counted in <c>corpses_refused</c>, never a failure).</summary>
     private bool StepCorpseApproach(IGameSessionView session)
     {
         var leg = _corpseLeg!;
@@ -2070,7 +2098,7 @@ public sealed partial class HuntScenario : IScenario
     }
 
     /// <summary>
-    /// M4 2.2 fix2 R15: called by the game's leg while it holds the scenario for a review frame (the hunt's <c>corpse</c> frame holds it for up to <c>HuntUiShotPlan.CorpseHoldSeconds</c>). The scenario is not stepped then, so the
+    /// Called by the game's leg while it holds the scenario for a review frame (the hunt's <c>corpse</c> frame holds it for up to <c>HuntUiShotPlan.CorpseHoldSeconds</c>). The scenario is not stepped then, so the
     /// retreat rule and the hunt's seconds would go unchecked; this runs only those two guards and, when one fires with a corpse sequence under way, abandons the sequence exactly as <see cref="StepCorpse"/> does. Nothing else of the
     /// hunt is stepped and nothing is sent but the close of an open view.
     /// </summary>
@@ -2119,7 +2147,7 @@ public sealed partial class HuntScenario : IScenario
                     var away = Distance(session, corpse);
                     if (OnFoot && session.State.Objects.TryGet(corpse, out var body) && body.Position is { } lies && !(away <= CorpseReachMetres))
                     {
-                        // P5b-R1: the travel first (an object goal within reach), so the open needs no walk-to-use of ACE's that a headless body might not follow.
+                        // The travel first (an object goal within reach), so the open needs no walk-to-use of ACE's that a headless body might not follow.
                         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corpse: 0x{corpse:X8} appeared {_clock - _stageStart:0.00} s after the kill, {away:0.#} m away; travel to it within {CorpseReachMetres:0.#} m before the open"));
                         _corpseLeg?.Dispose();
                         _corpseLeg = _travel.GoTo(session, new TravelRequest(CorpseGoal(lies), TravelPurpose.Corpse, corpse, CorpseReachMetres), _clock);
@@ -2166,7 +2194,7 @@ public sealed partial class HuntScenario : IScenario
                 {
                     if (session.State.Containers.Viewed is { } viewed && viewed.Guid == _corpseGuid)
                     {
-                        // M4 2.2 s0: the loot runs between the listing and the close, one pick-up at a time; the lane holds the busy chain (capture: about 2.8 s per item from a corpse).
+                        // The loot runs between the listing and the close, one pick-up at a time; the lane holds the busy chain (capture: about 2.8 s per item from a corpse).
                         _looter = new CorpseLooter(_log, LogCategory, _corpseGuid, _lootRules);
                         _log.Info(LogCategory, "corpse: looting " + _corpseGuid.ToString("X8", CultureInfo.InvariantCulture) + " with the rule: " + _lootRules.Describe() + (_lootRules.MaskNote.Length == 0 ? string.Empty : "; " + _lootRules.MaskNote));
                         _corpse = CorpsePhase.Looting;
@@ -2174,7 +2202,7 @@ public sealed partial class HuntScenario : IScenario
                     }
                     else
                     {
-                        // M4 2.2 fix R9: --loot is on but the open view is not the kill's corpse (another container, or none): no loop starts, the sequence closes the corpse with nothing taken. Said, not silent.
+                        // --loot is on but the open view is not the kill's corpse (another container, or none): no loop starts, the sequence closes the corpse with nothing taken. Said, not silent.
                         _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corpse: --loot is on but the viewed container is {(session.State.Containers.Viewed is { } other ? "0x" + other.Guid.ToString("X8", CultureInfo.InvariantCulture) : "none")}, not the corpse 0x{_corpseGuid:X8}; the loot did not start"));
                     }
                 }
@@ -2216,7 +2244,7 @@ public sealed partial class HuntScenario : IScenario
 
     /// <summary>
     /// Adds a finished (or abandoned) loot loop's counts to the tally and, once per run, names the stacking gap that remains: ACE never merges at pick-up, the shared looter merges a looted stackable into a held stack of its class
-    /// (M5 7, <see cref="CorpseLooter.StackMerges"/>), and a stack beside a held one that was not merged (a refused merge, no room, an equipped stack) stays separate (<c>TODO(m4-loot-merge-stacks)</c>).
+    /// (<see cref="CorpseLooter.StackMerges"/>), and a stack beside a held one that was not merged (a refused merge, no room, an equipped stack) stays separate (<c>TODO(m4-loot-merge-stacks)</c>).
     /// </summary>
     private void FoldLoot(CorpseLooter looter)
     {
@@ -2229,7 +2257,7 @@ public sealed partial class HuntScenario : IScenario
     }
 
     /// <summary>
-    /// M4 2.2 fix R3: steps an abandoned loop that still has a pick-up in flight (it sends nothing new) and adds the outcome to the tally when it settles, so <c>looted=</c> does not read one low after a retreat. The pick-up's own
+    /// Steps an abandoned loop that still has a pick-up in flight (it sends nothing new) and adds the outcome to the tally when it settles, so <c>looted=</c> does not read one low after a retreat. The pick-up's own
     /// 25 s timeout ends it at the latest.
     /// </summary>
     private void StepLootDrain(IGameSessionView session)
@@ -2254,7 +2282,7 @@ public sealed partial class HuntScenario : IScenario
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: the pick-up in flight at the abandon is counted: looted={drain.Looted} ({late} after the abandon; refused={drain.Refused} timed_out={drain.TimedOut})"));
     }
 
-    /// <summary>An open abandoned in flight (the retreat rule or the hunt's time came): when it lands Confirmed, the view is closed fire-and-forget as the Opened branch does (2.1-R10), so ACE does not keep it open to the logout.</summary>
+    /// <summary>An open abandoned in flight (the retreat rule or the hunt's time came): when it lands Confirmed, the view is closed fire-and-forget as the Opened branch does, so ACE does not keep it open to the logout.</summary>
     private void PollAbandonedOpen(IGameSessionView session)
     {
         if (_abandonedOpen is not { Outcome: { } done })
@@ -2334,7 +2362,7 @@ public sealed partial class HuntScenario : IScenario
     }
 
     /// <summary>
-    /// The source of a CancelAttack (M5 4 h2, <c>m5-hunt-host-sends</c>): the hunt's sends are <see cref="ActionSource.Automation"/>, so the kill switch stops them, but a cancel is the stop the switch itself wants. ACE repeats a melee
+    /// The source of a CancelAttack: the hunt's sends are <see cref="ActionSource.Automation"/>, so the kill switch stops them, but a cancel is the stop the switch itself wants. ACE repeats a melee
     /// or missile sequence until it is cancelled (W/Player_Melee.cs 240-250), so while the switch is on the cancel goes as the host's own safety action; refused, it would leave the swing repeating on the server.
     /// </summary>
     private static ActionSource CancelSource(IGameSessionView session) => session.Actions.KillSwitch ? ActionSource.Host : ActionSource.Automation;
@@ -2350,12 +2378,12 @@ public sealed partial class HuntScenario : IScenario
         return Enter("acquire");
     }
 
-    // ------------------------------------------------------------------------------------------------ the journey's hunt (M4 P5b lane J2a): stages, the sight goal, the keeper
+    // ------------------------------------------------------------------------------------------------ the journey's hunt stages, the sight goal, the keeper
 
-    /// <summary>The limit on one travel leg that is not a place (a run, a recall), in session seconds: the runner's own Blocked and Failed end a leg first (the belt's 1,028 m run took 136 s in P5a S5).</summary>
+    /// <summary>The limit on one travel leg that is not a place (a run, a recall), in session seconds: the runner's own Blocked and Failed end a leg first (the belt's 1,028 m run took 136 s).</summary>
     public const double TravelLegSeconds = 900;
 
-    /// <summary>The range of a melee seek's object goal: the runner brings the player within 10 m of the creature with a clear line, and ACE's own melee approach (its 15 m cap) finishes it (M4 P5b 3.2's Yielding).</summary>
+    /// <summary>The range of a melee seek's object goal: the runner brings the player within 10 m of the creature with a clear line, and ACE's own melee approach (its 15 m cap) finishes it.</summary>
     public const double SeekGoalMetres = 10;
 
     /// <summary>The distance within which the target counts as in reach for the in-fight potion (the keeper drinks only with the target out of reach): a melee creature's reach and a little.</summary>
@@ -2411,7 +2439,7 @@ public sealed partial class HuntScenario : IScenario
     }
 
     /// <summary>
-    /// The missile pick on foot (closes <c>m4-missile-clear-line</c> in a journey): the travel seam brings the player to an object goal with a clear line of sight within the bow's acquire range of the picked creature (no move
+    /// The missile pick on foot in a journey: the travel seam brings the player to an object goal with a clear line of sight within the bow's acquire range of the picked creature (no move
     /// when it already has one), then the fight starts. A failed way skips the target in this cell.
     /// </summary>
     private ScenarioStatus SightGoal(IGameSessionView session, uint guid)
@@ -2448,7 +2476,7 @@ public sealed partial class HuntScenario : IScenario
     }
 
     /// <summary>
-    /// The keeper in the fight (M4 P5b contract 6; P5a C2): while an in-fight potion settles the attack waits; under the keeper's in-fight threshold with the target out of reach it drinks; and its
+    /// The keeper in the fight: while an in-fight potion settles the attack waits; under the keeper's in-fight threshold with the target out of reach it drinks; and its
     /// <see cref="VitalsKeeper.MayAttack"/> gates the attack (a refusal delays it, logged once per run of refusals). Null: the attack goes ahead.
     /// </summary>
     private ScenarioStatus? KeeperGate(IGameSessionView session, VitalsKeeper keeper)
@@ -2605,7 +2633,7 @@ public sealed partial class HuntScenario : IScenario
     // ------------------------------------------------------------------------------------------------ teleports
 
     /// <summary>
-    /// Starts a travel through the seam (M4 P5b 3.4; the hunt's one choke point): the request carries the purpose (the seam picks the means) and, for an object goal, the guid, the range and whether a clear line of sight is
+    /// Starts a travel through the seam (the hunt's one choke point): the request carries the purpose (the seam picks the means) and, for an object goal, the guid, the range and whether a clear line of sight is
     /// needed. With the default <see cref="PlaceTravel"/> it is today's <c>Tools.Place</c>.
     /// </summary>
     private void BeginPlace(IGameSessionView session, TeleportDestination destination, string next, bool home, TravelPurpose purpose, uint objectGuid = 0, double range = 0, bool needSight = false, bool soft = false)
@@ -2696,7 +2724,7 @@ public sealed partial class HuntScenario : IScenario
         _leg = null;
     }
 
-    /// <summary>The travel failed: <paramref name="sightless"/> is the leg's typed end (<see cref="ITravelLeg.ArrivedWithoutSight"/>, P5b-R5), true for a run that reached its range without the clear line it needed.</summary>
+    /// <summary>The travel failed: <paramref name="sightless"/> is the leg's typed end (<see cref="ITravelLeg.ArrivedWithoutSight"/>), true for a run that reached its range without the clear line it needed.</summary>
     private ScenarioStatus PlaceFailed(IGameSessionView session, string why, bool sightless = false)
     {
         if (_placeSoft)
@@ -2715,7 +2743,7 @@ public sealed partial class HuntScenario : IScenario
 
         if (_placeSeek && sightless)
         {
-            // F3-1: a seek that ended within its range but without a clear line (the run's ArrivedWithoutSight) is not a failed travel: the hunt goes on as it does when a missile pick has no clear line,
+            // A seek that ended within its range but without a clear line (the run's ArrivedWithoutSight) is not a failed travel: the hunt goes on as it does when a missile pick has no clear line,
             // the target is skipped in this cell and the next is picked (bounded by MaxSeeks and the tried set); only Blocked and Failed legs take the failure path below.
             _placeSeek = false;
             _sightless++;
@@ -2752,7 +2780,7 @@ public sealed partial class HuntScenario : IScenario
 
     /// <summary>
     /// Every 01A7 is published as an <see cref="AttackChanged"/>: a sequence that ended with a code before any swing began (the number is still the send's) is an approach that ACE cancelled; the hunt reacts at once
-    /// instead of waiting <see cref="SequenceBeginSeconds"/> (the live melee round 2: 028A 0x003D then 01A7 0x0036, 3 s after the send).
+    /// instead of waiting <see cref="SequenceBeginSeconds"/> (live: 028A 0x003D then 01A7 0x0036, 3 s after the send).
     /// </summary>
     private void OnAttackChanged(in AttackChanged e)
     {
@@ -2774,7 +2802,7 @@ public sealed partial class HuntScenario : IScenario
 
     /// <summary>
     /// How far the client's own body is from the target, in metres: the follower's position when there is one (ACE's approach moves that body, and the session's own position does not move
-    /// from the client's side: live round 3), else the session's player position.
+    /// from the client's side: seen live), else the session's player position.
     /// </summary>
     private double Distance(IGameSessionView session, uint target)
     {

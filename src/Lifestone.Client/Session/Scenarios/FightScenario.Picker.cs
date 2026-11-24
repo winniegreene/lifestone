@@ -44,6 +44,9 @@ public sealed partial class FightScenario
     private uint _staminaDrainGuid; // M5 7 F15 (7-F4): the target, the stamina before and the gain expected of the drain in flight (the measure's three inputs)
     private uint _staminaDrainBefore;
     private double _staminaDrainExpected;
+    private double _staminaDrainLoss; // M6 sprint (docs/session.md section 190): the level's LossPercent, for what the drain took from its source (SourceLoss)
+    private TargetStaminaSource _snapStaminaSource; // M6 sprint: where the snapshot's target stamina came from (StaminaOf)
+    private bool _boostModNoted;
     private readonly Dictionary<uint, double> _staminaDrainYield = []; // the share of the expected gain the last drain on a target measured; under StaminaDrainMinYieldShare the target is set aside for this drain
 
     /// <summary>M5 7 F15 (7-F4): the share of its expected gain under which a measured Drain Stamina Other sets that target aside for the drain (Lifestone's own; ACE writes "You gain 0 points" for a target with no stamina left).</summary>
@@ -125,16 +128,12 @@ public sealed partial class FightScenario
             pick = picker.Decide(in _snap, clock);
         }
 
-        if (pick.Kind == FightMoveKind.DrainHealth && !DrainAttackBeatsHealSelf(session, guid, pick.Level))
-        {
-            // M5 7 F21 (D92, the owner): a drain is cast only when it would help more than Heal Self; the drain the model scores under it is never cast, so the picker decides again without the drains.
-            (_snap.DrainVI, _snap.DrainVII) = (false, false);
-            pick = picker.Decide(in _snap, clock);
-        }
+        // M5 7 F21 (D92): a drain only when it beats Heal Self; M6 sprint (m6-pick-priced, docs/session.md section 163): a move dearer than the bolt in hand only when the way out admits its own price (FightScenario.PickGate.cs).
+        pick = PricedPick(session, clock, guid, pick);
 
         switch (pick.Kind)
         {
-            case FightMoveKind.DrainHealth when StartDrainAttack(session, clock, guid, pick.Level):
+            case FightMoveKind.DrainHealth when StartDrainAttack(session, clock, guid, pick.Level, pick.WholeGive):
                 picker.Count(pick.Spell);
                 return true;
 
@@ -255,7 +254,7 @@ public sealed partial class FightScenario
         (s.TargetHealthSource, s.TargetHealthAge, s.TargetHealthUnknown) = (known ? TargetHealthModel.Name(healthSource) : null, healthAge, !known);
         s.DrainOffWhy = _live.DrainOff(guid, out var offWhy) ? offWhy : null;
         s.TargetHealthDrainResistance = DrainResistOf(target.Weenie.WeenieClassId, target.Name); // M6 14 drain resistance: the drains' and Harm Other's share (FightDebuffs), and no drain offered at 0
-        s.TargetStamina = 0; // TODO(f10-target-stamina): the profile carries no stamina; the attack picker does not read it
+        s.TargetStamina = StaminaOf(session, guid, target.Weenie.WeenieClassId, target.Name, out _snapStaminaSource) ?? 0; // M6 sprint (f10-target-stamina closed, docs/session.md section 190): the one stamina read (its appraisal, else its kind's full stamina less her drains); only Drain Stamina Other reads it
         FightPicker.FillTargetStats(ref s, GroundTargetOf(target.Weenie.WeenieClassId)); // M6 3 a2: the profile's attributes and swing for this creature, zero when it has none (the debuffs that read them are skipped, named)
         var cap = LevelCapFor(q);
         s.DebuffLevel = Math.Clamp(cap, 1, 7); // M6 1 f: the bolt's cap at this moment (slice a sets it from the ladder; the fight only reads it)
@@ -498,7 +497,7 @@ public sealed partial class FightScenario
     /// </summary>
     private bool DrainAttackBeatsHealSelf(IGameSessionView session, uint guid, int level)
     {
-        var id = level == 7 ? 2328u : 1242u;
+        var id = DrainAttackSpellId(level);
         var levels = _drain.Levels;
         for (var i = 0; i < levels.Length; i++)
         {
@@ -515,10 +514,10 @@ public sealed partial class FightScenario
         return true;
     }
 
-    /// <summary>Starts Drain Health Other as an attack at <paramref name="level"/> (6 or 7) on <paramref name="guid"/>.</summary>
-    private bool StartDrainAttack(IGameSessionView session, double clock, uint guid, int level)
+    /// <summary>Starts Drain Health Other as an attack at <paramref name="level"/> (6 or 7) on <paramref name="guid"/>; <paramref name="wholeGive"/> is the picker's whole give at the target, which fits her missing health (M6 drain fits).</summary>
+    private bool StartDrainAttack(IGameSessionView session, double clock, uint guid, int level, uint wholeGive)
     {
-        var id = level == 7 ? 2328u : 1242u;
+        var id = DrainAttackSpellId(level);
         var levels = _drain.Levels;
         for (var i = 0; i < levels.Length; i++)
         {
@@ -526,7 +525,9 @@ public sealed partial class FightScenario
             {
                 _killMark = _tally.Kills;
                 _targetKillMark = _tally.TargetKills;
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"health: drain as an attack: {levels[i].Info.Name} on 0x{guid:X8}"));
+                // M6 drain fits (docs/session.md section 126): the check before, with the numbers the picker read (its whole give at the target fits her missing health; the check after is the landed line and the measured yield).
+                var missing = _snap.HealthMax > _snap.Health ? _snap.HealthMax - _snap.Health : 0u;
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"health: drain as an attack: {levels[i].Info.Name} on 0x{guid:X8}: its whole give {wholeGive} fits the {missing} health missing (health {_snap.Health}/{_snap.HealthMax}, the target at {_snap.TargetHealthFraction:P0} of {_snap.TargetMaxHealth:0})"));
                 BeginYield(session, i, guid, clock);
                 _drain.Start(session, i, guid, clock, attack: true);
                 NoteDrainStart(session, clock);
@@ -656,11 +657,15 @@ public sealed partial class FightScenario
             return false;
         }
 
+        // M6 sprint (f10-target-stamina closed, docs/session.md section 190): the target's stamina is the one read's (FillSnapshot: StaminaOf), never the cap taken as binding; a target nothing tells, or one drained dry by her
+        // count, is passed over by name and Revitalize Self stands.
+        var targetName = target.Name ?? "creature";
         if (_snap.TargetStamina <= 0)
         {
-            // TODO(f10-target-stamina): the ground profile gives no stamina for the target; taken as enough for the cap to bind (named, as F7 names an unknown target's health).
-            _snap.TargetStamina = drain.TransferCap / drain.Proportion;
-            NoteStaminaDrain("pick: TODO(f10-target-stamina): the target's stamina is unknown; Drain Stamina Other is scored with the cap binding");
+            NoteStaminaDrain(_snapStaminaSource == TargetStaminaSource.None
+                ? string.Create(CultureInfo.InvariantCulture, $"pick: TODO(m6-target-stamina-unread): Drain Stamina Other passes over {targetName} 0x{_target:X8}: nothing tells its stamina (no appraisal, no creature of its kind read, no bestiary maximum); Revitalize Self")
+                : string.Create(CultureInfo.InvariantCulture, $"pick: Drain Stamina Other passes over {targetName} 0x{_target:X8}: it holds no stamina by its read ({StaminaSourceText(_snapStaminaSource)}); Revitalize Self"));
+            return false;
         }
 
         var revitalize = _refill.Levels[refillIndex];
@@ -675,12 +680,22 @@ public sealed partial class FightScenario
 
         var revitalizeMana = ManaConversionModel.ExpectedCost(revitalize.BaseMana, revitalize.Power, _manaConversion);
         var mana = ManaConversionModel.ExpectedCost(drain.BaseMana, drain.Power, _manaConversion);
-        if (_snap.Mana < mana || !Picker.StaminaDrainWinsMeasured(in _snap, in drain, boost, GearCasts.Chance(life, revitalize.Power), revitalizeMana, yieldShare, out var drainRate, out var revitalizeRate, out var gainIfLanded))
+        if (_snap.Mana < mana)
         {
+            NoteStaminaDrain(string.Create(CultureInfo.InvariantCulture, $"pick: {info.Name} is not cast on {targetName} 0x{_target:X8}: mana {_snap.Mana} under its {mana:0.#}; Revitalize Self"));
             return false;
         }
 
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"pick: {info.Name} on {target.Name ?? "creature"} 0x{_target:X8} | stamina {drainRate:0.0} a second vs Revitalize Self {revitalizeRate:0.0} | hit {FightDebuffs.Chance(life, _snap.TargetMagicDefense) * 100:0}% | mana {mana:0.#} | why the stamina floor: the drain refills faster"));
+        var wins = Picker.StaminaDrainWinsMeasured(in _snap, in drain, boost, GearCasts.Chance(life, revitalize.Power), revitalizeMana, yieldShare, out var drainRate, out var revitalizeRate, out var gainIfLanded);
+        var holds = string.Create(CultureInfo.InvariantCulture, $"it holds {_snap.TargetStamina:0} ({StaminaSourceText(_snapStaminaSource)})");
+        if (!wins)
+        {
+            // M6 sprint: the check before the act says why Revitalize Self stands (the floor said nothing when the drain lost: runs 9-11 logged 69 cap-binding scores and 69 Revitalize Selfs after them, none with its numbers)
+            NoteStaminaDrain(string.Create(CultureInfo.InvariantCulture, $"pick: {info.Name} on {targetName} 0x{_target:X8} does not win the stamina floor | stamina {drainRate:0.0} a second vs Revitalize Self {revitalizeRate:0.0} | {holds} | Revitalize Self"));
+            return false;
+        }
+
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"pick: {info.Name} on {targetName} 0x{_target:X8} | stamina {drainRate:0.0} a second vs Revitalize Self {revitalizeRate:0.0} | {holds} | hit {FightDebuffs.Chance(life, _snap.TargetMagicDefense) * 100:0}% | mana {mana:0.#} | why the stamina floor: the drain refills faster"));
         StartStaminaDrain(session, clock, _target, line, index, info.Name, stamina, gainIfLanded);
         return true;
     }
@@ -702,6 +717,7 @@ public sealed partial class FightScenario
         _staminaDrainCast ??= new CastAttempt(session.Actions, session.State, _log, _spells);
         _staminaDrainProof ??= new CastChatProof(session.State, _spells);
         (_staminaDrainGuid, _staminaDrainBefore, _staminaDrainExpected) = (guid, stamina, gainIfLanded);
+        _staminaDrainLoss = Picker.Rows.Find(DebuffKind.DrainStaminaOther, index + 1) is { } row ? row.LossPercent : 0; // M6 sprint: what it takes from the source (SourceLoss); both callers found this row before they sent it
         _staminaAskAt.Remove(guid); // M6 7 AN: its stamina is read again after the cast
         _staminaDrainCast.Start(new CastRequest { Levels = _staminaDrainIds, Index = index, Target = guid, Rules = StaminaDrainRules, Purpose = "fight stamina drain", Proof = _staminaDrainProof }, clock);
         _manaPhase = ManaPhase.StaminaDrain;
@@ -724,12 +740,18 @@ public sealed partial class FightScenario
             return Fail(session, "fight: the Drain Stamina Other cast was not carried out: " + (cast.LastOutcome is { } stopped ? Describe(stopped) : end + ": " + report.Why));
         }
 
+        if (StanceRefused(session, clock, end, cast.LastOutcome, "the Drain Stamina Other"))
+        {
+            _manaPhase = ManaPhase.Decide; // M6 sprint (m6-stance-every-cast): the stamina drain is not set aside for it
+            return ScenarioStatus.Running;
+        }
+
         session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
         if (end.Succeeded())
         {
             _staminaDrains++;
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: Drain Stamina Other landed; stamina {stamina} of {staminaMax} now"));
-            MeasureStaminaDrain(stamina);
+            MeasureStaminaDrain(stamina, session.State.Appraisals.Sequence);
         }
         else if (end is not (CastEnd.Resisted or CastEnd.InTheAir)) // M6 14 airborne: held in the air is the moment's: the drain is not set aside
         {
@@ -747,25 +769,43 @@ public sealed partial class FightScenario
     /// M5 7 F15 (7-F4): the landed drain's gain is the stamina after minus the stamina before. ACE writes its landing line even when the target had nothing to give ("You gain 0 points", WorldObject_Magic.cs 855), so the line proves
     /// the cast, not the yield. The share of the expected gain is kept for that target: scoring uses it, and a share under <see cref="StaminaDrainMinYieldShare"/> sets the target aside for the drain (Revitalize Self takes over).
     /// </summary>
-    private void MeasureStaminaDrain(uint stamina)
+    /// <param name="stamina">Her stamina after the landing.</param>
+    /// <param name="appraisalSequence">M6 sprint: the appraisal sequence at the landing; a reading of the target the server gave before it is stale (<see cref="StaminaOf"/>).</param>
+    private void MeasureStaminaDrain(uint stamina, long appraisalSequence)
     {
         if (_staminaDrainGuid == 0 || _staminaDrainExpected <= 0)
         {
             return;
         }
 
-        NoteStaminaDrainYield(_staminaDrainGuid, _staminaDrainBefore, _staminaDrainExpected, stamina);
+        _drainedAtSequence[_staminaDrainGuid] = appraisalSequence;
+        NoteStaminaDrainYield(_staminaDrainGuid, _staminaDrainBefore, _staminaDrainExpected, stamina, _staminaDrainLoss);
         _staminaDrainGuid = 0;
     }
 
-    /// <summary>Keeps the measured share of one landed drain (the stamina after minus before, over the expected gain) for its target and logs it; the seam the tests drive.</summary>
-    internal void NoteStaminaDrainYield(uint guid, uint before, double expected, uint after)
+    /// <summary>
+    /// Keeps the measured share of one landed drain (the stamina after minus before, over the expected gain) for its target and logs it; the seam the tests drive. M6 sprint (docs/session.md section 190): what it took from the
+    /// target is counted by ACE's transfer (<see cref="SourceLoss"/>), not as her gain: an unread creature's stamina is its kind's full stamina less that count.
+    /// </summary>
+    /// <param name="guid">The target.</param>
+    /// <param name="before">Her stamina before the cast.</param>
+    /// <param name="expected">The gain the cast was read to give.</param>
+    /// <param name="after">Her stamina after it.</param>
+    /// <param name="lossPercent">The level's LossPercent (0: a gain counted whole).</param>
+    internal void NoteStaminaDrainYield(uint guid, uint before, double expected, uint after, double lossPercent = 0)
     {
         var gain = after > before ? after - before : 0u;
         var share = Math.Clamp(gain / expected, 0, 1);
         _staminaDrainYield[guid] = share;
-        _drainedFrom[guid] = _drainedFrom.GetValueOrDefault(guid) + gain; // M6 14: an unread creature's assumed stamina is its kind's read less this
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: Drain Stamina Other on 0x{guid:X8} gave {gain} stamina of the {expected:0.#} expected ({share:P0}){(share < StaminaDrainMinYieldShare ? "; set aside for this target: Revitalize Self takes over" : string.Empty)}"));
+        var taken = SourceLoss(gain, lossPercent);
+        _drainedFrom[guid] = _drainedFrom.GetValueOrDefault(guid) + taken;
+        if (!_boostModNoted)
+        {
+            _boostModNoted = true;
+            _log.Info(LogCategory, "mana: TODO(m6-stamina-boost-mod): what a drain took from its target is her gain over 1 less its loss with her own boost modifier at ACE's 1 (her ResistStaminaBoost and healing rating are not read; Creature_Properties.cs:209-210); logged once a fight");
+        }
+
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana: Drain Stamina Other on 0x{guid:X8} gave {gain} stamina of the {expected:0.#} expected ({share:P0}); it took {taken} from the target (her gain over 1 less the loss {lossPercent:0.##}), {_drainedFrom[guid]} this fight{(share < StaminaDrainMinYieldShare ? "; set aside for this target: Revitalize Self takes over" : string.Empty)}"));
     }
 
     /// <summary>True when the last measured drain on <paramref name="guid"/> gave under <see cref="StaminaDrainMinYieldShare"/> of its expected gain: the drain is set aside for that target.</summary>
@@ -785,6 +825,7 @@ public sealed partial class FightScenario
             {
                 _staminaDrainYield.Remove(guid);
                 _drainedFrom.Remove(guid);
+                _drainedAtSequence.Remove(guid);
                 return; // one a frame: no allocation, the next frame takes the next
             }
         }

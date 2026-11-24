@@ -16,7 +16,9 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// Abode at 25, the Quarters at 42 and 59 and the Holding at 60 (M6 holding at 60, the owner's decision of 2026-11-20: from the level its entry portal admits; 65 by D135 before); with them down and nothing of her own up she is held back through every gate
 /// to the outskirts, by name; her own lines at what she casts without the bot open the gates to the Quarters but never the Holding's, which asks the bot's level VII. The move-on: the rung after the band's is taken before its band
 /// only when its portals admit her, its gate reads open and she is at least the plan's climber of its first level; one rung, never two; a run on it stays while that holds and leaves it when its gate shuts at the way out; the
-/// fight's read, the host's named rung and a corpse run follow it; and with no plan read, or a shut gate, or a portal that refuses, the band decides.
+/// fight's read, the host's named rung and a corpse run follow it; and with no plan read, or a shut gate, or a portal that refuses, the band decides. M6 barracks and armory (the owner's decision, 2026-11-21): the Abode 25-39, the
+/// Barracks from 40 and the Armory from 50, each from the level its entry portal admits, so neither is taken ahead of its band; the Armory's gate asks Armor Self and the protection at VI, which her own bought VI meets without the bot
+/// and her own V does not.
 /// </summary>
 public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
@@ -55,9 +57,11 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
     [InlineData(10, "burrow")] // by the Refuge's walk: the Town Network admits her from 10
     [InlineData(15, "lodge")] // the Facility Hub's tusker portals from 15
     [InlineData(25, "abode")] // on Flame Bolt V under the bot's lines
-    [InlineData(42, "quarters")]
-    [InlineData(59, "quarters")] // the Holding's entry admits her from 60
-    [InlineData(60, "holding")] // its gate asks the bot's level VII armour lines: they stand
+    [InlineData(39, "abode")]
+    [InlineData(40, "barracks")] // M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks' entry admits her from 40
+    [InlineData(49, "barracks")] // the Armory's entry admits her from 50
+    [InlineData(50, "armory")] // its gate asks Armor Self and the protection at VI: the bot's VII stands in
+    [InlineData(126, "armory")]
     public void With_the_bots_lines_up_a_fresh_climber_is_on_the_studys_rung(int level, string rung)
     {
         var choice = RungOwner.Decide(L, Ask(level, BotUp, plan: static l => 5000u)); // a plan she is never ahead of: the band decides
@@ -73,9 +77,9 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
     [InlineData(10, "burrow")]
     [InlineData(15, "lodge")]
     [InlineData(25, "abode")]
-    [InlineData(42, "quarters")]
-    [InlineData(59, "quarters")]
-    [InlineData(60, "holding")]
+    [InlineData(40, "barracks")]
+    [InlineData(49, "barracks")]
+    [InlineData(50, "armory")]
     public void With_the_bots_lines_down_and_nothing_of_her_own_up_she_is_held_back_through_every_gate(int level, string band)
     {
         var choice = RungOwner.Decide(L, Ask(level, BotDown));
@@ -88,9 +92,10 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
 
     [Theory]
     [InlineData(10, 3, "outskirts", 9, "gate-held:burrow")] // her own Armor Self III: the Burrow asks IV (the hold of 2026-11-06, without the bot)
-    [InlineData(42, 6, "quarters", 42, "band")] // her own VI meets the Abode's gate on the Quarters
-    [InlineData(60, 6, "quarters", 59, "gate-held:holding")] // the Holding rests on the bot: its VII holds her in the Quarters
-    public void Without_the_bot_her_own_lines_at_what_she_casts_open_the_gates_but_never_the_Holdings(int level, int own, string rung, int held, string reason)
+    [InlineData(40, 5, "barracks", 40, "band")] // M6 barracks and armory: her own V meets the Abode's lines on the Barracks
+    [InlineData(50, 5, "barracks", 49, "gate-held:armory")] // her own V holds her on the Barracks: the Armory asks VI
+    [InlineData(50, 6, "armory", 50, "band")] // her own VI (a level the scriveners sell) opens the Armory with no bot
+    public void Without_the_bot_her_own_lines_at_what_she_casts_open_the_gates_the_Armorys_at_VI(int level, int own, string rung, int held, string reason)
     {
         var buffs = new RungBuffRead(_ => own, _ => own);
         var choice = RungOwner.Decide(L, Ask(level, buffs, bot: false) with { Knows = (_, l) => l <= own });
@@ -124,10 +129,10 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
 
     [Theory]
     [InlineData(24, 199u, "strength: her base War Magic 199 is under the plan's 200 at abode's first level 25")] // the plan's own climber: the band moves her
-    [InlineData(29, 400u, "portal: no entry portal and route of tusker-quarters admit level 29")] // the hub's Quarters portal is MinLevel 30
-    [InlineData(59, 400u, "portal: no entry portal and route of tusker-holding admit level 59")] // the Holding's entry is MinLevel 60
+    [InlineData(39, 400u, "portal: no entry portal and route of tusker-barracks admit level 39")] // M6 barracks and armory: the Barracks' entry is MinLevel 40
+    [InlineData(49, 400u, "portal: no entry portal and route of tusker-armory admit level 49")] // the Armory's entry is MinLevel 50
     [InlineData(9, 400u, "portal: no entry portal and route of tusker-retreat admit level 9")] // the Town Network's island portals are MinLevel 10 (M6 retreat: the burrow rung's ground is the Tusker Retreat)
-    [InlineData(70, 400u, "band: holding is the last rung")]
+    [InlineData(70, 400u, "band: armory is the last rung")]
     [InlineData(3, 400u, "band: academy-and-chest is a quest rung")]
     public void The_move_on_ahead_names_the_rule_that_stops_it(int level, uint war, string why)
     {
@@ -142,33 +147,33 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
     [Fact]
     public void With_no_plan_read_no_rung_is_taken_ahead_and_the_portal_admitting_her_is_not_enough()
     {
-        // M6 holding at 60 (2026-11-20): the Holding's band starts at its portal's 60, so the case is the Quarters' (its portal admits 30, its band starts at 42)
-        Assert.Null(RungOwner.Ahead(L, 40, Climber(400), null, out var why));
+        // M6 barracks and armory (2026-11-21): the Barracks' and the Armory's bands start at their portals' 40 and 50, so the case is the Abode's (its portal admits 20, its band starts at 25)
+        Assert.Null(RungOwner.Ahead(L, 24, Climber(400), null, out var why));
         Assert.StartsWith("plan: ", why, StringComparison.Ordinal);
-        Assert.Equal("abode", RungOwner.Decide(L, Ask(40, BotUp, war: 400)).Decision.Rung?.Key); // the Quarters' portal admits 40, its gate is open: the band still holds her
+        Assert.Equal("cave", RungOwner.Decide(L, Ask(24, BotUp, war: 400)).Decision.Rung?.Key); // the Abode's portal admits 24, its gate is open: the band still holds her
 
-        Assert.Equal("quarters", RungOwner.Decide(L, Ask(40, BotUp, war: 400, plan: Plan(290))).Decision.Rung?.Key); // a climber over the plan of level 42 takes it at 40
-        Assert.Equal("ahead:quarters", RungOwner.Decide(L, Ask(40, BotUp, war: 400, plan: Plan(290))).Reason);
+        Assert.Equal("abode", RungOwner.Decide(L, Ask(24, BotUp, war: 400, plan: Plan(185))).Decision.Rung?.Key); // a climber over the plan of level 25 takes it at 24
+        Assert.Equal("ahead:abode", RungOwner.Decide(L, Ask(24, BotUp, war: 400, plan: Plan(185))).Reason);
     }
 
     [Fact]
     public void A_rung_held_by_its_approach_this_session_is_not_taken_ahead_of_its_band_and_its_own_band_still_takes_it_to_the_way_out()
     {
         // Live 2026-11-14 (the move-on loop): the caster spend raised her base War Magic to the plan's 290 at 63, the cycle's check took the Holding ahead of its band (then from 65), the way out held it by its approach
-        // (approach-costly), and the host's restart took it ahead again. Once held, no check takes it ahead; her band's rung stays hers. The Holding's band now starts at its portal's 60 (M6 holding at 60), so the rule is shown on
-        // the Quarters taken ahead from the Abode's band.
+        // (approach-costly), and the host's restart took it ahead again. Once held, no check takes it ahead; her band's rung stays hers. The Barracks' and the Armory's bands start at their portals' 40 and 50 (M6 barracks and
+        // armory), so the rule is shown on the Abode taken ahead from the Cave's band.
         var holds = new ApproachHolds();
-        Assert.Equal("quarters", RungOwner.Decide(L, Ask(40, BotUp, war: 400, plan: Plan(290)) with { AheadHeld = holds.IsHeld }).Decision.Rung?.Key); // nothing held yet: ahead
-        Assert.True(holds.Note("quarters", "approach-costly:quarters"));
-        Assert.False(holds.Note("quarters", "approach-costly:quarters")); // noted once
-        var held = RungOwner.Decide(L, Ask(40, BotUp, war: 400, plan: Plan(290)) with { AheadHeld = holds.IsHeld });
-        Assert.Equal("abode", held.Decision.Rung?.Key);
-        Assert.NotEqual("ahead:quarters", held.Reason);
+        Assert.Equal("abode", RungOwner.Decide(L, Ask(24, BotUp, war: 400, plan: Plan(185)) with { AheadHeld = holds.IsHeld }).Decision.Rung?.Key); // nothing held yet: ahead
+        Assert.True(holds.Note("abode", "approach-costly:abode"));
+        Assert.False(holds.Note("abode", "approach-costly:abode")); // noted once
+        var held = RungOwner.Decide(L, Ask(24, BotUp, war: 400, plan: Plan(185)) with { AheadHeld = holds.IsHeld });
+        Assert.Equal("cave", held.Decision.Rung?.Key);
+        Assert.NotEqual("ahead:abode", held.Reason);
 
-        Assert.Equal("holding", ApproachHolds.HeldRungOf("approach-costly:holding"));
-        Assert.Equal("holding", ApproachHolds.HeldRungOf("approach-abandoned:holding"));
-        Assert.Equal("holding", ApproachHolds.HeldRungOf("approach-held:holding"));
-        Assert.Null(ApproachHolds.HeldRungOf("gate-held:holding"));
+        Assert.Equal("armory", ApproachHolds.HeldRungOf("approach-costly:armory"));
+        Assert.Equal("armory", ApproachHolds.HeldRungOf("approach-abandoned:armory"));
+        Assert.Equal("armory", ApproachHolds.HeldRungOf("approach-held:armory"));
+        Assert.Null(ApproachHolds.HeldRungOf("gate-held:armory"));
     }
 
     [Fact]
@@ -186,12 +191,12 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
     [Fact]
     public void A_shut_gate_ahead_holds_her_on_her_band_and_is_no_hold()
     {
-        // at 59, her own VI up and the bot's lines lapsed: the Quarters' gate is open, the Holding's (VII) shut and its portal (MinLevel 60) refuses her: she stays on the Quarters, never under it
-        var buffs = new RungBuffRead(_ => 6, _ => 6);
-        var choice = RungOwner.Decide(L, Ask(59, buffs, war: 400, run: "tusker-quarters", plan: Plan(200), bot: false));
+        // at 49, her own V up and the bot's lines lapsed: the Barracks' gate is open, the Armory's (VI) shut and its portal (MinLevel 50) refuses her: she stays on the Barracks, never under it (M6 barracks and armory)
+        var buffs = new RungBuffRead(_ => 5, _ => 5);
+        var choice = RungOwner.Decide(L, Ask(49, buffs, war: 400, run: "tusker-barracks", plan: Plan(200), bot: false));
 
-        Assert.Equal((LadderStepKind.Hunt, "quarters", 59), (choice.Decision.Kind, choice.Decision.Rung?.Key, choice.HeldLevel));
-        Assert.Null(RungOwner.Ahead(L, 59, Climber(400), Plan(200), out var why));
+        Assert.Equal((LadderStepKind.Hunt, "barracks", 49), (choice.Decision.Kind, choice.Decision.Rung?.Key, choice.HeldLevel));
+        Assert.Null(RungOwner.Ahead(L, 49, Climber(400), Plan(200), out var why));
         Assert.StartsWith("portal: ", why, StringComparison.Ordinal);
         Assert.False(choice.Reason.StartsWith("gate-held:", StringComparison.Ordinal), choice.Reason);
     }
@@ -199,17 +204,17 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
     [Fact]
     public void A_run_on_the_rung_ahead_stays_and_its_way_out_reads_the_gate_again()
     {
-        // the cycle's check on the Quarters at 40, ahead of its band (M6 holding at 60: the Holding is never ahead of its band now): her own gate was read when she left for it
-        var on = RungOwner.Decide(L, Ask(40, BotUp, war: 400, run: "tusker-quarters", plan: Plan(290)));
-        Assert.Equal((LadderStepKind.Hunt, "quarters", "ahead:quarters"), (on.Decision.Kind, on.Decision.Rung?.Key, on.Reason));
+        // the cycle's check on the Abode at 24, ahead of its band (M6 barracks and armory: the Barracks and the Armory are never ahead of their bands): her own gate was read when she left for it
+        var on = RungOwner.Decide(L, Ask(24, BotUp, war: 400, run: "tusker-abode", plan: Plan(185)));
+        Assert.Equal((LadderStepKind.Hunt, "abode", "ahead:abode"), (on.Decision.Kind, on.Decision.Rung?.Key, on.Reason));
 
         // the way out with the bot's lines up: she goes
-        Assert.Equal(LadderStepKind.Hunt, RungOwner.Decide(L, Ask(40, BotUp, war: 400, run: "tusker-quarters", leaving: true, plan: Plan(290))).Decision.Kind);
+        Assert.Equal(LadderStepKind.Hunt, RungOwner.Decide(L, Ask(24, BotUp, war: 400, run: "tusker-abode", leaving: true, plan: Plan(185))).Decision.Kind);
 
-        // the way out with them lapsed to her own IV: the Quarters' gate (V) is shut, so the run ahead is left by name
-        var lapsed = RungOwner.Decide(L, Ask(40, new RungBuffRead(_ => 4, _ => 4), war: 400, run: "tusker-quarters", leaving: true, plan: Plan(290), bot: false));
+        // the way out with them lapsed to her own IV: the Abode's gate (V) is shut, so the run ahead is left by name
+        var lapsed = RungOwner.Decide(L, Ask(24, new RungBuffRead(_ => 4, _ => 4), war: 400, run: "tusker-abode", leaving: true, plan: Plan(185), bot: false));
         Assert.Equal(LadderStepKind.Moved, lapsed.Decision.Kind);
-        Assert.NotEqual("quarters", lapsed.Decision.Rung?.Key);
+        Assert.NotEqual("abode", lapsed.Decision.Rung?.Key);
     }
 
     [Fact]
@@ -230,12 +235,13 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
     [Fact]
     public void With_the_rung_holds_report_only_her_level_alone_decides_and_the_gates_are_still_read()
     {
-        // M6 holding at 60 (the owner, 2026-11-20: the only thing that should stop her is her level): the bot's lines down shut every gate, yet at 60 she is on the Holding and at 59 on the Quarters; each gate is still read
-        var at60 = RungOwner.Decide(L, Ask(60, BotDown) with { HoldsReportOnly = true });
-        Assert.Equal(("holding", 60), (at60.Decision.Rung?.Key, at60.HeldLevel));
-        Assert.Contains(at60.Gates, g => g.Gate.Rung == "holding" && !g.Open);
-        Assert.Equal("quarters", RungOwner.Decide(L, Ask(59, BotDown) with { HoldsReportOnly = true }).Decision.Rung?.Key);
-        Assert.Equal("outskirts", RungOwner.Decide(L, Ask(60, BotDown)).Decision.Rung?.Key); // the default holds, as before
+        // M6 holding at 60 (the owner, 2026-11-20: the only thing that should stop her is her level): the bot's lines down shut every gate, yet at 50 she is on the Armory and at 49 on the Barracks (M6 barracks and armory); each
+        // gate is still read
+        var at50 = RungOwner.Decide(L, Ask(50, BotDown) with { HoldsReportOnly = true });
+        Assert.Equal(("armory", 50), (at50.Decision.Rung?.Key, at50.HeldLevel));
+        Assert.Contains(at50.Gates, g => g.Gate.Rung == "armory" && !g.Open);
+        Assert.Equal("barracks", RungOwner.Decide(L, Ask(49, BotDown) with { HoldsReportOnly = true }).Decision.Rung?.Key);
+        Assert.Equal("outskirts", RungOwner.Decide(L, Ask(50, BotDown)).Decision.Rung?.Key); // the default holds, as before
     }
 
     [Fact]

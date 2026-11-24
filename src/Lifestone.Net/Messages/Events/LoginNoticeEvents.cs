@@ -33,12 +33,22 @@ public readonly record struct TurbineChatChannelsEvent(
 /// <summary>
 /// GameEvent 0x0029 CharacterTitle (M5 6 w1): ACE writes the literal <c>1u</c>, <c>CharacterTitleId ?? 0</c>, the title count, then that
 /// many title ids (<c>GameEventCharacterTitle.cs:10-18</c>, @95ef426d). The recordings hold one payload only: 1, 1, 1, 1 (title 1 is the
-/// current title and the one title the character has). The reducer logs and ignores the event; retail's handler address is unknown.
+/// current title and the one title the character has). Retail reads it in <c>CM_Social::DispatchUI_CharacterTitleTable</c> (11.6096 0x006A6CB0) through
+/// <c>CharacterTitleTable::UnPack</c> (0x005C7E70); the reducer keeps it as <c>GameState.Titles</c> (retail-gap S15).
 /// </summary>
-/// <param name="Marker">The leading word, always the literal 1 in ACE (kept raw; retail's meaning is not documented).</param>
+/// <param name="Marker">The leading word: the table's pack version, which <c>CharacterTitleTable::Pack</c> (11.6096 0x005C7E20) writes as 1 and <c>UnPack</c> skips (ACE writes the literal 1).</param>
 /// <param name="CharacterTitleId">The current title, 0 for none.</param>
 /// <param name="Titles">The title ids the character has (ACE's <c>NumCharacterTitles</c> of them).</param>
 public readonly record struct CharacterTitleEvent(uint Marker, uint CharacterTitleId, ImmutableArray<uint> Titles);
+
+/// <summary>
+/// GameEvent 0x002B AddOrSetCharacterTitle (retail-gap S15): a title the player gained, and whether it is now the display title. Retail reads two u32 in
+/// <c>CM_Social::DispatchUI_AddOrSetCharacterTitle</c> (11.6096 0x006A6420); ACE's <c>GameEventUpdateTitle</c> writes the title and <c>Convert.ToUInt32(setAsDisplayTitle)</c>
+/// (<c>Network/GameEvent/Events/GameEventUpdateTitle.cs</c>, @95ef426d).
+/// </summary>
+/// <param name="Title">The title id.</param>
+/// <param name="SetAsDisplay">Non-zero when the title becomes the display title (<c>ClientUISystem::Handle_Social__AddOrSetCharacterTitle</c>, 0x00565000).</param>
+public readonly record struct AddOrSetCharacterTitleEvent(uint Title, uint SetAsDisplay);
 
 /// <summary>ACE's <c>GameEventFriendsListUpdate.FriendsUpdateTypeFlag</c> (<c>GameEventFriendsListUpdate.cs:12-19</c>, @95ef426d).</summary>
 [Flags]

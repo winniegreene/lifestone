@@ -42,6 +42,18 @@ public sealed record VendorBuyRequest(uint Vendor, uint Wcid, int Count)
 
     /// <summary>The trade notes read first (a ground's <see cref="GroundPurse.Notes"/>), or null: ACE's ten in their own order.</summary>
     public IReadOnlyList<PurseNote>? NotesFirst { get; init; }
+
+    /// <summary>
+    /// M7 S5 (item B6, decision E9): the coin the buy keeps: the check before refuses <see cref="CheckedBuy.PurseReserve"/> when the coin and the notes less it do not cover the cost, and nothing is sent. An order's compiled buy keeps
+    /// the trip's own reserve (<see cref="Quests.QuestStep.KeepCoin"/>); 0, the default, keeps nothing, as for every caller before. A partial buy with a reserve is no rule yet and is refused by name (<c>TODO(m7-partial-keep)</c>).
+    /// </summary>
+    public long KeepCoin { get; init; }
+
+    /// <summary>
+    /// True: the buy goes in chunks her packs can carry (<see cref="BuyChunks"/>): the coin held pays one, or one trade note whose payout and the ware's stacks fit her free slots pays the next, and the chunks go on until the count
+    /// is bought or none fits. A chunk the slots or the purse cannot carry ends the buy with what is bought, named. Each chunk is one buy of this counter, its notes changed by its own rule.
+    /// </summary>
+    public bool Chunked { get; init; }
 }
 
 /// <summary>
@@ -177,6 +189,13 @@ public class VendorCounterHost
     /// <summary>The check before's answer, before anything is sent.</summary>
     /// <param name="verdict">The answer.</param>
     public virtual void Judged(CheckedBuy.Verdict verdict) => CheckBefore?.Invoke(verdict);
+
+    /// <summary>A chunk of a chunked buy is planned (<see cref="BuyChunks.Next"/>), before it is bought.</summary>
+    /// <param name="n">The chunk's number, 1 the first.</param>
+    /// <param name="remaining">The count still to buy.</param>
+    /// <param name="chunk">The plan.</param>
+    public virtual void ChunkPlanned(int n, int remaining, BuyChunk chunk) =>
+        Log(Text($"{Prefix}: chunk {n}: {chunk.Token}: {chunk.Why}"));
 
     /// <summary>The wire price differs from the catalogue's: said once the row and the stock are judged, whatever the purse and the pack say, before <see cref="Judged"/>.</summary>
     /// <param name="wire">The wire price of one.</param>
@@ -315,7 +334,99 @@ public static class VendorCounter
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(host);
-        return Run(session, request, result, host);
+        ArgumentOutOfRangeException.ThrowIfNegative(request.KeepCoin);
+        if (request.PartialAllowed && request.KeepCoin > 0)
+        {
+            // M7 S5: a partial buy's purse is judged at the counter after the notes, where no reserve is read; no caller asks both, so the pair is refused by name before anything is sent, never ignored
+            throw new ArgumentException(Text($"TODO(m7-partial-keep): a partial buy of {request.Wcid} at {request.VendorName} (0x{request.Vendor:X8}) asks to keep {request.KeepCoin} coin, and the counter keeps no reserve on a partial buy"), nameof(request));
+        }
+
+        return request.Chunked ? RunChunked(session, request, result, host) : Run(session, request, result, host);
+    }
+
+    /// <summary>The buy in chunks (<see cref="VendorBuyRequest.Chunked"/>): each chunk planned on the live coin, notes and free slots, bought by <see cref="Run"/>, and folded into <paramref name="result"/>.</summary>
+    private static IEnumerable<ActionHandle?> RunChunked(IGameSessionView session, VendorBuyRequest request, VendorBuyResult result, VendorCounterHost host)
+    {
+        var remaining = request.Count;
+        var chunks = 0;
+        while (remaining > 0)
+        {
+            if (session.State.Vendor is not { } stock || stock.Vendor != request.Vendor || stock.Entries.FirstOrDefault(e => e.WeenieClassId == request.Wcid) is not { } entry)
+            {
+                if (chunks == 0)
+                {
+                    foreach (var h in Run(session, request with { Chunked = false }, result, host)) { yield return h; } // the one buy's check before names it (vendor-closed, not-sold)
+                }
+
+                yield break;
+            }
+
+            var coin = Coins(session);
+            List<long> faces = request.ChangeNotes && stock.BuysType(VendorStock.PromissoryNoteType) ? [.. PurseNotes.Read(session.State, request.NotesFirst).Notes.Select(n => (long)n.Note.Value)] : [];
+            var free = PackView.AllPacksLessFociFree(session.State) ?? host.MainRoom;
+            var chunk = BuyChunks.Next(remaining, n => stock.PriceToBuy(entry, n), coin, faces, free, entry.MaxStackSize);
+            host.ChunkPlanned(chunks + 1, remaining, chunk);
+            if (chunk.Count == 0)
+            {
+                if (chunks == 0)
+                {
+                    result.Entry = entry;
+                    result.CoinBefore = result.CoinAfter = coin;
+                    result.Refuse(chunk.Token, chunk.Why);
+                }
+                else
+                {
+                    result.Why += Text($"; the chunks stop with {remaining} left: {chunk.Why}");
+                }
+
+                yield break;
+            }
+
+            var one = new VendorBuyResult();
+            foreach (var h in Run(session, request with { Count = chunk.Count, PartialAllowed = false, Chunked = false }, one, host)) { yield return h; }
+
+            chunks++;
+            result.Entry ??= one.Entry;
+            result.Price = one.Price;
+            result.Cost += one.Cost;
+            result.Count += one.Bought;
+            result.Bought += one.Bought;
+            result.Paid += one.Paid;
+            result.NotesChanged += one.NotesChanged;
+            result.PriceDiffers |= one.PriceDiffers;
+            if (chunks == 1)
+            {
+                result.CoinBefore = one.CoinBefore;
+                result.HeldBefore = one.HeldBefore;
+            }
+
+            result.CoinAfter = one.CoinAfter;
+            result.HeldAfter = one.HeldAfter;
+            result.Unseen = one.Unseen;
+            result.Outcome = one.Outcome;
+            result.Detail = one.Detail;
+            if (one.Refusal is { } refusal)
+            {
+                if (result.Bought == 0)
+                {
+                    result.Count = 0;
+                    result.Refuse(refusal, one.Why);
+                }
+                else
+                {
+                    result.Why = Text($"bought {result.Bought} {request.WareName ?? entry.Name} in {chunks - 1} chunk(s) for {result.Paid}; chunk {chunks} stopped: {refusal}: {one.Why}");
+                    if (refusal == AfterCheck)
+                    {
+                        result.Refuse(refusal, result.Why); // a ware paid for and not seen is never a quiet partial
+                    }
+                }
+
+                yield break;
+            }
+
+            remaining -= one.Bought;
+            result.Why = Text($"bought {result.Bought} {request.WareName ?? entry.Name} in {chunks} chunk(s) for {result.Paid}: held {result.HeldBefore} -> {result.HeldAfter}, {result.NotesChanged} trade note(s) changed");
+        }
     }
 
     private static IEnumerable<ActionHandle?> Run(IGameSessionView session, VendorBuyRequest request, VendorBuyResult result, VendorCounterHost host)
@@ -331,7 +442,8 @@ public static class VendorCounter
             host.MainRoom,
             request.ChangeNotes ? purse.NotesWorth : 0,
             request.PartialAllowed,
-            request.ContainerSlot ? PackLayout.ContainerRoom(session.State) : null);
+            request.ContainerSlot ? PackLayout.ContainerRoom(session.State) : null,
+            request.KeepCoin);
         result.Entry = verdict.Entry;
         result.Price = verdict.Price;
         result.Cost = verdict.Cost;
@@ -425,7 +537,7 @@ public static class VendorCounter
             yield break;
         }
 
-        var paid = handle.Result?.Actual ?? Math.Max(0, before - Coins(session));
+        var paid = handle.Result is { CurrencyWcid: 0 } trade ? trade.Actual : Math.Max(0, before - Coins(session)); // an alternate-currency result counts its currency, not pyreals
         result.Bought = count;
         result.Paid = paid;
         host.Bought(count, paid);

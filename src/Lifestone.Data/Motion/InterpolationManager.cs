@@ -86,6 +86,22 @@ public sealed class InterpolationManager
 
     private double _sinceFrame;
 
+    /// <summary>Makes this manager equal to <paramref name="source"/> (the physics ghost's copy).</summary>
+    internal void CopyStateFrom(InterpolationManager source)
+    {
+        _queue.Clear();
+        _queue.AddRange(source._queue);
+        _sinceFrame = source._sinceFrame;
+        UseAdjustedSpeed = source.UseAdjustedSpeed;
+        KeepHeading = source.KeepHeading;
+        UpdateInterval = source.UpdateInterval;
+        FrameCounter = source.FrameCounter;
+        ProgressQuantum = source.ProgressQuantum;
+        OriginalDistance = source.OriginalDistance;
+        NodeFailCounter = source.NodeFailCounter;
+        BlipToPosition = source.BlipToPosition;
+    }
+
     /// <summary>
     /// Retail <c>InterpolationManager::fUseAdjustedSpeed_</c>: step at <see cref="PositionContext.AdjustedMaxSpeed"/>
     /// rather than <see cref="PositionContext.MaxSpeed"/>. True as in ACE; see the remarks.

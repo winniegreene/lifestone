@@ -66,7 +66,7 @@ public sealed partial class ResupplyRun
             }
 
             var spent = Spent;
-            foreach (var h in BuyLine(ground, vendor, guid, new ResupplyBuy(new StockLine(line.Wcid, line.Name, line.Keep, line.TripUnder, 0), vendor, held, order.Count))) { yield return h; }
+            foreach (var h in BuyLine(ground, vendor, guid, new ResupplyBuy(new StockLine(line.Wcid, line.Name, line.Keep, line.TripUnder, 0), vendor, held, order.Count), chunked: true)) { yield return h; } // in chunks her packs carry: a note's payout comes in coin stacks (BuyChunks)
 
             var after = GearInventory.CountOf(S.State, [], line.Wcid);
             TownBought += Math.Max(0, after - held);

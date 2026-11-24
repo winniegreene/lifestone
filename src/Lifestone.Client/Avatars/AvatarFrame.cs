@@ -9,8 +9,14 @@ namespace Lifestone.Client.Avatars;
 
 /// <summary>Where the avatars are seen from: the camera (LOD, degrade headings) and the listener (sound bearings).</summary>
 /// <param name="Position">The camera's cell and frame.</param>
-/// <param name="DegradeBias">Retail <c>Render::deg_mul</c> (1 = the steady state).</param>
-public readonly record struct AvatarViewer(CellFrame Position, float DegradeBias = DegradeSelector.SteadyStateBias);
+/// <param name="DegradeBias">The bias levels are chosen at: retail <c>Render::deg_mul</c> (1 = the steady state) or the player's bias.</param>
+/// <param name="DegradeDistance">Retail <c>Render::s_rDegradeDistance</c> (the Config tab's degrade distance).</param>
+/// <param name="ObjectBias">The bias of the object-relation threshold (<c>Render::deg_mul</c> alone); <paramref name="DegradeBias"/> when null.</param>
+public readonly record struct AvatarViewer(
+    CellFrame Position,
+    float DegradeBias = DegradeSelector.SteadyStateBias,
+    float DegradeDistance = DegradeSelector.DefaultDegradeDistance,
+    float? ObjectBias = null);
 
 /// <summary>
 /// One avatar as drawn this frame. Its frames (<see cref="Frame"/>, the parts' <see cref="PartDraw.Frame"/> and its
@@ -114,7 +120,7 @@ public sealed class AvatarFrame
         var scale = visual.Scale != 1f ? visual.Scale : body.Scale;
         var appearance = body.Appearance.Parts;
         var frames = body.PartFrames;
-        var objectRelation = DrawFrameRules.UsesObjectRelation(viewerLocal, frame.Origin, DegradeSelector.ObjectDegradeDistance(viewer.DegradeBias))
+        var objectRelation = DrawFrameRules.UsesObjectRelation(viewerLocal, frame.Origin, DegradeSelector.ObjectDegradeDistance(viewer.ObjectBias ?? viewer.DegradeBias))
             ? DrawFrameRules.Relate(viewerLocal, frame.Origin)
             : (ViewerRelation?)null;
         var start = _partCount;
@@ -132,7 +138,7 @@ public sealed class AvatarFrame
             }
 
             var relation = objectRelation ?? DrawFrameRules.PartRelation(viewerLocal, partFrame, partScale, avatar.SortCenter(i));
-            var (_, gfxObjId, mode) = DrawFrameRules.SelectLevel(chain, relation.Distance, partScale.Z, avatar.IsPlayer, viewer.DegradeBias);
+            var (_, gfxObjId, mode) = DrawFrameRules.SelectLevel(chain, relation.Distance, partScale.Z, avatar.IsPlayer, viewer.DegradeBias, viewer.DegradeDistance);
             var orientation = gfxObjId == 0 ? partFrame.Orientation : DrawFrameRules.DrawOrientation(partFrame.Orientation, mode, relation.Heading);
             _parts[_partCount++] = new PartDraw(i, gfxObjId, partFrame with { Orientation = orientation }, partScale, mode);
         }

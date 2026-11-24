@@ -316,7 +316,7 @@ public sealed partial class DeathScenario
         {
             _log.Info(LogCategory, $"death: the buff bot's stop ended {status}: {_botRun.VerdictFields()}: her own pass for what the bot does not cover");
         }
-        else if (++_botTry < BuffBotRule.StopTries && _options.Journey is { } again)
+        else if (!BuffBotRule.NoScarab(_botRun.Failure) && ++_botTry < BuffBotRule.StopTries && _options.Journey is { } again) // no-scarab: the stop's own fee stop could not cure it, and a try again at once cannot change the pack
         {
             // M6 audit (fix 1, the owner's decision of 2026-11-19): she asks the bot again before her own pass takes its place
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"death: the buff bot's stop failed ({_botRun.VerdictFields()}): try {_botTry + 1} of {BuffBotRule.StopTries} now (m6-audit-bot-retry)"));
@@ -325,7 +325,9 @@ public sealed partial class DeathScenario
         }
         else
         {
-            _log.Warn(LogCategory, $"death: the buff bot's stop failed ({_botRun.VerdictFields()}) after {BuffBotRule.StopTries} tries: the order goes on with her own whole pass (m6-buffbot-fallback)");
+            _log.Warn(LogCategory, BuffBotRule.NoScarab(_botRun.Failure)
+                ? $"death: the buff bot's stop failed ({_botRun.VerdictFields()}) with no scarab after the stop for them: no try again now, it cannot change the pack; the order goes on with her own whole pass (m6-buffbot-fallback)"
+                : $"death: the buff bot's stop failed ({_botRun.VerdictFields()}) after {BuffBotRule.StopTries} tries: the order goes on with her own whole pass (m6-buffbot-fallback)");
         }
 
         (_botRun, _botDone) = (null, true);

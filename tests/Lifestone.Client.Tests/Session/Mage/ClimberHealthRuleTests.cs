@@ -18,7 +18,7 @@ public sealed class ClimberHealthRuleTests(DatSetFixture fixture, ITestOutputHel
     private static readonly Ladder WarMage = LadderLoader.WarMage;
 
     /// <summary>The levels where the floor delays the 95% bolt by a level or two (the rest of the climb casts the same bolt; every rung's plan stands).</summary>
-    private static readonly int[] LateBolts = [123]; // M6 item 14: the climber's split (the named list; 5% for each health stat) leaves one level whose planned bolt comes later than the plan with no floor; before it: 16, 27, 42, 67, 68, 123, 124, 125 (M6 7 finish: the per-stat 5% aim and the 10% cap leave more to the magic skills than the old 30% pair, so 8, 17, 28, 43, 44, 69 and 70 keep their bolt; 124 and 125 join (the cost is at most 5 points))
+    private static readonly int[] LateBolts = [123, 124, 125]; // M6 barracks and armory (2026-11-21): the Armory's floor from 50 (want 330, Armored Tusker 165 x 2) delays VII at 124 and 125 too (base 342; 343 at 126). M6 item 14: the climber's split (the named list; 5% for each health stat) leaves one level whose planned bolt comes later than the plan with no floor; before it: 16, 27, 42, 67, 68, 123, 124, 125 (M6 7 finish: the per-stat 5% aim and the 10% cap leave more to the magic skills than the old 30% pair, so 8, 17, 28, 43, 44, 69 and 70 keep their bolt; 124 and 125 join (the cost is at most 5 points))
 
     [Theory]
     [InlineData(5, "outskirts", 71, 142, "Goldenback Tusker", true)] // M6 14 (D135): the next rung is the island at 10 by the Refuge's walk (M6 retreat: the Tusker Retreat's): the outskirts name that road's Goldenback
@@ -30,9 +30,11 @@ public sealed class ClimberHealthRuleTests(DatSetFixture fixture, ITestOutputHel
     [InlineData(21, "cave", 65, 390, "Tusker Crimsonback", false)] // M6 7 AY: a pack of 5
     [InlineData(24, "cave", 65, 390, "Tusker Crimsonback", false)]
     [InlineData(25, "abode", 82, 164, "Tusker Redeemer", false)] // the Abode from 25
-    [InlineData(41, "abode", 82, 164, "Tusker Redeemer", false)]
-    [InlineData(42, "quarters", 102, 204, "Tusker Slave", false)] // the Quarters from 42
-    [InlineData(59, "quarters", 102, 204, "Tusker Slave", false)] // M6 holding at 60: the Quarters end at 59
+    [InlineData(39, "abode", 82, 164, "Tusker Redeemer", false)] // M6 barracks and armory (the owner's decision, 2026-11-21): the Abode to 39
+    [InlineData(40, "barracks", 102, 204, "Tusker Guard", false)] // the Barracks from 40: the Guard hits as the Quarters' Slave did (DVal 60, variance 0.75, Strength 210)
+    [InlineData(49, "barracks", 102, 204, "Tusker Guard", false)]
+    [InlineData(50, "armory", 165, 330, "Armored Tusker", false)] // the Armory from 50: DVal 90, Strength 230
+    [InlineData(126, "armory", 165, 330, "Armored Tusker", false)]
     public void A_rungs_want_is_the_packs_hits_times_the_mean_hit_of_its_hardest_hitter(int level, string rung, int hit, int want, string hitter, bool road)
     {
         var need = ClimberHealthRule.NeedAt(WarMage, level);
@@ -42,11 +44,7 @@ public sealed class ClimberHealthRuleTests(DatSetFixture fixture, ITestOutputHel
 
     [Theory]
     [InlineData(1)]
-    [InlineData(4)] // the quest rung
-    [InlineData(60)] // the Holding (from 60, the owner's decision of 2026-11-20; 65 by D135 before): the Rampager's hit is not for sale
-    [InlineData(65)]
-    [InlineData(75)]
-    [InlineData(126)]
+    [InlineData(4)] // the quest rung; M6 barracks and armory (2026-11-21): the Holding's rung, the one ground rung with none (the Rampager's hit was not for sale), is gone
     [InlineData(127)] // past the top
     public void A_rung_with_no_health_asks_for_nothing(int level) => Assert.Null(ClimberHealthRule.NeedAt(WarMage, level));
 
@@ -271,7 +269,7 @@ public sealed class ClimberHealthRuleTests(DatSetFixture fixture, ITestOutputHel
         // M6 7 finish: the per-stat 5% aim paces the floor: 72 is reached at level 21. M6 14 (D135, the study's bands, each shorter): no rung's want is reached inside its band now (the Abode's 164 came at 54 inside 40-59; its band is
         // 25-41): the stat cap binds every band, and the floor spends what the cap allows.
         Assert.Equal(21, Enumerable.Range(1, WarMage.TopLevel).First(l => ClimberHealthRule.ProjectedBuy(table, WarMage, l).Health >= 72));
-        foreach (var key in new[] { "outskirts", "burrow", "lodge", "cave", "abode", "quarters" })
+        foreach (var key in new[] { "outskirts", "burrow", "lodge", "cave", "abode", "barracks", "armory" }) // M6 barracks and armory: the Armory's 330 is not paid by 126 either
         {
             var rung = WarMage.Rungs.Single(r => r.Key == key);
             var want = ClimberHealthRule.NeedAt(WarMage, rung.Band.From)!.Want;
@@ -313,7 +311,28 @@ public sealed class ClimberHealthRuleTests(DatSetFixture fixture, ITestOutputHel
         var total = table.XpForLevel(80);
         var plain = MageSpendingPlanner.Compute(table, total, [], MageTemplate.SharesAt(80), MageBuild.Traditional);
         Assert.Equal(180, plain.Targets.Single(t => t.Id == MageTemplate.WarMagic && t.Kind == MageStatKind.Skill).Ranks);
-        Assert.Equal(309u, SpellPlan.ProjectedWarBase(table, 80)); // the climber's level 80: 309 under the ladder's stat cap and her split (M6 holding at 60, 2026-11-20: the Quarters' health floor ends at 59, so levels 60-64 buy no floor; 308 when it ran to 64; M6 item 14; 307 on the dance split) (SpellPlan projects the ladder's character with cap: ladder.StatCap): the same VI at 0.95
-        Assert.Equal(SpellPlan.LevelAt(309, WarMage.PlanCastChance), SpellPlan.LevelAt(SpellPlan.ProjectedWarBase(table, 80), WarMage.PlanCastChance));
+        Assert.Equal(308u, SpellPlan.ProjectedWarBase(table, 80)); // M6 barracks and armory (2026-11-21): 308: the Armory's health floor (want 330) buys from 50 to 80; the climber's level 80: 309 under the ladder's stat cap and her split (M6 holding at 60, 2026-11-20: the Quarters' health floor ends at 59, so levels 60-64 buy no floor; 308 when it ran to 64; M6 item 14; 307 on the dance split) (SpellPlan projects the ladder's character with cap: ladder.StatCap): the same VI at 0.95
+        Assert.Equal(SpellPlan.LevelAt(309, WarMage.PlanCastChance), SpellPlan.LevelAt(SpellPlan.ProjectedWarBase(table, 80), WarMage.PlanCastChance)); // VI either way
+    }
+
+    [Fact]
+    public void Through_her_worn_armour_the_want_is_the_hit_her_pieces_leave_and_bare_skin_keeps_the_unarmoured_want()
+    {
+        // The owner's ruling of 2026-11-22: lower the floor, not the cap. The armory's want was the Armored Tusker's unarmoured hit 165, twice: 330.
+        var need = ClimberHealthRule.NeedFor(WarMage, WarMage.Rungs.Single(r => r.Key == "armory"))!;
+        Assert.Equal((330, 165, 1.0, 0), (need.Want, need.Hit, need.ArmourFactor, need.ArmourPieces));
+
+        // A worn piece of armour level 200 and protection 1 on every part leaves 66.67 / (66.67 + 200) of a hit (ACE's CalcArmorMod): the want follows it, rounded up.
+        var robe = new ArmorPiece("Robe", GearCoverage.Body, 200, 1.0, 0);
+        var factor = ArmorReport.ArmourFactor([robe], 0, 0, 0);
+        Assert.Equal(ArmorReport.ArmorMod / (ArmorReport.ArmorMod + 200), factor, 6);
+        var through = ClimberHealthRule.ThroughArmour(need, factor, 1);
+        Assert.Equal((int)Math.Ceiling(165 * factor * 2), through.Want);
+        Assert.True(through.Want < need.Want);
+        Assert.Contains("x0.25(armour,pieces=1)", ClimberHealthRule.Line(through, 237, HealthBuy.None), StringComparison.Ordinal);
+
+        // Bare skin (no piece on any part) is a factor of 1: the want of before.
+        Assert.Equal(1.0, ArmorReport.ArmourFactor([], 0, 0, 0));
+        Assert.Equal(330, ClimberHealthRule.ThroughArmour(need, 1.0, 0).Want);
     }
 }

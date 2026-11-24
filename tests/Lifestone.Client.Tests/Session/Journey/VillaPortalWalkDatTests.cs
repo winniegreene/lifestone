@@ -1,0 +1,163 @@
+using System.Globalization;
+using System.Numerics;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement;
+using Lifestone.Client.Movement.Routes;
+using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Navigation;
+using Lifestone.Client.Physics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Travel;
+using Lifestone.Client.Tests.Movement;
+using Lifestone.Client.Tests.Movement.Wayfinding;
+using Lifestone.Client.World;
+using Lifestone.Data.Animation;
+using Lifestone.Data.Dat;
+using Lifestone.Data.Physics;
+using Lifestone.Data.Physics.World;
+using Lifestone.Data.Tests;
+using Lifestone.Data.World;
+using Lifestone.Tests.Shared;
+using Xunit.Abstractions;
+
+namespace Lifestone.Client.Tests.Session.Journey;
+
+/// <summary>
+/// The storage trip's walk at villa 1423 (Mire Hill, landblock 0xCB64): from the house recall's arrival, the guardian's spot in 0xCB64000A, through the villa's four doors to the House Portal 0x7CB64056 in 0xCB640137,
+/// on the retail dats with the doors standing in the player's world (the server-object host), the walker at her Run skill, the leg's own planner and the runner with its door feed and ghost pilot, as the journeys run it.
+/// The plan's first two legs are lattice legs, 3.0 m north and then 10.2 m west-south-west, and the second crosses the yard's gate, door 0x7CB6401F in 0xCB640124, 2.25 m past the corner with no doorway waypoint on it.
+/// Live (sprint 18, 22:08 UTC) the gate stood open, so the body did not stop to Use it; she ran the corner at 9.5 m/s and stuck on the gate's jamb at (45.72, 46.24). Offline the same walk at Run 186 stuck on that spot
+/// with the gate open or shut (this rig has no server walk-to-use), and at Run 158 it passed. A door the route crosses on plain land now has the doorway rules (docs/wayfinding.md, "Doors on the routes").
+/// </summary>
+/// <remarks>
+/// Test data, read-only from the world database (<c>landblock_instance</c> of landblock 0xCB64): the four doors, wcid 412 <c>door-aluvian-house</c> (Setup 0x020019FF, <c>weenie_properties_d_i_d</c> type 1), and the guardian
+/// 0x7CB64058 at (47.453, 42.1666, 8.005) turned (w -0.703639, z -0.710558), the SlumLord's location the recall lands on (ACE <c>HandleActionTeleToHouse</c>). Her Run skill is 158 and 186 in the sprint's logs
+/// (<c>her Run 158: rate 2.214</c> at 20:25 UTC, <c>her Run 186: rate 2.325</c> at 22:13 UTC); the top is <see cref="StandingRun.CapSkill"/>, from which ACE's <c>GetRunRate</c> answers its cap.
+/// </remarks>
+[Trait("Tier", "Exhaustive")]
+public sealed class VillaPortalWalkDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
+{
+    private const double Fps = 60.0;
+    private const double WalkSeconds = 90.0;
+    private const uint DoorSetupId = 0x020019FF;
+    private const uint YardDoor = 0x7CB6401F;
+    private const uint RecallCell = 0xCB64000A;
+    private const uint GateCell = 0xCB640124;
+    private const uint PortalGuid = 0x7CB64056;
+    private const uint PortalCell = 0xCB640137;
+    private static readonly Vector3 PortalAt = new(35.6446f, 45.3793f, 3.205f);
+    private static readonly Vector3 RecallAt = new(47.453f, 42.1666f, 8.005f);
+    private static readonly Quaternion RecallTurn = new(0f, 0f, -0.710558f, -0.703639f);
+
+    private static readonly (uint Guid, uint Cell, Vector3 At, Quaternion Turn)[] Doors =
+    [
+        (YardDoor, GateCell, new Vector3(45.6678f, 45.3252f, 8f), new Quaternion(0f, 0f, -0.422617f, 0.906308f)),
+        (0x7CB6401D, 0xCB640122, new Vector3(37.645f, 39.6084f, 8f), new Quaternion(0f, 0f, 1f, 0f)),
+        (0x7CB64030, 0xCB640131, new Vector3(29.0458f, 38.715f, 8f), new Quaternion(0f, 0f, 0.707107f, -0.707107f)),
+        (0x7CB64032, 0xCB640135, new Vector3(30.3593f, 35.2986f, 3.19499f), new Quaternion(0f, 0f, -1f, 0.000001f)),
+    ];
+
+    private DatSet Dats => fixture.Dats;
+
+    /// <summary>
+    /// The walk from the recall spot at her old and new Run skills and at the cap, with the gate shut and standing open: each arrives, goes through the gate's cell, touches no wall within 2 m of the gate, and the
+    /// pilot leaves the route to the doorway rules, since the gate lies within their 8 m of the route's next vertex.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(158, false)]
+    [InlineData(158, true)]
+    [InlineData(186, false)]
+    [InlineData(186, true)]
+    [InlineData(StandingRun.CapSkill, false)]
+    [InlineData(StandingRun.CapSkill, true)]
+    public void The_recall_spot_reaches_the_house_portal_through_the_yards_gate(int runSkill, bool gateOpen)
+    {
+        var leg = Walk($"villa-1423-run{runSkill}-{(gateOpen ? "open" : "shut")}", runSkill, gateOpen);
+
+        Assert.True(leg.Runner.State == NavRunState.Arrived, leg.Runner.FailureReason);
+        Assert.Contains(GateCell, leg.Visited);
+        Assert.Equal(PortalCell, leg.At.CellId);
+        Assert.Contains(leg.Log, l => l.Contains("the pilot leaves the route to the other steerings", StringComparison.Ordinal) && l.Contains("a door is within the doorway rules", StringComparison.Ordinal));
+        var gate = new Vector2(Doors[0].At.X, Doors[0].At.Y);
+        var touches = leg.Log.Where(l => l.Contains("the body touched a wall", StringComparison.Ordinal)).Select(TouchAt).Where(t => t.Cell >> 16 == GateCell >> 16 && Vector2.Distance(t.Point, gate) <= 2f).ToList();
+        Assert.True(touches.Count == 0, $"wall touches by the gate: {string.Join(" ", touches.Select(t => t.Point))}");
+    }
+
+    /// <summary>The cell and the point of a touch line's <c>at="0x... [x y z] ..."</c> field.</summary>
+    private static (uint Cell, Vector2 Point) TouchAt(string line)
+    {
+        var at = line[(line.IndexOf("at=\"0x", StringComparison.Ordinal) + 6)..];
+        var cell = uint.Parse(at[..8], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var xyz = at[(at.IndexOf('[', StringComparison.Ordinal) + 1)..at.IndexOf(']', StringComparison.Ordinal)].Split(' ');
+        return (cell, new Vector2(float.Parse(xyz[0], CultureInfo.InvariantCulture), float.Parse(xyz[1], CultureInfo.InvariantCulture)));
+    }
+
+    private sealed record Leg(NavRunner Runner, List<uint> Visited, CellFrame At, IReadOnlyList<string> Log);
+
+    /// <summary>
+    /// The leg over the whole chain: the four doors in the server-object host (the gate Ethereal when <paramref name="gateOpen"/>, the others shut), the walker at <paramref name="runSkill"/> on the recall spot, the
+    /// leg planner's seek to within the portal's 2 m, and the runner with a door feed whose Use opens a door 0.6 s later (<see cref="HostDoors"/>), predictive steering on the land and the ghost pilot at the rig's frame.
+    /// </summary>
+    private Leg Walk(string name, int runSkill, bool gateOpen)
+    {
+        var world = new PhysicsWorld();
+        var map = new NavMap();
+        var planner = new JourneyLegPlanner(Dats);
+        var start = new CellFrame(RecallCell, new AcFrame(RecallAt, RecallTurn));
+        using var streamer = new HeadlessStreamer(Dats, null, world, map, NullLogSink.Instance);
+        streamer.EnsureNow(start.CellId);
+        var host = new ServerObjectPhysicsHost(world, Dats, log: NullLogSink.Instance);
+        foreach (var (guid, cell, at, turn) in Doors)
+        {
+            var state = PhysicsState.ReportCollisions | (guid == YardDoor && gateOpen ? PhysicsState.Ethereal : 0);
+            host.Create(new ServerObjectDescription(guid, DoorSetupId, 1f, (uint)state, IsCreature: false, IsSelf: false, DescriptionFlags: DoorCrossings.DoorFlag), new CellFrame(cell, new AcFrame(at, turn)));
+            Assert.True(host.Hosts(guid), $"door 0x{guid:X8} stands in the world");
+        }
+
+        var h = new ActionHarness(offline: true);
+        var now = 0.0;
+        var log = new RecordingLogSink();
+        using var audit = new MovementAudit(new RecordingMovementSink(), h.R.Bus, () => now, name);
+        var walker = OfflineWalker.Create(Dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(runSkill), sink: audit);
+        h.Api.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
+        world.UseTime(0.0);
+        Assert.True(walker.Place(start), $"placed at {start}");
+        var doors = new HostDoors(host, DoorCrossings.SetupExtents(Dats)(DoorSetupId)!.Value, [.. Doors.Select(d => d.Guid)]);
+        var view = new J1JourneyRig().View;
+        var portal = new TeleportDestination("House Portal", [], new WorldLocation("House Portal", new CellPosition(PortalCell, PortalAt), HasHeight: true, HeadingDegrees: 0), "villa walk test");
+        var goal = planner.GoalOf(view, new TravelRequest(portal, TravelPurpose.Seek, PortalGuid, DenTravelStation.PortalRangeMetres));
+        var source = planner.SourceFor(start.CellId, JourneyLegPlanner.GoalCellOf(goal), map);
+        using var confirmer = new RouteConfirmer(world, walker.Physics.Setup!);
+        var options = new NavRunnerOptions { Name = name, PredictiveSteering = true, PredictiveOutdoors = true, Pilot = new GhostPilotHost(walker.Controller), FrameSeconds = 1.0 / Fps };
+        var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), source, confirmer, audit, options, log) { Doors = doors };
+        runner.Start(goal, now);
+        var visited = new List<uint> { walker.Position.CellId };
+        while (!runner.IsDone && now < WalkSeconds)
+        {
+            now += 1.0 / Fps;
+            doors.Now = now;
+            walker.Controller.Tick(now);
+            host.Tick();
+            walker.ReplaceAfterObjectsEntered(host.Stats);
+            runner.Step(now);
+            h.Tick(1.0 / Fps);
+            if (walker.Position.CellId != visited[^1])
+            {
+                visited.Add(walker.Position.CellId);
+            }
+        }
+
+        var lines = log.Entries.Where(e => e.Category == "wayfinding").Select(e => e.Line).ToList();
+        foreach (var line in lines.Where(l => l.Contains("door", StringComparison.Ordinal) || l.Contains("touched", StringComparison.Ordinal) || l.Contains("stuck", StringComparison.Ordinal) || l.Contains("pilot", StringComparison.Ordinal)))
+        {
+            output.WriteLine("  " + line);
+        }
+
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{name}: {runner.State} after {now:F1} s; {runner.VerdictFields()} at 0x{walker.Position.CellId:X8} {walker.Position.Origin}; used {string.Join(" ", doors.Used.Select(g => $"0x{g:X8}"))}; cells {string.Join(" ", visited.Select(c => (c & 0xFFFF).ToString("X3", CultureInfo.InvariantCulture)))}; {runner.FailureReason}"));
+        runner.Dispose();
+        return new Leg(runner, visited, walker.Position, lines);
+    }
+}

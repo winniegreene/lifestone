@@ -302,6 +302,7 @@ public sealed class TravelRoutes
 
     private readonly Dictionary<string, TravelEdge> _edges;
     private readonly Dictionary<string, IReadOnlyList<TravelRoute>> _routes;
+    private readonly Dictionary<ushort, TravelPlace> _placeAt = [];
 
     private TravelRoutes(
         string name,
@@ -323,6 +324,14 @@ public sealed class TravelRoutes
         Places = places;
         Edges = edges;
         _edges = edges.ToDictionary(e => e.Key, StringComparer.Ordinal);
+        foreach (var place in places)
+        {
+            foreach (var landblock in place.Landblocks)
+            {
+                _placeAt.TryAdd(landblock, place); // the first place listing a landblock wins, as PlaceOf's scan does
+            }
+        }
+
         _routes = routes;
         WaysHome = waysHome;
         Gems = gems;
@@ -446,6 +455,10 @@ public sealed class TravelRoutes
 
         return new WayHomeChoice(TravelOutcome.Refused, null, $"travel:way-home-refused: level {level} passes no way home from '{placeOrLandblock}' ({string.Join(", ", ways.Select(w => $"{w.Key} {w.Gate}"))})");
     }
+
+    /// <summary>The place one of whose landblocks is <paramref name="landblock"/>, or null: <see cref="PlaceOf"/>'s landblock answer from a table built once, with no allocation (the live picture reads it at every write; M7 slice S2).</summary>
+    /// <param name="landblock">The landblock (a cell id's high word).</param>
+    public TravelPlace? PlaceAt(ushort landblock) => _placeAt.GetValueOrDefault(landblock);
 
     /// <summary>The place whose key or landblock is <paramref name="placeOrLandblock"/>, or null.</summary>
     /// <param name="placeOrLandblock">A place key or a landblock in hex.</param>

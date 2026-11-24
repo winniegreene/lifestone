@@ -302,11 +302,16 @@ public sealed class HourLoadTests
         var cheapLight = new CarriedLoot(24, "Copper Bracelet", 50, 100); // v/b 0.5
         var cheapHeavy = new CarriedLoot(25, "Iron Breastplate", 1500, 1000); // v/b 1.5
 
-        // at 21,960 (120%) with the base line 100%: freeing 100 is not enough for 600; freeing 1,100 is: 21,960 - 1,100 + 600 = 21,460, no heavier
-        var plan = Rules().Plan("Corpse of Tusker Guard", "Qwinnie", [heavyFind], burden: 21_960, Capacity, freeSlots: 40, sellLoot: [cheapHeavy, cheapLight, Diamond]);
+        // at 21,960 (120%) with the base line 100%: freeing 100 is not enough for 600; freeing 1,100 is: 21,960 - 1,100 + 600 = 21,460, no heavier (the leggings, 5.63, need not go: the platter is not the lowest she keeps)
+        var plan = Rules().Plan("Corpse of Tusker Guard", "Qwinnie", [heavyFind], burden: 21_960, Capacity, freeSlots: 40, sellLoot: [cheapHeavy, cheapLight, Diamond, Leggings]);
         Assert.Equal([24u, 25u], plan.Drops.Select(d => d.Loot.Guid));
         Assert.Equal([41u], plan.Kept);
         Assert.Empty(plan.Refit(burden: 21_960 - 1100, Capacity, freeSlots: 42, apply: false)); // the check after the drops holds it to the same bound
+
+        // M6 sprint (m6-loot-next-drop, session.md section 145): with only the diamond left above it, the platter would be the lowest value per burden she carries, the next better find's first drop: it is left and nothing is dropped
+        var next = Rules().Plan("Corpse of Tusker Guard", "Qwinnie", [heavyFind], burden: 21_960, Capacity, freeSlots: 40, sellLoot: [cheapHeavy, cheapLight, Diamond]);
+        Assert.Empty(next.Drops);
+        Assert.Equal(MageLootVerdict.NextDrop, next.VerdictOf(41));
 
         // when the lower value per burden she carries cannot free the find's burden, nothing is dropped
         var tooHeavy = Rules().Plan("Corpse of Tusker Guard", "Qwinnie", [heavyFind with { Burden = 2000, Value = 30_000 }], burden: 21_960, Capacity, freeSlots: 40, sellLoot: [cheapHeavy, cheapLight, Diamond]);

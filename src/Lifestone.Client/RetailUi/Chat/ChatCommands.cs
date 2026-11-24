@@ -36,7 +36,21 @@ public sealed class ChatCommandResult
 
     /// <summary>True when the line was a Talk (plain speech, <c>/say</c>, or a command sent on to the server).</summary>
     public bool IsTalk => Handle?.Kind == ActionKind.Talk;
+
+    /// <summary>
+    /// S05: true when retail's command function returned false: <c>DoCommand</c> (11.6096 0x0057EFF0) then prints "That is not a valid command." (<c>HandleFailureEvent(0x26)</c>). Lifestone adds that line only
+    /// when the command printed none of its own (retail prints both: <c>--retail-chat-commands</c>).
+    /// </summary>
+    public bool Failed { get; init; }
+
+    /// <summary>S05: a yes/no question the chat opens before anything is sent (<c>/die</c>, <c>/house abandon</c>), or null.</summary>
+    public ChatCommandDialog? Dialog { get; init; }
 }
+
+/// <summary>S05: a yes/no question a chat command asks (<c>DieDialogCallback</c>, 11.6096 0x0057C840; <c>HouseAbandonDialogCallback_First</c>, 0x00580F50): its text and what a yes does.</summary>
+/// <param name="Text">The question.</param>
+/// <param name="Yes">What a yes runs (it may ask again: the house abandon asks twice).</param>
+public sealed record ChatCommandDialog(string Text, Func<ChatCommandResult> Yes);
 
 /// <summary>
 /// The autopilot's two typed controls (M5 7 D145): <c>/stop</c> and <c>/auto</c>, answered by the client and never sent to the server. The play host's autopilot implements it; each call does what its command asks (or nothing, when the
@@ -88,10 +102,8 @@ public interface IAutopilotChatControls
 /// ACE's commands (ACE has <c>stop-now</c>, a different name; its command table is matched by the whole name). Each answers with a local system line; <c>/stop</c> reads no arguments, <c>/auto</c> takes an optional task (M6 6 MD1).
 /// </para>
 /// <para>
-/// <b>Answered by name, not built:</b> the channels (<c>TODO(g4-chat-channels)</c>, M6) and the other client commands in retail's table
-/// (<c>TODO(g4-chat-commands-rest)</c>: help, friends, allegiance, house and the rest). <b>Not built either:</b> the <c>:</c> and <c>;</c> emote prefixes
-/// (<c>OnChatCommand</c> rewrites them to <c>@emote</c>; <c>TODO(g4-chat-emote-prefix)</c>) and the <c>@</c> prefix as a client command: an <c>@</c> line goes to the server
-/// as Talk as it did in M2 (<c>TODO(g4-chat-at-commands)</c>).
+/// <b>S05 chat-commands:</b> the rest of retail's table (<c>ChatCommands.Table.cs</c>: the channels and chat rooms, squelch, allegiance, house, character and help families), the <c>@</c> prefix as a
+/// client command and the <c>:</c> and <c>;</c> emote prefixes (<see cref="Submit"/>), and the talk focus's channels (<see cref="Say"/>). Help-only and unknown names go on as Talk, as retail sends them.
 /// </para>
 /// <para>
 /// <b>Two differences from retail, both because the Action API takes names.</b> Retail replies to the last teller by id (<c>Event_TalkDirect</c>) and to the selected
@@ -99,7 +111,7 @@ public interface IAutopilotChatControls
 /// with the space, which names no one).
 /// </para>
 /// </remarks>
-public sealed class ChatCommands
+public sealed partial class ChatCommands
 {
     /// <summary>Retail's AFK message limit: <c>DoAFK</c> cuts a longer one at 0xC0 characters.</summary>
     public const int AfkMessageLimit = 0xC0;
@@ -108,22 +120,6 @@ public sealed class ChatCommands
     private const string NeedText = "You must specify the text you wish to say!";
     private const string NeedTell = "Someone must @tell you first!";
     private const string NeedTellee = "You must first provide a name using @tell";
-
-    // InitializeCommands (11.6096 0x005827F0): the channel names (DoStupidChannelHack's aliases and the Turbine channels).
-    private static readonly HashSet<string> ChannelNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "a", "allegiance", "c", "co-vassals", "covassals", "covassal", "f", "fellowship", "fellows", "fellow", "g", "group", "party", "m", "monarch", "p", "patron",
-        "vassals", "vassal", "general", "trade", "lfg", "roleplay", "olthoi", "society",
-    };
-
-    // InitializeCommands: the other names of the client's table that this slice does not build. (A name from the table that has no entry in either set is built.)
-    private static readonly HashSet<string> UnbuiltNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "?", "help", "commands", "all", "ab", "alh", "ah", "motd", "speaker", "channels", "age", "status", "birth", "clear", "text", "consent", "death", "cor", "corpse",
-        "day", "die", "emotes", "endurance", "fillcomps", "filter", "unfilter", "framerate", "friends", "friends_add", "friends_remove", "hslist", "index",
-        "title", "join", "leave", "loadautoui", "loadfile", "loadui", "saveautoui", "saveui", "lockui", "loc", "log", "hor", "message_types", "messagetypes", "msg_types",
-        "msgtypes", "permit", "pka", "pkarena", "pkl", "pklite", "pla", "pklarena", "render", "version",
-    };
 
     private readonly IActionApi _actions;
     private readonly Func<string?> _lastTeller;
@@ -158,16 +154,17 @@ public sealed class ChatCommands
     /// <summary>The name of the last tell this player sent (retail's <c>SetLastTelleeName</c>), or null.</summary>
     public string? LastTellee { get; private set; }
 
-    /// <summary>True when <paramref name="line"/> is a command line this parser takes (it starts with '/').</summary>
+    /// <summary>True when <paramref name="line"/> is a command line this parser takes (it starts with '/' or, S05, '@': <c>OnChatCommand</c> runs both through <c>DoCommand</c>).</summary>
     public static bool IsCommand(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        return line.TrimStart().StartsWith('/');
+        var trimmed = line.TrimStart();
+        return trimmed.StartsWith('/') || trimmed.StartsWith('@');
     }
 
     /// <summary>
-    /// Speaks <paramref name="text"/> to what the talk focus names (<c>OnChatCommand</c>'s switch on <c>GetTalkFocus</c>): All is local speech, Selected a tell to the
-    /// last creature selected, the rest are channels (<c>TODO(g4-chat-channels)</c>).
+    /// Speaks <paramref name="text"/> to what the talk focus names (<c>OnChatCommand</c>'s switch on <c>GetTalkFocus</c>, 11.6096 0x005821A0): All is local speech (<c>PublicChat</c>), Selected a tell to
+    /// the last creature selected, Fellows, Patron, Monarch and Vassals their group channel (GameAction 0x0147), Allegiance to Society and Olthoi their chat room (<c>SendTurbineChat</c>; S05).
     /// </summary>
     /// <param name="focus">The talk focus.</param>
     /// <param name="text">The text.</param>
@@ -178,7 +175,7 @@ public sealed class ChatCommands
         switch (focus)
         {
             case TalkFocus.All:
-                return Talk(text);
+                return PublicChat(text);
             case TalkFocus.Selected:
                 if (string.IsNullOrWhiteSpace(selectedName))
                 {
@@ -188,12 +185,12 @@ public sealed class ChatCommands
 
                 return TellTo(selectedName, text);
             default:
-                return Channel(focus.ToString());
+                return SayOnFocusChannel(focus, text);
         }
     }
 
-    /// <summary>Runs one '/' line (see the class remarks). The line is trimmed first, as <c>OnChatCommand</c> does.</summary>
-    public ChatCommandResult Run(string line)
+    /// <summary>Runs one '/' or '@' line (see the class remarks) typed in the chat window <paramref name="windowId"/>. The line is trimmed first, as <c>OnChatCommand</c> does.</summary>
+    public ChatCommandResult Run(string line, uint windowId = 1)
     {
         ArgumentNullException.ThrowIfNull(line);
         var trimmed = line.Trim();
@@ -206,6 +203,13 @@ public sealed class ChatCommands
         var words = trimmed.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
         var name = words[0][1..].TrimEnd(',');
         var args = words.Length > 1 ? words[1..] : [];
+
+        // S05: the autopilot's help, ?, status and clear answer first while one is wired (docs/commands.md); retail's rows answer when it returns null.
+        if (Autopilot is { } pilot && name.ToLowerInvariant() is "help" or "?" or "status" or "clear" && pilot.Command(name.ToLowerInvariant(), trimmed) is { } pilotLines)
+        {
+            return new ChatCommandResult { Lines = [.. pilotLines.Select(l => new ChatCommandLine(ChatTextTypes.System, l))], ClientHandled = true };
+        }
+
         switch (name.ToLowerInvariant())
         {
             case "tell" or "t" or "send" or "whisper" or "w":
@@ -215,11 +219,16 @@ public sealed class ChatCommands
             case "retell" or "rt":
                 return Retell(args);
             case "say" or "s":
-                return Talk(Join(args));
+                // DoSay (11.6096 0x005820C0): no text is retail's line; else PublicChat, as a plain line.
+                return args.Length == 0 ? Lines(ChatTextTypes.SpewBox, NeedText) : PublicChat(Join(args));
             case "e" or "em" or "emote" or "me":
                 return Emote(args);
             case "afk":
                 return Afk(args);
+            case "lifestone" when trimmed.StartsWith('@') && args.Length > 0 && IsModVerb(args[0]):
+                // A Lifestone deviation (docs/retail-ui.md section 21.2): '@lifestone <verb>' is the server mod's Player-level command (ToolsWire.Command), so a line naming one of its verbs
+                // goes to the server as Talk, as typed, instead of DoLifestone's usage line.
+                return Talk(trimmed);
             case "lifestone" or "lif" or "ls":
                 return args.Length > 0
                     ? Lines(ChatTextTypes.SpewBox, "Please see @help lifestone for more information on how to use this command.")
@@ -228,8 +237,6 @@ public sealed class ChatCommands
                 return args.Length > 0
                     ? Lines(ChatTextTypes.SpewBox, "Please see @help marketplace for more information on how to use this command.")
                     : Recall(_actions.RecallMarketplace(ActionSource.Ui), "the marketplace recall did not happen", "Lifestone: you are in the marketplace.");
-            case "house" or "hou":
-                return House(args);
             case StopCommand:
                 return AutopilotLine(static c => c.Stop());
             case AutoCommand:
@@ -242,23 +249,8 @@ public sealed class ChatCommands
             return new ChatCommandResult { Lines = [.. orderLines.Select(l => new ChatCommandLine(ChatTextTypes.System, l))], ClientHandled = true };
         }
 
-        if (ChannelNames.Contains(name))
-        {
-            return Channel("/" + name.ToLowerInvariant());
-        }
-
-        if (UnbuiltNames.Contains(name))
-        {
-            return new ChatCommandResult
-            {
-                Lines = [new ChatCommandLine(ChatTextTypes.System, "Lifestone: the /" + name.ToLowerInvariant() + " command is not built yet (TODO(g4-chat-commands-rest)).")],
-                TodoKey = "chat:cmd:" + name.ToLowerInvariant(),
-                TodoMessage = "TODO(g4-chat-commands-rest): /" + name.ToLowerInvariant() + " is a client command of retail's table that is not built; nothing was sent",
-            };
-        }
-
-        // Not in the table: retail sends the whole line on as Talk with the '/' turned into '@'; ACE answers it (its own commands, or "unknown command").
-        return Talk("@" + trimmed[1..]);
+        // S05: the rest of retail's table, then DoChannelCommand, then the whole line as Talk with its first character turned into '@' (ChatCommands.Table.cs).
+        return RunRetail(name, args, trimmed, windowId);
     }
 
     /// <summary>The usage line <c>/auto</c> answers for an argument it does not know (M6 6 MD1).</summary>
@@ -305,19 +297,19 @@ public sealed class ChatCommands
 
     private static string Join(string[] args) => string.Join(' ', args).Trim();
 
+    // The first word of each of the server mod's verbs (ToolsWire.Verbs: "status", "place", "quest" and the rest), matched case-blind.
+    private static bool IsModVerb(string word) =>
+        Lifestone.ServerTools.ToolsWire.Verbs.Any(v => v.Split(' ')[0].Equals(word, StringComparison.OrdinalIgnoreCase));
+
+    // JoinArgsAsName (11.6096 0x005769E0): the words joined, the blanks trimmed, then the leading '+' signs.
+    private static string JoinArgsAsName(string[] args) => Join(args).TrimStart('+');
+
     // M5 7 D145: /stop and /auto are the client's; nothing goes to the server (no handle), and the answer is a local system line.
     private ChatCommandResult AutopilotLine(Func<IAutopilotChatControls, string> run) => Autopilot is { } controls
         ? new ChatCommandResult { Lines = [new ChatCommandLine(ChatTextTypes.System, run(controls))], ClientHandled = true }
         : Lines(ChatTextTypes.System, NoAutopilotLine);
 
     private static ChatCommandResult Lines(int type, string text, bool clientHandled = false) => new() { Lines = [new ChatCommandLine(type, text)], ClientHandled = clientHandled };
-
-    private static ChatCommandResult Channel(string what) => new()
-    {
-        Lines = [new ChatCommandLine(ChatTextTypes.System, "Lifestone: chat to " + what + " is not built yet (TODO(g4-chat-channels)); nothing was sent.")],
-        TodoKey = "chat:channels",
-        TodoMessage = "TODO(g4-chat-channels): the channels and allegiance chat need the gameplay milestone (M6); the line was not sent",
-    };
 
     private ChatCommandResult Talk(string text) => new()
     {
@@ -331,32 +323,13 @@ public sealed class ChatCommands
         FailurePrefix = "your tell to " + name + " was not sent",
     };
 
-    /// <summary>
-    /// <c>/house</c> (M6 villa): <c>/house recall</c> sends TeleToHouse (<see cref="IActionApi.RecallHouse"/>); the other subcommands of retail's table (guest, storage, open,
-    /// boot, available, ...) are not built (<c>TODO(villa-house-subcommands)</c>) and say so.
-    /// </summary>
-    private ChatCommandResult House(string[] args)
-    {
-        if (args.Length == 1 && string.Equals(args[0], "recall", StringComparison.OrdinalIgnoreCase))
-        {
-            return Recall(_actions.RecallHouse(ActionSource.Ui), "the house recall did not happen", "Lifestone: you are at your house.");
-        }
-
-        return new ChatCommandResult
-        {
-            Lines = [new ChatCommandLine(ChatTextTypes.System, "Lifestone: only /house recall is built (TODO(villa-house-subcommands)).")],
-            TodoKey = "chat:cmd:house",
-            TodoMessage = "TODO(villa-house-subcommands): /house " + string.Join(' ', args) + " is not built; nothing was sent",
-        };
-    }
-
     private static ChatCommandResult Recall(ActionHandle handle, string failure, string done) => new() { Handle = handle, FailurePrefix = failure, SuccessLine = done };
 
     // DoTell: JoinArgsAsName joins the words, trims the blanks and then leading '+'; the name is what comes before the first comma (which must not be the first
     // character), the text what follows, trimmed. No comma: retail's usage line.
     private ChatCommandResult Tell(string[] args)
     {
-        var joined = Join(args).TrimStart('+');
+        var joined = JoinArgsAsName(args);
         var comma = joined.IndexOf(',', StringComparison.Ordinal);
         if (comma < 1)
         {

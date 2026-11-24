@@ -1,6 +1,9 @@
 using System.Globalization;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
@@ -115,6 +118,29 @@ public static class BuffBotRule
     /// <param name="profile">The profile.</param>
     public static double AnswerSeconds(BuffBotProfile profile) => (profile?.Lines.Count ?? 0) * BuffBotStation.CastSeconds + BuffBotStation.MarginSeconds;
 
+    /// <summary>The token of the stop's no-scarab failure: none in the pack after the stop for them, which a try again at once cannot change.</summary>
+    public const string NoScarabToken = "no-scarab";
+
+    /// <summary>The stop's failure token (<c>no-scarab</c>, <c>absent</c>, <c>lines-missing</c>...) from its failure text (<c>stage: buff-bot: token: words</c>), or <c>failed</c> when none is named.</summary>
+    /// <param name="failure">The stop's failure, or null.</param>
+    public static string FailureToken(string? failure)
+    {
+        const string Key = "buff-bot: ";
+        var at = failure?.IndexOf(Key, StringComparison.Ordinal) ?? -1;
+        if (at < 0)
+        {
+            return "failed";
+        }
+
+        var rest = failure![(at + Key.Length)..];
+        var end = rest.IndexOf(':', StringComparison.Ordinal);
+        return end <= 0 ? "failed" : rest[..end];
+    }
+
+    /// <summary>True when the stop failed <see cref="NoScarabToken"/>.</summary>
+    /// <param name="failure">The stop's failure, or null.</param>
+    public static bool NoScarab(string? failure) => string.Equals(FailureToken(failure), NoScarabToken, StringComparison.Ordinal);
+
     /// <summary>D138: true when a character of <paramref name="level"/> pays the bot's fee (a credit a round from <see cref="BuffBotWire.FeeLevel"/>); under it a round is free and no credit is asked for.</summary>
     /// <param name="level">Her level.</param>
     public static bool Pays(int level) => level >= BuffBotWire.FeeLevel;
@@ -139,6 +165,58 @@ public static class BuffBotRule
 
     /// <summary>The most rest the stop allows the bot on one answer, in seconds (its mana from empty is about 35 minutes at its rate).</summary>
     public const double MaxRestSeconds = 2400;
+
+    /// <summary>
+    /// M6 item 17 R5 (D141): the bot she stops at. The real Koji first: a player of the bot's name on its landblock (his id is the database's, not a static one, so he is found by his name and the player bit, which keeps the
+    /// stand-in of the same name out); else the stand-in by its static id (<see cref="BuffBotWire.Guid"/>). True with the bot's id, and whether it is the real one.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="guid">The bot's id.</param>
+    /// <param name="real">True for the real bot.</param>
+    public static bool FindBot(GameState state, out uint guid, out bool real)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        foreach (var o in state.Objects.All)
+        {
+            if (!o.IsSelf && (o.DescriptionFlags & WorldObjectTable.PlayerFlag) != 0 && string.Equals(o.Name, BuffBotWire.Name, StringComparison.Ordinal) && o.Position is { } at && at.CellId >> 16 == BuffBotWire.Landblock)
+            {
+                (guid, real) = (o.Guid, true);
+                return true;
+            }
+        }
+
+        real = false;
+        guid = state.Objects.TryGet(BuffBotWire.Guid, out var standIn) && standIn.Position is not null ? BuffBotWire.Guid : 0;
+        return guid != 0;
+    }
+
+    /// <summary>
+    /// M6 item 17 (the owner's rulings of 2026-11-22: the real bot asks for tapers under its restock line, she buys it some, and she gives more: she is in town and buys them back at once): the tapers she hands the bot of
+    /// <paramref name="want"/>. At a town visit's stop (<paramref name="buyBack"/>: the visit's second resupply buys her taper line back to its keep before she leaves) the whole ask, down to her line's stop line, so she can still cast;
+    /// at any other stop what she holds over the line's clear count (<see cref="LogisticsCounters.ClearOf"/>: halfway from its trip line to its keep), so her own next trip is no nearer. None on a ground whose stock holds no taper line.
+    /// </summary>
+    /// <param name="line">Her ground's Prismatic Taper stock line, or null.</param>
+    /// <param name="held">The tapers she holds.</param>
+    /// <param name="want">The bot's ask.</param>
+    /// <param name="buyBack">True at a town visit's stop, which buys her line back at once.</param>
+    public static int TapersToSpare(StockLine? line, int held, int want, bool buyBack = false) =>
+        line is null || want <= 0 ? 0 : Math.Max(0, Math.Min(want, held - (buyBack ? line.StopUnder : LogisticsCounters.ClearOf(line))));
+
+    /// <summary>The tapers a stop's verdict says she gave the real bot (<c>tapers_given=</c>), 0 when none or at the stand-in.</summary>
+    /// <param name="verdict">The stop's verdict fields.</param>
+    public static int TapersGivenIn(string? verdict)
+    {
+        const string Key = " tapers_given=";
+        var at = verdict?.IndexOf(Key, StringComparison.Ordinal) ?? -1;
+        if (at < 0)
+        {
+            return 0;
+        }
+
+        var rest = verdict![(at + Key.Length)..];
+        var end = rest.IndexOf(' ', StringComparison.Ordinal);
+        return int.TryParse(end < 0 ? rest : rest[..end], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
+    }
 
     /// <summary>The metres from the bot's place to its post, in the landblock's plane.</summary>
     /// <param name="at">The bot's place.</param>
@@ -216,8 +294,10 @@ public static class BuffBotRule
 /// <item>before: the bot stands in view (<see cref="BuffBotWire.Guid"/>; the mod places it within two seconds of her arrival in Holtburg); the profile's lines as her enchantments hold them, one line;</item>
 /// <item>the walk to within <see cref="BuffBotWire.ReachMetres"/> of it (the journey's travel seam, an object goal);</item>
 /// <item>D138, from <see cref="BuffBotWire.FeeLevel"/> (her level as she knows it; under it a round is free and this step is skipped): the credit count, asked by <see cref="BuffBotWire.CreditWord"/> and read from the bot's
-/// <see cref="BuffBotWire.Credits"/>; with none, one <see cref="BuffBotWire.FeeName"/> handed to it by the player's give (ACE takes one of a stack), its give line read and then a count of one or more. Named failures:
-/// <c>no-scarab</c> (none in the pack), <c>give-refused</c> (ACE's refusal), <c>no-credit-after-give</c>, <c>credit-unread</c>;</item>
+/// <see cref="BuffBotWire.Credits"/>; with none, one <see cref="BuffBotWire.FeeName"/> handed to it by the player's give (ACE takes one of a stack), its give line read and then a count of one or more. With none and under the
+/// fee line's trip line, the stop for them comes first (<c>FeeStop</c>, <see cref="BuffBotFee"/>; <c>fee_stop= fee_bought=</c> on the verdict). Named failures:
+/// <c>no-scarab</c> (none in the pack after the fee stop, which it names), <c>give-refused</c> (ACE's refusal), <c>no-credit-after-give</c>, <c>credit-unread</c>;</item>
+/// <item>after the fee, nearer than <see cref="BackOffNearMetres"/> (the give walked her to the bot): a step back to 4 to 5 m before the word (<c>BackOff</c>, <c>back_off=</c> on the verdict);</item>
 /// <item>the word, told to the bot by its id (<c>TalkDirect</c>: ACE sends a tell by name to players only), confirmed by the server's echo;</item>
 /// <item>each line read as it lands (the bot's spell id in her enchantments with <see cref="BuffBotRule.FreshSeconds"/> left), until every line is up, the bot tells its last line, or the answer's time is up (lengthened by every
 /// rest the bot tells, <see cref="BuffBotWire.Rest"/>); the stop ends as soon as every line is up, so she is done before the ten seconds the bot waits after a round;</item>
@@ -230,11 +310,15 @@ public static class BuffBotRule
 /// <see cref="ReachTries"/>), then fails <c>out-of-reach</c>.
 /// <para><b>The bot away (a fallback, D138).</b> Under 100 tapers the bot leaves for the shop ten seconds after a round; in normal play she is gone by then. A stop that finds it off its post, or is told
 /// <see cref="BuffBotWire.AwayTell"/>, waits up to <see cref="BuffBotRule.AwaySeconds"/> for it to stand at its post again (<c>recovery=wait-away</c>), then goes on; else it fails <c>bot-away</c>.</para>
-/// The verdict: <c>bot= word= lines= landed= told= recoveries= s= min_left_s= fee= credits= gave= ok=</c>.
+/// The verdict: <c>bot= word= lines= landed= told= recoveries= s= min_left_s= fee= credits= gave= ok=</c>; at the real bot (M6 item 17 R5) <c>bot_kind=real banked= back=</c> come before <c>ok=</c>, so a stand-in's line is as it was.
+/// <para><b>The real bot (M6 item 17 R5).</b> The stop finds the real Koji first (<see cref="BuffBotRule.FindBot"/>: a player of the bot's name on its landblock), else the stand-in; it tells the real one by name and talks
+/// directly to the stand-in, and walks to and gives to the one it found. After the round, at the real bot only, the bank (<see cref="BankBook"/>): her book set to its <c>held</c> list, the pieces the bank takes given and their numbers
+/// read, then the pieces that would light (and those her book lacks) asked back, one free slot each. Nothing in the bank fails the stop: its buffs are done.</para>
 /// </summary>
 /// <param name="word">The profile's word (null or blank: the key of the run's profile, <see cref="JourneyFacts.BuffBotProfile"/>, which is <c>all</c> unless the option names another; a profile by ground is <c>TODO(m6-buffbot-profiles)</c>).</param>
 /// <param name="whenBotOn">True: the stop applies only while the run's bot is on (<see cref="WhenBotOn"/>), else it steps aside by name.</param>
-public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) : IStation
+/// <param name="buyBack">M6 item 17: true at a town visit's stop, whose second resupply buys her taper line back at once: she hands the real bot its whole ask (<see cref="BuffBotRule.TapersToSpare"/>).</param>
+public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, bool buyBack = false) : IStation
 {
     /// <summary>The station's name.</summary>
     public const string StationName = "buff-bot";
@@ -257,8 +341,61 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
     /// <summary>The seconds one cast of the bot may take (ACE's wind-up at speed 2 and follow-through at speed 1: three to four seconds live for a level VII formula; Lifestone's allowance).</summary>
     public const double CastSeconds = 8;
 
+    /// <summary>M6 item 17 R5: the seconds a give-back may take past its tell (the bot's give walks it to her; ACE gives the walk 15 s, Player_Move.cs 16 @95ef426d).</summary>
+    public const double GiveBackSeconds = 20;
+
+    /// <summary>
+    /// ACE's <c>WeenieErrorWithString._IsTooBusyToAcceptGifts</c> (0x1E): the receiving player is busy (<c>target.IsBusy</c>, Player_Inventory.cs 3303-3306 @95ef426d; ACE sets it through a cast's end, a pickup and a use,
+    /// Player_Magic.cs 947, Player_Inventory.cs 762, Player_Use.cs 275), so the give is tried again.
+    /// </summary>
+    public const uint TooBusyToAcceptGifts = 0x1E;
+
+    /// <summary>
+    /// ACE's <c>WeenieError.YoureTooBusy</c> (0x1D): the giver is busy (<c>IsBusy</c>, Player_Inventory.cs HandleActionGiveObjectRequest 3192-3196 @95ef426d), as she is through the end of her last cast when her pass beside
+    /// the round ends just before the bank (Player_Magic.cs 947). The give is tried again, as one the bot was too busy for.
+    /// </summary>
+    public const uint YoureTooBusy = 0x1D;
+
+    /// <summary>The wait before a give the bot was too busy for is tried again (Lifestone's pacing; ACE names no length for the busy state).</summary>
+    public const double BusyRetrySeconds = 2;
+
+    /// <summary>The tries of one give the bot is too busy for.</summary>
+    public const int BusyTries = 4;
+
     /// <summary>The margin on one answer, in seconds.</summary>
     public const double MarginSeconds = 30;
+
+    /// <summary>
+    /// How near she stands to the bot for its round, in metres: far enough back that the camera behind her shows the bot clear of her body (Lifestone's framing; docs/autopilot-rules.md). Every line of every profile reaches
+    /// 64 m from the bot: each spell's range constant is 5 and its mod 0.25 (the SpellTable, <c>BuffBotStandDatTests</c>), the bot's Creature Enchantment and Life Magic are init 10 plus 226 ranks (a read-only SELECT of
+    /// <c>biota_properties_skill</c>), and ACE reaches constant + skill × mod (Player_Magic.cs 490-505 @95ef426d).
+    /// </summary>
+    public const double StandMetres = 10;
+
+    /// <summary>How far to the left of the bot she faces, in degrees, so that the camera behind her shows it to the right of her body rather than behind her head (Lifestone's framing).</summary>
+    public const double FaceOffsetDegrees = 20;
+
+    /// <summary>The heading error she stops turning at, in degrees (Lifestone's).</summary>
+    public const double FaceToleranceDegrees = 5;
+
+    /// <summary>The seconds a turn to face the bot may take; past them the turn is given up by name and the stop goes on.</summary>
+    public const double FaceSeconds = 6;
+
+    /// <summary>
+    /// The near edge of her stand for the round once she has given the bot its fee, in metres: the owner's ruling of 2026-11-23 is 4 to 5 m (docs/autopilot-rules.md). ACE's give walks the giver to the receiver first
+    /// (Player_Inventory.cs HandleActionGiveObjectRequest 3238, CreateMoveToChain in Player_Move.cs 37-65: the receiver's use radius, 0.6 m when it has none), so she stands about 1 m from him after it. The round's spells
+    /// reach far past the far edge (<see cref="StandMetres"/>).
+    /// </summary>
+    public const double BackOffNearMetres = 4;
+
+    /// <summary>The far edge of her stand after the fee, in metres (<see cref="BackOffNearMetres"/>; the owner's ruling of 2026-11-23). The step releases its key at the middle of the two.</summary>
+    public const double BackOffFarMetres = 5;
+
+    /// <summary>
+    /// The seconds one step back may hold its key: Lifestone's allowance, three times the 1.9 s the 3.9 m from ACE's 0.6 m give radius to the middle of the stand takes at a backward walk's 2.03 m/s
+    /// (MotionInterp.cs WalkAnimSpeed 3.12 m/s times BackwardsFactor 0.65, lines 26, 32 and 406).
+    /// </summary>
+    public const double BackOffSeconds = 6;
 
     /// <summary>
     /// M6 14 bot reach (live 2026-11-17 04:55:00, ladder52: the bot stopped the round at its twelfth line with <see cref="BuffBotWire.OutOfReach"/>; the server's mod read her 75 m off while her own client stood 4.7 m from it,
@@ -285,7 +422,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
     public IStationRun Start(JourneyContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return whenBotOn && context.Facts.BuffBotOn?.Invoke() != true ? new OffRun(context) : new Run(context, WordFor(context.Facts));
+        return whenBotOn && context.Facts.BuffBotOn?.Invoke() != true ? new OffRun(context) : new Run(context, WordFor(context.Facts), buyBack);
     }
 
     /// <summary>The stop of a start-up whose run has the bot off (<see cref="WhenBotOn"/>): nothing is walked or told; the line says why.</summary>
@@ -304,7 +441,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
     /// The station's own times are named in full here (<c>BuffBotStation.FindSeconds</c>, <c>BuffBotStation.CastSeconds</c>): <see cref="TravelLeg"/> has constants of the same names (12 s and 15 s), and a bare
     /// name inside this class is the base class's, not the station's.
     /// </remarks>
-    private sealed class Run(JourneyContext context, string word) : TravelLeg(StationName, context)
+    private sealed class Run(JourneyContext context, string word, bool buyBack) : TravelLeg(StationName, context)
     {
         private readonly List<BuffBotLineRead> _reads = [];
         private readonly HashSet<uint> _landed = [];
@@ -317,9 +454,24 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
         private bool _pays;
         private int? _credits;
         private int _gave;
+        private uint _bot;
+        private bool _real;
+        private int _banked;
+        private int _backs;
+        private int _tapersGiven;
+        private long _roundMark;
+        private IStationRun? _beside;
+        private ScenarioStatus _besideStatus = ScenarioStatus.Running;
+        private string? _besideWord; // null: no owner of her pass asked (no beside= field); else none, running, ok, failed or cut
+        private string? _besideFields;
+        private bool _besideTold;
+        private string? _feeStop; // null: no stop for the fee's scarabs was asked; else bought, failed, held-back, none, no-owner or given-up
+        private string? _feeStopWhy;
+        private int _feeBought;
+        private string? _backOff; // null: no step back was needed; else ok, recovered, given-up or unread
 
         public override string VerdictFields() =>
-            string.Create(CultureInfo.InvariantCulture, $"bot={BuffBotWire.Guid:X8} word={word} lines={_lines} landed={_landed.Count} told={_told} recoveries={_recoveries} s={(S is null ? 0 : S.Clock.Now - _started):0} min_left_s={_minLeft:0} fee={(_pays ? "paid" : "free")} credits={(_credits is { } n ? n.ToString(CultureInfo.InvariantCulture) : "-")} gave={_gave} ok={(_ok ? "yes" : "no")}")
+            string.Create(CultureInfo.InvariantCulture, $"bot={(_bot == 0 ? BuffBotWire.Guid : _bot):X8} word={word} lines={_lines} landed={_landed.Count} told={_told} recoveries={_recoveries} s={(S is null ? 0 : S.Clock.Now - _started):0} min_left_s={_minLeft:0} fee={(_pays ? "paid" : "free")} credits={(_credits is { } n ? n.ToString(CultureInfo.InvariantCulture) : "-")} gave={_gave}{(_besideWord is null ? string.Empty : " beside=" + _besideWord)}{(_feeStop is null ? string.Empty : $" fee_stop={_feeStop} fee_bought={_feeBought}")}{(_backOff is null ? string.Empty : " back_off=" + _backOff)}{(_real ? $" bot_kind=real banked={_banked} back={_backs} tapers_given={_tapersGiven}" : string.Empty)} ok={(_ok ? "yes" : "no")}")
             + (Failure is null ? string.Empty : " why=" + Failure.Replace(' ', '_'));
 
         protected override IEnumerable<ActionHandle?> Body()
@@ -336,7 +488,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
             }
 
             var at = BotAt();
-            Require(at is not null, $"buff-bot: absent: {BuffBotWire.Name} (0x{BuffBotWire.Guid:X8}) is not in view within {BuffBotStation.FindSeconds:0} s of {Where()}: the server mod places it by Holtburg's lifestone (LIFESTONE_BUFF_BOT=off keeps it out)");
+            Require(at is not null, $"buff-bot: absent: {BuffBotWire.Name} (the real bot, a player of that name on landblock 0x{BuffBotWire.Landblock:X4}, or the stand-in 0x{BuffBotWire.Guid:X8}) is not in view within {BuffBotStation.FindSeconds:0} s of {Where()}: the real bot stands there while its own client runs (--scenario=bot-run); the stand-in is retired (LIFESTONE_BUFF_BOT=on at the server's start places it again)");
             BuffBotRule.Read(profile, S.State.Self.Qualities, S.Clock.Now, _reads);
             var level = S.State.Self.Qualities.Level;
             _pays = BuffBotRule.Pays(level);
@@ -354,7 +506,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
             }
 
             Stage = "walk";
-            foreach (var h in Go(new TravelRequest(Destination("buff-bot", at!.Value.CellId, at.Value.Origin), TravelPurpose.Vendor, BuffBotWire.Guid, BuffBotWire.ReachMetres), "to the buff bot"))
+            foreach (var h in Go(new TravelRequest(Destination("buff-bot", at!.Value.CellId, at.Value.Origin), TravelPurpose.Vendor, _bot, BuffBotStation.StandMetres), "to the buff bot"))
             {
                 yield return h;
             }
@@ -365,6 +517,16 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
                 {
                     yield return h;
                 }
+
+                foreach (var h in BackOff())
+                {
+                    yield return h;
+                }
+            }
+
+            foreach (var h in FaceTheBot())
+            {
+                yield return h;
             }
 
             var awayWaits = 0;
@@ -380,15 +542,23 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
                 Stage = "tell";
                 var mark = ChatMark;
                 var said = S.State.Chat.Total;
-                var talk = S.Actions.TalkDirect(BuffBotWire.Guid, word, ActionSource.Automation);
+                _roundMark = said;
+                var talk = Talk(word);
                 _told++;
                 foreach (var h in Until(() => talk.IsCompleted, BuffBotStation.TellSeconds))
+                {
+                    BesideStep();
+                    yield return h;
+                }
+
+                foreach (var h in BesideFails(talk.Outcome is not { Kind: ActionOutcomeKind.Confirmed }, "the word told again was not echoed"))
                 {
                     yield return h;
                 }
 
-                Require(talk.Outcome is { Kind: ActionOutcomeKind.Confirmed }, $"buff-bot: tell-refused: the word '{word}' told to 0x{BuffBotWire.Guid:X8} was not echoed by the server ({Describe(talk)})");
+                Require(talk.Outcome is { Kind: ActionOutcomeKind.Confirmed }, $"buff-bot: tell-refused: the word '{word}' told to 0x{_bot:X8} was not echoed by the server ({Describe(talk)})");
                 Log($"told '{word}': the server echoed it; the bot's answer is read line by line");
+                BesideBegin(profile);
 
                 // The answer's time, lengthened by every rest the bot tells (its mana) and once by a busy line (another teller's round runs first).
                 Stage = "buffs";
@@ -406,6 +576,14 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
                         Log(string.Create(CultureInfo.InvariantCulture, $"the bot rests for its mana: {r} s told in all; the answer's time is now {Allowance():0} s"));
                     }
 
+                    BesideStep();
+                    yield return h;
+                }
+
+                var stoppedShort = TextSince(mark, BuffBotWire.HelpStart) || BuffBotRule.SaidSince(S.State.Chat, said, BuffBotWire.NeedCredit) || BuffBotRule.SaidSince(S.State.Chat, said, BuffBotWire.OutOfStart)
+                    || (BuffBotRule.SaidSince(S.State.Chat, said, BuffBotWire.OutOfReach) && reachWalks >= BuffBotStation.ReachTries);
+                foreach (var h in BesideFails(stoppedShort, "the round stopped short"))
+                {
                     yield return h;
                 }
 
@@ -419,11 +597,21 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
                     Require(reachWalks < BuffBotStation.ReachTries, $"buff-bot: out-of-reach: the bot stopped the round short: \"{BuffBotWire.OutOfReach}\" ({_landed.Count} of {_lines} lines landed; {reachWalks} walk(s) back to it, the most is {BuffBotStation.ReachTries}: BuffBotStation.ReachTries)");
                     reachWalks++;
                     _recoveries++;
+                    foreach (var h in BesideEnd("the walk back to the bot waits for it: no walk starts mid-cast"))
+                    {
+                        yield return h;
+                    }
+
                     var bot = BotAt();
+                    if (bot is null)
+                    {
+                        BesideEnded(roundLanded: false);
+                    }
+
                     Require(bot is not null, $"buff-bot: out-of-reach: the bot stopped the round short and is no longer in view ({_landed.Count} of {_lines} lines landed)");
                     Log(string.Create(CultureInfo.InvariantCulture, $"recovery=walk-back {reachWalks} of {BuffBotStation.ReachTries}: check before: the bot stopped the round with \"{BuffBotWire.OutOfReach}\" after {Landed(profile)} of {_lines} lines; her client reads her {BotMetres(bot!.Value)} from it (the bot's reach rule is the server's: its spell's range from where the server reads her); act: a walk to within {BuffBotWire.ReachMetres:0} m, {(_pays ? "her credit read again, " : string.Empty)}the word told again"));
                     Stage = "walk";
-                    foreach (var h in Go(new TravelRequest(Destination("buff-bot", bot.Value.CellId, bot.Value.Origin), TravelPurpose.Vendor, BuffBotWire.Guid, BuffBotWire.ReachMetres), "back to the buff bot"))
+                    foreach (var h in Go(new TravelRequest(Destination("buff-bot", bot.Value.CellId, bot.Value.Origin), TravelPurpose.Vendor, _bot, BuffBotWire.ReachMetres), "back to the buff bot"))
                     {
                         yield return h;
                     }
@@ -435,6 +623,16 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
                         {
                             yield return h;
                         }
+
+                        foreach (var h in BackOff())
+                        {
+                            yield return h;
+                        }
+                    }
+
+                    foreach (var h in FaceTheBot())
+                    {
+                        yield return h;
                     }
 
                     attempt--; // the walk back's tell is its own, not the free round's tell-again
@@ -444,6 +642,11 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
                 if (BuffBotRule.SaidSince(S.State.Chat, said, BuffBotWire.AwayTell) && Landed(profile) < _lines)
                 {
                     // The bot was leaving for tapers when the word came (a fallback): it keeps the word and answers it when it is back.
+                    foreach (var h in BesideFails(awayWaits > 0, "the bot was away a second time"))
+                    {
+                        yield return h;
+                    }
+
                     Require(awayWaits++ == 0, $"buff-bot: bot-away: the bot was away for tapers a second time when told '{word}'");
                     foreach (var h in WaitAway(said, "the bot answered the word with \"" + BuffBotWire.AwayTell + "\""))
                     {
@@ -453,6 +656,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
                     var back = S.Clock.Now;
                     foreach (var h in Until(() => Landed(profile) == _lines || TextSince(mark, done) || S.Clock.Now - back >= Allowance(), BuffBotRule.AnswerSeconds(profile) + BuffBotRule.MaxRestSeconds))
                     {
+                        BesideStep();
                         yield return h;
                     }
                 }
@@ -465,6 +669,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
                 // The bot said it was done, or the time is up, with a line missing: one more look after the last cast's own time (within the bot's ten seconds), then the recovery or the failure.
                 foreach (var h in Until(() => Landed(profile) == _lines, BuffBotStation.CastSeconds))
                 {
+                    BesideStep();
                     yield return h;
                 }
 
@@ -480,14 +685,354 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
                 }
             }
 
+            // The owner, 2026-11-22: the stop ends when the round and her own pass beside it have both ended; then the bank, as before.
+            foreach (var h in BesideEnd("the round ended"))
+            {
+                yield return h;
+            }
+
             BuffBotRule.Read(profile, S.State.Self.Qualities, S.Clock.Now, _reads);
             _minLeft = BuffBotRule.MinRemaining(_reads);
             var fresh = BuffBotRule.CountWith(_reads, BuffBotRule.FreshSeconds);
             var missing = string.Join(", ", _reads.Where(r => !r.Up || r.RemainingSeconds < BuffBotRule.FreshSeconds).Select(r => r.Line.Line));
             Log(string.Create(CultureInfo.InvariantCulture, $"check after: {fresh} of {_lines} lines are up with at least {BuffBotRule.FreshSeconds:0} s left, the least {_minLeft:0} s{(missing.Length == 0 ? string.Empty : "; missing: " + missing)}"));
+            BesideEnded(fresh == _lines);
             Require(fresh == _lines, $"buff-bot: lines-missing: {fresh} of {_lines} lines landed after {_told} tell(s): {missing}");
             _ok = true;
+
+            // M6 item 17 R5: the bank, at the real bot only (ACE destroys an item given to an NPC, so the stand-in holds nothing); the buffs are done, so nothing in it fails the stop.
+            if (_real)
+            {
+                foreach (var h in Bank())
+                {
+                    yield return h;
+                }
+            }
         }
+
+        /// <summary>
+        /// M6 item 17 R5 (D141, D144; <see cref="BankBook"/>): check, act, check. Her book set to the bot's <c>held</c> list; each piece the bank takes (<see cref="BankBook.Deposits"/>) given, its number read from the bot's
+        /// banked line (a refusal by its name); then, one free main-pack slot each, the pieces her book lacks and those that would light now asked back (<c>giveback n</c>) and read from its gave-back line.
+        /// </summary>
+        private IEnumerable<ActionHandle?> Bank()
+        {
+            var c = CultureInfo.InvariantCulture;
+            var book = BankBook.Shared;
+            Stage = "bank";
+            var asked = S.State.Chat.Total;
+            var held = Talk(BuffBotBankWire.Say(new BuffBotBankCommand(BuffBotBankAsk.Held)));
+            foreach (var h in Until(() => held.IsCompleted && HeldAnswered(asked), BuffBotStation.TellSeconds))
+            {
+                yield return h;
+            }
+
+            if (!HeldAnswered(asked))
+            {
+                Log(string.Create(c, $"bank: the bot told no '{BuffBotBankWire.HeldWord}' list within {BuffBotStation.TellSeconds:0} s ({Describe(held)}): no bank this stop"));
+                yield break;
+            }
+
+            var list = new List<(int Number, string Name)>();
+            var inscribed = 0;
+            foreach (var text in BuffBotRule.BotSaid(S.State.Chat, asked))
+            {
+                if (BankInscription.TryReadHeld(text, out var n, out var name, out var inscription))
+                {
+                    list.Add((n, name));
+                    inscribed += inscription.Length > 0 ? 1 : 0;
+                }
+            }
+
+            var unknown = book.Sync(list, Log);
+            Log(string.Create(c, $"bank: check before: the bot holds {list.Count} piece(s) of hers ({inscribed} inscribed), her book {book.Pieces.Count}; main pack {PackView.MainPackFree(S.State)} free"));
+
+            // Live, 2026-11-22 (sprint 15): the 26 pieces given back at 06:51 for her empty book had no appraisal until a resupply read them at 09:56, so the stops of 07:53 and 09:01 judged none of them. Every piece the
+            // rule judges is read first.
+            foreach (var h in Appraise(AllHeld()))
+            {
+                yield return h;
+            }
+
+            foreach (var h in GiveAll(BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log)))
+            {
+                yield return h;
+            }
+
+            var unknownBack = new HashSet<uint>();
+            var asks = unknown.Select(n => (Number: n, Why: "her book lacks it")).Concat(book.AskBacks(S.State).Select(x => (x.Piece.Number, x.Why))).DistinctBy(x => x.Number).ToList();
+            foreach (var (number, why) in asks)
+            {
+                if (PackView.MainPackFree(S.State) <= 0)
+                {
+                    Log(string.Create(c, $"bank: #{number} not asked back ({why}): her main pack has no free slot"));
+                    break;
+                }
+
+                var mark = S.State.Chat.Total;
+                var before = AllHeld();
+                var ask = Talk(BuffBotBankWire.Say(new BuffBotBankCommand(BuffBotBankAsk.GiveBack, number)));
+                foreach (var h in Until(() => ask.IsCompleted && Returned(mark, number) is not null, BuffBotStation.TellSeconds + BuffBotStation.GiveBackSeconds))
+                {
+                    yield return h;
+                }
+
+                switch (Returned(mark, number))
+                {
+                    case true:
+                        book.Remove(number);
+                        _backs++;
+                        var arrived = AllHeld().Except(before).ToList();
+                        if (unknown.Contains(number))
+                        {
+                            unknownBack.UnionWith(arrived);
+                        }
+
+                        Log(string.Create(c, $"bank: #{number} given back ({why}); check after: {arrived.Count} new item(s) in her pack"));
+                        break;
+                    case false:
+                        book.Remove(number);
+                        Log(string.Create(c, $"bank: the bot holds no #{number} for her ({why}): dropped from her book"));
+                        break;
+                    default:
+                        Log(string.Create(c, $"bank: #{number} not given back within {BuffBotStation.TellSeconds + BuffBotStation.GiveBackSeconds:0} s ({why}; {Describe(ask)}): it stays in her book"));
+                        break;
+                }
+            }
+
+            // The pieces her book lacked are judged in this stop, once they are read (live, 2026-11-22: given back at 06:51, they rode with her until 10:01). Those asked back because they would light now are not: they
+            // came back for the wear pick of the next visit.
+            if (unknownBack.Count > 0)
+            {
+                foreach (var h in Appraise(unknownBack))
+                {
+                    yield return h;
+                }
+
+                var again = BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log).Where(d => unknownBack.Contains(d.Guid)).ToList();
+                Log(string.Create(c, $"bank: the {unknownBack.Count} item(s) given back for her book judged again: {again.Count} go back to the bot"));
+                foreach (var h in GiveAll(again))
+                {
+                    yield return h;
+                }
+            }
+
+            Log(string.Create(c, $"bank: check after: {_banked} banked, {_backs} given back this stop; her book {book.Pieces.Count}; main pack {PackView.MainPackFree(S.State)} free"));
+
+            foreach (var h in Supply())
+            {
+                yield return h;
+            }
+        }
+
+        /// <summary>Reads each of <paramref name="guids"/> that her bank rule judges and the session holds no appraisal of (a wearable or a caster, not worn): one Identify each, as a player's appraisal.</summary>
+        private IEnumerable<ActionHandle?> Appraise(IEnumerable<uint> guids)
+        {
+            var read = 0;
+            foreach (var g in guids.ToList())
+            {
+                if (!S.State.Objects.TryGet(g, out var o) || o is null || !KeepAsideRule.NeedsAppraisal(o.ItemType) || o.Weenie.WielderId is > 0 || S.TryGetAppraisal(g, out _))
+                {
+                    continue;
+                }
+
+                var appraise = S.Actions.Identify(g, ActionSource.Automation);
+                yield return appraise;
+                read++;
+            }
+
+            if (read > 0)
+            {
+                Log(string.Create(CultureInfo.InvariantCulture, $"bank: appraised {read} piece(s) she held unread, before the rule judges them"));
+            }
+        }
+
+        /// <summary>
+        /// Each deposit inscribed (<see cref="BankInscription.Write"/>: check, act, check; a piece it cannot inscribe is given as it is), then given and its number read from the bot's banked line. A give ACE refuses because the bot is busy (<see cref="TooBusyToAcceptGifts"/>) or she is (<see cref="YoureTooBusy"/>) is tried again after <see cref="BusyRetrySeconds"/>, up to
+        /// <see cref="BusyTries"/> tries (live, 2026-11-22 10:01: four of 25 gives were refused so and waited 16 minutes for the next stop).
+        /// </summary>
+        private IEnumerable<ActionHandle?> GiveAll(IEnumerable<BankDeposit> deposits)
+        {
+            var c = CultureInfo.InvariantCulture;
+            var book = BankBook.Shared;
+            foreach (var d in deposits)
+            {
+                if (!S.State.Objects.TryGet(d.Guid, out var o) || o is null || BankBook.Record(S.State, d.Guid, 0, d.Kind) is not { } record)
+                {
+                    Log(string.Create(c, $"bank: 0x{d.Guid:X8} is no longer read whole: not given"));
+                    continue;
+                }
+
+                var inscription = new BankInscription.Outcome();
+                foreach (var h in BankInscription.Write(S, d.Guid, BankInscription.For(S.State, d.Guid, id => S.Spell(id)?.Name, S.MaterialName, Log), Log, inscription))
+                {
+                    yield return h;
+                }
+
+                long mark = 0;
+                ActionHandle give = null!;
+                for (var attempt = 1; ; attempt++)
+                {
+                    mark = S.State.Chat.Total;
+                    give = S.Actions.Give(_bot, d.Guid, o.Weenie.StackSize is { } st and > 0 ? st : 1, ActionSource.Automation);
+                    yield return give;
+                    if (attempt >= BusyTries || give.Outcome is not { Kind: ActionOutcomeKind.ServerError, Code: TooBusyToAcceptGifts or YoureTooBusy } busy)
+                    {
+                        break;
+                    }
+
+                    Log(string.Create(c, $"bank: {(busy.Code == YoureTooBusy ? "she was too busy to give" : "the bot was too busy to accept")} '{o.Name}' 0x{d.Guid:X8} (try {attempt} of {BusyTries}): tried again in {BusyRetrySeconds:0} s"));
+                    foreach (var h in Until(() => false, BusyRetrySeconds))
+                    {
+                        yield return h;
+                    }
+                }
+
+                foreach (var h in Until(() => Deposited(mark, out _, out _), BuffBotStation.TellSeconds))
+                {
+                    yield return h;
+                }
+
+                if (Deposited(mark, out var number, out var refused) && number > 0)
+                {
+                    book.Add(record with { Number = number });
+                    _banked++;
+                    Log(string.Create(c, $"bank: gave '{o.Name}' 0x{d.Guid:X8} ({d.Kind}: {d.Why}): banked as #{number} ({inscription.Kind}{(inscription.ReadBack is { } label ? $" '{label}'" : string.Empty)}); check after: {(S.State.Objects.TryGet(d.Guid, out _) && AllHeld().Contains(d.Guid) ? "still in her pack (the update may lag)" : "out of her pack")}"));
+                }
+                else
+                {
+                    Log(string.Create(c, $"bank: '{o.Name}' 0x{d.Guid:X8} not banked: {refused ?? $"no banked line within {BuffBotStation.TellSeconds:0} s ({Describe(give)})"}"));
+                }
+            }
+        }
+
+        /// <summary>
+        /// M6 item 17 (the owner's ruling of 2026-11-22): check, act, check. The bot's ask read since the round's word (<see cref="BuffBotWire.TryReadTapersWanted"/>); the tapers she can spare (<see cref="BuffBotRule.TapersToSpare"/>) handed
+        /// over from her largest stack; its thanks read (<see cref="BuffBotWire.TryReadTapersThanks"/>). Nothing here fails the stop.
+        /// </summary>
+        private IEnumerable<ActionHandle?> Supply()
+        {
+            var c = CultureInfo.InvariantCulture;
+            var want = 0;
+            foreach (var text in BuffBotRule.BotSaid(S.State.Chat, _roundMark))
+            {
+                if (BuffBotWire.TryReadTapersWanted(text, out _, out var w))
+                {
+                    want = w;
+                }
+            }
+
+            if (want <= 0)
+            {
+                yield break;
+            }
+
+            var line = Context.Dungeon.Supplies.Stock.FirstOrDefault(l => l.Wcid == BuffBotWire.TaperWcid);
+            var held = GearInventory.CountOf(S.State, [], BuffBotWire.TaperWcid);
+            var spare = BuffBotRule.TapersToSpare(line, held, want, buyBack);
+            if (spare <= 0)
+            {
+                Log(string.Create(c, $"supply: the bot asks for {want} {BuffBotWire.TaperName}; she holds {held} and her own line keeps {(line is null ? "none on this ground" : buyBack ? $"its stop line {line.StopUnder}" : LogisticsCounters.ClearOf(line).ToString(c) + $" clear of its trip line {line.TripUnder}")}: none to spare this stop (her town visits buy it back to its keep {line?.Keep ?? 0})"));
+                yield break;
+            }
+
+            var all = new List<uint>();
+            GearInventory.Collect(S.State, all);
+            var stack = all.Select(g => S.State.Objects.TryGet(g, out var o) ? o : null).Where(o => o is not null && o.Weenie.WeenieClassId == BuffBotWire.TaperWcid)
+                .OrderByDescending(o => o!.Weenie.StackSize ?? 1).FirstOrDefault();
+            if (stack is null)
+            {
+                yield break;
+            }
+
+            var amount = Math.Min(spare, stack.Weenie.StackSize is { } n and > 0 ? n : 1);
+            var mark = S.State.Chat.Total;
+            var give = S.Actions.Give(_bot, stack.Guid, amount, ActionSource.Automation);
+            yield return give;
+            foreach (var h in Until(() => Thanked(mark, out _, out _), BuffBotStation.TellSeconds))
+            {
+                yield return h;
+            }
+
+            if (Thanked(mark, out var given, out var botHolds))
+            {
+                _tapersGiven += given;
+                Log(string.Create(c, $"supply: gave the bot {given} {BuffBotWire.TaperName} of its ask of {want} (she held {held}; {(buyBack ? $"the whole ask, down to her stop line {line!.StopUnder}: the visit buys her line back to {line.Keep} now" : $"her line's clear count {LogisticsCounters.ClearOf(line!)}")}); it holds {botHolds}; she holds {GearInventory.CountOf(S.State, [], BuffBotWire.TaperWcid)}"));
+            }
+            else
+            {
+                Log(string.Create(c, $"supply: {amount} {BuffBotWire.TaperName} given ({Describe(give)}) and no thanks read within {BuffBotStation.TellSeconds:0} s"));
+            }
+        }
+
+        /// <summary>The bot's thanks for tapers since <paramref name="mark"/>.</summary>
+        private bool Thanked(long mark, out int given, out int held)
+        {
+            (given, held) = (0, 0);
+            foreach (var text in BuffBotRule.BotSaid(S.State.Chat, mark))
+            {
+                if (BuffBotWire.TryReadTapersThanks(text, out given, out held))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>True once the bot's <c>held</c> answer is read whole since <paramref name="mark"/> (its end line, or its line for none).</summary>
+        private bool HeldAnswered(long mark) =>
+            BuffBotRule.BotSaid(S.State.Chat, mark).Any(t => BuffBotBankWire.TryReadHeldEnd(t, out _) || string.Equals(t, BuffBotBankWire.HeldNone, StringComparison.Ordinal));
+
+        /// <summary>The bot's answer to a give since <paramref name="mark"/>: true with its number when it banked it, true with the refusal when it handed it back, else false.</summary>
+        private bool Deposited(long mark, out int number, out string? refused)
+        {
+            (number, refused) = (0, null);
+            foreach (var t in BuffBotRule.BotSaid(S.State.Chat, mark))
+            {
+                if (BuffBotBankWire.TryReadBanked(t, out number, out _, out _))
+                {
+                    return true;
+                }
+
+                if (BuffBotBankWire.TryReadRefused(t, out _))
+                {
+                    refused = t;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>The bot's answer to a give-back of <paramref name="number"/> since <paramref name="mark"/>: true when given back, false when it holds no such piece of hers, null when it kept it or has not answered.</summary>
+        private bool? Returned(long mark, int number)
+        {
+            foreach (var t in BuffBotRule.BotSaid(S.State.Chat, mark))
+            {
+                if (BuffBotBankWire.TryReadGaveBack(t, out var n, out _, out _) && n == number)
+                {
+                    return true;
+                }
+
+                if (string.Equals(t, BuffBotBankWire.NoSuch(number), StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            return null;
+        }
+
+        private HashSet<uint> AllHeld()
+        {
+            var all = new List<uint>();
+            GearInventory.Collect(S.State, all);
+            return [.. all];
+        }
+
+        /// <summary>A line to the bot: told by name to the real one (it hears tells), talked directly to the stand-in (its emote sets hear a direct talk).</summary>
+        private ActionHandle Talk(string text) =>
+            _real ? S.Actions.Tell(BuffBotWire.Name, text, ActionSource.Automation) : S.Actions.TalkDirect(BuffBotWire.Guid, text, ActionSource.Automation);
 
         /// <summary>
         /// D138, check, act, check: the credit count asked (<see cref="BuffBotWire.CreditWord"/>) and read; with none, one <see cref="BuffBotWire.FeeName"/> given by the player's give, ACE's give line read (a refusal by its
@@ -500,13 +1045,13 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
             for (var ask = 0; ask < 2; ask++)
             {
                 var asked = S.State.Chat.Total;
-                var talk = S.Actions.TalkDirect(BuffBotWire.Guid, BuffBotWire.CreditWord, ActionSource.Automation);
+                var talk = Talk(BuffBotWire.CreditWord);
                 foreach (var h in Until(() => talk.IsCompleted, BuffBotStation.TellSeconds))
                 {
                     yield return h;
                 }
 
-                Require(talk.Outcome is { Kind: ActionOutcomeKind.Confirmed }, $"buff-bot: tell-refused: '{BuffBotWire.CreditWord}' told to 0x{BuffBotWire.Guid:X8} was not echoed by the server ({Describe(talk)})");
+                Require(talk.Outcome is { Kind: ActionOutcomeKind.Confirmed }, $"buff-bot: tell-refused: '{BuffBotWire.CreditWord}' told to 0x{_bot:X8} was not echoed by the server ({Describe(talk)})");
                 foreach (var h in Until(() => BuffBotRule.CreditsSince(S.State.Chat, asked) is not null || BuffBotRule.AwaySince(S.State.Chat, asked), BuffBotStation.TellSeconds))
                 {
                     yield return h;
@@ -535,10 +1080,21 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
 
             Stage = "give";
             var held = Held();
+            if (Context.Dungeon.TownStock.FirstOrDefault(l => l.Wcid == BuffBotWire.FeeWcid) is { } feeLine && held < feeLine.TripUnder)
+            {
+                foreach (var h in FeeStop(feeLine, held))
+                {
+                    yield return h;
+                }
+
+                Stage = "give";
+                held = Held();
+            }
+
             var scarab = ScarabInPack();
-            Require(scarab != 0, $"buff-bot: no-scarab: level {S.State.Self.Qualities.Level} pays a credit a round from {BuffBotWire.FeeLevel}, the bot holds none of hers and the pack holds no {BuffBotWire.FeeName} ({BuffBotWire.FeeWcid}): her own pass covers the lines (the town stock buys them on a way out)");
+            Require(scarab != 0, $"buff-bot: no-scarab: level {S.State.Self.Qualities.Level} pays a credit a round from {BuffBotWire.FeeLevel}, the bot holds none of hers and the pack holds no {BuffBotWire.FeeName} ({BuffBotWire.FeeWcid}); {FeeStopWords()}: the stop fails, and her own pass casts the bot's lines she knows before the trip goes on (m6-bot-fail-own-pass)");
             var given = S.State.Chat.Total;
-            var give = S.Actions.Give(BuffBotWire.Guid, scarab, 1, ActionSource.Automation);
+            var give = S.Actions.Give(_bot, scarab, 1, ActionSource.Automation);
             yield return give;
             Log(string.Create(c, $"give: one {BuffBotWire.FeeName} (0x{scarab:X8}, {held} held) to {BuffBotWire.Name}: {Describe(give)}"));
             foreach (var h in Until(() => QuestReads.Give(S.State.Chat, given, BuffBotWire.Name) is not null || BuffBotRule.CreditsSince(S.State.Chat, given) is not null, BuffBotStation.TellSeconds))
@@ -596,6 +1152,12 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
 
             foreach (var h in Until(Back, BuffBotRule.AwaySeconds))
             {
+                BesideStep();
+                yield return h;
+            }
+
+            foreach (var h in BesideFails(!Back(), "the bot is not back at its post"))
+            {
                 yield return h;
             }
 
@@ -603,6 +1165,97 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
             Log(string.Create(CultureInfo.InvariantCulture, $"the bot is back at its post after {S.Clock.Now - waited:0} s"));
             Stage = stage;
         }
+
+        /// <summary>
+        /// The stop for the fee's scarabs (<see cref="BuffBotFee"/>; docs/session.md section 69): check, act, check. Before: the bot holds no credit of hers and she holds under the fee line's trip line. Act: the stop
+        /// for them at the line's archmage, made by its owner through <see cref="IBotStopOwner.FeeStop"/> (the buy-trip's fee mode by the Town Network, on the HUD). After: the ware held again, then the walk back to the bot. A stop that
+        /// buys nothing is remembered (<see cref="JourneyFacts.TownStockFailed"/>), and after <see cref="JourneyFacts.TownStockTries"/> the stop is set aside for one buff cycle (docs/session.md section 213.4); the give then names it.
+        /// </summary>
+        private IEnumerable<ActionHandle?> FeeStop(TownStockLine line, int held)
+        {
+            var c = CultureInfo.InvariantCulture;
+            if (Context.Facts.TownStockGivenUp(line.Wcid) is { } given)
+            {
+                (_feeStop, _feeStopWhy) = ("given-up", "the stop for them is set aside: " + given);
+                Log($"fee stop: none: {_feeStopWhy}");
+                yield break;
+            }
+
+            if (Context.Facts.BotStopOwner is not { } owner)
+            {
+                (_feeStop, _feeStopWhy) = ("no-owner", "no owner makes the stop for them on this run (no autopilot)");
+                Log($"fee stop: none: {_feeStopWhy}");
+                yield break;
+            }
+
+            Log(string.Create(c, $"fee stop: check before: the bot holds no credit of hers and she holds {held} {line.Name}, under the trip line {line.TripUnder}: the stop for them at {line.Vendor.Name} in {line.Town} first, then back to the bot"));
+            var run = owner.FeeStop(S, new FeeStopAsk(held, line.TripUnder, line.Name, line.Town));
+            if (run is null)
+            {
+                (_feeStop, _feeStopWhy) = ("none", "the owner made no stop for them (its line says why)");
+                yield break;
+            }
+
+            Stage = "fee-stop";
+            Context.Facts.TownStockStopBegins();
+            var status = run.Step(S, S.Clock.Now);
+            while (status == ScenarioStatus.Running)
+            {
+                yield return null;
+                status = run.Step(S, S.Clock.Now);
+            }
+
+            var ok = status == ScenarioStatus.Succeeded && run.Ok;
+            var fields = run.VerdictFields();
+            (run as IDisposable)?.Dispose();
+            owner.FeeStopEnded(S, ok, fields);
+            var after = Held();
+            var left = !fields.Contains(" left=no", StringComparison.Ordinal); // the buy-trip's fee mode says whether she left for the seller
+            _feeBought = Math.Max(0, after - held);
+            _feeStop = _feeBought > 0 ? "bought" : left ? "failed" : "held-back";
+            if (_feeBought == 0 && left)
+            {
+                _feeStopWhy = "the stop for them bought none (" + (run.Failure ?? JourneyVerdict.Token(fields)) + ")";
+                Context.Facts.TownStockFailed(line.Wcid, "fee-stop: " + (run.Failure ?? "nothing bought"), line.Name); // a stop made and failed counts toward giving the ware up
+            }
+            else if (_feeBought == 0)
+            {
+                _feeStopWhy = "the stop for them was held back before she left (" + (run.Failure ?? JourneyVerdict.Token(fields)) + "), as a way out's is for the purse or the pack: no failed stop is counted";
+            }
+
+            Log(string.Create(c, $"fee stop: check after: {line.Name} {held} -> {after} held ({fields})"));
+            if (!left)
+            {
+                yield break; // she never left the bot
+            }
+
+            Stage = "find";
+            foreach (var h in Until(() => BotAt() is not null, BuffBotStation.FindSeconds))
+            {
+                yield return h;
+            }
+
+            var back = BotAt();
+            Require(back is not null, $"buff-bot: absent: {BuffBotWire.Name} is not in view within {BuffBotStation.FindSeconds:0} s of {Where()} after the stop for the fee's {line.Name}");
+            Stage = "walk";
+            foreach (var h in Go(new TravelRequest(Destination("buff-bot", back!.Value.CellId, back.Value.Origin), TravelPurpose.Vendor, _bot, BuffBotStation.StandMetres), "back to the buff bot after the fee stop"))
+            {
+                yield return h;
+            }
+
+            foreach (var h in FaceTheBot())
+            {
+                yield return h;
+            }
+        }
+
+        /// <summary>The fee stop in words, for a give with no scarab.</summary>
+        private string FeeStopWords() => _feeStop switch
+        {
+            null => "no stop for them was due (the ground's town stock holds no fee line, or she held its trip line)",
+            "bought" => string.Create(CultureInfo.InvariantCulture, $"the stop for them bought {_feeBought}"),
+            _ => _feeStopWhy ?? "the stop for them bought none",
+        };
 
         /// <summary>The fee's ware held in the pack (every stack).</summary>
         private int Held() => GearInventory.CountOf(S.State, [], BuffBotWire.FeeWcid);
@@ -616,7 +1269,149 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
         }
 
         /// <summary>The bot's place when its object is in view with a position.</summary>
-        private CellFrame? BotAt() => S.State.Objects.TryGet(BuffBotWire.Guid, out var bot) && bot.Position is { } at ? at : null;
+        /// <remarks>M6 item 17 R5: the first look finds the bot (<see cref="BuffBotRule.FindBot"/>: the real one first); every look after follows that one, so a stop never switches bots in its middle.</remarks>
+        private CellFrame? BotAt()
+        {
+            if (_bot == 0)
+            {
+                if (!BuffBotRule.FindBot(S.State, out var found, out var real))
+                {
+                    return null;
+                }
+
+                (_bot, _real) = (found, real);
+                Log(string.Create(CultureInfo.InvariantCulture, $"the bot: {(real ? "the real " + BuffBotWire.Name + ", a player" : "the stand-in")} (0x{found:X8}); it is told by {(real ? "tell, by name" : "a direct talk")}"));
+            }
+
+            return S.State.Objects.TryGet(_bot, out var bot) && bot.Position is { } at ? at : null;
+        }
+
+        /// <summary>
+        /// The owner's ruling of 2026-11-23: after the fee's give, which walks her to the bot, she steps back to stand <see cref="BuffBotStation.BackOffNearMetres"/> to <see cref="BuffBotStation.BackOffFarMetres"/> from him before the
+        /// word, so no round runs while she moves. Check, act, check: her distance as her client moves her body; nearer than the stand, she faces him and holds the walk-back key (as a player's) until the middle of the stand or
+        /// <see cref="BuffBotStation.BackOffSeconds"/>; her distance read after. One named recovery, <c>recovery=back-off-again</c>: one more hold, forward when she went past the far edge. Then the step is given up by name and the
+        /// stop goes on where she stands, as a turn given up does: the round's spells reach her from there.
+        /// </summary>
+        private IEnumerable<ActionHandle?> BackOff()
+        {
+            var c = CultureInfo.InvariantCulture;
+            var near = BuffBotStation.BackOffNearMetres;
+            var far = BuffBotStation.BackOffFarMetres;
+            var middle = (near + far) / 2;
+            if (BodyMetres() is not { } first)
+            {
+                _backOff = "unread";
+                Log("back off: check before: her place or the bot's is unread: she stays as she stands");
+                yield break;
+            }
+
+            if (first >= near)
+            {
+                Log(string.Create(c, $"back off: check before: she stands {first:0.0} m from the bot, not nearer than {near:0} m: no step"));
+                yield break;
+            }
+
+            var stage = Stage;
+            Stage = "back-off";
+            Log(string.Create(c, $"back off: check before: she stands {first:0.0} m from the bot after the give (ACE walks a giver to the receiver); act: she steps back to {near:0} to {far:0} m from him (the owner's ruling), at most {BuffBotStation.BackOffSeconds:0} s"));
+            foreach (var h in FaceTheBot())
+            {
+                yield return h;
+            }
+
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var from = BodyMetres() ?? first;
+                if (attempt == 1)
+                {
+                    _recoveries++;
+                    Log(string.Create(c, $"recovery=back-off-again: she stands {from:0.0} m from the bot, outside {near:0} to {far:0} m: one more step {(from > far ? "forward" : "back")}"));
+                }
+
+                var back = from < middle;
+                var key = back ? Lifestone.Data.Animation.MotionCommands.WalkBackwards : Lifestone.Data.Animation.MotionCommands.WalkForward;
+                var started = S.Clock.Now;
+                _ = S.Actions.Move.Command(key, true, ActionSource.Automation);
+                while (S.Clock.Now - started < BuffBotStation.BackOffSeconds && BodyMetres() is { } now && (back ? now < middle : now > middle))
+                {
+                    yield return null;
+                }
+
+                _ = S.Actions.Move.Command(key, false, ActionSource.Automation);
+                var after = BodyMetres();
+                Log(string.Create(c, $"back off: check after: she stands {(after is { } a ? a.ToString("0.0", c) + " m" : "unread")} from the bot after {S.Clock.Now - started:0.0} s of the {(back ? "walk-back" : "walk-forward")} key"));
+                if (after is { } d && d >= near && d <= far)
+                {
+                    _backOff = attempt == 0 ? "ok" : "recovered";
+                    Stage = stage;
+                    yield break;
+                }
+            }
+
+            _backOff = "given-up";
+            Log(string.Create(c, $"WARNING: back off: given up: she stands {(BodyMetres() is { } last ? last.ToString("0.0", c) + " m" : "unread")} from the bot after one step and its recovery; the stop goes on where she stands, the round's spells reach her there (m6-bot-backoff)"));
+            Stage = stage;
+        }
+
+        /// <summary>Her distance to the bot in metres, from her body as her client moves it (<see cref="MoveIntents.BodyPosition"/>, else the server's last echo), or null when either place is unread.</summary>
+        private double? BodyMetres() =>
+            BotAt() is { } bot && (S.Actions.Move.BodyPosition ?? S.State.Self.Position) is { } me ? me.ToGlobal().DistanceTo(bot.ToGlobal()) : null;
+
+        /// <summary>
+        /// Check, act, check: she turns her body (the turn keys, as a player's) to face <see cref="BuffBotStation.FaceOffsetDegrees"/> to the left of the bot, so the camera behind her shows it beside her. Her heading is
+        /// retail's (<c>Frame::get_heading</c>, <see cref="Lifestone.Data.Motion.PositionFrames.Heading"/>) of her body as her client moves it (<see cref="MoveIntents.BodyPosition"/>, else the server's last echo), the
+        /// bearing retail's <c>get_heading</c> of the way to the bot (<see cref="AcCoordinates.HeadingOf"/>). The key is released within <see cref="BuffBotStation.FaceToleranceDegrees"/> of the heading or as soon as she has
+        /// passed it, never turned back, so a late read cannot swing her to and fro. A turn not done within <see cref="BuffBotStation.FaceSeconds"/> is released and named; the stop goes on either way.
+        /// </summary>
+        private IEnumerable<ActionHandle?> FaceTheBot()
+        {
+            var c = CultureInfo.InvariantCulture;
+            if (Error() is not { } first)
+            {
+                Log("face the bot: check before: her place or the bot's is unread: she stays as she stands");
+                yield break;
+            }
+
+            Log(string.Create(c, $"face the bot: check before: she stands {(BodyMetres() is { } m ? m.ToString("0.0", c) + " m" : "unseen")} from it and faces {first:0} degrees off the heading {BuffBotStation.FaceOffsetDegrees:0} degrees left of it (the tolerance {BuffBotStation.FaceToleranceDegrees:0})"));
+            if (Math.Abs(first) <= BuffBotStation.FaceToleranceDegrees)
+            {
+                yield break;
+            }
+
+            var started = S.Clock.Now;
+            var key = first > 0 ? Lifestone.Data.Animation.MotionCommands.TurnRight : Lifestone.Data.Animation.MotionCommands.TurnLeft; // a positive error is clockwise, as a compass heading turns
+            _ = S.Actions.Move.Command(key, true, ActionSource.Automation);
+            var error = first;
+            while (S.Clock.Now - started < BuffBotStation.FaceSeconds && Error() is { } now && Math.Abs(now) > BuffBotStation.FaceToleranceDegrees && Math.Sign(now) == Math.Sign(first))
+            {
+                error = now;
+                yield return null;
+            }
+
+            _ = S.Actions.Move.Command(key, false, ActionSource.Automation);
+
+            var after = Error() ?? error;
+            Log(Math.Abs(after) <= BuffBotStation.FaceToleranceDegrees
+                ? string.Create(c, $"face the bot: check after: {after:0} degrees off after {S.Clock.Now - started:0.0} s of turning")
+                : Math.Sign(after) != Math.Sign(first)
+                    ? string.Create(c, $"face the bot: check after: {after:0} degrees off after {S.Clock.Now - started:0.0} s: she passed the heading, and is not turned back")
+                    : string.Create(c, $"face the bot: check after: still {after:0} degrees off after {S.Clock.Now - started:0.0} s (the most is {BuffBotStation.FaceSeconds:0}): the turn is given up and the stop goes on"));
+
+            double? Error()
+            {
+                if (BotAt() is not { } bot || (S.Actions.Move.BodyPosition ?? S.State.Self.Position) is not { } me)
+                {
+                    return null;
+                }
+
+                var to = bot.ToGlobal();
+                var from = me.ToGlobal();
+                var want = AcCoordinates.HeadingOf(to.X - from.X, to.Y - from.Y) - BuffBotStation.FaceOffsetDegrees;
+                var have = Lifestone.Data.Motion.PositionFrames.Heading(me.Orientation);
+                var e = (want - have) % 360.0;
+                return e > 180 ? e - 360 : e <= -180 ? e + 360 : e;
+            }
+        }
 
         /// <summary>M6 14 bot reach: her distance to the bot at <paramref name="bot"/> as her client reads it, in words ("unplaced" when her own place is unknown).</summary>
         private string BotMetres(CellFrame bot) =>
@@ -635,6 +1430,114 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false) 
             }
 
             return _landed.Count;
+        }
+
+        /// <summary>
+        /// The owner's ruling that she casts her own buffs while the bot casts (docs/autopilot-rules.md): her own pass beside the round, asked of its owner once the bot has the word (<see cref="IPassBesideBot.Begin"/>, which reads what
+        /// is due and logs its check before). She stands where she is: the pass's spells are on herself and her worn pieces, and ACE adds the bot's enchantment to her whether she casts or not (WorldObject_Magic.cs
+        /// CreateEnchantment 373-406 @95ef426d: no check of the target's state); the bot's mod reads only her distance, its components and its mana for each cast (BuffBotBody.CastNext).
+        /// </summary>
+        private void BesideBegin(BuffBotProfile profile)
+        {
+            if (_besideWord is not null || Context.Facts.PassBesideBot is not { } owner)
+            {
+                return;
+            }
+
+            _beside = owner.Begin(S, profile);
+            _besideWord = _beside is null ? "none" : "running";
+            Log(_beside is null
+                ? "her own pass beside the round: its owner names nothing of hers to cast now (the line above says why); the stop waits for the round alone (m6-pass-beside-bot)"
+                : $"her own pass beside the round: it runs now, where she stands; the {_lines} lines of '{profile.Key}' are the round's, never the pass's (m6-pass-beside-bot)");
+        }
+
+        /// <summary>One frame of the pass beside the round, while it runs; its end is logged once with its verdict.</summary>
+        private void BesideStep()
+        {
+            if (_beside is null || _besideStatus != ScenarioStatus.Running)
+            {
+                return;
+            }
+
+            _besideStatus = _beside.Step(S, Now);
+            if (_besideStatus == ScenarioStatus.Running)
+            {
+                return;
+            }
+
+            var ok = _besideStatus == ScenarioStatus.Succeeded && _beside.Ok;
+            _besideWord = ok ? "ok" : "failed";
+            _besideFields = BesideFields();
+            (_beside as IDisposable)?.Dispose();
+            Log($"her own pass beside the round ended {_besideStatus} ok={(ok ? "yes" : "no")}{(ok ? string.Empty : " why=" + JourneyVerdict.Token(_beside.Failure ?? "failed"))}: {_besideFields}");
+        }
+
+        /// <summary>Check, act, check: the pass beside the round runs to its end before <paramref name="why"/>, at most <see cref="IPassBesideBot.LimitSeconds"/>, the limit its owner gives; one that runs on past it is cut by name.</summary>
+        private IEnumerable<ActionHandle?> BesideEnd(string why)
+        {
+            if (_beside is null || _besideStatus != ScenarioStatus.Running)
+            {
+                yield break;
+            }
+
+            var limit = Context.Facts.PassBesideBot?.LimitSeconds ?? 0;
+            var from = S.Clock.Now;
+            Log(string.Create(CultureInfo.InvariantCulture, $"her own pass beside the round: {why}: it runs to its end first, at most {limit:0} s (the buff station's limit)"));
+            while (_besideStatus == ScenarioStatus.Running && S.Clock.Now - from < limit)
+            {
+                yield return null;
+                BesideStep();
+            }
+
+            if (_besideStatus == ScenarioStatus.Running)
+            {
+                _besideStatus = ScenarioStatus.Failed;
+                _besideWord = "cut";
+                _besideFields = BesideFields();
+                (_beside as IDisposable)?.Dispose();
+                Log(string.Create(CultureInfo.InvariantCulture, $"WARNING: her own pass beside the round did not end within {limit:0} s ({_besideFields}): it is cut here, and the pass after the stop casts what it left (m6-pass-beside-bot)"));
+            }
+        }
+
+        /// <summary>Before a failure by name: the pass beside the round ends first (no stop is left mid-cast) and its owner is told the round did not land; nothing when <paramref name="failing"/> is false.</summary>
+        private IEnumerable<ActionHandle?> BesideFails(bool failing, string why)
+        {
+            if (!failing)
+            {
+                yield break;
+            }
+
+            foreach (var h in BesideEnd(why))
+            {
+                yield return h;
+            }
+
+            BesideEnded(roundLanded: false);
+        }
+
+        /// <summary>The check after, told once to the pass's owner: how the pass and the round ended.</summary>
+        private void BesideEnded(bool roundLanded)
+        {
+            if (_besideTold || _beside is null || Context.Facts.PassBesideBot is not { } owner)
+            {
+                return;
+            }
+
+            _besideTold = true;
+            owner.Ended(S, _besideWord == "ok", roundLanded, _besideFields ?? BesideFields());
+        }
+
+
+        private string BesideFields()
+        {
+            try
+            {
+                return _beside?.VerdictFields() ?? string.Empty;
+            }
+            catch (InvalidOperationException e)
+            {
+                return "fields_why=" + JourneyVerdict.Token(e.Message);
+            }
         }
 
         private string Where() => S.State.Self.Position is { } p ? string.Create(CultureInfo.InvariantCulture, $"cell 0x{p.CellId:X8} ({p.Origin.X:0.#}, {p.Origin.Y:0.#})") : "an unknown place";

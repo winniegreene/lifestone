@@ -8,7 +8,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// <summary>The dial's side of the steer desk: the person hold, a stop by an order, leaving, the claim on a run's end and the re-seat.</summary>
 public sealed partial class AutopilotHostTests
 {
-    private static AutopilotSeatCarry SeatCarryOf(bool ladderChecked) => new(ladderChecked, 7, true, 12, true, 3, "den", 1, 2, (1, 40, 1), new Dictionary<string, string>(StringComparer.Ordinal) { ["q"] = "failed:x" }, true);
+    private static AutopilotSeatCarry SeatCarryOf(bool ladderChecked) => new(ladderChecked, 7, true, 12, true, 3, "den", 1, 2, (1, 40, 1), new SetAsideCarry[] { new("q", "failed:x", 1200, 1) }, true);
 
     [Fact]
     public void A_persons_stop_holds_in_any_mode_until_their_own_press_and_an_orders_press_does_not_clear_it()
@@ -125,7 +125,7 @@ public sealed partial class AutopilotHostTests
         Assert.Equal((AutopilotMode.Running, 0, 0, cycle, locked), (rig.Host.Mode, rig.Host.Interrupted, rig.Host.Resumed, fresh.Cycle, rig.Host.KeysLocked));
         Assert.True(fresh.CycleTally.Kills >= 2, $"kills carried: {fresh.CycleTally.Kills}");
         var carried = fresh.SeatCarry;
-        Assert.Equal(old.SeatCarry with { QuestFailed = carried.QuestFailed }, carried); // the real seat, not only the constructor
+        Assert.Equal(old.SeatCarry with { SetAside = carried.SetAside }, carried); // the real seat, not only the constructor
         Assert.False(rig.Host.SeatAsked);
         Assert.False(rig.Host.PersonHold);
         Assert.Equal("seat-rate", rig.Host.AskSeat(rig.Host.Task, "again"));
@@ -196,8 +196,8 @@ public sealed partial class AutopilotHostTests
 
         var carry = SeatCarryOf(ladderChecked: true);
         var back = world.Autopilot(new AutopilotOptions(), seed: new AutopilotSeed(1, 0) { Seat = carry }).SeatCarry;
-        Assert.Equal(carry with { QuestFailed = back.QuestFailed }, back);
-        Assert.Equal(carry.QuestFailed, back.QuestFailed);
+        Assert.Equal(carry, back);
+        Assert.Same(carry.SetAside, back.SetAside); // not yet taken on a clock: a seat made before the first tick carries it on as it came
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed partial class AutopilotHostTests
             return w;
         }
 
-        var options = new AutopilotOptions { Job = AutopilotJob.LevelUp };
+        var options = new AutopilotOptions { Job = AutopilotJob.LevelUp, LadderQuests = false }; // M6 sprint (m6-errand-first-check): no quest station in this rig, and the run's first check now asks the catalog's ladder errands (Worcer's at level 5)
         var fresh = World();
         var failed = fresh.Autopilot(options);
         fresh.Run(failed);

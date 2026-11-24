@@ -84,17 +84,18 @@ public sealed partial class LogisticsCountersTests
     }
 
     [Fact]
-    public void A_stop_line_is_a_stop_whatever_the_purse_holds()
+    public void A_line_under_its_stop_line_the_purse_cannot_pay_calls_no_trip_stops_nothing_and_is_named()
     {
+        // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): before it, this was a stop whatever the purse held.
         var ground = PotionTripGround();
         var counters = new LogisticsCounters(ground);
         var pack = BurrowPack(potions: 0, coin: 14, (IronScarab, 0));
 
         var verdict = counters.Check(pack.State);
 
-        Assert.Equal(LogisticsKind.Stop, verdict.Kind);
-        Assert.Equal(IronScarab, verdict.Line!.Wcid);
-        Assert.False(counters.IsHeldBack(IndexOf(counters, IronScarab)));
+        Assert.False(verdict.IsStop);
+        Assert.True(counters.IsHeldBack(IndexOf(counters, IronScarab))); // 14 coin pays no trip for it: she fights with what she holds
+        Assert.Contains("Iron Scarab: 0 held, under its stop line", counters.UnderStop, StringComparison.Ordinal);
     }
 
     [Fact]

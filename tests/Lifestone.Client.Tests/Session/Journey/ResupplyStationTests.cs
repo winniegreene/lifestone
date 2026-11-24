@@ -759,7 +759,7 @@ public sealed partial class ResupplyStationTests
         var i = 0;
         while (Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(home.Vendor.State) > free)
         {
-            home.Own("Filler " + ++i, 9_000 + (uint)i, MiscType, 0);
+            Appraise(home, home.Own("Filler " + ++i, 9_000 + (uint)i, MiscType, 0)); // M6 sprint (m6-drop-refused): appraised, not attuned: the junk drop asks the appraisal before it drops
         }
     }
 
@@ -831,6 +831,54 @@ public sealed partial class ResupplyStationTests
         Assert.False(home.Vendor.State.Self.Inventory.Contains(pieces[0])); // the cheapest went to the ground
         Assert.True(home.Logged("the offer's cheapest, was dropped at the home to open one"));
         Assert.True(run.Sold >= 1, "a sale followed the drop");
+    }
+
+    [Fact]
+    public void A_full_pack_drops_the_cheapest_item_of_the_main_pack_never_one_in_a_side_pack()
+    {
+        // Sprint 20 trip, 14:29 UTC: the offer's cheapest was a kit in the kit pack; its drop freed no main-pack slot, the first vendor bought nothing and the trip crossed to him twice.
+        var home = new Home(Den, 1_000);
+        var pieces = Enumerable.Range(0, 6).Select(i => home.Own("Armour " + i, 5_000 + (uint)i, 0x2, 4_000u + ((uint)i * 1_000u))).ToList();
+        var side = home.Vendor.State.Self.Inventory.SidePacks.First(x => x.ContainerType == 1).Guid;
+        var away = home.Vendor.NextGuid();
+        home.Vendor.Arrive(away, "Adept Healing Kit", 629, MiscType, 50);
+        home.Vendor.Put(away, side);
+        FillPackTo(home, 0);
+        Assert.Equal(0, Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(home.Vendor.State));
+        var run = home.Start(new ResupplyOptions(true));
+
+        Assert.Equal(ScenarioStatus.Succeeded, home.Run(run, 4000));
+
+        Assert.Equal(0, home.Shops.SlotRefusals);
+        Assert.False(home.Vendor.State.Self.Inventory.Contains(pieces[0])); // the main pack's cheapest went to the ground, not the cheaper kit in the side pack
+        Assert.True(home.Logged("so Armour 0 (0x"), "the drop named the main-pack piece");
+        Assert.False(home.Logged("so Adept Healing Kit"), "the side-pack kit was not the drop");
+        Assert.True(run.Sold >= 1, "a sale followed the drop");
+    }
+
+    [Fact]
+    public void M6_run13_a_slot_bound_sale_goes_on_in_batches_at_the_same_vendor_instead_of_a_walk_for_notes_and_back_section_154()
+    {
+        // Run 13's first trip (2026-11-22, 01:47 UTC): 1 free slot and 46 items for Renald; one batch a visit sent her to Archmage Cindrue for notes and back, four crossings of about 125 m.
+        // Items worth under a coin stack each free more slots than their coin takes, so the batches grow at the same vendor until nothing waits.
+        var home = new Home(Den, 1_000);
+        var pieces = Enumerable.Range(0, 20).Select(i => home.Own("Armour " + i, 5_000 + (uint)i, 0x2, 12_000)).ToList();
+        FillPackTo(home, 1);
+        Assert.Equal(1, Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(home.Vendor.State));
+        var buyers = home.Ground.Vendors.Where(v => v.Buys(0x2)).ToList();
+        Assert.NotEmpty(buyers);
+        var run = home.Start(new ResupplyOptions(true));
+
+        Assert.Equal(ScenarioStatus.Succeeded, home.Run(run, 6000));
+
+        Assert.Equal(0, home.Shops.SlotRefusals); // every batch fitted the free slots (ACE's whole-sale refusal, Player_Commerce.cs 176-191, never happened)
+        Assert.All(pieces, g => Assert.False(home.Vendor.State.Self.Inventory.Contains(g), "every piece sold on the trip"));
+        Assert.True(home.Logged("(batch 2)"), "the second batch sold at the same vendor");
+        Assert.False(home.Logged("items waited for a free slot"), "no round after a walk for notes");
+        foreach (var buyer in buyers)
+        {
+            Assert.True(home.Travel.Requests.Count(r => r.ObjectGuid == buyer.Guid) <= 1, $"{buyer.Name} is walked to once");
+        }
     }
 
     [Fact]
@@ -1201,6 +1249,29 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(ScenarioStatus.Succeeded, seven.Run(onRung));
         Assert.True(seven.Home.Logged("gear: element 0x10: the rung's element fire 0x10 (rung outskirts)")); // m5-self-equip-element: the rung first
     }
+
+    [Fact]
+    public void A_pin_does_not_stop_the_rewield_of_a_caster_whose_spells_dropped_the_same_caster_off_and_back_on() => WithPackMemory(() =>
+    {
+        // docs/instructions.md section 4, "Pins and keeps": a pin means "stays worn", so the same caster off and back on is allowed
+        var f = new FloorHome();
+        f.OwnSpareWand();
+        f.Ints[f.Training] = new() { [107] = 100, [108] = 500 };
+        Lifestone.Client.Session.Quartermaster.Wardrobe.For(f.Home.Vendor.State).StatePins(new HashSet<uint> { f.Training }, 1);
+        CasterSpellsDropped.Shared.Mark("Training Wand", [f.Training]);
+        try
+        {
+            Assert.Equal(ScenarioStatus.Succeeded, f.Run(f.Home.Start(new ResupplyOptions(true, () => [], Gear: true))));
+
+            Assert.True(f.Home.Logged("gear: rewield 'Training Wand' 0x" + f.Training.ToString("X8", CultureInfo.InvariantCulture) + ": off to "));
+            Assert.True(f.Home.Logged("check after: held, its spells back with its mana"));
+            Assert.Equal(f.Training, f.Inventory.EquippedAt(HeldSlot));
+        }
+        finally
+        {
+            CasterSpellsDropped.Shared.Reset();
+        }
+    });
 
     [Fact]
     public void M6_2_b_a_caster_whose_spells_dropped_is_wielded_again_with_check_act_check_and_the_flag_clears()

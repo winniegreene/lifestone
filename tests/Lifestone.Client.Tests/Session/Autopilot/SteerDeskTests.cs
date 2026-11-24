@@ -13,7 +13,7 @@ using Xunit.Abstractions;
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>The steer desk's first slice: the order envelope, the file spool over an in-memory disk, the probes, the live picture and the event stream. The real files and the thread are the play-checks' (<c>PlayChecks.Steer.cs</c>).</summary>
-public sealed class SteerDeskTests(ITestOutputHelper output)
+public sealed partial class SteerDeskTests(ITestOutputHelper output)
 {
     private static readonly DateTimeOffset Issued = new(2026, 11, 9, 12, 0, 0, TimeSpan.Zero);
 
@@ -25,10 +25,10 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
     [Fact]
     public void A_well_formed_order_parses_with_every_field()
     {
-        var parsed = SteerOrder.Parse(Bytes(Envelope(extra: "\"dry_run\":true,", guard: "\"guard\":{\"character_guid\":\"0x50000A12\",\"level_min\":2,\"level_max\":9,\"ground\":\"tusker-cave\"},")));
+        var parsed = SteerOrder.Parse(Bytes(Envelope(extra: "\"dry_run\":true,", guard: "\"guard\":{\"character_guid\":\"0x50000A12\",\"level_min\":2,\"level_max\":9,\"ground\":\"tusker-cave\",\"boot\":1764000000000},")));
         var order = Assert.IsType<SteerOrder>(parsed.Order);
         Assert.Equal(("o-1", "sheet", "director", "because", 60, true), (order.Id, order.Kind, order.By, order.Why, order.ExpiresSeconds, order.DryRun));
-        Assert.Equal(new SteerGuard(0x50000A12, 2, 9, "tusker-cave"), order.Guard);
+        Assert.Equal(new SteerGuard(0x50000A12, 2, 9, "tusker-cave", 1_764_000_000_000), order.Guard);
         Assert.Equal(Issued.AddSeconds(60), order.ExpiresUtc);
         Assert.Equal("skills", order.ArgText("section"));
     }
@@ -49,7 +49,16 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
     [InlineData("{\"v\":1,\"id\":\"a\",\"kind\":\"sheet\",\"by\":\"d\",\"issued_utc\":\"2026-11-09T12:00:00Z\",\"expires_s\":5}", "bad-guard")]
     [InlineData("{\"v\":1,\"id\":\"a\",\"kind\":\"sheet\",\"by\":\"d\",\"issued_utc\":\"2026-11-09T12:00:00Z\",\"expires_s\":5,\"guard\":{\"character_guid\":\"50000A12\"}}", "bad-guard")]
     [InlineData("{\"v\":1,\"id\":\"a\",\"kind\":\"ping\",\"by\":\"d\",\"issued_utc\":\"2026-11-09T12:00:00Z\",\"expires_s\":5,\"guard\":{\"level_min\":\"low\"}}", "bad-guard")]
+    [InlineData("{\"v\":1,\"id\":\"a\",\"kind\":\"ping\",\"by\":\"d\",\"issued_utc\":\"2026-11-09T12:00:00Z\",\"expires_s\":5,\"guard\":{\"boot\":\"1764000000000\"}}", "bad-guard")]
+    [InlineData("{\"v\":1,\"id\":\"a\",\"kind\":\"ping\",\"by\":\"d\",\"issued_utc\":\"2026-11-09T12:00:00Z\",\"expires_s\":5,\"guard\":{\"boot\":1.5}}", "bad-guard")]
     public void A_bad_order_is_refused_by_name(string text, string name) => Assert.Equal(name, SteerOrder.Parse(Bytes(text)).Refusal);
+
+    [Fact]
+    public void A_guard_boot_that_is_not_a_whole_number_is_named()
+    {
+        var parsed = SteerOrder.Parse(Bytes(Envelope(guard: "\"guard\":{\"character_guid\":\"0x50000A12\",\"boot\":null},")));
+        Assert.Equal(("bad-guard", "guard.boot must be a whole number"), (parsed.Refusal, parsed.Detail));
+    }
 
     [Fact]
     public void Bad_utf8_is_named_and_not_thrown() => Assert.Equal("bad-encoding", SteerOrder.Parse([0x7B, 0xFF, 0xFE, 0x7D]).Refusal);
@@ -88,12 +97,15 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
     public void An_id_cannot_name_a_path_or_a_device(string id, bool ok) => Assert.Equal(ok, SteerOrder.IsId(id));
 
     [Fact]
-    public void The_contract_names_29_kinds_in_four_classes_and_this_build_answers_the_probes_the_controls_and_the_command_orders()
+    public void The_contract_names_33_kinds_in_four_classes_and_this_build_answers_the_probes_the_controls_the_command_orders_and_the_instructions()
     {
-        Assert.Equal(29, SteerKinds.All.Count);
-        Assert.Equal((3, 6, 12, 8), (Count(SteerClass.Probe), Count(SteerClass.Control), Count(SteerClass.Policy), Count(SteerClass.Job)));
-        Assert.Equal(["cancel", "capture", "command", "leave", "ping", "resume", "run_quest", "sheet", "start", "stop_here", "stop_home", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsBuilt).Order(StringComparer.Ordinal));
-        Assert.Equal(["command", "run_quest", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsCommand).Order(StringComparer.Ordinal));
+        // M7 slice S3: instruct and queue_edit are jobs and policy a policy, never controls (the desk sends a control to its control branch, whose last arm leaves the game).
+        // The owner's ruling of 2026-11-22 added exit, the owner's way out: one more kind (32 to 33), a job (10 to 11), built and a command order (taken in a watched run with the orders switch), never a control.
+        Assert.Equal(33, SteerKinds.All.Count);
+        Assert.Equal((3, 6, 13, 11), (Count(SteerClass.Probe), Count(SteerClass.Control), Count(SteerClass.Policy), Count(SteerClass.Job)));
+        Assert.Equal(["cancel", "capture", "command", "exit", "instruct", "leave", "ping", "policy", "queue_edit", "resume", "run_quest", "sheet", "start", "stop_here", "stop_home", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsBuilt).Order(StringComparer.Ordinal));
+        Assert.Equal(["command", "exit", "instruct", "policy", "queue_edit", "run_quest", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsCommand).Order(StringComparer.Ordinal));
+        Assert.Equal((SteerClass.Job, SteerClass.Job, SteerClass.Policy, SteerClass.Job), (SteerKinds.All[SteerKinds.Instruct], SteerKinds.All[SteerKinds.QueueEdit], SteerKinds.All[SteerKinds.Policy], SteerKinds.All[SteerKinds.Exit]));
 
         static int Count(SteerClass c) => SteerKinds.All.Values.Count(v => v == c);
     }
@@ -383,30 +395,62 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
 
     private sealed class DeskRig
     {
+        private readonly Func<SteerSpool, DeskHandover?, OrderDesk> _makeDesk;
         private double _pump;
 
-        public DeskRig(ITestOutputHelper output, Action<string>? press = null, string? overlayText = null, Action? withdraw = null, bool observeOnly = false, ISteerCamera? camera = null, bool orders = false)
+        /// <param name="trophies">M7 slice S3: the trophy quests of every scenario the dial makes (<see cref="AutopilotScenario.TrophyQuests"/>, as AutopilotTaskTests gives its runs); null: the scenario's own.</param>
+        /// <param name="setUp">M7 slice S3: what the test does to the world before the dial makes a scenario (a scripted station, as AutopilotTaskTests does).</param>
+        /// <param name="disk">M7 slice S4: an existing disk (a second process over the first one's folder); null: a fresh one.</param>
+        /// <param name="start">M7 slice S4: the client's start, the spool's <c>clientStarted</c>; null: five minutes before the world's clock.</param>
+        /// <param name="runner">M7 slice S4: an existing runner (the second process's, holding the first one's entries as the order book would); null: a fresh one over this rig's dial.</param>
+        /// <param name="handover">M7 slice S4: what the desk takes over; null: nothing.</param>
+        /// <param name="keep">M7 slice S4: the spool's keep list (the order book's desk ids); null: none.</param>
+        /// <param name="book">
+        /// The fresh runner's order book, as the host binds it; null: none. With a book and no <paramref name="keep"/> or <paramref name="handover"/>, the spool keeps the runner's <see cref="CommandRunner.BookDeskIds"/> and the desk is
+        /// handed <see cref="DeskHandover.FromEntries"/> of its <see cref="CommandRunner.BookDeskEntries"/>, as the host wires them.
+        /// </param>
+        /// <param name="host">
+        /// The dial's host: a climb over the scripted world, with its ladder job, its rung moves and its own frame, and its run's end offered to the runner first as the play host wires it. Null: the den's dial. With a climb,
+        /// <paramref name="trophies"/> is the climb's own.
+        /// </param>
+        public DeskRig(ITestOutputHelper output, Action<string>? press = null, string? overlayText = null, Action? withdraw = null, bool observeOnly = false, ISteerCamera? camera = null, bool orders = false, long boot = 0, bool deskRunner = true, IReadOnlyList<Quest>? trophies = null, Action<AutopilotRig.ApWorld>? setUp = null, FakeDisk? disk = null, DateTimeOffset? start = null, CommandRunner? runner = null, DeskHandover? handover = null, IReadOnlySet<string>? keep = null, OrderBookBinding? book = null, Func<ITestOutputHelper, AutopilotMoveOnLoopTests.Climb>? host = null)
         {
-            World = new AutopilotRig.ApWorld(AutopilotRig.Den, output);
+            Climb = host?.Invoke(output);
+            World = Climb?.World ?? new AutopilotRig.ApWorld(AutopilotRig.Den, output);
+            setUp?.Invoke(World);
             var options = new AutopilotOptions();
-            Logic = new AutopilotHostLogic(
+            Logic = Climb?.Logic ?? new AutopilotHostLogic(
                 carry =>
                 {
                     var scenario = new AutopilotScenario(carry.Remaining(options), World.Factory, World.Trip.Context(), null, null, carry.Seed);
+                    if (trophies is not null)
+                    {
+                        scenario.TrophyQuests = trophies;
+                    }
+
                     carry.Apply(scenario);
                     return scenario;
                 },
                 World.Trip.Context().Log,
                 options,
                 World.Ground);
-            Disk = new FakeDisk();
-            Spool = new SteerSpool(Disk, View.Clock.Time.GetUtcNow().AddMinutes(-5));
-            Orders = new CommandRunner(CommandRegistry.Default, new DialCommandTarget(Logic, () => View, person => { Logic.Toggle(View, person ? null : "steer"); return "pressed"; }, via => Logic.StopHere(View, via)), World.Trip.Context().Log);
-            Desk = new OrderDesk(Spool, "run-1", "test-build", 300, () => Timers, World.Trip.Context().Log, press ?? (startedBy => Logic.Toggle(View, startedBy)), overlayText, withdraw, observeOnly, camera, Orders, orders);
+            Disk = disk ?? new FakeDisk();
+            Started = start ?? View.Clock.Time.GetUtcNow().AddMinutes(-5);
+            Orders = runner ?? new CommandRunner(CommandRegistry.Default, new DialCommandTarget(Logic, () => View, person => { Logic.Toggle(View, person ? null : "steer"); return "pressed"; }, via => Logic.StopHere(View, via)), World.Trip.Context().Log, book);
+            Spool = new SteerSpool(Disk, Started, keep ?? (book is null ? null : Orders.BookDeskIds));
+            _makeDesk = (spool, handed) => new OrderDesk(spool, "run-1", "test-build", 300, () => Timers, World.Trip.Context().Log, press ?? (startedBy => Logic.Toggle(View, startedBy)), overlayText, withdraw, observeOnly, camera, deskRunner ? Orders : null, orders, boot, handed);
+            Desk = _makeDesk(Spool, handover ?? (book is null ? null : DeskHandover.FromEntries(Orders.BookDeskEntries)));
             View.State.Self.Guid = Self;
+            if (Climb is not null)
+            {
+                Logic.AfterRun = Orders.ClaimEnd;
+            }
         }
 
         public const uint Self = 0x50000A12;
+
+        /// <summary>The climb the dial stands over, or null for the den's dial.</summary>
+        public AutopilotMoveOnLoopTests.Climb? Climb { get; }
 
         public AutopilotRig.ApWorld World { get; }
 
@@ -414,11 +458,26 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
 
         public FakeDisk Disk { get; }
 
-        public SteerSpool Spool { get; }
+        /// <summary>The client's start (the spool's <c>clientStarted</c>).</summary>
+        public DateTimeOffset Started { get; }
 
-        public OrderDesk Desk { get; }
+        public SteerSpool Spool { get; private set; }
+
+        public OrderDesk Desk { get; private set; }
 
         public CommandRunner Orders { get; }
+
+        /// <summary>
+        /// M7 slice S4: the host's reopen after a desk fault, by hand (the host's own is its play-host lane's): the closed desk's handover, a fresh spool over the same disk with no start sweep, the answered ids seen and the
+        /// closed spool's unwritten writes carried (the review: they land first), and a new desk built from the handover. The old desk stays closed.
+        /// </summary>
+        public DeskHandover Reopen()
+        {
+            var handover = Desk.Handover();
+            Spool = new SteerSpool(Disk, Started, seen: handover.Answered, recover: false, carry: Spool.Unwritten());
+            Desk = _makeDesk(Spool, handover);
+            return handover;
+        }
 
         public QuestTimers? Timers { get; set; } = new("Test");
 
@@ -429,6 +488,12 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
         /// <summary>One frame of the world and the dial, as the play host runs them.</summary>
         public void DialFrame()
         {
+            if (Climb is { } climb)
+            {
+                climb.Frame();
+                return;
+            }
+
             var t = World.Trip;
             t.Vendor.R.Tick(0.25);
             t.Shops.Pump();
@@ -535,13 +600,32 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
     [InlineData("\"guard\":{\"character_guid\":\"0x50000A12\",\"level_min\":9999},", "guard-level")]
     [InlineData("\"guard\":{\"character_guid\":\"0x50000A12\",\"level_max\":-1},", "guard-level")]
     [InlineData("\"guard\":{\"character_guid\":\"0x50000A12\",\"ground\":\"somewhere-else\"},", "guard-ground")]
+    [InlineData("\"guard\":{\"character_guid\":\"0x50000A12\",\"boot\":4},", "guard-boot")]
+    [InlineData("\"guard\":{\"character_guid\":\"0x50000001\",\"boot\":4,\"level_min\":9999},", "guard-boot")] // M7 slice S4 (E13): a stale picture is checked first, before the guid
     public void A_guard_that_no_longer_holds_is_refused_by_name(string guard, string name)
     {
-        var rig = new DeskRig(output);
+        var rig = new DeskRig(output, boot: 5);
         rig.Drop("s", "sheet", "\"section\":\"skills\"", guard);
         rig.Turn();
         Assert.Equal(("refused", name), rig.Result("s"));
         Assert.False(rig.Disk.Files.ContainsKey("sheets/skills.json"));
+    }
+
+    [Fact]
+    public void A_guard_boot_equal_to_the_desk_passes_and_a_desk_with_boot_0_never_refuses()
+    {
+        var rig = new DeskRig(output, boot: 5);
+        rig.Drop("same", "sheet", "\"section\":\"skills\"", "\"guard\":{\"character_guid\":\"0x50000A12\",\"boot\":5},");
+        rig.Drop("old", "sheet", "\"section\":\"skills\"", "\"guard\":{\"character_guid\":\"0x50000A12\",\"boot\":4},", sequence: 2);
+        rig.Turn();
+        Assert.Equal(("done", "sheet:skills"), rig.Result("same"));
+        Assert.Equal(("refused", "guard-boot"), rig.Result("old"));
+        Assert.Equal("written for boot 4; this game started at 5: it restarted since; read status again", rig.Report("old").GetProperty("detail").GetString());
+
+        var bare = new DeskRig(output); // boot 0: a desk that knows no boot (the rigs)
+        bare.Drop("old", "sheet", "\"section\":\"skills\"", "\"guard\":{\"character_guid\":\"0x50000A12\",\"boot\":4},");
+        bare.Turn();
+        Assert.Equal(("done", "sheet:skills"), bare.Result("old"));
     }
 
     [Fact]
@@ -605,7 +689,7 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
             n++;
         }
 
-        Assert.Equal(27, n);
+        Assert.Equal(31, n); // 30 kinds that are not probes (M7 slice S3: instruct, queue_edit, policy and exit among them, refused here because the orders switch is off)
         Assert.Equal(AutopilotMode.Off, rig.Logic.Mode);
         Assert.Equal(sent, rig.View.ActionLog.Count);
         Assert.Contains("refused:observe-only", rig.Disk.Files[SteerSpool.EventsFile], StringComparison.Ordinal);
@@ -642,7 +726,7 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
         var rig = new DeskRig(output, observeOnly: true, orders: true); // observe-only, as the live climber runs: the command orders are taken with the orders switch on
         rig.Drop("s", "command", "\"line\":\"status\"");
         rig.Drop("q", "run_quest", "\"key\":\"no-such-quest\"", sequence: 2);
-        rig.Drop("b", "command", "\"line\":\"buy scarab\"", sequence: 3);
+        rig.Drop("b", "command", "\"line\":\"heal\"", sequence: 3);
         rig.Drop("n", "command", sequence: 4);
         rig.Drop("x", "start", sequence: 5);
         rig.Turn();
@@ -650,7 +734,7 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
         Assert.Contains("autopilot off", rig.Report("s").GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.Equal(("refused", "unknown-quest"), rig.Result("q"));
         Assert.Equal(("refused", "not-built"), rig.Result("b"));
-        Assert.StartsWith("TODO(m6-cmd-buy)", rig.Report("b").GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.StartsWith("TODO(" + CommandRegistry.Default.Find("heal")!.Todo + ")", rig.Report("b").GetProperty("detail").GetString(), StringComparison.Ordinal); // the stub's own TODO
         Assert.Equal(("refused", "bad-args"), rig.Result("n"));
         Assert.Equal(("refused", "observe-only"), rig.Result("x")); // the controls stay under observe-only
 
@@ -891,7 +975,7 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
         var rig = new DeskRig(output);
         rig.Turn();
         var status = rig.Status;
-        foreach (var field in new[] { "v", "at_utc", "seq", "run", "build", "character", "session", "dial", "place", "level", "xp", "vitae", "vitals", "rung", "stock", "burden", "free_slots", "pyreals", "buffs", "overlay", "desk" })
+        foreach (var field in new[] { "v", "at_utc", "seq", "run", "build", "observe_only", "boot", "character", "session", "dial", "audit_done", "place", "level", "xp", "vitae", "vitals", "rung", "stock", "burden", "free_slots", "pyreals", "buffs", "overlay", "desk", "queue", "threat", "sec", "cursors", "registry" })
         {
             Assert.True(status.TryGetProperty(field, out _), field);
         }
@@ -931,7 +1015,7 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
         Assert.Contains(events, e => e.GetProperty("kind").GetString() == "level");
         foreach (var e in events)
         {
-            foreach (var field in new[] { "seq", "at_utc", "kind", "text", "level", "ground", "cycle" })
+            foreach (var field in new[] { "seq", "boot", "at_utc", "kind", "text", "level", "ground", "cycle" })
             {
                 Assert.True(e.TryGetProperty(field, out _), field);
             }
@@ -1312,6 +1396,79 @@ public sealed class SteerDeskTests(ITestOutputHelper output)
         using var a = JsonDocument.Parse(disk.Files["outbox/a.json"]);
         Assert.Equal(("refused", "restarted", "stop_home"), (a.RootElement.GetProperty("state").GetString(), a.RootElement.GetProperty("name").GetString(), a.RootElement.GetProperty("kind").GetString()));
         Assert.Equal(finished, disk.Files["outbox/b.json"]);
+    }
+
+    private static string RunningReport(string id, string kind, string name) => new SteerReport(id, kind, SteerState.Running, name, string.Empty, Issued, 1, null, 0).ToJson();
+
+    private static HashSet<string> Ids(params string[] ids) => new(ids, StringComparer.Ordinal);
+
+    [Fact]
+    public void The_start_sweep_leaves_the_kept_ids_and_rewrites_the_rest()
+    {
+        // M7 slice S4 (B17): the order book's desk ids are kept, an envelope and its item reports alike; the desk posts their current reports itself
+        var disk = new FakeDisk();
+        var envelope = RunningReport("m1", SteerKinds.Instruct, "accepted");
+        var item = RunningReport("m1.1", "trip", "held:not-running");
+        disk.Files["outbox/m1.json"] = envelope;
+        disk.Files["outbox/m1.1.json"] = item;
+        disk.Files["outbox/x.json"] = RunningReport("x", SteerKinds.StopHome, "asked");
+        disk.Drop("1-old.json", Envelope("old"), Issued.AddMinutes(-6)); // written before this client started
+        var spool = new SteerSpool(disk, Issued.AddMinutes(-5), keep: Ids("m1", "m1.1"));
+        spool.Step(0);
+        Assert.Equal(envelope, disk.Files["outbox/m1.json"]);
+        Assert.Equal(item, disk.Files["outbox/m1.1.json"]);
+        using var x = JsonDocument.Parse(disk.Files["outbox/x.json"]);
+        Assert.Equal(("refused", "restarted"), (x.RootElement.GetProperty("state").GetString(), x.RootElement.GetProperty("name").GetString()));
+        var old = Assert.Single(Taken(spool));
+        Assert.Equal(("old", "restarted"), (old.Id, old.Refusal)); // an older inbox file is still answered restarted, unread
+        Assert.Empty(disk.Reads);
+    }
+
+    [Fact]
+    public void A_spool_without_recovery_rewrites_nothing()
+    {
+        // a reopen's spool (M7 slice S4, B17): the reports are this process's own, so none reads "the client restarted", and the inbox is read at the first turn
+        var disk = new FakeDisk();
+        var running = RunningReport("a", SteerKinds.StopHome, "asked");
+        disk.Files["outbox/a.json"] = running;
+        disk.Drop("1-b.json", Envelope("b"));
+        var spool = new SteerSpool(disk, Issued.AddMinutes(-5), recover: false);
+        spool.Step(0);
+        Assert.Equal(running, disk.Files["outbox/a.json"]);
+        Assert.DoesNotContain(disk.Ops, o => o.StartsWith("replace outbox/", StringComparison.Ordinal));
+        Assert.Equal("b", Assert.Single(Taken(spool)).Id);
+    }
+
+    [Fact]
+    public void A_seen_id_is_a_duplicate()
+    {
+        // a reopen's spool is handed the ids the closed desk answered: a file whose report and take never landed is not judged twice
+        var disk = new FakeDisk();
+        disk.Drop("1-a.json", Envelope("a"));
+        disk.Drop("2-b.json", Envelope("b"));
+        var spool = new SteerSpool(disk, Issued.AddMinutes(-5), seen: Ids("a"), recover: false);
+        spool.Step(0);
+        Assert.Equal([("a", true), ("b", false)], Taken(spool).Select(i => (i.Id!, i.Duplicate)));
+        Assert.Equal(["2-b.json"], disk.Reads); // the seen one is never read
+    }
+
+    [Fact]
+    public void A_report_posted_before_the_start_sweep_has_run_lands_after_it_and_is_not_rewritten_restarted()
+    {
+        // M7 slice S4: the desk posts the adopted reports on its first frame, which can come before the spool's first turn; while the sweep cannot finish, no write may land ahead of it
+        var disk = new FakeDisk();
+        disk.Files["outbox/a.json"] = RunningReport("a", SteerKinds.StopHome, "asked");
+        disk.WriteFails = op => op == "replace outbox/a.json"; // a reader holds the old report a moment
+        var spool = NewSpool(disk);
+        var posted = RunningReport("k", "trip", "held:not-running");
+        spool.Post(new SteerWrite(SteerWriteKind.Replace, "outbox/k.json", posted));
+        spool.Step(0);
+        Assert.False(disk.Files.ContainsKey("outbox/k.json"));
+        disk.WriteFails = _ => false;
+        spool.Step(1);
+        Assert.Equal(posted, disk.Files["outbox/k.json"]);
+        Assert.Contains("\"name\":\"restarted\"", disk.Files["outbox/a.json"], StringComparison.Ordinal);
+        Assert.Null(spool.Fault);
     }
 
     private static readonly Dictionary<string, string> OverlayRules = new(StringComparer.Ordinal) { ["hold_rung"] = "\"cave\"", ["deny"] = "[\"x\"]" };

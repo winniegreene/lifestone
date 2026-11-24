@@ -24,7 +24,8 @@ namespace Lifestone.Client.RetailUi.Selection;
 /// <remarks>
 /// <para>The selected id is read each <see cref="Update"/> from <see cref="SelectedProvider"/> (play mode gives its <c>ObjectSelection</c>), so a change is seen on the next shell frame, in the shell's own
 /// thread. The indicator draws from <see cref="ProjectorProvider"/> (the retail UI layer <c>SelectionProjector</c>).</para>
-/// <para>Not built, named: the stack slider the field shows for a stack (<c>TODO(g5b-stack)</c>; the slider is hidden), the mana meter for an owned item (<c>TODO(g5b-item-mana)</c>:
+/// <para>A stack above one (retail-gap S10, <see cref="Split"/>, <see cref="GameStackSplit"/>) shows "N plural" with the entry box and the slider, the field in state 0x1000000C, and asks no health; a new stack size of the selected
+/// object runs the second half again (<c>RecvNotice_ItemAttributesChanged</c>, 0x004C0580). Not built, named: the mana meter for an owned item (<c>TODO(g5b-item-mana)</c>:
 /// <c>CM_Item::Event_QueryItemMana</c>), the Use button state, and the name formatting (title, PK colour).</para>
 /// </remarks>
 public sealed class GameSelection : IDisposable
@@ -90,7 +91,7 @@ public sealed class GameSelection : IDisposable
         }
 
         // With nothing selected the field is shown in its base state, the empty panel (HandleSelectionChanged 0x004C0010 calls the field's SetState, 0x00464FA0, with 0; P2).
-        // Retail's PostInit does not hide the stack box and slider, and nothing hides them before the first change: TODO(p2-stack-initial), hidden here (they showed in the empty panel).
+        // gmToolbarUI::PostInit (11.6096 0x004BF710) ends by hiding the health meter, the mana meter, the stack box and the slider (retail-gap S10 read it: TODO(p2-stack-initial) closed).
         _field?.SetState(0);
         foreach (var stack in _stack)
         {
@@ -109,6 +110,9 @@ public sealed class GameSelection : IDisposable
     /// <summary>Makes an object the selected one (<c>ACCWeenieObject::SetSelectedObject</c>) from a UI click, such as the paperdoll figure's; the play mode gives its <c>ObjectSelection.Select</c>. Null: the UI selects nothing.</summary>
     public Action<uint>? SelectRequester { get; set; }
 
+    /// <summary>The selection before the last change (<c>ACCWeenieObject::prevSelectedID</c>); the play mode gives its <c>ObjectSelection.Previous</c>. Null: none is kept.</summary>
+    public Func<uint>? PreviousProvider { get; set; }
+
     /// <summary>The projector the indicator asks for the target box (the retail UI layer <c>SelectionProjector</c>); null without a world.</summary>
     public Func<ISelectionProjector?>? ProjectorProvider { get; set; }
 
@@ -117,6 +121,12 @@ public sealed class GameSelection : IDisposable
 
     /// <summary>The selection the display shows, 0 for none.</summary>
     public uint Selected => _selected;
+
+    /// <summary>The stack split (retail-gap S10): the entry box and slider of a selected stack; null keeps them hidden (logged once, <c>TODO(g5b-stack)</c>).</summary>
+    public GameStackSplit? Split { get; set; }
+
+    /// <summary>The selection the display shows changed: (old, new) (<c>UIElement_ItemList::RecvNotice_SetSelectedItem</c>, 11.6096 0x004E41F0, hears it in retail: every item list follows the one selected object).</summary>
+    public event Action<uint, uint>? Changed;
 
     /// <summary>The name showing, or an empty string.</summary>
     public string NameText => _name?.Text ?? string.Empty;
@@ -148,11 +158,37 @@ public sealed class GameSelection : IDisposable
         var selected = SelectedProvider?.Invoke() ?? 0;
         if (selected != _selected)
         {
+            var old = _selected;
             HandleSelectionChanged(selected);
+            Changed?.Invoke(old, selected);
+        }
+        else if (Split is { } split && _field is not null && split.NeedsRefresh(selected) && _context.Session.State.Objects.TryGet(selected, out var changed))
+        {
+            ShowObject(selected, changed); // gmToolbarUI::RecvNotice_ItemAttributesChanged (0x004C0580): the second half again, the selection unchanged
+        }
+        else if (Split is { } row && row.OutsideStale(selected, out var gone))
+        {
+            if (gone)
+            {
+                SelectRequester?.Invoke(0); // the row left the window's stock: VendorItemsUI::RemoveFromShop's SetSelectedObject(0)
+            }
+            else
+            {
+                HandleSelectionChanged(selected); // a window's row whose shown stack changed
+            }
+        }
+        else if (Split is { } coins && coins.CoinTotalStale() && (_context.Manager.Services.RetailGlitches & UiRetailGlitches.StaleCoinTotal) == 0 && _context.Session.State.Objects.TryGet(selected, out var coinStack))
+        {
+            _name?.SetText(coins.NameFor(coinStack)); // the fresh "(of N)", the split kept (retail leaves the total stale: --retail-stale-coin-total)
+            coins.NoteCoinShown();
         }
 
         DrawIndicator();
+        Stepped?.Invoke();
     }
+
+    /// <summary>Raised at the end of every <see cref="Update"/> (one shell frame): the world keys' range watch of the selection runs on it.</summary>
+    public event Action? Stepped;
 
     // gmToolbarUI::HandleSelectionChanged (11.6096 0x004C0010).
     private void HandleSelectionChanged(uint selected)
@@ -162,6 +198,7 @@ public sealed class GameSelection : IDisposable
         _name?.SetText(string.Empty);
         _field?.SetState(0); // the empty panel, not hidden (slot 13 of the field is SetState)
         _selectionShown = false;
+        Split?.Select(0, null); // the first half hides the entry box and the slider and resets the split to one
         if (hadHealth)
         {
             _health?.SetVisible(false);
@@ -176,6 +213,15 @@ public sealed class GameSelection : IDisposable
 
         if (!_context.Session.State.Objects.TryGet(selected, out var obj))
         {
+            if (Split is { } split && split.SelectOutside(selected, out var rowName, out var stack))
+            {
+                // a row a window shows that the table does not hold (a vendor's shop row): its name and its stack; no health is asked for
+                _name?.SetText(rowName);
+                _selectionShown = true;
+                _field.SetState(stack ? GameStackSplit.StackStateId : SelectedStateId);
+                return;
+            }
+
             _context.Manager.LogOnce(
                 $"selection:unknown:{selected:X8}",
                 LogSeverity.Warning,
@@ -183,14 +229,33 @@ public sealed class GameSelection : IDisposable
             return;
         }
 
-        _name?.SetText(obj.Name);
-        foreach (var stack in _stack)
+        ShowObject(selected, obj);
+    }
+
+    // The second half of gmToolbarUI::HandleSelectionChanged (0x004C0010) for a known object: the name, the stack branch (retail-gap S10) or the selected state and the health query.
+    private void ShowObject(uint selected, WorldObject obj)
+    {
+        _name?.SetText(Split?.NameFor(obj) ?? RetailObjectName.Appropriate(obj, _context.Manager.Services.MaterialName)); // GetObjectName NAME_APPROPRIATE in every branch
+        _selectionShown = true;
+        if (Split is { } split)
         {
-            stack.SetVisible(false); // TODO(g5b-stack): the stack slider is not built
+            if (split.Select(selected, obj))
+            {
+                _field!.SetState(GameStackSplit.StackStateId); // a stack: the entry box and the slider show, and no health is asked for
+                return;
+            }
+        }
+        else
+        {
+            foreach (var stack in _stack)
+            {
+                stack.SetVisible(false);
+            }
+
+            _context.Manager.LogOnce("selection:no-split", LogSeverity.Warning, "TODO(g5b-stack): the selection has no stack split (GameStackSplit) wired; a stack's entry box and slider stay hidden");
         }
 
-        _selectionShown = true;
-        _field.SetState(SelectedStateId); // retail picks 0x1000000C for a stack above one (TODO(g5b-stack)), else 0x1000000B
+        _field!.SetState(SelectedStateId);
         // TODO(p2-use-button-state): retail also sets the Use button's state (1 with no selection, 0xD ghosted for a non-usable object); the usable branch's argument is lost in the decompile.
         if (SelectionRules.QueriesHealth(obj))
         {

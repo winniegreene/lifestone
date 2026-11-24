@@ -3,15 +3,18 @@ using Lifestone.Data.Models;
 
 namespace Lifestone.Client.Objects;
 
-/// <summary>Retail LOD parameters (<c>Render::deg_mul</c>, <c>Render::s_rDegradeDistance</c>).</summary>
-/// <param name="Bias">Degrade bias; 1 is retail's steady state above 25 fps (<see cref="DegradeSelector.SteadyStateBias"/>).</param>
+/// <summary>Retail LOD parameters (<c>Render::deg_mul</c> or the player's bias, <c>Render::s_rDegradeDistance</c>; the Config tab's degrade preferences, <c>RenderPreferenceRules.DegradesOf</c>).</summary>
+/// <param name="Bias">The degrade bias levels are chosen at; 1 is retail's steady state above 25 fps (<see cref="DegradeSelector.SteadyStateBias"/>).</param>
 /// <param name="DegradeDistance">The "Degrade Distance" preference, default 50 m.</param>
 public sealed record ObjectLodSettings(float Bias = DegradeSelector.SteadyStateBias, float DegradeDistance = DegradeSelector.DefaultDegradeDistance)
 {
     public static readonly ObjectLodSettings Retail = new();
 
+    /// <summary>The bias of the objects' own-distance threshold: <c>Render::deg_mul</c> alone (<c>Render::SetDegradeLevelInternal</c>), whatever bias the levels are chosen at; <see cref="Bias"/> unless set.</summary>
+    public float? ObjectBias { get; init; }
+
     /// <summary>Horizontal distance beyond which an object's parts all use the object distance (50 m at bias 1).</summary>
-    public float ObjectDistance => DegradeSelector.ObjectDegradeDistance(Bias);
+    public float ObjectDistance => DegradeSelector.ObjectDegradeDistance(ObjectBias ?? Bias);
 }
 
 /// <summary>
@@ -60,7 +63,7 @@ public sealed class LandblockObjectLod
     public const float CellDistance = 50f;
 
     private readonly LandblockObjectSet _set;
-    private readonly ObjectLodSettings _settings;
+    private ObjectLodSettings _settings;
     private readonly int[] _level;
     private readonly DegradeMode[] _mode;
     private readonly Vector3[] _heading;
@@ -88,6 +91,21 @@ public sealed class LandblockObjectLod
     }
 
     public LandblockObjectSet Set => _set;
+
+    /// <summary>The LOD parameters; a change re-evaluates every part at the next <see cref="Evaluate"/>, wherever the viewer is.</summary>
+    public ObjectLodSettings Settings
+    {
+        get => _settings;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (value != _settings)
+            {
+                _settings = value;
+                _evaluated = false;
+            }
+        }
+    }
 
     /// <summary>Current batch membership (mesh per part).</summary>
     public InstanceBatches Batches { get; }

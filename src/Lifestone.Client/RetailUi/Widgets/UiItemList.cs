@@ -18,16 +18,17 @@ namespace Lifestone.Client.RetailUi.Widgets;
 /// that is full it answers null. <c>ItemList_Flush</c> (0x004E49F0) empties every cell, clears the open container and the selection.
 /// </para>
 /// <para>
-/// <b>Empty slots of a list that grows</b> (M4 3.2 lane e, <c>UpdateEmptySlots</c> 11.6096 0x004E4390, narrows <c>TODO(m3-itemlist-empty-fill)</c>: the pages that call it show the slots). A list whose cell count is -1 holds the items it is given, and a
-/// single-row one (maximum columns 0x5F of -1: the container window's item row, the spellcasting window's bars) shows empty slot boxes after them to the edge of its width, so a corpse's window and a favourites bar read as rows of slots;
-/// <see cref="UpdateEmptySlots"/> makes and trims them. A page calls it after it fills or empties the list: the fill is the list's, the page decides when (the spellbook page's list shows no empty slots and does not call it).
+/// <b>Empty slots of a list that grows</b> (<c>UpdateEmptySlots</c> 11.6096 0x004E4390). A list whose cell count is -1 holds the items it is given, and a single-row one (maximum columns 0x5F of -1: the container window's item
+/// row, the spellcasting window's bars) shows empty slot boxes after them to the edge of its width, so a corpse's window and a favourites bar read as rows of slots; a column only loses its trailing empty cells.
+/// <see cref="UpdateEmptySlots"/> makes and trims them, and every list runs it itself where retail's does: when it is shown (<c>OnVisibilityChanged</c> 0x004E4990), resized (<c>ResizeTo</c> 0x004E49C0), flushed
+/// (<c>ItemList_Flush</c> 0x004E49F0), given an item or a spell (<c>ItemList_AddItem</c> 0x004E4A90, <c>ItemList_AddSpellShortcut</c> 0x004E4D30) or a new cell count (<c>ItemList_UpdateContainerListSize</c> 0x004E4670).
 /// </para>
 /// <para>
 /// <b>Mouse.</b> <c>ListenToElementMessage</c> (0x004E59E0) hears the mouse-down message the cell under the mouse sends: a left button selects it (<c>HandleSingleSelection</c> 0x004E3EE0 first when the list shows each item once, flag
 /// 0x10000052; then retail sets the selected object, and a container list opens the item in its child list), the double left button uses it (<see cref="ItemActivated"/>: the owner decides, a pack page wields a wearable item and uses any other, M4 2.2 s2), the right button selects it and examines it in every list (<see cref="Examine"/>; M5 7 S6 closes <c>TODO(m4-itemlist-examine)</c>), and while a target mode is on the left button runs it on the item (<see cref="UiTargetMode"/>).
 /// Retail's selection is the player's one selected object; here a list keeps its own (<c>TODO(m3-selected-object)</c>) and tells the owner. <b>Drag and drop</b> (M4 2.2 s3, D4): a list whose owner sets
-/// <see cref="DragSource"/> lets <see cref="UiDrag"/> carry one of its cells, and an owner registers a list as a drop target with <see cref="UiDrag.RegisterTarget"/>; retail's drag handlers, drop release, drag scrolling and
-/// <c>AcceptDragObject</c> have no address in the docs (<c>TODO(m4-retail-drag)</c>), so the behaviour is re-expressed and the drag scrolling is not built. No vendor, salvage or shortcut list behaviour beyond the examination (<c>TODO(m3-itemlist-use)</c> is closed: the page that owns the list uses the item), no
+/// <see cref="DragSource"/> lets <see cref="UiDrag"/> carry one of its cells, and an owner registers a list as a drop target with <see cref="UiDrag.RegisterTarget"/>; the drop rules are retail's
+/// (<c>AcceptDragObject</c> 0x004E4EE0, in <c>Panels.GamePlaceRules</c>), and a drag held at a list's edge scrolls it as retail's does (<see cref="TrackDragScroll"/>). No vendor, salvage or shortcut list behaviour beyond the examination (<c>TODO(m3-itemlist-use)</c> is closed: the page that owns the list uses the item), no
 /// empty-slot fill of a column or a grid that grows (<see cref="UpdateEmptySlots"/> keeps retail's rule: a column only loses its trailing empty cells) and no cache of removed cells (nothing removes one).
 /// </para>
 /// </remarks>
@@ -48,11 +49,44 @@ public class UiItemList : UiListBox
     /// <summary>Property 0x10000011: a container list (clicking a cell opens the container it holds).</summary>
     public const uint ContainerListProperty = 0x10000011;
 
+    /// <summary>Property 0x10000012: a shortcut list (the toolbar's shortcut bar; <c>InitItemList</c>, 11.6096 0x004E4A00).</summary>
+    public const uint ShortcutListProperty = 0x10000012;
+
+    /// <summary>Property 0x10000013: a vendor list (<c>InitItemList</c>).</summary>
+    public const uint VendorListProperty = 0x10000013;
+
+    /// <summary>Property 0x10000014: a salvage list (<c>InitItemList</c>).</summary>
+    public const uint SalvageListProperty = 0x10000014;
+
     /// <summary>Property 0x10000052: each item shows once (a select deselects the same item elsewhere in the list).</summary>
     public const uint SingleSelectionProperty = 0x10000052;
 
     /// <summary>Property 0x10000017: a list that grows keeps one empty cell after its last item (<c>UpdateEmptySlots</c>).</summary>
     public const uint NeedsEmptySlotProperty = 0x10000017;
+
+    /// <summary>Property 0x1000005C: an item drag held at the list's edge scrolls it (<c>InitItemList</c>, <c>m_dragScrollItemScrolling</c>).</summary>
+    public const uint DragScrollItemsProperty = 0x1000005C;
+
+    /// <summary>Property 0x1000005D: a spell drag held at the list's edge scrolls it (<c>m_dragScrollSpellScrolling</c>).</summary>
+    public const uint DragScrollSpellsProperty = 0x1000005D;
+
+    /// <summary>Property 0x10000054: the edge regions above and below the list scroll it (<c>m_dragScrollVertical</c>).</summary>
+    public const uint DragScrollVerticalProperty = 0x10000054;
+
+    /// <summary>Property 0x10000053: the edge regions left and right of the list scroll it (<c>m_dragScrollHorizontal</c>).</summary>
+    public const uint DragScrollHorizontalProperty = 0x10000053;
+
+    /// <summary>Property 0x10000059: the width of the regions left and right of the list (<c>m_dragScrollMarginWidth</c>).</summary>
+    public const uint DragScrollMarginWidthProperty = 0x10000059;
+
+    /// <summary>Property 0x1000005A: the height of the regions above and below the list (<c>m_dragScrollMarginHeight</c>).</summary>
+    public const uint DragScrollMarginHeightProperty = 0x1000005A;
+
+    /// <summary>Property 0x10000057: how far one step scrolls (<c>m_dragScrollJumpDistance</c>).</summary>
+    public const uint DragScrollJumpProperty = 0x10000057;
+
+    /// <summary>Property 0x1000005B: the seconds before the first step and between steps (<c>m_dragScrollDelay</c>, a float).</summary>
+    public const uint DragScrollDelayProperty = 0x1000005B;
 
     /// <summary>The width of a cell before the list has one (<c>UIElement_ItemList</c>'s constructor, 11.6096 0x004E4730: cells 32 by 32).</summary>
     public const int DefaultCellWidth = 32;
@@ -65,11 +99,25 @@ public class UiItemList : UiListBox
 
     private int _fixedSlots = -1;
     private bool _containerList;
+    private bool _shortcutList;
+    private bool _vendorList;
+    private bool _salvageList;
     private bool _singleSelection;
     private bool _fillStarted;
     private bool _noLayoutLogged;
     private uint _selectedId;
     private uint _openId;
+    private bool _dragScrollItems;
+    private bool _dragScrollSpells;
+    private bool _dragScrollVertical;
+    private bool _dragScrollHorizontal;
+    private int _dragScrollMarginWidth;
+    private int _dragScrollMarginHeight;
+    private int _dragScrollJump;
+    private float _dragScrollDelay;
+    private bool _dragScrollTracking;
+    private bool _inDragScrollRegion;
+    private double _nextDragScrollTime;
 
     /// <summary><c>UIElement_ItemList::UIElement_ItemList</c> (11.6096 0x004E4730): empty, cells 32 by 32.</summary>
     public UiItemList(in UiElementInit init)
@@ -120,11 +168,21 @@ public class UiItemList : UiListBox
             BeginFill();
         }
 
+        UpdateEmptySlots();
         return true;
     }
 
     /// <summary>True for a container list (property 0x10000011).</summary>
     public bool IsContainerList => _containerList;
+
+    /// <summary>True for a shortcut list (property 0x10000012): a drag from it ghosts no cell (<c>ItemList_BeginDrag</c>, 11.6096 0x004E3F60).</summary>
+    public bool IsShortcutList => _shortcutList;
+
+    /// <summary>True for a vendor list (property 0x10000013).</summary>
+    public bool IsVendorList => _vendorList;
+
+    /// <summary>True for a salvage list (property 0x10000014).</summary>
+    public bool IsSalvageList => _salvageList;
 
     /// <summary>The object whose cell is selected, or 0.</summary>
     public uint SelectedItemId => _selectedId;
@@ -155,10 +213,21 @@ public class UiItemList : UiListBox
     {
         base.PostInit();
         _containerList = TryGetBoolProperty(ContainerListProperty, out var container) && container;
+        _shortcutList = TryGetBoolProperty(ShortcutListProperty, out var shortcut) && shortcut;
+        _vendorList = TryGetBoolProperty(VendorListProperty, out var vendor) && vendor;
+        _salvageList = TryGetBoolProperty(SalvageListProperty, out var salvage) && salvage;
         _singleSelection = TryGetBoolProperty(SingleSelectionProperty, out var single) && single;
         _fixedSlots = TryGetIntegerProperty(FixedSlotsProperty, out var slots) ? slots : -1;
         LayoutFixedSlots = _fixedSlots;
-        Manager.LogOnce("itemlist:todos", LogSeverity.Warning, "UIElement_ItemList is built for display, selection, double click and the minimal drag (M4 2.2 s3, TODO(m4-retail-drag)): TODO(m3-itemlist-empty-fill: only the container window's row and the spellcasting bars call UpdateEmptySlots; the spellbook page's list and the other lists show none) TODO(m3-uiitem-extras: shortcut number, sell and trade marks, cooldown) TODO(m3-selected-object: the list keeps its own selection, retail's is the player's one selected object)");
+        _dragScrollItems = TryGetBoolProperty(DragScrollItemsProperty, out var scrollItems) && scrollItems;
+        _dragScrollSpells = TryGetBoolProperty(DragScrollSpellsProperty, out var scrollSpells) && scrollSpells;
+        _dragScrollVertical = TryGetBoolProperty(DragScrollVerticalProperty, out var vertical) && vertical;
+        _dragScrollHorizontal = TryGetBoolProperty(DragScrollHorizontalProperty, out var horizontal) && horizontal;
+        _dragScrollMarginWidth = TryGetIntegerProperty(DragScrollMarginWidthProperty, out var marginWidth) ? marginWidth : 0;
+        _dragScrollMarginHeight = TryGetIntegerProperty(DragScrollMarginHeightProperty, out var marginHeight) ? marginHeight : 0;
+        _dragScrollJump = TryGetIntegerProperty(DragScrollJumpProperty, out var jump) ? jump : 0;
+        _dragScrollDelay = TryGetFloatProperty(DragScrollDelayProperty, out var delay) ? delay : 0f;
+        Manager.LogOnce("itemlist:todos", LogSeverity.Warning, "UIElement_ItemList: TODO(m3-selected-object: the spellbook and the spell bars keep their own selection, retail's is the player's one selected object)");
     }
 
     /// <summary><c>UIElement_ItemList::OnVisibilityChanged</c> (11.6096 0x004E4990): shown, the list makes its cells (the first few at once, the rest over frames).</summary>
@@ -168,7 +237,15 @@ public class UiItemList : UiListBox
         if (shownNow)
         {
             BeginFill();
+            UpdateEmptySlots();
         }
+    }
+
+    /// <summary><c>UIElement_ItemList::ResizeTo</c> (11.6096 0x004E49C0): a list that grows pads or trims its empty slots to its new width.</summary>
+    protected override void OnResized()
+    {
+        base.OnResized();
+        UpdateEmptySlots();
     }
 
     /// <summary>
@@ -280,6 +357,7 @@ public class UiItemList : UiListBox
         }
 
         cell.SetOpenContainer(itemId != 0 && itemId == _openId);
+        UpdateEmptySlots();
         return cell;
     }
 
@@ -288,6 +366,7 @@ public class UiItemList : UiListBox
     {
         var cell = TakeEmptyCell();
         cell?.ShowSpell(spell, name);
+        UpdateEmptySlots();
         return cell;
     }
 
@@ -304,6 +383,7 @@ public class UiItemList : UiListBox
 
         _selectedId = 0;
         _openId = 0;
+        UpdateEmptySlots();
     }
 
     /// <summary>The cell at <paramref name="index"/>, or null.</summary>
@@ -363,14 +443,15 @@ public class UiItemList : UiListBox
     /// <summary>
     /// A right click on <paramref name="cell"/> (<c>UIElement_ItemList::ListenToElementMessage</c> 11.6096 0x004E59E0, mouse action 8): the item is selected and examined (<c>ClientUISystem::ExamineObject</c> 0x005657B0) in every list, a vendor's
     /// included (retail's right click has no vendor or salvage exception, M5 7 S6 D136). The list's owner examines when it listens (<see cref="ItemExamined"/>), else the UI's examiner does (<see cref="UiTargetMode.ExamineObject"/>).
-    /// False for an empty cell. Public so a review frame examines as the right click does.
+    /// A cell with a spell and no object examines the spell, unselected (<see cref="UiTargetMode.ExamineSpell"/>). False for an empty cell. Public so a review frame examines as the right click does.
     /// </summary>
     public bool Examine(UiItem cell)
     {
         ArgumentNullException.ThrowIfNull(cell);
-        if (cell.IsEmpty || cell.ItemId == 0)
+        if (cell.ItemId == 0)
         {
-            return false;
+            // A cell with no object but a spell (the spellbook, a spell bar): ClientUISystem::ExamineSpell (0x00565810), with no selection.
+            return cell.SpellId != 0 && Manager.TargetMode.ExamineSpell(cell.SpellId);
         }
 
         Select(cell);
@@ -393,7 +474,16 @@ public class UiItemList : UiListBox
                 case UiMouseActions.Left:
                     if (Manager.TargetMode.Active)
                     {
-                        Manager.TargetMode.Execute(cell.ItemId); // UIElement_ItemList::HandleTargetedUseLeftClick (11.6096 0x004E3160): a target mode runs on the item, which is not selected
+                        // UIElement_ItemList::HandleTargetedUseLeftClick (11.6096 0x004E3160): a target mode runs on the cell's spell, else its item, which is not selected
+                        if (cell.SpellId != 0)
+                        {
+                            Manager.TargetMode.ExecuteForSpell(cell.SpellId);
+                        }
+                        else
+                        {
+                            Manager.TargetMode.Execute(cell.ItemId);
+                        }
+
                         break;
                     }
 
@@ -412,10 +502,126 @@ public class UiItemList : UiListBox
         return base.ListenToElementMessage(message);
     }
 
-    /// <summary>The frame: the base lays the rows out, then the next batch of fixed cells is made.</summary>
+    /// <summary>
+    /// <c>UIElement_ItemList::RecvNotice_BeginDrag</c> (11.6096 0x004E31D0): a drag began somewhere; a list that scrolls for item drags (property 0x1000005C) follows an item that is not an alias's
+    /// (a vendor's, a salvage list's or a shortcut's), and one that scrolls for spell drags (0x1000005D) follows a spell, each frame until the drag ends (<see cref="TrackDragScroll"/>).
+    /// </summary>
+    public void BeginDragScroll(uint itemId, uint spellId, bool alias)
+    {
+        if ((_dragScrollItems && itemId != 0 && !alias) || (_dragScrollSpells && spellId != 0))
+        {
+            _dragScrollTracking = true;
+            RequestFrame();
+        }
+    }
+
+    /// <summary>
+    /// <c>UIElement_ItemList::WhatDragScrollRegion</c> (11.6096 0x004E3280): which edge region of a shown list holds the screen point: 1 the band of the margin height above it, 2 below it (with vertical scrolling and the
+    /// point within the list's columns), 3 the band of the margin width left of it, 4 right of it (with horizontal scrolling and the point within its rows); 0 for none.
+    /// </summary>
+    public int DragScrollRegion(int x, int y)
+    {
+        if (!IsShown)
+        {
+            return 0;
+        }
+
+        var box = ScreenBox;
+        if (_dragScrollVertical && x >= box.X0 && x <= box.X1)
+        {
+            if (y < box.Y0 && y >= box.Y0 - _dragScrollMarginHeight)
+            {
+                return 1;
+            }
+
+            if (y > box.Y1 && y <= box.Y1 + _dragScrollMarginHeight)
+            {
+                return 2;
+            }
+        }
+
+        if (_dragScrollHorizontal && y >= box.Y0 && y <= box.Y1)
+        {
+            if (x < box.X0 && x >= box.X0 - _dragScrollMarginWidth)
+            {
+                return 3;
+            }
+
+            if (x > box.X1 && x <= box.X1 + _dragScrollMarginWidth)
+            {
+                return 4;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>UIElement_ItemList::TrackDragScrolling</c> (11.6096 0x004E3D60), each frame of a drag the list follows: entering an edge region arms a step after the delay (property 0x1000005B); while the point stays in one, every
+    /// delay the list scrolls by the jump distance (0x10000057) toward that edge; leaving disarms.
+    /// </summary>
+    public void TrackDragScroll(int x, int y, double now)
+    {
+        var region = DragScrollRegion(x, y);
+        if (!_inDragScrollRegion)
+        {
+            if (region != 0)
+            {
+                _inDragScrollRegion = true;
+                _nextDragScrollTime = _dragScrollDelay + now;
+            }
+
+            return;
+        }
+
+        if (region == 0)
+        {
+            _inDragScrollRegion = false;
+            return;
+        }
+
+        if (now <= _nextDragScrollTime)
+        {
+            return;
+        }
+
+        _nextDragScrollTime = _dragScrollDelay + now;
+        switch (region)
+        {
+            case 1:
+                SetScrollableXY(ScrollX, ScrollY - _dragScrollJump);
+                break;
+            case 2:
+                SetScrollableXY(ScrollX, ScrollY + _dragScrollJump);
+                break;
+            case 3:
+                SetScrollableXY(ScrollX - _dragScrollJump, ScrollY);
+                break;
+            default:
+                SetScrollableXY(ScrollX + _dragScrollJump, ScrollY);
+                break;
+        }
+    }
+
+    /// <summary>The frame: the base lays the rows out, a drag the list follows scrolls it at its edges (<c>ListenToGlobalMessage</c> 11.6096 0x004E3EB0), then the next batch of fixed cells is made.</summary>
     protected internal override void ListenToGlobalMessage(uint messageId, int data)
     {
         base.ListenToGlobalMessage(messageId, data);
+        if (messageId == UiGlobalMessageIds.Frame && _dragScrollTracking)
+        {
+            var drag = Manager.Input.Drag;
+            if (drag.Phase == UiDragPhase.Dragging)
+            {
+                TrackDragScroll(drag.PointerX, drag.PointerY, Manager.Now);
+                RequestFrame();
+            }
+            else
+            {
+                _dragScrollTracking = false;
+                _inDragScrollRegion = false;
+            }
+        }
+
         if (messageId == UiGlobalMessageIds.Frame && _fillStarted)
         {
             if (!IsShown || _fixedSlots < 0 || CellCount >= _fixedSlots)

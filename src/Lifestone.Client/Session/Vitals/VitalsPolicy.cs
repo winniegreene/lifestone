@@ -772,7 +772,7 @@ public static class VitalsPolicy
 
         var press = BestTransfer(f.Presses.Span, f.Stamina, uint.MaxValue, 0, prices.Stamina, f.ManaConversion, health: false, mana: true); // the best-priced level at its whole give (the policy's own press, PressWaitsForBest)
         var presses = press.Index >= 0;
-        var fits = presses && press.Give <= manaMissing;
+        var fits = presses && PressFits(in press, manaMissing); // M6 sprint (m6-press-reach-top): the room after the cost
         var drink = f.ManaDrinkGive > 0 && f.ManaDrinkGive <= manaMissing ? f.ManaDrinkGive : 0u;
         if (fits && press.Give >= drink)
         {
@@ -863,7 +863,7 @@ public static class VitalsPolicy
             var press = rules.PressWaitsForBest
                 ? BestTransfer(f.Presses.Span, f.Stamina, uint.MaxValue, 0, prices.Stamina, f.ManaConversion, health: false, mana: true) // the cheapest level, when its whole give fits
                 : BestTransfer(f.Presses.Span, f.Stamina, manaMissing, 0, prices.Stamina, f.ManaConversion, health: false, fitsOnly: true, mana: true); // the cheapest of the levels whose whole give fits now
-            if (press.Index >= 0 && press.Give <= manaMissing && PressPays(in f, in prices, in press))
+            if (press.Index >= 0 && PressFits(in press, manaMissing) && PressPays(in f, in prices, in press)) // M6 sprint (m6-press-reach-top): the room after the cost
             {
                 return new VitalsChoice(VitalsMove.Press, press.Index, press.Give, press.Price, "the press's whole give fits");
             }
@@ -895,12 +895,18 @@ public static class VitalsPolicy
             var row = level.Row;
             var drainMod = (float)Math.Clamp(level.DrainMod, 0, 1); // M6 undrainable fills: the source's share, as ACE applies it before the cap
             BuffStatMods.Transfer(in row, source, uint.MaxValue, out var takenFull, out var giveFull, drainMod);
-            if (giveFull == 0 || (fitsOnly && giveFull > missing))
+
+            // M6 sprint (m6-press-reach-top, docs/session.md section 152; section 142's TODO): ACE takes a press's cost before its transfer gives and cuts the give at the mana missing after the cost (Player.DoCastSpell_Inner,
+            // Player_Magic.cs 857; WorldObject_Magic.cs 734 @95ef426d), so a press's room is the missing mana plus its cost when it lands (Mana Conversion's mean, ManaConversionModel.ExpectedCost). Cut at the missing mana
+            // alone, a press that ends at her maximum was understated by its cost, and "the press reaches the target" was never offered for a target within that cost of her maximum (run 11's 381 of 382).
+            var landedCost = mana ? ManaConversionModel.ExpectedCost(level.BaseMana, level.Power, manaConversion) : 0;
+            var room = RoomOf(missing, landedCost);
+            if (giveFull == 0 || (fitsOnly && giveFull > room))
             {
                 continue;
             }
 
-            BuffStatMods.Transfer(in row, source, missing, out var taken, out var give, drainMod);
+            BuffStatMods.Transfer(in row, source, room, out var taken, out var give, drainMod);
             if (give == 0)
             {
                 continue;
@@ -926,7 +932,7 @@ public static class VitalsPolicy
             var price = seconds / net;
             if (best.Index < 0 || price < best.Price)
             {
-                best = new TransferPick(level.Index, give, taken, cost, price, level.Seconds, level.Seconds - (health ? damagePrice * takenExpected : 0), landed);
+                best = new TransferPick(level.Index, give, taken, cost, price, level.Seconds, level.Seconds - (health ? damagePrice * takenExpected : 0), landed, landedCost);
             }
         }
 
@@ -934,10 +940,23 @@ public static class VitalsPolicy
     }
 
     /// <summary>
+    /// M6 sprint (<c>m6-press-reach-top</c>): the room a give lands in: the missing amount, plus for a press its cost when it lands (ACE takes the cost first). Whole points only, rounded down, so the room is never overstated;
+    /// <see cref="uint.MaxValue"/> (no cut) stays so.
+    /// </summary>
+    private static uint RoomOf(uint missing, double landedCost) =>
+        missing == uint.MaxValue || landedCost <= 0 ? missing : (uint)Math.Min(uint.MaxValue - 1d, missing + Math.Floor(landedCost));
+
+    /// <summary>
+    /// M6 sprint (<c>m6-press-reach-top</c>): true when a press's whole give (<paramref name="press"/>, picked with no cut) fits what ACE leaves room for: the mana missing plus the press's own cost when it lands
+    /// (<see cref="TransferPick.LandedCost"/>), so a press that ends at her maximum fits.
+    /// </summary>
+    internal static bool PressFits(in TransferPick press, uint manaMissing) => press.Give <= RoomOf(manaMissing, press.LandedCost);
+
+    /// <summary>
     /// A level's pick: its index, its give and take when it lands, its expected mana (a fizzle's counted) and price; its cast's seconds; the kill seconds it costs (its seconds less, for a health drain, the damage it is expected to deal counted
     /// as bolt seconds); and the share of its casts that land (neither fizzled nor resisted).
     /// </summary>
-    internal readonly record struct TransferPick(int Index, double Give, double Taken, double Cost, double Price, double Seconds = 0, double KillSeconds = 0, double Chance = 1)
+    internal readonly record struct TransferPick(int Index, double Give, double Taken, double Cost, double Price, double Seconds = 0, double KillSeconds = 0, double Chance = 1, double LandedCost = 0)
     {
         public static TransferPick None => new(-1, 0, 0, 0, double.PositiveInfinity);
 

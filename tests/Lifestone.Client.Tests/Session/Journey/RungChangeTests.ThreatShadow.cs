@@ -107,7 +107,7 @@ public sealed partial class RungChangeTests
 
     /// <summary>
     /// An Armored Tusker hits her in the portal network, 4 s before the run's leg starts its watch, and stands 30 m from her when the run to the entry's front begins. The leg's watch never heard it. Before M6 16 Q2 the leg read no
-    /// attacker present and the shadow named the creature the board held; now the leg reads its attackers off the board, which heard it: the run past judges it (a thrower at 30 m that lands nothing: she runs past it), and the
+    /// attacker present and the shadow named the creature the board held; now the leg reads its attackers off the board, which heard it: the run past judges it (it hit her from melee, so its 30 m on the run makes it no thrower: a melee creature slower than her, she runs past it, docs/session.md section 196.5), and the
     /// walk is never stopped or planned again.
     /// </summary>
     [Fact]
@@ -138,7 +138,7 @@ public sealed partial class RungChangeTests
 
         Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(14)));
         Assert.Contains(" ok=yes fail=none ", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.Single(t.Lines("run past: passing: 'Armored Tusker' 0x80001960 at 30.0 m")); // the remembered attacker, judged
+        Assert.Single(t.Lines("run past: outrun: 'Armored Tusker' 0x80001960 at 30.0 m is left behind")); // the remembered attacker, judged by the melee rules: it bit her from 3 m
         Assert.Empty(t.Lines("fight-back 1 on the run leg"));
         Assert.Single(t.Travel.Requests, r => r.Destination.Name == "entry-front"); // the walk was never stopped or planned again
         Assert.Empty(t.Lines(ThreatShadowLane.Token)); // the walk's lane is gone

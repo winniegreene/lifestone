@@ -169,6 +169,35 @@ public sealed class BuffCycleStandsByAnotherTests
         Assert.Equal(answered, t.Caster.Answered.Count);
     }
 
+    /// <summary>
+    /// m6-one-home-pass: a start pass asks a line standing by her own spell at most a fresh cast's duration less the re-buff margin, but a line standing by another's stronger spell (the buff bot's) is read on the pass's margin, as
+    /// before. The cycle's table lasts one buff cycle (2,700 s) at every level, as her own level VI lines do, so the cap would be 2,400 s. The bot's spell with 2,500 s left (under the margin, over the cap): her own cast goes under it,
+    /// as D126 (a) always did. With 3,600 s left: the line is left standing and named once, by another's spell, on the margin.
+    /// </summary>
+    [Theory]
+    [InlineData(2500, true)]
+    [InlineData(3600, false)]
+    public void M6_one_home_pass_a_start_pass_reads_a_line_standing_by_anothers_spell_on_its_margin_as_before(double botLeft, bool cast)
+    {
+        var caster = new ScriptedCaster(new WorldActionRig(), 426, 275);
+        var table = caster.Table.ToDictionary(p => p.Key, p => p.Value.Duration > BuffOptions.OneBuffCycleSeconds ? p.Value with { Duration = BuffOptions.OneBuffCycleSeconds } : p.Value);
+        var t = new Rig(new BuffOptions { StartMarginSeconds = BuffOptions.OneBuffCycleSeconds }, table);
+        t.Another(Armor, BotSpell(Armor), 300, botLeft);
+        Assert.True(t.Cycle.Start(t.Now));
+        Assert.Equal(BuffStatus.Done, t.Run());
+
+        Assert.Equal(cast, t.Cast().Contains(Armor));
+        var named = t.R.H.Log.Lines.Where(l => l.Contains("buff: pass: check before (m6-one-home-pass): Armor Self ", StringComparison.Ordinal)).ToList();
+        if (cast)
+        {
+            Assert.Empty(named);
+        }
+        else
+        {
+            Assert.Matches(@"Armor Self stands at level VII by another's spell with 35\d\d s left, over the 2700 s this start pass needs \(its 2700 s margin; another's stronger spell is read on the margin, as before\): not cast again$", Assert.Single(named)); // the bot's 3,600 s less the seconds of the pass before its turn
+        }
+    }
+
     [Fact]
     public void The_line_comes_due_on_anothers_clock_and_her_own_cast_under_it_is_sent_once()
     {

@@ -687,5 +687,11 @@
     "from_level": 5,
     "before_level": 10,
     "once": true
+  },
+  "hunt": {
+    "landblock": "0x0163",
+    "hold_before_step": 18,
+    "idle_seconds": 300,
+    "source": "the owner's ruling of 2026-11-24 (docs/autopilot-rules.md, 'Moving'): in the Holtburg Redoubt she shoots every drudge she sees, and she does not take step 18 (the way out) until the hand-in brings her to the ladder's before_level. The landblock: the steps' own cells 0x0163xxxx (the arrival 0x016301AC, weenie 4935's destination). The bound: the Redoubt's one creature generator, guid 0x7016301C (wcid 5485, Linkable Newbie Monster Generator), has delay 90 s (SELECT delay FROM ace_world.weenie_properties_generator WHERE object_Id = 5485) and RegenerationInterval 60 s (SELECT value FROM ace_world.weenie_properties_float WHERE object_Id = 5485 AND type = 41), read-only on the live world database 2026-11-24; ACE puts a slain child's slot back NextAvailable = death + Delay (Entity/GeneratorProfile.cs NotifyGenerator) and spawns it at the next Generator_Generate, run every RegenerationInterval (WorldObjects/WorldObject_Generators.cs), so a drudge she killed is back within 90 + 60 = 150 s. 300 s is two such windows: a stretch that long with no creature in sight and no experience gained means the respawns are not reaching her tour, and the hold ends by name"
   }
 }

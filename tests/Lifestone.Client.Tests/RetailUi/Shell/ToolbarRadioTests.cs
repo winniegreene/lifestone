@@ -104,7 +104,18 @@ public sealed class ToolbarRadioTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal(Skills, host.CurrentPanel);
         Assert.Equal([Skills], toolbar.LitPanelButtons);
 
-        // A page with no controller (the social page) opens the NotInM3 message and no page: its toggle button flipped on the click, and the group is re-lit from the page shown (the skills, still open).
+        // A built toolbar page (the social page): its button opens it and lights alone, and a second press closes it.
+        Press(rig, screen, 12);
+        Assert.Empty(rig.Manager.Dialogs.OpenDialogs);
+        Assert.Equal(12u, host.CurrentPanel);
+        Assert.Equal([12u], toolbar.LitPanelButtons);
+        Press(rig, screen, 12);
+        Assert.Empty(toolbar.LitPanelButtons);
+
+        // A toolbar page with no controller (the social page with its handler withheld: every toolbar page is built) opens the NotInM3 message and no page: its toggle button flipped on the click,
+        // and the group is re-lit from the page shown (the skills, still open).
+        Press(rig, screen, Skills);
+        host.WithholdPageHandler(12);
         Press(rig, screen, 12);
         Assert.Single(rig.Manager.Dialogs.OpenDialogs);
         Assert.Equal(Skills, host.CurrentPanel);

@@ -28,24 +28,26 @@ public enum PowerBarMode
 }
 
 /// <summary>
-/// The power bar (<c>gmPowerbarUI</c>, class 0x1000000F, window 0x10000044 of the gameplay layout, a 760x15 strip at the bottom of the world view; 11.6096 0x004DB000 to 0x004DB190 and the notices to 0x004DB390, 12
-/// functions). Its one meter (0x10000034) shows a charge: an attack's power in the advanced combat UI, a jump's, or the download's progress. The window is hidden until a Begin notice shows it and a Finish notice hides it.
+/// The power bar (<c>gmPowerbarUI</c>, class 0x1000000F; 11.6096 0x004DB000 to 0x004DB190 and the notices to 0x004DB390, 12 functions). Its one meter (0x10000034) shows a charge: an attack's power in the advanced combat UI, a
+/// jump's, or the download's progress. The window is hidden until a Begin notice shows it and a Finish notice hides it.
 /// </summary>
 /// <remarks>
+/// <para><b>Which window.</b> The gameplay layout has two of the class: the SmartBox strip 0x10000044 (760x15 at the bottom of the world view) is this class alone, and the floaty 0x10000613 is <see cref="UiFloatyPowerBar"/>, which derives
+/// from it. Retail's notices reach only the floaty (<c>gmFloatyPowerBarUI::PostInit</c>, 11.6096 0x004D1D30, is the only function that registers Begin and Finish), so the strip is built and stays hidden (docs/retail-ui.md section 23.8.1).</para>
 /// <para><b>What drives it.</b> <c>ClientCombatSystem</c> sends the notices: <c>HandleCommenceAttackEvent</c> (11.6096 0x0056BA60) and <c>AttemptStartBuildingAttack</c> (0x0056C850) begin a bar (mode 2 with the advanced UI, mode 1 without
-/// it, where the level goes to the combat window's meter); a jump (mode 3) and the runtime download (mode 4) do too; <c>HidePowerBar</c> (0x0056B5F0) and <c>FinishJump</c> finish it. <b>The attack action exists now</b> (M4 1.2): <see cref="AttackPowerDriver"/> begins the bar at a height button's mouse down, raises its level every frame and finishes it; the window stays hidden otherwise.
-/// Its API (<see cref="Begin"/>, <see cref="SetLevel"/>, <see cref="Finish"/>, <see cref="DddStatus"/>) is what the driver calls and what the tests and the review frame drive.</para>
+/// it, where the level goes to the combat window's meter); a jump (mode 3, <c>CommenceJump</c> 0x0056BCD0) and the runtime download (mode 4) do too; <c>HidePowerBar</c> (0x0056B5F0) and <c>FinishJump</c> (0x0056B6F0) finish it.
+/// <see cref="AttackPowerDriver"/> is that combat system's attack and jump half. Its API (<see cref="Begin"/>, <see cref="SetLevel"/>, <see cref="Finish"/>, <see cref="DddStatus"/>) is what the driver calls and what the tests and the review frames drive.</para>
 /// <para><b>BeginPowerbar</b> (0x004DB390): mode 1 does nothing (the combat window owns it); mode 2 uses the melee state when the combat mode is melee (and shows the recklessness field 0x100005EE when the Recklessness skill
 /// is trained or specialized), else state 0x10000044 with the field hidden; mode 3 is state 0x10000042 and mode 4 state 0x10000045, both with the field hidden. Then the mode is remembered, the meter reset to 0 and the window shown.
 /// <b>SetPowerbarLevel</b> (0x004DB1B0) sets the meter only for the mode that began; <b>FinishPowerbar</b> (0x004DB1E0) for that mode forgets it, zeroes the meter and hides the window.</para>
 /// <para>Nothing here runs per frame.</para>
 /// </remarks>
-public sealed class GamePowerBar : UiElement
+public class GamePowerBar : UiElement
 {
     /// <summary>The retail class id (<c>gmPowerbarUI</c>).</summary>
     public const uint RetailClassId = 0x1000000F;
 
-    /// <summary>The window's element id in the gameplay layout.</summary>
+    /// <summary>The SmartBox strip's element id in the gameplay layout (this class alone; retail never shows it: the live bar is <see cref="UiFloatyPowerBar.FloatyWindowId"/>).</summary>
     public const uint WindowId = 0x10000044;
 
     /// <summary>The meter.</summary>

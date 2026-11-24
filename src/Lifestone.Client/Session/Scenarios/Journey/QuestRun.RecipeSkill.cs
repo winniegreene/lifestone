@@ -10,6 +10,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// M6 14 the Atlan wand (D132, D136; closes <c>TODO(m6-credit-need)</c> and <c>TODO(m7-atlan-alchemy-by-play)</c>): a recipe with a roll (<see cref="QuestStep.RecipeSkill"/>, <see cref="QuestStep.RecipeDifficulty"/>) gets its skill ready
 /// before the first use, check, act, check, each one line:
 /// <list type="bullet">
+/// <item>trained: the strongest Mastery Self of the skill her book holds is cast first (<see cref="RollMastery"/>), because the server's roll reads the buffed skill; the raises below then buy only what is still missing;</item>
 /// <item>untrained: trained from her credits at the SkillTable's trained cost (ACE's <c>Player.TrainSkill(Skill)</c>, Player_Skills.cs:155-197 @95ef426d; the ladder's level-up spend trains it first from the credit order's need, this is the
 /// station's own check when it did not), or the named stop <c>&lt;kind&gt;:untrained</c> when the credits do not cover it (ACE would consume nothing: <c>YouAreNotTrainedInThatTradeSkill</c>);</item>
 /// <item>then raised with her unassigned experience one rank at a time (<see cref="IActionApi.RaiseSkill"/>, the XpTable's trained or specialised list) until ACE's chance on her current skill (<see cref="RecipeChance"/>) reaches the
@@ -26,6 +27,13 @@ public sealed partial class QuestRun
         var skillId = step.RecipeSkill!.Value;
         var difficulty = step.RecipeDifficulty!.Value;
         var name = MageTemplate.SkillName(skillId);
+        var mastery = false;
+        if (Trained(skillId))
+        {
+            mastery = true;
+            foreach (var h in RollMasteryNow(skillId, name, word)) { yield return h; }
+        }
+
         if (S.SkillTable is not { } skills || !skills.TryGetSkill(skillId, out var entry) || S.XpTable is not { } table)
         {
             Warn(Stage, $"{word}: TODO(m6-recipe-skill-tables): the session has no SkillTable or XpTable to price {name} (skill {skillId}): the roll goes as the skill stands, unjudged (the server's answer decides)");
@@ -36,6 +44,12 @@ public sealed partial class QuestRun
         var (raises, spent) = (0, 0L);
         for (var moves = 0; moves <= table.TrainedSkillXpList.Count + 1; moves++)
         {
+            if (!mastery && Trained(skillId))
+            {
+                mastery = true; // trained by this step: the Mastery is cast before the skill is priced
+                foreach (var h in RollMasteryNow(skillId, name, word)) { yield return h; }
+            }
+
             var q = S.State.Self.Qualities;
             var trained = q.IsKnown && q.TryGetSkill(skillId, out var held) && held.AdvancementClass >= SkillRules.TrainedClass;
             q.TryGetSkill(skillId, out held);
@@ -86,5 +100,72 @@ public sealed partial class QuestRun
                     yield break;
             }
         }
+    }
+    private bool Trained(uint skillId) =>
+        S.State.Self.Qualities is { IsKnown: true } q && q.TryGetSkill(skillId, out var held) && held.AdvancementClass >= SkillRules.TrainedClass;
+
+    /// <summary>
+    /// The roll's Mastery Self, cast before the skill is priced and the roll is made: ACE's roll reads the buffed skill (<c>RecipeManager.GetRecipeChance</c>, RecipeManager.cs: <c>playerSkill.Current</c>). Check before: the
+    /// strongest level her book holds (<see cref="RollMastery.Known"/>) against what already stands on the skill. Act: the cast, from her spell bar as any cast is. Check after: the enchantment stands. A level that does
+    /// not land is named and the next one she knows is tried; with none landed the roll goes on the skill as it stands.
+    /// </summary>
+    private IEnumerable<ActionHandle?> RollMasteryNow(uint skillId, string name, string word)
+    {
+        if (!RollMastery.Covers(skillId))
+        {
+            Warn(Stage, $"{word}: TODO(m6-roll-mastery-rows): no Mastery Self row is read from the world database for {name} (skill {skillId}): none is cast before the roll");
+            yield break;
+        }
+
+        var known = RollMastery.Known(S.State.Self.Spellbook, skillId);
+        if (known.Count == 0)
+        {
+            Log($"{word}: check before the roll's Mastery: her book holds no {name} Mastery Self: none is cast");
+            yield break;
+        }
+
+        foreach (var row in known)
+        {
+            var standing = RollMastery.Standing(S.State.Self.Qualities, skillId);
+            if (standing >= row.Value)
+            {
+                Log(string.Create(CultureInfo.InvariantCulture, $"{word}: check before the roll's Mastery: +{standing} stands on {name} already, {row.Name} adds +{row.Value}: none is cast"));
+                yield break;
+            }
+
+            Log(string.Create(CultureInfo.InvariantCulture, $"{word}: check before the roll's Mastery: +{standing} stands on {name}; {row.Name} ({row.Spell}) adds +{row.Value} and the roll reads the buffed skill (ACE RecipeManager.GetRecipeChance)"));
+            var leg = new QuestSelfCastLeg(Context, row.Spell, row.Name);
+            foreach (var h in SubRunOf(leg)) { yield return h; }
+            foreach (var h in Until(() => RollMastery.Standing(S.State.Self.Qualities, skillId) >= row.Value, AfterSeconds)) { yield return h; }
+
+            var after = RollMastery.Standing(S.State.Self.Qualities, skillId);
+            if (after >= row.Value)
+            {
+                Log(string.Create(CultureInfo.InvariantCulture, $"{word}: act: cast {row.Name}; check after: +{after} stands on {name}"));
+                yield break;
+            }
+
+            Warn(Stage, string.Create(CultureInfo.InvariantCulture, $"{word}: {row.Name} did not land ({leg.Failure ?? "no enchantment on the skill"} {AfterSeconds:0} s after the cast; +{after} stands): the next level her book holds is tried"));
+        }
+
+        Warn(Stage, $"{word}: no {name} Mastery Self landed: the roll goes on the skill as it stands");
+    }
+}
+
+/// <summary>A self buff cast inside a quest step: the magic mode, the mana for it, the cast by the travel cast rules (fizzles retried), peace.</summary>
+internal sealed class QuestSelfCastLeg(JourneyContext context, uint spell, string name) : TravelLeg("quest-self-cast", context)
+{
+    /// <inheritdoc />
+    protected override IEnumerable<ActionHandle?> Body()
+    {
+        Stage = "self-cast";
+        foreach (var h in MagicNow()) { yield return h; }
+        foreach (var h in RestForSpell(spell)) { yield return h; }
+
+        var cast = new CastResult();
+        foreach (var h in Cast(spell, 0, cast)) { yield return h; }
+
+        Log($"self cast: {name} ({spell}): {Describe(cast.Handle!)}");
+        foreach (var h in PeaceNow()) { yield return h; }
     }
 }

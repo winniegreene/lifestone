@@ -74,7 +74,21 @@ public enum TravelStatus
 /// <param name="KeepOff">M6 7 AI: for a walk to a portal, the other portals its plans keep clear of (<see cref="RungPortal.KeepOffTheOthers"/>), or null. Only a walk reads it.</param>
 /// <param name="Way">M6 8 B1: the points of a way the room graph cannot plan (<see cref="AuthoredWaySource"/>), or null: the planner plans the walk.</param>
 /// <param name="Use">The hub walk (2026-11-18): the object the walk ends by Using (<see cref="NavRunner.UseTarget"/>): the walk hands over to the server's walk-to-use once the line to it is clear. Null: walked to the end.</param>
-public sealed record TravelRequest(TeleportDestination Destination, TravelPurpose Purpose, uint ObjectGuid = 0, double Range = 0, bool NeedSight = false, PortalKeepOff? KeepOff = null, IReadOnlyList<CellFrame>? Way = null, NavUseTarget? Use = null);
+/// <param name="Person">M6 sprint (<c>m6-quest-person-reach</c>): for a point walk to a person not in view when it began, that person (<see cref="TravelPerson"/>): a walk on foot makes him its goal once he is in view, and a contact with him ends it as arrived. Null: none.</param>
+public sealed record TravelRequest(TeleportDestination Destination, TravelPurpose Purpose, uint ObjectGuid = 0, double Range = 0, bool NeedSight = false, PortalKeepOff? KeepOff = null, IReadOnlyList<CellFrame>? Way = null, NavUseTarget? Use = null, TravelPerson? Person = null);
+
+/// <summary>
+/// M6 sprint (<c>m6-quest-person-reach</c>; runs 6 and 11: the quest's walk to Shoichi in Lin, 0xDA3B0116, run 11 2026-11-21 14:45:08 to 14:45:44 UTC, and the Worcer heirlooms step in Holtburg, 0xA9B40169, run 6 2026-11-19
+/// 21:51:11 to 21:51:50 UTC): the person a point walk goes to see, by his weenie class, when he was not in view as the walk began. The station asked for a point walk to his standing point (no object), so the walk-to-a-person
+/// arrival (docs/session.md section 122: an object goal arrives within its range with nothing between, or on a contact with him) never applied: she pressed into his body for 12 and 15 stuck rungs about 1 m from him and the walk
+/// ended Blocked. A walk on foot (<see cref="JourneyRunLeg"/>) now makes him its goal once he is in view (<see cref="Find"/>, the station's own lookup), and a contact with an object of his weenie class, made while she moves, ends
+/// the walk as arrived even before.
+/// </summary>
+/// <param name="Name">His name, for the log.</param>
+/// <param name="Wcid">His weenie class (the contact's test).</param>
+/// <param name="Find">His guid once he is in view, else 0 (the station's lookup by his weenie class near his standing point).</param>
+/// <param name="Range">The object goal's range once he is the goal, in metres.</param>
+public sealed record TravelPerson(string Name, uint Wcid, Func<uint> Find, double Range);
 
 /// <summary>
 /// One travel in progress. The scenario steps it every frame until it ends.

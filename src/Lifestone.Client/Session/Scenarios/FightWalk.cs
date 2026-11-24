@@ -320,7 +320,6 @@ public sealed class RunnerLegs
     private double _legStart;
     private double _dwellUntil = double.NaN;
     private readonly LegPacing _pacing = new();
-    private LegMark _mark;
     private bool _spot; // M5 7 P7b (D139 j): the leg goes to a spot of the caller's, not to a tour's waypoint
 
     /// <summary>F5: a hold (the tour's purpose <see cref="TourPurpose.Hold"/>: no leg) lasts this long before the walk reports it arrived and the fight looks for a target and asks the tour again (Lifestone's own).</summary>
@@ -333,26 +332,20 @@ public sealed class RunnerLegs
     public double LegWalkSeconds => _pacing.WalkSeconds;
 
     /// <summary>
-    /// F5: the leg's own report. One <see cref="NavRunner"/> serves every leg and its counters run over its life, so the leg's line takes the differences since the leg began: <c>route_m= run_s= walk_s= speed_mps= plans=
-    /// replans= rungs= blocked= turns= key_changes_per_min= creature_replans=</c> are this leg's (speed over the walking seconds); <c>creatures_max_walk= creature_min_m_walk=</c> are the runner's over the whole walk (a maximum and a
-    /// minimum have no difference). No audit runs on these walks, so the runner's <c>corrections=</c> and <c>where_max_m=</c> (always <c>none</c> here) are left off.
+    /// F5: the leg's own report. One <see cref="NavRunner"/> serves every leg, and each leg's <see cref="NavRunner.Start"/> begins its counters again (session 128, "Turning on the run"): <c>route_m= run_s= walk_s= speed_mps= plans=
+    /// replans= rungs= blocked= turns= key_changes_per_min= creature_replans=</c> are this leg's (speed over the walking seconds); <c>creatures_max_walk= creature_min_m_walk=</c> are the runner's over the whole walk
+    /// (<see cref="NavRunner.LifeCreaturesMax"/>, <see cref="NavRunner.LifeCreatureMinMetres"/>). No audit runs on these walks, so the runner's <c>corrections=</c> and <c>where_max_m=</c> (always <c>none</c> here) are left off.
     /// </summary>
     /// <param name="runner">The leg's runner.</param>
     public string LegFields(NavRunner runner)
     {
         ArgumentNullException.ThrowIfNull(runner);
-        var metres = runner.RouteMetres - _mark.Metres;
+        var metres = runner.RouteMetres;
         var runSeconds = runner.RunSeconds;
-        var keys = runner.KeyChanges - _mark.Keys;
+        var keys = runner.KeyChanges;
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"route_m={metres:0.0} run_s={runSeconds:0.0} walk_s={_pacing.WalkSeconds:0.0} speed_mps={(_pacing.WalkSeconds > 0 ? metres / _pacing.WalkSeconds : 0):0.00} plans={runner.Plans - _mark.Plans} replans={runner.Replans - _mark.Replans} rungs={runner.Rungs - _mark.Rungs} blocked={(runner.State == NavRunState.Blocked ? 1 : 0)} turns={runner.Turns - _mark.Turns} key_changes_per_min={(runSeconds >= 1.0 ? keys * 60.0 / runSeconds : 0):0} creature_replans={runner.CreatureReplans - _mark.CreatureReplans} creatures_max_walk={runner.CreaturesMax} creature_min_m_walk={(runner.CreatureMinMetres is { } m ? m.ToString("0.0", CultureInfo.InvariantCulture) : "none")}");
-    }
-
-    /// <summary>The runner's life counters when a leg began (F5: the leg's report is their differences).</summary>
-    private readonly record struct LegMark(float Metres, int Plans, int Replans, int Rungs, int Turns, int Keys, int CreatureReplans)
-    {
-        public static LegMark Of(NavRunner runner) => new(runner.RouteMetres, runner.Plans, runner.Replans, runner.Rungs, runner.Turns, runner.KeyChanges, runner.CreatureReplans);
+            $"route_m={metres:0.0} run_s={runSeconds:0.0} walk_s={_pacing.WalkSeconds:0.0} speed_mps={(_pacing.WalkSeconds > 0 ? metres / _pacing.WalkSeconds : 0):0.00} plans={runner.Plans} replans={runner.Replans} rungs={runner.Rungs} blocked={(runner.State == NavRunState.Blocked ? 1 : 0)} turns={runner.Turns} key_changes_per_min={(runSeconds >= 1.0 ? keys * 60.0 / runSeconds : 0):0} creature_replans={runner.CreatureReplans} creatures_max_walk={runner.LifeCreaturesMax} creature_min_m_walk={(runner.LifeCreatureMinMetres is { } m ? m.ToString("0.0", CultureInfo.InvariantCulture) : "none")}");
     }
 
     /// <summary>The legs of a walk over <paramref name="rooms"/>.</summary>
@@ -471,7 +464,6 @@ public sealed class RunnerLegs
         _active = true;
         _spot = true;
         _pacing.BeginWalk(now);
-        _mark = LegMark.Of(runner);
         runner.Start(NavGoal.ToPoint(NavMap.FromCellFrame(goal), goal.CellId) with { StopTolerance = _ground.Walk.StopWithinMetres }, now);
         description = $"leg {Legs} from 0x{from.CellId:X8} to the spot in 0x{goal.CellId:X8} on the runner (the room graph)";
         return true;
@@ -528,7 +520,6 @@ public sealed class RunnerLegs
             _dwellUntil = double.NaN;
             _active = true;
             _pacing.BeginWalk(now);
-            _mark = LegMark.Of(runner);
             runner.Start(NavGoal.ToPoint(NavMap.FromCellFrame(room), cellId) with { StopTolerance = walk.StopWithinMetres }, now);
             description = $"leg {Legs} from 0x{from.CellId:X8} to 0x{cellId:X8} on the runner (the room graph)";
             return true;
@@ -964,7 +955,7 @@ public sealed class GroundWalk : IFightWalk
             new RoomPathSource(_planner),
             _confirmer,
             null,
-            new NavRunnerOptions { Name = "ground-walk", PredictiveSteering = true, PredictiveOutdoors = true },
+            new NavRunnerOptions { Name = "ground-walk", PredictiveSteering = true, PredictiveOutdoors = true }, // TODO(pilot-fight-walks): no ghost pilot here yet (docs/wayfinding.md, "The ghost pilot")
             _log,
             new HostileCreatureFeed(session.State.Objects, self.Guid, _log, HostileCreatureFeed.SetupRadii(_dats))) // the creature layer, with each creature's own radius
         {

@@ -714,6 +714,20 @@ public partial class RetailUiChecks : Node
 
             if (scale == 1)
             {
+                // The pointer's image is decoded on a worker and applied by a later step (RetailCursor.Update returns while it is pending): step until it is, bounded, so the fact does not
+                // depend on how fast a busy machine decodes.
+                var cursorWait = System.Diagnostics.Stopwatch.StartNew();
+                for (var step = 4; layer.Cursor.Current is null && cursorWait.Elapsed.TotalSeconds < 5.0; step++)
+                {
+                    layer.Step(step / 60.0);
+                    await FramesAsync(1);
+                }
+
+                if (layer.Cursor.Current is null)
+                {
+                    Log.Warn("uicheck", "the wait 'the-pointer-image-is-applied' ran out after 5 s");
+                }
+
                 CheckLayerFacts(layer, window);
             }
 

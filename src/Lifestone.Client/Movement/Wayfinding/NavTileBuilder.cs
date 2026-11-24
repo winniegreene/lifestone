@@ -11,7 +11,7 @@ using Lifestone.Data.World;
 namespace Lifestone.Client.Movement.Wayfinding;
 
 /// <summary>
-/// The constants of a <see cref="NavTile"/> build (P5a, docs/wayfinding.md). Not retail: every number is Lifestone's own
+/// The constants of a <see cref="NavTile"/> build (docs/wayfinding.md). Not retail: every number is Lifestone's own
 /// (the body radius is the human Setup's sphere radius, the step-up the human Setup's, the slope numbers
 /// <c>PhysicsGlobals.FloorZ</c> and a ramp to 0.85).
 /// </summary>
@@ -38,7 +38,10 @@ public sealed record NavBuildOptions
     /// </summary>
     public float SteepLandKeepOff { get; init; } = 1f;
 
-    /// <summary>The largest vertical part of a building portal's normal a lane is cut for (<see cref="RoomGraph.BuildingDoorwayLean"/>; the upright rule's 0.1 before M6 5 w). Lifestone's.</summary>
+    /// <summary>
+    /// The largest vertical part of a building portal's normal a lane is cut for
+    /// (<see cref="RoomGraph.BuildingDoorwayLean"/>). Lifestone's.
+    /// </summary>
     public float DoorwayLean { get; init; } = RoomGraph.BuildingDoorwayLean;
 
     /// <summary>
@@ -58,12 +61,14 @@ public sealed record NavBuildOptions
 
     /// <summary>
     /// How far out from a doorway's sill the lane cutter follows the building's floors (a porch, its stairs) down to the ground before it refuses the lane as above the ground
-    /// (M6 4 w6a: a balcony door over a street). Lifestone's: a 2 m porch's stairs run about 4 m, and twice that is room to spare.
+    /// (a balcony door over a street). Lifestone's: a 2 m porch's stairs run about 4 m, and twice that is room to spare.
     /// </summary>
     public float LaneClimbLength { get; init; } = 8f;
 
     /// <summary>
-    /// The longest walk from a raised door's sill down its stairs when they turn aside from the lane's line (<see cref="LaneStairs"/>, M6 7 A), in metres. Lifestone's: the Refuge's huts' walk is about 13 m, their decks 18 x 24 m, the longest found over the dats 23.5 m.
+    /// The longest walk from a raised door's sill down its stairs when they turn aside from the lane's line
+    /// (<see cref="LaneStairs"/>), in metres. Lifestone's: the Refuge's huts' walk is about 13 m, their decks 18 x 24
+    /// m, the longest found over the dats 23.5 m.
     /// </summary>
     public float LaneStairReach { get; init; } = 24f;
 
@@ -112,8 +117,9 @@ public sealed class NavBuildStats
     public int StaticsNoNodes { get; set; }
 
     /// <summary>
-    /// Nodes a static's flat top (<c>Prim.FlatTop</c>) would have blocked but whose top stands within <see cref="NavBuildOptions.StepUp"/> of the ground there: a step the body walks up onto (M6 4 f3: the
-    /// dais 0x020019E3 under Holtburg's Portal to Town Network, 0.27 m high), left open.
+    /// Nodes a static's flat top (<c>Prim.FlatTop</c>) would have blocked but whose top stands within
+    /// <see cref="NavBuildOptions.StepUp"/> of the ground there: a step the body walks up onto (the dais 0x020019E3
+    /// under Holtburg's Portal to Town Network, 0.27 m high), left open.
     /// </summary>
     public int StaticNodesStepped { get; set; }
 
@@ -129,13 +135,18 @@ public sealed class NavBuildStats
     /// <summary>Doorway lanes built.</summary>
     public int LanesBuilt { get; set; }
 
-    /// <summary>Of <see cref="LanesBuilt"/>, the lanes whose stairs turn aside from the lane's line (<see cref="LaneStairs"/>, M6 7 A).</summary>
+    /// <summary>
+    /// Of <see cref="LanesBuilt"/>, the lanes whose stairs turn aside from the lane's line (<see cref="LaneStairs"/>).
+    /// </summary>
     public int LanesByStairs { get; set; }
 
     /// <summary>Of <see cref="LanesBuilt"/>, the straight lanes that go on over their building's shell to reach the land (a porch the shell covers).</summary>
     public int LanesOverShell { get; set; }
 
-    /// <summary>Of <see cref="LanesByStairs"/>, the lanes whose steps run straight along the lane's line but meet the ground past <see cref="NavBuildOptions.LaneLength"/> (the world walk, W8).</summary>
+    /// <summary>
+    /// Of <see cref="LanesByStairs"/>, the lanes whose steps run straight along the lane's line but meet the ground
+    /// past <see cref="NavBuildOptions.LaneLength"/>.
+    /// </summary>
     public int LanesRaisedLine { get; set; }
 
     /// <summary>Building portals skipped: a standing human cannot pass the entry cell's outside portal polygon.</summary>
@@ -145,7 +156,8 @@ public sealed class NavBuildStats
     public int PortalsNoGeometry { get; set; }
 
     /// <summary>
-    /// Building portals skipped: no floor steps down from the sill to the ground along the lane's line (M6 4 w6a), and none leads there by a turn (<see cref="LaneStairs"/>, M6 7 A): a balcony door over a street.
+    /// Building portals skipped: no floor steps down from the sill to the ground along the lane's line, and none leads
+    /// there by a turn (<see cref="LaneStairs"/>): a balcony door over a street.
     /// </summary>
     public int PortalsAboveGround { get; set; }
 
@@ -178,46 +190,39 @@ public sealed class NavBuildStats
 }
 
 /// <summary>
-/// Builds a <see cref="NavTile"/> from a landblock's immutable collision (P5a, design 3.1). Pure and thread-safe: no shared
-/// state, so it runs on a <c>WorkerPool</c> worker when the streamer attaches the landblock. Not retail: the tile is a
-/// cheap, conservative proxy and every route over it is confirmed by the physics (the wayfinder's rule: the map proposes,
-/// the physics confirms).
+/// Builds a <see cref="NavTile"/> from a landblock's immutable collision (docs/wayfinding.md, "The tile"). Pure and
+/// thread-safe: no shared state, so it runs on a <c>WorkerPool</c> worker when the streamer attaches the landblock. Not
+/// retail: the tile is a cheap, conservative proxy and every route over it is confirmed by the physics (the wayfinder's
+/// rule: the map proposes, the physics confirms).
 /// </summary>
 /// <remarks>
 /// <para><b>Ground.</b> Each node's z and slope come from the terrain polygon under its centre
-/// (<c>CLandCell::find_terrain_poly</c>, 11.6096 0x00533A30, as <c>RouteLibrary.TryStand</c> reads it): z from the plane,
-/// the slope from the plane's normal z. Under <c>PhysicsGlobals.FloorZ</c> the node is <see cref="NavFlags.Blocked"/>
-/// (<see cref="NavTile.SlopeCost"/> 255); from there up to <see cref="NavBuildOptions.SlopeRampEnd"/> it is
-/// <see cref="NavFlags.Slope"/> with a cost ramping 255 to 0. Water is the land cell's (24 m): a cell with any water
-/// corner flags all its nodes <see cref="NavFlags.Water"/>, which the planner costs and never blocks (the island's wades of up
-/// to 1,083 m to the Holding were all confirmed, M6 4 w3, so the per-cell flag stands). A landblock entirely under water is
-/// a wall, and so is the body's reach beside it in a neighbour (<c>StampSea</c>, retail <c>CLandCell::find_env_collisions</c>,
-/// 11.6096 0x00533C60). Open nodes near a too-steep land triangle, a neighbour's included, cost the top of the slope ramp (<see cref="NavBuildOptions.SteepLandKeepOff"/>).</para>
+/// (<c>CLandCell::find_terrain_poly</c>, 11.6096 0x00533A30, as <c>RouteLibrary.TryStand</c> reads it). Under
+/// <c>PhysicsGlobals.FloorZ</c> the node is <see cref="NavFlags.Blocked"/> (<see cref="NavTile.SlopeCost"/> 255); from
+/// there up to <see cref="NavBuildOptions.SlopeRampEnd"/> it is <see cref="NavFlags.Slope"/> with a cost ramping 255 to
+/// 0. Water is the land cell's (24 m): a cell with any water corner flags all its nodes <see cref="NavFlags.Water"/>,
+/// which the planner costs and never blocks (the island's wades of up to 1,083 m to the Holding were all confirmed, so
+/// the per-cell flag stands). A landblock entirely under water is a wall, and so is the body's reach beside it in a
+/// neighbour (<c>StampSea</c>, retail <c>CLandCell::find_env_collisions</c>, 11.6096 0x00533C60).</para>
 /// <para><b>Statics.</b> Retail tests a static's physics-BSP parts when it has any, else its cylinder-spheres, else its
-/// spheres (<c>CPhysicsObj::FindObjCollisions</c>, 11.6096 0x0050FB20); the same order picks what is stamped. A part is its
-/// bounding box (scaled, in its frame: an oriented rectangle when the part is only turned about the vertical), a
-/// cylinder-sphere or sphere a circle; each is inflated by body radius + margin (0.58 m) with rounded corners. A tilted
-/// physics-BSP part (its world box can be far larger than the part: the island's rock arches) is asked node by node
-/// instead: a stack of body spheres over the walking band, placed against the part's own BSP as retail places a body
-/// (<c>Prim.Hits</c>, <c>PhysPart.PlacementCollides</c>). <b>A static's top is walkable only as a step</b>: a flat top (a cylinder-sphere's, or a box turned about the vertical only)
-/// within the step-up of the ground at a node does not block it, as the body walks up onto it (retail <c>CCylSphere::step_sphere_up</c>, 11.6096 0x0053C070; M6 4 f3: the
-/// dais 0x020019E3 under Holtburg's Portal to Town Network, a cylinder-sphere 2.6 m wide and 0.26 m high, was stamped a wall, so no walk could reach the portal); any other
-/// static (a sphere, a tilted part, a top over the step-up) still blocks, a named conservatism, and the physics confirmation decides. A node is not
-/// blocked by a static whose top is within <see cref="NavBuildOptions.DecalHeight"/> of the ground there (a decal) or
-/// whose underside is <see cref="NavBuildOptions.OverheadClearance"/> or more above it (an arch). A static in an EnvCell
-/// (a room's furniture) belongs to the room graph and is counted skipped; one wholly below the ground, or tiny, is
-/// counted skipped too.</para>
-/// <para><b>Buildings.</b> A building's footprint is blocked ("building"): the union of its shell's collision polygons
-/// projected on the ground, inflated like a static (its bounding box, <c>PhysBuilding.Part.Shape.Bounds</c>, only when the
-/// shell has no collision polygons, counted): the box over-blocks every terraced or L-shaped building so far that a
-/// door ends up an island inside it. A node the projection blocked, and nothing before it, is opened again where the body stands
-/// clear of the shell's own physics (the body's spheres over the walking band placed against it, as for a tilted static) and
-/// outside the building's rooms: a roofed passage through a gatehouse (M6 4 w6a, Fort Tethana's gate). Then each doorway lane
-/// is cut: the building's portal names the entry EnvCell and its outside portal polygon; if a standing human can pass
-/// the polygon (the four probes <c>CellRoutePlanner.IsWalkable</c> uses), and the sill steps down to the ground along the
-/// lane's line over the shell's floors (<c>LaneClimbs</c>, M6 4 w6a: a balcony door over a street gets none; stairs that turn aside are <see cref="LaneStairs"/>', M6 7 A), a strip <see cref="NavBuildOptions.LaneWidth"/>
-/// wide runs from the sill <see cref="NavBuildOptions.LaneLength"/> out along the portal's outward normal; its nodes are
-/// unblocked (except where the ground itself is too steep) and flagged <see cref="NavFlags.DoorwayLane"/>.</para>
+/// spheres (<c>CPhysicsObj::FindObjCollisions</c>, 11.6096 0x0050FB20); the same order picks what is stamped, each
+/// shape inflated by body radius + margin (0.58 m). A tilted physics-BSP part is asked node by node instead: a stack of
+/// body spheres over the walking band, placed against the part's own BSP as retail places a body (<c>Prim.Hits</c>,
+/// <c>PhysPart.PlacementCollides</c>). <b>A static's top is walkable only as a step</b>: a flat top (a
+/// cylinder-sphere's, or a box turned about the vertical only) within the step-up of the ground at a node does not
+/// block it, as the body walks up onto it (retail <c>CCylSphere::step_sphere_up</c>, 11.6096 0x0053C070; the dais
+/// 0x020019E3 under Holtburg's Portal to Town Network, a cylinder-sphere 2.6 m wide and 0.26 m high, is such a step);
+/// any other static (a sphere, a tilted part, a top over the step-up) still blocks, a named conservatism, and the
+/// physics confirmation decides.</para>
+/// <para><b>Buildings.</b> A building's footprint is blocked: the union of its shell's collision polygons projected on
+/// the ground, inflated like a static (its bounding box, <c>PhysBuilding.Part.Shape.Bounds</c>, only when the shell has
+/// no collision polygons, counted). A node the projection blocked, and nothing before it, is opened again where the
+/// body stands clear of the shell's own physics and outside the building's rooms: a roofed passage through a gatehouse.
+/// Then each doorway lane is cut where a standing human can pass the entry cell's outside portal polygon and the sill
+/// steps down to the ground (<c>LaneClimbs</c>; stairs that turn aside are <see cref="LaneStairs"/>'): a strip
+/// <see cref="NavBuildOptions.LaneWidth"/> wide runs from the sill <see cref="NavBuildOptions.LaneLength"/> out along
+/// the portal's outward normal; its nodes are unblocked (except where the ground itself is too steep) and flagged
+/// <see cref="NavFlags.DoorwayLane"/>.</para>
 /// <para><b>Clearance.</b> <see cref="ComputeClearance"/>.</para>
 /// </remarks>
 public static class NavTileBuilder
@@ -490,7 +495,7 @@ public static class NavTileBuilder
     }
 
     /// <summary>
-    /// The sea wall (M6 4 w3's rule, moved here by w5 so every tile has it, the Godot host's too): a landblock entirely under water blocks every node
+    /// The sea wall: a landblock entirely under water blocks every node
     /// (Blocked and Water), and a neighbour entirely under water blocks this tile's nodes within the body's reach (<see cref="NavBuildOptions.BodyRadius"/>
     /// plus <see cref="NavBuildOptions.Margin"/>, the statics' inflation) of the shared edge or corner. Retail's <c>CLandCell::find_env_collisions</c>
     /// (11.6096 0x00533C60, <c>PhysLandCell.FindEnvCollisions</c>) answers Collided to every body but the camera and missiles in such a landblock, so
@@ -812,11 +817,13 @@ public static class NavTileBuilder
                 marked += StampPolygon(tile, xy[..vertices.Length], top, owner, infl, o, fresh);
             }
 
-            // M6 4 w6a (TODO(m6-tethana-grand-masters)): the projection blocks every node under the shell, a roofed passage through it too (Fort Tethana's gatehouse
-            // 0x01001030 over the fort's gate, 0x2581 x 173, y 83 and 84). A node this building blocked, and nothing before it, that the body physically stands on
-            // outdoors is opened again: the body's spheres over the walking band are placed against the shell's own physics as retail places a body outdoors
-            // (BodyCollides, the test W5 uses for a tilted part), and the body's middle is in none of the building's rooms (a shell is not solid inside every room:
-            // the room graph owns the rooms, and the doorway lanes are the only way in).
+            // For TODO(m6-tethana-grand-masters): the projection blocks every node under the shell, a roofed passage
+            // through it too (Fort Tethana's gatehouse 0x01001030 over the fort's gate, 0x2581 x 173, y 83 and 84). A
+            // node this building blocked, and nothing before it, that the body physically stands on outdoors is opened
+            // again: the body's spheres over the walking band are placed against the shell's own physics as retail
+            // places a body outdoors (BodyCollides, the test a tilted part uses), and the body's middle is in none of
+            // the building's rooms (a shell is not solid inside every room: the room graph owns the rooms, and the
+            // doorway lanes are the only way in).
             List<PhysEnvCell>? rooms = null;
             foreach (var i in fresh)
             {
@@ -1055,7 +1062,8 @@ public static class NavTileBuilder
                 var cx = (x + 0.5f) * NavTile.NodeMetres;
                 var cy = (y + 0.5f) * NavTile.NodeMetres;
 
-                // M6 4 f3: a static's flat top (a cylinder-sphere's, a level box's) within the step-up of the ground here is a step the body walks up onto, not a wall.
+                // A static's flat top (a cylinder-sphere's, a level box's) within the step-up of the ground here is a
+                // step the body walks up onto, not a wall.
                 if (kind == NavFlags.Static && p.FlatTop && p.ZHigh <= ground + o.StepUp)
                 {
                     if (stats is not null && p.Hits(cx, cy, ground, infl2, infl, o))
@@ -1211,12 +1219,16 @@ public static class NavTileBuilder
             var outward = new Vector2(into.X, into.Y);
             outward = Vector2.Normalize(outward);
 
-            // M6 4 w6a (TODO(m6-holtburg-upper-floor), the lane half): the body comes to the lane's outer end on the ground and walks its centre line in to the sill, so
-            // the sill must be reached from that ground by steps: a door onto a balcony over a street (Holtburg 0xA9B30106 and 0xA9B30110, sills at 119.0 over the
-            // street at 116.0) gets no lane, and the plan stops climbing the wall to it.
-            // M6 7 A (D62): a door the straight rule refuses keeps its lane if a walk turns aside down to the ground (the Refuge's raised huts, LaneStairs); only then is it above the ground.
-            // The world walk (W8): steps along the lane's line that meet the ground past the strip leave the strip on a deck, its points at the ground's height under the body
-            // and its outer end among the deck's blocked nodes (a door 2 m up onto a deck, 77 doors over the dats). Such a door is walked as raised: down its floors, cut on the ground past their foot.
+            // For TODO(m6-holtburg-upper-floor), the lane half: the body comes to the lane's outer end on the ground
+            // and walks its centre line in to the sill, so the sill must be reached from that ground by steps: a door
+            // onto a balcony over a street (Holtburg 0xA9B30106 and 0xA9B30110, sills at 119.0 over the street at
+            // 116.0) gets no lane, and the plan stops climbing the wall to it.
+            // A door the straight rule refuses keeps its lane if a walk turns aside down to the ground (the Refuge's
+            // raised huts, LaneStairs); only then is it above the ground.
+            // Steps along the lane's line that meet the ground past the strip leave the strip on a deck, its points at
+            // the ground's height under the body and its outer end among the deck's blocked nodes (a door 2 m up onto a
+            // deck, 77 doors over the dats). Such a door is walked as raised: down its floors, cut on the ground past
+            // their foot.
             var climbs = LaneClimbs(block, building, new Vector2(centre.X, centre.Y), sill, outward, o, ref floors, out var groundAt);
             var raised = climbs && groundAt + NavTile.NodeMetres > o.LaneLength;
             if (raised)
@@ -1277,9 +1289,11 @@ public static class NavTileBuilder
                 continue;
             }
 
-            // The world walk (W8): a porch the shell covers past the strip (a hut's 0x0100110A, its floor 0.4 m over the land, 6 m of it before the door) leaves the strip's outer end
-            // among the shell's blocked nodes, and no plan reaches the door, though a body walks straight out. The strip goes on along its line over this shell while the body,
-            // at the sill's height, stands clear of the shell's physics, until a row opens onto the land; the shell's own nodes are the only ones it opens.
+            // A porch the shell covers past the strip (a hut's 0x0100110A, its floor 0.4 m over the land, 6 m of it
+            // before the door) leaves the strip's outer end among the shell's blocked nodes, and no plan reaches the
+            // door, though a body walks straight out. The strip goes on along its line over this shell while the body,
+            // at the sill's height, stands clear of the shell's physics, until a row opens onto the land; the shell's
+            // own nodes are the only ones it opens.
             if (ExtendOverShell(tile, building, origin, outward, side, lengthSteps, acrossSteps, sill, infl, o, nodes, seen))
             {
                 stats.LanesOverShell++;
@@ -1312,7 +1326,8 @@ public static class NavTileBuilder
     /// under the line are the terrain and the walkable polygons of the building's shell (a porch, its stairs, a balcony: normal z at least <c>PhysicsGlobals.FloorZ</c>, either
     /// face); the body keeps to the floor nearest its last height within <see cref="NavBuildOptions.StepUp"/> (up or down). True once the terrain is within a step of it (a
     /// ground-floor door at once, a porch at the foot of its stairs), within <see cref="NavBuildOptions.LaneClimbLength"/> of the sill; false where no floor is within a step
-    /// (a balcony's edge over the street). Lifestone's own rule (no retail planner exists); the physics confirms the walk. Stairs that turn aside from the lane's line are <see cref="LaneStairs"/>' (M6 7 A).
+    /// (a balcony's edge over the street). Lifestone's own rule (no retail planner exists); the physics confirms the
+    /// walk. Stairs that turn aside from the lane's line are <see cref="LaneStairs"/>'.
     /// <paramref name="groundAt"/> is how far out from the sill the terrain was met (0 when false).
     /// </summary>
     private static bool LaneClimbs(LandblockCollision block, PhysBuilding building, Vector2 origin, float sill, Vector2 outward, NavBuildOptions o, ref List<(Vector3[] Corners, Plane Plane, Vector4 Box)>? floors, out float groundAt)
@@ -1507,7 +1522,8 @@ public static class NavTileBuilder
 
         /// <summary>
         /// A shape with a flat top a body steps up onto: a cylinder-sphere (retail <c>CCylSphere::step_sphere_up</c>, 11.6096 0x0053C070: a walker steps onto its top when the rise is within
-        /// its step-up) or a box turned about the vertical only and not asked by its physics. A static's low one is a step, not a wall (M6 4 f3). A sphere is not.
+        /// its step-up) or a box turned about the vertical only and not asked by its physics. A static's low one is a
+        /// step, not a wall. A sphere is not.
         /// </summary>
         public bool FlatTop => _flatTop;
 
@@ -1546,8 +1562,9 @@ public static class NavTileBuilder
             // Turned about the vertical only (x and y of the quaternion are 0): the rectangle is exact and so is its z span.
             var yawOnly = MathF.Abs(q.X) + MathF.Abs(q.Y) < 1e-4f;
 
-            // Tilted with a physics shape (M6 4 w5, TODO(nav-static-footprint)): the world box of a tilted rock is far larger than the rock at walking height (the island's
-            // arches, model 0x020007D9: a 20 x 20 m box round the portal they frame), so the part is asked node by node, as the physics would place the body (Hits).
+            // Tilted with a physics shape (TODO(nav-static-footprint)): the world box of a tilted rock is far larger
+            // than the rock at walking height (the island's arches, model 0x020007D9: a 20 x 20 m box round the portal
+            // they frame), so the part is asked node by node, as the physics would place the body (Hits).
             var byPhysics = tiltedByPhysics && !yawOnly && part.Shape.Physics is { Polygons.Count: > 0 };
             return new Prim(false, yawOnly, origin, Quaternion.Conjugate(q), lo, hi, 0f, minX, maxX, minY, maxY, yawOnly ? origin.Z + lo.Z : minZ, yawOnly ? origin.Z + hi.Z : maxZ, byPhysics ? part : null, offset, flatTop: yawOnly && !byPhysics);
         }

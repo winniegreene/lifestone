@@ -37,6 +37,22 @@ public sealed class LandblockObjectLodTests(ObjectsFixture fixture) : IClassFixt
     }
 
     [RequiresDatsFact]
+    public void A_new_degrade_setting_re_chooses_the_levels_at_the_next_evaluation_without_a_move()
+    {
+        // The Config tab's degrade distance at 0 (Render::s_rDegradeDistance): the Holtburg building above switches at its max_dist 48 instead of 98.
+        var set = fixture.Build(LandblockCoord.Holtburg, WorldObjectKinds.Buildings);
+        var building = set.Objects[set.Objects.ToList().FindIndex(o => o.ModelId == 0x01000C1Eu)];
+        var lod = new LandblockObjectLod(set);
+        var viewer = building.CellCenter + new Vector3(60f, 0f, 35f);
+        lod.Evaluate(viewer);
+        Assert.Equal(0, lod.LevelOf(building.FirstPart));
+
+        lod.Settings = Lifestone.Client.Preferences.RenderPreferenceRules.DegradesOf(automatic: true, userBias: 0f, degradeDistance: 0f);
+        Assert.True(lod.Evaluate(viewer)); // not forced, not moved: the new setting alone re-evaluates
+        Assert.Equal(1, lod.LevelOf(building.FirstPart));
+        Assert.False(lod.Evaluate(viewer));
+    }
+    [RequiresDatsFact]
     public void Trees_vanish_beyond_their_last_level_plus_fifty_metres_times_their_scale()
     {
         var set = fixture.Build(new LandblockCoord(0xA9, 0xB3), WorldObjectKinds.Scenery);

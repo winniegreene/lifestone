@@ -248,6 +248,63 @@ public sealed class VendorCounterTests
         Assert.Equal((null, 4, 400L), (partial.Refusal, partial.Count, partial.Cost)); // the purse is not judged before the notes are changed
     }
 
+    /// <summary>M7 S5 B6 (decision E9): an order's buy keeps the trip's reserve: the coin and the notes less the reserve must cover the cost, or the judge says <c>purse-reserve</c> and nothing is sent.</summary>
+    [Fact]
+    public void A_kept_reserve_refuses_the_buy()
+    {
+        var c = new Counter(1_000).Open();
+        var stock = c.Rig.State.Vendor!;
+
+        var within = CheckedBuy.Judge(stock, VendorRig.Thelnoth, Ware, 3, coins: 1_000, freeSlots: 5, keep: 700); // 300 left over the reserve: the 3 cost 300
+        Assert.Null(within.Refusal);
+
+        var over = CheckedBuy.Judge(stock, VendorRig.Thelnoth, Ware, 4, coins: 1_000, freeSlots: 5, keep: 700);
+        Assert.Equal(("purse-reserve", "the coin 1000 less the reserve the buy keeps (700) leaves 300, short of 4 Ware at 100 each (400)", 4), (over.Refusal, over.Why, over.Count));
+
+        var notes = CheckedBuy.Judge(stock, VendorRig.Thelnoth, Ware, 4, coins: 100, freeSlots: 5, notesWorth: 1_000, keep: 700); // the notes count toward the purse, as they do for the cost
+        Assert.Null(notes.Refusal);
+        var notesShort = CheckedBuy.Judge(stock, VendorRig.Thelnoth, Ware, 5, coins: 100, freeSlots: 5, notesWorth: 1_000, keep: 700);
+        Assert.Equal(("purse-reserve", "the coin 100 and the trade notes held (1000) less the reserve the buy keeps (700) leave 400, short of 5 Ware at 100 each (500)"), (notesShort.Refusal, notesShort.Why));
+
+        var bare = CheckedBuy.Judge(stock, VendorRig.Thelnoth, Ware, 20, coins: 1_000, freeSlots: 5, keep: 700); // a purse that cannot pay at all is short, named before the reserve
+        Assert.Equal("purse-short", bare.Refusal);
+
+        var result = c.Buy(c.Request(4) with { KeepCoin = 700 });
+        Assert.Equal(("purse-reserve", 0, 0), (result.Refusal, result.Bought, c.Shops.Buys + c.Shops.Sells));
+        Assert.Equal(1_000L, c.Coin);
+
+        var paid = c.Buy(c.Request(3) with { KeepCoin = 700 });
+        Assert.True(paid.Ok, paid.Why);
+        Assert.Equal((1, 700L), (c.Shops.Buys, c.Coin)); // the reserve is left
+    }
+
+    /// <summary>M7 S5 B6: the default keep is 0, so every caller of before reads the same verdicts.</summary>
+    [Fact]
+    public void No_reserve_is_kept_by_default()
+    {
+        var c = new Counter(300).Open();
+        var stock = c.Rig.State.Vendor!;
+
+        Assert.Equal(0, c.Request(3).KeepCoin);
+        Assert.Null(CheckedBuy.Judge(stock, VendorRig.Thelnoth, Ware, 3, coins: 300, freeSlots: 5).Refusal); // every coin may be spent
+
+        var result = c.Buy(c.Request(3));
+        Assert.True(result.Ok, result.Why);
+        Assert.Equal(0L, c.Coin);
+    }
+
+    /// <summary>M7 S5 B6: a reserve on a partial buy is no rule yet (no caller asks both); it is refused loudly by name before anything is sent, never ignored.</summary>
+    [Fact]
+    public void A_partial_buy_with_a_reserve_is_refused_by_name()
+    {
+        var c = new Counter(1_000).Open();
+
+        var refused = Assert.Throws<ArgumentException>(() => c.Buy(c.Request(3) with { PartialAllowed = true, KeepCoin = 100 }));
+
+        Assert.Contains("TODO(m7-partial-keep)", refused.Message, StringComparison.Ordinal);
+        Assert.Equal((0, 1_000L), (c.Shops.Buys, c.Coin));
+    }
+
     [Fact]
     public void A_buy_the_server_refuses_is_the_token_refused_with_the_servers_words_and_is_not_sent_again()
     {

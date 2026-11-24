@@ -1,6 +1,7 @@
 using Lifestone.Client.Play;
 using Lifestone.Client.RetailUi;
 using Lifestone.Client.RetailUi.Core;
+using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.RetailUi.Input;
 using Lifestone.Client.RetailUi.Toolbar;
 using Lifestone.Client.RetailUi.Widgets;
@@ -147,24 +148,30 @@ public sealed class GameToolbarTests(DatSetFixture fixture) : IClassFixture<DatS
     // ------------------------------------------------------------------ the keys and the click
 
     [RequiresLocalDatsFact]
-    public void The_number_keys_use_the_slots_one_to_nine_through_UseShortcut_and_an_empty_slot_is_refused()
+    public void The_number_keys_use_the_slots_one_to_nine_through_the_item_use_and_an_empty_slot_is_refused()
     {
+        // gmToolbarUI::UseShortcut (11.6096 0x004BDFE0): an item's slot goes through ItemHolder::UseObject (docs/retail-ui.md "Using one item on another").
         using var g = new HotbarRig(fixture, (0, HotbarRig.Potion), (1, HotbarRig.Kit));
         var before = g.Hotbar.Uses;
         Assert.True(g.Key(DikScanCodes.D1));
         Assert.Equal(before + 1, g.Hotbar.Uses);
         var drink = g.Hotbar.LastUse!;
-        Assert.Equal(ActionKind.Drink, drink.Kind); // slot 1 holds the potion: a drink
+        Assert.Equal(ActionKind.Use, drink.Kind); // slot 1 holds the potion: a plain use (0x0036)
         Assert.Equal(ActionSource.Ui, drink.Source);
+        Assert.Equal(!drink.IsCompleted, g.Hotbar.IsBusy(0)); // the slot's cooldown while the use is out
 
+        g.Frames(15); // past ItemHolder's 0.2 s repeat guard
         Assert.True(g.Key(DikScanCodes.D2));
-        Assert.Equal(ActionKind.UseWithTarget, g.Hotbar.LastUse!.Kind); // slot 2 holds the kit: used on the player
+        Assert.Equal(before + 1, g.Hotbar.Uses); // slot 2 holds the kit: it asks for a target, nothing is sent yet
+        Assert.Equal(UiTargetModeKind.UseTarget, g.Rig.Manager.TargetMode.Mode);
+        Assert.True(g.Key(DikScanCodes.D2)); // an occupied slot with the mode on: the kit's mode runs on the kit (refused) and ends
+        Assert.False(g.Rig.Manager.TargetMode.Active);
 
         Assert.True(g.Key(DikScanCodes.D5)); // an empty slot: the key is taken and the Action API refuses
         var empty = g.Hotbar.LastUse!;
         Assert.Equal(ActionKind.UseShortcut, empty.Kind);
         Assert.Equal(ActionOutcomeKind.Refused, empty.Outcome?.Kind);
-        Assert.Equal(before + 3, g.Hotbar.Uses);
+        Assert.Equal(before + 2, g.Hotbar.Uses);
     }
 
     [RequiresLocalDatsFact]
@@ -185,12 +192,18 @@ public sealed class GameToolbarTests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Equal(-1, GameHotbar.SlotOfAction(GameHotbar.FirstUseAction + 12)); // 0x1000004E on are the select variants
         Assert.Equal(-1, GameHotbar.SlotOfAction(GameHotbar.FirstHighUseAction + 6));
 
+        // Alt+1 to Alt+4 are not quickslots 10 to 13 in the live map: retail's merge keeps them on the floating chat windows of map 0x10000009 (slice S03, D-S03-3; docs/retail-ui.md
+        // section 21.8.2). Map 0x10000009 is registered here as the play host registers it (with the log-off key, PlayMode), so Alt+1 is that map's and uses no slot.
+        Assert.DoesNotContain(bindings, b => b.InputMapId == GameHotbar.InputMap && b.Control.Key >> 16 == DikScanCodes.D1 && b.MetaMode == 0x20000000);
+        var gameplay = new TakingSink();
+        Assert.True(g.Input.RegisterInputMap(Lifestone.Client.Play.EndSessionKey.InputMap, gameplay, 1000));
         var before = g.Hotbar.Uses;
         g.Input.KeyDown(DikScanCodes.LMenu);
-        g.Key(DikScanCodes.D1); // Alt+1 is the keymap's action 0x1000004B: slot 10 (empty here: the refusal names it)
+        g.Key(DikScanCodes.D1);
         g.Key(DikScanCodes.D9); // Alt+9 is 0x10000137: slot 18
         g.Input.KeyUp(DikScanCodes.LMenu);
-        Assert.Equal(before + 2, g.Hotbar.Uses);
+        Assert.Equal(before + 1, g.Hotbar.Uses);
+        Assert.NotEmpty(gameplay.Actions); // Alt+1 reached map 0x10000009
         Assert.Equal("UseShortcut slot=17", g.Hotbar.LastUse!.Summary);
         g.Input.KeyDown(DikScanCodes.LControl);
         g.Key(DikScanCodes.D3); // Ctrl+3 is the same action as 3: slot 3
@@ -214,19 +227,182 @@ public sealed class GameToolbarTests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Equal(before + 1, g.Hotbar.Uses);
     }
 
+    // Retail gap S09: each slot is a plain item list (gmToolbarUI::InitShortcutArray 0x004BE9E0), so UIElement_ItemList::ListenToElementMessage (0x004E59E0) decides a click: a left press selects the slot's object,
+    // a left double press uses it once.
     [RequiresLocalDatsFact]
-    public void A_left_click_on_a_slot_uses_it_the_same_way_and_an_empty_slot_does_nothing()
+    public void A_left_press_on_a_slot_selects_its_item_a_double_press_uses_it_once_and_an_empty_slot_does_nothing()
     {
         using var g = new HotbarRig(fixture, (0, HotbarRig.Potion), (1, HotbarRig.Kit));
+        Assert.NotNull(g.Hotbar.SelectRequester); // the S09 seam wires it to the shell's selection
+        var selected = new List<uint>();
+        g.Hotbar.SelectRequester = guid => { selected.Add(guid); return true; };
         var before = g.Hotbar.Uses;
         g.Click(g.Cell(1));
-        Assert.Equal(before + 1, g.Hotbar.Uses);
-        Assert.Equal(ActionKind.UseWithTarget, g.Hotbar.LastUse!.Kind);
-        Assert.False(g.Cell(1).SelectedFrameShown, "the click uses the item; it does not select it");
+        Assert.Equal(before, g.Hotbar.Uses);
+        Assert.Equal([HotbarRig.Kit], selected);
+        Assert.False(g.Cell(1).SelectedFrameShown, "the world selection is the selection; the toolbar's cell shows no frame");
 
-        g.Click(g.Cell(6)); // an empty slot: no cell to use
+        g.Frames(30); // apart from the press: the next is a double press of its own
+        g.MoveTo(g.Cell(0));
+        g.Input.MouseButton(UiMouseButton.Left, down: true, doubleClick: true);
+        g.Up();
+        g.Frames(1);
         Assert.Equal(before + 1, g.Hotbar.Uses);
+        Assert.Equal(ActionKind.Use, g.Hotbar.LastUse!.Kind); // the potion through ItemHolder::UseObject (docs/retail-ui.md "Using one item on another"): a plain use (0x0036)
+
+        g.Frames(30); // past ItemHolder's 0.2 s repeat guard, and apart from the last press
+        g.MoveTo(g.Cell(1));
+        g.Input.MouseButton(UiMouseButton.Left, down: true, doubleClick: true);
+        g.Up();
+        g.Frames(1);
+        Assert.Equal(before + 1, g.Hotbar.Uses); // the kit asks for its target: nothing is sent yet
+        Assert.Equal(UiTargetModeKind.UseTarget, g.Rig.Manager.TargetMode.Mode);
+        g.Rig.Manager.TargetMode.Escape();
+
+        g.Click(g.Cell(6)); // an empty slot: no cell to select or use
+        Assert.Equal(before + 1, g.Hotbar.Uses);
+        Assert.Equal(3, selected.Count); // each double press selected too (the list's own Select), nothing more
         Assert.Equal(0, g.Drag.Started);
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_keymap_binds_no_key_to_the_select_variants_and_a_fired_select_action_selects_and_uses_nothing()
+    {
+        using var g = new HotbarRig(fixture, (0, HotbarRig.Potion), (13, HotbarRig.Kit));
+        var bindings = g.Input.Bindings!.Bindings;
+        for (var slot = 0; slot < 12; slot++)
+        {
+            Assert.DoesNotContain(bindings, b => b.InputMapId == GameHotbar.InputMap && b.ActionId == GameHotbar.FirstSelectAction + (uint)slot);
+            Assert.Equal(slot, GameHotbar.SlotOfSelectAction(GameHotbar.FirstSelectAction + (uint)slot));
+        }
+
+        for (var slot = 12; slot < 18; slot++)
+        {
+            Assert.DoesNotContain(bindings, b => b.InputMapId == GameHotbar.InputMap && b.ActionId == GameHotbar.FirstHighSelectAction + (uint)(slot - 12));
+            Assert.Equal(slot, GameHotbar.SlotOfSelectAction(GameHotbar.FirstHighSelectAction + (uint)(slot - 12)));
+        }
+
+        Assert.Equal(-1, GameHotbar.SlotOfSelectAction(GameHotbar.FirstSelectAction + 12));
+        Assert.Equal(-1, GameHotbar.SlotOfSelectAction(GameHotbar.FirstHighSelectAction + 6));
+        Assert.Equal(-1, GameHotbar.SlotOfAction(GameHotbar.FirstSelectAction));
+
+        var selected = new List<uint>();
+        g.Hotbar.SelectRequester = guid => { selected.Add(guid); return true; };
+        Assert.NotNull(g.Hotbar.StackBoxHasFocus); // the S10 seam attaches the stack box's focus
+        g.Hotbar.StackBoxHasFocus = null; // a hotbar with no box: the keys act and the TODO is logged once
+        var uses = g.Hotbar.Uses;
+        Assert.True(g.Hotbar.Action(GameHotbar.FirstSelectAction));
+        Assert.True(g.Hotbar.Action(GameHotbar.FirstHighSelectAction + 1)); // slot 13
+        Assert.True(g.Hotbar.Action(GameHotbar.FirstSelectAction + 5)); // an empty slot: its empty cell's object 0 clears the selection (ACCWeenieObject::SetSelectedObject(0))
+        Assert.Equal([HotbarRig.Potion, HotbarRig.Kit, 0u], selected);
+        Assert.Equal(uses, g.Hotbar.Uses);
+        Assert.Equal(3, g.Hotbar.Selects);
+        Assert.Contains(g.Rig.Log.Lines, static l => l.Contains("TODO(s10-stack-box-focus)", StringComparison.Ordinal));
+
+        // While the stack-size box has the focus, every shortcut action is ignored, the key 0 too (ListenToGlobalMessage 0x004BF170).
+        g.Hotbar.SelectedSource = static () => HotbarRig.Potion;
+        var sends = g.Hotbar.Sends;
+        g.Hotbar.StackBoxHasFocus = static () => true;
+        Assert.True(g.Hotbar.Action(GameHotbar.FirstSelectAction));
+        Assert.True(g.Hotbar.Action(GameHotbar.FirstUseAction));
+        Assert.True(g.Hotbar.Action(GameHotbar.CreateShortcutAction));
+        Assert.Equal(3, selected.Count);
+        Assert.Equal(uses, g.Hotbar.Uses);
+        Assert.Equal(sends, g.Hotbar.Sends);
+        g.Hotbar.StackBoxHasFocus = static () => false;
+        Assert.True(g.Hotbar.Action(GameHotbar.CreateShortcutAction));
+        Assert.Equal(sends + 1, g.Hotbar.Sends);
+    }
+
+    [RequiresLocalDatsFact]
+    public void In_a_target_mode_a_shortcut_key_runs_the_mode_on_its_item_and_ends_it_and_an_empty_slot_only_ends_it()
+    {
+        // gmToolbarUI::UseShortcut (0x004BDFE0): with a target mode on, the slot's object gets the mode (ExecuteTargetModeForItem 0x005658D0) and the mode ends (SetTargetMode 0); an empty slot's cell holds object 0, so the
+        // mode runs on nothing and still ends.
+        using var g = new HotbarRig(fixture, (0, HotbarRig.Potion));
+        var mode = g.Rig.Manager.TargetMode;
+        var uses = g.Hotbar.Uses;
+        mode.Set(UiTargetModeKind.Examine);
+        Assert.True(g.Hotbar.Action(GameHotbar.FirstUseAction + 4)); // slot 5 is empty
+        Assert.Equal(UiTargetModeKind.None, mode.Mode);
+        Assert.Equal(0, mode.Executions);
+        Assert.Equal(uses, g.Hotbar.Uses);
+        mode.Set(UiTargetModeKind.Examine);
+
+        Assert.True(g.Hotbar.Action(GameHotbar.FirstUseAction));
+        Assert.Equal(1, mode.Executions);
+        Assert.Equal(HotbarRig.Potion, mode.LastTarget);
+        Assert.Equal(UiTargetModeKind.None, mode.Mode);
+        Assert.Equal(uses, g.Hotbar.Uses); // no use
+
+        // The select variant does the same in a target mode.
+        var selected = new List<uint>();
+        g.Hotbar.SelectRequester = guid => { selected.Add(guid); return true; };
+        mode.Set(UiTargetModeKind.Examine);
+        Assert.True(g.Hotbar.Action(GameHotbar.FirstSelectAction));
+        Assert.Equal(2, mode.Executions);
+        Assert.Equal(UiTargetModeKind.None, mode.Mode);
+        Assert.Empty(selected);
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_press_on_a_slot_in_a_target_mode_runs_the_mode_once_and_uses_nothing()
+    {
+        using var g = new HotbarRig(fixture, (0, HotbarRig.Potion));
+        var selected = new List<uint>();
+        g.Hotbar.SelectRequester = guid => { selected.Add(guid); return true; };
+        var mode = g.Rig.Manager.TargetMode;
+        var uses = g.Hotbar.Uses;
+        mode.Set(UiTargetModeKind.Examine);
+        g.Click(g.Cell(0));
+        g.Frames(2);
+        Assert.Equal(1, mode.Executions); // HandleTargetedUseLeftClick (0x004E3160), by the list itself
+        Assert.Equal(HotbarRig.Potion, mode.LastTarget);
+        Assert.Equal(uses, g.Hotbar.Uses);
+        Assert.Empty(selected);
+        Assert.Equal(UiTargetModeKind.None, mode.Mode); // the press ends it (ClientUISystem::OnAction)
+    }
+
+    // ------------------------------------------------------------------ the Magic mode's ghost
+
+    [RequiresLocalDatsFact]
+    public void Magic_mode_ghosts_every_item_slots_number_and_not_the_empty_slots_and_peace_unghosts()
+    {
+        // gmToolbarUI::RecvNotice_SetCombatMode (0x004BE2A0): SetShortcutNum(cell, slot, mode is Magic) for every slot whose cell holds an object.
+        using var g = new HotbarRig(fixture, UiRetailGlitches.None, true, (0, HotbarRig.Potion), (1, HotbarRig.Kit));
+        Assert.Equal(DigitOf(g, 0, UiItem.ShortcutDigitsProperty), g.Cell(0).ShortcutNumberImage);
+        g.Toolbar.SetCombatModeButtons(CombatModes.Magic);
+        Assert.True(g.Hotbar.MagicMode);
+        Assert.Equal(DigitOf(g, 0, UiItem.ShortcutDigitsGhostedProperty), g.Cell(0).ShortcutNumberImage);
+        Assert.Equal(DigitOf(g, 1, UiItem.ShortcutDigitsGhostedProperty), g.Cell(1).ShortcutNumberImage);
+        Assert.False(g.Cell(0).GhostedFrame!.Visible); // retail ghosts only the number, not the frame
+        Assert.Equal(0u, g.Cell(4).ShortcutNumberImage); // an empty slot keeps its own art
+
+        // Default: a shortcut added in Magic mode and an object update both keep the ghost.
+        _ = g.Actions.AddShortcut(5, HotbarRig.Sword, ActionSource.Ui);
+        g.Frames(2);
+        Assert.Equal(HotbarRig.Sword, g.Bar[5].ObjectId);
+        Assert.Equal(DigitOf(g, 5, UiItem.ShortcutDigitsGhostedProperty), g.Cell(5).ShortcutNumberImage);
+
+        g.Toolbar.SetCombatModeButtons(CombatModes.NonCombat);
+        Assert.Equal(DigitOf(g, 0, UiItem.ShortcutDigitsProperty), g.Cell(0).ShortcutNumberImage);
+        Assert.Equal(DigitOf(g, 5, UiItem.ShortcutDigitsProperty), g.Cell(5).ShortcutNumberImage);
+    }
+
+    [RequiresLocalDatsFact]
+    public void Under_the_retail_flag_a_shortcut_added_in_magic_mode_shows_its_number_plain_and_an_object_update_keeps_the_ghost()
+    {
+        // --retail-hotbar-magic-ghost: retail sets the ghost once at the mode change; AddShortcut (0x004BE630) writes the number unghosted; UIItem_Update (0x004E2E60) re-applies the stored pair, so an update keeps it.
+        using var g = new HotbarRig(fixture, UiRetailGlitches.HotbarMagicGhost, true, (0, HotbarRig.Potion));
+        g.Toolbar.SetCombatModeButtons(CombatModes.Magic);
+        Assert.Equal(DigitOf(g, 0, UiItem.ShortcutDigitsGhostedProperty), g.Cell(0).ShortcutNumberImage);
+        _ = g.Actions.AddShortcut(5, HotbarRig.Sword, ActionSource.Ui);
+        g.Frames(2);
+        Assert.Equal(DigitOf(g, 5, UiItem.ShortcutDigitsProperty), g.Cell(5).ShortcutNumberImage);
+
+        g.Handler.OnCreateObject(g.Context, HotbarRig.Item(HotbarRig.Potion, 377, "Potion of Healing", 0x060011D2, 0x80, stack: 4), isUpdate: true);
+        g.Frames(2);
+        Assert.Equal(DigitOf(g, 0, UiItem.ShortcutDigitsGhostedProperty), g.Cell(0).ShortcutNumberImage);
     }
 
     // ------------------------------------------------------------------ the cooldown overlay
@@ -363,5 +539,16 @@ public sealed class GameToolbarTests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.DoesNotContain(PanelFramesPlan.HotbarFrame, PanelFramesPlan.PanelShotExtraFrames);
         Assert.DoesNotContain(PanelFramesPlan.AllWindowFrames, f => f.Name == PanelFramesPlan.HotbarFrame);
         Assert.DoesNotContain(Lifestone.Client.RetailUi.Panels.GamePanelHost.Pages.Select(PanelFramesPlan.FileName), f => f == PanelFramesPlan.HotbarShotFile);
+    }
+
+    private sealed class TakingSink : IInputActionSink
+    {
+        public List<uint> Actions { get; } = [];
+
+        public bool OnInputAction(uint inputMapId, uint actionId, RetailActivation activation)
+        {
+            Actions.Add(actionId);
+            return true;
+        }
     }
 }

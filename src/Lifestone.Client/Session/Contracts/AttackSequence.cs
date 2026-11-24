@@ -50,6 +50,13 @@ public sealed class AttackSequence
     /// <summary>How many sequences have begun in this session (1 for the first). A change tells a consumer a new sequence started.</summary>
     public int Number { get; private set; }
 
+    /// <summary>
+    /// True from a 0x01B8 CombatCommenceAttack to the next 0x01A7, whatever its code: retail's <c>ACCWeenieObject::attackInProgress</c>, which only <c>ClientCombatSystem::HandleCommenceAttackEvent</c>
+    /// (11.6096 0x0056BA60) sets and <c>HandleAttackDoneEvent</c> (0x0056D250) clears. The own swing and a launch do not set it, so the first swing of a sequence, which ACE sends no 0x01B8 for
+    /// (W/Player_Melee.cs 285-290, W/Player_Missile.cs 195-199), leaves it clear.
+    /// </summary>
+    public bool Commenced { get; private set; }
+
     /// <summary>True while a sequence is under way (<see cref="AttackSequenceState.Started"/> or <see cref="AttackSequenceState.SwingOver"/>).</summary>
     public bool Active => State is AttackSequenceState.Started or AttackSequenceState.SwingOver;
 
@@ -127,7 +134,8 @@ public sealed class AttackSequence
     /// <summary>0x01B8: the next repeat is starting. Begins a sequence when none is active (a repeat the client did not see begin).</summary>
     internal bool OnCommence()
     {
-        var changed = false;
+        var changed = !Commenced;
+        Commenced = true;
         if (!Active)
         {
             Begin();
@@ -147,13 +155,15 @@ public sealed class AttackSequence
     internal bool OnAttackDone(uint weenieError)
     {
         var next = weenieError == 0 ? AttackSequenceState.SwingOver : AttackSequenceState.Done;
+        var wasCommenced = Commenced;
+        Commenced = false;
         if (weenieError == 0 && !Active)
         {
             // A swing over with nothing started (a late one after Done, or one before any sequence): nothing to say.
-            return false;
+            return wasCommenced;
         }
 
-        var changed = State != next || LastWeenieError != weenieError;
+        var changed = wasCommenced || State != next || LastWeenieError != weenieError;
         State = next;
         LastWeenieError = weenieError;
         return changed;
@@ -187,6 +197,7 @@ public sealed class AttackSequence
     internal void Reset()
     {
         State = AttackSequenceState.Idle;
+        Commenced = false;
         Target = 0;
         TargetName = string.Empty;
         Swings = 0;

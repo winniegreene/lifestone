@@ -329,7 +329,7 @@ public sealed class TrophyQuestTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_failed_turn_in_stops_by_its_own_name_through_the_recovery_and_is_not_called_again_on_the_way_home()
+    public void A_failed_turn_in_stops_by_its_own_name_through_the_recovery_and_is_set_aside_on_the_way_home()
     {
         var (w, autopilot) = Climber(tusk: true, spec => new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => "key=tusk-female from=ground steps=1/3 done=no xp=+0 reward_line=0 timer=none ok=no fail=go:exit-hop") { Failure = "go:exit-hop: the hop failed" });
         w.Run(autopilot, a => a.State == AutopilotState.Fight && Kinds(w).Count(k => k == "logistics") >= 2, 20000); // the audit's learn trip, then the trip the fight stopped for
@@ -337,7 +337,7 @@ public sealed class TrophyQuestTests(ITestOutputHelper output)
         w.Run(autopilot, null, 20000);
 
         Assert.Single(Kinds(w), "quest"); // never a loop: the recovery's way home, the next trip and the stop's recall do not call it again
-        Assert.Contains(w.Lines, l => l.StartsWith("autopilot quest: key=tusk-female: its turn-in failed this run (failed:quest:tusk-female:go:exit-hop): not called again", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot quest: key=tusk-female: its turn-in failed (failed:quest:tusk-female:go:exit-hop, failure 1 of this run; set aside for one buff cycle and weighed again in ", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot recovery after quest:tusk-female:go:exit-hop: the quest station tusk-female failed", StringComparison.Ordinal));
         Assert.Contains("logistics", Kinds(w)); // the trip the fight stopped for is still made (ResumeTrip) after the recovery
         Assert.Equal(0, autopilot.TurnIns);

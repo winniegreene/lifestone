@@ -79,10 +79,29 @@ public interface IGameSessionView
     Lifestone.Data.CharacterCreation.SkillTableData? SkillTable => null;
 
     /// <summary>
+    /// The ContractTable (dat 0x0E00001D: every contract's name, notes, giver, hand-in and places), or null until the host gave the session its dats (<c>GameSession.UseStatTablesFrom</c>; quest page e1).
+    /// The quest page's Contracts tab names and describes the player's trackers (<see cref="GameState.Contracts"/>) by it, as <c>gmContractsUI</c> reads <c>DBObj::GetByEnum(23, 2, 0x10000010)</c>.
+    /// </summary>
+    Lifestone.Data.Quests.ContractTableData? ContractTable => null;
+
+    /// <summary>
+    /// A material's name by its MaterialType, from the dats' material names (<see cref="Lifestone.Data.Dat.ItemEnumMaps.MaterialName"/>, each "_" a space, the names ACE's give lines put first), or null without the dats
+    /// (the default here) or for a material they do not name.
+    /// </summary>
+    /// <param name="materialType">The MaterialType.</param>
+    string? MaterialName(uint materialType) => null;
+
+    /// <summary>
     /// Seconds since the last datagram arrived from the server, on <see cref="Clock"/>, or null before any did (no network link: the offline stand-in, a replay). What retail's
     /// link status reads as the time since it last heard from the server (<c>LinkStatusHolder::GetConnectionStatus</c>, 11.6096 0x004116E0).
     /// </summary>
     double? SecondsSinceLastServerPacket => Link.LastReceivedTimestamp == 0 ? null : Math.Max(0, Clock.Now - Clock.ToSeconds(Link.LastReceivedTimestamp));
+
+    /// <summary>
+    /// Lifestone's packet-loss average in percent (100 x (NAKs + resends) / (received + sent) over the link's last 40 two-second snapshots, <c>LinkStats.LossPercent</c>), 0 with no network link.
+    /// What the link status page shows; the retail UI's plain accessor of <see cref="Link"/>.
+    /// </summary>
+    double PacketLossPercent => Link.LossPercent;
 
     /// <summary>
     /// The latest appraisal of <paramref name="guid"/> (GameEvent 0x00C9; M4 3.2 s2), for the examine panel: the item list's examine and the paperdoll's figure click send <see cref="IActionApi.Identify"/> and show this
@@ -116,4 +135,11 @@ public interface IGameSessionView
     /// autopilot. A view without a model reads the profile alone (read-only; the session's own forwards to its model).
     /// </summary>
     GuardianWindowView GuardianView => new(State, null);
+
+    /// <summary>
+    /// The cylinder distance from the player to <paramref name="guid"/> as the client draws both (retail <c>CPhysicsObj::get_distance_to_object</c> 11.6096 0x00510270 with
+    /// cylinders, <c>Position::cylinder_distance</c> 0x005AA8A0): metres between the two bodies' cylinders, or null when either body or its Setup is unknown. The secure trade window's
+    /// 5 m range watch reads it.
+    /// </summary>
+    float? BodyDistance(uint guid) => null;
 }

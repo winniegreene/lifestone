@@ -206,8 +206,10 @@ public sealed class UiMediaMachine : IUiTickTarget
                     return false;
                 }
 
-                // Movies are the intro and the credits, which M2 skips (D38).
-                services.Log.Warn("retailui", $"TODO(retailui-runtime): {_owner.Desc.Describe()} plays movie '{movie.FileName}'; movies are not in M2, the entry is skipped (placeholder)");
+                // The intro's two movies (docs/retail-ui.md section 18): retail's MediaMachine::Update_Movie (11.6096 0x004657E0) through MD_Data_Movie::Update (11.4186 0x0069D040, no 11.6096
+                // row) finishes the entry at once when MovieTheatre::CreateTheatreForMovie (0x006BD780) cannot open the file, and Lifestone
+                // skips every movie (M2 D38): Godot plays Ogg Theora only, and a conversion of the install's AVI is the owner's call.
+                services.Log.Warn("retailui", $"TODO(ui-movies): {_owner.Desc.Describe()} plays movie '{movie.FileName}'; movies are skipped (M2 D38), as retail skips one whose file does not open (placeholder)");
                 return true;
 
             default:

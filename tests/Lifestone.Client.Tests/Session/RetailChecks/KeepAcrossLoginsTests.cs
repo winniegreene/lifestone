@@ -27,7 +27,7 @@ public sealed class KeepAcrossLoginsTests(ITestOutputHelper output)
     public void The_option_is_a_display_option_in_word_two_and_the_bit_helpers_set_and_clear_it_without_touching_the_other_word()
     {
         var o = KeepAcrossLogins.Option;
-        Assert.Equal((KeepAcrossLogins.OptionName, 2, 0x40u, false), (o.Name, o.Word, o.Mask, o.Honoured)); // ACE CharacterOptions2.DisplayTimeStamps; nothing in Lifestone reads it
+        Assert.Equal((KeepAcrossLogins.OptionName, 2, 0x40u, true), (o.Name, o.Word, o.Mask, o.Honoured)); // ACE CharacterOptions2.DisplayTimeStamps; the chat's time stamps read it (docs/retail-ui.md section 21.2.1)
         Assert.False(KeepAcrossLogins.BitOf(o, Options1, Options2)); // off by default
 
         var (one, two) = KeepAcrossLogins.WithBit(o, Options1, Options2, on: true);

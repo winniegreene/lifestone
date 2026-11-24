@@ -52,10 +52,40 @@ public readonly record struct GreatOnBody(GreatOnBodyKind Kind, string Why)
     /// <summary>True when the piece's great cantrip counts for her on her body: lit, or ACE would light it now, or it cannot light yet (the lore-spend case, kept as before). False for <see cref="GreatOnBodyKind.Never"/> and for a piece with none.</summary>
     public bool HoldsSlot => Kind is GreatOnBodyKind.Lit or GreatOnBodyKind.Lights or GreatOnBodyKind.NotYet;
 
+    /// <summary>
+    /// M6 sprint (<c>m6-gear-lore</c>): true when its great cantrip works for her now: it is lit on her (<see cref="GreatOnBodyKind.Lit"/>), or ACE would light it at a wield now (<see cref="GreatOnBodyKind.Lights"/>). False for a
+    /// piece that cannot light yet, can never light, or casts none.
+    /// </summary>
+    public bool Works => Kind is GreatOnBodyKind.Lit or GreatOnBodyKind.Lights;
+
     /// <summary>The guards' words for a candidate that does not hold a slot: it casts no great cantrip useful to her, or its own can never light.</summary>
     /// <param name="candidate">The candidate's answer.</param>
     public static string CastsNone(GreatOnBody candidate) =>
         candidate.Kind == GreatOnBodyKind.Never ? "this piece's own great cantrip can never light for her (" + candidate.Why + ")" : "this piece casts none";
+
+    /// <summary>
+    /// The guards' one rule, asked by the wear pick (<see cref="WearScore.Judge"/>) and by the armour rule of before the pick (<c>SelfEquipJudge.JudgeArmour</c>): the line that says why the worn <paramref name="piece"/> is never
+    /// taken off for the candidate, or null when the guard does not hold. Two cases:
+    /// <list type="bullet">
+    /// <item>E5e2, E5e5: a worn piece whose great cantrip counts for her on her body (<see cref="HoldsSlot"/>) is never taken off for a piece whose own does not: it casts none, or its own can never light.</item>
+    /// <item>M6 sprint (<c>m6-gear-lore</c>; run 10, 2026-11-21 08:26:02, the field's replace of the worn Shoes 0x80007000 for Shoes 0x8000DB5B whose ItemDifficulty 268 was over her Arcane Lore 238): a worn piece whose great
+    /// cantrip works for her now (<see cref="Works"/>) is never taken off for a piece whose own cannot light now (<see cref="GreatOnBodyKind.NotYet"/>). ACE checks a piece's activation once, at the wield
+    /// (<c>Player.TryActivateSpells</c>, Player_Inventory.cs:313-334 @95ef426d, which asks <c>WorldObject.CheckUseRequirements</c>, WorldObject_Use.cs:191-324; her Arcane Lore's current value against the piece's ItemDifficulty
+    /// first, :204-210): a refused piece goes on with every spell off, so the swap would put out a working great cantrip for one that stays dark. The lore spend's want of such a piece is the wear pick's own
+    /// (<see cref="WearScore.Judge"/> keeps it for the review with the lore it waits on).</item>
+    /// </list>
+    /// </summary>
+    /// <param name="piece">The worn piece the candidate would take off.</param>
+    /// <param name="worn">Its answer.</param>
+    /// <param name="candidate">The candidate's answer.</param>
+    public static string? KeepsOn(WornPiece piece, GreatOnBody worn, GreatOnBody candidate)
+    {
+        ArgumentNullException.ThrowIfNull(piece);
+        var why = worn.HoldsSlot && !candidate.HoldsSlot ? "and " + CastsNone(candidate)
+            : worn.Works && candidate.Kind == GreatOnBodyKind.NotYet ? "that works for her now (" + worn.Why + ") and this piece's own great cantrip cannot light now (" + candidate.Why + ")"
+            : null;
+        return why is null ? null : string.Create(CultureInfo.InvariantCulture, $"the worn '{piece.Name}' 0x{piece.Guid:X8} casts a great cantrip useful to her {why}: never taken off for it");
+    }
 
     /// <summary>The line a verdict carries when a worn keeper's great cantrip can never light: why it holds no slot, and that it stays hers.</summary>
     /// <param name="piece">The worn piece.</param>

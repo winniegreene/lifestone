@@ -61,6 +61,9 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
     private readonly Stopwatch _frameClock = Stopwatch.StartNew();
     private readonly double[] _compositeWindow = new double[WindowFrames];
     private GameServices? _services;
+
+    /// <summary>Finds the game's sound player (the audio service is installed after the layer), or null for silence: the creature views' hook sounds go through it.</summary>
+    private Func<ISoundSink?>? _gameSound;
     private ColorRect _backdrop = null!;
     private Node2D _pictures = null!;
     private Node2D _roots = null!;
@@ -252,6 +255,7 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
         var dats = services.Dats ?? throw new InvalidOperationException(services.StartupError ?? "the retail dats are not available");
         var layer = new RetailUiLayer { Name = "RetailUi", Layer = LayerSlot, ProcessPriority = FrameProcessPriority };
         layer._services = services;
+        layer._gameSound = sound;
         layer._options = options;
         layer._fixedNow = fixedStep > 0 ? 0.0 : double.NaN;
         layer.FixedStep = fixedStep;
@@ -293,11 +297,22 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
             Images = layer.Images,
             EnumMaps = dats.EnumMaps,
             EnumNames = new Lifestone.Data.Dat.EnumMapperNames(dats),
+            ItemMaps = Lifestone.Data.Dat.ItemEnumMaps.Load(dats), // the material names and component packs (group 0x10000001); UiServices.MaterialName reads it
+            GameplayOptions = GameplayOptionsOnce(dats),
             RetailGlitches = options.Glitches,
             ExamineIcon = options.ExamineIcon,
             ExamineSetDetails = options.ExamineSetDetails,
+            RetailBookUnconfirmed = options.RetailBookUnconfirmed,
+            WheelZoom = options.WheelZoom,
+            RetailDragGhost = options.RetailDragGhost,
             ViewportHost = layer.Viewports,
+            MapNotes = MapNotesOnce(dats.Directory),
+            ExeText = ExeTextOnce(dats.Directory),
+            TabooTable = TabooTableOnce(dats),
+            ChatPoses = ChatPosesOnce(dats),
+            LoginAccount = host?.Session is not null ? LoginAccountOf(host) : null,
         };
+        uiServices.MouseTurningText = uiServices.ExeText is { } exeText ? new Lifestone.Client.RetailUi.Options.ExeMouseTurningText(exeText) : null; // the Config tab's lines, from the same read
         var scale = UiScalePolicy.Choose(Math.Max(1, windowSize.X), Math.Max(1, windowSize.Y), options.ScaleOverride);
         layer._uiServices = uiServices;
         layer.Manager = new UiElementManager(uiServices, scale);
@@ -319,7 +334,7 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
         // Play mode (--play): the screens run on the live session the session host ticks. Otherwise they run on the offline stand-in session, whose
         // clock follows the frames in a scripted run (made by SessionHost.CreateStandIn, the only place a session is created).
         var cursors = new UiCursors(dats);
-        layer.Manager.TargetMode.Cursors = e => cursors.TryGet(e, out var cursor) ? cursor : null; // the target mode's pointers (UICURSOR 10, 12, 39; M5 7 S6)
+        layer.Manager.CursorState.Cursors = e => cursors.TryGet(e, out var cursor) ? cursor : null; // every pointer ClientUISystem::UpdateCursorState chooses (UICURSOR 1-6, 10-15, 39-41)
         GameSession session;
         if (host?.Session is { } live)
         {
@@ -356,6 +371,130 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
             ("glitches", options.Glitches),
             ("fixed_step", fixedStep));
         return layer;
+    }
+
+    /// <summary>
+    /// The play session's login name, read from the server runtime's secrets file each time it is asked (<see cref="JourneyLegRunner.LoginName"/>), so it sits in no field; the spell window hashes it for the account's
+    /// formula. A file that cannot give it answers null and logs why once, without the name.
+    /// </summary>
+    private static Func<string?> LoginAccountOf(SessionHost host)
+    {
+        var warned = 0;
+        return () =>
+        {
+            try
+            {
+                return JourneyLegRunner.LoginName(host.Options.Account);
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.IO.IOException or UnauthorizedAccessException)
+            {
+                if (Interlocked.Exchange(ref warned, 1) == 0)
+                {
+                    Log.Warn("retailui", "the login account's name could not be read, so the spell window names no account formula (" + e.GetType().Name + ")");
+                }
+
+                return null;
+            }
+        };
+    }
+
+    /// <summary>The exe lines the retail UI prints (<see cref="RetailExeText"/>): read the first time a line is needed, once for every shell. Null when there is no exe beside the dats.</summary>
+    private static Func<RetailExeText>? ExeTextOnce(string datDirectory)
+    {
+        var exe = System.IO.Path.Combine(datDirectory, RetailMapNotes.ExeFileName);
+        if (!System.IO.File.Exists(exe))
+        {
+            return null;
+        }
+
+        var once = new Lazy<RetailExeText>(() => RetailExeText.Read(exe, RetailExeText.AllLines), LazyThreadSafetyMode.ExecutionAndPublication);
+        return () => once.Value;
+    }
+
+    // The gameplay options' names, tooltips and defaults (the Chat tab's sliders, docs/retail-ui.md section 21.8): two small collections, read once; a shape the reader does not decode is a loud line and null.
+    private static Lifestone.Data.Ui.GameplayOptionInfo? GameplayOptionsOnce(DatSet dats)
+    {
+        try
+        {
+            return Lifestone.Data.Ui.GameplayOptionInfo.Load(dats);
+        }
+        catch (InvalidDataException ex)
+        {
+            Log.Warn("retailui", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The FilterLanguage option's TabooTable (docs/retail-ui.md section 21.8): read once from the portal dat on the first filtered chat line, its load time logged. A record the decoder does not know is
+    /// logged once as <c>TODO(s23-taboo-table-layout)</c> and read as no table, so the filter takes its missing-table path instead of rethrowing on every line.
+    /// </summary>
+    private static Func<TabooTableData?> TabooTableOnce(DatSet dats)
+    {
+        var once = new Lazy<TabooTableData?>(
+            () =>
+            {
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                TabooTableData? table;
+                try
+                {
+                    table = TabooTableData.Load(dats);
+                }
+                catch (System.IO.InvalidDataException e)
+                {
+                    Log.Warn("retailui", "TODO(s23-taboo-table-layout): the TabooTable record is not one the decoder knows; the language filter runs without a table", ("error", e.Message));
+                    return null;
+                }
+
+                Log.Info("retailui", "the TabooTable is loaded for the language filter", ("found", table is not null), ("ms", System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+                return table;
+            },
+            LazyThreadSafetyMode.ExecutionAndPublication);
+        return () => once.Value;
+    }
+
+    /// <summary>
+    /// The ChatPoseTable local speech reads (docs/retail-ui.md section 21.2): read once from the portal dat on the first pose word, its load time logged. A record the decoder does not know is logged
+    /// once as <c>TODO(chat-pose-table-layout)</c> and read as no table, so no word is a pose.
+    /// </summary>
+    private static Func<ChatPoseTableData?> ChatPosesOnce(DatSet dats)
+    {
+        var once = new Lazy<ChatPoseTableData?>(
+            () =>
+            {
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                ChatPoseTableData? table;
+                try
+                {
+                    table = ChatPoseTableData.Load(dats);
+                }
+                catch (System.IO.InvalidDataException e)
+                {
+                    Log.Warn("retailui", "TODO(chat-pose-table-layout): the ChatPoseTable record is not one the decoder knows; no word of a chat line is a pose", ("error", e.Message));
+                    return null;
+                }
+
+                Log.Info("retailui", "the ChatPoseTable is loaded for the chat's poses", ("found", table is not null), ("ms", System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+                return table;
+            },
+            LazyThreadSafetyMode.ExecutionAndPublication);
+        return () => once.Value;
+    }
+
+    /// <summary>
+    /// The map page's town notes (docs/retail-ui.md section 23.15): read once from the user's own <c>acclient.exe</c> beside the dats (read-only, hash checked; <see cref="RetailMapNotes.Read"/>), on the
+    /// worker of the first map page that asks, and the same result for every later shell. Null when there is no exe there: the map then says once that it has no notes.
+    /// </summary>
+    private static Func<RetailMapNotes>? MapNotesOnce(string datDirectory)
+    {
+        var exe = System.IO.Path.Combine(datDirectory, RetailMapNotes.ExeFileName);
+        if (!System.IO.File.Exists(exe))
+        {
+            return null;
+        }
+
+        var once = new Lazy<RetailMapNotes>(() => RetailMapNotes.Read(exe), LazyThreadSafetyMode.ExecutionAndPublication);
+        return () => once.Value;
     }
 
     /// <summary>
@@ -423,7 +562,8 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
     private IDisposable AttachView(uint viewportElementId, ICreatureView model)
     {
         var services = _services ?? throw new InvalidOperationException("the retail UI layer has no services");
-        var binder = new CharGenViewportBinder(services, model, $"0x{viewportElementId:X8}");
+        // After the layer's frame, which steps the pages (the paperdoll's flash, character creation's turn): the figure draws the model of the frame it appears in, not the one before (Godot runs _Process by priority, not tree order).
+        var binder = new CharGenViewportBinder(services, model, $"0x{viewportElementId:X8}") { ProcessPriority = FrameProcessPriority + 1, Sound = _gameSound };
         AddChild(binder);
         RegisterViewportSource(viewportElementId, binder);
         return new ViewAttachment(this, viewportElementId, binder);
@@ -602,6 +742,21 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
         Step(now);
     }
 
+    /// <summary>
+    /// The client's key map (docs/retail-ui.md section 21.8.2): the live map loaded from <paramref name="store"/>'s file with the defaults filling it (<c>gmClient::InitKeymap</c>),
+    /// published to the router (with Lifestone's own keys) and kept in the services for the keyboard window; the OS's key names. It replaces the start-up bindings once.
+    /// </summary>
+    public void AttachKeyMaps(Lifestone.Data.Dat.DatSet dats, IRetailKeymapStore store)
+    {
+        ArgumentNullException.ThrowIfNull(dats);
+        var services = Manager.Services;
+        var session = RetailKeyMapSession.FromDats(dats, store, Manager.Input, Lifestone.Client.RetailUi.LifestonePanels.LifestoneHotkeys.Bindings, services.RetailGlitches, services.Log, services.Strings);
+        session.Preferences = services.Preferences; // Input.KeymapFile names the start-up file (UserPreferences.ini, loaded before this)
+        session.LoadAtStartup();
+        services.KeyMaps = session;
+        services.KeyNames = Win32KeyNameSource.ForThisHost();
+    }
+
     /// <inheritdoc/>
     public override void _ExitTree()
     {
@@ -611,6 +766,8 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
         }
 
         _exited = true;
+        Manager?.Services.KeyMaps?.SaveAtShutdown(); // gmClient::Cleanup (0x00401EC0): the live map is written to its file at exit
+        Manager?.Services.ChatFiles?.Shutdown(); // ClientCommunicationSystem::OnShutdown (0x0057BBA0): an open /log copy gets its closing line, before the chat goes with the screens
         if (GetViewport() is { } viewport)
         {
             viewport.SizeChanged -= OnWindowResized;

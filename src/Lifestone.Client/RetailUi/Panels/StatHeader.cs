@@ -16,8 +16,15 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// under its page element), so each tab makes one <see cref="StatHeader"/> over its own element and calls <see cref="Update"/> when it redraws (review 2.2-R3).
 /// </summary>
 /// <remarks>
-/// Placeholders, logged once each: the gender and heritage line is empty (<c>TODO(m3-attribute-heritage)</c>), the kill status always reads non-player killer (<c>TODO(m3-pk-status)</c>), a character below level 200
-/// shows no luminance line. The writes happen only when a tab redraws, never on an idle frame.
+/// <para><b>The name</b> is <c>AllegianceData::GetFullName</c> (11.6096 0x005B7A40): the allegiance rank's title (PropertyInt 30, for the heritage 188 and gender 113), a space and the name
+/// (<see cref="StatHeaderRules.FullName"/>). <b>The heritage line</b> is <c>AppraisalSystem::InqGenderHeritageDisplay</c> (0x005B6B90) then, when the display title has text, a space and the title
+/// (<see cref="StatHeaderRules.HeritageLine"/>; <c>gmStatManagementUI::RecvNotice_UpdateCharacterTitleTable</c> 0x004F09C0 and <c>RecvNotice_SetDisplayCharacterTitle</c> 0x004F09E0 keep the title).
+/// <b>The kill status</b> is <c>gmStatManagementUI::UpdatePKStatus</c> (0x004F0D30) over the player's description bits (<c>IsPK</c> 0x20, <c>IsPKLite</c> 0x02000000): the player's CreateObject
+/// bits with the player's own PropertyInt 134 applied as <c>PublicWeenieDesc::SetPlayerKillerStatus</c> (0x005AD870) applies it (<see cref="StatHeaderRules.PkBits"/>). Lifestone's reducer keeps the
+/// player's own 134 in the qualities (the PlayerDescription's, <c>[SendOnLogin]</c>, and each PublicUpdatePropertyInt), not on the object, and ACE builds the CreateObject's bits from the same value, so
+/// the result equals retail's bits in every case ACE produces. No player object: non-player killer, whatever 134 holds, as retail's fallback (<see cref="StatHeaderRules.PkTokenOf"/>).</para>
+/// <para>A character below level 200 shows no luminance line. The writes happen only when a tab redraws, never on an idle frame. Without the dats' name maps the heritage line is empty, logged once
+/// as <c>TODO(s15-header-name-tables)</c>.</para>
 /// </remarks>
 internal sealed class StatHeader
 {
@@ -68,6 +75,10 @@ internal sealed class StatHeader
 
     internal string NameText => _name?.Text ?? string.Empty;
 
+    internal string HeritageText => _heritage?.Text ?? string.Empty;
+
+    internal string PkStatusText => _pk?.Text ?? string.Empty;
+
     internal string LevelText => _level?.Text ?? string.Empty;
 
     internal string TotalExperienceText => _totalXp?.Text ?? string.Empty;
@@ -79,18 +90,40 @@ internal sealed class StatHeader
     /// <summary>Writes the header from <paramref name="q"/>.</summary>
     internal void Update(PlayerQualities q)
     {
-        // gmStatManagementUI::UpdateCharacterInfo (0x004F1400): the name, the level; the heritage line and the kill status are placeholders.
-        _name?.SetText(_context.Session.State.Self.Name ?? string.Empty);
-        _level?.SetText(q.TryGetInt(PlayerQualities.LevelProperty, out var level) ? level.ToString(CultureInfo.InvariantCulture) : "???");
-        _heritage?.ClearAllText();
-        var strings = _context.Manager.Services.Strings;
-        if (_pk is not null)
+        // gmStatManagementUI::UpdateCharacterInfo (0x004F1400): the full name, the gender, heritage and title, the level; then UpdatePKStatus (0x004F0D30).
+        var state = _context.Session.State;
+        var gender = q.TryGetInt(StatHeaderRules.GenderProperty, out var g) ? g : 0;
+        var heritage = q.TryGetInt(StatHeaderRules.HeritageProperty, out var h) ? h : 0;
+        var rank = q.TryGetInt(StatHeaderRules.AllegianceRankProperty, out var r) ? r : 0;
+        _name?.SetText(StatHeaderRules.FullName(state.Self.Name ?? string.Empty, gender, heritage, rank));
+        if (_heritage is not null)
         {
-            _pk.SetText(strings is not null && strings.TryReference(StringTableEnum, "ID_StatManagement_Header_PKStatus_NPK", out var npk) && strings.TryGetString(npk, null, out var text) ? text : "Non-Player Killer");
+            var services = _context.Manager.Services;
+            if (services.EnumNames is { } maps)
+            {
+                var names = new ExamineNameTables(maps, services.Strings);
+                _heritage.SetText(StatHeaderRules.HeritageLine(StatHeaderRules.GenderHeritage(gender, heritage, names), CharacterTitleRules.TitleText(state.Titles.DisplayTitle, names)));
+            }
+            else
+            {
+                _heritage.ClearAllText();
+                _context.Manager.LogOnce("attributes:heritage", LogSeverity.Warning, "gmStatManagementUI::UpdateCharacterInfo: the dats' enum maps are not loaded (UiServices.EnumNames), so the gender, heritage and title line shows empty (TODO(s15-header-name-tables))");
+            }
         }
 
-        _context.Manager.LogOnce("attributes:heritage", LogSeverity.Warning, "gmStatManagementUI::UpdateCharacterInfo: the gender and heritage line is not read (AppraisalSystem::InqGenderHeritageDisplay); it shows empty (TODO(m3-attribute-heritage))");
-        _context.Manager.LogOnce("attributes:pk", LogSeverity.Warning, "gmStatManagementUI::UpdatePKStatus: the kill status always reads non-player killer (TODO(m3-pk-status))");
+        _level?.SetText(q.TryGetInt(PlayerQualities.LevelProperty, out var level) ? level.ToString(CultureInfo.InvariantCulture) : "???");
+        if (_pk is not null)
+        {
+            uint? flags = state.Objects.TryGet(state.Self.Guid, out var self) ? self.DescriptionFlags : null;
+            int? status = q.TryGetInt(StatHeaderRules.PlayerKillerStatusProperty, out var pk) ? pk : null;
+            var token = StatHeaderRules.PkTokenOf(flags, status);
+            _pk.SetText(RenderPlain(token, token switch
+            {
+                "ID_StatManagement_Header_PKStatus_PK" => "Player Killer",
+                "ID_StatManagement_Header_PKStatus_PKL" => "Player Killer Lite",
+                _ => "Non-Player Killer",
+            }));
+        }
 
         // UpdateExperience (0x004F1700).
         var total = q.TotalExperience;
@@ -127,6 +160,18 @@ internal sealed class StatHeader
         _meter?.SetFloatProperty(UiPropertyIds.MeterPosition, (float)meter);
         _luminanceLabel?.ClearAllText(); // a character below level 200 shows no luminance line
         _luminance?.ClearAllText();
+    }
+
+    private string RenderPlain(string token, string fallback)
+    {
+        var strings = _context.Manager.Services.Strings;
+        if (strings is not null && strings.TryReference(StringTableEnum, token, out var reference) && strings.TryGetString(reference, null, out var text))
+        {
+            return text;
+        }
+
+        _context.Manager.LogOnce("attributes:" + token, LogSeverity.Warning, $"gmStatManagementUI: the string {token} does not render in the string tables; it shows '{fallback}' (TODO(m3-attributes-strings))");
+        return fallback;
     }
 
     private string Render(string token, uint variable, long value, string fallback)

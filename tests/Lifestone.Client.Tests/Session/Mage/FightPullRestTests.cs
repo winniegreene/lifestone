@@ -9,8 +9,10 @@ using Lifestone.Tests.Shared.Net;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// M6 7 AB: the rest before the next pull, scripted on the real Burrow profile (the data's floors: mana 60%, health 70%, until 90%, sit, 24 m): she rests where she stands before the pick and before any walk, an attacker's first hit or a creature in sight stands
-/// her up and the fight goes on (M5 D88), the rest is bounded, logged with its before and after, and reaches <c>rest_s=</c>; a ground without the fields never rests. M6 7 AD: a character who knows the dance rests by it: she sits for stamina, stands, presses once, sits again, and with no Mana Conversion the fight presses before the bolt that would leave none.
+/// M6 7 AB: the rest before the next pull, scripted on the real Burrow profile (the data's floors: mana 60%, health 70%, until 90%, 24 m): she waits on her feet in peace where she stands before the pick and before any walk, an attacker's first hit
+/// or a creature in sight ends the wait and the fight goes on (M5 D88), the rest is bounded, logged with its before and after, and reaches <c>rest_s=</c>; a ground without the fields never rests. M6 7 AD: a character who knows the dance rests by it:
+/// she waits for stamina, presses once, waits again, and with no Mana Conversion the fight presses before the bolt that would leave none. She never sits or lies down to recharge (the owner, 2026-11-23): no test here sees a posture key
+/// (<see cref="NoPosture"/>); the wait's own signal is <see cref="FightScenario.PullRestWaiting"/> and its line.
 /// </summary>
 public sealed class FightPullRestTests
 {
@@ -25,13 +27,14 @@ public sealed class FightPullRestTests
         return key == "tusker-burrow" ? ground with { PullRest = ground.PullRest! with { FullPercent = 0 } } : ground;
     }
 
-    private static (FightManaTests.Rig Rig, C2VitalsRig.PostureSpy Spy) Rig(uint mana = 50, bool knowsDance = false, string ground = "tusker-burrow", uint manaPotions = 0, bool potionRule = true, int potionStamina = 0, bool knowsHeal = false)
+    private static (FightManaTests.Rig Rig, C2VitalsRig.PostureSpy Spy) Rig(uint mana = 50, bool knowsDance = false, string ground = "tusker-burrow", uint manaPotions = 0, bool potionRule = true, int potionStamina = 0, bool knowsHeal = false, int staminaFull = 0, bool knowsRevitalize = true, IReadOnlyList<uint>? alsoKnown = null, GroundPullRest? pullRule = null)
     {
         var rested = NoFullBar(ground);
         rested = rested.PullRest is null ? rested
+            : pullRule is not null ? rested with { PullRest = pullRule } // M6 rest dance: a test's own rule (the policy's of run 15)
             : potionRule ? rested with { PullRest = rested.PullRest with { PotionStaminaPercent = potionStamina } } // the rig's stamina is 100: the potion rule's stamina floor is a test's own to ask for
             : rested with { PullRest = rested.PullRest with { Potions = false, PotionManaPercent = 0, PotionStaminaPercent = 0 } };
-        var r = new FightManaTests.Rig(mana: mana, stamina: 100, manaPotions: manaPotions, knowsDance: knowsDance, knowsDrain: knowsHeal, fight: new FightOptions { Ground = ground, GroundForTest = rested, Kills = 1, TargetMargin = 5, StaminaFullPercent = 0, Seconds = 3600 })
+        var r = new FightManaTests.Rig(mana: mana, stamina: 100, manaPotions: manaPotions, knowsDance: knowsDance, knowsDrain: knowsHeal, knowsRevitalize: knowsRevitalize, alsoKnown: alsoKnown, fight: new FightOptions { Ground = ground, GroundForTest = rested, Kills = 1, TargetMargin = 5, StaminaFullPercent = staminaFull, Seconds = 3600 })
         {
             TuskerWcid = ground == "tusker-burrow" ? FemaleTusker : 1628,
         };
@@ -56,15 +59,33 @@ public sealed class FightPullRestTests
 
     private static int Lines(FightManaTests.Rig r, string text) => r.Log.Lines.Count(l => l.Contains(text, StringComparison.Ordinal));
 
+    /// <summary>The wait's line, one for each stretch of it.</summary>
+    private const string Waiting = "rest: waiting on her feet in peace";
+
+    /// <summary>The postures ACE gives a stance factor (<c>GetStanceMod</c>, <c>Creature_Vitals.cs:229-234</c> @95ef426d): Crouch 0x41000012, Sitting 0x41000013, Sleeping 0x41000014 (ACE <c>MotionCommand.cs</c>).</summary>
+    private static readonly uint[] PostureCommands = [0x41000012, VitalsKeeper.SitCommand, VitalsKeeper.LieCommand];
+
+    /// <summary>No crouch, sit or lie command was ever sent, pressed or released, and none is held.</summary>
+    internal static void NoPosture(C2VitalsRig.PostureSpy spy)
+    {
+        Assert.Equal(0u, spy.Posture);
+        foreach (var command in PostureCommands)
+        {
+            var key = FormattableString.Invariant($"0x{command:X8} ");
+            Assert.DoesNotContain(spy.Calls, c => c.StartsWith(key, StringComparison.Ordinal));
+        }
+    }
+
     [Fact]
-    public void Under_the_floor_she_sits_before_the_pick_and_rises_at_the_target_then_the_bolt()
+    public void Under_the_floor_she_waits_standing_before_the_pick_and_takes_the_magic_mode_at_the_target_then_the_bolt()
     {
         var (r, spy) = Rig(mana: 50);
         r.AddTusker(y: 48); // 28 m off: in the bolt's 30 m, over the 24 m of sight
         var scenario = r.Scenario();
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
 
-        Assert.Equal(VitalsKeeper.LieCommand, spy.Posture);
+        Assert.True(scenario.PullRestWaiting);
+        Assert.Equal(1, Lines(r, Waiting));
         Assert.Equal((int)CombatMode.NonCombat, r.Caster.ModesSent[^1]);
         Assert.Empty(r.BoltAnswers); // the rest comes before the pick
         Assert.Equal(1, Lines(r, "rest: begins before the next pull: mana "));
@@ -73,8 +94,9 @@ public sealed class FightPullRestTests
         r.Run(scenario, 300, 0.1, () => r.BoltAnswers.Any());
 
         Assert.Contains(r.BoltAnswers, _ => true);
-        Assert.Equal(0u, spy.Posture); // the stop key
-        Assert.Contains("0x41000003 down", spy.Calls);
+        NoPosture(spy);
+        Assert.DoesNotContain("0x41000003 down", spy.Calls); // no stop key: she never went down
+        Assert.Equal(1, Lines(r, "rest: stretch: standing in peace"));
         Assert.Equal((int)CombatMode.Magic, r.Caster.ModesSent[^1]);
         var line = Assert.Single(r.Log.Lines, l => l.Contains("rest: mana ", StringComparison.Ordinal));
         Assert.Contains("ended: the vitals are back", line, StringComparison.Ordinal);
@@ -86,7 +108,7 @@ public sealed class FightPullRestTests
     }
 
     [Fact]
-    public void M6_14_under_the_health_floor_with_ample_mana_she_heals_herself_before_the_pull_and_does_not_lie_down()
+    public void M6_14_under_the_health_floor_with_ample_mana_she_heals_herself_before_the_pull_and_does_not_wait()
     {
         // Live 2026-11-12, the Cave: 37 of her 46 rests before a pull were for health under 70%, about 39 s each lain down, with the mana near full.
         var (r, spy) = Rig(mana: 100_000, knowsHeal: true);
@@ -102,7 +124,7 @@ public sealed class FightPullRestTests
         Assert.True(scenario.PullHeals >= 1 && scenario.PullHeals <= FightScenario.MaxPullHeals, said);
         Assert.Equal(0, Lines(r, "rest: begins before the next pull: health"));
         Assert.Equal(0, scenario.PullRests);
-        Assert.DoesNotContain(VitalsKeeper.LieCommand.ToString("X8", System.Globalization.CultureInfo.InvariantCulture), string.Join(' ', spy.Calls), StringComparison.OrdinalIgnoreCase);
+        NoPosture(spy);
         Assert.Contains(r.BoltAnswers, _ => true); // then the pull
     }
 
@@ -114,9 +136,10 @@ public sealed class FightPullRestTests
         r.AddTusker(y: 48);
         var scenario = r.Scenario();
 
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
 
-        Assert.Equal(VitalsKeeper.LieCommand, spy.Posture);
+        Assert.True(scenario.PullRestWaiting);
+        NoPosture(spy);
         Assert.Equal(0, scenario.PullHeals);
         Assert.Equal(1, Lines(r, "rest: no "));
         Assert.Equal(1, Lines(r, " does not pay it ("));
@@ -129,28 +152,32 @@ public sealed class FightPullRestTests
         var (r, spy) = Rig(mana: 50);
         var walk = new FightManaTests.Walk();
         var scenario = r.Scenario(walk);
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
 
+        Assert.True(scenario.PullRestWaiting);
         Assert.Equal(0, walk.Legs); // no target in range: the leg waits for the rest
         Assert.Equal(1, scenario.PullRests);
         r.Run(scenario, 300, 0.1, () => walk.Legs > 0);
         Assert.True(walk.Legs > 0, "the walk follows the rest");
+        NoPosture(spy);
     }
 
     [Fact]
-    public void The_first_hit_stands_her_up_and_she_fights_back_no_new_rest_until_the_kill()
+    public void The_first_hit_ends_the_wait_and_she_fights_back_no_new_rest_until_the_kill()
     {
         var (r, spy) = Rig(mana: 50);
         r.Caster.ManaRegenPerSecond = 1;
         var attacker = r.AddTusker(y: 48);
         var scenario = r.Scenario();
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting);
         Assert.Empty(r.BoltAnswers);
 
         r.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Tusker Slave", 4, 0.1, 8, 4, false, 0));
         r.Run(scenario, 10, 0.1, () => r.BoltAnswers.Any());
 
-        Assert.Equal(0u, spy.Posture);
+        Assert.False(scenario.PullRestWaiting);
+        NoPosture(spy);
         Assert.Equal(1, scenario.PullRestsCut);
         Assert.Equal(1, Lines(r, "rest: cut after"));
         Assert.Contains(r.Log.Lines, l => l.Contains("ended: an attack came", StringComparison.Ordinal));
@@ -160,34 +187,38 @@ public sealed class FightPullRestTests
     }
 
     [Fact]
-    public void An_evaded_swing_stands_her_up_too()
+    public void An_evaded_swing_ends_the_wait_too()
     {
         var (r, spy) = Rig(mana: 50);
         r.Caster.ManaRegenPerSecond = 1;
         r.AddTusker(y: 48);
         var scenario = r.Scenario();
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting);
 
         r.R.Server((p, s) => AceM3Writers.EvasionDefenderNotification(p, s, "Tusker Slave"));
-        r.Run(scenario, 2, 0.1, () => spy.Posture == 0);
+        r.Run(scenario, 2, 0.1, () => !scenario.PullRestWaiting);
 
-        Assert.Equal(0u, spy.Posture);
+        Assert.False(scenario.PullRestWaiting);
+        NoPosture(spy);
         Assert.Equal(1, scenario.PullRestsCut);
     }
 
     [Fact]
-    public void A_creature_coming_into_sight_stands_her_up()
+    public void A_creature_coming_into_sight_ends_the_wait()
     {
         var (r, spy) = Rig(mana: 50);
         r.Caster.ManaRegenPerSecond = 1;
         var tusker = r.AddTusker(y: 48);
         var scenario = r.Scenario();
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting);
 
         r.MoveTusker(tusker, y: 30); // 10 m away
-        r.Run(scenario, 2, 0.1, () => spy.Posture == 0);
+        r.Run(scenario, 2, 0.1, () => !scenario.PullRestWaiting);
 
-        Assert.Equal(0u, spy.Posture);
+        Assert.False(scenario.PullRestWaiting);
+        NoPosture(spy);
         Assert.Equal(1, scenario.PullRestsCut);
         Assert.Equal(1, Lines(r, "is in sight 1"));
     }
@@ -204,7 +235,8 @@ public sealed class FightPullRestTests
         Assert.Equal(0, scenario.PullRests);
         Assert.Equal(1, scenario.PullRestsRefused);
         Assert.Equal(1, Lines(r, "rest: refused: mana "));
-        Assert.Equal(0u, spy.Posture);
+        Assert.Equal(0, Lines(r, Waiting));
+        NoPosture(spy);
     }
 
     [Fact]
@@ -214,10 +246,12 @@ public sealed class FightPullRestTests
         r.Caster.ManaRegenPerSecond = 0;
         var walk = new FightManaTests.Walk();
         var scenario = r.Scenario(walk);
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
-        r.Run(scenario, PullRestRule.CapSeconds + 10, 1, () => spy.Posture == 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting);
+        r.Run(scenario, PullRestRule.CapSeconds + 10, 1, () => !scenario.PullRestWaiting);
 
-        Assert.Equal(0u, spy.Posture);
+        Assert.False(scenario.PullRestWaiting);
+        NoPosture(spy);
         Assert.Equal(1, Lines(r, "rest: the bound of"));
         r.Run(scenario, 20, 0.25, () => walk.Legs > 0);
 
@@ -226,25 +260,26 @@ public sealed class FightPullRestTests
     }
 
     [Fact]
-    public void The_fights_stop_during_a_rest_stands_her_up_and_keeps_the_seconds()
+    public void The_fights_stop_during_a_rest_ends_the_wait_and_keeps_the_seconds()
     {
         var (r, spy) = Rig(mana: 50);
         r.Caster.ManaRegenPerSecond = 1;
         var scenario = r.Scenario();
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting);
         r.Run(scenario, 10, 0.1);
 
         scenario.RequestStop(FightStopReason.StopRule);
-        r.Run(scenario, 2, 0.1, () => spy.Posture == 0);
+        r.Run(scenario, 2, 0.1, () => r.Log.Lines.Any(l => l.Contains("ended: the fight was asked to stop", StringComparison.Ordinal)));
 
-        Assert.Equal(0u, spy.Posture);
-        Assert.Contains(r.Log.Lines, l => l.Contains("rest: standing up (the stop key) as the fight ends", StringComparison.Ordinal));
+        NoPosture(spy);
         Assert.Contains(r.Log.Lines, l => l.Contains("ended: the fight was asked to stop", StringComparison.Ordinal));
+        Assert.Equal(1, Lines(r, "rest: stretch: standing in peace"));
         Assert.True(scenario.PullRestSeconds >= 9);
     }
 
     [Fact]
-    public void A_posture_the_controller_cannot_take_rests_standing_in_peace()
+    public void The_wait_needs_no_movement_controller_it_sends_no_key()
     {
         var (r, _) = Rig(mana: 50);
         r.R.Api.Move.Unbind();
@@ -252,7 +287,8 @@ public sealed class FightPullRestTests
         var scenario = r.Scenario();
         r.Run(scenario, 300, 0.1, () => r.BoltAnswers.Any());
 
-        Assert.Equal(1, Lines(r, "rest: the posture lie was not taken"));
+        Assert.Equal(1, Lines(r, Waiting));
+        Assert.Equal(0, Lines(r, "was not taken"));
         Assert.Equal(1, scenario.PullRests);
         Assert.Contains(r.BoltAnswers, _ => true);
     }
@@ -267,7 +303,7 @@ public sealed class FightPullRestTests
 
         Assert.Contains(r.BoltAnswers, _ => true);
         Assert.Equal(0, scenario.PullRests);
-        Assert.Equal(0u, spy.Posture);
+        NoPosture(spy);
         Assert.Equal(0, Lines(r, "rest: "));
     }
 
@@ -291,21 +327,22 @@ public sealed class FightPullRestTests
     }
 
     [Fact]
-    public void A_character_who_knows_the_dance_sits_for_stamina_stands_presses_and_sits_again_to_the_top_M6_7_AD()
+    public void A_character_who_knows_the_dance_waits_for_stamina_presses_and_waits_again_to_the_top_M6_7_AD()
     {
         var (r, spy) = Dancer(mana: 50, stamina: 1);
         r.AddTusker(y: 48); // 28 m off: over the 24 m of sight
         var scenario = r.Scenario();
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
-        Assert.Equal(VitalsKeeper.LieCommand, spy.Posture);
-        Assert.Empty(r.DanceAnswers); // the stamina is the input: she sits first
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting);
+        Assert.Empty(r.DanceAnswers); // the stamina is the input: she waits first
 
         r.Run(scenario, PullRestRule.CapSeconds, 0.1, () => r.DanceAnswers.Any());
         Assert.True(r.Caster.Stamina >= 0.3 * MaxStamina(r), $"the press came near a full bar: {r.Caster.Stamina} left of {MaxStamina(r)}");
         Assert.Contains((int)CombatMode.Magic, r.Caster.ModesSent);
-        Assert.Contains("0x41000003 down", spy.Calls);
-        r.Run(scenario, 60, 0.1, () => spy.Posture != 0);
-        Assert.Equal(VitalsKeeper.LieCommand, spy.Posture); // and she sits again
+        r.Run(scenario, 60, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting); // and she waits again
+        Assert.True(Lines(r, Waiting) >= 2);
+        NoPosture(spy);
 
         r.Run(scenario, PullRestRule.CapSeconds, 0.1, () => r.BoltAnswers.Any());
         var line = Assert.Single(r.Log.Lines, l => l.Contains("rest: mana ", StringComparison.Ordinal));
@@ -327,7 +364,7 @@ public sealed class FightPullRestTests
         r.Run(scenario, 10, 0.1, () => r.DanceAnswers.Any());
 
         Assert.True(r.DanceAnswers.Count() == 1, string.Join("\n", r.Log.Lines.TakeLast(12)));
-        Assert.Equal(0u, spy.Posture);
+        NoPosture(spy);
         Assert.DoesNotContain((int)CombatMode.NonCombat, r.Caster.ModesSent);
     }
 
@@ -338,28 +375,31 @@ public sealed class FightPullRestTests
         r.Caster.FizzleNext(s => VitalsMeans.StaminaToManaSelf.Contains(s.Id), 2);
         r.AddTusker(y: 48);
         var scenario = r.Scenario();
-        r.Run(scenario, 30, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 30, 0.1, () => scenario.PullRestWaiting);
 
         Assert.True(Lines(r, "it did not land, and the rest goes on by the regeneration") == 1, string.Join("\n", r.Log.Lines.TakeLast(12)));
-        Assert.Equal(VitalsKeeper.LieCommand, spy.Posture);
+        Assert.True(scenario.PullRestWaiting);
+        NoPosture(spy);
         Assert.Equal(0, scenario.PullRestsCut);
         Assert.True(scenario.PullRestPressNet <= 0);
     }
 
     [Fact]
-    public void A_creature_in_sight_stands_her_up_before_the_press_M6_7_AD()
+    public void A_creature_in_sight_ends_the_wait_before_the_press_M6_7_AD()
     {
         var (r, spy) = Dancer(mana: 50, stamina: 1);
         var tusker = r.AddTusker(y: 48);
         var scenario = r.Scenario();
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting);
 
         r.MoveTusker(tusker, 30); // 10 m off
         r.Run(scenario, 5, 0.1, () => scenario.PullRestsCut > 0);
 
         Assert.Equal(1, scenario.PullRestsCut);
         Assert.Empty(r.DanceAnswers);
-        Assert.Equal(1, Lines(r, "she stands and fights back"));
+        Assert.Equal(1, Lines(r, "she takes the magic mode and fights back"));
+        NoPosture(spy);
     }
 
     [Fact]
@@ -376,7 +416,7 @@ public sealed class FightPullRestTests
     }
 
     [Fact]
-    public void With_Mana_Potions_held_she_drinks_before_the_pull_and_never_lies_down_M6_8()
+    public void With_Mana_Potions_held_she_drinks_before_the_pull_and_does_not_wait_M6_8()
     {
         var (r, spy) = Rig(mana: 50, manaPotions: 40);
         r.AddTusker(y: 48);
@@ -384,7 +424,8 @@ public sealed class FightPullRestTests
         r.Run(scenario, 300, 0.1, () => r.BoltAnswers.Any());
 
         Assert.Contains(r.BoltAnswers, _ => true);
-        Assert.DoesNotContain(spy.Calls, c => c.Contains("down", StringComparison.Ordinal)); // no posture: the potion is no rest
+        NoPosture(spy); // the potion is no rest
+        Assert.Equal(0, Lines(r, Waiting));
         Assert.Equal(0, scenario.PullRests);
         Assert.True(scenario.PullRestPotions >= 1, "a potion stood in for the rest");
         Assert.Equal(scenario.PullRestPotions, r.Caster.PotionsDrunk);
@@ -402,10 +443,11 @@ public sealed class FightPullRestTests
         var (r, spy) = Rig(mana: 50, manaPotions: 1);
         r.AddTusker(y: 48);
         var scenario = r.Scenario();
-        r.Run(scenario, 30, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 30, 0.1, () => scenario.PullRestWaiting);
 
         Assert.Equal(1, scenario.PullRestPotions);
-        Assert.Equal(VitalsKeeper.LieCommand, spy.Posture); // none left: she lies down as before
+        Assert.True(scenario.PullRestWaiting); // none left: she waits on her feet
+        NoPosture(spy);
         Assert.Equal(1, scenario.PullRests);
     }
 
@@ -415,9 +457,10 @@ public sealed class FightPullRestTests
         var (r, spy) = Rig(mana: 50, manaPotions: 40, potionRule: false);
         r.AddTusker(y: 48);
         var scenario = r.Scenario();
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
 
-        Assert.Equal(VitalsKeeper.LieCommand, spy.Posture);
+        Assert.True(scenario.PullRestWaiting);
+        NoPosture(spy);
         Assert.Equal(0, scenario.PullRestPotions);
         Assert.Equal(0, Lines(r, "rest: potion:"));
     }
@@ -435,7 +478,7 @@ public sealed class FightPullRestTests
         Assert.Equal(0, Lines(r, "Mana Potions are set aside"));
         Assert.True(scenario.PullRestPotions >= 1);
         Assert.Equal(0, scenario.PullRests);
-        Assert.DoesNotContain(spy.Calls, c => c.Contains("down", StringComparison.Ordinal));
+        NoPosture(spy);
     }
 
     [Fact]
@@ -460,7 +503,7 @@ public sealed class FightPullRestTests
         Assert.Equal(0, Lines(r, "Mana Potions are set aside"));
         Assert.Equal(0, Lines(r, "restores 0 points"));
         Assert.Equal(0, scenario.PullRests);
-        Assert.DoesNotContain(spy.Calls, c => c.Contains("down", StringComparison.Ordinal));
+        NoPosture(spy);
         var line = Math.Ceiling(after * 0.75);
         Assert.Equal(1 + (int)Math.Ceiling((line - 75) / 25), r.Caster.PotionsDrunk); // on to the line of the maximum she has now, not of the one the plan was made on
     }
@@ -489,7 +532,7 @@ public sealed class FightPullRestTests
         Assert.Equal(0, r.Caster.PotionsDrunk);
         Assert.Equal(0, scenario.PullRests);
         Assert.Equal(0, Lines(r, "rest: potion:"));
-        Assert.DoesNotContain(spy.Calls, c => c.Contains("down", StringComparison.Ordinal));
+        NoPosture(spy);
     }
 
     [Fact]
@@ -508,11 +551,11 @@ public sealed class FightPullRestTests
         var over = PullRestRule.Decide(new PullRestInput(80, 100, 100, 100, inUse, 0.25, 60, 100));
         Assert.False(over.Wanted); // mana 80% and stamina 60%: the pull goes
         var mana = PullRestRule.Decide(new PullRestInput(40, 100, 100, 100, inUse, 0.25, 60, 100));
-        Assert.Equal((true, 75u, 60u), (mana.Wanted, mana.ManaTarget, mana.StaminaTarget)); // to the line, not to the until share
+        Assert.Equal((true, 75u, 15u), (mana.Wanted, mana.ManaTarget, mana.StaminaTarget)); // to the line, not to the until share; M6 rest dance: the stamina's own line 15, not the 60 she began with (docs/session.md section 211)
         var stamina = PullRestRule.Decide(new PullRestInput(80, 100, 100, 100, inUse, 0.25, 10, 100));
         Assert.Equal((true, 80u, 15u), (stamina.Wanted, stamina.ManaTarget, stamina.StaminaTarget));
         var health = PullRestRule.Decide(new PullRestInput(80, 100, 50, 100, inUse, 0.25, 60, 100));
-        Assert.Equal((true, 80u, 60u, 90u), (health.Wanted, health.ManaTarget, health.StaminaTarget, health.HealthTarget)); // a rest for health waits for no mana and no stamina
+        Assert.Equal((true, 80u, 15u, 90u), (health.Wanted, health.ManaTarget, health.StaminaTarget, health.HealthTarget)); // a rest for health waits for no mana and no stamina (M6 rest dance: the stamina's line 15, met at 60)
     }
 
     [Theory]
@@ -545,6 +588,170 @@ public sealed class FightPullRestTests
         Assert.Single(r.DanceAnswers); // the stamina is under its share after the press: the potions take over
         Assert.True(r.Caster.PotionsDrunk >= 1);
         Assert.Equal(0, scenario.PullRests);
-        Assert.DoesNotContain(spy.Calls, c => c.Contains("down", StringComparison.Ordinal));
+        NoPosture(spy);
+    }
+
+    // ---- M6 rest dance (docs/session.md section 211; run 15, cache/m6/sprint/run15/step3-levelup.log 12:59:24 to 13:00:24 UTC): at level 73 she lay down to recharge though her spells refill her far faster.
+
+    /// <summary>The policy's pull rule of run 15 for Qwinnie (mana 33%, health 66%, no stamina line, no bar, to the lines) on the Burrow's posture and reach.</summary>
+    private static GroundPullRest PolicyRule() => NoFullBar("tusker-burrow").PullRest! with { ManaPercent = 33, HealthPercent = 66, UntilPercent = 66, StaminaPercent = 0, FullPercent = 0, Potions = false, PotionManaPercent = 0, PotionStaminaPercent = 0, ToFloors = true };
+
+    /// <summary>
+    /// Run 15's case on the rig: a level 73 book (every level of Stamina to Mana Self and Revitalize Self, Meditative Trance and Robustification in it; Heal Self to Adja's Intervention with <paramref name="knowsHeal"/>), the fight's refill
+    /// on (<see cref="FightOptions.DefaultStaminaFullPercent"/>), no potions; the stamina's maximum raised to her 400 (the vital's ranks), the rig's regeneration at the live rest's (4.25 stamina and 0.5 mana a second lying).
+    /// </summary>
+    private static (FightManaTests.Rig Rig, C2VitalsRig.PostureSpy Spy) HighBook(uint mana, uint stamina, bool knowsHeal = false, int staminaFull = FightOptions.DefaultStaminaFullPercent)
+    {
+        var (r, spy) = Rig(mana: mana, knowsDance: true, knowsHeal: knowsHeal, staminaFull: staminaFull, pullRule: PolicyRule());
+        var q = r.R.H.State.Self.Qualities;
+        q.Ints[PlayerQualities.LevelProperty] = 73;
+        Assert.True(GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var life, out _));
+        var skill = q.Skills[MageTemplate.LifeMagic];
+        q.Skills[MageTemplate.LifeMagic] = skill with { Ranks = (ushort)(skill.Ranks + (385 - (int)life)) }; // her Life Magic 385 (tools\fight-sim.ps1 matchup 11540 --her Qwinnie): the level VII self spells cast at the chance
+        var ranks = (uint)MageTemplate.TargetOf(MageStatKind.Vital, MageTemplate.MaxStamina)!.Ranks;
+        var max = MaxStamina(r);
+        r.R.Raw(AceWireWriters.PrivateUpdateVital(1, MageTemplate.MaxStamina, ranks + (400 - max), 0, 0, stamina));
+        r.Caster.SetVitals(mana, stamina);
+        r.R.Tick();
+        Assert.Equal(400u, MaxStamina(r));
+        r.Caster.ManaRegenPerSecond = 0.5;
+        r.Caster.StaminaRegenPerSecond = 4.25;
+        return (r, spy);
+    }
+
+    [Fact]
+    public void M6_rest_dance_a_high_book_under_the_mana_line_presses_now_and_refills_by_Revitalize_Self_and_does_not_wait()
+    {
+        var (r, spy) = HighBook(mana: 111, stamina: 324); // run 15 at 12:59:40: mana 111 under the 33% line, stamina 324 of 400, under the press share 360
+        r.AddTusker(y: 48); // 28 m off: in the bolt's 30 m, over the 24 m of sight
+        var scenario = r.Scenario();
+        r.Run(scenario, 120, 0.1, () => r.BoltAnswers.Any());
+
+        var said = string.Join("\n", r.Log.Lines.Where(l => l.Contains("rest", StringComparison.Ordinal) || l.Contains("mana: ", StringComparison.Ordinal)).Select(l => l.Length > 400 ? l[..400] : l));
+        Assert.True(r.BoltAnswers.Any(), said);
+        NoPosture(spy);
+        Assert.Equal(0, scenario.PullRests);
+        Assert.True(Lines(r, "rest: by spells: check before: the press: " + PullRestSpells.PressCovers) == 1, said);
+        var press = r.DanceAnswers.First();
+        Assert.Equal(VitalsMeans.StaminaToManaSelf[^1], press.Spell); // Meditative Trance, the level that nets the most
+        var dance = Assert.Single(r.Log.Lines, l => l.Contains("mana: the dance: Meditative Trance", StringComparison.Ordinal));
+        var at = uint.Parse(System.Text.RegularExpressions.Regex.Match(dance, @"stamina (\d+) of 400").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(at < 360, dance); // pressed from about 324 (the rig's regeneration ticks on): no wait for the share of 400
+        Assert.Equal(1, Lines(r, "rest: by spells: check after: the press landed"));
+        Assert.Equal(1, scenario.PullSpellPresses);
+        var refill = r.RevitalizeAnswers.First();
+        Assert.True(refill.At > press.At && refill.At < r.BoltAnswers.First().At, said); // the fight's own refill, before the bolt
+        Assert.Contains(r.Log.Lines, l => l.Contains("mana: revitalize: ", StringComparison.Ordinal) && l.Contains("whole roll fits", StringComparison.Ordinal)); // its no-overheal check stands
+        Assert.Equal(0, Lines(r, "rest: begins before the next pull"));
+    }
+
+    [Fact]
+    public void M6_rest_dance_the_rests_own_press_does_not_hold_her_waiting_for_the_stamina_she_began_with()
+    {
+        // No refill (the rest is the only means): she waits to the share, presses once, and the mana is at the line; run 15 then lay 31.7 s more for the 324 the rest began with.
+        var (r, spy) = HighBook(mana: 111, stamina: 324, staminaFull: 0);
+        r.AddTusker(y: 48);
+        var scenario = r.Scenario();
+        r.Run(scenario, 120, 0.1, () => r.BoltAnswers.Any());
+
+        var said = string.Join("\n", r.Log.Lines.Where(l => l.Contains("rest", StringComparison.Ordinal)).Select(l => l.Length > 400 ? l[..400] : l));
+        Assert.True(r.BoltAnswers.Any(), said);
+        Assert.Equal(1, scenario.PullRests);
+        Assert.True(Lines(r, Waiting) == 1, said); // once: no second stretch after the press
+        NoPosture(spy);
+        Assert.Equal(1, scenario.PullRestPressesSent);
+        var line = Assert.Single(r.Log.Lines, l => l.Contains("rest: mana ", StringComparison.Ordinal));
+        Assert.Contains("ended: the vitals are back", line, StringComparison.Ordinal);
+        Assert.True(r.Caster.Stamina < 324, $"the rest ended under the stamina it began with: {r.Caster.Stamina}");
+        Assert.InRange(scenario.PullRestSeconds, 0, ((360 - 324) / 4.25) + 10); // the stretch to the share and the press, no second stretch
+        Assert.Equal(1, Lines(r, "rest: by spells: none: " + PullRestSpells.NoRefill));
+    }
+
+    [Fact]
+    public void M6_rest_dance_a_health_rest_whose_mana_does_not_pay_the_heal_presses_then_heals()
+    {
+        // 12:59:24 UTC: mana 158 of 417 did not pay Adja's Intervention over the pull's 138, and the rest would have lain for the health.
+        var (r, spy) = HighBook(mana: 100_000, stamina: 318, knowsHeal: true);
+        var keep = (uint)Math.Ceiling(MaxMana(r) * 33 / 100.0);
+        r.Caster.SetVitals(keep + 5, 318); // over the pull's line, short of any Heal Self over it
+        r.Caster.SetHealth(108); // of 170: under the 66% line (112), over the emergency's 60% (102)
+        r.R.Tick();
+        r.AddTusker(y: 48);
+        var scenario = r.Scenario();
+        r.Run(scenario, 120, 0.1, () => r.BoltAnswers.Any());
+
+        var said = string.Join("\n", r.Log.Lines.Where(l => l.Contains("rest", StringComparison.Ordinal) || l.Contains("heal", StringComparison.OrdinalIgnoreCase)).Select(l => l.Length > 400 ? l[..400] : l));
+        Assert.True(r.BoltAnswers.Any(), said);
+        Assert.True(Lines(r, " does not pay it (") == 1 && Lines(r, "the mana first by spells, then the heal") == 1, said);
+        Assert.Equal(1, Lines(r, "rest: by spells: check before: the press: "));
+        Assert.True(scenario.PullHeals >= 1, said);
+        var pressAt = r.DanceAnswers.First().At;
+        Assert.True(r.Caster.Answered.Any(a => VitalsMeans.HealSelf.Contains(a.Spell) && a.At > pressAt), said); // the press, then the heal
+        Assert.Equal(0, scenario.PullRests);
+        NoPosture(spy);
+    }
+
+    [Fact]
+    public void M6_rest_dance_a_low_book_of_Stamina_to_Mana_I_and_no_Revitalize_Self_waits_standing_for_the_stamina()
+    {
+        // The low rungs' recharge: no spell gives the stamina back, so she waits on her feet for it; the refill is on, but there is no Revitalize Self to cast.
+        var (r, spy) = Rig(mana: 50, knowsRevitalize: false, alsoKnown: [VitalsMeans.StaminaToManaSelf[0]], staminaFull: FightOptions.DefaultStaminaFullPercent);
+        r.R.H.State.Self.Qualities.Skills.Remove(MageTemplate.ManaConversion);
+        r.R.H.State.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 10;
+        r.Caster.SetVitals(50, 1);
+        r.R.Tick();
+        r.Caster.ManaRegenPerSecond = 0.25;
+        r.Caster.StaminaRegenPerSecond = 1.5;
+        r.AddTusker(y: 48);
+        var scenario = r.Scenario();
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+
+        var said = string.Join("\n", r.Log.Lines.Where(l => l.Contains("rest", StringComparison.Ordinal)).Select(l => l.Length > 400 ? l[..400] : l));
+        Assert.True(scenario.PullRestWaiting, said);
+        NoPosture(spy);
+        Assert.Equal(1, scenario.PullRests);
+        Assert.Equal(1, Lines(r, "rest: by spells: none: " + PullRestSpells.NoRefill));
+        Assert.Equal(0, Lines(r, "rest: by spells: check before"));
+        Assert.Empty(r.RevitalizeAnswers);
+    }
+
+    /// <summary>The ways a rest before a pull runs, each to its end; a row is (mana, 0 for full; stamina; knows the dance; mana regeneration a second; an attack in the wait; the rule's stamina floor in percent).</summary>
+    public static TheoryData<string, uint, uint, bool, double, bool, int> RestWays => new()
+    {
+        { "mana to the target", 50, 100, false, 5, false, 0 },
+        { "the dance's press cycle", 50, 1, true, 0.25, false, 0 },
+        { "a wait that gains nothing, to its bound", 50, 100, false, 0, false, 0 },
+        { "a wait cut by a hit", 50, 100, false, 1, true, 0 },
+        { "a wait for a stamina floor", 0, 1, false, 5, false, 50 },
+    };
+
+    [Theory]
+    [MemberData(nameof(RestWays))]
+    public void No_rest_before_a_pull_ever_sends_a_crouch_sit_or_lie_command(string way, uint mana, uint stamina, bool dance, double regen, bool hit, int staminaFloor)
+    {
+        var floor = staminaFloor > 0 ? NoFullBar("tusker-burrow").PullRest! with { StaminaPercent = staminaFloor, Potions = false, PotionManaPercent = 0, PotionStaminaPercent = 0 } : null;
+        var (r, spy) = dance ? Dancer(mana, stamina) : Rig(mana: 50, pullRule: floor);
+        if (!dance)
+        {
+            r.Caster.SetVitals(mana == 0 ? MaxMana(r) : mana, Math.Min(stamina, MaxStamina(r)));
+            r.R.Tick();
+            r.Caster.StaminaRegenPerSecond = 1.5;
+        }
+
+        r.Caster.ManaRegenPerSecond = regen;
+        r.AddTusker(y: 48);
+        var scenario = r.Scenario();
+        r.Run(scenario, 30, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting, way);
+        if (hit)
+        {
+            r.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Tusker Slave", 4, 0.1, 8, 4, false, 0));
+        }
+
+        r.Run(scenario, PullRestRule.CapSeconds + 60, 0.5, () => r.BoltAnswers.Any() || Lines(r, "rest: the bound of") > 0);
+
+        Assert.True(Lines(r, Waiting) >= 1, way);
+        Assert.Equal(Lines(r, Waiting), Lines(r, "rest: stretch: standing in peace"));
+        NoPosture(spy);
     }
 }

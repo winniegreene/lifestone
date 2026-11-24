@@ -173,7 +173,7 @@ public sealed class IndoorSteeringDatTests(DatSetFixture fixture, ITestOutputHel
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"gate: reversals outside corner pairs {reversalsPerMetre:0.0000}/m (max {MaxReversalsPerMetre:0.0000}; raw {tally.Reversals / tally.Metres:0.0000}/m), flips {flipsPerMetre:0.0000}/m (max {maxFlipsPerMetre:0.0000})"));
         Assert.Empty(failures);
         Assert.Equal(tally.Swings, tally.SwingLines.Count); // D134 step 4: each swing logged once, with where it happened
-        Assert.All(tally.SwingLines, l => Assert.Matches(@"^INFO  \[wayfinding\] swing: .* name=den-\d+-[0-9A-F]{4} at=""0x0105[0-9A-F]{4} \[[-\d.]+ [-\d.]+ [-\d.]+\]"" heading=\d+ progress_m=[\d.]+ route_m=[\d.]+ next=\d+ aim=\d+ aim_at=""0x0105[0-9A-F]{4} \[[-\d.]+ [-\d.]+ [-\d.]+\]"" corner=(none|approach|turning) reversals=\d+ flips=\d+$", l));
+        Assert.All(tally.SwingLines, l => Assert.Matches(@"^INFO  \[wayfinding\] swing: .* name=den-\d+-[0-9A-F]{4} at=""0x0105[0-9A-F]{4} \[[-\d.]+ [-\d.]+ [-\d.]+\]"" heading=\d+ progress_m=[\d.]+ route_m=[\d.]+ next=\d+ aim=\d+ aim_at=""0x0105[0-9A-F]{4} \[[-\d.]+ [-\d.]+ [-\d.]+\]"" corner=(none|approach|turning|arc) reversals=\d+ flips=\d+$", l));
         Assert.True(reversalsPerMetre <= MaxReversalsPerMetre, tally.ToString());
         Assert.True(flipsPerMetre <= maxFlipsPerMetre, tally.ToString());
     }
@@ -528,7 +528,7 @@ internal sealed class IndoorRig : INavCreatureFeed
 {
     private readonly List<Vector2> _track = [];
 
-    public IndoorRig(LandblockCellSet cells, float maxLean, uint startCell, Vector2 start, float heading, bool withFeed = false)
+    public IndoorRig(LandblockCellSet cells, float maxLean, uint startCell, Vector2 start, float heading, bool withFeed = false, NavRunnerOptions? options = null, ILogSink? log = null)
     {
         H = new ActionHarness(offline: true);
         Body = new S5KinematicBody(start.X, start.Y, heading);
@@ -536,7 +536,7 @@ internal sealed class IndoorRig : INavCreatureFeed
         H.Api.Move.Bind(Body, false);
         Graph = new RoomGraph(cells, maxLean);
         Source = new RoomPathSource(Graph);
-        Runner = new NavRunner(H.Api.Move, Indoor, Source, creatures: withFeed ? this : null);
+        Runner = new NavRunner(H.Api.Move, Indoor, Source, options: options, log: log, creatures: withFeed ? this : null);
     }
 
     public ActionHarness H { get; }

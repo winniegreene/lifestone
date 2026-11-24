@@ -15,6 +15,11 @@ public readonly record struct LayeredSpellDesc(ushort SpellId, ushort Layer);
 /// <param name="Layer">The layer ACE writes (always 0, "unused?" in ACE).</param>
 public readonly record struct MagicUpdateSpellEvent(ushort SpellId, ushort Layer);
 
+/// <summary>GameEvent 0x01A8 MagicRemoveSpell (retail gap S09): a spell removed from the spellbook (ACE <c>GameEventMagicRemoveSpell</c>, the answer to GameAction 0x01A8).</summary>
+/// <param name="SpellId">The spell id.</param>
+/// <param name="Layer">The layer ACE writes (always 0, "unused?" in ACE).</param>
+public readonly record struct MagicRemoveSpellEvent(ushort SpellId, ushort Layer);
+
 /// <summary>GameEvent 0x02C3 MagicRemoveEnchantment: an enchantment ended or was removed, with its chat line and sound.</summary>
 /// <param name="SpellId">The spell id.</param>
 /// <param name="Layer">The layer.</param>

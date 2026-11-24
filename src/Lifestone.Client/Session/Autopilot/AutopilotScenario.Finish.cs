@@ -1,0 +1,517 @@
+using System.Globalization;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+
+namespace Lifestone.Client.Session.Autopilot;
+
+/// <summary>
+/// The level stop's hold (<c>--autopilot-finish</c>, docs/session.md section 213): while an end goal the option names is open (<see cref="FinishRule"/>), the level rule of <see cref="StopDue"/> is not due. Under the
+/// hold she works the goals: a step that can start now ends the fight in the next lull and starts at the cycle's check; while every goal waits, she hunts. This file reads the rule's inputs from the live state,
+/// names at the run's start a goal the launch cannot reach, and writes the hold's lines.
+/// </summary>
+public sealed partial class AutopilotScenario
+{
+    /// <summary>The seconds one read of the finish rule stands for (Lifestone's own: the stop rules are read many times a frame, and no goal moves faster than an errand's end).</summary>
+    public const double FinishReadSeconds = 1;
+
+    /// <summary>The seconds an unanswered house status is waited for under the hold before the HouseQuery is sent again (Lifestone's own; the villa stays open the whole time).</summary>
+    public const double FinishReadWaitSeconds = 60;
+
+    /// <summary>The prefix of the hold's log lines.</summary>
+    public const string FinishLinePrefix = "autopilot finish: ";
+
+    private FinishVerdict? _finish;
+    private FinishVerdict? _finishWatched; // the verdict FinishWatch last looked at: one read is worded once
+    private double _finishAt = double.NaN;
+    private double _finishStatusUnreadAt = double.NaN; // when the hold first read the house status unread; NaN while read
+    private double _finishHeldAt = double.NaN;
+    private string? _finishHeldFields; // the fields of the standing hold as last logged; null while no hold stands
+    private string? _finishHeldTokens; // each goal's reason token under the standing hold, as last logged
+    private FinishGoals _finishStayedFor; // every goal a hold of this run stood for
+    private bool _levelStopDue; // the level rule was read due: it stays due for the run, so a goal that opens later holds nothing
+    private string? _finishHoldPlain;
+    private bool _finishStartRead; // the run's first read of the goals was made (FinishStartOnce)
+    private bool _finishStartUnread; // that read left the villa unread (the pack, the house status): FinishWatch reads again until it is read
+    private readonly HashSet<FinishGoals> _finishUnreachableSaid = []; // the goals named out of reach or off in a WARN, each once a run
+    private int _finishRollSpendCycle = -1; // the cycle whose check last owed a spend for the wand's roll
+    private readonly HashSet<string> _finishWorkHeld = new(StringComparer.Ordinal); // the work the hold asked for that started nothing, each villa step it started, and an errand that was cut or ended still callable: not asked by the hold again until a town trip ends or a set-aside passes
+    private double _finishWorkReadAt = double.NaN;
+    private FinishWork? _finishWork; // the fight's last read of the work that can start now
+    private string? _finishWorkWaitLogged;
+    private string? _errandDueWhy; // why the fight ended for an errand: the hold's work, else null (a ladder errand due at a level-up)
+
+    /// <summary>A step of a held goal that can start now.</summary>
+    /// <param name="Goal">The goal.</param>
+    /// <param name="Key">The step: a quest's key, or a villa step's set-aside key.</param>
+    /// <param name="Why">Why it can start, for the log.</param>
+    private sealed record FinishWork(FinishGoals Goal, string Key, string Why);
+
+    /// <summary>
+    /// The hold in a player's words while it stands (<see cref="AutopilotPlain.FinishHold"/>), else null: also null once a stop request, the minutes rule or the final way home has taken over. <see cref="FinishWatch"/>
+    /// reads its counts again every <see cref="FinishReadSeconds"/>.
+    /// </summary>
+    public string? FinishHoldPlain => _stopAsked is null && _finalStop is null && !MinutesDue() ? _finishHoldPlain : null;
+
+    /// <summary>True while the level stop is held for an open end goal.</summary>
+    public bool FinishHolds => _finishHeldFields is not null;
+
+    /// <summary>The level rule: her level has reached the stop level and no asked end goal is open. Once due it stays due.</summary>
+    private bool LevelStopDue(IGameSessionView session, int level)
+    {
+        if (_levelStopDue)
+        {
+            return true;
+        }
+
+        if (_options.Finish != FinishGoals.None)
+        {
+            FinishStartOnce(session, level);
+            var verdict = FinishRead(session, level, fresh: false);
+            if (verdict.Holds)
+            {
+                FinishHeld(verdict, level);
+                return false;
+            }
+
+            FinishNotHeld(verdict, level);
+        }
+
+        _levelStopDue = true;
+        return true;
+    }
+
+    /// <summary>
+    /// Each tick. At the run's first read of her level: a goal the launch cannot reach (out of reach at the stop level, or switched off) is named in one WARN, so a wrong launch is seen at once and not first at the stop.
+    /// While the hold stands: its sentence and its change lines from a read at most <see cref="FinishReadSeconds"/> old, and an unanswered house status asked again. It releases nothing: the stop rules do.
+    /// </summary>
+    private void FinishWatch(IGameSessionView session)
+    {
+        if (_options.Finish == FinishGoals.None || !session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level))
+        {
+            return;
+        }
+
+        FinishStartOnce(session, level);
+        if (_finishStartUnread)
+        {
+            var read = FinishRead(session, level, fresh: false); // a goal that reads out of reach or off now is warned by the read itself
+            _finishStartUnread = FinishUnread(read);
+            if (!_finishStartUnread)
+            {
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}start: the villa is read now at level {level}: {read.Fields}: {read.Clauses}"));
+            }
+        }
+
+        if (_finishHeldFields is null || FinishHoldPlain is null)
+        {
+            return;
+        }
+
+        var verdict = FinishRead(session, level, fresh: false);
+        if (!ReferenceEquals(verdict, _finishWatched) && verdict.Holds)
+        {
+            FinishHeld(verdict, level);
+        }
+
+        _finishWatched = verdict;
+        FinishStatusAgain(session);
+    }
+
+    private void FinishStartOnce(IGameSessionView session, int level)
+    {
+        if (_finishStartRead)
+        {
+            return;
+        }
+
+        var verdict = FinishRead(session, level, fresh: true);
+        _finishStartRead = true;
+        _finishStartUnread = FinishUnread(verdict);
+        var stop = _options.Level > 0 ? _options.Level.ToString(CultureInfo.InvariantCulture) : "none";
+        if (verdict.Unreachable.Count == 0)
+        {
+            var reach = _finishStartUnread ? "no asked goal reads out of reach yet, and the villa is not read yet (it is read again until it is, and warned then if this run cannot finish it)" : "every asked goal is in reach of this run";
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}start: level {level}, --autopilot-level={stop}, {AutopilotOptions.FinishOption}={FinishRule.Text(_options.Finish)}: {reach}: {verdict.Fields}: {verdict.Clauses}"));
+            return;
+        }
+
+        _finishUnreachableSaid.UnionWith(verdict.Unreachable.Select(g => g.Goal));
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}start: level {level}, --autopilot-level={stop}, {AutopilotOptions.FinishOption}={FinishRule.Text(_options.Finish)}: this run cannot finish {string.Join(", ", verdict.Unreachable.Select(g => g.Name))} as it was launched, and its level stop will not wait for them: {string.Join("; ", verdict.Unreachable.Select(g => g.Clause))}"));
+        _story.Add(_clock, AutopilotPlain.FinishUnreachable(verdict));
+    }
+
+    /// <summary>True while the villa's goal cannot be decided: the pack or the house status is unread.</summary>
+    private static bool FinishUnread(FinishVerdict verdict) => verdict.Goals.Any(g => g is { Goal: FinishGoals.Villa, End: FinishEnd.Open, Token: "pack-unread" or "status-unread" });
+
+    /// <summary>A goal that first reads out of reach or off after the run's start read (the villa once its pack and status are read, the wand's band passing undone) is named in one WARN then, not first at the stop.</summary>
+    private void FinishUnreachableLater(FinishVerdict verdict, int level)
+    {
+        if (!_finishStartRead)
+        {
+            return; // the start's own line names them
+        }
+
+        var late = verdict.Unreachable.Where(g => _finishUnreachableSaid.Add(g.Goal)).ToList();
+        if (late.Count == 0)
+        {
+            return;
+        }
+
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}level {level}, --autopilot-level={_options.Level}, {AutopilotOptions.FinishOption}={FinishRule.Text(_options.Finish)}: this run cannot finish {string.Join(", ", late.Select(g => g.Name))}, read after its start, and its level stop will not wait for them: {string.Join("; ", late.Select(g => g.Clause))}"));
+        _story.Add(_clock, AutopilotPlain.FinishUnreachable(new FinishVerdict(late)));
+    }
+
+    /// <summary>True while the last read of the rule (at most <see cref="FinishReadSeconds"/> old) has <paramref name="goal"/> open, with <paramref name="token"/> as its reason when one is given.</summary>
+    private bool FinishOpen(IGameSessionView session, FinishGoals goal, string? token = null) =>
+        session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level)
+        && FinishRead(session, level, fresh: false).Goals.Any(g => g.Goal == goal && g.End == FinishEnd.Open && (token is null || g.Token == token));
+
+    /// <summary>Under the hold with the house status unread past <see cref="FinishReadWaitSeconds"/>: the session's HouseQuery is sent again (<see cref="VillaWatch"/>), once a wait, so the villa never waits on a lost answer.</summary>
+    private void FinishStatusAgain(IGameSessionView session)
+    {
+        if (!_options.Finish.HasFlag(FinishGoals.Villa) || !VillaOn || session.State.HouseStatus != HouseOwnership.Unknown)
+        {
+            _finishStatusUnreadAt = double.NaN;
+            return;
+        }
+
+        if (double.IsNaN(_finishStatusUnreadAt))
+        {
+            _finishStatusUnreadAt = _clock;
+            return;
+        }
+
+        if (_clock - _finishStatusUnreadAt >= FinishReadWaitSeconds && VillaMemory.For(session.State).Queried)
+        {
+            _finishStatusUnreadAt = _clock;
+            VillaMemory.For(session.State).Queried = false;
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the house status is unanswered after {FinishReadWaitSeconds:0} s under the hold: the HouseQuery is sent again; the villa stays open"));
+        }
+    }
+
+    /// <summary>The level the villa's purchase asks, for a scripted test whose climber stands under it; null reads the block's own (<see cref="VillaBlock.MinLevel"/>).</summary>
+    internal int? VillaMinLevelForTest { get; set; }
+
+    /// <summary>A rig's start level for the villa schedule (<see cref="VillaInput.FromLevel"/>), or null: the rig's low villa level, else <see cref="VillaSchedule.FromLevel"/>.</summary>
+    internal int? VillaFromLevelForTest { get; set; }
+
+    private int VillaMinLevel => VillaMinLevelForTest ?? VillaFacts.Block1401.MinLevel;
+
+    /// <summary>The rule's verdict from the live state; one read stands for <see cref="FinishReadSeconds"/> unless <paramref name="fresh"/>.</summary>
+    private FinishVerdict FinishRead(IGameSessionView session, int level, bool fresh)
+    {
+        if (!fresh && _finish is { } last && _clock - _finishAt < FinishReadSeconds)
+        {
+            return last;
+        }
+
+        var asked = _options.Finish;
+        var loop = _options.Job == AutopilotJob.LevelUp && _options.Task.Kind == AutopilotTaskKind.Job;
+        var packRead = session.State.Self.Inventory.IsKnown;
+        var wand = new FinishWand(false, null, false);
+        if (loop && asked.HasFlag(FinishGoals.Wand))
+        {
+            var runs = _options.LadderQuests && _options.Quests.Allows(FinishRule.WandKey);
+            var call = runs ? WandCall() : null;
+            wand = new(runs, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(call.Quest).Cell >> 16, _context.Routes) is not null, call is { Runs: true } ? ErrandRoll(FinishRule.WandKey)?.Wait : null, call is { Runs: true } ? AsideWaitsForVitae(session, FinishRule.WandKey) : null);
+        }
+
+        var villa = new FinishVilla(false, null, VillaMinLevel, false);
+        if (loop && asked.HasFlag(FinishGoals.Villa))
+        {
+            villa = new(VillaOn, VillaOn && packRead ? VillaRead(session) : null, VillaMinLevel, _options.LootOn, VillaMoneyPerHour(session));
+        }
+
+        var owed = new List<FinishTurnIn>();
+        string? unread = null;
+        if (loop && asked.HasFlag(FinishGoals.TurnIns))
+        {
+            if (_options.LadderQuests)
+            {
+                var trophies = TrophyInput();
+                unread = !packRead ? "the pack is unread" : trophies is null ? "no rung with a ground is chosen yet" : null;
+                if (unread is null)
+                {
+                    // A no-route refusal comes after the held and due checks (AutopilotQuestRule.Decide): with the turn-in place in a travel place it is only where she stands now, so the trophy is still owed.
+                    foreach (var call in AutopilotQuestRule.Calls(trophies!).Where(c => _options.Quests.Allows(c.Quest.Key) && (c.Runs || (c.Refusal == "no-route" && TrophyPlaceKnown(c)))))
+                    {
+                        owed.Add(new(call.Quest.Key, false, _aside.Standing(call.Quest.Key, _clock)?.Text(_clock), null));
+                    }
+                }
+            }
+
+            if (KillTasksOn)
+            {
+                foreach (var task in _options.KillTasks.Where(t => t.Phase == KillTaskPhase.Complete))
+                {
+                    owed.Add(new(task.Key, true, _aside.Standing(task.Key, _clock)?.Text(_clock), KillTaskErrandRefusal(task, level) is { Token: "band" } refusal ? refusal.Why : null));
+                }
+            }
+        }
+
+        _finishAt = _clock;
+        _finish = FinishRule.Decide(new FinishInput(asked, loop, level, _options.Level, wand, villa, owed, unread));
+        FinishUnreachableLater(_finish, level);
+        return _finish;
+    }
+
+    /// <summary>The wand's errand as its own rule decides it now, or null when the quests are not read or the catalog holds no such errand.</summary>
+    private LadderErrandCall? WandCall() =>
+        LadderInput() is { } input
+            ? AutopilotQuestRule.LadderCalls(input with { Quests = [.. input.Quests.Where(q => q.Key == FinishRule.WandKey)] }, QuestsAside, _questHeldCycle).FirstOrDefault()
+            : null;
+
+    private bool TrophyPlaceKnown(TrophyQuestCall call) =>
+        call.Quest.Steps.FirstOrDefault(s => s.Kind == QuestStepKind.HuntUntil && s.Item?.Wcid == call.Item) is { } hunt
+        && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.TurnInPlace(call.Quest, hunt).Cell >> 16, _context.Routes) is not null;
+
+    // ------------------------------------------------------------------------------------------------ the hold works its goals
+
+    /// <summary>
+    /// Under the hold, at the cycle's check: while the wand is open and its start waits for its roll (the rule's <see cref="FinishRule.WaitsForRoll"/>), a spend is owed to this check (once a cycle), so the experience
+    /// earned since the last level-up buys the roll skill's ranks by the spend's own rules (<see cref="Mage.RecipeSpend"/>, the credit order's training). Without it the spend runs once a level, and at the stop level
+    /// the next level may be far. A raise or a train the server refused in such a spend sets it aside for one buff cycle (<see cref="FinishRollSpendRefused"/>); it never stops the run.
+    /// </summary>
+    private void FinishRollSpend(IGameSessionView session, int level)
+    {
+        if (!FinishHolds || !_options.Finish.HasFlag(FinishGoals.Wand) || _finishRollSpendCycle == _cycle || level <= 0 || _ladderSpend is not null || AsideNow(RollSpendKey)
+            || !FinishOpen(session, FinishGoals.Wand, FinishRule.WaitsForRoll) || ErrandRoll(FinishRule.WandKey) is not { } roll)
+        {
+            return;
+        }
+
+        _finishRollSpendCycle = _cycle;
+        _ladderSpendOwed = true;
+        _ladderSpendOwedWhy = "owed by the level stop's hold: the wand's start waits for its roll";
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the wand's start waits for its roll ({roll.Wait}): a spend is owed to this cycle's check at level {level}, so the experience earned under the hold buys toward it"));
+    }
+
+    /// <summary>The set-aside key of the spend the hold owes for the wand's roll.</summary>
+    internal const string RollSpendKey = "spend:" + FinishRule.WandKey + "-roll";
+
+    /// <summary>
+    /// A spend the hold owed ended refused (a train or a raise the server did not take): under the hold that is a failure of the spend, not of the run. It is set aside for one buff cycle and owed again after it.
+    /// </summary>
+    private void FinishRollSpendRefused(string stop, string why)
+    {
+        var aside = SetAsideNow(RollSpendKey, stop);
+        _log.Warn(LogCategory, $"{FinishLinePrefix}the spend the hold owed for the wand's roll was refused ({stop}: {why}): the run goes on; {aside.Text(_clock)}");
+    }
+
+    /// <summary>
+    /// The first step of a held goal that can start now, or null while every held goal waits: a complete kill task's talk not refused, the wand's errand due with its roll at the floor, a villa step the schedule would
+    /// run at a new boundary. Only an open goal's step counts. Work the hold asked for that started nothing, a villa step it started, and an errand that was cut or ended still callable with nothing set aside
+    /// (<see cref="QuestCut"/>, <see cref="QuestEnded"/>) are left out until a town trip ends or a set-aside passes (<c>_finishWorkHeld</c>); a lost roll alone starts again at the next check. An objective whose last failure was her death waits while vitae is on her (<see cref="AsideWaitsForVitae"/>). It logs nothing.
+    /// </summary>
+    private FinishWork? FinishWorkNow(IGameSessionView session)
+    {
+        // The vitae burn's own hunt is not ended for a goal's step: the burn is bounded by the corpse's rot, and the work is read again when it is over.
+        if (!FinishHolds || _questTripActive || _villaActive || _tripPending || _errandRoomPending is not null || _finalStop is not null || Burn.Burning)
+        {
+            return null;
+        }
+
+        // Each goal's work is the hold's only while that goal is open: a step of a goal that is done, out of reach or off waits for the town trip's own call, as without the hold.
+        var asked = _options.Finish;
+        var level = session.State.Self.Qualities.Level;
+        if (asked.HasFlag(FinishGoals.TurnIns) && KillTasksOn && _options.LadderQuests && FinishOpen(session, FinishGoals.TurnIns))
+        {
+            var now = session.Clock.Time.GetUtcNow();
+            foreach (var task in _options.KillTasks)
+            {
+                // A task whose tries are spent is left to the way home's own call, which sets it aside (KillTaskErrand): the fight is not ended for a start that cannot happen.
+                if (task.Phase == KillTaskPhase.Complete && task.ErrandSteps(_context.QuestTimersInUse, now) is not null && KillTaskErrandRefusal(task, level) is null && !_finishWorkHeld.Contains(task.Key)
+                    && _killTaskTries.GetValueOrDefault(task.Key) < KillTaskTriesARun && AsideWaitsForVitae(session, task.Key) is null)
+                {
+                    return new(FinishGoals.TurnIns, task.Key, $"the kill task {task.Key} reads complete and its talk is owed");
+                }
+            }
+        }
+
+        if (asked.HasFlag(FinishGoals.Wand) && _options.LadderQuests && _options.Quests.Allows(FinishRule.WandKey) && !_finishWorkHeld.Contains(FinishRule.WandKey) && FinishOpen(session, FinishGoals.Wand)
+            && WandCall() is { Runs: true } call && ErrandRoll(FinishRule.WandKey) is null && AsideWaitsForVitae(session, FinishRule.WandKey) is null)
+        {
+            return new(FinishGoals.Wand, FinishRule.WandKey, $"the ladder errand {FinishRule.WandKey} is due ({call.Quest.Ladder}) and its start waits for nothing");
+        }
+
+        if (asked.HasFlag(FinishGoals.Villa) && VillaOn && session.State.Self.Inventory.IsKnown && FinishOpen(session, FinishGoals.Villa))
+        {
+            var step = VillaSchedule.Decide(VillaRead(session, newBoundary: true));
+            if (step.Runs && step.Token != "status-unread" && SetAsides.VillaKey(VillaSchedule.Name(step.Step)) is var key && !_finishWorkHeld.Contains(key) && AsideWaitsForVitae(session, key) is null)
+            {
+                return new(FinishGoals.Villa, key, $"the villa step {VillaSchedule.Name(step.Step)} ({step.Token}) would run: {step.Why}");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// In the fight, under the hold: a held goal's step that can start now ends the fight in the next lull, as a ladder errand due at a level-up does (<see cref="LadderErrandDueAtLevel"/>, <see cref="ErrandDue"/>); the
+    /// cycle's check starts it (<see cref="FinishWorkAtCycle"/>). Read at most once every <see cref="FinishReadSeconds"/>.
+    /// </summary>
+    private bool FinishWorkDue(IGameSessionView session)
+    {
+        if (!FinishHolds || _rung is null)
+        {
+            return false;
+        }
+
+        if (double.IsNaN(_finishWorkReadAt) || _clock - _finishWorkReadAt >= FinishReadSeconds)
+        {
+            _finishWorkReadAt = _clock;
+            _finishWork = FinishWorkNow(session);
+        }
+
+        if (_finishWork is not { } work)
+        {
+            _finishWorkWaitLogged = null;
+            return false;
+        }
+
+        if (_hostiles is { } watch && watch.InReach(_clock, out var what))
+        {
+            if (_finishWorkWaitLogged != work.Key)
+            {
+                _finishWorkWaitLogged = work.Key;
+                _log.Info(LogCategory, $"{FinishLinePrefix}work: check before: {work.Why}: the fight ends in the next lull ({what}) and the cycle's check starts it");
+            }
+
+            return false;
+        }
+
+        _finishWork = null;
+        _finishWorkWaitLogged = null;
+        _errandDueWhy = $"the hold's goal {FinishRule.Name(work.Goal)} can go on ({work.Key})";
+        _log.Info(LogCategory, $"{FinishLinePrefix}work: act: {work.Why}, and no hostile is in reach: the fight ends and the cycle's check starts it");
+        _story.Add(_clock, AutopilotPlain.FinishWork(FinishPlain(work.Goal)));
+        return true;
+    }
+
+    private static string FinishPlain(FinishGoals goal) => goal switch
+    {
+        FinishGoals.Wand => "the Atlan wand",
+        FinishGoals.Villa => "the villa",
+        _ => "a hand-in",
+    };
+
+    /// <summary>
+    /// The cycle's check under the hold: the step <see cref="FinishWorkNow"/> names starts by its own way: the kill task's talk (<see cref="KillTaskErrand"/>), the wand's errand (<see cref="StartErrand"/>), the villa
+    /// schedule at a new boundary (<see cref="VillaErrand"/>). Null when nothing can start, or its own check before held it: then that work waits for the next town trip's own call, named once.
+    /// </summary>
+    private ScenarioStatus? FinishWorkAtCycle(IGameSessionView session, int level)
+    {
+        if (StopDue() is not null || FinishWorkNow(session) is not { } work)
+        {
+            return null;
+        }
+
+        var why = string.Create(CultureInfo.InvariantCulture, $"the level stop's hold at level {level}: {work.Why}");
+        _log.Info(LogCategory, $"{FinishLinePrefix}work: {why}: it starts at this check, not at the next town trip");
+        ScenarioStatus? started = null;
+        switch (work.Goal)
+        {
+            case FinishGoals.TurnIns:
+                started = KillTaskErrand(QuestThen.Home, why);
+                break;
+            case FinishGoals.Wand when WandCall() is { Runs: true } call:
+                started = StartErrand(QuestThen.Home, forced: false, call.Quest.Key, call.From!, ladder: true, LadderReason(call.Quest), $"{why}: the quest station from={call.From} first");
+                break;
+            case FinishGoals.Villa:
+                // One boundary a step for the hold: the schedule chains the steps that follow it (a fetch's hand-in, the lockpick's purchase), and the same step is the hold's again only after a town trip.
+                _finishWorkHeld.Add(work.Key);
+                started = VillaErrand(why, boundary: true);
+                break;
+        }
+
+        if (started is null)
+        {
+            _finishWorkHeld.Add(work.Key);
+            _log.Info(LogCategory, $"{FinishLinePrefix}work: {work.Key} did not start (its own check before said why): the hold asks for it again after the next town trip, whose own call asks it too");
+        }
+
+        return started;
+    }
+
+    // ------------------------------------------------------------------------------------------------ the hold's lines
+
+    private void FinishHeld(FinishVerdict verdict, int level)
+    {
+        var plain = AutopilotPlain.FinishHold(level, verdict);
+        var tokens = string.Join(' ', verdict.Goals.Select(g => g.Token));
+        if (_finishHeldFields is null)
+        {
+            _finishHeldAt = _clock;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the level stop is held: level {level} has reached --autopilot-level={_options.Level}, and {AutopilotOptions.FinishOption}={FinishRule.Text(_options.Finish)} names goals still open: {verdict.Fields}: {verdict.Clauses}; a stop request and the minutes rule stop the run as always"));
+            _story.Add(_clock, plain);
+        }
+        else if (!string.Equals(_finishHeldFields, verdict.Fields, StringComparison.Ordinal))
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the open goals changed at level {level}: {_finishHeldFields} -> {verdict.Fields}: {verdict.Clauses}"));
+            _story.Add(_clock, plain);
+        }
+        else if (!string.Equals(_finishHeldTokens, tokens, StringComparison.Ordinal))
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the open goals' reasons changed at level {level}: {verdict.Fields}: {verdict.Clauses}"));
+        }
+
+        _finishHeldFields = verdict.Fields;
+        _finishHeldTokens = tokens;
+        _finishStayedFor |= verdict.Open.Aggregate(FinishGoals.None, (all, g) => all | g.Goal);
+        _finishHoldPlain = plain;
+    }
+
+    private void FinishNotHeld(FinishVerdict verdict, int level)
+    {
+        if (_finishHeldFields is null)
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the level stop is not held: level {level} has reached --autopilot-level={_options.Level}, and no goal {AutopilotOptions.FinishOption}={FinishRule.Text(_options.Finish)} names is open: {verdict.Fields}: {verdict.Clauses}"));
+            return;
+        }
+
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the hold is released at level {level} after {_clock - _finishHeldAt:0} s: {verdict.Fields}: {verdict.Clauses}; the level stop goes on"));
+        _story.Add(_clock, AutopilotPlain.FinishOver(verdict, _finishStayedFor));
+        _finishHeldFields = null;
+        _finishHoldPlain = null;
+    }
+
+    private string FinishHoldField => FinishHolds ? "yes" : _levelStopDue ? "over" : "no";
+
+    /// <summary>The cycle's line: each asked goal's end as read now, whether the hold stands or not.</summary>
+    private void FinishCycleLine()
+    {
+        if (_options.Finish == FinishGoals.None || _session is not { } session || !session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level))
+        {
+            return;
+        }
+
+        var verdict = FinishRead(session, level, fresh: true);
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}cycle n={_cycle} hold={FinishHoldField} level={level}/{_options.Level} {verdict.Fields}: {verdict.Clauses}"));
+    }
+
+    /// <summary>
+    /// The stop's line: each asked goal done or not as the run ends, so the run's verdict reads from the log. A goal still open reads <c>undone</c>: the run was stopped. A move-on's stop does not end the climb (the host
+    /// starts the next rung's run, which reads the goals again), so its line keeps the goals as they stand and says so.
+    /// </summary>
+    private void FinishStopLine(string stop, bool ok)
+    {
+        if (_options.Finish == FinishGoals.None)
+        {
+            return;
+        }
+
+        var verdict = _session is { } session && session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level) ? FinishRead(session, level, fresh: true) : _finish;
+        var held = double.IsNaN(_finishHeldAt) ? "no" : "yes";
+        _finishHoldPlain = null;
+        var moveOn = ok && stop.StartsWith(AutopilotHostLogic.MoveOnReason + ":", StringComparison.Ordinal);
+        Emit(verdict is null
+            ? $"{FinishLinePrefix}stop={stop} asked={FinishRule.Text(_options.Finish)} held={held}: the goals were never read (no session at the stop)"
+            : moveOn
+                ? $"{FinishLinePrefix}stop={stop} asked={FinishRule.Text(_options.Finish)} held={held} {verdict.Fields}: the climb goes on (the move-on starts the next rung's run, which reads the goals again): {verdict.Clauses}"
+                : $"{FinishLinePrefix}stop={stop} asked={FinishRule.Text(_options.Finish)} held={held} {verdict.StopFields}: {verdict.StopClauses(stop)}");
+    }
+}

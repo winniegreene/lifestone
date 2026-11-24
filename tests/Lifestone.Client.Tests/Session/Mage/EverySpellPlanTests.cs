@@ -142,7 +142,7 @@ public sealed class EverySpellPlanTests
         }
 
         supplies += ground.TownStock.Where(l => l.Wcid != BuffBotWire.FeeWcid).Sum(l => (long)l.Price * l.Keep);
-        var fee = ground.TownStock.Concat([]).Where(l => l.Wcid == BuffBotWire.FeeWcid).Select(l => (long)l.Price * l.Keep).DefaultIfEmpty((long)(ground.PriceOf(BuffBotWire.FeeWcid) ?? 0) * (ground.Supplies.StockOf(BuffBotWire.FeeWcid)?.Keep ?? 0)).Max();
+        var fee = ground.TownStock.Concat([]).Where(l => l.Wcid == BuffBotWire.FeeWcid).Select(l => (long)l.Price * Math.Min(l.Keep, BuffBotFee.Lot)).DefaultIfEmpty((long)(ground.PriceOf(BuffBotWire.FeeWcid) ?? 0) * Math.Min(ground.Supplies.StockOf(BuffBotWire.FeeWcid)?.Keep ?? 0, BuffBotFee.Lot)).Max(); // the fee's term is what the next lot costs
         Assert.True(fee > 0, "D138: every ground carries the fee's line");
 
         var full = EverySpellPlan.ReserveOf(ground, 79, botOn: true, villaOn: true, HouseOwnership.None, 30_000, "two scrolls");

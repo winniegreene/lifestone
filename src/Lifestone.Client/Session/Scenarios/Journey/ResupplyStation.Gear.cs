@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -281,7 +282,7 @@ public sealed partial class ResupplyRun
             else if (choice.Kind == SelfEquipKind.Replace)
             {
                 // M6 2 f (2-R2): a looted piece the judge would put on in place of a worn one is worn here, before the sale could offer it (check, act, check in ReplaceChecked)
-                foreach (var h in ReplaceChecked(choice, worn)) { yield return h; }
+                foreach (var h in ReplaceChecked(choice, worn, candidate)) { yield return h; }
             }
             else if (choice.Kind == SelfEquipKind.Review && judge.Wear is not null && S.State.Self.Inventory.Find(candidate.Guid).Kind != InventoryPlaceKind.MainPack)
             {
@@ -524,6 +525,12 @@ public sealed partial class ResupplyRun
                 continue;
             }
 
+            if ((Wardrobe.For(S.State).IsPinned(stone.Guid) ? string.Create(CultureInfo.InvariantCulture, $"pin 0x{stone.Guid:X8}") : S.State.Objects.TryGet(stone.Guid, out var o) ? OrderKeeps.For(S.State).ReasonOf(o.Weenie.WeenieClassId) : null) is { } kept)
+            {
+                Log(Text($"gear stones: '{stone.Name}' 0x{stone.Guid:X8} is kept by an order ({kept}): not shed")); // docs/instructions.md section 4, "Pins and keeps"
+                continue;
+            }
+
             PackMemory.Shared.Shed.Add(stone.Guid);
             var again = _shedGuids.Contains(stone.Guid);
             if (!again)
@@ -722,10 +729,23 @@ public sealed partial class ResupplyRun
             }
         }
 
+        // a pinned held caster is never swapped for a spare (docs/instructions.md section 4, "Pins and keeps"): the rule sees no spare, so a refill on the player and its rewield (off and back on) still run
+        if (held is { } pinned && Wardrobe.For(S.State).IsPinned(pinned.Guid) && spares.Count > 0)
+        {
+            spares.Clear();
+            if (_pinSwapHeld.Add(pinned.Guid))
+            {
+                Context.Log.Warn("station", Text($"[live {Name} t={S.Clock.Now:0.0}] gear: the mana swap of the pinned caster '{pinned.Name}' 0x{pinned.Guid:X8} is held: the pin stands"));
+            }
+        }
+
         var offers = ground.Vendors.SelectMany(v => v.Sells.Select(w => new ManaOffer(v.Wcid, v.Name, w.Wcid, w.Price))).ToList();
         var dropped = held is { } h && CasterSpellsDropped.Shared.IsDropped(h.Guid, h.Name);
         return new CasterManaInput(held, dropped, spares, offers);
     }
+
+    /// <summary>The pinned casters whose mana swap this visit has held already: the warning is written once a visit.</summary>
+    private readonly HashSet<uint> _pinSwapHeld = [];
 
     /// <summary>
     /// M6 2 b: wields the caster <paramref name="guid"/> in the hands (check: held in a pack, not wielded; act: the held caster to a pack with room, then the wield; check: the hands hold it). A refusal is named; the recovery wields the old
@@ -972,7 +992,7 @@ public sealed partial class ResupplyRun
             else if (choice.Kind == SelfEquipKind.Replace)
             {
                 Log("equip pass: " + choice);
-                foreach (var h in ReplaceChecked(choice, worn)) { yield return h; }
+                foreach (var h in ReplaceChecked(choice, worn, candidate)) { yield return h; }
             }
             else if (choice.Kind == SelfEquipKind.Review && judge.Wear is not null)
             {
@@ -1053,9 +1073,10 @@ public sealed partial class ResupplyRun
 
     /// <summary>
     /// A Replace with check (the worn piece still worn, a free main-pack slot to take it off into), act (the worn piece to the main pack), check (off), act (the better piece on at its location), check (worn); a refused wield is named and the
-    /// recovery puts the old piece back on at its location (checked and logged).
+    /// recovery puts the old piece back on at its location (checked and logged). With no slot to take the worn piece off into, nothing is sent and <paramref name="candidate"/> is kept from the sale (<see cref="KeepForReview"/>), so the
+    /// equip pass after the sale, which reads the room again, can wear it.
     /// </summary>
-    private IEnumerable<ActionHandle?> ReplaceChecked(SelfEquipChoice choice, IReadOnlyList<WornPiece> worn)
+    private IEnumerable<ActionHandle?> ReplaceChecked(SelfEquipChoice choice, IReadOnlyList<WornPiece> worn, GearCandidate candidate)
     {
         // M6 14 (m6-armour): the wear pick may displace several pieces (a robe over a coat and leggings); each comes off checked, and a refused wield puts every one back
         var guids = choice.Displaced.Count > 0 ? choice.Displaced : [choice.Replaces];
@@ -1069,6 +1090,13 @@ public sealed partial class ResupplyRun
                 yield break;
             }
 
+            if (Wardrobe.For(S.State).IsPinned(guid))
+            {
+                // the judge never displaces a pinned piece; one pinned since its read is checked here (docs/instructions.md section 4, "Pins and keeps")
+                Log(Text($"equip pass: replace with '{choice.Name}': check before failed: gear: '{old.Name}' 0x{guid:X8} is pinned (policy): never taken off; '{choice.Name}' not worn; nothing sent"));
+                yield break;
+            }
+
             olds.Add(old);
         }
 
@@ -1077,6 +1105,7 @@ public sealed partial class ResupplyRun
         {
             _equipRefused.Add(Text($"replace {names} (no free main-pack slot)"));
             Log(Text($"equip pass: replace {names} with '{choice.Name}': the main pack has {PackView.MainPackFree(S.State)} free slot(s) for {olds.Count} piece(s) to take off; nothing sent"));
+            KeepForReview(candidate, "no main-pack slot to take the worn piece off into; the equip pass after the sale reads the room again"); // the sale must not offer a piece the pick chose
             yield break;
         }
 

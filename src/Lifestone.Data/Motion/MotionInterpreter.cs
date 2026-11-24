@@ -157,10 +157,33 @@ public sealed class MotionInterpreter
     /// </summary>
     public bool RetailNegativeRunRateCap { get; set; }
 
+    /// <summary>
+    /// Makes this interpreter equal to <paramref name="source"/>: the raw and interpreted states, the pending motions and the
+    /// flags (the physics ghost's copy, docs/physics.md section 17). The motion table's player is copied by its own
+    /// <see cref="MotionPlayer.CopyStateFrom"/>; nothing is played or completed here.
+    /// </summary>
+    internal void CopyStateFrom(MotionInterpreter source)
+    {
+        Raw.CopyStateFrom(source.Raw);
+        Interpreted.CopyStateFrom(source.Interpreted);
+        _pending.Clear();
+        foreach (var pending in source._pending)
+        {
+            _pending.Enqueue(pending);
+        }
+
+        Initted = source.Initted;
+        CurrentSpeedFactor = source.CurrentSpeedFactor;
+        StandingLongJump = source.StandingLongJump;
+        JumpExtent = source.JumpExtent;
+        ServerActionStamp = source.ServerActionStamp;
+        MyRunRate = source.MyRunRate;
+        RetailNegativeRunRateCap = source.RetailNegativeRunRateCap;
+    }
+
     /// <summary>Retail <c>motions_pending</c> (0x00527FE0 / 0x00528BF0).</summary>
     public bool MotionsPending => _pending.Count > 0;
 
-    /// <summary>The number of motions waiting to complete.</summary>
     public int PendingMotionCount => _pending.Count;
 
     /// <summary>The motions waiting to complete, oldest first.</summary>
@@ -737,8 +760,7 @@ public sealed class MotionInterpreter
     }
 
     /// <summary>
-    /// Retail <c>charge_jump</c> (0x005281C0 / 0x00528DD0 predicted, TODO(avatars): 11.6096 confirm from the bytes;
-    /// 11.6096 adds Sanctuary): the jump key went down. Refused (<see cref="WeenieError.CantJumpLoadedDown"/>) when the
+    /// Retail <c>charge_jump</c> (0x005281C0 / 0x00528DD0; 11.6096 adds Sanctuary): the jump key went down. Refused (<see cref="WeenieError.CantJumpLoadedDown"/>) when the
     /// weenie cannot jump, or (<see cref="WeenieError.YouCantJumpFromThisPosition"/>) from Fallen, crouching, sitting,
     /// sleeping or Sanctuary; otherwise a standing long jump starts when the object stands still on walkable ground.
     /// </summary>
@@ -759,14 +781,14 @@ public sealed class MotionInterpreter
     }
 
     /// <summary>
-    /// Retail <c>jump_charge_is_allowed</c> (0x00527A50; TODO(avatars): 11.6096, unmapped in the symbol table; 11.6096
-    /// adds Sanctuary): <see cref="WeenieError.CantJumpLoadedDown"/> when the weenie cannot jump with the
+    /// Retail <c>jump_charge_is_allowed</c> (11.4186 0x00527A50; 11.6096 inlines it at the head of <c>charge_jump</c>,
+    /// 0x00528DD0, and adds Sanctuary): <see cref="WeenieError.CantJumpLoadedDown"/> when the weenie cannot jump with the
     /// current extent; <see cref="WeenieError.YouCantJumpFromThisPosition"/> when the forward command is Fallen,
     /// Crouch, Sitting, Sleeping or Sanctuary.
     /// </summary>
     /// <remarks>
-    /// The interpreted forward command is always a substate, so the Sanctuary comparison doc 13 reports for 11.6096 can
-    /// never match here; it is kept as the document states it, pending a read of the bytes.
+    /// 11.6096 compares the interpreted forward command with Sanctuary (0x10000057, at 0x00528DFB). That command is
+    /// always a substate, so the comparison never matches; it is kept as the client makes it.
     /// </remarks>
     public WeenieError JumpChargeIsAllowed()
     {

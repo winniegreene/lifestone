@@ -21,10 +21,13 @@ public enum TownStockKind
     /// <summary>The line is under its trip line and the budget or the load cannot take the wares that bring it there: no stop for it, said once.</summary>
     HeldBack,
 
-    /// <summary>The stop failed earlier this run: not tried again.</summary>
+    /// <summary>The stop is set aside after its failed stops: not tried until its buff cycle has passed.</summary>
     Failed,
 
-    /// <summary>M6 item 14 (m6-goldscarab): the ware is a spell component and no spell of the book burns it (or the book is not read): nothing is bought, it calls no stop and rides none, said once a run.</summary>
+    /// <summary>
+    /// M6 item 14 (m6-goldscarab): the ware is a spell component and no spell of the book burns it (or the book is not read): nothing is bought, it calls no stop and rides none, said once a run. M6 sprint (<c>m6-drinks-ditched</c>):
+    /// also a drink while the stamina dance covers her mana (<see cref="TownStock.DitchedToken"/>).
+    /// </summary>
     NotNeeded,
 }
 
@@ -47,7 +50,8 @@ public sealed record TownStockVerdict(TownStockKind Kind, TownStockLine Line, in
 /// <param name="Failed">Why the stop failed earlier this run, or null.</param>
 /// <param name="Riding">True when the stop is made anyway for another line of the same vendor: this line is then topped up to its keep from any count under it.</param>
 /// <param name="Unused">M6 item 14 (m6-goldscarab): why the ware, a spell component, is not needed (<see cref="TownStock.UnusedWhy"/>: the token and the words), or null: a ware that is no component, or one a spell of the book burns.</param>
-public readonly record struct TownStockInput(int Held, long Budget, int Burden, int Capacity, int LoadLinePercent, string? Failed, bool Riding = false, (string Token, string Why)? Unused = null);
+/// <param name="Cap">The most this line alone may spend (the buff bot's fee ware: never into the villa's reserve, <see cref="FeeKeep.Budget"/>); <see cref="long.MaxValue"/>: the budget alone.</param>
+public readonly record struct TownStockInput(int Held, long Budget, int Burden, int Capacity, int LoadLinePercent, string? Failed, bool Riding = false, (string Token, string Why)? Unused = null, long Cap = long.MaxValue);
 
 /// <summary>
 /// M6 14 T (the owner, 2026-11-11: carry health tinctures, and Mana Tinctures too; closes <c>TODO(m6-health-tincture-trip)</c>): the stock a ground buys in another town, on the way out. A line of the profile's <c>town_stock</c> (the
@@ -55,7 +59,7 @@ public readonly record struct TownStockInput(int Held, long Budget, int Burden, 
 /// hop drops her in the place the vendor's town is reached from (the Town Network), and a line is under its trip line, the stop is made there and back before the route goes on (<c>RungChangeStation</c>), so a supply trip, a way back
 /// after a death and the first way out all restock it, and no round trip is added to a trip already going out.
 /// <para><b>The rule</b> (<see cref="Decide"/> and <c>Plan</c>, pure): a line under its trip line buys up to its keep, inside what is left of the trip's budget (the purse's <c>trip_spend_percent</c>, as the home walk's potions)
-/// and under the load line; when that does not reach its trip line the line is held back (the rule of M6 7 V: a stop the purse cannot pay is no stop) and the caller says so once a run; a stop that failed this run is not tried again
+/// and under the load line; when that does not reach its trip line the line is held back (the rule of M6 7 V: a stop the purse cannot pay is no stop) and the caller says so once a run; a stop set aside after its failed stops is not tried until its buff cycle has passed
 /// (<c>JourneyFacts.TownStockFailed</c>). The lines are judged in the profile's order, each on what the ones before it left. When the stop is made for one line, the other lines of that vendor under their keeps are topped up too
 /// (<c>riding</c>): she is at his counter anyway.</para>
 /// <para><b>Spell components</b> (M6 item 14, m6-goldscarab; live 2026-11-12: a level 38 mage with Flame Bolt V and Heal Self V in the book cast level IV of everything, because level V burns a Gold Scarab 687 and level VI a Pyreal Scarab 690 on the
@@ -92,15 +96,20 @@ public static class TownStock
 
         if (input.Failed is { } failed)
         {
-            return new(TownStockKind.Failed, line, input.Held, 0, 0, "failed", string.Create(c, $"{input.Held} {line.Name} held, under the trip line {line.TripUnder}, but the stop at {line.Vendor.Name} failed earlier this run ({failed}): not tried again"));
+            return new(TownStockKind.Failed, line, input.Held, 0, 0, "failed", string.Create(c, $"{input.Held} {line.Name} held, under the trip line {line.TripUnder}, but the stop at {line.Vendor.Name} failed earlier ({failed}): not tried now"));
         }
 
         var need = input.Riding ? 1 : line.TripUnder - input.Held;
         var want = line.Keep - input.Held;
-        var affordable = Math.Max(0, input.Budget) / line.Price;
+        if (line.Wcid == ServerTools.BuffBotWire.FeeWcid)
+        {
+            want = Math.Min(want, BuffBotFee.Lot); // one lot a visit toward the keep (BuffBotFee.Lot)
+        }
+        var budget = Math.Min(Math.Max(0, input.Budget), Math.Max(0, input.Cap));
+        var affordable = budget / line.Price;
         if (affordable < need)
         {
-            return new(input.Riding ? TownStockKind.NotDue : TownStockKind.HeldBack, line, input.Held, 0, 0, "purse", string.Create(c, $"{input.Held} {line.Name} held, under the trip line {line.TripUnder}: the trip's budget {Math.Max(0, input.Budget)} pays {affordable} at {line.Price} each, fewer than the {need} to the trip line: held back for the purse"));
+            return new(input.Riding ? TownStockKind.NotDue : TownStockKind.HeldBack, line, input.Held, 0, 0, "purse", string.Create(c, $"{input.Held} {line.Name} held, under the trip line {line.TripUnder}: the trip's budget {budget}{(input.Cap < input.Budget ? string.Create(c, $" (the line's cap {input.Cap})") : string.Empty)} pays {affordable} at {line.Price} each, fewer than the {need} to the trip line: held back for the purse"));
         }
 
         var room = long.MaxValue;
@@ -115,7 +124,7 @@ public static class TownStock
 
         var count = (int)Math.Min(want, Math.Min(affordable, room));
         var cost = (long)count * line.Price;
-        return new(TownStockKind.Due, line, input.Held, count, cost, input.Riding ? "riding" : "due", string.Create(c, $"{input.Held} {line.Name} held, under the {(input.Riding ? "keep" : "trip line")} {under}: buys {count} of the {want} to the keep {line.Keep} at {line.Vendor.Name} in {line.Town}, {cost} pyreals at {line.Price} each, burden {count * line.Burden}"));
+        return new(TownStockKind.Due, line, input.Held, count, cost, input.Riding ? "riding" : "due", string.Create(c, $"{input.Held} {line.Name} held, under the {(input.Riding ? "keep" : "trip line")} {under}: buys {count} of the {want} {(want < line.Keep - input.Held ? "of one lot toward" : "to")} the keep {line.Keep} at {line.Vendor.Name} in {line.Town}, {cost} pyreals at {line.Price} each, burden {count * line.Burden}"));
     }
 
     /// <summary>
@@ -130,12 +139,14 @@ public static class TownStock
     /// <param name="loadLinePercent">The load line, in percent.</param>
     /// <param name="failed">Why the stop for a ware failed earlier this run, or null.</param>
     /// <param name="unused">M6 item 14 (m6-goldscarab): why a component ware is not needed (<see cref="UnusedWhy"/>), or null for a ware that is; a null function judges no line unused.</param>
-    public static IReadOnlyList<TownStockVerdict> Plan(IReadOnlyList<TownStockLine> lines, IReadOnlyList<int> held, long budget, int burden, int capacity, int loadLinePercent, Func<uint, string?> failed, Func<TownStockLine, (string Token, string Why)?>? unused = null)
+    /// <param name="cap">The most a line alone may spend (<see cref="TownStockInput.Cap"/>); null: the budget alone for every line.</param>
+    public static IReadOnlyList<TownStockVerdict> Plan(IReadOnlyList<TownStockLine> lines, IReadOnlyList<int> held, long budget, int burden, int capacity, int loadLinePercent, Func<uint, string?> failed, Func<TownStockLine, (string Token, string Why)?>? unused = null, Func<TownStockLine, long>? cap = null)
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(held);
         ArgumentNullException.ThrowIfNull(failed);
         var verdicts = new TownStockVerdict[lines.Count];
+        var startBudget = budget;
         for (var pass = 0; pass < 2; pass++)
         {
             if (pass == 1 && !verdicts.Any(v => v.Kind == TownStockKind.Due))
@@ -150,7 +161,7 @@ public static class TownStock
                     continue;
                 }
 
-                var verdict = Decide(lines[i], new TownStockInput(held[i], budget, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: pass == 1, Unused: unused?.Invoke(lines[i])));
+                var verdict = Decide(lines[i], new TownStockInput(held[i], budget, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: pass == 1, Unused: unused?.Invoke(lines[i]), Cap: CapLeft(cap, lines[i], startBudget - budget)));
                 if (pass == 0 || verdict.Kind == TownStockKind.Due)
                 {
                     verdicts[i] = verdict;
@@ -164,8 +175,38 @@ public static class TownStock
             }
         }
 
+        if (cap is not null)
+        {
+            // The vendor buys the lines in their order, riders among them: a capped line (the buff bot's fee ware, never into the villa's reserve) is judged again on what the lines bought before it at this counter leave of its cap.
+            long spentBefore = 0;
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (verdicts[i].Kind != TownStockKind.Due)
+                {
+                    continue;
+                }
+
+                var left = CapLeft(cap, lines[i], spentBefore);
+                if (verdicts[i].Cost > left)
+                {
+                    var riding = string.Equals(verdicts[i].Token, "riding", StringComparison.Ordinal);
+                    var again = Decide(lines[i], new TownStockInput(held[i], left, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: riding, Unused: unused?.Invoke(lines[i]), Cap: left));
+                    verdicts[i] = again.Kind == TownStockKind.Due ? again : again with { Why = again.Why + string.Create(CultureInfo.InvariantCulture, $" (the lines before it at {lines[i].Vendor.Name} spend {spentBefore} of its cap)") };
+                }
+
+                if (verdicts[i].Kind == TownStockKind.Due)
+                {
+                    spentBefore += verdicts[i].Cost;
+                }
+            }
+        }
+
         return verdicts;
     }
+
+    /// <summary>A line's cap less what the lines bought before it at this vendor spend (<see cref="long.MaxValue"/>: the line has no cap).</summary>
+    private static long CapLeft(Func<TownStockLine, long>? cap, TownStockLine line, long spentBefore) =>
+        cap?.Invoke(line) is { } c && c != long.MaxValue ? Math.Max(0, c - Math.Max(0, spentBefore)) : long.MaxValue;
 
     /// <summary>The plan for the lines of one vendor from the read model: the counts held, the trip's budget (<see cref="PurseOf"/> at the ground's <c>purse.trip_spend_percent</c>), the load and the load line (the counters').</summary>
     /// <param name="lines">The vendor's lines, in the profile's order.</param>
@@ -173,7 +214,9 @@ public static class TownStock
     /// <param name="state">The read model.</param>
     /// <param name="failed">Why the stop for a ware failed earlier this run, or null.</param>
     /// <param name="spells">M6 item 14 (m6-goldscarab): the spell table, for the component lines (<see cref="UnusedWhy"/>); null (a caller with no table): no line is judged unused.</param>
-    public static IReadOnlyList<TownStockVerdict> Plan(IReadOnlyList<TownStockLine> lines, HuntingGround ground, GameState state, Func<uint, string?> failed, IReadOnlyDictionary<uint, SpellInfo>? spells = null)
+    /// <param name="ditched">M6 sprint (<c>m6-drinks-ditched</c>): the stamina dance's reading when it covers her mana (<see cref="DrinkDitch.Now"/>), else null: while set, no drink line is bought (<see cref="NeedOf"/>).</param>
+    /// <param name="cap">The most a line alone may spend (<see cref="TownStockInput.Cap"/>); null: none.</param>
+    public static IReadOnlyList<TownStockVerdict> Plan(IReadOnlyList<TownStockLine> lines, HuntingGround ground, GameState state, Func<uint, string?> failed, IReadOnlyDictionary<uint, SpellInfo>? spells = null, string? ditched = null, Func<TownStockLine, long>? cap = null)
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(ground);
@@ -182,22 +225,45 @@ public static class TownStock
         var loadLine = ground.Loot is { LoadLinePercent: > 0 } loot ? loot.LoadLinePercent : ground.Supplies.BurdenTripPercent;
         var budget = PurseOf(state) * Math.Clamp(ground.Supplies.Purse.TripSpendPercent, 1, 100) / 100;
         var level = state.Self.Qualities.Level;
-        return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells));
+        return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells, ditched, BuffBotCover.For(state).SelfBuffs), cap);
     }
 
+    /// <summary>The token of a drink line not bought while the stamina dance covers her mana (<c>m6-drinks-ditched</c>).</summary>
+    public const string DitchedToken = "ditched";
+
     /// <summary>
-    /// D138: why the ware of <paramref name="line"/> is not needed now, or null when it is: the buff bot's fee decides first (<see cref="BuffBotFee.NeedWhy"/>: from the fee's level its line is needed whatever the book, and
+    /// D138: why the ware of <paramref name="line"/> is not needed now, or null when it is: M6 sprint (<c>m6-drinks-ditched</c>, the owner's rule of 2026-11-14) first, a drink while the stamina dance covers her mana
+    /// (<paramref name="ditched"/>: <see cref="DitchedToken"/>, so it calls no stop and rides none); then the buff bot's fee (<see cref="BuffBotFee.NeedWhy"/>: from the fee's level its line is needed whatever the book, and
     /// under it the fee's own line is not), then a component's book rule (<see cref="UnusedWhy"/>; no table: needed).
     /// </summary>
     /// <param name="line">The line.</param>
     /// <param name="level">Her level.</param>
     /// <param name="book">The spellbook.</param>
     /// <param name="spells">The spell table, or null.</param>
-    public static (string Token, string Why)? NeedOf(TownStockLine line, int level, Spellbook book, IReadOnlyDictionary<uint, SpellInfo>? spells)
+    /// <param name="ditched">The stamina dance's reading when it covers her mana (<see cref="DrinkDitch.Now"/>), else null.</param>
+    /// <param name="selfBuffs">True while she casts every spell the bot does (<see cref="BuffBotCover.SelfBuffs"/>): the bot is not visited, so its fee decides nothing and the book's rule does.</param>
+    public static (string Token, string Why)? NeedOf(TownStockLine line, int level, Spellbook book, IReadOnlyDictionary<uint, SpellInfo>? spells, string? ditched = null, bool selfBuffs = false)
     {
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(book);
+        if (ditched is not null && DrinkDitch.IsDrink(line.Wcid))
+        {
+            return (DitchedToken, "the stamina dance covers her mana (" + ditched + "): no drink is bought (" + DrinkDitch.Tag + ")");
+        }
+
+        if (selfBuffs && line.FeeFromLevel is not null)
+        {
+            return spells is null ? null : UnusedWhy(line, book, spells); // the owner's ruling of 2026-11-23: no bot visit, no fee; her own level VII casts still burn the ware (its scarab is in the formula)
+        }
+
         var fee = BuffBotFee.NeedWhy(line, level, out var decided);
+        if (decided && fee is not null && spells is not null && UnusedWhy(line, book, spells) is null)
+        {
+            // M6 sprint (m6-fee-own-book, docs/session.md section 149): under the fee's level a round of the bot is free, but her own book may burn the ware: a level VII spell holds the Platinum Scarab in its formula. Then the
+            // book's rule decides, as for a merged line. Runs 6 to 9: "no Platinum Scarab ... (reason=under-fee)" while the resupply said the town stock buys it, and she cast level VI for VII (run 9: Armor Self 105 times).
+            return null;
+        }
+
         return decided ? fee : spells is null ? null : UnusedWhy(line, book, spells);
     }
 

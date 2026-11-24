@@ -44,9 +44,9 @@ public sealed class ReducerM3HooksTests
     {
         var rig = new ReducerHarness();
 
-        InboundDispatcher.Dispatch(rig.Context, AceWireWriters.GameEvent(Player, 1, 0x0314, [0, 0, 0, 0]), rig.Reducer);
+        InboundDispatcher.Dispatch(rig.Context, AceWireWriters.GameEvent(Player, 1, 0x7F00, [0, 0, 0, 0]), rig.Reducer); // an id ACE's GameEventType does not define (0x0020 is decoded since retail-gap S07)
 
         Assert.Equal(0, rig.Reducer.Counters.DecodedNotApplied);
-        Assert.Equal(0x0314u, Assert.Single(rig.Of<UnknownMessage>()).EventType);
+        Assert.Equal(0x7F00u, Assert.Single(rig.Of<UnknownMessage>()).EventType);
     }
 }

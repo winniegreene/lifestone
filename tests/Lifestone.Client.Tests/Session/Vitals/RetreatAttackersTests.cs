@@ -212,18 +212,23 @@ public sealed class RetreatAttackersTests
         Func<string, ApproachVerdict?> Judge(ApproachVerdict verdict) => key => key == holding.Key ? verdict : null;
         var ladder = LadderLoader.WarMage;
 
-        // M6 holding at 60 (the owner's decision, 2026-11-20): the Holding's band starts at its portal's 60, so a trial of it is never taken (below 60 its portal refuses, from 60 it is her own rung); its approach is read at the band's way out
+        // M6 holding at 60 (the owner's decision, 2026-11-20) and M6 barracks and armory (2026-11-21): a trial of the Holding is never taken (below 60 its portal refuses, from 50 the Armory, whose alternate it is, is her own rung)
         var trial = new LadderTrial(holding.Key);
         var tried = RungOwner.Decide(ladder, Ask(62, holding.Key, leaving: true) with { Trial = trial, Approach = Judge(unsurvivable) });
         Assert.False(tried.Trial!.Steers);
         Assert.StartsWith("not-later: ", tried.Trial.Refused, StringComparison.Ordinal);
 
-        // the ladder's own way out at 60, the Holding's band: held by name, one rung down, her own ground
-        var own = RungOwner.Decide(ladder, Ask(60, "tusker-quarters", leaving: true) with { Approach = Judge(unsurvivable) });
-        Assert.Equal(("approach-held:holding", "quarters"), (own.Reason, own.Decision.Rung?.Key));
-        Assert.Contains("the rung holding is held and she hunts her own ground instead", own.Why, StringComparison.Ordinal);
-        Assert.Equal("holding", RungOwner.Decide(ladder, Ask(60, "tusker-quarters", leaving: true) with { Approach = Judge(survivable) }).Decision.Rung?.Key);
-        Assert.Equal("holding", RungOwner.Decide(ladder, Ask(60, "tusker-quarters", leaving: false) with { Approach = Judge(unsurvivable) }).Decision.Rung?.Key); // not a way out: not read
+        // the ladder's own way out at 60, the Armory's band: the Armory's crossing open, she goes; held by name (a verdict of its own here), its one alternate with a recorded approach, the Holding, is judged by its facts
+        const string Armory = "tusker-armory";
+        var armoryHeld = new ApproachVerdict(false, Armory, Armory + "'s approach is not survivable at her state", null, []);
+        Func<string, ApproachVerdict?> Both(ApproachVerdict? armory, ApproachVerdict verdict) => key => key == Armory ? armory : key == holding.Key ? verdict : null;
+        Assert.Equal("armory", RungOwner.Decide(ladder, Ask(60, "tusker-barracks", leaving: true) with { Approach = Both(null, unsurvivable) }).Decision.Rung?.Key); // no verdict on the Armory: nothing holds it
+        var own = RungOwner.Decide(ladder, Ask(60, "tusker-barracks", leaving: true) with { Approach = Both(armoryHeld, unsurvivable) });
+        Assert.Equal(("approach-held:armory", "barracks", (string?)null), (own.Reason, own.Decision.Rung?.Key, own.Alternate)); // one rung down, her own ground
+        Assert.Contains((holding.Key, "approach-held"), own.HeldAlternates); // the Holding's own approach, under the acid at 1.0, holds too
+        Assert.Contains("the rung armory is held and she hunts her own ground instead", own.Why, StringComparison.Ordinal);
+        Assert.Equal(holding.Key, RungOwner.Decide(ladder, Ask(60, "tusker-barracks", leaving: true) with { Approach = Both(armoryHeld, survivable) }).Alternate); // the Holding's survivable: its alternate in its place
+        Assert.Equal("armory", RungOwner.Decide(ladder, Ask(60, "tusker-barracks", leaving: false) with { Approach = Both(armoryHeld, unsurvivable) }).Decision.Rung?.Key); // not a way out: not read
     }
 
     [Fact]

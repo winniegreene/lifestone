@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -195,7 +196,7 @@ public sealed partial class ResupplyRun
 
             if (ground.VendorSelling(wcid) is not { } vendor)
             {
-                Log(Text($"learn: components: shopping list: {line.Name} {wcid}: short {line.Want - held} (held {held} of {line.Want}): no vendor of {ground.Home.Town} sells it; it stays on the list{TownStockNote(ground, wcid)}"));
+                Log(Text($"learn: components: shopping list: {line.Name} {wcid}: short {line.Want - held} (held {held} of {line.Want}): no vendor of {ground.Home.Town} the profile lists sells it: it is bought at the first home vendor whose shop (0062) lists it on this walk, else it stays on the list{TownStockNote(ground, wcid)} (m6-component-derived)"));
                 continue;
             }
 
@@ -204,6 +205,101 @@ public sealed partial class ResupplyRun
         }
 
         return buys;
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-component-derived</c>, docs/session.md section 194; closes the buy half of <c>TODO(m6-component-unstocked)</c>; sprint run 5, cache/m6/sprint/run5/step3-levelup.log 2026-11-19 15:26 to 18:19 UTC: "the buff passes
+    /// found the pack short of Stibnite 761, and no stock line of tusker-burrow carries it", 8 times, and Flame Bane went unpaid until the Foci of Artifice at 17:16:33): a component the buff passes found short (<see cref="ComponentNeeds"/>,
+    /// noted from the formula of the level they skipped) that no stock line carries gets its line from those formulas: the standing shopping list holds it at <see cref="ComponentNeeds.WantOf"/> (two passes of the lines that burn it,
+    /// as <see cref="LogisticsCounters"/> raises a carried line). Its seller is a fact of the world, never a hand-typed ware: a profile vendor that lists it (<see cref="ShoppingBuys"/>), else the first home vendor whose live shop
+    /// (the 0062) lists it on the walk (<see cref="BuyListedHere"/>). Holtburg's Archmage Cindrue (2304) lists Stibnite 761 (weenie_properties_create_list row 21016, destination_Type 4, Value 5: a read-only SELECT on ace_world,
+    /// 2026-11-22); the profiles list 57 of her wares, not it.
+    /// </summary>
+    private void DeriveUnstocked(HuntingGround ground, uint wcid)
+    {
+        var name = ComponentNeeds.Shared.NameOf(wcid);
+        var want = ComponentNeeds.Shared.WantOf(wcid);
+        if (!SuppliesScrolls || want <= 0)
+        {
+            Log(Text($"resupply: TODO(m6-component-unstocked): the buff passes found the pack short of {name} {wcid}, and no stock line of {ground.Key} carries it: {(want <= 0 ? "no count was noted for it" : "the character keeps no shopping list")}, so this trip cannot buy it"));
+            return;
+        }
+
+        if (DerivedLine(name, want, ground.Key, _memory.ComponentShopping.TryGetValue(wcid, out var listed) ? listed : null) is { } derived)
+        {
+            _memory.ComponentShopping[wcid] = derived;
+        }
+
+        Log(Text($"resupply: the buff passes found the pack short of {name} {wcid}, and no stock line of {ground.Key} carries it: its line is the formulas' ({want}: {ComponentNeeds.PassesKept} passes of the lines that burn it); it is on the shopping list, bought {(ground.VendorSelling(wcid) is { } v ? "at " + v.Name : "at the first home vendor whose shop (0062) lists it on this walk")} (m6-component-derived)"));
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-component-derived</c>): at a vendor just opened, check, act, check: each line of the standing shopping list no profile vendor lists (<see cref="HuntingGround.VendorSelling"/> null), not on this visit's buys, and
+    /// short in the pack, is bought here when this vendor's live shop (<paramref name="opened"/>, the 0062) lists its weenie; the buy is the walk's own (<see cref="BuyLine"/>: the purse, ACE's answer and the count after), and the list
+    /// takes the line off once the pack holds its count (<see cref="ShoppingBuys"/>). A line no shop of the walk lists stays, named.
+    /// </summary>
+    private IEnumerable<ActionHandle?> BuyListedHere(HuntingGround ground, ResupplyVisit visit, uint guid, VendorStock opened)
+    {
+        if (!SuppliesScrolls)
+        {
+            yield break;
+        }
+
+        foreach (var (wcid, line, held) in ListedHere(_memory.ComponentShopping, w => ground.VendorSelling(w) is not null, [.. visit.Buys.Select(b => b.Line.Wcid)], w => opened.Entries.Any(e => e.WeenieClassId == w), w => GearInventory.CountOf(S.State, [], w)))
+        {
+            Log(Text($"learn: components: shopping list: {line.Name} {wcid}: check before: no vendor the profile lists sells it, and {visit.Vendor.Name}'s shop (0062, {opened.Entries.Length} rows) lists it: buy {line.Want - held} here (held {held} of {line.Want}) (m6-component-derived)"));
+            foreach (var h in BuyLine(ground, visit.Vendor, guid, new ResupplyBuy(new StockLine(wcid, line.Name, line.Want, 1, 1), visit.Vendor, held, line.Want - held))) { yield return h; }
+
+            var after = GearInventory.CountOf(S.State, [], wcid);
+            Log(Text($"learn: components: shopping list: {line.Name} {wcid}: check after: held {held} -> {after} of {line.Want}{(after >= line.Want ? string.Empty : ": still short, it stays on the list")} (m6-component-derived)"));
+        }
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-component-derived</c>): the standing shopping list's line for a component the passes found short that no stock line carries: <paramref name="want"/> (the formulas' two passes, <see cref="ComponentNeeds.WantOf"/>), or
+    /// null when the list holds it at that count or more already (a want never falls). Pure.
+    /// </summary>
+    /// <param name="name">The component's name.</param>
+    /// <param name="want">The count the noted passes want.</param>
+    /// <param name="groundKey">The ground, for the line's reason.</param>
+    /// <param name="listed">The list's line for it now, or null.</param>
+    internal static ComponentShoppingLine? DerivedLine(string name, int want, string groundKey, ComponentShoppingLine? listed) =>
+        want <= 0 || (listed is not null && listed.Want >= want)
+            ? null
+            : new ComponentShoppingLine(name, want, string.Create(CultureInfo.InvariantCulture, $"the buff passes found the pack short of it and no stock line of {groundKey} carries it (m6-component-derived)"), listed?.Spells);
+
+    /// <summary>
+    /// M6 sprint (<c>m6-component-derived</c>): the shopping list's lines an open vendor's shop buys here: no vendor the profile lists sells it (<paramref name="profileSells"/>), it is not on this visit's buys, the shop lists its weenie
+    /// (<paramref name="listed"/>), and the pack holds less than its count; with the count held. Pure.
+    /// </summary>
+    /// <param name="shopping">The standing shopping list.</param>
+    /// <param name="profileSells">True when a vendor the ground's profile lists sells a weenie.</param>
+    /// <param name="visitBuys">The weenies this visit buys already.</param>
+    /// <param name="listed">True when the open shop (its 0062) lists a weenie.</param>
+    /// <param name="held">The count the pack holds of a weenie.</param>
+    internal static List<(uint Wcid, ComponentShoppingLine Line, int Held)> ListedHere(IReadOnlyDictionary<uint, ComponentShoppingLine> shopping, Func<uint, bool> profileSells, IReadOnlyCollection<uint> visitBuys, Func<uint, bool> listed, Func<uint, int> held)
+    {
+        ArgumentNullException.ThrowIfNull(shopping);
+        ArgumentNullException.ThrowIfNull(profileSells);
+        ArgumentNullException.ThrowIfNull(visitBuys);
+        ArgumentNullException.ThrowIfNull(listed);
+        ArgumentNullException.ThrowIfNull(held);
+        var here = new List<(uint, ComponentShoppingLine, int)>();
+        foreach (var (wcid, line) in shopping)
+        {
+            if (profileSells(wcid) || visitBuys.Contains(wcid) || !listed(wcid))
+            {
+                continue;
+            }
+
+            var count = held(wcid);
+            if (count < line.Want)
+            {
+                here.Add((wcid, line, count));
+            }
+        }
+
+        return here;
     }
 
     /// <summary>True when every spell the line names is known and none of them burns the component now, read with the foci she holds today (<see cref="AccountFormula"/>). A spell that cannot be read keeps the line.</summary>
@@ -415,6 +511,36 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>M6 item 14 (m6-goldscarab): the words for a component the ground buys in another town: who sells it and when (the stop on the way out), or empty for a ware that is no town stock line.</summary>
+    /// <summary>
+    /// The owner's ruling of 2026-11-24 (Mana Scarabs on her shopping list): no home vendor sells the Mana Scarab, so the list's line names its seller off home and the trip there (<see cref="ManaScarabRestock.Plan"/>).
+    /// While no trip of the travel file reaches a seller, that is a warning naming <see cref="ManaScarabRestock.RouteTodo"/>. Read once a visit from her book, so a pass that noted no need still names it.
+    /// </summary>
+    private void ManaScarabOffHome(HuntingGround ground)
+    {
+        var wcid = ManaScarabRestock.Component.Wcid;
+        if (!SuppliesScrolls || ground.TownStockOf(wcid) is not null || ground.VendorSelling(wcid) is not null)
+        {
+            return; // a profile line or a home vendor buys it already
+        }
+
+        var held = GearInventory.CountOf(S.State, [], wcid);
+        var want = Math.Max(ComponentNeeds.Shared.WantOf(wcid), _memory.ComponentShopping.TryGetValue(wcid, out var listed) ? listed.Want : 0);
+        var plan = ManaScarabRestock.Plan(S.State.Self.Spellbook, Context.Spells, held, want, ScrivenerCatalog.Default, ground.Home.Town, ground.Vendors, TownInput(ground), Context.Routes, LeverDoors.Default);
+        if (!plan.Needed)
+        {
+            return; // no spell of her book burns it (or the book is not read): nothing goes on the list
+        }
+
+        var text = Text($"learn: components: shopping list: {ManaScarabRestock.Component.Name} {wcid}: off home (reason={plan.Token}): {plan.Why}");
+        if (plan.Token == "no-route")
+        {
+            Context.Log.Warn("station", Text($"[live {Name} t={S.Clock.Now:0.0}] {text}"));
+            return;
+        }
+
+        Log(text);
+    }
+
     private string TownStockNote(HuntingGround ground, uint wcid) =>
         ground.TownStockOf(wcid) is { } town ? Text($": the town stock buys it at {town.Vendor.Name} in {town.Town}, at the stop on the way out (to {town.Keep} when under {town.TripUnder})") : string.Empty;
 

@@ -98,20 +98,32 @@ internal static class AceOffline
         return session;
     }
 
+    /// <summary>Each character's shard rows as first read this process (<see cref="RestorePlayer"/>), by name as ACE matches it.</summary>
+    private static readonly Dictionary<string, (ACE.Database.Models.Shard.Biota Row, ACE.Database.Entity.PossessedBiotas Possessions, ACE.Database.Models.Shard.Character Character)> SavedRows = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// The character as the server last saved her (ACE saves a player every few minutes and at logout): her own row, her inventory and what she wields, read from the shard database with ACE's own reads (no SaveChanges
     /// is ever called), and restored with the constructor a login uses (WorldManager.cs:157). Her enchantments are the saved registry: the spells on her at the save.
     /// </summary>
     /// <param name="name">The character's name.</param>
+    /// <remarks>
+    /// dungeon-fit: her rows are read from the shard once a process and kept; every later restore of her builds a new player from those same rows (ACE's constructor converts each row into new objects:
+    /// BiotaConverter.ConvertToEntityBiota, WorldObjectFactory), so a character playing live, whom ACE saves every 300 s, is the same her for a whole run, and "restored afresh" means as she was at its start.
+    /// </remarks>
     public static Player RestorePlayer(string name)
     {
-        var shard = new ShardDatabase();
-        var stub = shard.GetCharacterStubByName(name) ?? throw new ArgumentException($"no character named '{name}' in the shard database (deleted characters do not count)");
-        var character = shard.GetCharacter(stub.Id);
-        var row = shard.GetBiota(stub.Id, doNotAddToCache: true) ?? throw new ArgumentException($"the character '{name}' has no saved row");
-        var possessions = shard.GetPossessedBiotasInParallel(stub.Id);
+        if (!SavedRows.TryGetValue(name, out var rows))
+        {
+            var shard = new ShardDatabase();
+            var stub = shard.GetCharacterStubByName(name) ?? throw new ArgumentException($"no character named '{name}' in the shard database (deleted characters do not count)");
+            var character = shard.GetCharacter(stub.Id);
+            var row = shard.GetBiota(stub.Id, doNotAddToCache: true) ?? throw new ArgumentException($"the character '{name}' has no saved row");
+            rows = (row, shard.GetPossessedBiotasInParallel(stub.Id), character);
+            SavedRows[name] = rows;
+        }
+
         var session = MutedSession();
-        var player = new Player(BiotaConverter.ConvertToEntityBiota(row), possessions.Inventory, possessions.WieldedItems, character, session);
+        var player = new Player(BiotaConverter.ConvertToEntityBiota(rows.Row), rows.Possessions.Inventory, rows.Possessions.WieldedItems, rows.Character, session);
 
         // A spell's component order, and so its gestures and cast time, is hashed from the account's name (SpellFormula.GetPlayerFormula reads Session.Account). The name goes from the account row ACE's constructor
         // loaded into the muted session; it is never printed.

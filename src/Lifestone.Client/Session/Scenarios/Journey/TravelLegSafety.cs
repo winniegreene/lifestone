@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
@@ -231,6 +232,7 @@ internal abstract partial class TravelLeg
     {
         var replanned = false;
         var (danceStops, afterDance) = (0, false); // M6 the dance before running on (rule b): the walk's stops for an owed dance, and whether the last stop was one
+        var afterReroute = false; // the last stop asked for another way round a group (no fight; counted with the dance's stops)
         _walkStops.Clear(); // M6 14 the crowded passage: this walk's stops by attackers, judged by progress (WalkStops)
         for (var walk = 0; ; walk++)
         {
@@ -240,8 +242,10 @@ internal abstract partial class TravelLeg
             BeginRunPastWalk(cell, at, retreating); // M6 14 run past: her trail and the walk's goal, read each frame of the walk
             _danceStop = null;
             var reason = walk == 0 ? why
+                : afterReroute ? string.Create(CultureInfo.InvariantCulture, $"{why}; planned again round a group she does not take at once (M6 aggro reach)")
                 : afterDance ? string.Create(CultureInfo.InvariantCulture, $"{why}; planned again after the walk dance")
                 : string.Create(CultureInfo.InvariantCulture, $"{why}; planned again after fight-back {walk - danceStops}");
+            afterReroute = false;
             foreach (var h in Catching(WalkToPoint(name, label, cell, at, purpose, reason, AttackerStopsWalk, keepOff, way, use), f => failure = f))
             {
                 if (!TeleportSince(travelMark) && S.State.Self.Position is { } p)
@@ -288,6 +292,15 @@ internal abstract partial class TravelLeg
                 // M6 14 run past (D137): at the door with attackers still on her: they are fought here, before the portal
                 Log($"run past: at the door of the walk to {label}: the walk stops: {onHer}");
                 stopped = onHer;
+            }
+
+            if (TakeWakeReroute(stopped))
+            {
+                // the walk stopped for another way round a group she does not take at once: planned again from where she stands with its discs avoided harder; not a fight (D137), so no walk stop is counted
+                afterReroute = true;
+                danceStops++;
+                Log($"aggro: reroute: the walk to {label} is planned again from {CellWord(S.State.Self.Position)} with the group's discs avoided harder (M6 aggro reach)");
+                continue;
             }
 
             if (_danceStop is { } danceStop && string.Equals(danceStop.Stop, stopped, StringComparison.Ordinal))
@@ -404,7 +417,7 @@ internal abstract partial class TravelLeg
         if (!retreating && DanceDueNow() is { } dance)
         {
             // M6 14 walk dance: the fight-back ended by its own end test (the lull): the crossing's measure asks for the dance, or (M6 14 top-off, the owner, 2026-11-15) she is not full: she tops herself off before the walk goes on
-            // (mana to her maximum, stamina near full), and the crossing is measured again after. M6 the dance before running on (the owner, 2026-11-21): the gate decides (TravelLegDance.cs): chip hits the race holds from beyond
+            // (her health to full first, mana to her maximum, stamina near full), and the crossing is measured again after. M6 the dance before running on (the owner, 2026-11-21): the gate decides (TravelLegDance.cs): chip hits the race holds from beyond
             // melee do not stop it; a refused dance is owed and the walk reads the lull each frame
             foreach (var h in DanceInTheLull(leg, label, dance.Line, dance.Why))
             {
@@ -521,56 +534,92 @@ internal abstract partial class TravelLeg
 
     // ------------------------------------------------------------------------------------------------ M6 14 retreat attackers: the retreat's own price (rule 4)
 
-    /// <summary>
-    /// M6 14 retreat attackers (rule 4; live 2026-11-14 10:59:16 UTC: the retreat came with the mana at 49, under Lifestone Recall's 50, so it was a walk back she did not live through): the mana a fight-back keeps for its way out, the fight's
-    /// way-out rule (<see cref="Vitals.ManaWayOut"/>) with the leg's own prices: Lifestone Recall's cost plus one heal's (the most the highest Heal Self her book knows can take, <see cref="GearCasts.ManaCeiling"/>), so she never spends down to
-    /// where she can neither heal nor leave. Null with the reason when the book holds no Lifestone Recall or its row is not in the spell table (the walk back is the way out then, and no reserve buys it).
-    /// </summary>
+    /// <summary>The way out's mana line: none (the owner's ruling of 2026-11-24, <c>docs/autopilot-rules.md</c>, "The way out": no mana reserve; she spends her mana freely). Always null, with the ruling in words.</summary>
     private Vitals.WayOutLine? ReserveLine(out string why) => ReserveLineFor(S, Context, out why);
 
-    /// <summary>M6 16 Q8: <see cref="ReserveLine"/> for any skirmish's host (the quest steps keep the same reserve in their skirmish), on <paramref name="session"/> and <paramref name="context"/>.</summary>
+    /// <summary>
+    /// <see cref="ReserveLine"/> for any skirmish's host: always null, so no fight-back refuses a bolt, a heal or a buff for the way out's mana and none leaves on a mana line. The way out is the recall itself
+    /// (<see cref="DrinkForRecall"/>, <see cref="Vitals.ManaWayOut.RecallCastRules"/>).
+    /// </summary>
     /// <param name="session">The session.</param>
-    /// <param name="context">The journey's context (its spell table and its facts of the tie).</param>
-    /// <param name="why">The line in words, or why none.</param>
+    /// <param name="context">The journey's context.</param>
+    /// <param name="why">The ruling in words.</param>
     internal static Vitals.WayOutLine? ReserveLineFor(IGameSessionView session, JourneyContext context, out string why)
     {
-        var c = CultureInfo.InvariantCulture;
-        if (!session.State.Self.Spellbook.Knows(RecallHome.LifestoneRecallSpell) || !context.Spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var recall))
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(context);
+        why = "none: no mana reserve (the owner's ruling of 2026-11-24): she spends her mana freely, and the way out is the recall (" + Vitals.ManaWayOut.RecallTag + ")";
+        return null;
+    }
+
+    /// <summary>
+    /// The way out's drink before Lifestone Recall (the owner's ruling of 2026-11-24, docs/autopilot-rules.md "The way out": short of its mana she drinks, then casts). Check before: the rule (<see cref="Vitals.ManaWayOut.RuleOf"/>), the mana and what the recall needs
+    /// (<see cref="Vitals.ManaWayOut.RecallCastNeed"/>). Under the potion rule with the mana short: act, a mana drink (the kept Mana Potion included, <see cref="Vitals.ManaDrinks.FindForRecall"/>); check after, the mana rose. Again until the
+    /// mana pays the recall or no drink is held. Under the pound rule, or paid, nothing: the cast follows. Short with no drink: one warning, and the caller's old order.
+    /// </summary>
+    /// <param name="where">The way out in words, for the lines.</param>
+    protected IEnumerable<ActionHandle?> DrinkForRecall(string where)
+    {
+        if (!Context.Spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var recall))
         {
-            why = "the book holds no Lifestone Recall (or its row is not in the spell table): no reserve buys the way out, which is the walk back";
-            return null;
+            yield break;
         }
 
-        if (context.Facts.LifestoneTied == false || !RecallReadiness.Of(session.State, context.Facts, context.Spells).Castable)
+        var rule = Vitals.ManaWayOut.RuleOf(S.State);
+        for (var drinks = 0; drinks <= DrinksForRecallBound; drinks++)
         {
-            why = "Lifestone Recall cannot take her home (the tie is known false, 0x049E, or the recall is known unavailable or the pack is short for it): no reserve buys the way out, which is the walk back";
-            return null;
-        }
-
-        // M6 audit (finding 8, the owner's decision of 2026-11-19): the heal the reserve pays for is the one she would cast, the highest Heal Self known at the ladder's plan chance on her
-        // current skill (VitalsMeans.Pick, the fight's own pick), else her lowest known level; not the dearest in the book. Live 2026-11-19 00:58:08 and 03:45:13 UTC, run 2 and run 4 at
-        // level 10: the reserve priced Heal Self V (60 mana, cast chance 0.05) and the errand's skirmish refused bolts at 119 and 123 of 168 mana.
-        var heal = 0u;
-        if (Vitals.VitalsMeans.Pick(session.State.Self.Qualities, session.State.Self.Spellbook, context.Spells, Vitals.VitalsLine.HealSelf, Grounds.LadderLoader.WarMage.PlanCastChance, out _) is { } cast)
-        {
-            heal = GearCasts.ManaCeiling(cast, 0);
-        }
-        else
-        {
-            foreach (var id in Vitals.VitalsMeans.HealSelf)
+            if (!S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax))
             {
-                if (session.State.Self.Spellbook.Knows(id) && context.Spells.TryGetValue(id, out var info))
+                yield break;
+            }
+
+            var need = Vitals.ManaWayOut.RecallCastNeed(recall);
+            var held = Vitals.ManaDrinks.FindForRecall(S.State, _recallDrinkScratch, out var guid, out var drink, out var count);
+            var next = Vitals.ManaWayOut.ForRecall(rule, mana, need, held);
+            if (next == Vitals.RecallMana.Cast)
+            {
+                if (drinks > 0 || rule == Vitals.RecallRule.Pound && mana < need)
                 {
-                    heal = GearCasts.ManaCeiling(info, 0); // the lowest known level: she casts the cheapest heal she has
-                    break;
+                    Log(string.Create(CultureInfo.InvariantCulture, $"{where}: the way out's mana: mana {mana} of {manaMax}, Lifestone Recall needs {need}: {(rule == Vitals.RecallRule.Pound ? "the pound rule: it is cast and recast until it lands" : "paid")} ({Vitals.ManaWayOut.RecallTag})"));
                 }
+
+                yield break;
+            }
+
+            if (next == Vitals.RecallMana.Short || drinks == DrinksForRecallBound)
+            {
+                Context.Log.Warn("journey", string.Create(CultureInfo.InvariantCulture, $"[live {Name}] {where}: the way out's mana: mana {mana} of {manaMax}, Lifestone Recall needs {need}, and {(next == Vitals.RecallMana.Short ? "no mana drink is held" : "the drinks' bound is reached")}: she does what she can, the old order ({Vitals.ManaWayOut.RecallTag})"));
+                yield break;
+            }
+
+            Log(string.Create(CultureInfo.InvariantCulture, $"{where}: the way out's drink: check before: mana {mana} of {manaMax}, Lifestone Recall needs {need}; {drink.Name} 0x{guid:X8} (+{drink.Boost}, {count} mana drink(s) held, the kept Mana Potion included): drunk, then the recall ({Vitals.ManaWayOut.RecallTag})"));
+            var sent = S.Actions.Drink(guid, ActionSource.Automation);
+            foreach (var h in Until(() => sent.Outcome is not null, DrinkForRecallSeconds))
+            {
+                yield return h;
+            }
+
+            foreach (var h in Until(() => S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var after, out _) && after > mana, DrinkForRecallSeconds))
+            {
+                yield return h;
+            }
+
+            var rose = S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var now, out _) && now > mana;
+            Log(string.Create(CultureInfo.InvariantCulture, $"{where}: the way out's drink: check after: {(sent.Outcome is not null ? Describe(sent) : "no answer")}; mana {mana} -> {(rose ? now.ToString(CultureInfo.InvariantCulture) : "unchanged")} ({Vitals.ManaWayOut.RecallTag})"));
+            if (!rose)
+            {
+                yield break; // one named recovery is the next read: no rise, no second drink of the same stack; the cast's own answer judges the mana
             }
         }
-
-        var line = Vitals.ManaWayOut.LineOf(recall.BaseMana, heal);
-        why = string.Create(c, $"line={line.Line} (Lifestone Recall {line.RecallCost} + {(heal == 0 ? "no heal: the book holds no Heal Self" : "Heal Self " + heal.ToString(c))})");
-        return line;
     }
+
+    /// <summary>The drinks one way out may take before the recall: a Mana Potion gives 25 (<c>SELECT value FROM weenie_properties_int WHERE object_Id = 379 AND type = 90</c>), so two lift any mana to Lifestone Recall's 50.</summary>
+    private const int DrinksForRecallBound = 2;
+
+    /// <summary>The seconds a drink's answer and its mana are waited for (ACE's drink takes the motion's 2.5 s from the magic stance; Lifestone's own bound over it).</summary>
+    private const double DrinkForRecallSeconds = 6;
+
+    private readonly List<uint> _recallDrinkScratch = [];
 
     /// <summary>The mana held, or null when unread.</summary>
     private uint? ManaNow() => S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) ? mana : null;
@@ -586,8 +635,11 @@ internal abstract partial class TravelLeg
         Retreats++;
         var why = _retreatWhy!;
         var from = S.State.Self.Position;
-        var cost = Context.Spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var info) ? info.BaseMana : 0u;
-        var payable = cost == 0 || !S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || mana >= cost;
+        // The owner's ruling of 2026-11-24 (ManaWayOut.ForRecall): the recall is paid when the mana covers it, under the pound rule (it is recast until it lands), or under the potion rule with a mana drink held (drink, then cast).
+        var manaRead = S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
+        var cost = Context.Spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var info) ? Vitals.ManaWayOut.RecallCastNeed(info) : 0u;
+        var payable = cost == 0 || !manaRead
+            || Vitals.ManaWayOut.ForRecall(Vitals.ManaWayOut.RuleOf(S.State), mana, cost, Vitals.ManaDrinks.FindForRecall(S.State, _recallDrinkScratch, out _, out _, out _)) != Vitals.RecallMana.Short;
         // M6 6 FXD2 (6-D4): the recall is judged as the bolt pick judges a bolt (the pack's components, LevelFloor.ShortOf over HeldForAccount) and on the tie (0x049E known false); either failing is the walk back, with the reason on the line.
         // M6, the recall's components: the one read every way home takes (RecallReadiness): a pack without the Item Enchantment focus is judged on the account's formula when the run knows the account, and a recall ACE refused for a
         // component earlier this run is not cast again under attack.
@@ -632,9 +684,21 @@ internal abstract partial class TravelLeg
             yield return h;
         }
 
+        foreach (var h in DrinkForRecall($"retreat on {leg}"))
+        {
+            yield return h;
+        }
+
         var cast = new CastResult();
         string? notSent = null;
-        foreach (var h in Catching(Cast(RecallHome.LifestoneRecallSpell, 0, cast), f => notSent = f))
+        var rule = Vitals.ManaWayOut.RuleOf(S.State);
+        var rules = Vitals.ManaWayOut.RecallCastRules(rule, ManaNow() ?? 0);
+        if (rule == Vitals.RecallRule.Pound)
+        {
+            Log(string.Create(CultureInfo.InvariantCulture, $"retreat on {leg}: the pound rule: Lifestone Recall is recast on a fizzle or a refusal for mana, up to {rules.MaxFizzles} tries at mana {VitalWord(MageTemplate.MaxMana)} ({Vitals.ManaWayOut.RecallTag})"));
+        }
+
+        foreach (var h in Catching(CastWith(RecallHome.LifestoneRecallSpell, 0, cast, rules), f => notSent = f))
         {
             yield return h;
         }
@@ -774,7 +838,19 @@ internal abstract partial class TravelLeg
         }
 
         ReleaseLeftThatAttackAgain();
-        return NearestOnHer(_skipInFight ??= SkipInFight, out guid, out name, out metres);
+        var skip = _skipInFight ??= SkipInFight;
+        var heard = NearestOnHer(skip, out guid, out name, out metres);
+        if (NearestComing(skip, out var comeGuid, out var comeName, out var comeMetres) && (!heard || comeMetres < metres))
+        {
+            (guid, name, metres) = (comeGuid, comeName, comeMetres); // M6 fight as they come: one the run past stood her for that is not yet heard attacking her is fought as it comes
+        }
+
+        if (guid == 0 && PullWaker(skip, out var wakerGuid, out var wakerName, out var wakerMetres))
+        {
+            (guid, name, metres) = (wakerGuid, wakerName, wakerMetres); // the pull's next target: its waker while it sleeps (beyond the as-they-come reach too), then each member chasing her
+        }
+
+        return guid != 0;
     }
 
     /// <summary>
@@ -896,7 +972,8 @@ internal abstract partial class TravelLeg
 
         // M6 14 run past (D137): an attacker stops the walk only when she cannot outpace it (TravelLegRunPast.cs); M6 the dance before running on (rule b): with no fight to stop for, an owed dance stops it at the lull's start
         // (TravelLegDance.cs)
-        return WalkStandsDown() ? null : RunPastStops() ?? DanceStopsWalk();
+        // with no attacker to stop for, a group the route cannot keep out of is pulled on purpose at its spot, or walked round (TravelLegWakeReach.cs)
+        return WalkStandsDown() ? null : RunPastStops() ?? WakeReachStops() ?? DanceStopsWalk();
     }
 
     /// <summary>M6 14 run past (D137): the seek to a portal is the walk's door: the attackers still on her are fought there before the Use (<see cref="DoorStops"/>); the run-only road stops for none.</summary>
@@ -938,6 +1015,8 @@ internal abstract partial class TravelLeg
             Context.Facts.FightBackReserve = null;
             Context.Facts.FightBackTarget = null; // M6 14 walk drains: the target's health is published only while its fight-back lasts
             _fightOnly = null; // M6 14 run past: the next stop names its own
+            _comeOnly = null; // M6 fight as they come: and the creatures it stood her for
+            EndPull(); // a pull ends with its fight-back
         }
     }
 

@@ -18,7 +18,7 @@ namespace Lifestone.Client.Tests.RetailUi.Panels;
 public sealed class GamePanelsTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
     private const uint InventoryButton = 0x100001B1;
-    private const uint MapButton = 0x1000019A;
+    private const uint SocialButton = 0x10000197;
     private const uint InventoryPanel = 7;
 
     private sealed class Fake(uint panelId) : IGamePanel
@@ -73,7 +73,14 @@ public sealed class GamePanelsTests(DatSetFixture fixture) : IClassFixture<DatSe
     /// Every page a shell without extra registrations answers NotInM3 for, as a literal list (the panel ids of <see cref="GamePanelHost.Pages"/>): a page a slice builds or drops moves this list and is seen here, where the check above
     /// derives its expectation from <c>RegisteredPages</c> and cannot see it. M4 and later items shrink the list as they build pages.
     /// </summary>
-    private static readonly uint[] NotInM3Pages = [1, 2, 8, 9, 12, 14, 16, 25]; // abuse report, books, link status, mini-games, fellowship/allegiance/friends, customer assistance, map, contracts/journal/quests
+    private static readonly uint[] NotInM3Pages = []; // none: every page is built (the quest page 25 since quest page e1 and e2, the map page 16 since docs/retail-ui.md section 23.15, the social page 12 since its squelch tab, section 23.17, and its allegiance, fellowship and friends tabs, section 23.18, the books page 2 since section 23.19, the support pages 1, 8 and 14 since section 23.23, the mini-game page 9 since section 23.24)
+
+    [Fact]
+    public void The_mini_game_page_has_one_frame_for_the_whole_page()
+    {
+        var frames = PanelFramesPlan.FramesFor([GameMiniGamePage.Page]);
+        Assert.Equal(["9-mini-games.png"], frames.Select(PanelFramesPlan.FileName).ToArray());
+    }
 
     [RequiresLocalDatsFact]
     public void The_pages_that_answer_NotInM3_are_exactly_the_pinned_list()
@@ -147,14 +154,25 @@ public sealed class GamePanelsTests(DatSetFixture fixture) : IClassFixture<DatSe
         Assert.Equal((1, 1), (inventory.Shown, inventory.Hidden));
         Assert.Equal((1, 0), (skills.Shown, skills.Hidden));
 
-        // The map has no controller: its button shows the message and the shown page stays.
-        var map = Assert.IsAssignableFrom<UiButton>(screen.Root!.GetChildRecursive(MapButton));
-        Assert.True(rig.Click(map));
+        // A page with no controller (every page is built, so the mini-game page with its handler withheld): its toggle shows the message and the shown page stays.
+        const uint unbuilt = 9;
+        Assert.True(host.ElementFor(unbuilt)?.VisibilityToggleAction is > 0);
+        host.WithholdPageHandler(unbuilt);
+        Assert.True(host.Toggle(unbuilt));
         rig.Frame();
         var dialog = Assert.Single(rig.Manager.Dialogs.OpenDialogs);
-        Assert.Equal(NotInM3.Prefix + "Map", TextOf(dialog));
+        Assert.StartsWith(NotInM3.Prefix, TextOf(dialog), StringComparison.Ordinal);
         Assert.Equal(11u, host.CurrentPanel);
-        Assert.Equal(PanelPageKind.NotInM3, host.KindOf(16));
+        Assert.Equal(PanelPageKind.NotInM3, host.KindOf(unbuilt));
+
+        // The social page has controllers (its allegiance, fellowship, friends and squelch tabs): its button shows the page in place of the shown one.
+        rig.Manager.Dialogs.CloseDialog(dialog.Context);
+        var social = Assert.IsAssignableFrom<UiButton>(screen.Root!.GetChildRecursive(SocialButton));
+        Assert.True(rig.Click(social));
+        rig.Frame();
+        Assert.Empty(rig.Manager.Dialogs.OpenDialogs);
+        Assert.Equal(12u, host.CurrentPanel);
+        Assert.Equal(PanelPageKind.Built, host.KindOf(12));
     }
 
     [RequiresLocalDatsFact]
@@ -182,9 +200,54 @@ public sealed class GamePanelsTests(DatSetFixture fixture) : IClassFixture<DatSe
 
         Assert.True(units >= 4);
         Assert.True(panels.ControllerCount >= 3);
-        Assert.Equal(2, panels.ControllersOf(12).Count);
-        Assert.Single(panels.ControllersOf(14));
+        Assert.Equal(2, panels.ControllersOf(12).OfType<Fake>().Count()); // beside the social page's own controllers (its four tabs)
+        Assert.Single(panels.ControllersOf(14).OfType<Fake>()); // beside the assistance page's own controller
         Assert.Equal(PanelPageKind.Built, screen.PanelHost!.KindOf(14));
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_controller_queued_in_steps_runs_one_step_a_unit_and_is_registered_after_its_last()
+    {
+        using var rig = new LoginRig(fixture, liveGame: true);
+        var screen = EnterGame(rig);
+        var panels = new GamePanels(screen.PanelControllers!.Context, screen.PanelHost!, screen);
+        var steps = new List<int>();
+
+        IEnumerable<IGamePanel?> ThreeSteps(GamePanels p)
+        {
+            steps.Add(1);
+            yield return null;
+            steps.Add(2);
+            System.Threading.Thread.Sleep(20); // the slowest unit, named by its step
+            yield return null;
+            steps.Add(3);
+            yield return new Fake(14);
+        }
+
+        IEnumerable<IGamePanel?> PageMissing(GamePanels p)
+        {
+            steps.Add(9);
+            yield return null;
+        }
+
+        panels.QueueSteps(ThreeSteps);
+        panels.QueueSteps(PageMissing);
+        var wiring = panels.Build();
+        var units = 0;
+        while (wiring.MoveNext() && units < 4)
+        {
+            units++;
+            Assert.Equal(units, steps.Count); // exactly one step between two yields
+            Assert.Equal(units >= 3, panels.ControllersOf(14).OfType<Fake>().Any()); // registered with its last step, not before
+        }
+
+        Assert.Equal(new[] { 1, 2, 3, 9 }, steps);
+        Assert.Equal("Fake step 2 of 3", panels.LongestControllerName);
+        while (wiring.MoveNext())
+        {
+        }
+
+        Assert.Single(panels.ControllersOf(14).OfType<Fake>()); // a build that ends without a controller registers nothing
     }
 
     [RequiresLocalDatsFact]
@@ -204,6 +267,61 @@ public sealed class GamePanelsTests(DatSetFixture fixture) : IClassFixture<DatSe
         Assert.NotNull(screen.PanelControllers);
         Assert.NotNull(screen.CharacterInfo); // the controllers are built after the shell's own
         Assert.NotNull(screen.IndicatorsUi);
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_S10_seam_wires_the_stack_split_the_drag_and_the_inventory_buttons_drop_on_the_inventory_page()
+    {
+        // Retail-gap S10 (docs/retail-ui.md sections 21.7 and 23.10): QueueS10 builds one GameStackWiring on page 7 after the page's own controller, the paperdoll and the container window.
+        using var rig = new LoginRig(fixture, liveGame: true, stageShell: true);
+        rig.Run(2.5);
+        rig.Flow.QueueUIMode(UiModes.GamePlay);
+        rig.Frame();
+        var screen = Assert.IsType<GamePlayScreen>(rig.Flow.CurrentScreen);
+        for (var i = 0; i < 400 && !screen.IsBuilt; i++)
+        {
+            rig.Frame();
+        }
+
+        var wiring = Assert.Single(screen.PanelControllers!.ControllersOf(7).OfType<GameStackWiring>());
+        Assert.Same(wiring.Split, screen.SelectionUi!.Split);
+        Assert.NotNull(wiring.PackDrop);
+        Assert.Same(screen.PanelControllers.WorldDrop, wiring.WorldDrop);
+        Assert.Equal(4, wiring.Lists.Count); // the pack list, the side packs, the player's cell and the container window's row
+        Assert.NotNull(rig.Manager.Input.Drag.AmountOf);
+        Assert.True(rig.Manager.Input.Drag.IsTarget(screen.Toolbar!.GetChildRecursive(GameToolbarPackDrop.InventoryButtonId)!));
+
+        // The world keys' split key and the hotbar's focus guard reach the same split (gmToolbarUI::RecvNotice_SplitStack 0x004BDF30, ListenToGlobalMessage 0x004BF170).
+        var keys = Assert.IsType<GameWorldKeys>(screen.PanelControllers.WorldKeys);
+        Assert.NotNull(keys.BeginStackSplit);
+        Assert.False(keys.BeginStackSplit!()); // nothing is selected, so there is no stack to type an amount for
+        var hotbar = Assert.IsType<Lifestone.Client.RetailUi.Toolbar.GameHotbar>(screen.ToolbarUi?.Hotbar);
+        Assert.NotNull(hotbar.StackBoxHasFocus);
+        Assert.False(hotbar.StackBoxHasFocus!());
+        rig.Manager.SetFocusElement(wiring.Split.EntryBox);
+        Assert.True(hotbar.StackBoxHasFocus!());
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_S11_seam_gives_the_stack_split_the_vendor_the_window_shows()
+    {
+        // docs/retail-ui.md section 23.11: gmToolbarUI::HandleSelectionChanged (11.6096 0x004C0010) starts a vendor's shop stack at one, so the split reads the open vendor from the vendor window.
+        using var rig = new LoginRig(fixture, liveGame: true, stageShell: true);
+        rig.Run(2.5);
+        rig.Flow.QueueUIMode(UiModes.GamePlay);
+        rig.Frame();
+        var screen = Assert.IsType<GamePlayScreen>(rig.Flow.CurrentScreen);
+        for (var i = 0; i < 400 && !screen.IsBuilt; i++)
+        {
+            rig.Frame();
+        }
+
+        var window = Assert.IsType<GameVendorPanel>(screen.Root!.GetChildRecursive(GameVendorPanel.WindowId));
+        var split = screen.SelectionUi!.Split!;
+        Assert.NotNull(split.OpenVendor);
+        Assert.False(window.Visible);
+        Assert.Equal(0u, split.OpenVendor!()); // no vendor window shows
+        Assert.Equal(window.ShownVendor, split.OpenVendor!());
     }
 
     [RequiresLocalDatsFact]
@@ -258,12 +376,39 @@ public sealed class GamePanelsTests(DatSetFixture fixture) : IClassFixture<DatSe
         // M3 2.2 fix B, 2.2-R4: 11 attributes and skills, 13 spellbook and components, then 7, 4, 5, 15 once each.
         var frames = PanelFramesPlan.FramesFor([7u, 11u, 13u, 4u, 5u, 15u, 99u]);
         Assert.Equal(
-            ["7-inventory-backpack-and-paperdoll.png", "11a-attributes.png", "11b-skills.png", "13a-spellbook.png", "13b-components.png", "4-beneficial-effects.png", "5-harmful-effects.png", "15-vitae.png"],
+            ["7-inventory-backpack-and-paperdoll.png", "11a-attributes.png", "11b-skills.png", "11c-titles.png", "13a-spellbook.png", "13b-components.png", "4-beneficial-effects.png", "5-harmful-effects.png", "15-vitae.png"],
             frames.Select(PanelFramesPlan.FileName).ToArray());
-        Assert.Equal([0x10000228u, 0x10000229u], frames.Where(f => f.Page.PanelId == 11).Select(f => f.TabButton).ToArray());
+        Assert.Equal([0x10000228u, 0x10000229u, 0x10000538u], frames.Where(f => f.Page.PanelId == 11).Select(f => f.TabButton).ToArray()); // retail-gap S15: the titles tab
         Assert.Equal([0x100002A9u, 0x100002AAu], frames.Where(f => f.Page.PanelId == 13).Select(f => f.TabButton).ToArray());
         Assert.All(frames.Where(f => f.Page.PanelId is not (11 or 13)), f => Assert.Equal(0u, f.TabButton));
         Assert.Empty(PanelFramesPlan.FramesFor([]));
+    }
+
+    [Fact]
+    public void The_social_page_has_a_frame_per_tab_through_their_tab_headers()
+    {
+        // The layout's tab list (property 0x2E) of page 12: allegiance 0x1000028C, fellowship 0x1000028E, friends 0x10000512, squelch 0x1000053B.
+        var frames = PanelFramesPlan.FramesFor([12u]);
+        Assert.Equal(["12a-allegiance.png", "12b-fellowship.png", "12c-friends.png", "12d-squelch.png"], frames.Select(PanelFramesPlan.FileName).ToArray());
+        Assert.Equal([0x1000028Cu, 0x1000028Eu, 0x10000512u, 0x1000053Bu], frames.Select(f => f.TabButton).ToArray());
+    }
+
+    [Fact]
+    public void The_map_page_has_a_frame_per_tab_map_and_house_through_their_tab_headers()
+    {
+        // docs/retail-ui.md section 23.15: the layout's tab list (property 0x2E) pairs header 0x100001F3 with the map tab 0x100001F6 and 0x100001F4 with the house tab 0x100001F7.
+        var frames = PanelFramesPlan.FramesFor([16u]);
+        Assert.Equal(["16a-map.png", "16b-house.png"], frames.Select(PanelFramesPlan.FileName).ToArray());
+        Assert.Equal([0x100001F3u, 0x100001F4u], frames.Select(f => f.TabButton).ToArray());
+    }
+
+    [Fact]
+    public void The_quest_page_has_a_frame_per_tab_contracts_journal_and_page_list_through_their_tab_headers()
+    {
+        // docs/retail-ui.md section 23.14: the layout's tab list (property 0x2E) pairs header 0x100005D3 with the contracts page, 0x10000560 with the journal, 0x10000561 with the page list.
+        var frames = PanelFramesPlan.FramesFor([25u]);
+        Assert.Equal(["25a-contracts.png", "25b-journal.png", "25c-pagelist.png"], frames.Select(PanelFramesPlan.FileName).ToArray());
+        Assert.Equal([0x100005D3u, 0x10000560u, 0x10000561u], frames.Select(f => f.TabButton).ToArray());
     }
 
     [Fact]

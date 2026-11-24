@@ -64,7 +64,8 @@ public readonly record struct ShortcutUsed(int Slot, uint ObjectId, ActionHandle
 /// <para><b>A missing object.</b> A row whose object the player does not hold stays in the bar and reads <see cref="IsMissing"/> (the panel ghosts it). Held means <see cref="PlayerInventory.Contains"/>, so a row naming an object in a
 /// side pack reads missing until that pack's contents are known (login: the description lists the main pack, the side packs' contents follow), and the answer is live: nothing publishes when it changes, a panel reads it again on
 /// <see cref="InventoryChanged"/>. Whether retail drops such a row at login is unread (<c>TODO(m4-shortcut-missing-at-login)</c>: <c>UpdateFromPlayerDesc</c> adds every row with an object and no check).</para>
-/// <para>Retail's toolbar adds only rows with an object (<c>UpdateFromPlayerDesc</c> skips a row whose object is 0), so a spell-only row is kept here and never drawn by the object panel (<c>TODO(m4-shortcut-spell)</c>).</para>
+/// <para>Retail's toolbar adds only rows with an object (<c>UpdateFromPlayerDesc</c> 0x004C04A0 skips a row whose object is 0), so a spell-only row is kept here and never drawn or used, retail-exact (retail gap S09): retail reads a row's
+/// spell nowhere but its pack and unpack code, <c>gmToolbarUI::AddShortcut</c> 0x004BE630 always sends spell 0, and ACE stores the object alone and sends spell 0 for every row (<c>Network/Structure/Shortcut.cs</c>).</para>
 /// <para>Mutated only by the reducer. The slots are an immutable snapshot a reader may keep.</para>
 /// </remarks>
 public sealed class ShortcutBar

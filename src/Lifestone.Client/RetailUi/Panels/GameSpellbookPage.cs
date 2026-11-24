@@ -6,12 +6,14 @@ using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Client.RetailUi.Widgets;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Magic;
+using Lifestone.Data.Ui;
 
 namespace Lifestone.Client.RetailUi.Panels;
 
 /// <summary>
 /// The spellbook tab of the spell page (panel 13, <c>gmSpellbookUI</c> 0x1000002E, tab element 0x100002AC; M3 2.2 slice b3, docs/milestones/m3-plan.md section 4.6): the spells the character knows
-/// (<see cref="Spellbook.Spells"/>) as icons on the item list 0x10000295, in retail's order, behind the school and level filter buttons. A click on a spell selects it; the delete button answers NotInM3.
+/// (<see cref="Spellbook.Spells"/>) as icons on the item list 0x10000295, in retail's order, behind the school and level filter buttons. A left or right press on a spell selects it, a double click puts it at the end of
+/// the open spell bar, a filter click sends the word to the server, and the delete button asks retail's question and removes the selected spell (retail gap S09).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,16 +23,26 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// word has its school's bit (creature 1, item 2, life 4, war 8, void 0x2000) and the bit of its level by <c>CSpellBase::InqSpellLevelByRoughHeuristic</c> (11.6096 0x005981D0) (levels 1 to 9: 0x10 up to 0x800, then 0x1000); a spell whose
 /// level the heuristic does not give (a first component that is no scarab) is filtered out. A click on a filter button (<c>ListenToElementMessage</c>, 0x0048C2B0 over <c>UpdateFilter</c>, 0x0048B8C0) sets or clears the
 /// bit, sends it to the server (<c>CM_Character::Event_SpellbookFilterEvent</c>), rebuilds the list and scrolls to its top. A new spell (<c>RecvNotice_SpellAdded</c>, 0x0048BBB0) is added, selected
-/// (<c>SetSelected</c>, 0x0048B820) and scrolled into view. The delete button (<c>DeleteSpell</c>, 0x0048C030) asks the server to forget the selected spell.
+/// (<c>SetSelected</c>, 0x0048B820) and scrolled into view. The delete button (<c>DeleteSpell</c>, 0x0048C030) asks a Yes/No question naming the selected spell (a Confirmation in the default queue, the spell in property
+/// 0x1000003F), and Yes (<c>DeleteSpellDialogCallback</c>, 0x0048BEF0) sends GameAction 0x01A8 (<c>CM_Magic::Event_RemoveSpell</c>, 0x006A4040); ACE's GameEvent 0x01A8 answer takes the spell out of the book and the
+/// list is rebuilt (<c>RecvNotice_SpellRemoved</c>, 0x0048BEE0). A press on a cell selects it, the left (message param 7) and the right (8) alike; a left double press (10) sends
+/// <c>CM_Magic::SendNotice_AddSpellShortcut</c> (0x006A4190), which the spellcasting window answers by adding the spell to the end of its open bar.
 /// </para>
 /// <para>
 /// <b>Lifestone.</b> The layout shows no selected-spell name or details (its two texts are the "Spell Schools" and "Spell Levels" captions), so a selection is the cell's highlight only. The list is planned when the tab
 /// shows or the book changes (the known ids filtered and sorted by display order, ties by spell id: retail's tie order is its hash table's), then written over frames (<see cref="SpellsPerFrame"/> a frame, in place: a cell that
 /// already shows the right spell is left alone) so the 247 spells of a mage cost no frame more than a few milliseconds. The spell names and icons come from the SpellTable through
-/// <see cref="IGameSessionView.Spell"/>, which answers null until the table has loaded: the list stays empty until it does and fills when it arrives (never a guess). A filter click is session-local, as the options are
-/// (M2 D42): no <c>SpellbookFilterEvent</c> is sent (<c>TODO(m3-spellbook-filter-send)</c>: there is no action for it), so the server's word comes back only with the next description. Delete spell and the favourite-bar
-/// shortcut of a double click are not built (<c>TODO(m3-spellbook-delete)</c>, <c>TODO(m3-spellbook-shortcut)</c>: the spellcasting panel is item 3.2's). A spell is dragged from the list onto a spell bar (M5 6 s1:
-/// the list is a drag source; the drop is <see cref="GameSpellcastingPanel"/>'s).
+/// <see cref="IGameSessionView.Spell"/>, which answers null until the table has loaded: the list stays empty until it does and fills when it arrives (never a guess). The filter word is the session's
+/// (<see cref="Spellbook.Filters"/>, retail's player module): a click sends GameAction 0x0286 through <see cref="IActionApi.SetSpellbookFilters"/>, and the list is rebuilt with the clicked word at once, as retail stores the word before it sends; the book takes it at the send. A
+/// refused send (outside the world) puts the buttons back to the book's word. A learned spell is selected (and highlighted) only when the filter shows it (<c>RecvNotice_SpellAdded</c> 0x0048BBB0). Only the pressed button's bit changes, so a bit no button sets (0x1000, level 9: <c>IsFilteredOut</c> 0x0048B190 reads it,
+/// <c>UpdateFilter</c> has no button for it) is sent as the book holds it. The double click calls <see cref="AddToSpellBar"/> (the seam sets it to <see cref="GameSpellcastingPanel.AddSpellToOpenTab"/>). A spell is
+/// dragged from the list onto a spell bar (M5 6 s1: the list is a drag source; the drop is <see cref="GameSpellcastingPanel"/>'s). The right press's other half, retail's spell examine
+/// (<c>UIElement_ItemList::ListenToElementMessage</c> 0x004E59E0 → <c>ClientUISystem::ExamineSpell</c> 0x00565810), is the list's own (<see cref="UiItemList.Examine"/>, which opens <see cref="GameExaminePanel.OpenSpell"/>); the page does not mark the press handled.
+/// </para>
+/// <para>
+/// <b>Retail's glitch (fixed by default).</b> A rebuilt list (a description, a filter click, a removal: <c>UpdateFromPlayerDesc</c> 0x0048BDD0) highlights no cell (<c>AddSpell</c>), but the selected id stays, so Delete asks about a spell no cell shows (one a filter
+/// hides, or one already removed, which ACE refuses with no answer), and two clicks queue two questions. Lifestone keeps the highlight, asks only about a spell the list shows and the book knows, one question at a time,
+/// and clears the selection when its spell is removed; <c>--retail-spellbook-delete</c> (<see cref="UiRetailGlitches.SpellbookDelete"/>) restores retail's.
 /// </para>
 /// </remarks>
 public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposable
@@ -40,6 +52,9 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
 
     /// <summary>The tab's element, <c>gmSpellbookUI</c> (class 0x1000002E).</summary>
     public const uint TabId = 0x100002AC;
+
+    /// <summary>The page's Spellbook tab button, what <c>UIElement_Panel::OpenTab</c> takes.</summary>
+    public const uint TabButtonId = 0x100002A9;
 
     /// <summary>The class id of <c>gmSpellbookUI</c>.</summary>
     public const uint ClassId = 0x1000002E;
@@ -85,13 +100,16 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
     private bool _awaitingTable;
     private bool _filling;
     private int _fillIndex;
-    private bool _filtersSeeded;
-    private uint _seenServerFilters;
     private uint _filters;
     private uint _selectedSpell;
+    private uint _retailHighlight; // under --retail-spellbook-delete: the one cell retail shows highlighted (SetSelected's), lost at a rebuild
+    private bool _clearHighlight; // the next plan is retail's UpdateFromPlayerDesc rebuild (a description, a removal, a filter word)
+    private uint? _pendingFilters; // UpdateFilter's word while its send is queued: retail stores it before it sends
     private bool _scrollToTop;
     private bool _scrollToSelected;
-    private bool _deleteTodoLogged;
+    private uint _deleteDialog;
+    private bool _filterRefusedLogged;
+    private bool _noSpellBarLogged;
     private bool _unknownSpellLogged;
     private uint _probe;
 
@@ -107,6 +125,7 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
 
         tab.RegisterForElementMessages(this);
         _list.ItemSelected += OnSpellSelected;
+        _list.ItemActivated += OnSpellActivated;
         _list.DragSource = true; // M5 6 s1: a spell is dragged from the book onto a spell bar (gmSpellcastingUI::HandleDropRelease 0x004C8520); every item target refuses it
         _spellIcon = id => context.Session.Spell(id) is { } spell ? UiSpellIcon.Of(spell) : null;
         context.Manager.Input.Drag.SpellIconOf ??= _spellIcon;
@@ -119,11 +138,26 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
     /// <summary>The spell list.</summary>
     public UiItemList List => _list;
 
-    /// <summary>The filter word the buttons show now (the book's, or a button click's).</summary>
+    /// <summary>The filter word the buttons show now (the book's, <see cref="Spellbook.Filters"/>, or a clicked word whose send is still queued).</summary>
     public uint Filters => _filters;
 
     /// <summary>The spell selected (0 for none).</summary>
     public uint SelectedSpell => _selectedSpell;
+
+    /// <summary>The open delete question's dialog context, or 0.</summary>
+    public uint DeleteDialog => _deleteDialog;
+
+    /// <summary>The last filter send (retail gap S09), or null.</summary>
+    public ActionHandle? LastFilterAction { get; private set; }
+
+    /// <summary>The last spell removal sent by a Yes (retail gap S09), or null.</summary>
+    public ActionHandle? LastDeleteAction { get; private set; }
+
+    /// <summary>
+    /// What a double click on a spell does: retail's <c>CM_Magic::SendNotice_AddSpellShortcut</c> (11.6096 0x006A4190), heard by the spellcasting window
+    /// (<c>gmSpellcastingUI::RecvNotice_AddSpellShortcut</c>, 0x004C8660). The S09 seam sets it to <see cref="GameSpellcastingPanel.AddSpellToOpenTab"/>; null logs once.
+    /// </summary>
+    public Action<uint>? AddToSpellBar { get; set; }
 
     /// <summary>True while the list is still being written (or waiting for the SpellTable).</summary>
     public bool IsFilling => _filling || _awaitingTable;
@@ -282,6 +316,12 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
             }
         }
 
+        if (_pendingFilters is not null && LastFilterAction is not { IsCompleted: false })
+        {
+            _pendingFilters = null; // sent (the book holds it) or refused later (the book's word comes back)
+            _dirty = true;
+        }
+
         if (_dirty)
         {
             Refresh();
@@ -310,12 +350,13 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
             return;
         }
 
-        if (!_filtersSeeded || book.Filters != _seenServerFilters)
+        // The word lives in the session (retail's player module): IsFilteredOut and ResetFilterButtons read it at every rebuild (UpdateFromPlayerDesc, 0x0048BDD0).
+        _filters = EffectiveFilters(book);
+        ResetFilterButtons();
+        if (_clearHighlight)
         {
-            _filtersSeeded = true;
-            _seenServerFilters = book.Filters;
-            _filters = book.Filters;
-            ResetFilterButtons();
+            _clearHighlight = false;
+            _retailHighlight = 0; // UpdateFromPlayerDesc's AddSpell highlights no cell
         }
 
         _plan.Clear();
@@ -412,7 +453,9 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
                     written++;
                 }
 
-                cell.SetSelected(item.SpellId == _selectedSpell);
+                // Retail's rebuild (UpdateFromPlayerDesc 0x0048BDD0 over AddSpell 0x0048BA80) highlights no cell, and only a click or a learn (SetSelected 0x0048B820) highlights one; Lifestone keeps the selection's highlight
+                // (--retail-spellbook-delete restores retail's).
+                cell.SetSelected(item.SpellId == (RetailSelection ? _retailHighlight : _selectedSpell));
                 _fillIndex = i + 1;
             }
         }
@@ -470,16 +513,37 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
                 continue;
             }
 
-            // UpdateFilter (0x0048B8C0): the button's state after the click (6, highlighted: the bit is set) sets or clears its bit; a changed word rebuilds the list from the top.
+            // UpdateFilter (0x0048B8C0): the button's state after the click (6, highlighted: the bit is set) sets or clears its bit in the player module's word; only a changed word is stored and sent
+            // (CM_Character::Event_SpellbookFilterEvent, 0x006A2850), and the list is rebuilt from the top. Every other bit goes as the book holds it.
             var bit = FilterButtons[i].Bit;
-            var word = button.Highlighted ? _filters | bit : _filters & ~bit;
-            if (word != _filters)
+            var current = EffectiveFilters(_context.Session.State.Self.Spellbook);
+            var word = button.Highlighted ? current | bit : current & ~bit;
+            if (word == current)
             {
-                _filters = word;
-                _scrollToTop = true;
-                _dirty = true;
+                return;
             }
 
+            _scrollToTop = true;
+            var handle = _context.Session.Actions.SetSpellbookFilters(word, ActionSource.Ui);
+            LastFilterAction = handle;
+            if (handle.IsCompleted && handle.Outcome is { Kind: ActionOutcomeKind.Refused } refused)
+            {
+                if (!_filterRefusedLogged)
+                {
+                    _filterRefusedLogged = true;
+                    _context.Manager.Services.Log.Warn("retailui", "gmSpellbookUI: the filter change was refused: " + refused.Detail + "; the buttons show the book's word again");
+                }
+
+                _scrollToTop = false;
+                _filters = current;
+                ResetFilterButtons();
+                return;
+            }
+
+            // Retail stores the word before it sends (UpdateFilter) and rebuilds at once; the send may wait for the next pump, so the page plans with the clicked word until it lands.
+            _pendingFilters = handle.IsCompleted ? null : word;
+            _clearHighlight = true;
+            _dirty = true;
             return;
         }
     }
@@ -492,6 +556,13 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
             _list.BeginFill();
             Refresh(); // the tab was opened
             return UiListenResult.Handled;
+        }
+
+        if (message.MessageId == UiMessageIds.MouseDown && message.Param1 == UiMouseActions.Right && _list.GetItemUnderMouse() is UiItem { SpellId: not 0 } pressed)
+        {
+            // ListenToElementMessage (0x0048C2B0) param 8: the right press selects too. Not handled: the list's own right press examines the spell (UiItemList.Examine).
+            OnSpellSelected(_list, pressed);
+            return UiListenResult.Default;
         }
 
         if (message.MessageId == UiMessageIds.ButtonClick)
@@ -509,23 +580,54 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
         return UiListenResult.Default;
     }
 
-    /// <summary><c>gmSpellbookUI::DeleteSpell</c> (11.6096 0x0048C030): the server forgets the selected spell after a confirmation. Not built in M3: the answer is the NotInM3 message.</summary>
-    public void DeleteSpell()
+    /// <summary>
+    /// <c>gmSpellbookUI::DeleteSpell</c> (11.6096 0x0048C030): asks whether to remove the selected spell, naming it; Yes removes it (<see cref="OnDeleteAnswer"/>). Retail needs only a selected id and the spell's name;
+    /// Lifestone also needs the book to know it, the list to show it and no question already open (<c>--retail-spellbook-delete</c> drops those three). True when a question was asked.
+    /// </summary>
+    public bool DeleteSpell()
     {
-        if (!_deleteTodoLogged)
+        var spell = _selectedSpell;
+        if (spell == 0 || _context.Session.Spell(spell) is not { } info)
         {
-            _deleteTodoLogged = true;
-            _context.Manager.Services.Log.Warn("retailui", "TODO(m3-spellbook-delete): deleting a spell is not in M3 (no action for it); the button answers NotInM3");
+            return false;
         }
 
-        NotInM3.Show(_context.Manager.Dialogs, _context.Manager.Services.Log, "Delete spell");
+        if (!RetailSelection && (_deleteDialog != 0 || !_context.Session.State.Self.Spellbook.Knows(spell) || IndexOfPlanned(spell) < 0))
+        {
+            return false;
+        }
+
+        var text = UiStringRef.FromLiteral(SpellPageRules.DeleteQuestion(info.Name)); // retail's literal (a sprintf, not a table string)
+        var data = UiDialogData.Of(UiDialogType.Confirmation, text).WithQueue(DialogFactory.DefaultQueue); // no 0xC3 property: the default queue
+        _deleteDialog = _context.Manager.Dialogs.MakeCallbackDialog(data, answer => OnDeleteAnswer(answer, spell)); // the closure carries the spell, retail's property 0x1000003F
+        return _deleteDialog != 0;
     }
+
+    /// <summary><c>DeleteSpellDialogCallback</c> (0x0048BEF0): Yes sends GameAction 0x01A8 for the spell the question named (by default only while the book still knows it); No does nothing.</summary>
+    private void OnDeleteAnswer(UiDialogData answer, uint spell)
+    {
+        _deleteDialog = 0;
+        if (answer.ConfirmationResponse != true || spell == 0 || (!RetailSelection && !_context.Session.State.Self.Spellbook.Knows(spell)))
+        {
+            return;
+        }
+
+        LastDeleteAction = _context.Session.Actions.RemoveSpell(spell, ActionSource.Ui);
+        _context.Manager.Services.Log.Info(UiElementManager.Category, "gmSpellbookUI: delete spell " + spell);
+    }
+
+    /// <summary>The word the list filters by: a clicked word whose send is still queued, else the book's.</summary>
+    private uint EffectiveFilters(Spellbook book) => _pendingFilters is { } pending && LastFilterAction is { IsCompleted: false } ? pending : book.Filters;
+
+    /// <summary>True under <c>--retail-spellbook-delete</c>: retail's stale, unhighlighted selection.</summary>
+    private bool RetailSelection => (_context.Manager.Services.RetailGlitches & UiRetailGlitches.SpellbookDelete) != 0;
 
     /// <inheritdoc/>
     public void Dispose()
     {
         _subscription.Dispose();
         _list.ItemSelected -= OnSpellSelected;
+        _list.ItemActivated -= OnSpellActivated;
         _list.DragSource = false;
         if (ReferenceEquals(_context.Manager.Input.Drag.SpellIconOf, _spellIcon))
         {
@@ -563,12 +665,49 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
 
     private void OnSpellbookChanged(in SpellbookChanged change)
     {
+        if (change.Change is SpellbookChange.Favorites or SpellbookChange.DesiredComponents)
+        {
+            return; // the spell bars' and the components page's: the book's list does not change (retail rebuilds it only from UpdateFromPlayerDesc and AddSpell)
+        }
+
         _dirty = true;
+        if (change.Change is SpellbookChange.Description or SpellbookChange.Removed || (change.Change == SpellbookChange.Filters && _pendingFilters is null))
+        {
+            _clearHighlight = true; // UpdateFromPlayerDesc (0x0048BDD0) rebuilds the list; a queued click's own word landing was that click's rebuild already
+        }
+
         if (change is { Change: SpellbookChange.Learned, IsNew: true })
         {
-            // RecvNotice_SpellAdded (0x0048BBB0): the new spell is selected and scrolled into view.
-            _selectedSpell = change.SpellId;
-            _scrollToSelected = true;
+            // RecvNotice_SpellAdded (0x0048BBB0): the new spell is selected (highlighted) and scrolled into view, only when the filter shows it.
+            if (_context.Session.Spell(change.SpellId) is { } info && !IsFilteredOut(EffectiveFilters(_context.Session.State.Self.Spellbook), info))
+            {
+                _selectedSpell = change.SpellId;
+                _retailHighlight = change.SpellId;
+                _scrollToSelected = true;
+            }
+        }
+        else if (change.Change == SpellbookChange.Removed && change.SpellId == _selectedSpell && !RetailSelection)
+        {
+            _selectedSpell = 0; // retail keeps the id (nothing clears m_selectedSpellID); Lifestone lets go of a removed spell
+        }
+    }
+
+    /// <summary>A left double press on a cell (<c>ListenToElementMessage</c> param 10): <c>SendNotice_AddSpellShortcut</c> (0x006A4190), the spell goes to the end of the open spell bar.</summary>
+    private void OnSpellActivated(UiItemList list, UiItem cell)
+    {
+        if (cell.SpellId == 0)
+        {
+            return;
+        }
+
+        if (AddToSpellBar is { } add)
+        {
+            add(cell.SpellId);
+        }
+        else if (!_noSpellBarLogged)
+        {
+            _noSpellBarLogged = true;
+            _context.Manager.Services.Log.Warn("retailui", "gmSpellbookUI: a double click on a spell found no spell bar to add it to (the spellcasting window is not attached)");
         }
     }
 
@@ -581,6 +720,7 @@ public sealed class GameSpellbookPage : IGamePanel, IUiElementListener, IDisposa
         }
 
         _selectedSpell = cell.SpellId;
+        _retailHighlight = cell.SpellId;
         for (var i = 0; i < list.CellCount; i++)
         {
             if (list.CellAt(i) is { } other)

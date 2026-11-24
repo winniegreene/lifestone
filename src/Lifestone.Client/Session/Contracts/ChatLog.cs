@@ -74,7 +74,7 @@ public enum ChatKind
     /// <summary>F7E0 ServerMessage: system text (including the confirmation of a tell the player sent).</summary>
     System,
 
-    /// <summary>GameEvent 0x0004 PopupString.</summary>
+    /// <summary>GameEvent 0x0004 PopupString (the retail UI shows it as a message box, not in its chat windows).</summary>
     Popup,
 
     /// <summary>GameEvent 0x028A WeenieError or 0x028B WeenieErrorWithString (the text, where the server gave one).</summary>
@@ -94,4 +94,10 @@ public enum ChatKind
     /// As on a <see cref="WeenieError"/> line, <see cref="ChatLine.ChatType"/> holds the code and <see cref="ChatLine.Text"/> the string as sent (the channel's name); the chat shows <see cref="WeenieErrorText"/>'s line.
     /// </summary>
     ChannelNotice,
+
+    /// <summary>S05: GameEvent 0x0147 ChannelBroadcast, a group channel's line. <see cref="ChatLine.ChatType"/> holds the channel id; a null <see cref="ChatLine.Sender"/> is the player's own echo.</summary>
+    ChannelBroadcast,
+
+    /// <summary>S05: a TurbineChat room's line (0xF7DE event). <see cref="ChatLine.ChatType"/> holds the room id; the sender and the speaker's id are the server's.</summary>
+    TurbineChat,
 }

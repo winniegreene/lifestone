@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
@@ -13,7 +14,8 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <summary>
 /// M6 7 AN: the mana loop in a fight, for a caster with no Mana Conversion, who pays a press's whole base (<see cref="ManaLoopRule"/>; the numbers are the ladder's <see cref="LadderVitals"/>): mana under the line and stamina at least half: press Stamina to Mana. Mana under the line and stamina under
 /// half: Drain Stamina Other from the creature in reach that holds the most, where one cast gives at least the data's least, then press. The target's stamina is read live (ACE's creature profile, sent on a successful appraisal, <c>CreatureProfile.cs:47-66</c> @95ef426d; a creature's Deception is the
-/// roll), never the ground's name: in the outskirts a creature holds about 80, the cast gives 16 and the rule passes it over. Each decision has a line; a stamina no appraisal told is a named TODO, and the rule passes over it.
+/// roll), never the ground's name: in the outskirts a creature holds about 80, the cast gives 16 and the rule passes it over. Each decision has a line. M6 sprint (docs/session.md section 190): a stamina no appraisal told is
+/// its kind's full stamina less what her drains took from it (<see cref="StaminaOf"/>); only a kind nothing tells is a named TODO, and the rule passes over it.
 /// </summary>
 public sealed partial class FightScenario
 {
@@ -21,14 +23,17 @@ public sealed partial class FightScenario
     public const double StaminaAskSeconds = 5;
 
     private readonly Dictionary<uint, double> _staminaAskAt = [];
-    private bool _staminaUnreadNoted;
 
     // M6 14 (live 2026-11-14, the owner: out of stamina and not draining): an appraisal that fails its roll against the creature's Deception tells no stamina, and with Assess Creature untrained most of a level 80
     // Tusker Slave's do; every unread creature was passed over, so the stamina drain sat idle at 16 of 272 while Slaves holding 600 stood in reach. The kind's stamina as read (the most an appraisal of that weenie class told
     // this fight) stands for an unread creature of the kind, less what her own drains took from that creature since: what the client has read, never a profile's number.
+    // M6 sprint (m6-target-stamina-unread, docs/session.md section 190): until one creature of the kind was read the creature was still passed over; the bestiary's maximum stands for the kind
+    // then (StaminaOf), and the stamina floor reads the same rule instead of taking the cap as binding (f10-target-stamina). Runs 9-11's count: 75 fights of 97.
     private readonly Dictionary<uint, uint> _kindStamina = []; // weenie class -> the most stamina an appraisal of the kind told
-    private readonly Dictionary<uint, uint> _drainedFrom = []; // creature -> the stamina her drains took from it since its last reading
-    private readonly HashSet<uint> _kindAssumedNoted = [];
+    private readonly Dictionary<uint, uint> _drainedFrom = []; // creature -> the stamina her drains took from it this fight (the source's loss, SourceLoss)
+    private readonly Dictionary<uint, long> _drainedAtSequence = []; // creature -> the appraisal sequence when her last drain of it landed: a reading the server gave before it is stale
+    private readonly Dictionary<uint, TargetStaminaSource> _kindStaminaNoted = []; // weenie class -> the source last logged for its unread creatures
+    private readonly HashSet<uint> _staminaUnreadKinds = []; // weenie classes logged as unknown (TODO(m6-target-stamina-unread))
     private string? _manaLoopNoted;
 
     private int _manaLoopBoltsOwed;
@@ -280,14 +285,16 @@ public sealed partial class FightScenario
 
     private readonly record struct ManaLoopNote(bool IsDrain, uint Guid, string? Name, uint TargetStamina, int Give, double Net, uint Mana, uint Stamina);
 
-    /// <summary>The creature in reach, with a clear line, that holds the most stamina by its last appraisal (a stale or missing reading is asked, and read at the next decision); 0 when none is read. <paramref name="exclude"/> (M6 14: the bolt's target dying to the next bolt) is passed over.</summary>
+    /// <summary>
+    /// The creature in reach, with a clear line, that holds the most stamina by the one stamina read (<see cref="StaminaOf"/>: its appraisal, else its kind's full stamina less her drains; a stale or missing reading is asked
+    /// first, and read at the next decision); 0 when none is read. <paramref name="exclude"/> (M6 14: the bolt's target dying to the next bolt) is passed over.
+    /// </summary>
     private uint FullestStamina(IGameSessionView session, in CellFrame here, float range, double clock, out uint stamina, uint exclude = 0)
     {
         stamina = 0;
         var best = 0u;
         var pick = new Threat.FullestPick(Threat.FullestRule.StaminaDrain); // M6 16 E2d: the one comparison, by this pick's rule (more than none, the first met among equals)
         var origin = here.ToGlobal();
-        var appraisals = session.State.Appraisals;
         foreach (var o in session.State.Objects.All)
         {
             if ((exclude != 0 && o.Guid == exclude) || !IsEmergencyCandidate(session, o) || StandsAt(session, o) is not { } p || p.ToGlobal().DistanceTo(origin) > range || StaminaDrainSetAside(o.Guid))
@@ -304,38 +311,13 @@ public sealed partial class FightScenario
             if (!_staminaAskAt.TryGetValue(o.Guid, out var asked) || clock - asked >= StaminaAskSeconds)
             {
                 _staminaAskAt[o.Guid] = clock;
-                session.Actions.Identify(o.Guid, ActionSource.Automation);
+                session.Actions.Identify(o.Guid, ActionSource.Automation); // a reading is a packet away and beats any estimate: this decision waits for it, as before
                 continue;
             }
 
-            var kind = o.Weenie.WeenieClassId;
-            uint held;
-            if (appraisals.TryGet(o.Guid, out var answer) && answer.CreatureStamina is { } read)
+            if (StaminaOf(session, o.Guid, o.Weenie.WeenieClassId, o.Name, out _) is not { } held)
             {
-                held = read;
-                if (kind != 0 && read > _kindStamina.GetValueOrDefault(kind))
-                {
-                    _kindStamina[kind] = read; // the kind's stamina as read, for its unread creatures
-                }
-            }
-            else if (kind != 0 && _kindStamina.TryGetValue(kind, out var kindRead))
-            {
-                var drained = _drainedFrom.GetValueOrDefault(o.Guid);
-                held = StaminaForPick(null, kindRead, drained) ?? 0;
-                if (_kindAssumedNoted.Add(kind))
-                {
-                    _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"mana loop: {o.Name ?? "creature"} 0x{o.Guid:X8}: its appraisal told no stamina (a failed roll against its Deception); assumed {held}: its kind's stamina as read, {kindRead}, less the {drained} her drains took from it (logged once for its kind)"));
-                }
-            }
-            else
-            {
-                if (!_staminaUnreadNoted && clock - asked >= 1)
-                {
-                    _staminaUnreadNoted = true;
-                    _log.Warn(LogCategory, $"mana loop: TODO(m6-target-stamina-unread): {o.Name ?? "creature"} 0x{o.Guid:X8}: its appraisal told no stamina (a failed roll against its Deception sends none) and no creature of its kind was read yet; passed over");
-                }
-
-                continue;
+                continue; // nothing tells it: named once for its kind (StaminaOf), passed over
             }
 
             if (pick.Beats(o.Guid, held) && (_options.IgnoreLine || LineIsClear(session, in here, o.Guid)))
@@ -348,14 +330,151 @@ public sealed partial class FightScenario
         return best;
     }
 
+    /// <summary>Where a creature's stamina for a stamina drain came from (<see cref="StaminaForPick"/>).</summary>
+    internal enum TargetStaminaSource
+    {
+        /// <summary>Nothing tells it: the creature is passed over by name (<c>TODO(m6-target-stamina-unread)</c>).</summary>
+        None,
+
+        /// <summary>Its own appraisal, told after her last drain of it.</summary>
+        Appraisal,
+
+        /// <summary>Its kind's full stamina as an appraisal of the kind told this fight, less her drains.</summary>
+        KindRead,
+
+        /// <summary>Its kind's full stamina as the bestiary holds it (the world database's rows through ACE's formula), less her drains.</summary>
+        Bestiary,
+    }
+
     /// <summary>
-    /// M6 14 (live 2026-11-14): a creature's stamina for the stamina drain's pick: its own reading when an appraisal told one; else its kind's stamina as read this fight (<paramref name="kindRead"/>) less what her drains took
-    /// from it since (<paramref name="drained"/>, never under 0); null when neither is known, and the creature is passed over by name.
+    /// M6 sprint (docs/session.md section 190): a kind's full stamina, the stamina an undrained creature of it holds. ACE builds every creature at its maximum (<c>Creature.SetEphemeralValues</c>, Creature.cs:133-135 @95ef426d) and no
+    /// creature spends stamina in a fight (no <c>Monster_*.cs</c> file touches it: only a vital tick, a spell, a stamina-harming projectile or a hotspot moves a creature's stamina, Creature_Vitals.cs:90, WorldObject_Magic.cs:521, 778,
+    /// SpellProjectile.cs:718, Hotspot.cs:196). So the full stamina is the bestiary's maximum (<paramref name="tableMax"/>: <c>CreatureVital.MaxValue</c> with no enchantment, <see cref="CreatureBehaviourRow.MaxStaminaOf"/>), or
+    /// the most an appraisal of the kind told this fight when that is more (<paramref name="kindRead"/>: an enchanted creature). A reading under the maximum is a creature already drained, not the kind's full stamina. Null when
+    /// neither is known.
     /// </summary>
-    /// <param name="read">The stamina its last appraisal told, or null (a failed roll against its Deception tells none).</param>
     /// <param name="kindRead">The most stamina an appraisal of its weenie class told this fight, or null.</param>
-    /// <param name="drained">The stamina her drains took from it since its last reading.</param>
-    internal static uint? StaminaForPick(uint? read, uint? kindRead, uint drained) => read ?? (kindRead is { } k ? (k > drained ? k - drained : 0u) : null);
+    /// <param name="tableMax">The bestiary's maximum stamina of its weenie class, or null (a kind the tables do not hold).</param>
+    /// <param name="source">Which one it is: <see cref="TargetStaminaSource.KindRead"/>, <see cref="TargetStaminaSource.Bestiary"/>, or <see cref="TargetStaminaSource.None"/>.</param>
+    internal static uint? KindFullStamina(uint? kindRead, int? tableMax, out TargetStaminaSource source)
+    {
+        uint? table = tableMax is { } t && t > 0 ? (uint)t : null;
+        if (kindRead is { } k && (table is not { } floor || k >= floor))
+        {
+            source = TargetStaminaSource.KindRead;
+            return k;
+        }
+
+        source = table is null ? TargetStaminaSource.None : TargetStaminaSource.Bestiary;
+        return table;
+    }
+
+    /// <summary>
+    /// M6 14 (live 2026-11-14), M6 sprint (docs/session.md section 190): a creature's stamina for a stamina drain (the mana loop's source, the stamina floor's target, the survival layer's attackers): its own reading when an
+    /// appraisal told one after her last drain of it (<paramref name="read"/>); else its kind's full stamina (<see cref="KindFullStamina"/>) less what her drains took from it this fight (<paramref name="drained"/>, never under 0).
+    /// Its regeneration is not added: the stamina it holds is at least this while only she drains it. Null when nothing tells it, and the creature is passed over by name.
+    /// </summary>
+    /// <param name="read">The stamina its appraisal told after her last drain of it, or null (a failed roll against its Deception tells none, CreatureProfile.cs:47-55 @95ef426d).</param>
+    /// <param name="kindRead">The most stamina an appraisal of its weenie class told this fight, or null.</param>
+    /// <param name="tableMax">The bestiary's maximum stamina of its weenie class, or null.</param>
+    /// <param name="drained">The stamina her drains took from it this fight (<see cref="SourceLoss"/>).</param>
+    /// <param name="source">Where the answer came from.</param>
+    internal static uint? StaminaForPick(uint? read, uint? kindRead, int? tableMax, uint drained, out TargetStaminaSource source)
+    {
+        if (read is { } own)
+        {
+            source = TargetStaminaSource.Appraisal;
+            return own;
+        }
+
+        return KindFullStamina(kindRead, tableMax, out source) is { } full ? (full > drained ? full - drained : 0u) : null;
+    }
+
+    /// <summary>
+    /// M6 sprint (docs/session.md section 190): what a landed Drain Stamina Other took from its source, from what it gave her. ACE takes <c>srcVitalChange</c> from the source and gives her
+    /// <c>round(srcVitalChange x (1 - LossPercent) x boostMod)</c>, cutting both by one scale when her room is less (WorldObject_Magic.cs:721-747, 778, 802 @95ef426d); its chat line tells her gain alone (850-856). So the source lost
+    /// her gain over (1 - LossPercent): on a Tusker Slave at 600 (<c>fight-sim creature 1628</c>), Drain Stamina Other VI (proportion 0.4, loss 0.25, cap 150, <see cref="FightDebuffs"/>' row) takes 150 and gives 112 (the inverse
+    /// reads 149: ACE's rounding); level I (0.1, -1, 60) takes 30 and gives 60 when her room is 60 or more. A loss of 1 or more gives nothing and takes what the gain says.
+    /// <c>TODO(m6-stamina-boost-mod)</c>: her boost modifier (her ResistStaminaBoost times her healing rating, Creature_Properties.cs:209-210) is not read by the client; ACE's 1 for no property and no rating stands, so a rating on
+    /// her makes this an overstatement by that rating.
+    /// </summary>
+    /// <param name="gain">The stamina the drain gave her.</param>
+    /// <param name="lossPercent">The level's LossPercent (the spell table's).</param>
+    internal static uint SourceLoss(uint gain, double lossPercent) => lossPercent < 1 ? (uint)Math.Round(gain / (1 - lossPercent), MidpointRounding.AwayFromZero) : gain;
+
+    /// <summary>M6 sprint: the full stamina of weenie class <paramref name="wcid"/> (<see cref="KindFullStamina"/> over its kind's read this fight and the bestiary's maximum), 0 when nothing tells it.</summary>
+    /// <param name="wcid">The weenie class (0: unknown).</param>
+    private uint KindFullStaminaOf(uint wcid) => wcid == 0 ? 0 : KindFullStamina(_kindStamina.TryGetValue(wcid, out var k) ? k : null, Bestiary.Find(wcid)?.Vitals.MaxStamina, out _) ?? 0;
+
+    /// <summary>A stamina source in words, for a line.</summary>
+    /// <param name="source">The source.</param>
+    internal static string StaminaSourceText(TargetStaminaSource source) => source switch
+    {
+        TargetStaminaSource.Appraisal => "its appraisal",
+        TargetStaminaSource.KindRead => "its kind's stamina as an appraisal told it this fight, less her drains",
+        TargetStaminaSource.Bestiary => "its kind's maximum in the bestiary, less her drains",
+        _ => "nothing tells it",
+    };
+
+    /// <summary>
+    /// M6 sprint (docs/session.md section 190): the one read of a creature's stamina for a stamina drain, by <see cref="StaminaForPick"/>: its appraisal (the most any appraisal of its kind told is kept as the kind's), its kind's
+    /// full stamina, what her drains took from it. Check before the act: an estimate is logged once for its kind with its source and numbers; a kind nothing tells is a loud named TODO, once for its kind. Allocates only for a
+    /// kind's first line.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="guid">The creature.</param>
+    /// <param name="wcid">Its weenie class (0: unknown).</param>
+    /// <param name="name">Its name, for the line.</param>
+    /// <param name="source">Where the answer came from.</param>
+    private uint? StaminaOf(IGameSessionView session, uint guid, uint wcid, string? name, out TargetStaminaSource source)
+    {
+        uint? read = null;
+        var why = "no appraisal of it was answered yet";
+        if (session.State.Appraisals.TryGet(guid, out var answer))
+        {
+            if (answer.CreatureStamina is { } told)
+            {
+                if (wcid != 0 && told > _kindStamina.GetValueOrDefault(wcid))
+                {
+                    _kindStamina[wcid] = told; // the kind's stamina as read, for its unread creatures
+                }
+
+                if (answer.Sequence > _drainedAtSequence.GetValueOrDefault(guid))
+                {
+                    read = told;
+                }
+                else
+                {
+                    why = "its last reading came before her last drain of it";
+                }
+            }
+            else
+            {
+                why = "its appraisal told no stamina (a failed roll against its Deception sends its health alone, CreatureProfile.cs:47-55)";
+            }
+        }
+
+        uint? kindRead = wcid != 0 && _kindStamina.TryGetValue(wcid, out var k) ? k : null;
+        var table = wcid != 0 ? Bestiary.Find(wcid)?.Vitals.MaxStamina : null;
+        var drained = _drainedFrom.GetValueOrDefault(guid);
+        var held = StaminaForPick(read, kindRead, table, drained, out source);
+        switch (source)
+        {
+            case TargetStaminaSource.KindRead or TargetStaminaSource.Bestiary when !_kindStaminaNoted.TryGetValue(wcid, out var noted) || noted != source:
+                _kindStaminaNoted[wcid] = source;
+                var full = KindFullStamina(kindRead, table, out _) ?? 0;
+                var from = source == TargetStaminaSource.KindRead
+                    ? string.Create(CultureInfo.InvariantCulture, $"the most an appraisal of its kind told this fight (the bestiary's maximum {(table is { } m ? m.ToString(CultureInfo.InvariantCulture) : "none")})")
+                    : "the bestiary's maximum (the world database's rows through ACE's CreatureVital.MaxValue; ACE builds a creature at its maximum, Creature.cs:133-135, and no creature spends stamina in a fight)";
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"stamina read: {name ?? "creature"} 0x{guid:X8} (weenie {wcid}): {why}; assumed {held}: its kind's full stamina {full}, {from}, less the {drained} her drains took from it (logged once for its kind and source)"));
+                break;
+            case TargetStaminaSource.None when _staminaUnreadKinds.Add(wcid):
+                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"stamina read: TODO(m6-target-stamina-unread): {name ?? "creature"} 0x{guid:X8} (weenie {wcid}): {why}, no creature of its kind was read this fight and the bestiary holds no maximum for its kind; a stamina drain passes it over"));
+                break;
+        }
+
+        return held;
+    }
 
     private void NoteManaLoop(string text) => NoteManaLoop(text, text);
 

@@ -116,6 +116,86 @@ public sealed class CantripRoomTests
         Assert.Equal(2, room.LoadLeftKeepers);
     }
 
+    /// <summary>
+    /// M6 sprint (<c>m6-cantrip-over-line</c>; run 10, 2026-11-21 07:36:00.254 and 07:49:57.335 UTC, the plans' own lines): the Armory trial held the line at its base, 100% = 21,750 (the trial's capacity), while what she may not drop
+    /// already passed it: 22,477 less 15 of sell loot, and 21,885 less 5. No drop could make room, none was made and the piece was left. The sell loot's split into items is this test's; its count, burden and value are the live lines'.
+    /// The live 07:49 piece cast Major Item Enchantment Aptitude; this rig's spell table names Major Focus: the rule reads only that the cantrip is great and useful. The limits are that run's own: the hour load's top 150% (the 07:36:00.254
+    /// plan line: <c>top 150%</c>) and her base Strength 105 under the buff bot's +40 (the 07:22:07.225 xp line: <c>base Strength 105, standing +40</c>), so her unbuffed capacity is 150 x 105 = 15,750 and (c) is 144%, under (a).
+    /// </summary>
+    [Theory]
+    [InlineData(22_477, 90, 13_546, 3, 15, 15_080, "Shoes")]
+    [InlineData(21_885, 150, 5_317, 1, 5, 10_116, "Gorget")]
+    public void When_what_she_may_not_drop_passes_the_line_with_the_piece_it_is_taken_over_the_line_with_no_drop_M6_sprint(int burden, ushort pieceBurden, uint pieceValue, int sellCount, int sellBurden, int sellValue, string name)
+    {
+        const int Trial = 21_750; // the plans' capacity at 07:36 and 07:49 (the load line 100% = 21750)
+        var rules = Climber();
+        var piece = Piece(rules, 71, name, Armor, pieceValue, pieceBurden, spells: MajorFocus);
+        var sell = Enumerable.Range(0, sellCount).Select(i => new CarriedLoot((uint)(81 + i), "Essence " + i, (sellValue / sellCount) + (i == 0 ? sellValue % sellCount : 0), (sellBurden / sellCount) + (i == 0 ? sellBurden % sellCount : 0), "essences")).ToList();
+        Assert.Equal((sellBurden, sellValue), ((int)sell.Sum(s => s.Burden), (int)sell.Sum(s => s.Value)));
+        const int Unbuffed = 15_750; // 150 x base Strength 105 (EncumbranceSystem.EncumbranceCapacity, no carrying augmentation: 150 x 145 = 21,750 is the trial's capacity)
+        var limit = CantripOverLine.For(hourTopPercent: 150, hasJumps: false, jumpCapPercent: null, Trial, Unbuffed);
+
+        var before = rules.Plan("Corpse of Armored Tusker", "Qwinnie", [piece], burden, Trial, freeSlots: 75, sellLoot: sell);
+        var plan = rules.Plan("Corpse of Armored Tusker", "Qwinnie", [piece], burden, Trial, freeSlots: 75, sellLoot: sell, cantripOverLine: limit);
+
+        // as live: left, nothing dropped, with the live line's words
+        var why = $"dropping all {sellCount} sell loot item(s) she carries (burden {sellBurden}, value {sellValue}) cannot make room: burden {burden} + {pieceBurden} against the load line 100% = 21750";
+        Assert.Equal(MageLootVerdict.Load, before.VerdictOf(71));
+        Assert.StartsWith(why, Assert.Single(before.Shorts).Why, StringComparison.Ordinal);
+        Assert.Empty(before.Drops);
+
+        // the fix: no drop can meet the line, so none is made; the piece is taken over it, under the lowest limit: (c) 2 x 15,750 - 1 = 31,499 burden is 144% of 21,750, under the top's 150%
+        Assert.Equal((144, 'c'), (limit!.Value.Percent, limit.Value.SetBy));
+        Assert.Equal(MageLootVerdict.KeepAside, plan.VerdictOf(71));
+        Assert.Equal([71u], plan.Kept);
+        Assert.Empty(plan.Drops);
+        Assert.Empty(plan.Shorts);
+        var over = Assert.Single(plan.OverLine);
+        Assert.Equal((71u, 144), (over.Guid, over.OverPercent));
+        Assert.StartsWith(why, over.LineWhy, StringComparison.Ordinal);
+        Assert.Contains(plan.RoomLines(), l => l.StartsWith($"loot: over the load line for the great cantrip '{name}' 0x00000047 (Major Focus; value {pieceValue}, burden {pieceBurden}): {why}", StringComparison.Ordinal)
+            && l.EndsWith("so no drop is made for the line: it is taken over the line, under 144% = 31320 (the lowest of (a) the hour load's top 150% (the highest line the owner allows on this job and ground now), (b) no jump on this ground, (c) 144%: strictly under 200% of 15750, the capacity her base Strength gives (2 x 15750 - 1 = 31499 burden; ACE's load modifier is 0 from 200%, EncumbranceSystem.cs 32-40 @95ef426d): (c) sets it); great cantrips first (m6-cantrip-over-line)", StringComparison.Ordinal));
+        Assert.Contains(" over_line=1", plan.Summary(), StringComparison.Ordinal);
+        Assert.Contains(plan.DecisionLines(), l => l.Contains(", a great cantrip: taken over the load line, no drop could meet it (m6-cantrip-over-line)", StringComparison.Ordinal));
+        Assert.Empty(plan.Refit(burden, Trial, 75)); // the check after holds it to its own limit, not the line
+
+        // a piece that would cross the limit is left: 31,300 + 90 is past 144% = 31,320
+        var past = rules.Plan("Corpse of Armored Tusker", "Qwinnie", [piece], 31_300, Trial, freeSlots: 75, sellLoot: sell, cantripOverLine: limit);
+        Assert.Equal(MageLootVerdict.Load, past.VerdictOf(71));
+        Assert.Empty(past.OverLine);
+        Assert.Single(past.Shorts);
+    }
+
+    [Fact]
+    public void Where_a_drop_can_meet_the_line_room_is_made_as_before_and_the_body_s_limit_and_the_slots_still_leave_a_piece_M6_sprint()
+    {
+        var rules = Climber();
+        var piece = Piece(rules, 72, "Shoes", Armor, 13_546, 90, spells: MajorFocus);
+        var ace = CantripOverLine.For(hourTopPercent: 150, hasJumps: false, jumpCapPercent: null, Capacity, Capacity);
+
+        var made = rules.Plan("Corpse of Tusker Guard", "Winnie", [piece], burden: 17_800, Capacity, freeSlots: 65, sellLoot: Carried, cantripOverLine: ace); // 40 over: a drop meets the line
+        var noJumpCap = rules.Plan("Corpse of Tusker Guard", "Winnie", [piece], burden: 17_845, Capacity, freeSlots: 65, sellLoot: [Diamond], cantripOverLine: CantripOverLine.For(150, hasJumps: true, jumpCapPercent: null, Capacity, Capacity));
+        var jumpCap = rules.Plan("Corpse of Tusker Guard", "Winnie", [piece], burden: 17_845, Capacity, freeSlots: 65, sellLoot: [Diamond], cantripOverLine: CantripOverLine.For(150, hasJumps: true, jumpCapPercent: 106, Capacity, Capacity));
+        var pastCap = rules.Plan("Corpse of Tusker Guard", "Winnie", [piece], burden: 18_900, Capacity, freeSlots: 65, sellLoot: [Diamond], cantripOverLine: CantripOverLine.For(150, hasJumps: true, jumpCapPercent: 106, Capacity, Capacity));
+        var noSlot = rules.Plan("Corpse of Tusker Guard", "Winnie", [piece], burden: 17_845, Capacity, freeSlots: 0, sellLoot: [], cantripOverLine: ace);
+
+        Assert.Equal([21u], made.Drops.Select(d => d.Loot.Guid)); // the lowest value per burden first, as before: a drop that meets the line is made
+        Assert.Empty(made.OverLine);
+        Assert.Null(CantripOverLine.For(150, hasJumps: true, jumpCapPercent: null, Capacity, Capacity));
+        Assert.Null(CantripOverLine.For(hourTopPercent: null, hasJumps: false, jumpCapPercent: null, Capacity, Capacity)); // no hour load: the line itself, nothing over it
+        Assert.Equal((150, 'a'), (ace!.Value.Percent, ace.Value.SetBy)); // unbuffed: (c) is 199%, the top sets it
+        var lapse = CantripOverLine.For(150, false, null, Capacity, 10_000)!.Value; // Strength lines that give 7,850 of 17,850: (2 x 10,000 - 1) x 100 / 17,850 = 112
+        Assert.Equal((112, 'c'), (lapse.Percent, lapse.SetBy));
+        Assert.True(CantripOverLine.For(199, false, null, Capacity, Capacity)!.Value.Percent < CantripOverLine.BurdenModZeroPercent); // never 200%: 2 x 17,850 - 1 is 199.99%, held to 199
+        Assert.Equal(MageLootVerdict.Load, noJumpCap.VerdictOf(72)); // a ground with jumps whose cap is not read: the pit-hold is the body's limit
+        Assert.Equal(MageLootVerdict.KeepAside, jumpCap.VerdictOf(72)); // 17,845 + 90 under 106% = 18,921
+        Assert.Equal(106, Assert.Single(jumpCap.OverLine).OverPercent);
+        Assert.Equal('b', CantripOverLine.For(150, hasJumps: true, jumpCapPercent: 106, Capacity, Capacity)!.Value.SetBy);
+        Assert.Equal(MageLootVerdict.Load, pastCap.VerdictOf(72)); // 18,900 + 90 over 18,921: dropping the diamond's 10 does not make it either
+        Assert.Equal(MageLootVerdict.Slots, noSlot.VerdictOf(72)); // no slot and nothing to drop for one: truly left
+        Assert.Single(noSlot.Shorts);
+    }
+
     [Fact]
     public void A_full_main_pack_drops_the_one_lowest_value_per_burden_piece_for_the_slot()
     {
@@ -328,21 +408,17 @@ public sealed class CantripRoomTests
         var state = r.H.State;
         state.Appraisals.Add(KeepAsideRuleTests.Answer(NoGain), 0);
         state.Appraisals.Add(KeepAsideRuleTests.Answer(Review), 0);
-        PackMemory.Shared.WearReview.Add(Review);
-        try
-        {
-            var census = new Dictionary<string, int>(StringComparer.Ordinal);
+        // The test's own pack memory, not the session's: ResupplyStation's wear pick clears PackMemory.Shared.WearReview at every visit, and a test of it
+        // running beside this one could empty the review mid-sale (one failure in a full suite, 2026-11-21; not reproduced in three reruns).
+        var packs = new PackMemory();
+        packs.WearReview.Add(Review);
+        var census = new Dictionary<string, int>(StringComparer.Ordinal);
 
-            var loot = CantripRoom.SellLoot(state, Book(state, ground, new KeepAsideRule(KeepAsideRule.ClimberDefault), Spells, o => o.Guid == Readable ? "the scroll rule: readable" : null), census);
-            var sessions = CantripRoom.SellLoot(state, Book(state, ground, new KeepAsideRule(KeepAsideRule.ClimberDefault), Spells));
+        var loot = CantripRoom.SellLoot(state, Book(state, ground, new KeepAsideRule(KeepAsideRule.ClimberDefault), Spells, o => o.Guid == Readable ? "the scroll rule: readable" : null) with { Packs = packs }, census);
+        var sessions = CantripRoom.SellLoot(state, Book(state, ground, new KeepAsideRule(KeepAsideRule.ClimberDefault), Spells) with { Packs = packs });
 
-            Assert.Equal([(Essence, "essences"), (Kit, "healing-kits"), (Useless, "scrolls"), (NoGain, "gear-loot")], loot.Select(l => (l.Guid, l.Rule)));
-            Assert.Equal("sell loot 4, pack rule gear-review (keep) 1, pack rule scrolls-kept (keep) 1", CantripRoom.CensusLine(census)); // M6 16 E5c2: a keep is named by the rule book's row
-            Assert.Contains(sessions, l => l.Guid == Useless); // M6 16 E5c2: a read that names no scroll rule asks the session's (it kept every scroll before): the scroll rule reads no spell her book could use in either scroll
-        }
-        finally
-        {
-            PackMemory.Shared.WearReview.Remove(Review);
-        }
+        Assert.Equal([(Essence, "essences"), (Kit, "healing-kits"), (Useless, "scrolls"), (NoGain, "gear-loot")], loot.Select(l => (l.Guid, l.Rule)));
+        Assert.Equal("sell loot 4, pack rule gear-review (keep) 1, pack rule scrolls-kept (keep) 1", CantripRoom.CensusLine(census)); // M6 16 E5c2: a keep is named by the rule book's row
+        Assert.Contains(sessions, l => l.Guid == Useless); // M6 16 E5c2: a read that names no scroll rule asks the session's (it kept every scroll before): the scroll rule reads no spell her book could use in either scroll
     }
 }

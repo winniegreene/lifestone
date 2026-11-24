@@ -27,7 +27,9 @@ public static class AvatarStateBits
     /// <summary>Not drawn (<c>set_nodraw</c>).</summary>
     public const uint NoDraw = 0x20;
 
-    /// <summary>A missile (a spell projectile, an arrow): flies on its own velocity until the server says it hit (M3 3.1 lane fc).</summary>
+    /// <summary>
+    /// A missile (a spell projectile, an arrow): flies on its own velocity until the server says it hit.
+    /// </summary>
     public const uint Missile = 0x40;
 
     /// <summary>Turns to face the direction it moves.</summary>
@@ -48,13 +50,13 @@ public static class AvatarStateBits
 
 /// <summary>What an avatar body needs from its set for one update: where the player is and the ground probe.</summary>
 /// <param name="PlayerPosition">The player's position (retail <c>CPhysicsObj::player_object</c>), or null with no player.</param>
-/// <param name="GroundProbe">The ground clamp for grounded objects (owner decision D24), or null for none.</param>
+/// <param name="GroundProbe">The ground clamp for grounded objects, or null for none.</param>
 public readonly record struct AvatarStep(CellFrame? PlayerPosition, IGroundProbe? GroundProbe);
 
 /// <summary>What a server object's transition or placement through its physics host came to (<see cref="IAvatarTransitions"/>).</summary>
 public enum AvatarTransitionResult
 {
-    /// <summary>The host keeps no physics object in a cell for it: the body moves without a transition, as before M5 item 5.</summary>
+    /// <summary>The host keeps no physics object in a cell for it: the body moves without a transition.</summary>
     NotHosted,
 
     /// <summary>The host's object moved; the result is where it is now.</summary>
@@ -64,7 +66,10 @@ public enum AvatarTransitionResult
     NoValidPosition,
 }
 
-/// <summary>What held a hosted body back in a transition that ended short of the requested position (Lifestone's diagnostic, M5 item 5 F4; <see cref="AvatarObstacle"/>).</summary>
+/// <summary>
+/// What held a hosted body back in a transition that ended short of the requested position (Lifestone's diagnostic;
+/// <see cref="AvatarObstacle"/>).
+/// </summary>
 public enum AvatarObstacleKind : byte
 {
     /// <summary>Nothing recorded.</summary>
@@ -109,9 +114,9 @@ public readonly record struct AvatarObstacle(AvatarObstacleKind Kind, uint Guid,
 }
 
 /// <summary>
-/// The transitions of server objects (M5 item 5, owner decision D45): the server-object physics host runs retail's transition
-/// and placement for a body through the physics object it keeps for it, so creatures collide with each other, the player, doors
-/// and lifestones (<c>ServerObjectPhysicsHost</c> implements it).
+/// The transitions of server objects: the server-object physics host runs retail's transition and placement for a body
+/// through the physics object it keeps for it, so creatures collide with each other, the player, doors and lifestones
+/// (<c>ServerObjectPhysicsHost</c> implements it).
 /// </summary>
 public interface IAvatarTransitions
 {
@@ -121,7 +126,7 @@ public interface IAvatarTransitions
     /// <summary>
     /// Retail <c>CPhysicsObj::transition</c> and <c>SetPositionInternal(transit)</c> for one step of <paramref name="guid"/> from
     /// <paramref name="from"/> to <paramref name="to"/> (its cell with the new frame), carrying <paramref name="contact"/> (the
-    /// server's Grounded flag, D72); <paramref name="result"/> is the position the transition found.
+    /// server's Grounded flag); <paramref name="result"/> is the position the transition found.
     /// </summary>
     AvatarTransitionResult Transition(uint guid, in CellFrame from, in CellFrame to, bool contact, out CellFrame result);
 
@@ -132,14 +137,14 @@ public interface IAvatarTransitions
     AvatarTransitionResult Place(uint guid, in CellFrame position, out CellFrame result);
 
     /// <summary>
-    /// What stopped the last <see cref="Transition"/> call (M5 item 5 F4, a diagnostic): the last object that stopped it, the environment or a refused
-    /// step; none when it was not stopped or not hosted. Read right after the call.
+    /// What stopped the last <see cref="Transition"/> call (a diagnostic): the last object that stopped it, the
+    /// environment or a refused step; none when it was not stopped or not hosted. Read right after the call.
     /// </summary>
     AvatarObstacle LastObstacle { get; }
 
     /// <summary>
     /// Where the host's object for <paramref name="guid"/> stands while it is in a cell: after a create, the avatar set puts the body
-    /// there when the create's sliding placement (<c>enter_world</c>) moved the object off the server's position (M5 item 5 F1).
+    /// there when the create's sliding placement (<c>enter_world</c>) moved the object off the server's position.
     /// </summary>
     bool TryGetPosition(uint guid, out CellFrame position);
 }
@@ -165,14 +170,14 @@ public interface IAvatarTransitions
 /// <item>An object whose Setup has no spheres (<c>CPartArray::GetNumSphere</c> 0) keeps its origin: only the new
 /// rotation is taken, so it never moves by root motion, interpolation or velocity; a server position reaches it only
 /// through a placement or the position manager's blip once its interpolation has failed. Any other object whose server-object
-/// physics host keeps a physics object for it (<see cref="Transitions"/>, M5 item 5, D45) runs retail's transition: an origin
+/// physics host keeps a physics object for it (<see cref="Transitions"/>) runs retail's transition: an origin
 /// that moved less than the epsilon on every axis only turns it (<c>AC1Legacy::Vector3::operator==</c>, 11.6096 0x0050A9E0);
 /// otherwise AlignPath turns it along its motion and the host's object runs <c>CPhysicsObj::transition</c> (11.6096 0x005138C0)
 /// from the old position to the new frame and takes the result (<c>SetPositionInternal(transit)</c>, 0x00515E30), whose cell
 /// and frame the body takes, indoors and out; with no valid position it only turns. The transition's step-down keeps a grounded
 /// object on the floor, so the ground probe is not used. An object the host keeps nothing for (or with
 /// <c>--server-object-transitions=off</c>, or a projectile: <c>TODO(m5-missile-transitions)</c>) takes the new frame without
-/// a collision transition (owner decision D24): outdoors the cell follows the origin (<see cref="LandDefs.AdjustToOutside"/>),
+/// a collision transition: outdoors the cell follows the origin (<see cref="LandDefs.AdjustToOutside"/>),
 /// indoors it is kept, and it becomes the server's cell once the object reaches the server's last position; with a ground
 /// probe, a grounded object's height is clamped to the ground under it.</item>
 /// <item>Retail's order: the target manager's reports (<c>HandleTargetting</c>), the MoveTo manager
@@ -181,17 +186,17 @@ public interface IAvatarTransitions
 /// manager's blips (<c>PositionManager::UseTime</c>).</item>
 /// <item>Particles and scripts (with the hooks, <see cref="EffectObject.Update"/>), active or not.</item>
 /// </list></para>
-/// <para><b>Contact</b> comes from the last UpdatePosition's Grounded flag (protocol.md §5.3, M5 D72): contact and walkable
+/// <para><b>Contact</b> comes from the last UpdatePosition's Grounded flag (protocol.md §5.3): contact and walkable
 /// ground are both that flag, and a transition carries it (the host's object's own contact plane when it has one). Retail's
 /// remote objects take their transition's contact instead (<c>CPhysicsObj::MoveOrTeleport</c>, 11.4186 0x00516330, 11.6096 0x00516E30,
 /// only refuses a position without contact; <c>SetPositionInternal(transit)</c> sets Contact), with gravity
-/// pulling an object that left the ground back down; gravity is not integrated here (D24), so the server's flag stays the
+/// pulling an object that left the ground back down; gravity is not integrated here, so the server's flag stays the
 /// contact (<c>TODO(m5-remote-contact)</c>).</para>
 /// <para><b>Placements</b> (a teleport, a far position, a blip): with a host, retail's sliding <c>SetPositionSimple</c>
 /// (11.6096 0x00516DB0) through the host's object, so a creature is never placed inside another object or the player; a
 /// placement with no valid position leaves the body where it was (and a blip reports it failed), as retail's does.</para>
-/// <para><b>Not modelled</b>: <c>calc_friction</c>; the collision transition for an object without a host object
-/// (D24); <c>CPhysicsObj::UpdateObjectInternal</c>'s heading rule for an
+/// <para><b>Not modelled</b>: <c>calc_friction</c>; the collision transition for an object without a host object;
+/// <c>CPhysicsObj::UpdateObjectInternal</c>'s heading rule for an
 /// unnamed state bit (ACE reads it as Sledding, which M2 never sees); the rest deactivation in its sphereless branch of
 /// an object without a movement manager standing on walkable ground (docs/avatars.md §7).</para>
 /// <para>Not thread-safe; the avatar set's frame loop owns it. An update that queues no motion allocates nothing once
@@ -262,13 +267,11 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
         Effects.SetPlacement(now, AnchorFrame, _partFrames);
     }
 
-    /// <summary>The object id.</summary>
     public uint Guid { get; }
 
     /// <summary>The object id (<see cref="ITargetable"/>).</summary>
     public uint Id => Guid;
 
-    /// <summary>The Setup.</summary>
     public ModelAssembly Setup { get; }
 
     /// <summary>The part array's appearance (ObjDesc changes).</summary>
@@ -297,10 +300,8 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
     /// <summary>The motion interpreter, or null (<see cref="IMoveToHost.Motion"/>).</summary>
     public MotionInterpreter? Motion => Movement?.Motion;
 
-    /// <summary>The position managers.</summary>
     public PositionManager Positions { get; }
 
-    /// <summary>The target manager.</summary>
     public TargetManager Targets { get; }
 
     /// <summary>The effects: scripts, particles, hooks.</summary>
@@ -368,7 +369,6 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
     /// <summary>The physics state bits.</summary>
     public uint State { get; private set; }
 
-    /// <summary>True while Hidden.</summary>
     public bool IsHidden => (State & AvatarStateBits.Hidden) != 0;
 
     /// <summary>Drawn: in a cell, neither NoDraw nor Hidden.</summary>
@@ -463,7 +463,7 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
 
     /// <summary>
     /// Retail <c>CPhysicsObj::calc_acceleration</c> (11.6096 0x00511420) for an object off the ground: (0, 0, gravity) when the state has Gravity, else 0 (a bolt flies straight). The ground rule
-    /// (contact and walkable ground zero it) does not apply to a projectile: it has no contact (no transition runs, D24).
+    /// (contact and walkable ground zero it) does not apply to a projectile: it has no contact (no transition runs).
     /// </summary>
     private static Vector3 MissileAcceleration(uint state) =>
         (state & AvatarStateBits.Gravity) != 0 ? new Vector3(0f, 0f, PhysicsGlobals.Gravity) : Vector3.Zero;
@@ -474,7 +474,6 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
     /// <summary>Fully constrained (jumps refused).</summary>
     public bool IsFullyConstrained => Positions.IsFullyConstrained;
 
-    /// <summary>The orientation.</summary>
     public Quaternion Orientation => Position.Orientation;
 
     /// <summary>The weenie: a server object's, which knows whether it is a creature and nothing else.</summary>
@@ -753,9 +752,9 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
     }
 
     /// <summary>
-    /// The server-object transitions this body's steps and placements run through (M5 item 5; set by the avatar set from its
-    /// <see cref="AvatarSet.ServerObjects"/> host while <see cref="AvatarSet.ServerObjectTransitions"/> is on, never for a
-    /// projectile), or null: today's path without collision (D24).
+    /// The server-object transitions this body's steps and placements run through (set by the avatar set from its
+    /// <see cref="AvatarSet.ServerObjects"/> host while <see cref="AvatarSet.ServerObjectTransitions"/> is on, never
+    /// for a projectile), or null: the path without collision.
     /// </summary>
     internal IAvatarTransitions? Transitions { get; set; }
 
@@ -789,7 +788,7 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
     /// <summary>
     /// The Grounded flag of a position: contact and walkable ground (<see cref="SetOnWalkable"/> on a change). Landing
     /// also stops the physics velocity, standing in for the contact plane and friction that retail's transition applies
-    /// (no transition runs for a server object, D24).
+    /// (no transition runs for a server object).
     /// </summary>
     public void SetContact(bool hasContact)
     {
@@ -994,26 +993,42 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
     public bool EmittersStopped { get; private set; }
 
     /// <summary>
-    /// M4 4.1 v1: an object that has left the world (a held item stowed, dropped into a pack, a holder deleted) keeps no emitter. Retail leaves the emitters of an out-of-cell
-    /// object in its <c>ParticleManager</c> (<c>CPhysicsObj::leave_world</c> 11.6096 0x005160A0 does not destroy it; <c>destroy_particle_manager</c> 0x00511820 runs only
-    /// with the object) but nothing draws or updates them, because <c>CPhysicsObj::UpdateChild</c> (0x00513850) and the cell's draw lists reach only objects in a cell; here every
-    /// emitter is destroyed at the leave (<c>ParticleManager::DestroyParticleEmitter</c>) so none can outlive its object, and <see cref="ResumeEmitters"/> replays the Setup's
-    /// default script when the object enters a cell again. The player-visible result is the same as retail's.
+    /// An object that has left the world (a held item stowed, dropped into a pack, a holder deleted) keeps no emitter.
+    /// Retail leaves the emitters of an out-of-cell object in its <c>ParticleManager</c>
+    /// (<c>CPhysicsObj::leave_world</c> 11.6096 0x005160A0 does not destroy it; <c>destroy_particle_manager</c>
+    /// 0x00511820 runs only with the object) but nothing draws or updates them, because <c>CPhysicsObj::UpdateChild</c>
+    /// (0x00513850) and the cell's draw lists reach only objects in a cell; here every emitter is destroyed at the
+    /// leave (<c>ParticleManager::DestroyParticleEmitter</c>) so none can outlive its object, and
+    /// <see cref="ResumeEmitters"/> replays the Setup's default script when the object enters a cell again. The
+    /// player-visible result is the same as retail's.
     /// </summary>
     public void StopEmitters()
+    {
+        if (DestroyParticleManager() > 0)
+        {
+            EmittersStopped = true;
+        }
+    }
+
+    /// <summary>
+    /// Retail <c>CPhysicsObj::destroy_particle_manager</c> (11.6096 0x00511820): every emitter of the object is destroyed (<c>ParticleManager::DestroyParticleEmitter</c>); the object stays in the world. Returns how
+    /// many there were.
+    /// </summary>
+    public int DestroyParticleManager()
     {
         var particles = Effects.Particles;
         if (particles.Count == 0)
         {
-            return;
+            return 0;
         }
 
-        foreach (var emitter in particles.Emitters.ToArray())
+        var emitters = particles.Emitters.ToArray();
+        foreach (var emitter in emitters)
         {
             particles.DestroyParticleEmitter(emitter.Id);
         }
 
-        EmittersStopped = true;
+        return emitters.Length;
     }
 
     /// <summary>Replays the Setup's default script once after <see cref="StopEmitters"/> (the object is in a cell again); nothing otherwise.</summary>
@@ -1146,9 +1161,12 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
     public CellFrame? ServerPosition => _serverPosition;
 
     /// <summary>
-    /// M6 item 14 (<c>m6-live-position</c>): true while the body is known not to stand where the server last put the object, so nothing may take it for the object's place: the last teleport's or far position's sliding
-    /// placement was refused (the body stayed), the server's last position came without contact and was ignored (<see cref="MoveOrTeleport"/>), or a blip is due (<see cref="InterpolationManager.UseTime"/> asks for one; the call places nothing: the body is
-    /// about to be placed at the server's position, and a refused blip is asked again every step). The next position the body takes clears the first two.
+    /// True while the body is known not to stand where the server last put the object, so nothing may take it for the
+    /// object's place: the last teleport's or far position's sliding placement was refused (the body stayed), the
+    /// server's last position came without contact and was ignored (<see cref="MoveOrTeleport"/>), or a blip is due
+    /// (<see cref="InterpolationManager.UseTime"/> asks for one; the call places nothing: the body is about to be
+    /// placed at the server's position, and a refused blip is asked again every step). The next position the body takes
+    /// clears the first two.
     /// </summary>
     public bool ServerPositionPending => _serverPositionMissed || Positions.Interpolation.UseTime() is not null;
 
@@ -1156,8 +1174,9 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
     public const int HeldBackFrames = 10;
 
     /// <summary>
-    /// Transitions that ended short of the requested position (the result more than the epsilon from the request on the ground plane, or no valid position)
-    /// since the body last caught up with its interpolation (a server position taken with nothing queued) or was placed (M5 item 5 F4, a diagnostic).
+    /// Transitions that ended short of the requested position (the result more than the epsilon from the request on the
+    /// ground plane, or no valid position) since the body last caught up with its interpolation (a server position
+    /// taken with nothing queued) or was placed (a diagnostic).
     /// </summary>
     public int ShortTransits => _shortTransits;
 
@@ -1266,7 +1285,7 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
                 // CPartArray::GetNumSphere (11.6096 0x00518B90, 11.4186 0x00518060) is 0 in CPhysicsObj::UpdateObjectInternal (11.6096 0x005161B0, 11.4186 0x005156B0): retail puts the old origin back into
                 // the new frame, so only the rotation changes. Root motion, interpolation and velocity never move the
                 // object (its interpolation fails its progress checks and the position manager blips it), and AlignPath
-                // does not turn it. No transition runs, so the ground probe that stands in for one (D24) does not either.
+                // does not turn it. No transition runs, so the ground probe that stands in for one does not either.
                 // The branch's rest rule (no movement manager and on walkable ground: the active bit is cleared) is not
                 // modelled (avatars.md §7).
                 newFrame = newFrame with { Origin = old.Origin };
@@ -1288,7 +1307,7 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
                     newFrame = EffectActor.SetVectorHeading(newFrame, newOrigin - old.Origin);
                 }
 
-                // Without a host object no transition runs (D24): the frame is taken as it is.
+                // Without a host object no transition runs: the frame is taken as it is.
                 Velocity = (newOrigin - old.Origin) / (float)quantum;
             }
 
@@ -1369,8 +1388,9 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
     }
 
     /// <summary>
-    /// Records what a hosted transition met (M5 item 5 F4): a step that ended farther than the epsilon from the request on the ground plane (the ground clamp moves
-    /// only the height), or found no valid position, is short; it counts, keeps the host's obstacle and, ten in a row, raises the held-back report.
+    /// Records what a hosted transition met: a step that ended farther than the epsilon from the request on the ground
+    /// plane (the ground clamp moves only the height), or found no valid position, is short; it counts, keeps the
+    /// host's obstacle and, ten in a row, raises the held-back report.
     /// </summary>
     private void NoteTransit(IAvatarTransitions transitions, Vector3 requested, Vector3 reached, bool refused)
     {

@@ -150,7 +150,17 @@ public sealed record AutopilotHostOptions
     /// The checkpoint file's name for <paramref name="character"/>: lower case, every run of characters that are not letters or digits one hyphen, plus <c>.json</c> (<c>BSD Mage</c> is <c>bsd-mage.json</c>). Never empty.
     /// </summary>
     /// <param name="character">The character's name.</param>
-    public static string CheckpointFileName(string character)
+    public static string CheckpointFileName(string character) => FileStem(character) + ".json";
+
+    /// <summary>
+    /// M7 slice S4 (docs/instructions.md section 5): the character's order book's file name, the checkpoint's stem plus <c>.orders.json</c> (<c>BSD Mage</c> is <c>bsd-mage.orders.json</c>), so it sits beside the checkpoint and
+    /// neither's temporary or set-aside file can be the other's. Never empty.
+    /// </summary>
+    /// <param name="character">The character's name.</param>
+    public static string OrderBookFileName(string character) => FileStem(character) + ".orders.json";
+
+    /// <summary>The character's file stem: lower case, every run of characters that are not letters or digits one hyphen, trimmed; <c>character</c> when nothing is left.</summary>
+    private static string FileStem(string character)
     {
         var sb = new StringBuilder();
         foreach (var c in character ?? string.Empty)
@@ -166,7 +176,7 @@ public sealed record AutopilotHostOptions
         }
 
         var stem = sb.ToString().Trim('-');
-        return (stem.Length == 0 ? "character" : stem) + ".json";
+        return stem.Length == 0 ? "character" : stem;
     }
 
     /// <summary>The hand-off as the run logs it.</summary>

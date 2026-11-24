@@ -209,23 +209,75 @@ public static class LoreSpend
         var context = judge.Context(skills);
         foreach (var w in worn)
         {
-            if ((w.ItemType & SelfEquipJudge.CasterType) != 0 || w.Appraisal is not { IsNotFound: false } a || context.LitBy?.Invoke(w.Guid) == true
-                || SelfEquipJudge.LoreShort(a, skills, out var lore, out var difficulty) is null || WearScore.SpellsOff(a, SelfEquipJudge.WithLore(skills, lore, difficulty)) is not null)
+            if (WornWant(context, terms, worn, w, skills) is { } want)
             {
-                continue;
-            }
-
-            var gain = WearScore.LitGain(worn, context, terms, lore, difficulty);
-            if (gain > Eps)
-            {
-                wants.Add(new LoreWant(w.Guid, w.Name, difficulty, SelfEquipKind.Wear, gain, 0) { Worn = true });
+                wants.Add(want);
             }
         }
 
         return wants;
     }
 
-    /// <summary>The armour, clothing and jewellery pieces in her packs (not worn), with the appraisals the session holds: what <see cref="Wants"/> reads.</summary>
+    /// <summary>
+    /// Whether the worn <paramref name="piece"/> waits on her Arcane Lore (see <see cref="WornWants"/>), and its want; null when it does not. The one reading of it: the loot step asks the spend on it, and the spend's facts list it.
+    /// </summary>
+    /// <param name="judge">The wear pick (its <see cref="SelfEquipJudge.Wear"/> terms set; none: null).</param>
+    /// <param name="worn">The pieces she wears.</param>
+    /// <param name="piece">The worn piece read.</param>
+    /// <param name="skills">Her numbers.</param>
+    public static LoreWant? WornWant(SelfEquipJudge judge, IReadOnlyList<WornPiece> worn, WornPiece piece, IGearSkills skills)
+    {
+        ArgumentNullException.ThrowIfNull(judge);
+        ArgumentNullException.ThrowIfNull(skills);
+        return judge.Wear is { } terms ? WornWant(judge.Context(skills), terms, worn, piece, skills) : null;
+    }
+
+    private static LoreWant? WornWant(GearContext context, WearTerms terms, IReadOnlyList<WornPiece> worn, WornPiece w, IGearSkills skills)
+    {
+        if ((w.ItemType & SelfEquipJudge.CasterType) != 0 || w.Appraisal is not { IsNotFound: false } a || context.LitBy?.Invoke(w.Guid) == true
+            || SelfEquipJudge.LoreShort(a, skills, out var lore, out var difficulty) is null || WearScore.SpellsOff(a, SelfEquipJudge.WithLore(skills, lore, difficulty)) is not null)
+        {
+            return null;
+        }
+
+        var gain = WearScore.LitGain(worn, context, terms, lore, difficulty);
+        return gain > Eps ? new LoreWant(w.Guid, w.Name, difficulty, SelfEquipKind.Wear, gain, 0) { Worn = true } : null;
+    }
+
+    /// <summary>
+    /// What the experience spend reads for the Arcane Lore rule: the held pieces (<see cref="Wants"/>) and the worn ones (<see cref="WornWants"/>) that wait on her lore, judged by the trip's last wear pick, or, before a visit has made one
+    /// this run, by the session's wear judge on the ground with the terms of her now (<see cref="Quartermaster.Wardrobe.JudgeWithTerms"/>, the loot step's own), so a worn piece the loot step asks the spend on is a want here too;
+    /// her lore on her own (<see cref="StandingLore.OwnOf"/>); her rate.
+    /// </summary>
+    /// <param name="q">Her qualities.</param>
+    /// <param name="knows">Whether her book holds a spell.</param>
+    /// <param name="tripPick">The trip's last wear pick, or null when no visit made one this run.</param>
+    /// <param name="sessionJudge">The session's wear judge with terms, made only when no trip's pick is held.</param>
+    /// <param name="held">The pieces in her packs and the bank (<see cref="HeldPieces"/>).</param>
+    /// <param name="worn">The pieces she wears.</param>
+    /// <param name="rate">Her measured experience an hour, or null.</param>
+    /// <param name="rateWhy">Where the rate comes from.</param>
+    public static LoreSpendFacts Facts(PlayerQualities q, Func<uint, bool> knows, SelfEquipJudge? tripPick, Func<SelfEquipJudge> sessionJudge, IReadOnlyList<GearCandidate> held, IReadOnlyList<WornPiece> worn, double? rate, string rateWhy)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        ArgumentNullException.ThrowIfNull(sessionJudge);
+        var standing = StandingLore.OwnOf(q, knows, out var loreWhy); // her gear's lore is read on her own buffs: the bot's lines lapse
+        var judge = tripPick is { Wear: not null } ? tripPick : sessionJudge();
+        if (judge.Wear is not { } terms)
+        {
+            return new LoreSpendFacts([], standing, loreWhy + "; the wear judge holds no terms: no piece is read", null, null, rate, rateWhy);
+        }
+
+        var skills = new QualitiesSkills(q);
+        var wants = Wants(judge, held, worn, skills).Concat(WornWants(judge, worn, skills)).ToList();
+        var by = ReferenceEquals(judge, tripPick) ? "the trip's last wear pick" : "the session's wear judge on the ground (no visit has made a pick this run)";
+        return new LoreSpendFacts(wants, standing, loreWhy + "; judged by " + by, judge.Context(skills), terms, rate, rateWhy);
+    }
+
+    /// <summary>
+    /// The armour, clothing and jewellery pieces in her packs (not worn), with the appraisals the session holds, and the great pieces the real bot holds for her (M6 item 17 R5: <see cref="BuffBot.BankBook"/>, each with the appraisal she
+    /// read before the give, so a banked piece still waits on her Arcane Lore): what <see cref="Wants"/> reads.
+    /// </summary>
     /// <param name="state">The read model.</param>
     public static List<GearCandidate> HeldPieces(GameState state)
     {
@@ -239,6 +291,7 @@ public static class LoreSpend
             }
         }
 
+        list.AddRange(BuffBot.BankBook.Shared.Candidates());
         return list;
     }
 
@@ -338,12 +391,22 @@ public static class LoreSpend
         return new LoreSpendDecision(best.Want, target, best.Cost, string.Create(c, $"buy first: {best.Line}; {facts.Lore}; the spend buys them after the floors and before every share, and the next visit's gear pick wears it"), others);
     }
 
+    private static (double Gain, string Why) Alternative(XpTableData table, PlayerQualities q, long xp, GearContext context, WearTerms terms) => MagicSkillsWorth(table, q, xp, context, terms, wholeRanks: true);
+
     /// <summary>
     /// What <paramref name="xp"/> experience brings her on her magic skills by the pick's terms (<see cref="WearScore.SkillPoints"/>): for each of the skills her spend raises (<see cref="MageTemplate.ClimberSpendSkills"/>) she has trained, the ranks it buys
-    /// from where she stands; the best of them, named.
+    /// from where she stands; the best of them, named. With <paramref name="wholeRanks"/> false the part of the next rank it pays for counts pro rata (<see cref="RunSpend"/>: a rank of Run costs a small part of a magic rank).
     /// </summary>
-    private static (double Gain, string Why) Alternative(XpTableData table, PlayerQualities q, long xp, GearContext context, WearTerms terms)
+    /// <param name="table">The XpTable.</param>
+    /// <param name="q">Her qualities.</param>
+    /// <param name="xp">The experience weighed.</param>
+    /// <param name="context">The pick's context of her.</param>
+    /// <param name="terms">The pick's terms.</param>
+    /// <param name="wholeRanks">True: only the whole ranks it buys count (the Arcane Lore rule).</param>
+    public static (double Gain, string Why) MagicSkillsWorth(XpTableData table, PlayerQualities q, long xp, GearContext context, WearTerms terms, bool wholeRanks)
     {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(q);
         var c = CultureInfo.InvariantCulture;
         var best = (Gain: 0.0, Why: string.Create(c, $"{xp:N0} buys no rank of a magic skill she has trained that the pick weighs: 0% of her hour"));
         foreach (var id in MageTemplate.ClimberSpendSkills)
@@ -361,15 +424,29 @@ public static class LoreSpend
                 to++;
             }
 
-            if (to == from)
+            var whole = to - from;
+            var next = to + 1 < list.Count ? (long)list[to + 1] - Math.Max(s.Experience, (long)list[to]) : 0;
+            var fraction = !wholeRanks && next > 0 ? (double)Math.Max(0, xp - Math.Max(0, (long)list[to] - s.Experience)) / next : 0;
+            if (whole == 0 && fraction <= 0)
             {
                 continue;
             }
 
-            var part = WearScore.SkillPoints(id, to - from, context, terms);
-            if (part.Value > best.Gain)
+            var part = WearScore.SkillPoints(id, whole, context, terms);
+            var gain = part.Value;
+            if (fraction > 0)
             {
-                best = (part.Value, string.Create(c, $"{to - from} rank(s) of {MageTemplate.SkillName(id)} ({from} -> {to}), {part.Value:0.###}% of her hour ({part})"));
+                // between whole ranks, pro rata: a term that rounds the skill (Mana Conversion's cost a cast) reads a part of a point as nothing, or as a whole one
+                var upper = WearScore.SkillPoints(id, whole + 1, context, terms);
+                gain += fraction * (upper.Value - part.Value);
+                part = upper;
+            }
+
+            if (gain > best.Gain)
+            {
+                best = (gain, wholeRanks
+                    ? string.Create(c, $"{whole} rank(s) of {MageTemplate.SkillName(id)} ({from} -> {to}), {gain:0.###}% of her hour ({part})")
+                    : string.Create(c, $"{whole + fraction:0.#####} rank(s) of {MageTemplate.SkillName(id)} at {from} ({next:N0} its next rank), {gain:0.#####}% of her hour, pro rata between {whole} and {whole + 1} (at {whole + 1}: {part})"));
             }
         }
 

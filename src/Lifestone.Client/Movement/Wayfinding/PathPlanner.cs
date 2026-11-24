@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
@@ -311,6 +312,22 @@ public sealed class PathPlanner
             found = Fine(start, bounded: false, ref expanded, ref touched);
         }
 
+        string? cutOff = null;
+        if (!found && !horizon && CutOffGoal(start, startG, goalG) is { } gap && (TryWorldHorizon(start, goal, out var edge, out ahead) || TryHorizon(start, startG, goalG, out edge)))
+        {
+            // m6-long-walk-horizon (sprint run 10, 2026-11-21 09:05:16 UTC: the walk to the Holding's entry, 1,505 m, failed no-path with the goal's landblock 0xEA7B attached alone and 0xED7C 0xEC7C 0xEB7C 0xEB7B missing between): a goal
+            // whose tile is attached but whose way is not is planned as a goal off the map is: a horizon on the edge the body reaches, toward the goal; the walk there attaches the tiles between, and the replan at the horizon finds the way.
+            _goalNode = edge;
+            horizon = true;
+            _objectGoal = false;
+            _exactGoal = false;
+            _goalGx = _map.NodeGx(_goalNode);
+            _goalGy = _map.NodeGy(_goalNode);
+            corridor = Coarse(start, _goalNode);
+            found = Fine(start, bounded: false, ref expanded, ref touched);
+            cutOff = found ? gap : null;
+        }
+
         if (!found)
         {
             return new NavPlanResult
@@ -346,6 +363,7 @@ public sealed class PathPlanner
             StartSnapped = snapped,
             Goal = goal,
             HorizonPoint = horizon ? route.End : null,
+            HorizonNote = cutOff,
             Corridor = ahead,
             NodesExpanded = expanded,
             NodesTouched = touched,
@@ -547,7 +565,7 @@ public sealed class PathPlanner
             {
                 for (int gx = x0; gx <= x1; gx++)
                 {
-                    float cost = NavCreatures.CostPerMetre(Vector2.Distance(new Vector2(gx + 0.5f, gy + 0.5f), c.Centre), c.Radius);
+                    float cost = NavCreatures.CostPerMetre(Vector2.Distance(new Vector2(gx + 0.5f, gy + 0.5f), c.Centre), c.Radius) * c.Weight; // 1 but for a group she cannot take
                     if (cost <= 0f || !_map.TryNodeG(gx, gy, out int node))
                     {
                         continue;
@@ -957,6 +975,25 @@ public sealed class PathPlanner
         }
 
         return horizon >= 0;
+    }
+
+    /// <summary>
+    /// m6-long-walk-horizon: the goal's tile is attached and the fine search could not reach it: when the coarse graph does not join the body's region to the goal's either and a landblock on the straight line between has no tile, the way
+    /// is not on the map yet (the goal's tile stands alone: a corridor landblock kept, or one attached by another host), and the words name the tiles missing; null when the goal is joined, or every tile between is there (a genuine no-path).
+    /// </summary>
+    private string? CutOffGoal(int start, Vector2 startG, Vector2 goalG)
+    {
+        CoarseReach(_map.RegionOfNode(start));
+        int goalRegion = _map.RegionOfNode(_goalNode);
+        if (goalRegion >= 0 && _cseen[goalRegion] == _cgen)
+        {
+            return null;
+        }
+
+        var missing = _map.MissingTilesOnLine(startG, goalG);
+        return missing.Count == 0
+            ? null
+            : string.Create(CultureInfo.InvariantCulture, $"the goal's tile 0x{NavPoint.FromGlobal(goalG, 0f).LandblockId >> 16:X4} is attached and joined to nothing the body reaches; the tiles {string.Join(' ', missing.Select(id => "0x" + (id >> 16).ToString("X4", CultureInfo.InvariantCulture)))} between are missing");
     }
 
     private static float SegmentDistance2(Vector2 p, Vector2 a, Vector2 b)

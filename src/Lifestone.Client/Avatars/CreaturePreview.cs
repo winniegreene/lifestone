@@ -224,12 +224,31 @@ public sealed class CreaturePreview
 
     /// <summary>
     /// Retail <c>gmCG3DView::StopAnimation</c> (0x004EE640 / 0x004EF2D0): clears the sequence and holds frame 0 of
-    /// <see cref="PreviewAnimations.Rest"/> (0 fps).
+    /// <see cref="PreviewAnimations.Rest"/> (0 fps). The paperdoll holds frame 1 instead (<paramref name="startFrame"/>; <c>gmPaperDollUI::RedressCreature</c>
+    /// 11.6096 0x004A3F30 passes start frame 1 to <c>CPhysicsObj::set_sequence_animation</c> 0x005101C0, which keeps it as the animation's low frame).
     /// </summary>
-    public void StopAnimation()
+    public void StopAnimation(int startFrame = 0)
     {
         Sequence.ClearAnimations();
-        Sequence.SetSequenceAnimation(Animations.Rest, interrupt: true, startFrame: 0, framerate: 0f);
+        Sequence.SetSequenceAnimation(Animations.Rest, interrupt: true, startFrame: startFrame, framerate: 0f);
+        HeldFrame = startFrame;
+        Pose();
+    }
+
+    /// <summary>The frame <see cref="StopAnimation"/> last asked to hold (0 until it is called).</summary>
+    public int HeldFrame { get; private set; }
+
+    /// <summary>
+    /// The object's scale (<c>CPartArray</c>'s scale; 1 by default): the paperdoll's figure copies the player's ObjScale once, when the figure object is made
+    /// (<c>CPartArray::MorphToExistingObject</c> 11.6096 0x00519870). Each part draws at its default scale times this, and the part frames are scaled about the object's origin, as the world draws a scaled object
+    /// (<see cref="AvatarFrame"/>).
+    /// </summary>
+    public float ObjectScale { get; private set; } = 1f;
+
+    /// <summary>Sets <see cref="ObjectScale"/> and poses the parts again.</summary>
+    public void SetObjectScale(float scale)
+    {
+        ObjectScale = scale;
         Pose();
     }
 
@@ -314,7 +333,7 @@ public sealed class CreaturePreview
         }
         else
         {
-            Data.Animation.PartPose.Update(frame, pose, Vector3.One, _partFrames);
+            Data.Animation.PartPose.Update(frame, pose, new Vector3(ObjectScale), _partFrames);
             for (var i = pose.Count; i < _partFrames.Length; i++)
             {
                 _partFrames[i] = frame;
@@ -327,7 +346,7 @@ public sealed class CreaturePreview
             var part = _setup.Parts[i];
             var chain = parts[i].Chain;
             var gfxObj = part.IsGfxObj && chain.IsLoadable ? chain.NearestGfxObjId : 0;
-            _draws[i] = new PartDraw(i, gfxObj, _partFrames[i], part.DefaultScale, DegradeMode.Normal);
+            _draws[i] = new PartDraw(i, gfxObj, _partFrames[i], part.DefaultScale * ObjectScale, DegradeMode.Normal);
         }
 
         PoseVersion++;

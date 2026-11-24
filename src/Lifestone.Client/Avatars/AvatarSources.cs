@@ -3,6 +3,7 @@ using Lifestone.Data.Animation;
 using Lifestone.Data.Appearance;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Effects;
+using Lifestone.Data.Geometry;
 using Lifestone.Data.Models;
 using Lifestone.Data.Textures;
 
@@ -18,6 +19,8 @@ public sealed class AvatarSources
     private readonly Func<uint, ModelAssembly?> _setups;
     private readonly Func<uint, MotionTableData?> _motionTables;
     private readonly Func<uint, Vector3> _sortCenters;
+    private readonly Func<uint, BoundingBox?> _vertexBounds;
+    private readonly Dictionary<uint, BoundingBox?> _boundsCache = [];
     private readonly Dictionary<uint, ModelAssembly?> _setupCache = [];
     private readonly Dictionary<uint, MotionTableData?> _tableCache = [];
     private readonly Dictionary<uint, Vector3> _sortCache = [];
@@ -29,13 +32,15 @@ public sealed class AvatarSources
     /// <param name="motionTables">A motion table by id, or null.</param>
     /// <param name="effects">Physics scripts, script tables and emitters.</param>
     /// <param name="sortCenters">A GfxObj's sort centre (<c>CGfxObj::sort_center</c>); zero when null.</param>
+    /// <param name="vertexBounds">A GfxObj's vertex box (<c>CGfxObj::gfx_bound_box</c>); none when null.</param>
     public AvatarSources(
         Func<uint, ModelAssembly?> setups,
         IAppearanceSource appearance,
         IAnimationSource animations,
         Func<uint, MotionTableData?> motionTables,
         IEffectSource effects,
-        Func<uint, Vector3>? sortCenters = null)
+        Func<uint, Vector3>? sortCenters = null,
+        Func<uint, BoundingBox?>? vertexBounds = null)
     {
         _setups = setups ?? throw new ArgumentNullException(nameof(setups));
         Appearance = appearance ?? throw new ArgumentNullException(nameof(appearance));
@@ -43,6 +48,7 @@ public sealed class AvatarSources
         _motionTables = motionTables ?? throw new ArgumentNullException(nameof(motionTables));
         Effects = effects ?? throw new ArgumentNullException(nameof(effects));
         _sortCenters = sortCenters ?? (_ => Vector3.Zero);
+        _vertexBounds = vertexBounds ?? (_ => null);
     }
 
     /// <summary>The dat-backed sources: Setups and sort centres through <paramref name="meshes"/>, appearances at <paramref name="detail"/>.</summary>
@@ -58,7 +64,8 @@ public sealed class AvatarSources
             animations,
             animations.GetMotionTable,
             new DatEffectSource(dats),
-            id => meshes.Get(id)?.SortCenter ?? Vector3.Zero);
+            id => meshes.Get(id)?.SortCenter ?? Vector3.Zero,
+            id => meshes.Get(id)?.VertexBounds);
     }
 
     /// <summary>Part appearances.</summary>
@@ -109,6 +116,18 @@ public sealed class AvatarSources
         }
 
         return center;
+    }
+
+    /// <summary>The vertex box of GfxObj <paramref name="gfxObjId"/> (cached; <c>CPhysicsPart::GetBoundingBox</c>, 11.6096 0x0050E0D0), or null when it has none.</summary>
+    public BoundingBox? VertexBounds(uint gfxObjId)
+    {
+        if (!_boundsCache.TryGetValue(gfxObjId, out var bounds))
+        {
+            bounds = gfxObjId == 0 ? null : _vertexBounds(gfxObjId);
+            _boundsCache[gfxObjId] = bounds;
+        }
+
+        return bounds;
     }
 
     /// <summary>

@@ -50,10 +50,13 @@ public readonly record struct PaperDollSlot(uint ElementId, uint Mask, int Side,
 /// none, all three are hidden. They showed always before, three empty round glyphs at the top of the slots.
 /// </para>
 /// <para>
-/// Not built, each a named TODO logged once: <c>TODO(m3-paperdoll-part-lighting)</c> (<c>ApplyPartSelectionLighting</c> 0x004A4010: the body part lights
-/// when the cursor is over an item), <c>TODO(m5-paperdoll-target-mode)</c> (the figure's left click selects the item under the cursor and the right button examines it, M5 7 D122 and M4 3.2 s4c; retail's
-/// pending target mode first is not built; <c>CreateClickMap</c> 0x004A4BC0; <c>TODO(m3-paperdoll-clickmap)</c> is closed for the slots in M4 2.2 s3, see <see cref="ClickMap"/>), <c>TODO(m3-paperdoll-checkbox-targets)</c> (which two
-/// elements the checkbox's handler toggles is read from raw member offsets: taken as the viewport and the click-mask button).
+/// <b>The figure's click</b> (<c>CreateClickMap</c> 0x004A4BC0, see <see cref="ClickMap"/>): the left click selects the worn item under the cursor and the right button selects and examines it; with a target mode on, the
+/// left click runs the mode on the player (<c>gmPaperDollUI::ListenToElementMessage</c> 0x004A5FA0, <c>ClientUISystem::ExecuteTargetModeForItem</c>).
+/// </para>
+/// <para>
+/// The part selection flash is <see cref="PaperDollPartLighting"/> (GamePaperDoll.Selection.cs); the sharp view is <see cref="PaperDollFigure.SharpMode"/>; the checkbox's targets: the handler toggles the members at +1640 and +1652,
+/// two of the viewport, the click mask and the overlay, and the layout settles which (the mask 0x100001D6 is a mouse-visible button at 51,0 100x214 over the armour slots, so a mask left shown on the slots view would take their
+/// clicks; the overlay 0x1000046D is the mask's child): the viewport and the click mask, as built (docs/retail-ui.md section 23.5).
 /// </para>
 /// </remarks>
 public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDisposable
@@ -146,6 +149,7 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         {
             lists[i].ItemActivated += OnSlotActivated;
             lists[i].ItemExamined += OnSlotExamined; // M4 3.2 s4c: a right click on a worn item examines it
+            lists[i].ItemSelected += OnSlotSelected; // S16: a click on a worn item selects it (SetSelectedObject)
 
             // M4 2.2 s3 (D4, closes TODO(m3-paperdoll-clickmap) for the slots): a worn item is a drag source (to a pack, a side pack, another slot or the world view) and each slot takes a dropped item it can hold (ClickMap).
             lists[i].DragSource = true;
@@ -154,10 +158,11 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         }
 
         // M5 7 D122: the figure takes a dropped wearable (HandleDropRelease over the click mask; AcceptPaperDollDragObject).
-        FigureDrop = new GamePaperDollFigureDrop(context);
+        FigureDrop = new GamePaperDollFigureDrop(context, clickMask?.GetChildRecursive(GamePaperDollFigureDrop.OverlayId));
         if (clickMask is not null)
         {
             drag.RegisterTarget(clickMask, FigureDrop);
+            drag.RegisterPressSource(clickMask, this); // retail-gap slice S16: the figure drags the worn item under the mouse (message 33)
         }
 
         // PostInit (0x004A56D0) hides the armour slots and shows the figure; a host that cannot serve the figure (no view data or view host) leaves the page on the slots view.
@@ -302,8 +307,10 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         }
 
         LogTodos();
+        PrefetchClickMap();
         Refresh();
         ServeFigure();
+        ShowSelection();
         LogShown();
     }
 
@@ -340,10 +347,8 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         _context.Manager.Services.Log.Info("retailui", $"paperdoll shown view={(_slotsView ? "slots" : "figure")} equipped={equipped.Count} [{worn}] slots=[{shown}] no_object=[{missing}]");
     }
 
-    /// <summary>The page hid: it draws nothing until it shows again.</summary>
-    public void OnHidden()
-    {
-    }
+    /// <summary>The page hid: it draws nothing until it shows again, and a running selection flash ends.</summary>
+    public void OnHidden() => EndFlash();
 
     /// <summary>Once per shell frame while shown: a change since the last draw is drawn once.</summary>
     public void Step(double now)
@@ -358,6 +363,8 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
             _figureStale = false;
             _figure.Update(now);
         }
+
+        StepSelection(now);
     }
 
     /// <summary>
@@ -397,7 +404,7 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
                 _shown[i] = want;
                 if (tipStale)
                 {
-                    UpdateItemSlotTooltip(cell, i, obj.Name);
+                    UpdateItemSlotTooltip(cell, i, SlotName(obj)); // retail sets the tip only when the slot is set (SetUIItemIntoLocation), so a stack fired down keeps its old name until then
                 }
             }
             else
@@ -415,6 +422,11 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
             }
 
             _tipped[i] = true;
+        }
+
+        if (_selectionKnown)
+        {
+            SelectInSlots(_selected); // a refilled slot keeps the one selected object's highlight (UIElement_ItemList::RecvNotice_SetSelectedItem 0x004E41F0)
         }
     }
 
@@ -455,6 +467,7 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         {
             _lists[i].ItemActivated -= OnSlotActivated;
             _lists[i].ItemExamined -= OnSlotExamined;
+            _lists[i].ItemSelected -= OnSlotSelected;
             drag.UnregisterTarget(_lists[i]);
             _lists[i].DragSource = false;
         }
@@ -462,6 +475,7 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         if (_clickMask is not null)
         {
             drag.UnregisterTarget(_clickMask);
+            drag.UnregisterPressSource(_clickMask);
         }
 
         _attachment?.Dispose();
@@ -629,6 +643,11 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         {
             UpdateAetheria();
         }
+
+        if (change.Change == QualityChange.Description)
+        {
+            _figureStale = true; // RecvNotice_PlayerDescReceived (11.6096 0x004A4750) runs UpdateForRace: the next step re-reads the heritage's camera and animation
+        }
     }
 
     /// <summary>A right click on a worn item examines it (<c>ClientUISystem::ExamineObject</c>): the examine panel opens and asks the server (M4 3.2 s4c).</summary>
@@ -660,10 +679,9 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         }
 
         _todosLogged = true;
-        var log = _context.Manager.Services.Log;
-        log.Warn("retailui", "TODO(m3-paperdoll-part-lighting): the body part under an item does not light when the cursor is over it (ApplyPartSelectionLighting 0x004A4010)");
-        log.Warn("retailui", "TODO(m3-paperdoll-sharp): the figure's view does not use CreatureMode::UseSharpMode (PostInit 0x004A56D0); it draws with creature mode's ordinary filtering");
-        log.Warn("retailui", "TODO(m3-paperdoll-checkbox-targets): the slots checkbox toggles the viewport and the click-mask button; retail's handler names them only by member offset");
+
+        // Retail-gap slice S16 closed m3-paperdoll-part-lighting (GamePaperDoll.Selection.cs), m3-paperdoll-sharp (PaperDollFigure.SharpMode) and m3-paperdoll-checkbox-targets (the class remarks:
+        // the layout and the member offsets agree on the viewport and the click mask). Nothing is left to log here; the page's other stubs log where they happen.
     }
 
     private void OnInventoryChanged(in InventoryChanged change)

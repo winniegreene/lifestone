@@ -132,6 +132,45 @@ public enum TourPurpose
 
     /// <summary>The profile's tour order (<see cref="ProfileTour"/>: the arena run and scripted walks, no schedule).</summary>
     Order,
+
+    /// <summary>M6 hold where they come: the walk to the ground's hold spot (<see cref="HuntingGround.HoldSpots"/>), where the tour then holds while the respawns come to her (<see cref="HoldSpotMode.On"/>).</summary>
+    Spot,
+}
+
+/// <summary>
+/// M6 sprint (<c>m6-walk-worth</c>, docs/session.md section 195; the owner's rule D47: every walk has a named reason, else she holds where the next respawn is due): whether the tour weighs each of its own walks against the hold
+/// (<c>--fight-walk-worth</c>): a walk is made only when it brings its kill sooner than the next respawn in her view.
+/// </summary>
+public enum WalkWorthMode
+{
+    /// <summary>The tour's walks as before.</summary>
+    Off,
+
+    /// <summary>The tour's walks as before; each walk the rule would replace with a hold is logged with both times.</summary>
+    Report,
+
+    /// <summary>A walk to a seen target, a presumed or a due slot, or a timed return is made only when its kill comes sooner than the next respawn of a slot in her view; else she holds there, logged with both times.</summary>
+    On,
+}
+
+/// <summary>
+/// M6 hold where they come (the owner's decision of 2026-11-22; docs/session.md section 156): whether the tour holds at the ground's hold spot (<see cref="HuntingGround.HoldSpots"/>) instead of walking to find its creatures
+/// (<c>--fight-hold-spot</c>).
+/// </summary>
+public enum HoldSpotMode
+{
+    /// <summary>The tour's own walks, as before; the hold spot is not read.</summary>
+    Off,
+
+    /// <summary>The tour's own walks; each walk the hold would not make is logged with what the hold would do instead (a new rule's first gate).</summary>
+    Report,
+
+    /// <summary>
+    /// The tour walks to the hold spot and holds there: no walk to a seen target, a presumed or a due slot, or a timed return. A wanted trophy's carrier (<see cref="GroundTour.Prefer"/>) is still walked to first, since no
+    /// tusker spot has a carrier's kind in line. A spot no walk reaches now leaves the tour's own walk for that offer, logged. The fight's own walks (self-defence, loot, a pull, an escape) are the fight's, not the tour's, and go on;
+    /// the next offer walks her back.
+    /// </summary>
+    On,
 }
 
 /// <summary>The first <see cref="IGroundTour"/>: the profile's tour (<see cref="HuntingGround.Tour"/>) in its own order, round and round, skipping the cell the player stands in. Any ground's; no schedule.</summary>

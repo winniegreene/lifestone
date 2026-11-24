@@ -34,7 +34,7 @@ public sealed partial class ResupplyStationTests
         OwnWithBurden(home, "Black Garnet", 2394, 0x800, 373, 10); // loot: sold by both reads
         var noted = OwnWithBurden(home, "Black Garnet", 2394, 0x800, 373, 20); // the loot step noted it kept aside: the sale never offers it
         OwnWithBurden(home, "Bread", 259, MiscType, 5, 30); // a class ACE refuses to buy whatever the mask: the sale never offers it
-        OwnWithBurden(home, "Oil of Rendering", 12711, MiscType, 0, 40); // value 0: dropped by both reads
+        OwnWithBurden(home, "Broken Trinket", 9_032, MiscType, 0, 40); // value 0: dropped by both reads (M6 sprint, m6-drop-refused: the Oil of Rendering is kept aside now, so a junk item of no value stands in)
         OwnWithBurden(home, "Health Tincture", HealthDrinks.TinctureWcid, MiscType, 6_000, 50); // a drink in use: kept by both
         OwnWithBurden(home, "Shirt", 130, ClothingType, 100, 60); // held gear: the wear pick weighs it itself, shed by both
         home.Memory.KeptAside.Add(noted);

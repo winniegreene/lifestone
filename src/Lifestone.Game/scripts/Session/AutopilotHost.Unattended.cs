@@ -32,8 +32,23 @@ public sealed partial class AutopilotHost
     /// <summary>The exit code of an unattended end that a fault (not a stop rule) decided.</summary>
     public const int FaultExitCode = 1;
 
-    /// <summary>True when <c>--autopilot-start</c> is on and has not started the dial yet.</summary>
-    public bool StartPending => _startByOption;
+    /// <summary>
+    /// True when <c>--autopilot-start</c> is on and has not resolved yet: about to be pressed (the character is not in the world yet), or pressed and waiting for the kit's reads. False once the dial runs, or the start is
+    /// refused (the press's own checks) or given up (the kit could not be read). M7 slice S4 (the review, runner-book#2): the runner reads it (<see cref="TellStartPending"/>).
+    /// </summary>
+    public bool StartPending => _startByOption || (_pressPending && _pendingStartedBy == StartOption);
+
+    /// <summary>
+    /// M7 slice S4 (the review, runner-book#2): tells the runner whether an unattended start is still unresolved (<see cref="StartPending"/>), at setup and before each of its ticks, so a resumed order that needs her run
+    /// (a saved <c>home</c>) waits for it rather than reading "nothing runs" as already true while the kit loads.
+    /// </summary>
+    private void TellStartPending()
+    {
+        if (_orders is { } orders)
+        {
+            orders.StartPending = StartPending;
+        }
+    }
 
     /// <summary>True once the unattended end began (the log-off sent or the quit under way).</summary>
     public bool Exiting => _exiting;
@@ -133,6 +148,7 @@ public sealed partial class AutopilotHost
 
         _quitCalled = true;
         Log.Info(LogCategory, $"autopilot: the game quits with exit code {code}");
+        FlushBook(); // M7 slice S4: the order book's last state lands before the quit (Godot's exit order is not verified)
         Log.FlushToGodot();
         GetTree().Quit(code);
     }
@@ -168,6 +184,7 @@ public sealed partial class AutopilotHost
         {
             _quitCalled = true;
             Log.Error(LogCategory, $"autopilot: the unattended end after the fault failed ({e.GetType().Name}); the game quits with exit code {FaultExitCode}");
+            FlushBook(); // M7 slice S4: guarded, so the quit still comes
             Log.FlushToGodot();
             GetTree().Quit(FaultExitCode);
         }

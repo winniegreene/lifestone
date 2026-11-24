@@ -1,7 +1,10 @@
 using System.Numerics;
+using System.Globalization;
 using Lifestone.Client.Avatars;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.World;
 
@@ -70,6 +73,23 @@ public interface IJourneyLegBody
     /// the first walk in the Town Network held the game's frames 12 s).
     /// </summary>
     Func<Action, Task>? OffThread => null;
+
+    /// <summary>
+    /// The thinking thread (docs/thinking-thread.md section 3), or null: with it, the raised start's check plan (FC-a2) is worked out there with the walk map lent, as the runner's first plan is. Only a host that holds its decisions
+    /// while the thread computes gives one (the autopilot's). Null: the check plans in the leg's step, as before.
+    /// </summary>
+    ThinkingThread? Thinking => null;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-quest-person-reach</c>): the object the body's last physics step ran into (the player's <c>LastTransitionObstacle</c>, as <see cref="INavBody.ContactObject"/> reads it), or 0. A leg to a person
+    /// (<see cref="TravelRequest.Person"/>) reads it for its contact rule; a host that gives none answers 0, and the rule never fires.
+    /// </summary>
+    uint TouchedObject => 0;
+
+    /// <summary>The object <paramref name="controller"/>'s last physics step ran into (its <c>LastTransitionObstacle</c> of the Object kind), or 0: what the hosts give as <see cref="TouchedObject"/>.</summary>
+    /// <param name="controller">The player's movement controller.</param>
+    static uint ObjectTouchedBy(PlayerMovementController? controller) =>
+        controller?.Player.LastTransitionObstacle is { Kind: Lifestone.Data.Physics.Objects.TransitionObstacleKind.Object, Object: { } o } ? o.Id : 0;
 }
 
 /// <summary>
@@ -88,7 +108,7 @@ public interface IJourneyLegBody
 public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody body, TravelRequest request, string name, double startedAt, ILogSink log) : ITravelLeg
 {
     /// <summary>How far from the straight line to the goal a portal is carried on the run's list (M6 7 AI), in metres: a landblock; a route wanders less than that off its line. Not retail: Lifestone's own.</summary>
-    private const float KeepOffReachMetres = 192f;
+    internal const float KeepOffReachMetres = 192f; // the hub warm-up (JourneyLegPlanner.HubWarmUp) asks the same reach
 
     /// <summary>
     /// M6 item 14 (<c>m6-vendor-portal-keep-off</c>; live 2026-11-13: the first walk from Uziz's Network drop to its archmage ran into the Haven Residential Halls Portal, which stands outdoors on the way and is in no travel record;
@@ -192,7 +212,10 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
         }
     }
     private RaisedStart? _stepOff;
+    private WalkAwareness? _routeBoard; // where the runner's route is published (the session's, on its object table)
     private bool _stepOffTried;
+    private ThinkingJob<NavPath>? _raisedJob; // the thinking thread: the raised start's check plan out there
+    private (INavPathSource Source, CellFrame From, NavGoal Goal)? _raisedAsked; // what it was asked with
     private Task? _warm;
     private bool _warmTried;
     private bool _warmed;
@@ -229,84 +252,14 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
         }
 
         body.Frame(session, now);
+        if (_runner is null && BeforeRun(session, now) is { } before)
+        {
+            return before;
+        }
+
         if (_runner is null)
         {
-            if (body.WaitReason(session) is { } reason)
-            {
-                Waited = reason;
-                return session.Clock.Now - startedAt > body.WaitSeconds ? Fail(body.WaitFailure(session, reason)) : TravelStatus.Running;
-            }
-
-            if (_stepOff is { } off)
-            {
-                if (body.Moves != _moves || !body.Placed)
-                {
-                    off.Release();
-                    return Fail("travel:run:moved: the server moved the player during the step off a raised start");
-                }
-
-                switch (off.Step(now))
-                {
-                    case RaisedStartState.Running:
-                        return TravelStatus.Running;
-                    case RaisedStartState.Failed:
-                        // Loud, not fatal: the leg plans from where the body stands, and a run the counter still holds fails by the runner's own name (a false raised start on a stair must not fail a leg that runs).
-                        log.Warn(body.LogCategory, "the leg " + name + " plans from the raised start: " + off.Failure);
-                        break;
-                }
-
-                _stepOff = null;
-            }
-
-            var goal = planner.GoalOf(session, request);
-            var from = body.Position;
-            if (WarmUp(session, from, goal) is { } warming)
-            {
-                return warming;
-            }
-
-            _startCell = from.CellId;
-            INavPathSource source;
-            try
-            {
-                var why = "the authored way of " + request.Way?.Count + " points (M6 8 B1)";
-                source = request.Way is { Count: > 0 } way ? new AuthoredWaySource(way) : planner.SourceFor(from.CellId, JourneyLegPlanner.GoalCellOf(goal), body.Map, out why);
-                log.Info(body.LogCategory, "the leg's path source", new LogField("leg", name), new LogField("from", $"0x{from.CellId:X8}"),
-                    new LogField("to", $"0x{JourneyLegPlanner.GoalCellOf(goal):X8}"), new LogField("rooms", source is INavRoomSource r ? $"0x{r.Rooms.LandblockId >> 16:X4}" : null), new LogField("why", why));
-            }
-            catch (Exception e) when (e is InvalidOperationException or AggregateException)
-            {
-                return Fail($"travel:run:no-path-source: {e.GetBaseException().Message}");
-            }
-
-            // FC-a2: a body raised on a counter in a building (ACE's walk-to-use carried it up) steps down to the room's floor first, once per leg; the plan is made again from the floor. Not in the den
-            // (its room source): a dungeon's ramps are not counters.
-            if (!_stepOffTried && source is IndoorOutdoorPathSource indoors && RaisedStart.FloorBelow(indoors.Plan(from, goal, new NavScars()), from, out var next, indoors.Rooms.RoomFloorUnder(from.CellId, from.Origin + new Vector3(0f, 0f, RaisedStart.FloorToleranceMetres))) is { } floor)
-            {
-                _stepOffTried = true;
-                _moves = body.Moves;
-                _stepOff = new RaisedStart(session.Actions.Move, () => body.Position, floor, next, log, body.LogCategory);
-                return TravelStatus.Running;
-            }
-
-            _runner = body.NewRunner(session, source, "journey-" + name);
-            _runner.Doors = new SessionDoorFeed(session, log, body.SetupExtent); // M5 item 5, d1: a closed door on the route is opened (purpose=door), not walked through
-            _runner.UseTarget = request.Use; // the hub walk: hand over to the server's walk-to-use once the line is clear
-            // M6 14 (m6-14-plaza): every walk keeps clear of every portal near its line: the request's list, the known and placed portals, and the ones the client holds (LegKeepOff)
-            _goalGlobal = goal.Point.Global;
-            if (LegKeepOff(session, request, NavMap.FromCellFrame(from).Global, goal.Point.Global) is { } keep)
-            {
-                _runner.KeepOff = keep.Near(NavMap.FromCellFrame(from).Global, goal.Point.Global, KeepOffReachMetres); // M6 7 AI
-                log.Info(body.LogCategory, "the leg keeps clear of portals", new LogField("leg", name), new LogField("portals", _runner.KeepOff.Portals.Count), new LogField("of", keep.Portals.Count), new LogField("clearance_m", keep.Clearance), new LogField("near", string.Join(", ", _runner.KeepOff.Portals.Select(p => p.Name))));
-            }
-
-            _moves = body.Moves;
-            _runner.Start(goal, now);
-            log.Info(body.LogCategory, "a leg on foot begins", JourneyLegPlanner.BeginFields(name, request, goal, from.CellId));
-            if (_warmed)
-            {
-                return TravelStatus.Running; // M6 14 hub plan: the runner's first plan in the next frame, not in this one with the source's
-            }
+            return Fail("travel:run:no-runner: the leg went on to its runner's step with no runner (BeforeRun)"); // unreachable: BeforeRun returns null only once the runner is made
         }
 
         if (body.Moves != _moves || !body.Placed)
@@ -321,7 +274,13 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
             NoteUnkeptLivePortal(session);
         }
 
+        if (PersonStep(session, now) is { } met)
+        {
+            return met; // M6 sprint (m6-quest-person-reach): she touched the step's person: the walk is over
+        }
+
         var state = _runner.Step(now);
+        (_routeBoard ??= session.State.Objects.WalkAwareness).PublishRoute(this, _runner.IsDone ? null : _runner.Path); // the travel leg reads the runner's own route (TravelLegWakeReach.cs)
         if (!_runner.IsDone)
         {
             return TravelStatus.Running;
@@ -335,6 +294,232 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
 
         ArrivedWithoutSight = state == NavRunState.ArrivedWithoutSight; // the request needed the line (else Arrived above): the typed end (P5b-R5)
         return Fail(JourneyLegPlanner.FailureOf(state, _runner.FailureReason, _startCell));
+    }
+
+    /// <summary>
+    /// The leg before its runner: the wait for the focus round the body to settle, the step off a raised start, the rooms' warm-up, the path source, the raised start's check (FC-a2; with the thinking thread worked out there,
+    /// <see cref="IJourneyLegBody.Thinking"/>), then the runner made and started (<see cref="BeginRun"/>). A status to return now, or null when the step goes on to the runner's own step.
+    /// </summary>
+    private TravelStatus? BeforeRun(IGameSessionView session, double now)
+    {
+        if (body.WaitReason(session) is { } reason)
+        {
+            Waited = reason;
+            return session.Clock.Now - startedAt > body.WaitSeconds ? Fail(body.WaitFailure(session, reason)) : TravelStatus.Running;
+        }
+
+        if (_stepOff is { } off)
+        {
+            if (body.Moves != _moves || !body.Placed)
+            {
+                off.Release();
+                return Fail("travel:run:moved: the server moved the player during the step off a raised start");
+            }
+
+            switch (off.Step(now))
+            {
+                case RaisedStartState.Running:
+                    return TravelStatus.Running;
+                case RaisedStartState.Failed:
+                    // Loud, not fatal: the leg plans from where the body stands, and a run the counter still holds fails by the runner's own name (a false raised start on a stair must not fail a leg that runs).
+                    log.Warn(body.LogCategory, "the leg " + name + " plans from the raised start: " + off.Failure);
+                    break;
+            }
+
+            _stepOff = null;
+        }
+
+        if (_raisedJob is { } check)
+        {
+            // The thinking thread: the raised start's check plan back from there (the autopilot's host steps no leg while it computes); the leg goes on with the source and goal it was asked with.
+            if (!check.IsSettled)
+            {
+                return TravelStatus.Running;
+            }
+
+            var asked = _raisedAsked!.Value;
+            _raisedJob = null;
+            _raisedAsked = null;
+            log.Info(body.LogCategory, "the raised start's check plan came back from the thinking thread", new LogField("leg", name), new LogField("compute_ms", check.ComputeMilliseconds), new LogField("waited_ms", check.TotalMilliseconds));
+            if (check.Error is { } error)
+            {
+                return Fail($"travel:run:raised-start-check: the check's plan failed on the thinking thread: {error.GetBaseException().GetType().Name}: {error.GetBaseException().Message}");
+            }
+
+            if (body.Moves != _moves || !body.Placed)
+            {
+                return Fail("travel:run:moved: the server moved the player while the raised start's check was worked out");
+            }
+
+            return BeginRun(session, now, asked.Source, asked.From, asked.Goal, check.Result);
+        }
+
+        var goal = planner.GoalOf(session, request);
+        var from = body.Position;
+        if (WarmUp(session, from, goal) is { } warming)
+        {
+            return warming;
+        }
+
+        _startCell = from.CellId;
+        INavPathSource source;
+        try
+        {
+            var why = "the authored way of " + request.Way?.Count + " points (M6 8 B1)";
+            source = request.Way is { Count: > 0 } way ? new AuthoredWaySource(way) : planner.SourceFor(from.CellId, JourneyLegPlanner.GoalCellOf(goal), body.Map, out why);
+            log.Info(body.LogCategory, "the leg's path source", new LogField("leg", name), new LogField("from", $"0x{from.CellId:X8}"),
+                new LogField("to", $"0x{JourneyLegPlanner.GoalCellOf(goal):X8}"), new LogField("rooms", source is INavRoomSource r ? $"0x{r.Rooms.LandblockId >> 16:X4}" : null), new LogField("why", why));
+        }
+        catch (Exception e) when (e is InvalidOperationException or AggregateException)
+        {
+            return Fail($"travel:run:no-path-source: {e.GetBaseException().Message}");
+        }
+
+        // FC-a2: a body raised on a counter in a building (ACE's walk-to-use carried it up) steps down to the room's floor first, once per leg; the plan is made again from the floor. Not in the den
+        // (its room source): a dungeon's ramps are not counters. The check is a bare plan over the source: with the thinking thread it is worked out there, the walk map lent (sprint 16: 909 ms on the game thread, the walk to Renald).
+        // An outdoor start is never raised on a counter (RaisedStart.FloorBelow answers null for it first), so its check is no plan at all (sprint 16: 554 ms for the walk to Shoichi from Lin's street, 0xDC3C0011).
+        var checks = !_stepOffTried && source is IndoorOutdoorPathSource && !LandDefs.IsOutdoorCell(from.CellId);
+        if (checks && body.Thinking is { } thinking)
+        {
+            var indoors = (IndoorOutdoorPathSource)source;
+            var at = from;
+            var to = goal;
+            var loan = body.Map?.Lend();
+            _moves = body.Moves;
+            _raisedAsked = (source, from, goal);
+            _raisedJob = thinking.Queue($"raised-start check {name}", () => indoors.Plan(at, to, new NavScars()), afterOnMain: () => loan?.Return());
+            return TravelStatus.Running;
+        }
+
+        return BeginRun(session, now, source, from, goal, checks ? ((IndoorOutdoorPathSource)source).Plan(from, goal, new NavScars()) : null);
+    }
+
+    /// <summary>
+    /// The raised start's step-off (FC-a2) when <paramref name="check"/>, the bare plan over <paramref name="source"/>, starts from a raised place; else the leg's runner made and started. A status to return now, or null when the step
+    /// goes on to the runner's own step.
+    /// </summary>
+    private TravelStatus? BeginRun(IGameSessionView session, double now, INavPathSource source, CellFrame from, NavGoal goal, NavPath? check)
+    {
+        if (check is not null && source is IndoorOutdoorPathSource indoors && RaisedStart.FloorBelow(check, from, out var next, indoors.Rooms.RoomFloorUnder(from.CellId, from.Origin + new Vector3(0f, 0f, RaisedStart.FloorToleranceMetres))) is { } floor)
+        {
+            _stepOffTried = true;
+            _moves = body.Moves;
+            _stepOff = new RaisedStart(session.Actions.Move, () => body.Position, floor, next, log, body.LogCategory);
+            return TravelStatus.Running;
+        }
+
+        _runner = body.NewRunner(session, source, "journey-" + name);
+        _runner.Doors = new SessionDoorFeed(session, log, body.SetupExtent); // M5 item 5, d1: a closed door on the route is opened (purpose=door), not walked through
+        _runner.UseTarget = request.Use; // the hub walk: hand over to the server's walk-to-use once the line is clear
+        // M6 14 (m6-14-plaza): every walk keeps clear of every portal near its line: the request's list, the known and placed portals, and the ones the client holds (LegKeepOff)
+        _goalGlobal = goal.Point.Global;
+        if (LegKeepOff(session, request, NavMap.FromCellFrame(from).Global, goal.Point.Global) is { } keep)
+        {
+            _runner.KeepOff = keep.Near(NavMap.FromCellFrame(from).Global, goal.Point.Global, KeepOffReachMetres); // M6 7 AI
+            log.Info(body.LogCategory, "the leg keeps clear of portals", new LogField("leg", name), new LogField("portals", _runner.KeepOff.Portals.Count), new LogField("of", keep.Portals.Count), new LogField("clearance_m", keep.Clearance), new LogField("near", string.Join(", ", _runner.KeepOff.Portals.Select(p => p.Name))));
+        }
+
+        _moves = body.Moves;
+        _runner.Start(goal, now);
+        log.Info(body.LogCategory, "a leg on foot begins", JourneyLegPlanner.BeginFields(name, request, goal, from.CellId));
+        return _warmed ? TravelStatus.Running : null; // M6 14 hub plan: the runner's first plan in the next frame, not in this one with the source's
+    }
+
+    /// <summary>The least the body must move between two steps of the leg for a contact to count as this step's (<see cref="PersonStep"/>), in metres: NavRunner's own bar for its goal's contact. Not retail: Lifestone's own.</summary>
+    private const float PersonContactMoveMetres = 0.001f;
+
+    private uint _personGoal;
+    private bool _personDeferred;
+    private CellFrame? _personLastAt;
+
+    /// <summary>M6 sprint (<c>m6-quest-person-reach</c>): the step's person's guid once the leg made him its goal, else 0.</summary>
+    public uint PersonGoal => _personGoal;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-quest-person-reach</c>; run 11 2026-11-21 14:45:08 to 14:45:44 UTC: the walk to Shoichi, a point walk since he was not in view at 0xDC3C0011, touched his body 0x80003F2C at 14:45:08.350, 1.0 m from his point,
+    /// then ran 15 stuck rungs and ended Blocked). Each step of a leg to a person (<see cref="TravelRequest.Person"/>), before the runner's own:
+    /// <list type="number">
+    /// <item><b>The contact.</b> Check before: the object her last physics step ran into (<see cref="IJourneyLegBody.TouchedObject"/>) is one of his weenie class, and the body moved since the leg's last step (a contact left from an
+    /// older step does not count, the runner's own rule for its goal). Act: the keys up (<see cref="NavRunner.Pause"/>), the leg ends Arrived. The check after is the station's own reach check, as for every arrival.</item>
+    /// <item><b>The goal.</b> Check before: the runner still walks to the point (no object goal, no authored way), it runs (not paused, not yielding to the server's MoveTo, no jump committed), and he is in view
+    /// (<see cref="TravelPerson.Find"/> names an object the client holds with a place). Act: the runner's goal becomes him (<see cref="NavRunner.Start"/> with the object goal <see cref="JourneyLegPlanner.GoalOf"/> makes of the
+    /// request with his guid and range: his live point, the request's room), so section 122's arrival applies. Check after: the runner's goal names him; else a warning, and the point walk goes on.</item>
+    /// </list>
+    /// Null: the leg goes on to the runner's step.
+    /// </summary>
+    private TravelStatus? PersonStep(IGameSessionView session, double now)
+    {
+        if (request.Person is not { } person || _runner is null)
+        {
+            return null;
+        }
+
+        var at = body.Position;
+        var moved = _personLastAt is { } last && (last.CellId != at.CellId || Vector3.DistanceSquared(last.Origin, at.Origin) > PersonContactMoveMetres * PersonContactMoveMetres);
+        _personLastAt = at;
+        var touched = body.TouchedObject;
+        if (moved && touched != 0 && session.State.Objects.TryGet(touched, out var met) && met.Weenie.WeenieClassId == person.Wcid)
+        {
+            _runner.Pause(); // the keys up; Dispose releases the rest
+            var metres = met.Position is { } there ? NavMap.FromCellFrame(at).HorizontalDistance(NavMap.FromCellFrame(there)) : float.NaN;
+            log.Info(
+                body.LogCategory,
+                "the leg arrived: she touched the step's person (contact; m6-quest-person-reach)",
+                new LogField("leg", name),
+                new LogField("person", person.Name),
+                new LogField("object", $"0x{touched:X8}"),
+                new LogField("wcid", person.Wcid),
+                new LogField("metres", metres),
+                new LogField("cell", $"0x{at.CellId:X8}"),
+                new LogField("goal", _personGoal != 0 ? "him" : "the point"),
+                new LogField("fields", _runner.VerdictFields()));
+            return _status = TravelStatus.Arrived;
+        }
+
+        if (_personGoal != 0 || request.ObjectGuid != 0 || request.Way is { Count: > 0 })
+        {
+            return null; // the goal is a person already, or the leg follows an authored way (planned to its own points)
+        }
+
+        var guid = person.Find();
+        if (guid == 0 || !session.State.Objects.TryGet(guid, out var him) || him.Position is not { } his)
+        {
+            return null;
+        }
+
+        if (_runner.State != NavRunState.Running || _runner.JumpCommitted || _runner.HandedToUse)
+        {
+            if (!_personDeferred)
+            {
+                _personDeferred = true;
+                log.Info(body.LogCategory, "the step's person is in view; the leg's goal becomes him once the run runs again (m6-quest-person-reach)", new LogField("leg", name), new LogField("person", person.Name), new LogField("object", $"0x{guid:X8}"),
+                    new LogField("state", _runner.State.ToString()), new LogField("jump", _runner.JumpCommitted), new LogField("use", _runner.HandedToUse));
+            }
+
+            return null;
+        }
+
+        var goal = planner.GoalOf(session, request with { ObjectGuid = guid, Range = person.Range });
+        _runner.Start(goal, now);
+        _personGoal = guid;
+        _goalGlobal = goal.Point.Global;
+        var fields = new[]
+        {
+            new LogField("leg", name), new LogField("person", person.Name), new LogField("object", $"0x{guid:X8}"), new LogField("wcid", person.Wcid),
+            new LogField("goal", goal.Point.ToString()), new LogField("cell", goal.CellId is { } c ? $"0x{c:X8}" : "outdoor"),
+            new LogField("range_m", person.Range.ToString("0.0#", CultureInfo.InvariantCulture)),
+            new LogField("metres", NavMap.FromCellFrame(at).HorizontalDistance(NavMap.FromCellFrame(his))), new LogField("from", $"0x{at.CellId:X8}"),
+        };
+        if (_runner.Goal is { Guid: { } named } && named == guid)
+        {
+            log.Info(body.LogCategory, "the leg's goal becomes the step's person: he is in view (an object goal: it arrives at reach or on contact, docs/session.md section 122; m6-quest-person-reach)", fields);
+        }
+        else
+        {
+            log.Warn(body.LogCategory, "the leg's goal did not become the step's person: the point walk goes on (m6-quest-person-reach)", fields);
+        }
+
+        return null;
     }
 
     /// <inheritdoc />
@@ -356,6 +541,7 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
             Failure ??= "travel:run:abandoned";
         }
 
+        _routeBoard?.PublishRoute(this, null); // the route ends with the walk
         _stepOff?.Release();
         _runner?.Dispose(); // no key stays held
     }
@@ -412,6 +598,7 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
 
     private TravelStatus Fail(string why)
     {
+        _routeBoard?.PublishRoute(this, null); // the route ends with the walk
         _stepOff?.Release();
         _runner?.Dispose();
         Failure = why;

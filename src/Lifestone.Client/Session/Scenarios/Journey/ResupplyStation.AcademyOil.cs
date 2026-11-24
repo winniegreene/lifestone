@@ -40,7 +40,8 @@ public sealed partial class ResupplyRun
 
         var held = new List<uint>();
         GearInventory.Collect(S.State, held);
-        uint oil = 0, wand = 0;
+        uint oil = 0, wand = 0, pinned = 0;
+        var pins = Quartermaster.Wardrobe.For(S.State);
         foreach (var guid in held)
         {
             if (!S.State.Objects.TryGet(guid, out var o))
@@ -49,7 +50,18 @@ public sealed partial class ResupplyRun
             }
 
             oil = oil == 0 && o.Weenie.WeenieClassId == OilOfRenderingWcid ? guid : oil;
-            wand = wand == 0 && o.Weenie.WeenieClassId == TrainingWandWcid ? guid : wand;
+            if (o.Weenie.WeenieClassId == TrainingWandWcid)
+            {
+                // the craft destroys its target (recipe 2470, see the class remarks): a pinned wand is never its target (docs/instructions.md section 4, "Pins and keeps")
+                pinned = pinned == 0 && pins.IsPinned(guid) ? guid : pinned;
+                wand = wand == 0 && !pins.IsPinned(guid) ? guid : wand;
+            }
+        }
+
+        if (oil != 0 && wand == 0 && pinned != 0)
+        {
+            _academyTried = true;
+            Log(Text($"gear: academy oil: no use: the Training Wand 0x{pinned:X8} is pinned (policy), and the oil's craft would destroy it"));
         }
 
         if (oil == 0 || wand == 0)

@@ -59,7 +59,10 @@ public static class StandInLifestone
 /// <param name="Name">The item's name.</param>
 /// <param name="MaxStack">The most one stack holds, or null for an item that does not stack.</param>
 /// <param name="Creatable">False for a weenie the server never spawns into a pack (answered <c>not-creatable</c>).</param>
-public sealed record StandInItemKind(string Name, int? MaxStack, bool Creatable = true)
+/// <param name="Usable">The CreateObject's ItemUseable (header bit 0x10), or null for none; a kind with a targeted word is a tool the UI asks a target for.</param>
+/// <param name="TargetType">The CreateObject's target ItemType mask (header bit 0x80000), or null for none.</param>
+/// <param name="ItemType">The CreateObject's ItemType, or null for the stand-in's default (0x80, or 0x40 for coins).</param>
+public sealed record StandInItemKind(string Name, int? MaxStack, bool Creatable = true, uint? Usable = null, uint? TargetType = null, uint? ItemType = null)
 {
     /// <summary>ACE's <c>coinstack</c> (273), the one weenie the stand-in knows by default: Pyreal, stacking to 25,000.</summary>
     public const uint PyrealWcid = 273;
@@ -128,6 +131,9 @@ public sealed record StandInVisit
     /// default.
     /// </summary>
     public ImmutableArray<StandInObject> Objects { get; init; } = [];
+
+    /// <summary>The character's scripted allegiance (retail-gap S07; <c>StandInWorld.Allegiance.cs</c>), or null for none (ACE's no-allegiance answer).</summary>
+    public StandInAllegiance? Allegiance { get; init; }
 
     /// <summary>Seconds after the character list when the player enters the world.</summary>
     public double EnterAfter { get; init; } = 0.5;
@@ -203,6 +209,9 @@ public sealed record StandInVisit
     /// </summary>
     public IStandInDresser? Dresser { get; set; }
 
+    /// <summary>The barber the host gives the stand-in (it has the dats): the player's appearance and ACE's checks of a FinishBarber. Null: a StartBarber sends nothing (<c>TODO(barber-standin-hook)</c>).</summary>
+    public IStandInBarber? Barber { get; set; }
+
     /// <summary>Sets <see cref="HumanModel"/> and <see cref="HumanLooks"/> from ObjDescs (a host that may not name <c>Lifestone.Net</c> composes them from the dats).</summary>
     public void SetHumanLooks(Lifestone.Data.Appearance.ObjDesc player, IEnumerable<KeyValuePair<string, Lifestone.Data.Appearance.ObjDesc>> roles)
     {
@@ -257,6 +266,19 @@ public sealed record StandInVisit
     /// </summary>
     public bool Heals { get; set; }
 
+    /// <summary>
+    /// The contracts the player holds at world entry (quest page e1): a GameEvent 0x0314 with them ends the login burst, and the stand-in answers an abandon of one with ACE's 0x0315 delete
+    /// (<c>StandInWorld.Contracts.cs</c>). Empty by default: nothing is sent (the existing checks count the burst). <see cref="StandInContract.Placeholders"/> are the offline shell's.
+    /// </summary>
+    public ImmutableArray<StandInContract> Contracts { get; init; } = [];
+
+    /// <summary>
+    /// The character titles the player holds at world entry (retail-gap S15): a GameEvent 0x0029 with them follows the PlayerDescription, as ACE's <c>Player_Networking.SendSelf</c> sends it,
+    /// and the stand-in answers a set-display with ACE's 0x002B (<c>StandInWorld.Titles.cs</c>). Null by default: nothing is sent (the existing checks count the burst).
+    /// <see cref="StandInTitles.Placeholders"/> are the offline shell's.
+    /// </summary>
+    public StandInTitles? Titles { get; init; }
+
     /// <summary>The F755 scripts the server plays on objects after the unhide (Smartbox queue). None by default.</summary>
     public ImmutableArray<StandInScript> Scripts { get; init; } = [];
 
@@ -290,6 +312,12 @@ public sealed record StandInPlayerStats
 
     /// <summary>The character's option bits.</summary>
     public uint Options1 { get; init; } = AceDefaultOptions1;
+
+    /// <summary>S05: ACE's default CharacterOptions2 for a new character (its <c>CharacterOptions2.Default</c>: HearGeneralChat, HearTradeChat, HearLFGChat, LeadMissileTargets, ConfirmVolatileRareUse, ShowHelm, ShowCloak; <c>ACE.Entity/Enum/CharacterOptions2.cs</c>).</summary>
+    public const uint AceDefaultOptions2 = 0x100 | 0x200 | 0x400 | 0x8000 | 0x40000 | 0x100000 | 0x800000;
+
+    /// <summary>S05: the character's second option word (the chat rooms it hears).</summary>
+    public uint Options2 { get; init; } = AceDefaultOptions2;
 
     /// <summary>Strength.</summary>
     public uint Strength { get; init; } = 100;
@@ -332,6 +360,15 @@ public sealed record StandInPlayerStats
 
     /// <summary>The skill credits the character can spend (PropertyInt 24); sent only when non-zero.</summary>
     public int AvailableSkillCredits { get; init; }
+
+    /// <summary>The character's gender (PropertyInt 113, 1 male, 2 female; retail-gap S15, the stat header's heritage line); 0 sends none (the default).</summary>
+    public int Gender { get; init; }
+
+    /// <summary>The character's heritage (PropertyInt 188, 1 Aluvian ...; retail-gap S15); 0 sends none (the default).</summary>
+    public int HeritageGroup { get; init; }
+
+    /// <summary>The seconds played (PropertyInt 125 Age, the character information's played line; a placeholder); 0 sends none (the default).</summary>
+    public int Age { get; init; }
 
     /// <summary>The skills the description carries (none by default); a RaiseSkill or TrainSkill at the stand-in works on these.</summary>
     public ImmutableArray<SkillDesc> Skills { get; init; } = [];
@@ -658,6 +695,14 @@ public static partial class StandInSessions
             sink.OnPlayerDescription(WorldContext(sink), new GameEventHeader(guid, 1, 0x0013), heal.Listed.IsEmpty ? plain : plain with { Inventory = plain.Inventory.AddRange(heal.Listed) });
         }
 
+        if (visit.Titles is { } titles)
+        {
+            // Retail-gap S15: the title table ACE sends right after the PlayerDescription (Player_Networking.cs SendSelf), the visit's placeholder table (StandInWorld.Titles.cs).
+            (sink as GameStateReducer)?.LocalResponder?.World?.HoldTitles(titles);
+            sink.OnCharacterTitle(WorldContext(sink), new GameEventHeader(guid, 0, GameEventTypes.CharacterTitle), StandInWorld.TitleTable(titles));
+        }
+
+        StandInWorld.SendRooms(sink, guid); // ACE's TurbineChat ids for no allegiance and no society (Player_Networking.SendTurbineChatChannels)
         sink.OnSessionEvent(SessionEvent.PhaseChanged(Now(sink), SessionPhase.EnteringWorld, SessionPhase.InWorld));
         var physics = new PhysicsDesc
         {
@@ -670,7 +715,15 @@ public static partial class StandInSessions
             PhysicsEffectTableId = StandInVisit.HumanScriptTable,
             Timestamps = Stamps(1, 1),
         };
-        var weenie = StandInWeenieArt.Apply(new WeenieDesc { Header = WeenieHeaderFlags.None, Name = name, WeenieClassId = 1, IconId = StandInWeenieArt.PlaceholderIcon, ItemType = 0x10, ObjectDescriptionFlags = 0x8 }, null);
+        // The capacities ACE sends for a player: ItemsCapacity 102 (ace_world weenie 1 "human", PropertyInt 6) and ContainersCapacity 7 (Player.cs 173 @95ef426d sets 7 plus the extra-pack augmentation,
+        // over the weenie's 20). The placement's fit rule reads them (GamePlaceRules.CapacityOf), and an absent field holds nothing.
+        var weenie = StandInWeenieArt.Apply(
+            new WeenieDesc
+            {
+                Header = WeenieHeaderFlags.ItemsCapacity | WeenieHeaderFlags.ContainersCapacity, Name = name, WeenieClassId = 1, IconId = StandInWeenieArt.PlaceholderIcon, ItemType = 0x10,
+                ObjectDescriptionFlags = 0x8, ItemsCapacity = 102, ContainersCapacity = 7,
+            },
+            null);
         sink.OnCreateObject(WorldContext(sink), new CreateObjectMsg(guid, visit.HumanModel, physics, weenie), isUpdate: false);
         if (visit.Recorded is { } contents)
         {
@@ -705,11 +758,27 @@ public static partial class StandInSessions
                 sink.OnCreateObject(WorldContext(sink), vendor, isUpdate: false);
             }
         }
+
+        if (!visit.Contracts.IsDefaultOrEmpty)
+        {
+            // Quest page e1: the contract table of ACE's login burst (Player_Networking.cs 268), the visit's placeholder trackers (StandInWorld.Contracts.cs).
+            (sink as GameStateReducer)?.LocalResponder?.World?.HoldContracts(visit.Contracts);
+            sink.OnContractTrackerTable(WorldContext(sink), new GameEventHeader(guid, 0, GameEventTypes.SendClientContractTrackerTable), StandInWorld.ContractTable(visit.Contracts));
+        }
+
+        // Retail-gap S08: the friends list of ACE's login burst (Player_Networking.SendSelf), when the stand-in holds friends (with none ACE sends an empty one; it is left out so the earlier checks' events stand).
+        if ((sink as GameStateReducer)?.LocalResponder?.World?.LoginFriendsList is { } friends)
+        {
+            sink.OnFriendsListUpdate(WorldContext(sink), new GameEventHeader(guid, 0, GameEventTypes.FriendsListUpdate), friends);
+        }
     }
 
     /// <summary>The description with the favourite-spell bars the stand-in holds since an <c>AddSpellFavorite</c> (M3 3.2 db; <see cref="StandInWorld.WithBars"/>), unchanged when none was added.</summary>
     private static PlayerDescriptionMsg WithBars(IAcSessionSink sink, PlayerDescriptionMsg description) =>
-        (sink as GameStateReducer)?.LocalResponder?.World is { } world ? world.WithVendorState(world.WithOptions(world.WithBars(description))) : description; // M4 3.2 s3: the shortcut list and the purse ride the same funnel
+        (sink as GameStateReducer)?.LocalResponder?.World is { } world ? world.WithSpellbookKept(world.WithVendorState(world.WithOptions(world.WithBars(description)))) : description; // M4 3.2 s3: the shortcut list and the purse ride the same funnel; retail gap S09: the removed spells, filter word and buy rates too
+
+    /// <summary>ACE's <c>ObjectDescriptionFlag.Stuck</c> (0x4), which every stand-in placement carries.</summary>
+    internal const uint StuckFlag = 0x4;
 
     /// <summary>
     /// The weenie ItemType the stand-in gives <paramref name="obj"/> (M4 4.1 t2, D23: no stand-in object but a person reads as a creature): a chest is a Container (0x200); a person is a Creature (0x10), that is an object whose description
@@ -717,7 +786,7 @@ public static partial class StandInSessions
     /// </summary>
     /// <param name="obj">The object.</param>
     internal static uint ItemTypeOf(in StandInObject obj) =>
-        obj.WeenieClassId == StandInChest.Wcid ? 0x200u : (obj.DescriptionFlags & (PlayerFlag | StandInWorld.VendorFlag | AttackableFlag)) != 0 ? CreatureItemType : MiscItemType;
+        obj.WeenieClassId == StandInChest.Wcid ? 0x200u : obj.WeenieClassId == StandInChessBoard.Wcid ? StandInChessBoard.GameboardItemType : (obj.DescriptionFlags & (PlayerFlag | StandInWorld.VendorFlag | AttackableFlag)) != 0 ? CreatureItemType : MiscItemType;
 
     /// <summary>ACE's <c>ObjectDescriptionFlags.Player</c> (BF_PLAYER).</summary>
     internal const uint PlayerFlag = 0x8;
@@ -758,7 +827,9 @@ public static partial class StandInSessions
             WeenieClassId = obj.WeenieClassId,
             IconId = StandInWeenieArt.PlaceholderIcon,
             ItemType = ItemTypeOf(obj), // a chest is a Container (M4 2.1 s3), a lifestone, a portal and a statue are Misc (M4 4.1 t2: D23, a placeholder that is not a person must not read as a creature); only another player and a vendor are Creature
-            ObjectDescriptionFlags = obj.DescriptionFlags | (obj.PortalTo is not null ? 0x40000u : 0u),
+            // Every stand-in placement is Stuck (ObjectDescriptionFlag 0x4), as ACE's portals, vendors, creatures and chests are (read-only SELECT of weenie_properties_bool type 1, 2026-11-22:
+            // 3306 of 3306 portals, 1179 of 1179 vendors, 7786 of 7831 creatures, 658 of 659 chests), so retail's ItemHolder::DetermineUseResult (11.6096 0x00589290) uses them instead of picking them up.
+            ObjectDescriptionFlags = obj.DescriptionFlags | (obj.PortalTo is not null ? 0x40000u : 0u) | StuckFlag,
             RadarBehavior = 4,
             RadarBlipColor = obj.BlipColor != 0 ? obj.BlipColor : null,
         };
@@ -852,6 +923,10 @@ public static partial class StandInSessions
         return Description(stats);
     }
 
+    private const uint StandInGenderProperty = 113;
+    private const uint StandInHeritageProperty = 188;
+    private const uint StandInAgeProperty = 125;
+
     private static PlayerDescriptionMsg Description(StandInPlayerStats s)
     {
         var ints = ImmutableDictionary.CreateBuilder<uint, int>();
@@ -863,6 +938,21 @@ public static partial class StandInSessions
         if (s.AvailableSkillCredits != 0)
         {
             ints[Contracts.PlayerQualities.AvailableSkillCreditsProperty] = s.AvailableSkillCredits;
+        }
+
+        if (s.Gender != 0)
+        {
+            ints[StandInGenderProperty] = s.Gender; // retail-gap S15: PropertyInt 113 Gender
+        }
+
+        if (s.HeritageGroup != 0)
+        {
+            ints[StandInHeritageProperty] = s.HeritageGroup; // retail-gap S15: PropertyInt 188 HeritageGroup
+        }
+
+        if (s.Age != 0)
+        {
+            ints[StandInAgeProperty] = s.Age; // PropertyInt 125 Age
         }
 
         var int64s = ImmutableDictionary.CreateBuilder<uint, long>();
@@ -878,6 +968,7 @@ public static partial class StandInSessions
     private static PlayerDescriptionMsg Describe(StandInPlayerStats s) => new()
     {
         Options1 = s.Options1,
+        Options2 = s.Options2,
         Enchantments = s.Enchantments,
         Attributes =
         [

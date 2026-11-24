@@ -20,7 +20,7 @@ namespace Lifestone.Client.Play;
 /// <item><term>0x30</term><description>Autorun (Q), a toggle: the first press starts it and the next ends it. The router also ends it when another movement action starts.</description></item>
 /// <item><term>0x31</term><description>Jump (Space): the key down is <c>CommenceJump</c> (the jump bar starts), the key up <c>DoJump</c>.</description></item>
 /// <item><term>0x32</term><description>Toggle Run/Walk (Left Shift), held: <c>SetHoldRun</c> (docs/physics.md §12, "The run key's two paths").</description></item>
-/// <item><term>0x10000094-0x10000097</term><description>Ready, Crouch, Sit, Lay Down: the emote actions, always as a press (<c>m_hashEmoteInputActionsToCommands</c>; docs/physics.md �12). Each is mapped to the command of its name (Ready, Crouch, Sitting, Sleeping): the retail table itself is not read.</description></item>
+/// <item><term>0x10000094-0x10000097</term><description>Ready, Crouch, Sit, Lay Down: the emote actions, always as a press (<c>m_hashEmoteInputActionsToCommands</c>; docs/physics.md §12). Each is mapped to the command retail's table gives it (<see cref="EmoteKeyTable"/>, <c>ACCmdInterp::InitializeEmoteInputActionHash</c> 11.6096 0x0058C340), as are the 87 actions of the emote map 0x10000006.</description></item>
 /// </list>
 /// <para>Autorun is idempotent here: a start turns it on and an end turns it off, whatever the controller's state (a teleport or a server move
 /// clears autorun without the router knowing), where retail toggles on every delivery.</para>
@@ -92,17 +92,13 @@ public sealed class MovementBindings : IInputActionSink
     };
 
     /// <summary>The motion command of an emote action (0 when the action is not one).</summary>
-    public static uint EmoteCommandOf(uint actionId) => actionId switch
-    {
-        0x10000094 => MotionCommands.Ready,
-        0x10000095 => 0x41000012, // Crouch
-        0x10000096 => 0x41000013, // Sitting
-        0x10000097 => 0x41000014, // Sleeping
-        _ => 0,
-    };
+    public static uint EmoteCommandOf(uint actionId) => EmoteKeyTable.TryGet(actionId, out var motion) ? motion : 0;
 
     /// <summary>True for the actions of the movement map this class handles.</summary>
     public static bool Handles(uint actionId) => actionId is >= MoveForward and <= RunKey || EmoteCommandOf(actionId) != 0;
+
+    /// <summary>True for the maps the command interpreter registers: movement 4 and the emotes 0x10000006 (<c>CPlayerSystem::RegisterInputMaps</c> 11.6096 0x0055EAA0).</summary>
+    public static bool IsInterpreterMap(uint inputMapId) => inputMapId is UiInputRouter.MovementMap or WorldKeyMaps.Emotes;
 
     /// <summary>
     /// Raised when a person pressed a movement key this class handles (the argument is <see cref="NameOf"/> of its action; a
@@ -137,7 +133,7 @@ public sealed class MovementBindings : IInputActionSink
     /// <inheritdoc/>
     public bool OnInputAction(uint inputMapId, uint actionId, RetailActivation activation)
     {
-        if (inputMapId == UiInputRouter.MovementMap && Handles(actionId) && Lock is { } gate && gate.Swallow(actionId, NameOf(actionId), activation.Start, _now()))
+        if (IsInterpreterMap(inputMapId) && Handles(actionId) && Lock is { } gate && gate.Swallow(actionId, NameOf(actionId), activation.Start, _now()))
         {
             return true;
         }
@@ -157,6 +153,22 @@ public sealed class MovementBindings : IInputActionSink
 
     private bool Dispatch(uint inputMapId, uint actionId, RetailActivation activation)
     {
+        if (inputMapId == WorldKeyMaps.Emotes)
+        {
+            // ACCmdInterp::OnAction (0x0058C1A0): an emote action's command goes to the interpreter on the press (SetMotion(command, true)); every emote action is an impulse, the release does nothing.
+            if (EmoteCommandOf(actionId) is var motion and not 0)
+            {
+                if (activation.Start)
+                {
+                    _intents.HandleCommand(motion, true);
+                }
+
+                return true;
+            }
+
+            return false;
+        }
+
         if (inputMapId != UiInputRouter.MovementMap)
         {
             return false;

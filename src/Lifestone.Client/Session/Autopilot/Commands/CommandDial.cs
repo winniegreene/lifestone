@@ -29,11 +29,42 @@ public interface ICommandDial
     /// <summary>The session clock, in seconds.</summary>
     double Now { get; }
 
+    /// <summary>
+    /// The session's time of day in UTC, read from its time source (M7 slice S3: an item's life and the history's end times); the Unix epoch with no session. The runner reads no other clock
+    /// (ArchitectureTests: no wall clock under Client/Session).
+    /// </summary>
+    DateTimeOffset Utc { get; }
+
     /// <summary>The character's level (0 before it is read).</summary>
     int Level { get; }
 
+    /// <summary>The character in the world's guid (<see cref="SelfState.Guid"/>): 0 before her PlayerCreate and after she leaves the world.</summary>
+    uint CharacterGuid { get; }
+
+    /// <summary>
+    /// M7 slice S4 (the review): the character in the world's name (<see cref="SelfState.Name"/>): null before her own CreateObject (it follows her PlayerCreate) and after she leaves the world. The order book binds only to its own
+    /// character's name (<see cref="OrderBookBinding.Character"/>).
+    /// </summary>
+    string? CharacterName { get; }
+
+    /// <summary>The run in hand has run its start (or reconnect) audit: <see cref="AutopilotScenario.AuditDone"/>; false with no run. True on a stopped run too: read it with <see cref="Mode"/>.</summary>
+    bool AuditDone { get; }
+
     /// <summary>The dial's last decision, in words.</summary>
     string LastDecision { get; }
+
+    /// <summary>The process's ordered hunt (<see cref="AutopilotOptions.Leases"/>), or null when the dial has none.</summary>
+    OrderLeases? Leases { get; }
+
+    /// <summary>The process's pins and keeps (<see cref="AutopilotOptions.Policy"/>), or null when the dial has none.</summary>
+    OrderPolicy? Policy { get; }
+
+    /// <summary>The held item <paramref name="guid"/>'s name and whether she wears it, or null when she does not hold it (<see cref="PlayerInventory.Find"/>: the packs, the side packs and what she wears).</summary>
+    /// <param name="guid">The item.</param>
+    (string Name, bool Worn)? Held(uint guid);
+
+    /// <summary>True while a move-on restart waits for its kits (<see cref="AutopilotHostLogic.MoveOnWaiting"/>): the mode is Done, but the climb goes on.</summary>
+    bool MoveOnWaiting { get; }
 
     /// <summary>Chooses the task the next start or hand-back runs; the refusal in words, or null.</summary>
     string? UseTask(AutopilotTask task);
@@ -91,10 +122,42 @@ public sealed class DialCommandTarget(AutopilotHostLogic logic, Func<IGameSessio
     public double Now => _session()?.Clock.Now ?? 0;
 
     /// <inheritdoc/>
+    public DateTimeOffset Utc => _session()?.Clock.Time.GetUtcNow() ?? DateTimeOffset.UnixEpoch;
+
+    /// <inheritdoc/>
     public int Level => _session() is { } s ? AutopilotHostLogic.LevelOf(s) : 0;
 
     /// <inheritdoc/>
+    public uint CharacterGuid => _session()?.State.Self.Guid ?? 0;
+
+    /// <inheritdoc/>
+    public string? CharacterName => _session()?.State.Self.Name;
+
+    /// <inheritdoc/>
+    public bool AuditDone => _logic.Scenario?.AuditDone == true;
+
+    /// <inheritdoc/>
     public string LastDecision => _logic.Status.LastDecision;
+
+    /// <inheritdoc/>
+    public OrderLeases? Leases => _logic.Options.Leases;
+
+    /// <inheritdoc/>
+    public OrderPolicy? Policy => _logic.Options.Policy;
+
+    /// <inheritdoc/>
+    public (string Name, bool Worn)? Held(uint guid)
+    {
+        if (_session() is not { } s || s.State.Self.Inventory.Find(guid) is not { Held: true } place)
+        {
+            return null;
+        }
+
+        return (s.State.Objects.TryGet(guid, out var item) ? item.Name ?? "?" : "?", place.Kind == InventoryPlaceKind.Equipped);
+    }
+
+    /// <inheritdoc/>
+    public bool MoveOnWaiting => _logic.MoveOnWaiting;
 
     /// <inheritdoc/>
     public string? UseTask(AutopilotTask task) => _logic.UseTask(task, "order");

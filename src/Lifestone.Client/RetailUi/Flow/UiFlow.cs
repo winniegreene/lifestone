@@ -215,7 +215,7 @@ public static class UiModes
     /// <summary>0x10000003: the data check (<c>gmDataPatchUI</c>), the first mode.</summary>
     public const uint DataPatch = 0x10000003;
 
-    /// <summary>0x10000005: the credits (<c>gmCreditsUI</c>; "not in M2", D38).</summary>
+    /// <summary>0x10000005: the credits (<c>gmCreditsUI</c>, <c>CreditsScreen</c>).</summary>
     public const uint Credits = 0x10000005;
 
     /// <summary>0x10000008: the game (<c>gmGamePlayUI</c>).</summary>

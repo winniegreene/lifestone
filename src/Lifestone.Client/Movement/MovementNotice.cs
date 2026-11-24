@@ -7,7 +7,7 @@ public enum MovementNoticeKind
 {
     /// <summary>
     /// Autorun was switched on: retail <c>CommandInterpreter::SetAutoRun</c> (11.4186 0x006B4850, 11.6096 0x006B5790)
-    /// shows "AutoRun ON" in the chat window (notice 0x1A).
+    /// shows "AutoRun ON" in the spew box (text type 0x1A; <see cref="MovementNoticeText"/>).
     /// </summary>
     AutoRunOn,
 
@@ -31,7 +31,7 @@ public enum MovementNoticeKind
 }
 
 /// <summary>
-/// A message retail's movement code puts in the chat window (<c>ClientSystem::AddTextToScroll</c> or
+/// A message retail's movement code puts in the spew box (<c>ClientSystem::AddTextToScroll</c> or
 /// <c>ECM_UI::SendNotice_DisplayStringInfo</c> with chat type 0x1A). The controller only reports it; the UI shows it.
 /// </summary>
 /// <param name="Kind">What happened.</param>
@@ -39,7 +39,7 @@ public enum MovementNoticeKind
 /// <see cref="MovementNoticeKind.JumpRefused"/>; <see cref="WeenieError.None"/> otherwise.</param>
 /// <param name="Text">
 /// The text retail shows when it is a literal in the code ("AutoRun ON", "AutoRun OFF"); null for the refusals, whose
-/// texts are retail string-table entries (<c>cant_jump_in_air</c> and the others) that the UI looks up by
+/// texts are literals of the refusing code (<c>cant_jump_in_air</c> and the others) that <see cref="MovementNoticeText"/> holds by
 /// <paramref name="Error"/>.
 /// </param>
 public readonly record struct MovementNotice(MovementNoticeKind Kind, WeenieError Error, string? Text)

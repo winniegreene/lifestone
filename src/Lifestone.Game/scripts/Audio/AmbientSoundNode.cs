@@ -111,7 +111,6 @@ public partial class AmbientSoundNode : Node
     {
         Log.Warn("audio", "TODO(ambient-seen-outside): the ambient sound counts a listener cell as outdoors only if it is an outdoor land cell; retail also counts an EnvCell that sees outside (a doorway), which Lifestone does not know, so a doorway is silent. Logged once");
         Log.Warn("audio", "TODO(ambient-constant-defaults): ConstantSound has no PlayNow or GetSoundPos of its own in the symbol table; the base class's are taken as 'always play' and 'no position' (a constant ambient sound plays from the centre). Logged once");
-        Log.Warn("audio", "TODO(ambient-slider): retail's ambient volume slider and enable flag are not in AudioLevels; an ambient sound plays on the effects slider and bus, with the sink's own probability roll. Logged once");
     }
 
     public override void _EnterTree() => Current = this;

@@ -56,6 +56,7 @@ internal abstract partial class TravelLeg
     {
         _herTrail.Clear();
         _fightOnly = null; // a stop names its own; none carries over to the next walk
+        ResetAsTheyCome(); // M6 fight as they come: no decision carries over either
         _runVerdicts.Clear();
         _runRetreating = retreating;
         var goal = new CellFrame(cell, new AcFrame(at, Quaternion.Identity)).ToGlobal();
@@ -69,12 +70,25 @@ internal abstract partial class TravelLeg
     private string? RunPastStops()
     {
         var now = S.Clock.Now;
-        if (NoteHer(now) is not { } her || _attackWatch is not { } watch || !Present())
+        if (NoteHer(now) is not { } her || _attackWatch is not { } watch)
         {
             return null;
         }
 
-        return JudgeRunPast(her, Blocked(now), watch, inFight: false);
+        return Present() ? JudgeRunPast(her, Blocked(now), watch, inFight: false) : ComingOnly(her, inFight: false);
+    }
+
+    /// <summary>
+    /// M6 fight as they come (<c>TravelLegAsTheyCome.cs</c>): with no attacker heard on her, the creatures chasing her that will catch her anyway are judged alone (no safety line reads attackers that are not there): the stop's words, the
+    /// set in <see cref="_fightOnly"/>, or null.
+    /// </summary>
+    private string? ComingOnly(Vector2 her, bool inFight)
+    {
+        var side = HerSide(atGoal: false, blocked: false) with { Standing = inFight };
+        HashSet<uint>? must = null;
+        var stop = AsTheyComeStops(her, side.Speed, side.SpeedWhy, ref must);
+        _fightOnly = must;
+        return stop;
     }
 
     /// <summary>
@@ -85,12 +99,12 @@ internal abstract partial class TravelLeg
     {
         _fightOnly = null;
         _runVerdicts.Clear();
-        if (HerPlanar() is not { } her || _attackWatch is not { } watch || !Present())
+        if (HerPlanar() is not { } her || _attackWatch is not { } watch)
         {
             return null;
         }
 
-        return JudgeRunPast(her, blocked: false, watch, inFight: true);
+        return Present() ? JudgeRunPast(her, blocked: false, watch, inFight: true) : ComingOnly(her, inFight: true); // M6 fight as they come: the ones still chasing her are judged too
     }
 
     /// <summary>
@@ -120,6 +134,9 @@ internal abstract partial class TravelLeg
             }
         }
 
+        // M6 fight as they come (the owner's ruling of 2026-11-22): the ones chasing her that will catch her anyway, and whose race she wins, are fought as they come (TravelLegAsTheyCome.cs)
+        var come = AsTheyComeStops(her, side.Speed, side.SpeedWhy, ref must);
+        stop ??= come;
         _fightOnly = must;
         return stop;
     }

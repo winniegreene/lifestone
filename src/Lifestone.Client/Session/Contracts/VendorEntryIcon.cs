@@ -34,6 +34,20 @@ public static class WorldObjectSaleFacts
         return item.Weenie.StackSize is { } s and > 0 ? s : 1u;
     }
 
+    /// <summary>The object's plural name, or null when it sent none (retail-gap S11: <c>ACCWeenieObject::GetObjectName</c>'s NAME_PLURAL).</summary>
+    public static string? PluralNameOf(this WorldObject item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.Weenie.PluralName;
+    }
+
+    /// <summary>The container's ItemsCapacity, or null when it sent none (retail-gap S11: the split sale's free-slot rule).</summary>
+    public static int? ItemsCapacityOf(this WorldObject item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.Weenie.ItemsCapacity;
+    }
+
     /// <summary>True when the object glows as magical (UiEffects bit 0).</summary>
     public static bool IsMagical(this WorldObject item)
     {

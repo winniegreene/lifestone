@@ -64,7 +64,7 @@ public sealed class AlternateGroundsTests
     public void The_alternates_are_live_in_the_ladder_beside_their_rungs()
     {
         var ladder = LadderLoader.WarMage;
-        foreach (var (rung, alternate) in new[] { ("cave", "tusker-cavern"), ("abode", "tusker-habitat"), ("quarters", "tusker-barracks") })
+        foreach (var (rung, alternate) in new[] { ("cave", "tusker-cavern"), ("abode", "tusker-habitat"), ("barracks", "tusker-quarters"), ("armory", "tusker-holding"), ("armory", "tusker-quarters") }) // M6 barracks and armory: the Barracks and the Armory are rungs, the Quarters and the Holding their alternates
         {
             var entry = Assert.Single(ladder.Rungs.Single(r => r.Key == rung).Alternates, a => a.GroundKey == alternate);
             Assert.False(entry.Pending);

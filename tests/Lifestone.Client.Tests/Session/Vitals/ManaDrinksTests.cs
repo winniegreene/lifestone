@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Tests.Shared.Net;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Vitals;
@@ -39,6 +40,32 @@ public sealed class ManaDrinksTests
     public void The_pick_is_the_biggest_mana_drink_held_that_fits_whole_in_the_missing_mana(int tinctures, int potions, int draughts, uint missing, int expected)
     {
         Assert.Equal(expected, ManaDrinks.Fitting([tinctures, potions, draughts], missing));
+    }
+
+    /// <summary>
+    /// The way out (the owner's ruling of 2026-11-24, docs/autopilot-rules.md "The way out"): under the potion rule, with Lifestone Recall in her book, the last Mana Potion is the recall's: no drink for mana is offered it and only
+    /// the recall's drink (<see cref="ManaDrinks.FindForRecall"/>) spends it. Under the pound rule (level 32 or over, Mana Conversion trained) nothing is kept. Both sides of 32 and of Mana Conversion.
+    /// </summary>
+    [Theory]
+    [InlineData(10, 2u, false)] // the potion rule: the one Mana Potion is kept
+    [InlineData(31, 2u, false)]
+    [InlineData(32, 1u, false)] // level 32, Mana Conversion untrained: still the potion rule
+    [InlineData(32, 2u, true)] // the pound rule: no potion kept
+    [InlineData(80, 2u, true)]
+    public void Under_the_potion_rule_the_last_mana_potion_is_the_recalls(int level, uint manaConversionClass, bool offered)
+    {
+        var scratch = new List<uint>();
+        var r = new FightManaTests.Rig(mana: 100, stamina: 100, manaPotions: 1); // one stack, counted as one
+        var q = r.R.H.State.Self.Qualities;
+        r.R.Server((p, seq) => AceM3Writers.MagicUpdateSpell(p, seq, (ushort)RecallHome.LifestoneRecallSpell));
+        q.Ints[Lifestone.Client.Session.Contracts.PlayerQualities.LevelProperty] = level;
+        q.Skills[MageTemplate.ManaConversion] = new Lifestone.Net.Messages.SkillDesc(MageTemplate.ManaConversion, 0, 1, manaConversionClass, 0, 0u, 0, 0);
+        Assert.True(r.R.H.State.Self.Spellbook.Knows(RecallHome.LifestoneRecallSpell));
+
+        Assert.Equal(offered, VitalsMeans.FindManaPotions(r.R.H.State, scratch, out _, out var count));
+        Assert.Equal(offered ? 1 : 0, count);
+        Assert.True(ManaDrinks.FindForRecall(r.R.H.State, scratch, out _, out var drink, out var all)); // the recall's drink takes it either way
+        Assert.Equal((Potion, 1), (drink.Wcid, all));
     }
 
     [Fact]

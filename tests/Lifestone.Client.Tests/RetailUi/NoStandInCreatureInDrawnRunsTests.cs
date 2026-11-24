@@ -124,6 +124,23 @@ public sealed class NoStandInCreatureInDrawnRunsTests
         Assert.Equal(0x200u, StandInSessions.ItemTypeOf(StandInChest.Make(1)));
     }
 
+    [Fact]
+    public void The_stand_in_trader_is_the_second_person_exception_a_player_not_attackable_and_created_by_the_stand_in_not_placed()
+    {
+        // The trade checks' partner is a person the stand-in itself creates (StandInWorld.TraderArrives, the vendors' D23 pattern), never a server.Place.
+        var trader = new StandInObject(StandInTrader.Guid, StandInTrader.Name, default, DescriptionFlags: StandInSessions.PlayerFlag);
+        Assert.Equal(StandInSessions.CreatureItemType, StandInSessions.ItemTypeOf(trader));
+        Assert.Equal(0u, trader.DescriptionFlags & StandInSessions.AttackableFlag);
+        Assert.Contains("placeholder", StandInTrader.Name, StringComparison.Ordinal);
+        foreach (var path in DrawnRunSources().Where(static p => p.EndsWith("PlayChecks.PanelS14.cs", StringComparison.Ordinal)))
+        {
+            var code = CheckoutFiles.ReadCSharpCode(path);
+            Assert.DoesNotContain("server.Place(", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("server.PlaceNear(", code, StringComparison.Ordinal);
+            Assert.DoesNotContain(".Place(", code, StringComparison.Ordinal);
+        }
+    }
+
     private static class StandInWorldFlags
     {
         public const uint Vendor = 0x200;

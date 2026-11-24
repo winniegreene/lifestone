@@ -14,8 +14,7 @@ namespace Lifestone.Client.Session.State;
 /// <remarks>
 /// The lines are retail's, re-expressed from <c>ClientCombatSystem</c>'s handlers (11.6096 addresses beside each handler; the 11.4186 bodies were read only to learn how the line is
 /// composed). Retail adds a newline to every line because its scroll is one text buffer; a <see cref="ChatLine"/> is a line already, so it is left off. Retail also skips a line when
-/// <c>gmCCommunicationSystem::IsSquelched</c> says the other party's name is squelched for chat type 6; the client has no squelch list yet: TODO(m3-squelch-combat) stays a named TODO at the
-/// 0x01B1 and 0x01B3 handlers below (no squelch list in M4; M4 1.2 s1 left it unchanged).
+/// <c>gmCCommunicationSystem::IsSquelched</c> says the other party's name is squelched for chat type 6; S05 reads the squelch list (<see cref="GameState.Squelches"/>) at the 0x01B1 and 0x01B3 handlers below.
 /// </remarks>
 internal sealed partial class GameStateReducer
 {
@@ -152,9 +151,13 @@ internal sealed partial class GameStateReducer
     /// </summary>
     public void OnAttackerNotification(in InboundContext context, in GameEventHeader header, in AttackerNotificationEvent message)
     {
-        // TODO(m3-squelch-combat): retail skips this line for a squelched defender name; there is no squelch list in M4.
+        // S05 (closes m3-squelch-combat): retail skips this line for a defender whose name is squelched for combat (type 6).
         var text = CombatText.Attack(message.DefenderName, message.DamageType, message.Percent, message.Damage, message.CriticalHit, message.AttackConditions);
-        AddChat(new ChatLine(_clock.Now, ChatKind.System, CombatChatTypes.CombatSelf, null, 0, text));
+        if (!_state.Squelches.IsNameSquelched(message.DefenderName, 6))
+        {
+            AddChat(new ChatLine(_clock.Now, ChatKind.System, CombatChatTypes.CombatSelf, null, 0, text));
+        }
+
         Publish(new CombatEvent(CombatEventKind.AttackLanded, message.DefenderName, message.DamageType, message.Damage, message.Percent, message.CriticalHit, -1, false, message.AttackConditions, text));
         NoteAttackDefender(message.DefenderName);
     }
@@ -166,9 +169,10 @@ internal sealed partial class GameStateReducer
     public void OnDefenderNotification(in InboundContext context, in GameEventHeader header, in DefenderNotificationEvent message)
     {
         var text = CombatText.Defend(message.AttackerName, message.DamageType, message.Percent, message.Damage, message.DamageLocation, message.CriticalHit, message.AttackConditions);
+        _state.Self.LastAttackedAt = _clock.Now;
         AddChat(new ChatLine(_clock.Now, ChatKind.System, CombatChatTypes.CombatEnemy, null, 0, text));
         Publish(new CombatEvent(CombatEventKind.DefenseHit, message.AttackerName, message.DamageType, message.Damage, message.Percent, message.CriticalHit, unchecked((int)message.DamageLocation), false, message.AttackConditions, text));
-        RequestAutoTarget(message.AttackerName);
+        RequestAutoTarget();
     }
 
     /// <summary>
@@ -177,9 +181,13 @@ internal sealed partial class GameStateReducer
     /// </summary>
     public void OnEvasionAttackerNotification(in InboundContext context, in GameEventHeader header, in EvasionAttackerNotificationEvent message)
     {
-        // TODO(m3-squelch-combat): retail skips this line for a squelched defender name; there is no squelch list in M4.
+        // S05 (closes m3-squelch-combat): retail skips this line for a defender whose name is squelched for combat (type 6).
         var text = message.DefenderName + " evaded your attack.";
-        AddChat(new ChatLine(_clock.Now, ChatKind.System, CombatChatTypes.CombatSelf, null, 0, text));
+        if (!_state.Squelches.IsNameSquelched(message.DefenderName, 6))
+        {
+            AddChat(new ChatLine(_clock.Now, ChatKind.System, CombatChatTypes.CombatSelf, null, 0, text));
+        }
+
         Publish(new CombatEvent(CombatEventKind.AttackEvaded, message.DefenderName, 0, 0, 0, false, -1, true, 0, text));
         NoteAttackDefender(message.DefenderName);
     }
@@ -191,18 +199,22 @@ internal sealed partial class GameStateReducer
     public void OnEvasionDefenderNotification(in InboundContext context, in GameEventHeader header, in EvasionDefenderNotificationEvent message)
     {
         var text = "You evaded " + message.AttackerName + "!";
+        _state.Self.LastAttackedAt = _clock.Now;
         AddChat(new ChatLine(_clock.Now, ChatKind.System, CombatChatTypes.CombatEnemy, null, 0, text));
         Publish(new CombatEvent(CombatEventKind.DefenseEvaded, message.AttackerName, 0, 0, 0, false, -1, true, 0, text));
-        RequestAutoTarget(message.AttackerName);
+        RequestAutoTarget();
     }
 
     /// <summary>
     /// Retail's handlers for 0x01B2 and 0x01B4 call <c>ClientCombatSystem::AutoTarget</c> (11.6096 0x0056C9D0) when the combat mode is melee or missile (not magic) and
-    /// <c>PlayerModule::AutoTarget</c> (0x005D3E90) is on, and only when nothing is selected; the selection checks the last, so this raises <see cref="AutoTargetRequested"/> with the
-    /// attacker. Retail takes the attacker from the player's CurrentAttacker instance id (ACE's private update, not decoded: <c>TODO(m3-autotarget-attacker-id)</c>), here the nearest
-    /// living creature of the notice's name (M4 1.3 s2: <see cref="WorldObjectTable.NearestLivingCreatureNamed"/> skips a dead one and a non-creature). Retail's check that the object exists and one more flag test on it are not read (<c>TODO(m3-autotarget-attacker-flag)</c>).
+    /// <c>PlayerModule::AutoTarget</c> (0x005D3E90) is on, and only when nothing is selected; the selection checks the last (<c>AutoTargetTriggers</c>), so this raises <see cref="AutoTargetRequested"/>
+    /// with the attacker: the player's CurrentAttacker instance id (key 11, ACE's 0x02D9) when it is set and the object known, as retail reads it, else 0. ACE sends the 0x02D9 before the notice
+    /// (<c>Player_Combat.TakeDamage</c> and <c>OnEvade</c> call <c>SetCurrentAttacker</c> first); without it the triggers take retail's closest-compass path, as <c>AutoTarget</c> does.
     /// </summary>
-    private void RequestAutoTarget(string attackerName)
+    // The player's instance id CurrentAttacker (ACE PropertyInstanceId.CurrentAttacker, sent by Player_Combat.cs).
+    private const uint CurrentAttackerInstanceId = 11;
+
+    private void RequestAutoTarget()
     {
         var q = _state.Self.Qualities;
         if ((q.CombatMode != CombatModes.Melee && q.CombatMode != CombatModes.Missile) || !q.AutoTarget)
@@ -210,19 +222,19 @@ internal sealed partial class GameStateReducer
             return;
         }
 
-        uint attacker = 0;
-        if (_state.Objects.TryGet(_state.Self.Guid, out var self) && self.Position is { } at)
+        if (q.TryGetInstanceId(CurrentAttackerInstanceId, out var current) && current != 0 && _state.Objects.Contains(current))
         {
-            _state.Objects.NearestLivingCreatureNamed(attackerName, at, _state.Self.Guid, out attacker);
+            Publish(new AutoTargetRequested(current));
+            return;
         }
 
-        if (attacker == 0 && !_autoTargetNoAttackerLogged)
+        if (!_autoTargetNoAttackerLogged)
         {
             _autoTargetNoAttackerLogged = true;
-            _log.Info(SessionLog.Category, "TODO(m3-autotarget-selectnext): no living creature of the attacker's name is known; retail selects the closest compass item then, nothing is selected here");
+            _log.Info(SessionLog.Category, "auto-target: the defender notice came with no known CurrentAttacker (0x02D9); the auto-target takes the closest-compass path, as retail's AutoTarget does");
         }
 
-        Publish(new AutoTargetRequested(attacker));
+        Publish(new AutoTargetRequested(0));
     }
 
     /// <summary>

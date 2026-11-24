@@ -22,7 +22,7 @@ public sealed class DancePlanTests(ITestOutputHelper output)
     private const string Outskirts = "holtburg-outskirts";
     private const string Line = "Stamina to Mana Self";
     private const string Revitalize = "Revitalize Self";
-    private const string Holding = "tusker-holding"; // M6 14: her rung at level 68 (ladder19, 2026-11-15)
+    private const string Holding = "tusker-armory"; // M6 14: her rung at level 68 (ladder19, 2026-11-15: the Holding); M6 barracks and armory (2026-11-21): the Armory is the rung at 68, with the Holding's kit (ArmoryKitTests)
 
     private static Spellbook Book(params uint[] spells)
     {

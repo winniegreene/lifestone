@@ -33,7 +33,7 @@ client: everything runs on your computer, the server listens on 127.0.0.1 only, 
 
 **What you can do today:** explore Dereth at any time of day, inside buildings and down into dungeons; cast any spell
 in the spell viewer; log in to the local server through retail's character screens; and play in the retail
-interface, with its chat, vitals, inventory, spellbook, combat window, vendors and shortcut bar.
+interface, with its chat, vitals, inventory, spellbook, map, combat window, vendors and shortcut bar.
 
 **The climb.** The level up job takes a new mage from the character screen to level 80 with no help from the server.
 She starts at the Training Academy, then works up a ladder of hunting grounds: the Holtburg outskirts first, then

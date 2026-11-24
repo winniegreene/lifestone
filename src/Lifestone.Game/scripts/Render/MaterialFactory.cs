@@ -84,6 +84,8 @@ public sealed class MaterialFactory
     private readonly SurfaceShaders _shaders;
     private readonly TextureCache _textures;
     private readonly RenderResourceCaches<ImageTexture, ShaderMaterial, ArrayMesh> _caches;
+    private readonly Dictionary<ShaderMaterial, SurfaceShaderVariant> _clipMaterials = [];
+    private readonly Dictionary<ShaderMaterial, ShaderMaterial> _secondPasses = [];
     private ShaderMaterial? _errorMaterial;
 
     public MaterialFactory(SurfaceShaders shaders, TextureCache textures, RenderResourceCaches<ImageTexture, ShaderMaterial, ArrayMesh> caches)
@@ -98,6 +100,85 @@ public sealed class MaterialFactory
 
     /// <summary>The Region's detail textures (set by <see cref="RenderResources.WarmUp"/>); null until then or when off.</summary>
     public DetailTextures? Detail { get; set; }
+
+    /// <summary>
+    /// The Config tab's multi-pass alpha (docs/render-contract.md section 2.6): every alpha-tested surface draws a second time, blended and untested, after the opaque scene, so its cut-out edges soften.
+    /// <c>D3DPolyRender::DrawMesh</c> (11.6096 0x0059E5B0) both draws a clip-mapped subset and adds it to the clip alpha list while the preference is on; <c>FlushAlphaList</c> draws the list with the
+    /// clip-map setting overridden, which <c>D3DPolyRender::SetSurface</c> turns into SRCALPHA/INVSRCALPHA blending (SRCALPHA/ONE on an additive surface) without the alpha test.
+    /// </summary>
+    public bool MultiPassAlpha { get; private set; }
+
+    /// <summary>
+    /// Main thread: switches the second pass on or off for every alpha-tested material made so far and every one made after. Returns the number of materials changed. Off, the second passes are freed:
+    /// a texture the cache rebinds meanwhile reaches only the material, so the next on makes each pass again from the material's parameters as they are then.
+    /// </summary>
+    public int SetMultiPassAlpha(bool on)
+    {
+        MultiPassAlpha = on;
+        var changed = 0;
+        foreach (var (material, variant) in _clipMaterials)
+        {
+            var want = on ? SecondPass(material, variant) : null;
+            if (!ReferenceEquals(material.NextPass, want))
+            {
+                material.NextPass = want;
+                changed++;
+            }
+        }
+
+        if (!on)
+        {
+            foreach (var twin in _secondPasses.Values)
+            {
+                twin.Dispose();
+            }
+
+            _secondPasses.Clear();
+        }
+
+        return changed;
+    }
+
+    /// <summary>Main thread: the cache freed <paramref name="material"/>; its second pass goes with it.</summary>
+    internal void Forget(ShaderMaterial material)
+    {
+        _clipMaterials.Remove(material);
+        if (_secondPasses.Remove(material, out var twin))
+        {
+            twin.Dispose();
+        }
+    }
+
+    /// <summary>The second pass of <paramref name="material"/>, made on first use with a copy of its parameters (the texture follows through <see cref="BindSecondPassTexture"/> while it is attached).</summary>
+    private ShaderMaterial SecondPass(ShaderMaterial material, SurfaceShaderVariant variant)
+    {
+        if (_secondPasses.TryGetValue(material, out var twin))
+        {
+            return twin;
+        }
+
+        twin = new ShaderMaterial { Shader = _shaders.Get(variant.MultiPassAlphaSecondPass()), ResourceName = material.ResourceName + "_multipass" };
+        foreach (var name in Names.SecondPassCopied)
+        {
+            var value = material.GetShaderParameter(name);
+            if (value.VariantType != Variant.Type.Nil)
+            {
+                twin.SetShaderParameter(name, value);
+            }
+        }
+
+        _secondPasses[material] = twin;
+        return twin;
+    }
+
+    /// <summary>Main thread: <paramref name="material"/>'s texture changed; its second pass takes the same.</summary>
+    internal static void BindSecondPassTexture(ShaderMaterial material, Variant texture)
+    {
+        if (material.NextPass is ShaderMaterial twin)
+        {
+            twin.SetShaderParameter(Names.Texture, texture);
+        }
+    }
 
     /// <summary>
     /// Main thread: the shared material for a prepared surface (reference taken; release the handle). Never throws for
@@ -215,6 +296,15 @@ public sealed class MaterialFactory
         // otherwise the part material's emissive (0 by default) stays.
         shaderMaterial.SetShaderParameter(Names.Luminosity, material.Luminosity > 0f ? material.Luminosity : 0f);
         shaderMaterial.SetShaderParameter(Names.AlphaRef, (float)rs.AlphaTestReference);
+        if (key.Variant.AlphaTest)
+        {
+            _clipMaterials[shaderMaterial] = key.Variant;
+            if (MultiPassAlpha)
+            {
+                shaderMaterial.NextPass = SecondPass(shaderMaterial, key.Variant);
+            }
+        }
+
         return shaderMaterial;
     }
 
@@ -230,5 +320,9 @@ public sealed class MaterialFactory
         public static readonly StringName MaterialAlpha = "material_alpha";
         public static readonly StringName Luminosity = "luminosity";
         public static readonly StringName AlphaRef = "alpha_ref";
+        public static readonly StringName Diffuse = "diffuse";
+
+        /// <summary>The parameters a second pass copies from its material when it is made.</summary>
+        public static readonly StringName[] SecondPassCopied = [Texture, SolidColor, MaterialAlpha, Luminosity, AlphaRef, Diffuse];
     }
 }

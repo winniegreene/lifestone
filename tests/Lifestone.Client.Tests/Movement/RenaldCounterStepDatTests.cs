@@ -16,12 +16,12 @@ using Xunit.Abstractions;
 namespace Lifestone.Client.Tests.Movement;
 
 /// <summary>
-/// Why the headless body that followed ACE's walk-to-use MoveToObject toward Renald the Elder (cell 0xA9B4013F, M4 P5b gate round 1) ended on his counter at z 94.94 over the
-/// front room's floor at 94.00 (docs/physics.md §8, "props as stairs"). It is not one climb of 0.94 m: the counter (static 0x02000272, top 94.938) has a box at its west end
-/// (static 0x02000121, top 94.53), and the walk steps up onto the box (0.53 m) and from the box onto the counter (0.41 m), each under the human's 0.6 m step-up, as retail's
-/// <c>CTransition::step_up</c> does. Straight at the counter's face away from the box the 0.94 m step is refused and the body stops on the floor. Up there, the body hangs
-/// on the counter's west edge, its centre over the floor, and a step down needs the walkable it lands on under the sphere's half-radius footprint
-/// (<c>BSPLEAF::hits_walkable</c>), which a step up never asks: west toward the door it does not move, south-west it steps down onto the box and then the floor.
+/// Renald the Elder's counter in Holtburg (cell 0xA9B4013F, docs/physics.md §8, "props as stairs"): the counter (static 0x02000272, top 94.938) over the front room's floor at
+/// 94.00, with a box at its west end (static 0x02000121, top 94.53). ACE's walk-to-use MoveTo toward Renald stops on the floor at the counter's west end; the retail client's
+/// own body, handed the same transitions frame by frame (the retail oracle's <c>lockstep-renald</c>, docs/retail-oracle.md), stops at the same spot bit for bit. Straight at
+/// the counter's face the 0.94 m step is refused. On the counter's west edge (where the live body once stood) a step down needs the walkable it lands on under the sphere's
+/// half-radius footprint (<c>BSPLEAF::hits_walkable</c>), which a step up never asks: west toward the door it does not move, south-west it steps down onto the box and
+/// then the floor.
 /// </summary>
 [Trait("Tier", "Exhaustive")]
 public sealed class RenaldCounterStepDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
@@ -33,25 +33,22 @@ public sealed class RenaldCounterStepDatTests(DatSetFixture fixture, ITestOutput
     private const float CounterTopZ = 94.938f; // static 0x02000272's physics BSP top
     private static readonly Vector3 FloorArrival = new(133.35f, 15.65f, 94.01f); // where the walk to Renald at 6.5 m arrives (F1IndoorStartDatTests)
     private static readonly Vector3 RenaldPoint = new(139.23f, 18.33f, 94.01f); // the vendor's point (the journey's facts)
-    private static readonly Vector3 LiveStuckAt = new(134.76f, 15.40f, 94.94f); // the live end of the MoveTo (FcaRenaldExitDatTests)
+    private static readonly Vector3 LiveStuckAt = new(134.76f, 15.40f, 94.94f); // where a live body once stood on the counter's west edge (FcaRenaldExitDatTests)
+    private static readonly Vector3 MoveToEnd = new(133.97699f, 15.739208f, 94.005005f); // the retail client's body at the end of the same MoveTo (lockstep-renald)
     private static readonly ushort NonCombat = MotionCommandTable.ToWire(MotionCommands.NonCombat);
 
     private DatSet Dats => fixture.Dats;
 
     [RequiresDatsFact]
-    public void A_server_MoveTo_toward_Renald_climbs_his_counter_by_the_box_at_its_end_in_two_step_ups()
+    public void A_server_MoveTo_toward_Renald_stops_on_the_floor_at_his_counters_west_end_as_the_retail_client_does()
     {
         var walker = Walker(Holtburg(), FloorArrival, Bearing(FloorArrival, RenaldPoint));
         var rises = MoveTo(walker, RenaldPoint, 3.0);
 
-        var stepUp = walker.Physics.GetStepUpHeight();
-        Assert.Equal(0.6f, stepUp);
-        Assert.Equal(2, rises.Count(r => r.Rise > 0.1f));
-        var (box, counter) = (rises.First(r => r.Rise > 0.1f), rises.Last(r => r.Rise > 0.1f));
-        Assert.InRange(box.PlaneZ, BoxTopZ - 0.01f, BoxTopZ + 0.01f);
-        Assert.InRange(counter.PlaneZ, CounterTopZ - 0.01f, CounterTopZ + 0.01f);
-        Assert.All(rises, r => Assert.True(r.Rise <= stepUp, $"a rise of {r.Rise:F3} m over the step-up {stepUp} m at {r.At}"));
-        Assert.True(walker.Position.Frame.Origin.Z > CounterTopZ - 0.01f, $"the body ends on the counter as live: {walker.Position}");
+        Assert.Equal(0.6f, walker.Physics.GetStepUpHeight());
+        Assert.Empty(rises);
+        Assert.Equal(MoveToEnd, walker.Position.Frame.Origin);
+        Assert.True(walker.OnGround, walker.Position.ToString());
     }
 
     [RequiresDatsFact]

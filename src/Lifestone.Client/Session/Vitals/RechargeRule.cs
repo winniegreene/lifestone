@@ -1,23 +1,33 @@
 using System.Globalization;
 using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Vitals;
 
-/// <summary>What <see cref="RechargeRule.Decide"/> does next.</summary>
+/// <summary>What <see cref="RechargeRule.Decide"/> does next. A rest only where the rest policy lets her lie down (<see cref="RestPolicy.MayLieDown"/>, <c>docs/autopilot-rules.md</c>).</summary>
 public enum RechargeMove : byte
 {
     /// <summary>The mana and the stamina are at the recharge's targets: she goes on.</summary>
     Done,
-
-    /// <summary>She rests (lying where nothing is awake within the ground's reach, else standing in peace) and decides again.</summary>
-    Rest,
 
     /// <summary>Stamina to Mana Self at the level <see cref="RechargeChoice.Index"/> of <see cref="RechargeFacts.Presses"/>.</summary>
     Press,
 
     /// <summary>The mana drink the pack's pick names (<see cref="ManaDrinks"/>: a Mana Tincture, Potion or Draught).</summary>
     Drink,
+
+    /// <summary>Revitalize Self at the level <see cref="RechargeChoice.Index"/> of <see cref="VitalsMeans.RevitalizeSelf"/>.</summary>
+    Revitalize,
+
+    /// <summary>A Stamina Potion (<see cref="FighterKit.StaminaPotionWcid"/>).</summary>
+    StaminaDrink,
+
+    /// <summary>A target is short, but no spell or drink a standing mage has fills it: she goes on as she is.</summary>
+    GoOn,
+
+    /// <summary>A target is short, no spell or drink fills it, and she may lie down (<see cref="RechargeFacts.MayRest"/>): she rests lying, to the targets only.</summary>
+    Rest,
 }
 
 /// <summary>What <see cref="RechargeRule.Decide"/> reads: every number live from her character and the ground's rule.</summary>
@@ -38,17 +48,11 @@ public readonly record struct RechargeFacts
     /// <summary>The mana the recharge goes on to (the ground's bar, or the potions' line while drinks are held).</summary>
     public uint ManaTarget { get; init; }
 
-    /// <summary>The stamina the recharge goes on to.</summary>
+    /// <summary>The stamina the next leg needs (<c>RungChangeStation</c>'s targets say how it is read); 0: none.</summary>
     public uint StaminaTarget { get; init; }
 
-    /// <summary>The mana that answers an attack (<see cref="RechargeRule.FloorOf"/>): under it the fill goes at once, whatever it costs in seconds.</summary>
+    /// <summary>The mana that answers an attack (<see cref="RechargeRule.FloorOf"/>): under it a drink goes whatever the potion line says.</summary>
     public uint ManaFloor { get; init; }
-
-    /// <summary>Her mana regeneration a second (<see cref="VitalsPolicy.Regen"/>: no stance moves mana).</summary>
-    public double ManaRegen { get; init; }
-
-    /// <summary>Her stamina regeneration a second in the posture she rests in (lying 3, standing in peace 1: ACE's <c>GetStanceMod</c>).</summary>
-    public double StaminaRegen { get; init; }
 
     /// <summary>Her Mana Conversion (0: untrained).</summary>
     public uint ManaConversion { get; init; }
@@ -64,32 +68,43 @@ public readonly record struct RechargeFacts
 
     /// <summary>The mana under which a drink may go over the floor (the ground's potion line, <see cref="GroundPullRest.PotionManaPercent"/>); 0: over the floor no drink goes.</summary>
     public uint DrinkLine { get; init; }
+
+    /// <summary>The Revitalize Self level she may cast, as its index in <see cref="VitalsMeans.RevitalizeSelf"/>; -1, or a <see cref="RevitalizeBoost"/> of 0: none the book holds and the pack pays, or set aside.</summary>
+    public int RevitalizeIndex { get; init; }
+
+    /// <summary>The mean stamina that level restores (the world database's <c>spell</c> rows, <see cref="BuffStatMods.Revitalize"/>).</summary>
+    public double RevitalizeBoost { get; init; }
+
+    /// <summary>The most that level costs (<c>GearCasts.ManaCeiling</c>): she casts it only with that much mana held.</summary>
+    public uint RevitalizeMana { get; init; }
+
+    /// <summary>Its expected cost on her Mana Conversion (<see cref="ManaConversionModel.ExpectedCost"/>).</summary>
+    public double RevitalizeCost { get; init; }
+
+    /// <summary>The stamina one held Stamina Potion restores (weenie 378's BoostValue, PropertyInt 90: <see cref="FighterKit.VitalPotionBoost"/>); 0: none held, or set aside.</summary>
+    public uint StaminaDrinkBoost { get; init; }
+
+    /// <summary>She may rest lying down for what nothing fills (<see cref="RestPolicy.MayLieDown"/>); false: she goes on.</summary>
+    public bool MayRest { get; init; }
 }
 
-/// <summary>A choice: the move, the press level's index in <see cref="RechargeFacts.Presses"/> (-1 otherwise), what it gives, the seconds to the targets after it, those of a rest alone, and the reason.</summary>
+/// <summary>A choice: the move, the level's index (a press's in <see cref="RechargeFacts.Presses"/>, a Revitalize's in <see cref="VitalsMeans.RevitalizeSelf"/>; -1 otherwise), what it gives, and the reason.</summary>
 /// <param name="Move">The move.</param>
-/// <param name="Index">The press level's index, or -1.</param>
-/// <param name="Give">The mana it gives (a press: its net after its expected cost).</param>
+/// <param name="Index">The level's index, or -1.</param>
+/// <param name="Give">The mana or stamina it gives (a press: its net after its expected cost).</param>
 /// <param name="Taken">The stamina a press takes.</param>
-/// <param name="Seconds">The seconds to the targets by this choice.</param>
-/// <param name="RestSeconds">The seconds to the targets by rest alone.</param>
 /// <param name="Why">A fixed reason (the log's key).</param>
-public readonly record struct RechargeChoice(RechargeMove Move, int Index, double Give, double Taken, double Seconds, double RestSeconds, string Why);
+public readonly record struct RechargeChoice(RechargeMove Move, int Index, double Give, double Taken, string Why);
 
 /// <summary>
-/// M6 14 entry recharge (live 2026-11-13 19:36 UTC, the climber Qwinnie at level 51 at the Tusker Barracks' entry front: mana 81 of 362, stamina 210 of 252, the old recharge stood still for a stamina share of 90% before a press, a Tusker
-/// Guard hit her for 2 and the whole rung change failed <c>enter-recharge:not-full</c>): the recharge's choice, pure, by the vitals policy's currency (<see cref="VitalsPolicy"/>: seconds). A recharge is a fight's pull with no
-/// creature to kill: what it buys is the seconds she stands at the door, so every fill is priced by the seconds to the targets it leaves.
+/// The recharge's choice at a dungeon's door and before a hostile drop, pure (<c>docs/session.md</c> section 108). Each choice is a spell, a drink, going on, or, where the rest policy lets her lie down (<see cref="RechargeFacts.MayRest"/>), a rest lying
+/// down to the targets (the owner, 2026-11-23, amended 2026-11-24, <c>docs/autopilot-rules.md</c>).
 /// <list type="bullet">
-/// <item><b>The floor first.</b> Under <see cref="RechargeFacts.ManaFloor"/> (the mana that answers an attack: the fight-back's bolt, the guard's Heal Self and the cheapest press, at their base mana: <see cref="FloorOf"/>, the policy's
-/// <see cref="VitalsLines.ManaFloor"/> read for a door) the fill with the fewest seconds a point goes at once: the press that nets the most a second from the stamina she has (<see cref="VitalsPolicy.BestTransfer"/>) or a drink that fits,
-/// else the rest: she never waits for a fuller stamina bar with too little mana to answer an attacker.</item>
-/// <item><b>Then the fewest seconds to the targets.</b> Each way is priced by the seconds it leaves to both targets, mana and stamina regenerating side by side (<see cref="SecondsTo"/>, ACE's <c>Creature_Vitals.cs:102-236</c>: mana takes no
-/// stance, stamina takes the posture's): a rest alone; a press now (its cast seconds and what is left after its net and its take, ACE's transfer <see cref="BuffStatMods.Transfer"/>, its expected cost
-/// <see cref="ManaConversionModel.ExpectedCost"/>); a press from a full stamina bar after the rest that fills it (a press gives half the stamina it takes from, so a fuller bar is fewer presses: when this wins she rests, "the stamina
-/// first"); a drink under the ground's potion line (<see cref="RechargeFacts.DrinkLine"/>, the drinks the reserve over it as in the fight). A tie goes to the rest, which costs nothing.</item>
-/// <item><b>No drain.</b> The fight's policy drains the creatures it fights; a recharge fights none: a drain at a creature that is not on her pulls it (a Drain is a hostile spell), and one that is on her is fought back first
-/// (M5 D88, <c>RungChangeStation</c>'s recharge), after which the recharge runs again.</item>
+/// <item><b>Mana first.</b> Under its target: the press or the drink with the fewest seconds a point (<see cref="VitalsPolicy.BestTransfer"/>: ACE's transfer and cost); a drink goes under the floor (<see cref="FloorOf"/>) or under the
+/// ground's potion line (<see cref="RechargeFacts.DrinkLine"/>), and never overflows. When no press nets from the stamina she holds: Revitalize Self first, when its mean fits whole in the missing stamina, she holds its most in mana,
+/// and the press from the stamina it restores nets more than it costs. None of these: she goes on.</item>
+/// <item><b>Then the stamina, only to its need.</b> Under <see cref="RechargeFacts.StaminaTarget"/>: Revitalize Self when its mean fits whole, else a Stamina Potion when it fits whole, else she goes on.</item>
+/// <item><b>No drain.</b> A recharge fights nothing: a drain at a creature that is not on her pulls it; one that is on her is fought back first (M5 D88).</item>
 /// </list>
 /// </summary>
 public static class RechargeRule
@@ -118,112 +133,102 @@ public static class RechargeRule
         return boltBaseMana + healBaseMana + (cheapest == uint.MaxValue ? 0 : cheapest);
     }
 
-    /// <summary>The seconds until both targets are met by regeneration alone from <paramref name="mana"/> and <paramref name="stamina"/>: the longer of the two (they regenerate side by side); infinity for a vital short with no regeneration.</summary>
-    /// <param name="f">The facts (the targets and the rates).</param>
-    /// <param name="mana">The mana.</param>
-    /// <param name="stamina">The stamina.</param>
-    public static double SecondsTo(in RechargeFacts f, double mana, double stamina)
-    {
-        var manaShort = Math.Max(0, f.ManaTarget - mana);
-        var staminaShort = Math.Max(0, f.StaminaTarget - stamina);
-        var manaSeconds = manaShort <= 0 ? 0 : f.ManaRegen > 0 ? manaShort / f.ManaRegen : double.PositiveInfinity;
-        var staminaSeconds = staminaShort <= 0 ? 0 : f.StaminaRegen > 0 ? staminaShort / f.StaminaRegen : double.PositiveInfinity;
-        return Math.Max(manaSeconds, staminaSeconds);
-    }
-
     /// <summary>The choice (the class's summary has the order).</summary>
     /// <param name="f">The facts.</param>
     public static RechargeChoice Decide(in RechargeFacts f)
     {
-        var rest = SecondsTo(in f, f.Mana, f.Stamina);
         if (f.Mana >= f.ManaTarget && f.Stamina >= f.StaminaTarget)
         {
-            return new RechargeChoice(RechargeMove.Done, -1, 0, 0, 0, 0, AtTargets);
+            return new RechargeChoice(RechargeMove.Done, -1, 0, 0, AtTargets);
         }
 
-        var manaMissing = f.ManaMax > f.Mana ? f.ManaMax - f.Mana : 0;
-        var drinkFits = f.DrinkBoost > 0 && f.DrinkBoost <= manaMissing;
-        if (f.Mana < f.ManaFloor)
+        var staminaMissing = f.StaminaMax > f.Stamina ? f.StaminaMax - f.Stamina : 0;
+        var revitalizeFits = f.RevitalizeIndex >= 0 && f.RevitalizeBoost > 0 && f.RevitalizeBoost <= staminaMissing && f.Mana >= f.RevitalizeMana;
+        if (f.Mana < f.ManaTarget)
         {
-            var now = VitalsPolicy.BestTransfer(f.Presses.Span, f.Stamina, manaMissing, 0, 0, f.ManaConversion, health: false, mana: true);
-            var pressPrice = now.Index >= 0 && now.Give > now.Cost ? now.Price : double.PositiveInfinity;
+            var under = f.Mana < f.ManaFloor;
+            var manaMissing = f.ManaMax > f.Mana ? f.ManaMax - f.Mana : 0;
+            var press = VitalsPolicy.BestTransfer(f.Presses.Span, f.Stamina, manaMissing, 0, 0, f.ManaConversion, health: false, mana: true);
+            var drinkFits = f.DrinkBoost > 0 && f.DrinkBoost <= manaMissing && (under || f.Mana < f.DrinkLine);
             var drinkPrice = drinkFits ? f.DrinkSeconds / f.DrinkBoost : double.PositiveInfinity;
-            if (!double.IsInfinity(pressPrice) && pressPrice <= drinkPrice)
+            if (press.Index >= 0 && press.Price <= drinkPrice)
             {
-                var after = f.Presses.Span[IndexOf(f.Presses.Span, now.Index)].Seconds + SecondsTo(in f, f.Mana + now.Give - now.Cost, f.Stamina - now.Taken);
-                return new RechargeChoice(RechargeMove.Press, now.Index, now.Give - now.Cost, now.Taken, after, rest, "under the floor: the press at once from the stamina she has");
+                return new RechargeChoice(RechargeMove.Press, press.Index, Net(in press), press.Taken, under ? "under the floor: the press at once from the stamina she has" : "the press from the stamina she has, the fewest seconds a point");
             }
 
-            if (!double.IsInfinity(drinkPrice))
+            if (drinkFits)
             {
-                return new RechargeChoice(RechargeMove.Drink, -1, f.DrinkBoost, 0, f.DrinkSeconds + SecondsTo(in f, f.Mana + f.DrinkBoost, f.Stamina), rest, "under the floor: the drink, fewer seconds a point than any press");
+                return new RechargeChoice(RechargeMove.Drink, -1, f.DrinkBoost, 0, under ? "under the floor: the drink, fewer seconds a point than any press" : "the drink, fewer seconds a point than any press");
             }
 
-            return new RechargeChoice(RechargeMove.Rest, -1, 0, 0, rest, rest, "under the floor: no press pays and no drink fits: the rest");
+            if (revitalizeFits)
+            {
+                var restored = (uint)Math.Min(f.StaminaMax, f.Stamina + f.RevitalizeBoost);
+                var after = VitalsPolicy.BestTransfer(f.Presses.Span, restored, manaMissing + f.RevitalizeMana, 0, 0, f.ManaConversion, health: false, mana: true);
+                if (after.Index >= 0 && Net(in after) > f.RevitalizeCost)
+                {
+                    return new RechargeChoice(RechargeMove.Revitalize, f.RevitalizeIndex, f.RevitalizeBoost, 0, "no press nets from the stamina she holds: Revitalize Self first, and the press after it nets more than it costs");
+                }
+            }
+
+            if (f.MayRest)
+            {
+                return new RechargeChoice(RechargeMove.Rest, -1, 0, 0, "the mana is short, and no press nets, no drink fits and no Revitalize Self feeds a press: she lies down to rest (under level 36, no Mana Conversion)");
+            }
+
+            return new RechargeChoice(
+                RechargeMove.GoOn,
+                -1,
+                0,
+                0,
+                under ? "under the floor, and no press nets, no drink fits and no Revitalize Self feeds a press: she goes on" : "the mana is short, and no press nets, no drink fits and no Revitalize Self feeds a press: she goes on");
         }
 
-        var best = new RechargeChoice(RechargeMove.Rest, -1, 0, 0, rest, rest, "the rest alone is the fewest seconds");
-        var pressNow = BestPress(in f, f.Stamina, f.Mana, 0);
-        if (pressNow.Index >= 0 && pressNow.Seconds < best.Seconds)
+        if (revitalizeFits)
         {
-            best = pressNow with { RestSeconds = rest, Why = "the press now is the fewest seconds" };
+            return new RechargeChoice(RechargeMove.Revitalize, f.RevitalizeIndex, f.RevitalizeBoost, 0, "the stamina under its need: Revitalize Self fits whole");
         }
 
-        if (f.Stamina < f.StaminaMax && f.StaminaRegen > 0)
+        if (f.StaminaDrinkBoost > 0 && f.StaminaDrinkBoost <= staminaMissing)
         {
-            var wait = (f.StaminaMax - f.Stamina) / f.StaminaRegen;
-            var later = BestPress(in f, f.StaminaMax, Math.Min(f.ManaMax, f.Mana + (wait * f.ManaRegen)), wait);
-            if (later.Index >= 0 && later.Seconds < best.Seconds)
-            {
-                best = new RechargeChoice(RechargeMove.Rest, -1, 0, 0, later.Seconds, rest, "the stamina first: a press from a full bar is the fewest seconds");
-            }
+            return new RechargeChoice(RechargeMove.StaminaDrink, -1, f.StaminaDrinkBoost, 0, "the stamina under its need: a Stamina Potion fits whole");
         }
 
-        if (drinkFits && f.Mana < f.DrinkLine)
-        {
-            var drink = f.DrinkSeconds + SecondsTo(in f, f.Mana + f.DrinkBoost, f.Stamina);
-            if (drink < best.Seconds)
-            {
-                best = new RechargeChoice(RechargeMove.Drink, -1, f.DrinkBoost, 0, drink, rest, "the drink is the fewest seconds");
-            }
-        }
-
-        return best;
+        return f.MayRest
+            ? new RechargeChoice(RechargeMove.Rest, -1, 0, 0, "the stamina under its need, and no Revitalize Self or Stamina Potion she has fits whole: she lies down to rest (under level 36, no Mana Conversion)")
+            : new RechargeChoice(RechargeMove.GoOn, -1, 0, 0, "the stamina under its need, but no Revitalize Self or Stamina Potion she has fits whole: she goes on");
     }
 
     /// <summary>The line of a choice: the move and every number it read.</summary>
     /// <param name="f">The facts.</param>
     /// <param name="c">The choice.</param>
-    public static string Line(in RechargeFacts f, in RechargeChoice c) => string.Create(
-        CultureInfo.InvariantCulture,
-        $"recharge policy: {c.Move.ToString().ToLowerInvariant()}{(c.Index >= 0 ? $" level {f.Presses.Span[IndexOf(f.Presses.Span, c.Index)].Level}" : string.Empty)} ({c.Why}{(c.Move is RechargeMove.Press or RechargeMove.Drink ? string.Create(CultureInfo.InvariantCulture, $"; gives {c.Give:0.#}{(c.Taken > 0 ? string.Create(CultureInfo.InvariantCulture, $" for {c.Taken:0} stamina") : string.Empty)}") : string.Empty)}): mana {f.Mana}/{f.ManaMax} to {f.ManaTarget}, stamina {f.Stamina}/{f.StaminaMax} to {f.StaminaTarget}; floor {f.ManaFloor}; seconds to the targets {Seconds(c.Seconds)} (a rest alone {Seconds(c.RestSeconds)}); regen a second mana {f.ManaRegen:0.###} stamina {f.StaminaRegen:0.###}; presses {f.Presses.Length}; drink {(f.DrinkBoost > 0 ? string.Create(CultureInfo.InvariantCulture, $"{f.DrinkBoost} under {f.DrinkLine}") : "none")}; Mana Conversion {f.ManaConversion}");
-
-    private static string Seconds(double s) => double.IsInfinity(s) ? "never" : s.ToString("0", CultureInfo.InvariantCulture);
-
-    /// <summary>The press with the fewest seconds to the targets from <paramref name="stamina"/> and <paramref name="mana"/>, <paramref name="lead"/> seconds from now; Index -1 when none nets mana.</summary>
-    private static RechargeChoice BestPress(in RechargeFacts f, double stamina, double mana, double lead)
+    public static string Line(in RechargeFacts f, in RechargeChoice c)
     {
-        var best = new RechargeChoice(RechargeMove.Press, -1, 0, 0, double.PositiveInfinity, 0, string.Empty);
-        var missing = f.ManaMax > mana ? (uint)Math.Floor(f.ManaMax - mana) : 0u;
-        foreach (var level in f.Presses.Span)
+        var ci = CultureInfo.InvariantCulture;
+        var level = c.Move switch
         {
-            var row = level.Row;
-            BuffStatMods.Transfer(in row, (uint)Math.Max(0, stamina), missing, out var taken, out var give);
-            var net = give - ManaConversionModel.ExpectedCost(level.BaseMana, level.Power, f.ManaConversion);
-            if (give == 0 || net <= 0)
-            {
-                continue;
-            }
-
-            var seconds = lead + level.Seconds + SecondsTo(in f, mana + net, stamina - taken);
-            if (seconds < best.Seconds)
-            {
-                best = new RechargeChoice(RechargeMove.Press, level.Index, net, taken, seconds, 0, string.Empty);
-            }
-        }
-
-        return best;
+            RechargeMove.Press when c.Index >= 0 => string.Create(ci, $" level {f.Presses.Span[IndexOf(f.Presses.Span, c.Index)].Level}"),
+            RechargeMove.Revitalize when c.Index >= 0 => string.Create(ci, $" level {c.Index + 1}"),
+            _ => string.Empty,
+        };
+        var gives = c.Move is RechargeMove.Press or RechargeMove.Drink or RechargeMove.Revitalize or RechargeMove.StaminaDrink
+            ? string.Create(ci, $"; gives {c.Give:0.#}{(c.Taken > 0 ? string.Create(ci, $" for {c.Taken:0} stamina") : string.Empty)}")
+            : string.Empty;
+        var drink = f.DrinkBoost > 0 ? string.Create(ci, $"{f.DrinkBoost} under {f.DrinkLine}") : "none";
+        var revitalize = f.RevitalizeIndex >= 0 && f.RevitalizeBoost > 0 ? string.Create(ci, $"level {f.RevitalizeIndex + 1}, {f.RevitalizeBoost:0.#} stamina for up to {f.RevitalizeMana} mana") : "none";
+        var staminaDrink = f.StaminaDrinkBoost > 0 ? f.StaminaDrinkBoost.ToString(ci) : "none";
+        return string.Create(ci, $"recharge policy: {Word(c.Move)}{level} ({c.Why}{gives}): mana {f.Mana}/{f.ManaMax} to {f.ManaTarget}, stamina {f.Stamina}/{f.StaminaMax} to {f.StaminaTarget}; floor {f.ManaFloor}; presses {f.Presses.Length}; drink {drink}; Revitalize Self {revitalize}; Stamina Potion {staminaDrink}; Mana Conversion {f.ManaConversion}");
     }
+
+    private static string Word(RechargeMove move) => move switch
+    {
+        RechargeMove.StaminaDrink => "stamina drink",
+        RechargeMove.GoOn => "go on",
+        _ => move.ToString().ToLowerInvariant(),
+    };
+
+    /// <summary>A press's net as expected: its give at the chance it lands, less its expected cost.</summary>
+    private static double Net(in VitalsPolicy.TransferPick p) => (p.Chance * p.Give) - p.Cost;
 
     private static int IndexOf(ReadOnlySpan<FillLevel> levels, int index)
     {

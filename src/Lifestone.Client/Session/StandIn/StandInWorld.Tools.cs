@@ -154,7 +154,7 @@ internal sealed partial class StandInWorld
                 name = inTable ? "Spell " + id.ToString(CultureInfo.InvariantCulture) : null;
             }
 
-            var outcome = SpellOutcomes.Classify(inTable, known.Contains(id));
+            var outcome = SpellOutcomes.Classify(inTable, KnowsAsServer(id)); // the mod's SpellVerb reads ACE's SpellIsKnown: the whole book, a spell kept from an earlier visit included
             if (outcome == SpellOutcomes.Learned)
             {
                 known.Add(id);
@@ -172,6 +172,7 @@ internal sealed partial class StandInWorld
             {
                 if (learned.Outcome == SpellOutcomes.Learned && learned.Id is > 0 and <= ushort.MaxValue)
                 {
+                    NoteSpellLearned(learned.Id); // retail gap S09: a spell removed earlier this run is known again
                     AnswerLog.Add("02C1");
                     sink.OnMagicUpdateSpell(Context(sink), new GameEventHeader(guid, 0, 0x02C1), new MagicUpdateSpellEvent((ushort)learned.Id, 1));
                 }
@@ -193,6 +194,12 @@ internal sealed partial class StandInWorld
         if (!known && KitWeenies.TryGetValue(request.Wcid, out kit))
         {
             kind = kit.Kind;
+            known = true;
+        }
+
+        if (!known && SalvageWeenies.TryGetValue(request.Wcid, out var salvageWeenie))
+        {
+            kind = new StandInItemKind(salvageWeenie.Name, null); // the salvage window's weenies (StandInWorld.Salvage.cs)
             known = true;
         }
 
@@ -218,9 +225,11 @@ internal sealed partial class StandInWorld
 
             var (stack, clamped) = ResolveStack(request.Stack, kind.MaxStack);
             var guid = _nextItemGuid++;
-            var placement = (uint)_pack.Count;
+            // ACE creates the item at the front of the main pack: TryCreateInInventoryWithNetworking (Player_Inventory.cs:90) calls TryAddToInventory with its default placementPosition 0
+            // (Container.cs:499), which moves every other item along one, and GameEventItemServerSaysContainId sends that 0.
+            const uint placement = 0;
             var worn = kit is { ClothingBase: not 0 } ? new StandInWorn(kit.ClothingBase, kit.SetupId, request.Palette ?? kit.Palette ?? 0, request.Shade ?? kit.Shade ?? 0.0) : (StandInWorn?)null;
-            _pack.Add(new StandInPackEntry(guid, request.Wcid, kind.Name, stack, worn));
+            _pack.Insert(0, new StandInPackEntry(guid, request.Wcid, kind.Name, stack, worn));
             data = new ItemData(guid, request.Wcid, kind.Name, stack, request.Stack, kind.MaxStack, clamped);
             var owner = _reducer.State.Self.Guid;
             var created = CreatedItem(guid, owner, request.Wcid, kind, stack, kit, Log, worn is { } w && _visit.Dresser is { } dresser ? StandInHumanLook.FromObjDesc(dresser.Item(w)) : ModelData.Empty);
@@ -291,6 +300,16 @@ internal sealed partial class StandInWorld
             header |= WeenieHeaderFlags.Value;
         }
 
+        if (kind.Usable is not null)
+        {
+            header |= WeenieHeaderFlags.Usable; // a tool's use rules (the kind carries ACE's ItemUseable)
+        }
+
+        if (kind.TargetType is not null)
+        {
+            header |= WeenieHeaderFlags.TargetType;
+        }
+
         var physics = new PhysicsDesc
         {
             Flags = PhysicsDescFlags.CSetup,
@@ -304,15 +323,22 @@ internal sealed partial class StandInWorld
             Name = kind.Name,
             WeenieClassId = wcid,
             IconId = 0x06000001,
-            ItemType = kit is not null ? kit.ItemType : coin ? 0x40u : 0x80u,
-            ObjectDescriptionFlags = 0,
+            ItemType = IsBookWcid(wcid) ? BookItemType : kit is not null ? kit.ItemType : kind.ItemType ?? (coin ? 0x40u : 0x80u),
+            ObjectDescriptionFlags = IsBookWcid(wcid) ? BookDescriptionFlags : 0, // a book's Book and Inscribable bits (StandInWorld.Books.cs)
             ContainerId = owner,
             StackSize = kind.MaxStack is not null ? (ushort)Math.Min(stack, ushort.MaxValue) : null,
             MaxStackSize = kind.MaxStack is { } max ? (ushort)Math.Min(max, ushort.MaxValue) : null,
             Value = coin ? (uint)stack : null,
             ValidLocations = kit is { ValidLocations: not 0 } ? kit.ValidLocations : null,
             Burden = kit is not null ? (ushort)Math.Min(kit.UnitBurden * stack, ushort.MaxValue) : null,
+            Usable = kind.Usable,
+            TargetType = kind.TargetType,
         };
+        if (SalvageWeenies.TryGetValue(wcid, out var salvage))
+        {
+            weenie = salvage.Apply(weenie); // the world database's ItemType, MaterialType, Value, Burden and Workmanship
+        }
+
         return new CreateObjectMsg(guid, model, physics, StandInWeenieArt.Apply(weenie, log));
     }
 

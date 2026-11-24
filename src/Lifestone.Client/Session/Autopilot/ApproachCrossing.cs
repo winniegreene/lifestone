@@ -15,7 +15,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <summary>
 /// M6 14 approach cost: the crossing's cost read on her live state (<see cref="ApproachCost.Judge"/>'s inputs), joined to the approach check's verdict (<see cref="ApproachCheck.Live"/>) for the ladder's way out, the trial switch and the corpse
 /// trip, so the three read one verdict. Every number is hers now or the ladder's and the profiles' facts: her War Magic (buffed), the rung's live bolt cap on its element's line (<see cref="AutopilotScenario.BoltLevel"/>) stepped down to a bolt
-/// her pack pays, the held caster's damage as the caster pick scores it, her Mana Conversion, maximum mana and regeneration, the way out's reserve (Lifestone Recall's cost and a heal's, as the run leg keeps it), her run speed (her Run
+/// her pack pays, the held caster's damage as the caster pick scores it, her Mana Conversion, maximum mana and regeneration, no way-out reserve (<see cref="ManaWayOut"/>; the owner's ruling of 2026-11-24), her run speed (her Run
 /// skill's rate), the route's run (<see cref="TravelRoutes.FirstAdmitted"/>) and the rungs' planned experience rates (<see cref="ApproachCost.RungRate"/>).
 /// </summary>
 public static class ApproachCrossing
@@ -24,7 +24,7 @@ public static class ApproachCrossing
     private static readonly Lifestone.Data.CharacterCreation.SkillTableFormula RunFormula = new(0, 1, 0, 1, MageTemplate.Quickness, 0);
 
     /// <summary>
-    /// The approach verdict for <paramref name="ground"/> on her live state with the crossing's cost in it, or null when the profile records no approach. A crossing given up this run (<paramref name="abandoned"/>) holds as it stands;
+    /// The approach verdict for <paramref name="ground"/> on her live state with the crossing's cost in it, or null when the profile records no approach. A crossing given up and still set aside (<paramref name="abandoned"/>) holds as it stands;
     /// a survivable approach is costed (<see cref="ApproachCost.Judge"/>), and a costly one carries what would change it (<see cref="ApproachCost.WhatChanges"/>). <paramref name="costWhy"/> says why no cost was read when none was.
     /// </summary>
     /// <param name="state">The read model.</param>
@@ -34,7 +34,7 @@ public static class ApproachCrossing
     /// <param name="ladder">The ladder (its rungs, plan chance and bolt seconds).</param>
     /// <param name="spells">The spell table, or null.</param>
     /// <param name="routes">The travel routes.</param>
-    /// <param name="abandoned">Why the run leg gave this ground's crossing up this run, or null.</param>
+    /// <param name="abandoned">Why the run leg gave this ground's crossing up, while that give-up stands, or null.</param>
     /// <param name="costWhy">Why the cost was not read, or empty.</param>
     /// <param name="paces">M6 14 run past (D137): the creatures' paces (the dats' motion runs), or null: none read, so every creature met is priced as a fight.</param>
     public static ApproachVerdict? Judge(GameState state, HuntingGround ground, LiveFightLine reader, double now, Ladder ladder, IReadOnlyDictionary<uint, SpellInfo>? spells, TravelRoutes routes, string? abandoned, out string costWhy, CreaturePaces? paces = null)
@@ -51,7 +51,7 @@ public static class ApproachCrossing
 
         if (abandoned is not null)
         {
-            costWhy = "the crossing was given up this run";
+            costWhy = "the crossing is given up for now";
             return verdict with { Abandoned = abandoned };
         }
 
@@ -175,7 +175,7 @@ public static class ApproachCrossing
         var regen = VitalsPolicy.Regen(VitalsPolicy.ManaAtOne, 1.0, VitalsPolicy.RegenMultipliers(q).Mana);
         var run = SkillRules.TryCurrent(q, MageTemplate.Run, RunFormula, SkillRules.TrainedClass, out var runSkill) ? (int)runSkill : 0; // unread: Run 0, the slowest run (4 m/s)
         var speed = MovementSystem.GetRunRate(0f, run, 1f) * MotionInterpreter.RunAnimSpeed;
-        var reserve = Reserve(state, spells);
+        const uint reserve = 0; // no mana reserve (the owner's ruling of 2026-11-24): the crossing is paid down to her last mana, and the way out is the recall (ManaWayOut)
         var previous = ladder.Rungs.LastOrDefault(r => r.Kind == LadderRungKind.Ground && r.Band.To < rung.Band.From);
         var previousWhy = $"no ground rung before {rung.Key}";
         double? previousRate = null;
@@ -326,29 +326,5 @@ public static class ApproachCrossing
 
         var damage = (a.Float(AppraisalIds.ElementalDamageMod) ?? 1.0) + CasterAuras.Of(state.Self.Spellbook).ElementalAdd;
         return (damage, string.Create(CultureInfo.InvariantCulture, $"the held caster '{caster.Name}' on {element}: x{damage:0.###} (its ElementalDamageMod and Spirit Drinker)"));
-    }
-
-    /// <summary>The way out's reserve as the run leg keeps it: Lifestone Recall's cost and the most the highest Heal Self her book knows can take (<see cref="ManaWayOut.LineOf"/>); 0 when the book holds no Lifestone Recall.</summary>
-    /// <param name="state">The read model.</param>
-    /// <param name="spells">The spell table, or null.</param>
-    public static uint Reserve(GameState state, IReadOnlyDictionary<uint, SpellInfo>? spells)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        var book = state.Self.Spellbook;
-        if (spells is null || !book.Knows(Fighter.RecallHome.LifestoneRecallSpell) || !spells.TryGetValue(Fighter.RecallHome.LifestoneRecallSpell, out var recall))
-        {
-            return 0;
-        }
-
-        var heal = 0u;
-        foreach (var id in VitalsMeans.HealSelf)
-        {
-            if (book.Knows(id) && spells.TryGetValue(id, out var h))
-            {
-                heal = Math.Max(heal, GearCasts.ManaCeiling(h, 0));
-            }
-        }
-
-        return ManaWayOut.LineOf(recall.BaseMana, heal).Line;
     }
 }

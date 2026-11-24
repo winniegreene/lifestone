@@ -346,7 +346,7 @@ public static class GroundCatalog
         private long Checked(long value, long min, long max, string path) => value >= min && value <= max ? value : throw Fail(path, $"{value} (the bestiary's) is out of range ({min} to {max})");
 
         /// <summary>
-        /// M6 7 AB: the optional rest before the next pull of <c>fight</c>: null when neither floor is written (no rest rule, the den's case); with a floor the until share, the posture and the sight reach are required, the until at least both floors.
+        /// M6 7 AB: the optional rest before the next pull of <c>fight</c>: null when neither floor is written (no rest rule, the den's case); with a floor the until share and the sight reach are required, the until at least both floors. A profile names no posture: she waits standing (the owner, 2026-11-23), and <c>pull_rest_posture</c> fails the load as an unknown field.
         /// </summary>
         private Vitals.GroundPullRest? PullRestOf(Section fight)
         {
@@ -365,13 +365,6 @@ public static class GroundCatalog
                 throw Fail("$.fight.pull_rest_until_percent", $"{until} is under a floor (pull_mana_percent {mana}, pull_health_percent {health}, pull_stamina_percent {stamina})");
             }
 
-            var posture = fight.Text("pull_rest_posture") switch
-            {
-                "sit" => Vitals.RestPosture.Sit,
-                "lie" => Vitals.RestPosture.Lie,
-                "stand" => Vitals.RestPosture.Stand,
-                var other => throw Fail("$.fight.pull_rest_posture", $"'{other}' is not sit, lie or stand"),
-            };
             var potions = fight.OptionalInt("pull_rest_potions", 1, 1) == 1; // M6 8: a held Mana Potion is drunk before a rest for mana
             var potionMana = fight.OptionalInt("pull_potion_mana_percent", 1, 100); // M6 8 (the owner, 2026-11-11): the mana's line while potions are in use
             var potionStamina = fight.OptionalInt("pull_potion_stamina_percent", 1, 100); // M6 8: the stamina's floor in the bar's place
@@ -380,7 +373,7 @@ public static class GroundCatalog
                 throw Fail("$.fight.pull_potion_mana_percent", "a potion line needs pull_rest_potions 1");
             }
 
-            return new Vitals.GroundPullRest(mana, health, until, posture, fight.Number("pull_aggro_metres", 1, 100), stamina, full, potions, potionMana, potionStamina);
+            return new Vitals.GroundPullRest(mana, health, until, fight.Number("pull_aggro_metres", 1, 100), stamina, full, potions, potionMana, potionStamina);
         }
 
         public HuntingGround Read(JsonElement root)

@@ -386,9 +386,9 @@ public sealed class ChaseCameraModelTests
     }
 
     [Fact]
-    public void In_first_person_the_mouse_turns_the_player_and_the_vertical_mouse_pitches_the_view()
+    public void In_first_person_with_mouse_turning_the_mouse_steers_the_player_and_the_vertical_mouse_pitches_the_view()
     {
-        var model = new ChaseCameraModel();
+        var model = new ChaseCameraModel { MouseTurning = true };
         model.SetInHead();
         var turns = new List<(bool Clockwise, float Speed)>();
         model.SteerRequested += (clockwise, speed) => turns.Add((clockwise, speed));
@@ -412,6 +412,58 @@ public sealed class ChaseCameraModelTests
 
         Assert.Equal(-0.8f, model.Direction.Z / model.Direction.Length(), 1); // raised: the pitch component falls to its limit, as the decompile reads
     }
+
+    [Theory]
+    [InlineData(true, 10f, 18f)]
+    [InlineData(true, 355f, 3f)] // wraps at 360
+    [InlineData(false, 10f, 2f)]
+    [InlineData(false, 3f, 355f)] // wraps below 0
+    public void In_first_person_the_rotate_keys_ask_the_player_s_heading_eight_degrees_on(bool left, float heading, float expected)
+    {
+        // CameraSet::Rotate (11.6096 0x00458430) in the head: heading + 8 for Rotate Left (clockwise_dir), - 8 for Right, to CommandInterpreter::TurnToHeading.
+        var model = new ChaseCameraModel();
+        model.SetInHead();
+        model.Update(10.0, Player(heading: heading), null);
+        var asked = new List<(float Heading, bool Left)>();
+        var steered = 0;
+        model.HeadingRequested += (h, l) => asked.Add((h, l));
+        model.SteerRequested += (_, _) => steered++;
+
+        model.Rotate(left, 10.1, keepGoing: true, 1f, cameraKeys: true);
+        model.Rotate(left, 10.2, keepGoing: true, 1f, cameraKeys: true); // the held key repeats it
+
+        Assert.Equal(2, asked.Count);
+        Assert.All(asked, a => Assert.Equal(expected, a.Heading, 3));
+        Assert.All(asked, a => Assert.Equal(left, a.Left)); // the key's direction rides along (the autopilot lock logs it under its own key)
+        Assert.Equal(0, steered);
+        Assert.True(model.InHead);
+    }
+
+    [Fact]
+    public void The_first_person_turn_for_a_key_has_the_sense_of_that_key_s_orbit_and_the_mouse_look_asks_it_too()
+    {
+        // Rotate Left orbits the camera clockwise seen from above (the offset's heading rises) and turns the player in the head to a larger heading: the same sense.
+        var orbit = new ChaseCameraModel();
+        var before = Math.Atan2(orbit.ViewerOffset.X, orbit.ViewerOffset.Y);
+        orbit.Rotate(true, 10.0, keepGoing: false, 1f, cameraKeys: true);
+        var after = Math.Atan2(orbit.ViewerOffset.X, orbit.ViewerOffset.Y);
+        var head = new ChaseCameraModel();
+        head.SetInHead();
+        head.Update(10.0, Player(heading: 90f), null);
+        var asked = new List<float>();
+        head.HeadingRequested += (h, _) => asked.Add(h);
+        head.Rotate(true, 10.1, keepGoing: false, 1f, cameraKeys: true);
+        Assert.Equal(Math.Sign(NormalizedDelta(after - before)), Math.Sign(asked.Single() - 90f));
+
+        for (var i = 0; i < 8; i++)
+        {
+            head.MouseLook(30f, 0f, 11.0 + (i * 0.01)); // without mouse turning the mouse look asks the heading as the keys do
+        }
+
+        Assert.True(asked.Count > 1);
+    }
+
+    private static double NormalizedDelta(double radians) => Math.IEEERemainder(radians, 2 * Math.PI);
 
     [Fact]
     public void The_overhead_and_map_views_are_loud_unbuilt_and_told_once()
@@ -520,5 +572,48 @@ public sealed class ChaseCameraModelTests
         Assert.NotEqual(0f, turned.X);
         model.SetHeadingOffset(0f);
         Assert.Equal(plain, model.ViewerOffset);
+    }
+
+    [Fact]
+    public void A_tracked_target_puts_the_camera_on_the_line_from_the_target_through_the_pivot_looking_at_the_pivot()
+    {
+        // CameraSet::TrackTarget (11.6096 0x004583A0) and CameraManager::UpdateCamera (0x00456780): the unit vector from the pivot to the target's point lays the offset out.
+        var model = new ChaseCameraModel();
+        var target = new CellFrame(Cell, new AcFrame(new Vector3(110f, 100f, 50f), Quaternion.Identity)); // 10 m east of the player, who faces north
+        model.TargetFrame = (uint guid, out CellFrame frame) =>
+        {
+            frame = target;
+            return guid == 0x80000001;
+        };
+        model.TrackTarget(0x80000001);
+        Assert.Equal(CameraTargets.LookAtPivot | CameraTargets.LookAtObject, model.Targets);
+
+        var pose = model.Update(0.0, Player(), null);
+        var pivot = new Vector3(100f, 100f, 50f + ChaseCameraModel.DefaultPivotZ);
+        Assert.True(pose.Viewer.Origin.X < pivot.X - 2f, $"the viewer is west of the pivot: {pose.Viewer.Origin}");
+        Assert.Equal(100f, pose.Viewer.Origin.Y, 3);
+        var toPivot = Vector3.Normalize(pivot - pose.Viewer.Origin);
+        Near(toPivot, Forward(pose.Viewer), 3); // it looks at the pivot, with the target beyond
+
+        model.TrackTarget(0);
+        Assert.Equal(CameraTargets.AlignWithPlane | CameraTargets.LookInDirection, model.Targets); // the offset's own targets again
+    }
+
+    [Fact]
+    public void In_the_head_or_with_the_target_unknown_tracking_changes_nothing_of_the_direction()
+    {
+        var model = new ChaseCameraModel();
+        model.SetInHead();
+        var head = model.Targets;
+        model.TrackTarget(0x80000001);
+        Assert.Equal(head, model.Targets); // first person keeps its own
+
+        var lost = new ChaseCameraModel { TargetFrame = (uint _, out CellFrame frame) => { frame = default; return false; } };
+        var before = lost.Update(0.0, Player(), null).Viewer;
+        var fresh = new ChaseCameraModel { TargetFrame = (uint _, out CellFrame frame) => { frame = default; return false; } };
+        fresh.TrackTarget(0x80000001);
+        var after = fresh.Update(0.0, Player(), null).Viewer;
+        Assert.Equal(before.Origin.Y, after.Origin.Y, 3); // a target that is not known adds nothing: still behind along the heading
+        Assert.Equal(before.Origin.X, after.Origin.X, 3);
     }
 }

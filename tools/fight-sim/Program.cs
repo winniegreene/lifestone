@@ -32,15 +32,36 @@ internal static class Program
           rank     [--her NAME] [--min-level A] [--max-level B] [--top N] [--casts N] [--seconds S] [--cast-overhead S] [--out FILE]
                                                          every creature the world database places, by experience for her fighting time
           bestiary [--check] [--columns] [--weenie A,B]  the tracked creature tables, written again from the world database under cache/fight-sim/bestiary/
+          kills    --wcid-list FILE --kills-file FILE [--her NAME] [--casts N] [--seconds S] [--healed]
+                                                         her kill time, experience, cast range and death chances (1 to 6 at once) against each creature of the list, for the dungeon maps' spot ranking
+          packs    --pack-list FILE --packs-file FILE [--her NAME] [--healed] [--packs-reuse]
+                                                         her chance of dying against each mixed pack of the list (236x3,22589x2), for the dungeon maps' spot ranking
+          sheet    [--her NAME] [--sheet-file FILE]      her sheet as JSON (level, attributes, vitals, skills, spells, what she wields, her enchantments without their time left): what dungeon-fit keys its cache by
+          grow     --build FILE [--build-level N] [--her NAME]
+                                                         a build (its six starting attributes) grown to a level by the climber's own rules on the base character, stat by stat beside the base as saved
+
+          --build FILE        every command: fight as the build of FILE grown to --build-level (default: the base's level) on the base character, in memory (docs/dungeon-fit.md, "A build at any level")
+          --build-buffs self|base
+                              with --build: her buffs as she casts them herself at the build's skills (self, the default), or the base's as saved (base, the buff bot's included)
 
           --her NAME          the character (default: the character that logged in last)
           --casts N           sampled casts of each of her spells (default 20000)
-          --seconds S         simulated seconds of the creature attacking her, split into separate fights (default 6000)
+          --seconds S         simulated seconds of the creature attacking her, split into separate fights over 20 spawns, each its own roll of wielded treasure (default 60000: 1000 fights)
           --fight-seconds S   how long each of those fights runs; each starts with the creature fresh, its mana full (default 60)
+          --seed N            another draw of every sample (ACE's rolls on each creature and in each run of fights are seeded, so one seed gives the same figures in every run; default 0)
           --with "A;B"        matchup, rank: also try these spells as if she knew them (named exactly, separated by semicolons): what a scroll would buy; a bolt joins the bolt table, and a Stamina to Mana Self, Drain Health Other, Heal Self or Drain Stamina Other level joins the fight with her heals (marked *)
           --wield NAME|0xID   her, cast, matchup, rank: as if she held this caster of her packs in place of the one in her hands (in memory only; its spells cast by ACE, the old one's taken off)
           --bars "health=H,stamina=S,mana=M"
-                              her, cast, matchup, rank: her maximum vitals set to these (any of the three), by her vital ranks in memory, so ACE itself reads the new maximum: a saved character stood in for a climber whose bars a live log gives (her skills and attributes stay hers)
+                              every command: her maximum vitals set to these (any of the three), by her vital ranks in memory, so ACE itself reads the new maximum: a saved character stood in for a climber whose bars a live log gives (her skills and attributes stay hers)
+          --enchant "A;B"     every command: these spells (named exactly, separated by semicolons) stood on her as her own enchantments, in memory only, each in place of whatever of its category is on her: a line's levels compared (the bot's VII against her VI); on a build, after its own buffs
+          --set "Focus=250,War Magic=420,Life Magic.base=300,health=300,level=80"
+                              every command: her attributes, skills (ACE's names, spaces allowed), vitals and level set to these, by her ranks in memory (a skill she lacks is trained in memory);
+                              a figure is the one ACE reads now, her enchantments in, and Name.base=N the one before them: a what-if sheet for "what could she run with these" (docs/dungeon-fit.md)
+          --healed            kills, packs: the death figure the spot ranking reads is the share of fights not won with her heals (dead, out of mana or stalled; InFight.cs, the client's own rules), not the bolts-only race;
+                              the bolts-only figure is kept beside it, and the file's death_bar is rank's healed bar (1 in 100)
+          --packs-reuse       packs: keep the rows an existing --packs-file holds and fight only the packs it lacks (dungeon-fit's rounds)
+          --quests "A;B"      kills, sheet: treat these quests as held, so a portal they gate lets her through (beside the ones she holds and cannot solve again: ACE's Portal.cs check)
+          --sheet-file FILE   sheet: the JSON file to write
           --explain           show ACE's working for the creature's attacks, and their spread by body part
           --cast-overhead S   seconds the client's fight loop adds to each cast, measured from a live log (default 0: the server's own minimum)
           --at-once N         matchup: a row of the fight with her heals for N on her at once, beside one to six (a ground's pack size)
@@ -94,6 +115,7 @@ internal static class Program
     private static int Run(Options options)
     {
         AceOffline.Boot(_aceDir);
+        AceRandom.Start(options.Seed);
         return options.Command switch
         {
             "her" => Commands.Her(options),
@@ -102,6 +124,10 @@ internal static class Program
             "matchup" => options.Pack is null ? Commands.Matchup(options) : Commands.MatchupPack(options),
             "rank" => Commands.Rank(options),
             "bestiary" => BestiaryWorld.Run(options),
+            "kills" => Kills.Run(options),
+            "packs" => Packs.Run(options),
+            "sheet" => Sheet.Run(options),
+            "grow" => Build.Run(options),
             _ => throw new ArgumentException($"unknown command '{options.Command}'\n{Usage}"),
         };
     }
@@ -114,7 +140,8 @@ internal sealed record Options
     public string? Subject { get; init; }
     public string? Her { get; init; }
     public int Casts { get; init; } = 20000;
-    public double Seconds { get; init; } = 6000;
+    /// <summary>The seconds of the creature's attack sample, <see cref="Fights"/> fights over <see cref="Blows.Spawns"/> spawns; the size is measured in docs/fight-sim.md, "The samples".</summary>
+    public double Seconds { get; init; } = 60000;
     public double FightSeconds { get; init; } = 60;
 
     /// <summary>How many separate fights the creature's attacks are sampled over.</summary>
@@ -139,17 +166,59 @@ internal sealed record Options
     /// <summary>Spells to try that need not be in her book, by name, separated by semicolons.</summary>
     public string? With { get; init; }
 
+    /// <summary>M7 maps, kills: the file of weenie class ids to evaluate, one a line (the maps run's wcids.txt).</summary>
+    public string? WcidList { get; init; }
+
+    /// <summary>M7 maps, kills: the JSON file to write (named apart from --out, which the PowerShell wrapper cannot pass).</summary>
+    public string? KillsFile { get; init; }
+
+    /// <summary>M7 maps, packs: the file of packs to judge, one a line (the spots verb's packs.txt).</summary>
+    public string? PackList { get; init; }
+
+    /// <summary>M7 maps, packs: the JSON file to write.</summary>
+    public string? PacksFile { get; init; }
+
     /// <summary>M6 16 E5e3: a caster she carries, by name or object id (0x...), to put in her hands before the command runs (<see cref="Wield.Swap"/>).</summary>
     public string? Wield { get; init; }
 
     /// <summary>Her maximum vitals as a stand-in, "health=H,stamina=S,mana=M" (any of the three), set by her vital ranks in memory (<see cref="World.SetBars"/>).</summary>
     public string? Bars { get; init; }
 
+    /// <summary>Her sheet as a stand-in, "Name=N,..." (<see cref="World.SetSheet"/>).</summary>
+    public string? Set { get; init; }
+
+    /// <summary>kills, packs: the death figure is the healed fights' share not won (docs/dungeon-fit.md).</summary>
+    public bool Healed { get; init; }
+
+    /// <summary>packs: keep an existing file's rows and fight only the packs it lacks.</summary>
+    public bool PacksReuse { get; init; }
+
+    /// <summary>sheet: the JSON file to write.</summary>
+    public string? SheetFile { get; init; }
+
+    /// <summary>kills, sheet: quests to treat as held, separated by semicolons (<see cref="World.PortalQuests"/>).</summary>
+    public string? Quests { get; init; }
+
+    /// <summary>dungeon-fit: a build file (<see cref="Lifestone.Client.Session.Mage.CharacterBuild"/>) grown to <see cref="BuildLevel"/> on the base character (<see cref="Build.Apply"/>), for every command.</summary>
+    public string? Build { get; init; }
+
+    /// <summary>dungeon-fit: the level the build is grown to (null: the base's level).</summary>
+    public int? BuildLevel { get; init; }
+
+    /// <summary>dungeon-fit: keep the base's buffs as saved on the build (bot buffs included), instead of her own at the build's skills.</summary>
+    public bool BuildBaseBuffs { get; init; }
+
+    /// <summary>Spells to stand on her as enchantments, by name, separated by semicolons: each replaces whatever of its category is on her (<see cref="World.SetEnchantments"/>).</summary>
+    public string? Enchant { get; init; }
+
     /// <summary>matchup: a pack size to add to the fight with her heals, beside one to six (0: none).</summary>
     public int AtOnce { get; init; }
 
     /// <summary>matchup and rank: the fights of each pack with her heals (null: the command's default).</summary>
     public int? HealedFights { get; init; }
+
+    /// <summary>Mixed into every seed (<see cref="AceRandom"/>): 0 is the figures every run gives; another value is another draw of the same samples.</summary>
+    public int Seed { get; init; }
 
     /// <summary>matchup: every step of the first fight with her heals of each pack, printed.</summary>
     public bool Trace { get; init; }
@@ -171,6 +240,7 @@ internal sealed record Options
                 "--casts" => o with { Casts = Int() },
                 "--seconds" => o with { Seconds = Double() },
                 "--fight-seconds" => o with { FightSeconds = Double() },
+                "--seed" => o with { Seed = Int() },
                 "--cast-overhead" => o with { CastOverhead = Double() },
                 "--min-level" => o with { MinLevel = Int() },
                 "--max-level" => o with { MaxLevel = Int() },
@@ -184,10 +254,23 @@ internal sealed record Options
                 "--with" => o with { With = Next() },
                 "--wield" => o with { Wield = Next() },
                 "--bars" => o with { Bars = Next() },
+                "--set" => o with { Set = Next() },
+                "--healed" => o with { Healed = true },
+                "--packs-reuse" => o with { PacksReuse = true },
+                "--sheet-file" => o with { SheetFile = Path.GetFullPath(Next()) },
+                "--build" => o with { Build = Path.GetFullPath(Next()) },
+                "--build-level" => o with { BuildLevel = Int() },
+                "--build-buffs" => o with { BuildBaseBuffs = Next() switch { "base" => true, "self" => false, var v => throw new ArgumentException($"--build-buffs takes self or base, not '{v}'") } },
+                "--quests" => o with { Quests = Next() },
+                "--enchant" => o with { Enchant = Next() },
                 "--at-once" => o with { AtOnce = Int() },
                 "--healed-fights" => o with { HealedFights = Int() },
                 "--pack" => o with { Pack = Next() },
                 "--trace" => o with { Trace = true },
+                "--wcid-list" => o with { WcidList = Path.GetFullPath(Next()) },
+                "--kills-file" => o with { KillsFile = Path.GetFullPath(Next()) },
+                "--pack-list" => o with { PackList = Path.GetFullPath(Next()) },
+                "--packs-file" => o with { PacksFile = Path.GetFullPath(Next()) },
                 var a when a.StartsWith("--", StringComparison.Ordinal) => throw new ArgumentException($"unknown option {a}"),
                 var a => o.Subject is null ? o with { Subject = a } : o with { Subject = o.Subject + " " + a },
             };

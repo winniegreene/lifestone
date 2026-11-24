@@ -12,7 +12,8 @@ namespace Lifestone.Client.RetailUi.Text;
 /// <param name="Color">The colour, kept as retail keeps it (float channels).</param>
 /// <param name="Width">The advance.</param>
 /// <param name="Height">The line height.</param>
-public readonly record struct UiGlyph(char Char, IUiFont? Font, UiRgbaColor Color, int Width, int Height)
+/// <param name="Tag">The text tag the glyph was made under (<c>Glyph::Glyph</c> with a tag; <see cref="UiTextTag"/>), or null.</param>
+public readonly record struct UiGlyph(char Char, IUiFont? Font, UiRgbaColor Color, int Width, int Height, UiTextTag? Tag = null)
 {
     /// <summary><c>Glyph::IsWhiteSpace</c> (11.4186 0x004747D0, 11.6096 0x00474B90): tab, carriage return or space.</summary>
     public bool IsWhiteSpace => Char is '\t' or '\r' or ' ';
@@ -127,6 +128,18 @@ public sealed class GlyphLayout
         }
 
         return added - deleted;
+    }
+
+    /// <summary><c>GlyphList::ChangeExistingGlyphsToNewFont</c> (11.6096 0x00472FF0): each glyph becomes what <paramref name="change"/> makes of it, and the lines are laid out again.</summary>
+    public void ChangeGlyphs(Func<UiGlyph, UiGlyph> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        for (var i = 0; i < _glyphs.Count; i++)
+        {
+            _glyphs[i] = change(_glyphs[i]);
+        }
+
+        _valid = false;
     }
 
     /// <summary><c>GlyphList::Delete</c> (11.4186 0x004730A0, 11.6096 0x00473460): removes glyphs [start, end), clamped; returns how many.</summary>

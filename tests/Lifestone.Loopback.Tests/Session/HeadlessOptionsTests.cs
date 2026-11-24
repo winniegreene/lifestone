@@ -58,7 +58,7 @@ public sealed class HeadlessOptionsTests
     }
 
     [Theory]
-    [InlineData("--scenario=walk", "--scenario: 'walk' is not one of login, holtburg-laps, academy-exit, mage-build, fighter-build, gear, buff, fight, death-and-regear, hunt, wayfind, journey, autopilot, climber-create, villa-proof")]
+    [InlineData("--scenario=walk", "--scenario: 'walk' is not one of login, holtburg-laps, academy-exit, mage-build, fighter-build, gear, buff, fight, death-and-regear, hunt, wayfind, journey, autopilot, climber-create, bot-create, bot-run, villa-proof")]
     [InlineData("--laps=0", "--laps: '0' is not 1 to 1000")]
     [InlineData("--laps=many", "--laps: 'many' is not an integer")]
     [InlineData("--quit-after=-5", "--quit-after: '-5' is not a positive number of seconds")]
@@ -72,6 +72,31 @@ public sealed class HeadlessOptionsTests
     {
         var o = HeadlessOptions.Parse([argument]);
         Assert.Equal(expected, Assert.Single(o.Errors));
+    }
+
+    /// <summary>M6 item 17 R2 (D142): bot-create runs on the bot's own account only, and its name is fixed.</summary>
+    [Fact]
+    public void M6_17_bot_create_runs_on_the_bot_account_only_and_refuses_another_name()
+    {
+        var ok = HeadlessOptions.Parse(["--scenario=bot-create", "--account=buffbot"]);
+        Assert.Empty(ok.Errors);
+        Assert.Equal(HeadlessScenario.BotCreate, ok.Scenario);
+
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=bot-create"]).Errors, e => e.StartsWith("--account: --scenario=bot-create runs on the buff bot's account", StringComparison.Ordinal));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=bot-create", "--account=test"]).Errors, e => e.StartsWith("--account: --scenario=bot-create", StringComparison.Ordinal));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=bot-create", "--account=buffbot", "--character=Qwinnie"]).Errors, e => e.StartsWith("--character and --create-character: --scenario=bot-create", StringComparison.Ordinal));
+    }
+
+    /// <summary>M6 item 17 R3c: bot-run, the real bot's day, has bot-create's account and name rules.</summary>
+    [Fact]
+    public void M6_17_bot_run_runs_on_the_bot_account_only_and_refuses_another_name()
+    {
+        var ok = HeadlessOptions.Parse(["--scenario=bot-run", "--account=buffbot", "--quit-after=600"]);
+        Assert.Empty(ok.Errors);
+        Assert.Equal(HeadlessScenario.BotRun, ok.Scenario);
+
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=bot-run", "--account=qwinnie"]).Errors, e => e.StartsWith("--account: --scenario=bot-run runs on the buff bot's account", StringComparison.Ordinal));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=bot-run", "--account=buffbot", "--create-character=Koji"]).Errors, e => e.StartsWith("--character and --create-character: --scenario=bot-run runs the bot only", StringComparison.Ordinal));
     }
 
     /// <summary>1.1-R5, 1.1 R9, 1.2 s4a, 1.4 s1, 2.1 s1 and the death and fight scenarios: each enters a permanent test character (BSD Mage, Holtburg Hunter) and so runs on accounts.test only.</summary>

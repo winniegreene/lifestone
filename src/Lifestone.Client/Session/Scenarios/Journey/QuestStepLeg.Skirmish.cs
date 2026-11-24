@@ -73,6 +73,9 @@ public abstract partial class QuestStepLeg : ISkirmishHost
 
     void ISkirmishHost.Fail(string name, string detail) => Require(Verify(false, name + ": " + detail), name);
 
+    IEnumerable<ActionHandle?> ISkirmishHost.StepForLine(CellFrame spot, string why, double maxSeconds, LineStepResult result) =>
+        Skirmish.WalkForLine(S, Context.Travel, Log, Destination("a spot with a line", spot.CellId, spot.Frame.Origin), why, maxSeconds, result);
+
     CellFrame? ISkirmishHost.WhereSheStands() => S.State.Self.Position; // the steps' own reads measure her where the server last put her (Distance)
 
     bool ISkirmishHost.NextAttacker(out uint guid, out string name, out double metres) => NextToFight(out guid, out name, out metres);
@@ -89,7 +92,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     string ISkirmishHost.NewTarget(uint guid, string name)
     {
         _fightTarget = name;
-        return string.Create(CultureInfo.InvariantCulture, $"health {KnownHealthOf(guid)}; {(StepsCreature(guid) ? "the step's creature" : "an attacker (M5 D88)")}");
+        return string.Create(CultureInfo.InvariantCulture, $"health {KnownHealthOf(guid)}; {(_armedSeen && guid == _armed ? "in sight (the quest's hunt)" : StepsCreature(guid) ? "the step's creature" : PulledNow(guid) ? "of the group she pulls (M6 aggro reach)" : "an attacker (M5 D88)")}");
     }
 
     string ISkirmishHost.LastAttackWord() => LastAttackWord();
@@ -160,6 +163,11 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         if (guid == 0 && _armed != 0 && Alive(_armed) && !PassedBy(_armed) && !_shots.IsDropped(_armed, S.Clock.Now))
         {
             guid = _armed;
+        }
+
+        if (guid == 0)
+        {
+            guid = PullTargetNow(); // a pull's waker while it sleeps, then each of its group chasing her (QuestStepLeg.WakeReach.cs)
         }
 
         if (guid == 0)
@@ -264,13 +272,21 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                 turned = true;
                 var attacker = LiveAttacker();
                 var fight = attacker;
-                if (attacker == 0)
+                var inSight = false;
+                if (attacker == 0 && wcid == 0)
                 {
-                    if (wcid == 0)
+                    // the defence: in the quest's hunt, a creature she sees is fought too, each with its own bound (QuestStepLeg.Hunt.cs)
+                    fight = SeenTarget();
+                    if (fight == 0)
                     {
-                        Log("defend: no living attacker left");
+                        Log(Hunting ? "defend: no living attacker left and none in sight" : "defend: no living attacker left");
                         yield break;
                     }
+
+                    inSight = true;
+                }
+                else if (attacker == 0)
+                {
 
                     var target = NearestLiving(wcid, cell, near);
                     if (target == 0)
@@ -303,7 +319,11 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                     Require(Verify(ManaFor(cost), $"kill: mana {Mana()} is still below {cost.Name}'s {cost.BaseMana} after the dance: the step ends now, with no wait for the mana (M6 16 Q8: the skirmish's way out; whether she rests is the survival layer's)"), "kill: no mana");
                 }
 
-                if (attacker == 0)
+                if (inSight)
+                {
+                    ArmSeen(fight);
+                }
+                else if (attacker == 0)
                 {
                     // the step's own seek-and-walk: into the cast range, then its shot checked (one walk for a clear line), then it is handed over
                     if (Distance(fight) > CastRange)
@@ -337,10 +357,15 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                 (_retreatWhy, _retreatDetail) = (null, string.Empty);
                 foreach (var h in Skirmish.Run(SkirmishLeg, retreating: false, reserve, reserveWhy)) { yield return h; }
 
-                _armed = 0;
+                (_armed, _armedSeen) = (0, false);
                 if (_retreatWhy is { } why)
                 {
                     Require(Verify(false, $"kill: the skirmish's way out is due (why={why}): {_retreatDetail}"), KillFailure(why));
+                }
+
+                if (inSight && !Alive(fight))
+                {
+                    (deadline, heldAtStart) = (S.Clock.Now + KillSeconds, HeldSeconds); // each creature she hunts in sight has its own bound
                 }
 
                 if (wcid != 0 && victim.Guid != 0 && !Alive(victim.Guid))
@@ -355,7 +380,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         }
         finally
         {
-            (_killWcid, _victim, _armed) = (0, null, 0);
+            (_killWcid, _victim, _armed, _armedSeen) = (0, null, 0, false);
         }
     }
 }

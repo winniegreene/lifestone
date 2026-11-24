@@ -35,9 +35,9 @@ namespace Lifestone.Game.Render;
 /// and <see cref="ByteSpaceBlending"/> converts the finished frame once (the default); converted with
 /// <c>srgb_to_linear</c> in linear space (<c>--blend-space=linear</c>), where Godot blends in linear light. Either way
 /// the Linear tonemapper at exposure 1 puts an opaque surface's retail bytes on screen.</para>
-/// <para><b>Mipmaps</b>: Godot's mip chain is full-length; retail creates at most 4 levels
-/// (<c>ImgTex::CreateD3DTexture</c>, docs/textures.md §7). The shader clamps the sampled level to
-/// <c>ac_max_mip_level</c> (3 by default) with <c>textureQueryLod</c>/<c>textureLod</c>.</para>
+/// <para><b>Mipmaps and the filter</b>: Godot's mip chain is full-length; retail creates at most 4 levels
+/// (<c>ImgTex::CreateD3DTexture</c>, docs/textures.md §7), from a top the Config tab's texture detail may halve, and
+/// filters them as its texture filter says. Every texture goes through <see cref="RenderGlobals.SurfaceSampleCode"/>.</para>
 /// </remarks>
 public sealed class SurfaceShaders
 {
@@ -154,7 +154,7 @@ public sealed class SurfaceShaders
         if (v.Textured)
         {
             var repeat = v.Addressing == TextureAddressMode.Wrap ? "repeat_enable" : "repeat_disable";
-            sb.AppendLine($"uniform sampler2D {MaterialFactory.TextureParameter} : filter_linear_mipmap, {repeat};");
+            sb.AppendLine($"uniform sampler2D {MaterialFactory.TextureParameter} : filter_linear_mipmap_anisotropic, {repeat};");
         }
         else
         {
@@ -170,7 +170,7 @@ public sealed class SurfaceShaders
 
             // Render-fidelity fix (docs/render-contract.md §2.4): retail's detail surface, WRAP and linear filtering
             // (ACRender::SetDetailSurfaceInternal); detail UV = tiling x UV (D3DPolyRender::SetDetailTiling).
-            sb.AppendLine($"uniform sampler2D {MaterialFactory.DetailTextureParameter} : filter_linear_mipmap, repeat_enable;");
+            sb.AppendLine($"uniform sampler2D {MaterialFactory.DetailTextureParameter} : filter_linear_mipmap_anisotropic, repeat_enable;");
             sb.AppendLine($"uniform float {MaterialFactory.DetailTilingParameter} = 4.0;");
         }
 
@@ -193,6 +193,15 @@ public sealed class SurfaceShaders
 
         sb.AppendLine();
         sb.AppendLine(RenderGlobals.OutputFunctionCode);
+        if (v.Textured || v.Detail != SurfaceDetail.None)
+        {
+            sb.AppendLine(RenderGlobals.SurfaceSampleCode);
+            if (v.Detail != SurfaceDetail.None)
+            {
+                sb.AppendLine(RenderGlobals.DetailSampleCode);
+            }
+        }
+
         sb.AppendLine("void vertex() {");
         sb.AppendLine("\tfloat n_dot_l = 0.0;");
         sb.AppendLine("\t// CUSTOM0.x = 1 marks a zero AC normal (MeshFactory); NORMAL cannot, it is octahedral-encoded (always unit).");
@@ -230,6 +239,14 @@ public sealed class SurfaceShaders
         sb.AppendLine("}");
         sb.AppendLine();
         sb.AppendLine("void fragment() {");
+        if (v.MultiPassSkipsWithDetail)
+        {
+            // A cell's clip subsets go to the alpha list only while no detail surface is current (SurfaceShaderVariant.MultiPassSkipsWithDetail).
+            sb.AppendLine("\tif (ac_detail_on) {");
+            sb.AppendLine("\t\tdiscard;");
+            sb.AppendLine("\t}");
+        }
+
         if (SurfaceLightingCode.IsCellRule(v.Lighting))
         {
             sb.Append(SurfaceLightingCode.FragmentPrologue()); // interiors extension (docs/interiors.md §3.4)
@@ -237,8 +254,10 @@ public sealed class SurfaceShaders
 
         if (v.Textured)
         {
-            sb.AppendLine("\tfloat lod = clamp(textureQueryLod(surface_texture, UV).y, 0.0, ac_max_mip_level);");
-            sb.AppendLine("\tvec4 texel = textureLod(surface_texture, UV, lod);");
+            // A sharp creature view's own bias holds only under Bilinear and Trilinear (RenderPreferenceRules.SharpViewMipBias).
+            sb.AppendLine(v.Lighting == SurfaceLighting.CreatureMode
+                ? $"\tvec4 texel = ac_surface_sample({MaterialFactory.TextureParameter}, UV, ac_tex_filter < 2 ? {SurfaceLightingCode.CreatureMipBias} : ac_tex_mip_bias);"
+                : $"\tvec4 texel = ac_surface_sample({MaterialFactory.TextureParameter}, UV, ac_tex_mip_bias);");
         }
         else
         {
@@ -247,7 +266,9 @@ public sealed class SurfaceShaders
 
         sb.AppendLine(instanceAlpha
             ? "\tfloat a = texel.a * material_alpha * v_instance_alpha;   // TEXOP_MODULATE of texture and vertex alpha; the object's translucency"
-            : "\tfloat a = texel.a * material_alpha;   // TEXOP_MODULATE of texture and vertex alpha");
+            : v.Lighting == SurfaceLighting.CreatureMode
+                ? $"\tfloat a = texel.a * ({SurfaceLightingCode.CreaturePartMaterial} > 0.5 ? {SurfaceLightingCode.CreaturePartAlpha} : material_alpha);   // a part material's 1 - t replaces the vertex alpha (PartTranslucencyRules)"
+                : "\tfloat a = texel.a * material_alpha;   // TEXOP_MODULATE of texture and vertex alpha");
         if (v.AlphaTest)
         {
             // D3D compares the 8-bit alpha; round to the nearest byte before comparing.
@@ -268,16 +289,19 @@ public sealed class SurfaceShaders
             // texel MODULATEd with the same lit vertex colour and fogged like the base, blended DESTCOLOR/INVSRCALPHA, so
             // the framebuffer becomes c x (detail x light + 1 - detail alpha), saturated by the 8-bit buffer. On an
             // opaque base that is exact in one pass.
+            // The Config tab's building detail textures switch the pass at once (SmartBox::SetDetailTexturing, 11.6096 0x00451E30): off, the surface draws as its plain variant does.
+            // The gradients are taken before the branch, in uniform control flow.
             sb.AppendLine($"\tvec2 duv = UV * {MaterialFactory.DetailTilingParameter};");
-            sb.AppendLine($"\tfloat dlod = clamp(textureQueryLod({MaterialFactory.DetailTextureParameter}, duv).y, 0.0, ac_max_mip_level);");
-            sb.AppendLine($"\tvec4 detail = textureLod({MaterialFactory.DetailTextureParameter}, duv, dlod);");
-            sb.AppendLine("\tvec3 dc = detail.rgb * v_light;       // detail pass: TEXOP_MODULATE with the lit vertex colour");
+            sb.AppendLine($"\tvec4 detail = ac_detail_sample({MaterialFactory.DetailTextureParameter}, duv, ac_tex_mip_bias);");
+            sb.AppendLine("\tif (ac_detail_on) {");
+            sb.AppendLine("\t\tvec3 dc = detail.rgb * v_light;       // detail pass: TEXOP_MODULATE with the lit vertex colour");
             if (v.Fog)
             {
-                sb.AppendLine("\tdc = mix(ac_fog_color, dc, v_fog);    // the detail pass is fogged like the base");
+                sb.AppendLine("\t\tdc = mix(ac_fog_color, dc, v_fog);    // the detail pass is fogged like the base");
             }
 
-            sb.AppendLine("\tc = min(c * (dc + vec3(1.0 - detail.a * material_alpha)), vec3(1.0)); // DESTCOLOR/INVSRCALPHA");
+            sb.AppendLine("\t\tc = min(c * (dc + vec3(1.0 - detail.a * material_alpha)), vec3(1.0)); // DESTCOLOR/INVSRCALPHA");
+            sb.AppendLine("\t}");
         }
 
         sb.AppendLine("\tALBEDO = ac_output(c);                // raw bytes in byte space, else linear (render-contract §2.3)");

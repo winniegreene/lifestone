@@ -33,45 +33,44 @@ public sealed record CrossingInput(uint War, uint ManaConversion, uint ManaStart
     public double CasterDamage { get; init; } = 1.0;
 
     /// <summary>
-    /// M6 14 run past (D137): each hostile's run speed (<see cref="CreaturePace.Of"/>: its facts and the dats), or null for one not known; null (the default): no pace is read, so every creature met is a fight (the crossing as fought,
-    /// the model before the run past).
+    /// Each hostile's run speed (<see cref="CreaturePace.Of"/>: its facts and the dats), or null for one not known; null (the default): no pace is read, so every creature met is a fight.
     /// </summary>
     public Func<GroundApproachHostile, Pace?>? PaceOf { get; init; }
 
-    /// <summary>M6 14 run past: what reaches her of an unarmoured hit of the DamageType bits given (her armour times her live resistance, <see cref="LiveFightLine.FactorFor"/>); null: the hits are not priced.</summary>
+    /// <summary>What reaches her of an unarmoured hit of the DamageType bits given (her armour times her live resistance, <see cref="LiveFightLine.FactorFor"/>); null: the hits are not priced.</summary>
     public Func<uint, double>? DamageFactor { get; init; }
 
-    /// <summary>M6 14 run past: what reaches her of a war spell of the DamageType bits given (her live resistance only: a spell takes no armour); null: the spells are not priced.</summary>
+    /// <summary>What reaches her of a war spell of the DamageType bits given (her live resistance only: a spell takes no armour); null: the spells are not priced.</summary>
     public Func<uint, double>? SpellFactor { get; init; }
 
-    /// <summary>M6 14 attack timing: each hostile's attack timing by weenie and name (<see cref="CreatureAttackTimes.Of"/>), or null: the named 2.75 s fallback (the model before).</summary>
+    /// <summary>Each hostile's attack timing by weenie and name (<see cref="CreatureAttackTimes.Of"/>), or null: the named 2.75 s fallback.</summary>
     public Func<uint, string, AttackTiming>? TimingOf { get; init; }
 
-    /// <summary>M6 14 run past: her maximum health (0: unread).</summary>
+    /// <summary>Her maximum health (0: unread).</summary>
     public uint HealthMax { get; init; }
 
-    /// <summary>M6 14 run past: her health regeneration a second while she runs.</summary>
+    /// <summary>Her health regeneration a second while she runs.</summary>
     public double HealthRegen { get; init; }
 
-    /// <summary>M6 14 run past: the mana a point of health costs her by her best Heal Self (its expected cost after Mana Conversion over its mean heal), or NaN when her book holds none.</summary>
+    /// <summary>The mana a point of health costs her by her best Heal Self (its expected cost after Mana Conversion over its mean heal), or NaN when her book holds none.</summary>
     public double HealManaPerPoint { get; init; } = double.NaN;
 
-    /// <summary>M6 14 run past: the seconds a point of health costs her by that heal (its cast seconds over its mean heal), 0 when none.</summary>
+    /// <summary>The seconds a point of health costs her by that heal (its cast seconds over its mean heal), 0 when none.</summary>
     public double HealSecondsPerPoint { get; init; }
 
-    /// <summary>M6 14 run past: her heal in words (the best Heal Self, its cost and its mean), or why there is none.</summary>
+    /// <summary>Her heal in words (the best Heal Self, its cost and its mean), or why there is none.</summary>
     public string HealWhy { get; init; } = "no heal read";
 
     /// <summary>
-    /// M6 14 walk dance (the owner, 2026-11-15: at her level the stamina dance replaces the potions): the mana one round of the stamina dance nets her (Revitalize Self, then the best-net Stamina to Mana Self press, less Revitalize's
+    /// The mana one round of the stamina dance nets her (Revitalize Self, then the best-net Stamina to Mana Self press, less Revitalize's
     /// cost: <c>StaminaDance.Round</c>); 0 (the default): the dance does not cover her, or it is not read, so the crossing's mana comes back only at her regeneration.
     /// </summary>
     public double DanceNet { get; init; }
 
-    /// <summary>M6 14 walk dance: a round's seconds (its two casts at the ladder's measured self seconds); 0: not read.</summary>
+    /// <summary>A round's seconds (its two casts at the ladder's measured self seconds); 0: not read.</summary>
     public double DanceSeconds { get; init; }
 
-    /// <summary>M6 14 walk dance: the round in words when it covers her, or why the dance does not cover her; null: the dance was not read (the line says nothing of it).</summary>
+    /// <summary>The round in words when it covers her, or why the dance does not cover her; null: the dance was not read (the line says nothing of it).</summary>
     public string? DanceWhy { get; init; }
 
     /// <summary>True when the dance covers her and is priced: a round nets mana in a known number of seconds.</summary>
@@ -89,13 +88,13 @@ public sealed record CrossingInput(uint War, uint ManaConversion, uint ManaStart
 /// <param name="Count">How many of it the crossing is expected to meet.</param>
 public readonly record struct CrossingKind(string Name, uint Wcid, double Land, double Mean, double Casts, double Mana, double Seconds, double Count)
 {
-    /// <summary>M6 14 run past: how she meets it: <c>fight</c> (it keeps pace, or its pace is not known), <c>outrun</c> (a melee creature slower than her: no cost), <c>passing</c> (a slower thrower: its damage while she passes).</summary>
+    /// <summary>How she meets it: <c>fight</c> (it keeps pace, or its pace is not known), <c>outrun</c> (a melee creature slower than her: no cost), <c>passing</c> (a slower thrower: its damage while she passes).</summary>
     public string Way { get; init; } = "fight";
 
-    /// <summary>M6 14 run past: its run speed, or NaN when not known.</summary>
+    /// <summary>Its run speed, or NaN when not known.</summary>
     public double Speed { get; init; } = double.NaN;
 
-    /// <summary>M6 14 run past: the damage one of it is expected to deal her (in its fight, or while she passes it).</summary>
+    /// <summary>The damage one of it is expected to deal her (in its fight, or while she passes it).</summary>
     public double Damage { get; init; }
 }
 
@@ -106,8 +105,8 @@ public readonly record struct CrossingKind(string Name, uint Wcid, double Land, 
 /// <param name="Creatures">The creatures the crossing is expected to meet.</param>
 /// <param name="Casts">The casts it is expected to take.</param>
 /// <param name="Mana">The mana those casts are expected to cost.</param>
-/// <param name="AtPortal">The mana she is expected to hold at the portal: her start, the regeneration over the crossing, less the casts' mana (M6 14 walk dance: plus the dance's rounds when it covers her, <see cref="DanceRounds"/>).</param>
-/// <param name="Seconds">The crossing's expected seconds: the run and the kills (M6 14 walk dance: and the dance's rounds, <see cref="DanceSeconds"/>).</param>
+/// <param name="AtPortal">The mana she is expected to hold at the portal: her start, the regeneration over the crossing, less the casts' mana (plus the dance's rounds when it covers her, <see cref="DanceRounds"/>).</param>
+/// <param name="Seconds">The crossing's expected seconds: the run and the kills (and the dance's rounds, <see cref="DanceSeconds"/>).</param>
 /// <param name="AllowedSeconds">The seconds the rung's experience rate allows it (NaN: not judged).</param>
 /// <param name="Kinds">The kinds, the unlisted creatures last.</param>
 public sealed record CrossingCost(bool Costly, string Reason, string Why, double Creatures, double Casts, double Mana, double AtPortal, double Seconds, double AllowedSeconds, IReadOnlyList<CrossingKind> Kinds)
@@ -115,25 +114,25 @@ public sealed record CrossingCost(bool Costly, string Reason, string Why, double
     /// <summary>What would change the verdict (<see cref="ApproachCost.WhatChanges"/>), or null when not asked.</summary>
     public string? Change { get; init; }
 
-    /// <summary>M6 14 run past: the fights she cannot avoid (the creatures that keep pace with her, or whose pace is not known).</summary>
+    /// <summary>The fights she cannot avoid (the creatures that keep pace with her, or whose pace is not known).</summary>
     public double Fights { get; init; }
 
-    /// <summary>M6 14 run past: the creatures she leaves behind or passes.</summary>
+    /// <summary>The creatures she leaves behind or passes.</summary>
     public double Passed { get; init; }
 
-    /// <summary>M6 14 run past: the damage the crossing is expected to deal her (the fights' hits and the throws while she passes).</summary>
+    /// <summary>The damage the crossing is expected to deal her (the fights' hits and the throws while she passes).</summary>
     public double Damage { get; init; }
 
-    /// <summary>M6 14 run past: the mana her heals of that damage are expected to cost (the regeneration over the crossing taken off first).</summary>
+    /// <summary>The mana her heals of that damage are expected to cost (the regeneration over the crossing taken off first).</summary>
     public double HealMana { get; init; }
 
-    /// <summary>M6 14 run past: the expected meetings with a creature that keeps pace and that she cannot kill on a full bar over the reserve (each a recall).</summary>
+    /// <summary>The expected meetings with a creature that keeps pace and that she cannot kill on a full bar over the reserve (each a recall).</summary>
     public double Unwinnable { get; init; }
 
-    /// <summary>M6 14 walk dance: the rounds of the stamina dance that make up the crossing's mana shortfall at the reserve (0: none needed, or the dance does not cover her).</summary>
+    /// <summary>The rounds of the stamina dance that make up the crossing's mana shortfall at the reserve (0: none needed, or the dance does not cover her).</summary>
     public int DanceRounds { get; init; }
 
-    /// <summary>M6 14 walk dance: those rounds' seconds, in <see cref="CrossingCost.Seconds"/>.</summary>
+    /// <summary>Those rounds' seconds, in <see cref="CrossingCost.Seconds"/>.</summary>
     public double DanceSeconds { get; init; }
 }
 
@@ -147,31 +146,31 @@ public sealed record CrossingCost(bool Costly, string Reason, string Why, double
 /// <param name="MetresNow">The metres from where she stands to the entry's front.</param>
 /// <param name="SeedKills">The kills after which a measure stands (the fight's own, <see cref="LadderVitalsPolicy.SeedKills"/>).</param>
 /// <param name="PriorPerMetre">
-/// M6 14 crossing prior: the creatures a metre of the run meets by the approach's own facts (<see cref="ApproachCost.CreaturesPerMetre"/>), blended with the measured kills as if the whole run had been seen once at that rate; NaN: none
+/// The creatures a metre of the run meets by the approach's own facts (<see cref="ApproachCost.CreaturesPerMetre"/>), blended with the measured kills as if the whole run had been seen once at that rate; NaN: none
 /// known, the measured rate alone.
 /// </param>
 /// <param name="StaminaMana">
-/// M6 14 crossing stamina (live 2026-11-14 19:12, ladder14b): the mana one Stamina to Mana press nets from the stamina she holds now (capped at the mana she is missing), which the fight-backs' way out presses before it leaves for mana
+/// The mana one Stamina to Mana press nets from the stamina she holds now (capped at the mana she is missing), which the fight-backs' way out presses before it leaves for mana
 /// (<see cref="ManaWayOut"/>: a press holds the leaving); 0 when she knows no press that lands or holds too little stamina.
 /// </param>
 public readonly record struct CrossingMeasure(int Kills, int Casts, uint ManaStart, uint ManaNow, uint Reserve, double MetresAtStart, double MetresNow, int SeedKills, double PriorPerMetre = double.NaN, double StaminaMana = 0)
 {
     /// <summary>
-    /// M6 14 walk dance (the owner, 2026-11-15): the mana one round of the stamina dance nets her (<c>StaminaDance.Round</c>); 0 (the default): the dance does not cover her or is not read, so a projection under the reserve gives the
+    /// The mana one round of the stamina dance nets her (<c>StaminaDance.Round</c>); 0 (the default): the dance does not cover her or is not read, so a projection under the reserve gives the
     /// crossing up as before.
     /// </summary>
     public double DanceNet { get; init; }
 
-    /// <summary>M6 14 walk dance: the mana the walk's dances in its lulls have added since the run began (the casts' net: the presses' gives less Revitalize's costs), so the fall a kill is the fights' alone.</summary>
+    /// <summary>The mana the walk's dances in its lulls have added since the run began (the casts' net: the presses' gives less Revitalize's costs), so the fall a kill is the fights' alone.</summary>
     public double DancedMana { get; init; }
 
-    /// <summary>M6 14 walk dance: why the dance cannot run or cannot keep pace on this run (its bounds, named), or null: it can still dance.</summary>
+    /// <summary>Why the dance cannot run or cannot keep pace on this run (its bounds, named), or null: it can still dance.</summary>
     public string? DanceStalled { get; init; }
 
-    /// <summary>M6 14 walk dance: why the dance does not cover her, or null: not read (the line says nothing of it).</summary>
+    /// <summary>Why the dance does not cover her, or null: not read (the line says nothing of it).</summary>
     public string? DanceWhy { get; init; }
 
-    /// <summary>M6 14 walk dance: her maximum mana, the cap of the dance's line (0: not read, the line is the need alone).</summary>
+    /// <summary>Her maximum mana, the cap of the dance's line (0: not read, the line is the need alone).</summary>
     public uint ManaMax { get; init; }
 }
 
@@ -187,19 +186,19 @@ public readonly record struct CrossingMeasure(int Kills, int Casts, uint ManaSta
 public readonly record struct CrossingMeasureAnswer(bool Abandon, bool Judged, string Why, double CastsPerKill, double ManaPerKill, double RemainingKills, double Needed, double Above)
 {
     /// <summary>
-    /// M6 14 walk dance: true when the dance covers her, can still dance, and her mana is under the dance's line (<see cref="DanceTo"/>; M6 14 top-off: her maximum): she dances at the next lull, and the crossing is measured again after.
+    /// True when the dance covers her, can still dance, and her mana is under the dance's line (<see cref="DanceTo"/>; her maximum): she dances at the next lull, and the crossing is measured again after.
     /// </summary>
     public bool DanceDue { get; init; }
 
-    /// <summary>M6 14 walk dance: the dance's line: her maximum (M6 14 top-off), or the reserve plus what the rest of the crossing needs when her maximum is not read (0: no line).</summary>
+    /// <summary>The dance's line: her maximum, or the reserve plus what the rest of the crossing needs when her maximum is not read (0: no line).</summary>
     public uint DanceTo { get; init; }
 }
 
 /// <summary>
-/// M6 14 approach cost (the owner, 2026-11-14, watching the climber cross the Tusker Island to the Holding: she was fighting things with high magic resistance, so she should recall and go back to the previous ground; live
-/// <c>cache/m6/14/live/holdtrial2</c>, 12:54 to 13:03 UTC: at level 62 with War Magic 352 and Flame Bolt VI she ran 1,506 m from the Barracks drop toward the Holding's entry, fought four fight-backs (3 casts for 1 kill, 6 for 2, 20 for 4, 28 for
-/// 3: a Reaper alone took 21 bolts, 11 of them resisted), and at 13:03:17 the mana line recalled her at 111 of 387 with an Assailer attacking, 590 m short of the portal). The approach check (<see cref="ApproachCheck"/>) asks only whether she
-/// survives a recall against the worst camp; this rule asks what the crossing costs. Pure.
+/// The cost of a rung change's crossing, from the drop to the next ground's portal: judged before she runs it, then
+/// measured on the run (live trial: <c>cache/m6/14/live/holdtrial2</c>). The approach check
+/// (<see cref="ApproachCheck"/>) asks only whether she survives a recall against the worst camp; this rule asks what
+/// the crossing costs. Pure.
 /// <list type="bullet">
 /// <item><b>The camps she meets</b>: the approach's encounter generators spread over its landblocks (<see cref="GroundApproach.Encounters"/> over <see cref="GroundApproach.AreaSquareMetres"/>), the ones whose creatures notice her along the
 /// route's run (the run's metres times twice a kind's VisualAwarenessRange, <see cref="GroundApproachHostile.AwarenessMetres"/>), times what one roll stands up of each kind (<see cref="GroundApproachHostile.PerRoll"/>). The creatures a roll
@@ -210,10 +209,10 @@ public readonly record struct CrossingMeasureAnswer(bool Abandon, bool Judged, s
 /// (<see cref="ManaConversionModel.ExpectedCost"/>); the seconds the casts at the ladder's measured bolt seconds.</item>
 /// <item><b>The fills</b>: she starts at her maximum mana (the rung change's top-up before the hostile drop) and regenerates over the crossing's seconds; the run leg presses nothing and its heals are the vitals guard's, not in this prior
 /// (the measured rule counts them). The way out's reserve is kept: the run leg's fight-back leaves at it (<see cref="ManaWayOut"/>).</item>
-/// <item><b>M6 14 walk dance</b> (the owner, 2026-11-15: at her level the stamina dance replaces the potions): when the dance covers her (<see cref="CrossingInput.DanceNet"/>: <c>StaminaDance.Round</c> on her live state), the walk
+/// <item><b>The walk dance</b>: when the dance covers her (<see cref="CrossingInput.DanceNet"/>: <c>StaminaDance.Round</c> on her live state), the walk
 /// dances in its lulls, so a shortfall at the reserve is made up at the dance's rate, a round's net over a round's seconds; those seconds are added to the crossing's, and the crossing is costly for mana only when the dance does not
 /// cover her. With the dance it is held only for its time (or its health, or a creature she cannot kill). The line says <c>with N rounds of the stamina dance (S s)</c>.</item>
-/// <item><b>M6 14 run past (D137)</b>: with the creatures' paces read (<see cref="CrossingInput.PaceOf"/>: its facts and the dats, <see cref="CreaturePace"/>), only a kind as fast as her (or whose pace is not known) is a fight she cannot avoid; a
+/// <item><b>Run past</b>: with the creatures' paces read (<see cref="CrossingInput.PaceOf"/>: its facts and the dats, <see cref="CreaturePace"/>), only a kind as fast as her (or whose pace is not known) is a fight she cannot avoid; a
 /// slower melee kind is left behind for nothing; a slower thrower or caster is passed, its hits paid for her mean seconds in its range (<see cref="RunPast.MeanSecondsInRange"/>). A fight's hits are priced too (a camp hits while each of it
 /// dies), and every hit is healed by her best Heal Self at its expected mana and seconds, her regeneration taken off first. A kind that keeps pace and that she cannot kill on a full bar over the reserve is a recall when met
 /// (<c>unwinnable</c>), out of the sums; at <see cref="UnwinnableMeetings"/> expected meetings the crossing is held.</item>
@@ -227,7 +226,7 @@ public static class ApproachCost
     /// <summary>The token of a rung or trial held for its crossing's cost.</summary>
     public const string CostlyPrefix = "approach-costly";
 
-    /// <summary>The token of a crossing given up on the way, held for the rest of the run.</summary>
+    /// <summary>The token of a crossing given up on the way, held for one buff cycle.</summary>
     public const string AbandonedPrefix = "approach-abandoned";
 
     /// <summary>The highest War Magic over her own the "what would change it" scan reads (Lifestone's own bound: past it the line is a different climb).</summary>
@@ -237,7 +236,7 @@ public static class ApproachCost
     public const double CasterScanTop = 3.0;
 
     /// <summary>
-    /// M6 14 run past: the expected meetings with a creature she can neither outrun nor kill (each a recall) at which the crossing is held: more likely than not (Lifestone's own: the verdict is an expectation, as the mana's is).
+    /// The expected meetings with a creature she can neither outrun nor kill (each a recall) at which the crossing is held: more likely than not (Lifestone's own: the verdict is an expectation, as the mana's is).
     /// </summary>
     public const double UnwinnableMeetings = 0.5;
 
@@ -274,7 +273,7 @@ public static class ApproachCost
             var kind = RunPastKind(h, Kill(h.Name, h.Wcid, h.MaxHealth!.Value, h.MagicDefence!.Value, resist, count, input), input);
             if (kind.Way == "fight" && (!double.IsFinite(kind.Mana) || kind.Mana > (double)input.ManaStart - input.Reserve))
             {
-                // M6 14 run past: a creature that keeps pace and whose kill takes more mana than a full bar holds over the reserve (or never ends: its resistance to her element or its Magic Defense): meeting it is a recall
+                // A creature that keeps pace and whose kill takes more mana than a full bar holds over the reserve (or never ends: its resistance to her element or its Magic Defense): meeting it is a recall
                 kind = kind with { Way = "unwinnable", Damage = 0 };
                 unwinnable += count;
             }
@@ -284,7 +283,7 @@ public static class ApproachCost
             damage += count * kind.Damage;
             if (kind.Way == "fight")
             {
-                // M6 14 run past: only a creature she cannot outrun is fought; its kill's casts, mana, seconds and experience count
+                // Only a creature she cannot outrun is fought; its kill's casts, mana, seconds and experience count
                 fights += count;
                 casts += count * kind.Casts;
                 mana += count * kind.Mana;
@@ -323,7 +322,7 @@ public static class ApproachCost
         {
             if (input.DanceCovers)
             {
-                // M6 14 walk dance (rule 1): the shortfall at the reserve is made up in the lulls at the dance's rate (a round's net over a round's seconds), and those seconds are the crossing's; the regeneration over them is not
+                // The shortfall at the reserve is made up in the lulls at the dance's rate (a round's net over a round's seconds), and those seconds are the crossing's; the regeneration over them is not
                 // counted (the safe side). The crossing is then costly for mana no more: only its time (or its health, or a creature she cannot kill) can hold it.
                 danceRounds = (int)Math.Ceiling((input.Reserve - atPortal) / input.DanceNet);
                 danceSeconds = danceRounds * input.DanceSeconds;
@@ -381,10 +380,10 @@ public static class ApproachCost
     }
 
     /// <summary>
-    /// M6 14 run past (D137): how she meets one kind (see the class): a kind as fast as her, or whose pace is not known, is a fight (its kill's cost, and its hits on her: a camp of <see cref="GroundApproachHostile.Pack"/> met together
+    /// How she meets one kind (see the class): a kind as fast as her, or whose pace is not known, is a fight (its kill's cost, and its hits on her: a camp of <see cref="GroundApproachHostile.Pack"/> met together
     /// hits while each dies, about (pack + 1) / 2 kills' seconds a creature, plus the swing it lands before she stops); a slower thrower is passed (its throw's hits for her mean seconds in its range,
-    /// <see cref="RunPast.MeanSecondsInRange"/>); a slower melee creature is left behind (nothing). With no pace read (<see cref="CrossingInput.PaceOf"/> null) every kind is a fight. M6 14 caught on the run (2026-11-15): the run leg
-    /// now fights a kind as fast as her at its first swing in melee (<c>caught</c>), which is the one swing this price counts before she stops; before, it was measured until a second swing.
+    /// <see cref="RunPast.MeanSecondsInRange"/>); a slower melee creature is left behind (nothing). With no pace read (<see cref="CrossingInput.PaceOf"/> null) every kind is a fight. The run leg
+    /// fights a kind as fast as her at its first swing in melee (<c>caught</c>), which is the one swing this price counts before she stops.
     /// </summary>
     private static CrossingKind RunPastKind(GroundApproachHostile h, CrossingKind kill, CrossingInput input)
     {
@@ -393,7 +392,7 @@ public static class ApproachCost
         var fight = input.PaceOf is null || pace is not { } p || RunPast.KeepsPace(p.MetresPerSecond, input.RunMetresPerSecond);
         if (fight)
         {
-            // in the fight a caster's war spells take their share of its attacks, its melee the rest; a thrower stands in melee and swings its hardest attack. M6 14 attack timing: with its derived timing its physical hits come at
+            // in the fight a caster's war spells take their share of its attacks, its melee the rest; a thrower stands in melee and swings its hardest attack. With its derived timing its physical hits come at
             // its own hits a second (the book's share of casts already out) and its spells at their own; without, the profile's share every fallback interval
             var timing = TimingOf(h, input);
             var melee = h.Hitter is { } hitter ? PerSecondOn(hitter, h.DamageTypes, input, timing) : 0;
@@ -411,7 +410,7 @@ public static class ApproachCost
         return kill with { Way = "outrun", Speed = speed, Damage = 0 };
     }
 
-    /// <summary>M6 14 attack timing: the hostile's attack timing (<see cref="CrossingInput.TimingOf"/>), or its named fallback.</summary>
+    /// <summary>The hostile's attack timing (<see cref="CrossingInput.TimingOf"/>), or its named fallback.</summary>
     private static AttackTiming TimingOf(GroundApproachHostile h, CrossingInput input) => input.TimingOf?.Invoke(h.Wcid, h.Name) ?? AttackTiming.Underived(h.Wcid, h.Name, "no timing read for the crossing");
 
     /// <summary>The damage a second one creature's hit deals her: its mean uncritical hit times what reaches her of its damage type at its hits a second (<see cref="AttackTiming.HitsPerSecond"/>); 0 when the hits are not priced.</summary>
@@ -540,7 +539,7 @@ public static class ApproachCost
     }
 
     /// <summary>
-    /// M6 14 crossing prior: the creatures a metre of a run across <paramref name="approach"/> meets by its own facts, as <see cref="Judge"/> counts them before its kill model: the encounter generators over the approach's area, each listed
+    /// The creatures a metre of a run across <paramref name="approach"/> meets by its own facts, as <see cref="Judge"/> counts them before its kill model: the encounter generators over the approach's area, each listed
     /// kind noticing her over twice its awareness range at its share of a roll, and the roll's unlisted share at the widest awareness; every listed kind counts, met or passed (the measure counts kills, so this errs toward more). Null when
     /// the approach records no encounters, no roll or no area.
     /// </summary>
@@ -576,15 +575,15 @@ public static class ApproachCost
     }
 
     /// <summary>
-    /// M6 14 approach cost (rule 2, check, act, check on the run leg): after the seed kills, the run's measured kills a metre (the kills over the metres gained toward the entry's front) and net mana a kill (the fall of her mana since the run
+    /// After the seed kills, the run's measured kills a metre (the kills over the metres gained toward the entry's front) and net mana a kill (the fall of her mana since the run
     /// began over the kills: the bolts, the heals and the regeneration all in it) project the rest of the run: the kills its remaining metres hold at that rate, at that mana each. When that is more than her mana over the reserve, she will not
     /// reach the portal above it: she recalls now, before the mana line forces it.
     /// </summary>
     /// <param name="m">The measure.</param>
     /// <remarks>
-    /// M6 14 crossing prior: when <see cref="CrossingMeasure.PriorPerMetre"/> is known the rate is the approach's facts over the whole run plus the kills measured, over the whole run plus the metres gained. M6 14 walk dance (the owner,
-    /// 2026-11-15): while the dance covers her (<see cref="CrossingMeasure.DanceNet"/>) and she can still dance (<see cref="CrossingMeasure.DanceStalled"/> null), a shortfall does not give the crossing up: the answer says the dance is
-    /// due (<see cref="CrossingMeasureAnswer.DanceDue"/>) to her maximum (M6 14 top-off; the reserve plus the need when her maximum is not read) whenever her mana is under it, and the crossing is measured again after the dance; the dances' mana
+    /// When <see cref="CrossingMeasure.PriorPerMetre"/> is known the rate is the approach's facts over the whole run plus the kills measured, over the whole run plus the metres gained.
+    /// While the dance covers her (<see cref="CrossingMeasure.DanceNet"/>) and she can still dance (<see cref="CrossingMeasure.DanceStalled"/> null), a shortfall does not give the crossing up: the answer says the dance is
+    /// due (<see cref="CrossingMeasureAnswer.DanceDue"/>) to her maximum (the reserve plus the need when her maximum is not read) whenever her mana is under it, and the crossing is measured again after the dance; the dances' mana
     /// (<see cref="CrossingMeasure.DancedMana"/>) is taken out of the fall a kill. Given up, the line says which: the dance cannot keep pace (its bounds, named), or it does not cover her.
     /// </remarks>
     public static CrossingMeasureAnswer Measured(in CrossingMeasure m)
@@ -606,7 +605,7 @@ public static class ApproachCost
         var rateWhy = string.Create(c, $"{measuredRate * 100:0.##} kills a 100 m");
         if (double.IsFinite(m.PriorPerMetre) && m.PriorPerMetre >= 0 && m.MetresAtStart > 0)
         {
-            // M6 14 crossing prior (live 2026-11-14 18:50, ladder13): two kills at one spot after three in 167 m took the measured rate from 1.79 to 2.99 a 100 m and gave up a crossing the way out had priced at 6.4 creatures in 345 m
+            // Live log 2026-11-14 18:50: two kills at one spot after three in 167 m took the measured rate from 1.79 to 2.99 a 100 m and gave up a crossing the way out had priced at 6.4 creatures in 345 m
             // with 172 mana to spare. The approach's own facts count as the whole run seen once at their rate, and the kills measured add to them: a few kills move the projection, a run that keeps meeting more moves it all the
             // way. The mana line (the fight-backs' recall and heal reserve) stays the backstop when the projection is too kind.
             rate = ((m.PriorPerMetre * m.MetresAtStart) + m.Kills) / (m.MetresAtStart + gained);
@@ -619,9 +618,9 @@ public static class ApproachCost
         var dancedWord = danced != 0 ? string.Create(c, $", the dances' {danced:0} taken out") : string.Empty;
         var numbers = string.Create(c, $"{m.Kills} kills in {m.Casts} casts ({castsPerKill:0.#} a kill), mana {m.ManaStart} -> {m.ManaNow} ({manaPerKill:0.#} a kill, the heals and the regeneration in it{dancedWord}) over {gained:0} m gained; {m.MetresNow:0} m to the front at {rateWhy}: {remaining:0.#} kills, {needed:0} mana, against {above:0} over the reserve {m.Reserve}{(press > 0 ? string.Create(c, $" ({press:0} of it a Stamina to Mana press from the stamina she holds)") : string.Empty)}");
 
-        // M6 14 walk dance (rule 2): while the dance covers her and she can still dance, a shortfall is no reason to give the crossing up: she dances at the next lull, and the crossing is measured again after. It is given up only when
-        // the dance cannot run or cannot keep pace (its bounds on the run, named), or when it does not cover her. M6 14 top-off (the owner, 2026-11-15: a top-off before the run resumes): the dance's line is her maximum
-        // (the stamina ends near full too); with her maximum not read, the line the rest needs (the reserve plus the need), as before.
+        // While the dance covers her and she can still dance, a shortfall is no reason to give the crossing up: she dances at the next lull, and the crossing is measured again after. It is given up only when
+        // the dance cannot run or cannot keep pace (its bounds on the run, named), or when it does not cover her. The dance's line is her maximum
+        // (a top-off before the run resumes: the stamina ends near full too); with her maximum not read, the line the rest needs (the reserve plus the need).
         var covers = m.DanceNet > 0 && double.IsFinite(m.DanceNet);
         var canDance = covers && m.DanceStalled is null;
         var line = m.ManaMax > 0 ? m.ManaMax : (uint)Math.Ceiling(m.Reserve + needed);

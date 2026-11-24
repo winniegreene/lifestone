@@ -152,6 +152,19 @@ public sealed record FightOptions
     /// </summary>
     public bool Loot { get; init; }
 
+    /// <summary>
+    /// <c>--fight-hold-spot off|report|on</c> (M6 hold where they come, the owner's decision of 2026-11-22; default <see cref="HoldSpotMode.Report"/>): on a ground whose profile names a hold spot (<see cref="HuntingGround.HoldSpots"/>), on, the
+    /// tour walks there and holds while the respawns come to her (<see cref="GroundTour.HoldSpot"/>); report, the tour walks as before and logs each walk the hold would not make; off, the hold spot is not read.
+    /// </summary>
+    public HoldSpotMode HoldSpot { get; init; } = HoldSpotMode.Report;
+
+    /// <summary>
+    /// <c>--fight-walk-worth off|report|on</c> (M6 sprint, <c>m6-walk-worth</c>, docs/session.md section 195; default <see cref="WalkWorthMode.On"/>, the owner's ruling of 2026-11-22): on, each of the tour's own walks is made only when
+    /// it brings its kill sooner than the next respawn she takes without a walk, else she holds there (<see cref="GroundTour.WalkWorth"/>); report, the tour walks as before and logs each walk the rule would replace; off, the tour of
+    /// before. The owner accepted the bench's one loss, the Tusker Armory's 179 to 177 kills an hour under the near model at the live 19.3 s a kill (section 195.3).
+    /// </summary>
+    public WalkWorthMode WalkWorth { get; init; } = WalkWorthMode.On;
+
     /// <summary>The default of <c>--fight-loot-radius-m</c>: 15 m (Lifestone's own; the den's rooms are small).</summary>
     public const double DefaultLootRadiusMetres = 15;
 
@@ -525,6 +538,12 @@ public sealed record FightOptions
                 case "--fight-loot":
                     o = o with { Loot = OptionValues.Switch(argument, errors, o.Loot) };
                     break;
+                case "--fight-hold-spot":
+                    o = o with { HoldSpot = OptionValues.Choice(argument, errors, o.HoldSpot, ("off", HoldSpotMode.Off), ("report", HoldSpotMode.Report), ("on", HoldSpotMode.On)) };
+                    break;
+                case "--fight-walk-worth":
+                    o = o with { WalkWorth = OptionValues.Choice(argument, errors, o.WalkWorth, ("off", WalkWorthMode.Off), ("report", WalkWorthMode.Report), ("on", WalkWorthMode.On)) };
+                    break;
                 case "--fight-stamina-full":
                     var full = OptionValues.Int(argument, errors, o.StaminaFullPercent);
                     if (errors.Count == known && full is >= 0 and <= 100)
@@ -662,7 +681,7 @@ public sealed record FightOptions
         m.Tries == ManaOrderOptions.DefaultTries && m.TryChance == ManaOrderOptions.DefaultTryChance && m.TrySpacingSeconds == ManaOrderOptions.DefaultTrySpacingSeconds && m.DancePresses == ManaOrderOptions.DefaultDancePresses;
 
     /// <summary>The options as the run logs them, in invariant culture.</summary>
-    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"kills={(Kills == UnlimitedKills ? "unlimited" : Kills.ToString(CultureInfo.InvariantCulture))} seconds={Seconds}{(Minutes > 0 ? $" minutes={Minutes}" : string.Empty)}{(MaxLevel != DefaultMaxLevel ? $" max_level={MaxLevel}" : string.Empty)}{(LiveCap ? " live_cap=yes" : string.Empty)}{(StoreysMin != DefaultStoreysMin ? $" storeys_min={StoreysMin}" : string.Empty)}{(OpenerTries != DefaultOpenerTries ? $" opener_tries={OpenerTries}" : string.Empty)}{(DefendForgetSeconds != DefaultDefendForgetSeconds ? $" defend_forget_s={DefendForgetSeconds}" : string.Empty)}{(DefendHoldSeconds != DefaultDefendHoldSeconds ? $" defend_hold_s={DefendHoldSeconds}" : string.Empty)}{(StaminaFullPercent != DefaultStaminaFullPercent ? $" stamina_full={StaminaFullPercent}" : string.Empty)}{(DrainUnderPercent != DefaultDrainUnderPercent ? $" drain_under={DrainUnderPercent}" : string.Empty)}{(DrainUntilPercent != DefaultDrainUntilPercent ? $" drain_until={DrainUntilPercent}" : string.Empty)}{(IsDefaultMana(Mana) ? string.Empty : " " + Mana)}{(IgnoreLine ? " ignore_line=on" : string.Empty)}{(LifeThrough ? string.Empty : " life_through=off")}{(SurvivalMana ? " survival_mana=on" : string.Empty)}{(Loot ? " loot=on" : string.Empty)}{(LootRadiusMetres != DefaultLootRadiusMetres ? $" loot_radius_m={LootRadiusMetres}" : string.Empty)}{(LootWalkSeconds != DefaultLootWalkSeconds ? $" loot_walk_s={LootWalkSeconds}" : string.Empty)}{(LootAggroMetres != DefaultLootAggroMetres ? $" loot_aggro_m={LootAggroMetres}" : string.Empty)}{(Ground == DefaultGround ? string.Empty : " ground=" + Ground)}{(SpellId == 0 ? string.Empty : $" spell={SpellId}")}{(ArenaHere ? $" arena=here skill={ArenaSkill}" : string.Empty)}{(Travel is null or PlaceTravel ? string.Empty : " travel=journey")}{(LeaveOnFailure ? string.Empty : " leave_on_failure=no")}{(LeaveAtEnd ? string.Empty : " leave_at_end=no")}{(Want.Count == 0 ? string.Empty : " want=" + string.Join(',', Want))}{(WantCarriers.Count == 0 ? string.Empty : " carriers=" + WantCarrier.Format(WantCarriers))}{(Until is null ? string.Empty : " until=" + Until)}{(SpecError is null ? string.Empty : " spec_error=" + SpecError)}");
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"kills={(Kills == UnlimitedKills ? "unlimited" : Kills.ToString(CultureInfo.InvariantCulture))} seconds={Seconds}{(Minutes > 0 ? $" minutes={Minutes}" : string.Empty)}{(MaxLevel != DefaultMaxLevel ? $" max_level={MaxLevel}" : string.Empty)}{(LiveCap ? " live_cap=yes" : string.Empty)}{(StoreysMin != DefaultStoreysMin ? $" storeys_min={StoreysMin}" : string.Empty)}{(OpenerTries != DefaultOpenerTries ? $" opener_tries={OpenerTries}" : string.Empty)}{(DefendForgetSeconds != DefaultDefendForgetSeconds ? $" defend_forget_s={DefendForgetSeconds}" : string.Empty)}{(DefendHoldSeconds != DefaultDefendHoldSeconds ? $" defend_hold_s={DefendHoldSeconds}" : string.Empty)}{(StaminaFullPercent != DefaultStaminaFullPercent ? $" stamina_full={StaminaFullPercent}" : string.Empty)}{(DrainUnderPercent != DefaultDrainUnderPercent ? $" drain_under={DrainUnderPercent}" : string.Empty)}{(DrainUntilPercent != DefaultDrainUntilPercent ? $" drain_until={DrainUntilPercent}" : string.Empty)}{(IsDefaultMana(Mana) ? string.Empty : " " + Mana)}{(IgnoreLine ? " ignore_line=on" : string.Empty)}{(LifeThrough ? string.Empty : " life_through=off")}{(SurvivalMana ? " survival_mana=on" : string.Empty)}{(Loot ? " loot=on" : string.Empty)}{(HoldSpot == HoldSpotMode.Report ? string.Empty : " hold_spot=" + HoldSpot.ToString().ToLowerInvariant())}{(WalkWorth == WalkWorthMode.On ? string.Empty : " walk_worth=" + WalkWorth.ToString().ToLowerInvariant())}{(LootRadiusMetres != DefaultLootRadiusMetres ? $" loot_radius_m={LootRadiusMetres}" : string.Empty)}{(LootWalkSeconds != DefaultLootWalkSeconds ? $" loot_walk_s={LootWalkSeconds}" : string.Empty)}{(LootAggroMetres != DefaultLootAggroMetres ? $" loot_aggro_m={LootAggroMetres}" : string.Empty)}{(Ground == DefaultGround ? string.Empty : " ground=" + Ground)}{(SpellId == 0 ? string.Empty : $" spell={SpellId}")}{(ArenaHere ? $" arena=here skill={ArenaSkill}" : string.Empty)}{(Travel is null or PlaceTravel ? string.Empty : " travel=journey")}{(LeaveOnFailure ? string.Empty : " leave_on_failure=no")}{(LeaveAtEnd ? string.Empty : " leave_at_end=no")}{(Want.Count == 0 ? string.Empty : " want=" + string.Join(',', Want))}{(WantCarriers.Count == 0 ? string.Empty : " carriers=" + WantCarrier.Format(WantCarriers))}{(Until is null ? string.Empty : " until=" + Until)}{(SpecError is null ? string.Empty : " spec_error=" + SpecError)}");
 }
 
 /// <summary>
@@ -680,6 +699,12 @@ public readonly record struct FightStopReason(string Name)
 
     /// <summary>A stop rule of the autopilot (its minutes, its level) or a stop request (the key, the host).</summary>
     public static FightStopReason StopRule { get; } = new("stop-rule");
+
+    /// <summary>
+    /// A stop request cuts a quest station's hunt between kills (docs/session.md section 54, "A pending stop request"). Unlike <see cref="StopRule"/> it holds no loot: the loot in hand finishes at the fight's own safe point, and the station then
+    /// ends its step by the name <c>hunt-until:cut:&lt;n&gt;/&lt;m&gt;</c> or <c>kill:cut:&lt;n&gt;/&lt;m&gt;</c>.
+    /// </summary>
+    public static FightStopReason HuntCut { get; } = new("hunt-cut");
 
     /// <summary>The forced trip after <c>--autopilot-trip-after-kills</c> kills (D52's live half).</summary>
     public static FightStopReason ForcedTrip { get; } = new("forced-trip");
@@ -729,8 +754,9 @@ public interface IStoppableFight
 
     /// <summary>
     /// M6 14 recall unblock (m6-loot-hold; live 2026-11-14 17:27:19 UTC: a corpse opened in the fight's last seconds held the Use lane her trip's recall waited on): from now on the fight opens no corpse. A loot in hand stands down
-    /// (its walk cut, its open view closed), and the queued and put-off corpses are left for the next ground visit. Asked for a fight that stands in for a travel or recovery state (a keeper's fight-back); a stop for a trip or a
-    /// retreat holds it by itself. Idempotent: the first reason is kept. The default does nothing (a fight with no loot).
+    /// (its walk cut, its open view closed), and the queued and put-off corpses are left for the next ground visit. Asked for a keeper's fight-back that stands in for a travel, a trip or a death station, or one off her ground
+    /// (M6 sprint, <c>m6-fightback-loot</c>: a fight-back for a buff or an upkeep on her own ground loots as the fight does); a stop for a trip or a retreat holds it by itself. Idempotent: the first reason is kept. The default does
+    /// nothing (a fight with no loot).
     /// </summary>
     /// <param name="why">Why, for the log.</param>
     void HoldLoot(string why)

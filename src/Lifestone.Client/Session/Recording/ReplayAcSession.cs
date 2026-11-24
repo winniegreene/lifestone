@@ -302,10 +302,22 @@ internal sealed class ReplayAcSession : IAcSession
     public OutboundTicket SendRemoveSpellFavorite(uint spellId, uint bar) => Sent(MessageOpcodes.GameAction, GameActionTypes.RemoveSpellFavorite);
 
     /// <inheritdoc/>
+    public OutboundTicket SendRemoveSpell(uint spellId) => Sent(MessageOpcodes.GameAction, GameActionTypes.RemoveSpell);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendSpellbookFilter(uint filters) => Sent(MessageOpcodes.GameAction, GameActionTypes.SpellbookFilter);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendSetDesiredComponentLevel(uint wcid, int amount) => Sent(MessageOpcodes.GameAction, GameActionTypes.SetDesiredComponentLevel);
+
+    /// <inheritdoc/>
     public OutboundTicket SendConfirmationResponse(uint type, uint context, bool accepted) => Sent(MessageOpcodes.GameAction, GameActionTypes.ConfirmationResponse);
 
     /// <inheritdoc/>
     public OutboundTicket SendSetCharacterOptions(CharacterOptionsBlock block) => Sent(MessageOpcodes.GameAction, GameActionTypes.SetCharacterOptions);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendSetSingleCharacterOption(uint option, bool value) => Sent(MessageOpcodes.GameAction, GameActionTypes.SetSingleCharacterOption);
 
     /// <inheritdoc/>
     public OutboundTicket SendTeleToLifestone() => Sent(MessageOpcodes.GameAction, GameActionTypes.TeleToLifestone);
@@ -322,13 +334,127 @@ internal sealed class ReplayAcSession : IAcSession
     /// <inheritdoc/>
     public OutboundTicket SendHouseQuery() => Sent(MessageOpcodes.GameAction, GameActionTypes.HouseQuery);
 
+    // Retail-gap S07 (allegiance).
+
+    /// <inheritdoc/>
+    public OutboundTicket SendSwearAllegiance(uint target) => Sent(MessageOpcodes.GameAction, GameActionTypes.SwearAllegiance);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendBreakAllegiance(uint target) => Sent(MessageOpcodes.GameAction, GameActionTypes.BreakAllegiance);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendAllegianceUpdateRequest(bool on) => Sent(MessageOpcodes.GameAction, GameActionTypes.AllegianceUpdateRequest);
+
+    // The salvage window.
+
+    /// <inheritdoc/>
+    public OutboundTicket SendCreateTinkeringTool(uint tool, IReadOnlyList<uint> items) => Sent(MessageOpcodes.GameAction, GameActionTypes.CreateTinkeringTool);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFinishBarber(in BarberAppearance appearance) => Sent(MessageOpcodes.GameAction, GameActionTypes.FinishBarber);
+
+    // The support pages.
+
+    public OutboundTicket SendPingRequest() => Sent(MessageOpcodes.GameAction, GameActionTypes.PingRequest);
+
+    public OutboundTicket SendAbuseLogRequest(ReadOnlySpan<char> name, uint status, ReadOnlySpan<char> complaint) => Sent(MessageOpcodes.GameAction, GameActionTypes.AbuseLogRequest);
+
     /// <inheritdoc/>
     public OutboundTicket SendTeleToHouse() => Sent(MessageOpcodes.GameAction, GameActionTypes.TeleToHouse);
+
+    // Secure trade.
+
+    /// <inheritdoc/>
+    public OutboundTicket SendOpenTradeNegotiations(uint partner) => Sent(MessageOpcodes.GameAction, GameActionTypes.OpenTradeNegotiations);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendCloseTradeNegotiations() => Sent(MessageOpcodes.GameAction, GameActionTypes.CloseTradeNegotiations);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendAddToTrade(uint item, uint slot) => Sent(MessageOpcodes.GameAction, GameActionTypes.AddToTrade);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendAcceptTrade(TradeAcceptBlock block) => Sent(MessageOpcodes.GameAction, GameActionTypes.AcceptTrade);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendDeclineTrade() => Sent(MessageOpcodes.GameAction, GameActionTypes.DeclineTrade);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendResetTrade() => Sent(MessageOpcodes.GameAction, GameActionTypes.ResetTrade);
+
+    // Chess (the mini-game page).
+
+    public OutboundTicket SendChessJoin(uint board) => Sent(MessageOpcodes.GameAction, GameActionTypes.ChessJoin);
+
+    public OutboundTicket SendChessQuit() => Sent(MessageOpcodes.GameAction, GameActionTypes.ChessQuit);
+
+    public OutboundTicket SendChessMove(int x0, int y0, int x1, int y1) => Sent(MessageOpcodes.GameAction, GameActionTypes.ChessMove);
+
+    public OutboundTicket SendChessMovePass() => Sent(MessageOpcodes.GameAction, GameActionTypes.ChessMovePass);
+
+    public OutboundTicket SendChessStalemate(bool on) => Sent(MessageOpcodes.GameAction, GameActionTypes.ChessStalemate);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendAbandonContract(uint contractId) => Sent(MessageOpcodes.GameAction, GameActionTypes.AbandonContract);
+
+    // Retail-gap S08: the social page.
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipCreate(string name, bool shareXp) => Sent(MessageOpcodes.GameAction, GameActionTypes.FellowshipCreate);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipQuit(bool disband) => Sent(MessageOpcodes.GameAction, GameActionTypes.FellowshipQuit);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipDismiss(uint guid) => Sent(MessageOpcodes.GameAction, GameActionTypes.FellowshipDismiss);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipRecruit(uint guid) => Sent(MessageOpcodes.GameAction, GameActionTypes.FellowshipRecruit);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipUpdateRequest(bool panelOpen) => Sent(MessageOpcodes.GameAction, GameActionTypes.FellowshipUpdateRequest);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipAssignNewLeader(uint guid) => Sent(MessageOpcodes.GameAction, GameActionTypes.FellowshipAssignNewLeader);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipChangeOpenness(bool open) => Sent(MessageOpcodes.GameAction, GameActionTypes.FellowshipChangeOpenness);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendAddFriend(string name) => Sent(MessageOpcodes.GameAction, GameActionTypes.AddFriend);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendRemoveFriend(uint friendId) => Sent(MessageOpcodes.GameAction, GameActionTypes.RemoveFriend);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendRemoveAllFriends() => Sent(MessageOpcodes.GameAction, GameActionTypes.RemoveAllFriends);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendSetDisplayCharacterTitle(uint title) => Sent(MessageOpcodes.GameAction, GameActionTypes.SetDisplayCharacterTitle); // retail-gap S15
 
     /// <inheritdoc/>
     public OutboundTicket SendEmote(ReadOnlySpan<char> text) => Sent(MessageOpcodes.GameAction, GameActionTypes.Emote);
 
     public OutboundTicket SendSetInscription(uint item, ReadOnlySpan<char> inscription) => Sent(MessageOpcodes.GameAction, GameActionTypes.SetInscription);
+
+    public OutboundTicket SendBookData(uint book) => Sent(MessageOpcodes.GameAction, GameActionTypes.BookData); // retail-gap S12
+
+    public OutboundTicket SendBookModifyPage(uint book, int page, ReadOnlySpan<char> text) => Sent(MessageOpcodes.GameAction, GameActionTypes.BookModifyPage);
+
+    public OutboundTicket SendBookAddPage(uint book) => Sent(MessageOpcodes.GameAction, GameActionTypes.BookAddPage);
+
+    public OutboundTicket SendBookDeletePage(uint book, int page) => Sent(MessageOpcodes.GameAction, GameActionTypes.BookDeletePage);
+
+    public OutboundTicket SendBookPageData(uint book, int page) => Sent(MessageOpcodes.GameAction, GameActionTypes.BookPageData);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendCommandAction(CommandAction action) => Sent(MessageOpcodes.GameAction, action.Opcode); // S05
+
+    /// <inheritdoc/>
+    public OutboundTicket SendTurbineChat(uint contextId, uint room, uint chatType, uint sender, ReadOnlySpan<char> text) => Sent(MessageOpcodes.TurbineChat, 0); // S05
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFriendsOld(uint command, string player) => Sent(MessageOpcodes.FriendsOld, 0);
 
     /// <inheritdoc/>
     public OutboundTicket SendSetAfkMode(bool afk) => Sent(MessageOpcodes.GameAction, GameActionTypes.SetAfkMode);

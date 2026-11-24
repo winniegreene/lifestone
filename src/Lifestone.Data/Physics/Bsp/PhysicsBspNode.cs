@@ -201,7 +201,13 @@ public class PhysicsBspNode
     /// centre's side is searched first, the negative side only for a centre strictly behind the plane (ACE also takes a
     /// centre on the plane to the negative side).
     /// </summary>
-    internal virtual bool SphereIntersectsSolidPoly(in PhysSphere checkPos, float radius, ref bool centerSolid, ref PhysPolygon? hitPoly, bool centerCheck)
+    /// <param name="checkPos">The sphere, in this tree's space.</param>
+    /// <param name="radius">The radius the splitting planes are tested with.</param>
+    /// <param name="centerSolid">Set when the centre is in a solid leaf.</param>
+    /// <param name="hitPoly">The polygon touched, if any.</param>
+    /// <param name="centerCheck">True when the centre test is on.</param>
+    /// <param name="aceOnPlaneNegative">Test-only: ACE's reading (<see cref="PhysicsCompat.BspCentreOnPlaneGoesNegative"/>).</param>
+    internal virtual bool SphereIntersectsSolidPoly(in PhysSphere checkPos, float radius, ref bool centerSolid, ref PhysPolygon? hitPoly, bool centerCheck, bool aceOnPlaneNegative = false)
     {
         if (!BoundingSphere.Intersects(checkPos))
         {
@@ -212,28 +218,28 @@ public class PhysicsBspNode
         var reach = radius - PhysicsGlobals.Epsilon;
         if (distance >= reach)
         {
-            return PosNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, centerCheck);
+            return PosNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, centerCheck, aceOnPlaneNegative);
         }
 
         if (distance <= -reach)
         {
-            return NegNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, centerCheck);
+            return NegNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, centerCheck, aceOnPlaneNegative);
         }
 
-        if (distance < 0.0f)
+        if (aceOnPlaneNegative ? distance <= 0.0f : distance < 0.0f)
         {
-            NegNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, centerCheck);
+            NegNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, centerCheck, aceOnPlaneNegative);
             if (hitPoly is null)
             {
-                return PosNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, false);
+                return PosNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, false, aceOnPlaneNegative);
             }
         }
         else
         {
-            PosNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, centerCheck);
+            PosNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, centerCheck, aceOnPlaneNegative);
             if (hitPoly is null)
             {
-                return NegNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, false);
+                return NegNode!.SphereIntersectsSolidPoly(checkPos, radius, ref centerSolid, ref hitPoly, false, aceOnPlaneNegative);
             }
         }
 
@@ -389,7 +395,7 @@ public sealed class PhysicsBspLeaf : PhysicsBspNode
 
         foreach (var candidate in _polygons)
         {
-            if (candidate.WalkableHitsSphere(path, validPos, up) && candidate.CheckSmallWalkable(validPos, up))
+            if (candidate.WalkableHitsSphere(path, validPos, up) && candidate.CheckSmallWalkable(validPos, up, path.Compat.CheckWalkableStopsAtFirstOutsideEdge))
             {
                 return true;
             }
@@ -424,7 +430,7 @@ public sealed class PhysicsBspLeaf : PhysicsBspNode
     /// centre check sets <paramref name="centerSolid"/>; the first polygon the sphere touches is reported. The result is
     /// true for a hit, else the centre-solid flag.
     /// </summary>
-    internal override bool SphereIntersectsSolidPoly(in PhysSphere checkPos, float radius, ref bool centerSolid, ref PhysPolygon? hitPoly, bool centerCheck)
+    internal override bool SphereIntersectsSolidPoly(in PhysSphere checkPos, float radius, ref bool centerSolid, ref PhysPolygon? hitPoly, bool centerCheck, bool aceOnPlaneNegative = false)
     {
         if (_polygons.Length == 0)
         {

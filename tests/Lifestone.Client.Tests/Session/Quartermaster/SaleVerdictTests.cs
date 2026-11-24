@@ -42,6 +42,12 @@ public sealed class SaleVerdictTests
 
         public HashSet<uint> Leather { get; } = [];
 
+        /// <summary>The standing keeps' reasons by weenie class, as <see cref="OrderKeeps.ReasonOf"/> answers them.</summary>
+        public Dictionary<uint, string> Keeps { get; } = [];
+
+        /// <summary>The owner's pins by guid, as <see cref="Wardrobe.IsPinned"/> answers them.</summary>
+        public HashSet<uint> Pins { get; } = [];
+
         public Dictionary<uint, string> Scrolls { get; } = [];
 
         public SaleMemory Memory { get; } = new();
@@ -67,6 +73,8 @@ public sealed class SaleVerdictTests
             Packs = Packs,
             LeatherKeeps = Leather.Contains,
             DrinkSurplus = Surplus.Contains,
+            OrderKept = w => Keeps.GetValueOrDefault(w),
+            OrderPinned = Pins.Contains,
             Component = (_, o) => FociComponents.Judge(o.Weenie.WeenieClassId, o.ItemType, AllFoci, new Dictionary<uint, int> { [LeadScarab] = 1 }, Den.Supplies.StockOf(o.Weenie.WeenieClassId) is not null),
         };
     }
@@ -109,6 +117,7 @@ public sealed class SaleVerdictTests
     [
         // part 1: the sale's rows, in their order
         new("side-pack-held", PackAction.Keep, SaleStep.SidePack, _ => Item(1, 9001, "Ruby", Gem, 500), InSidePack: true),
+        new("order-protected", PackAction.Keep, SaleStep.OrderKept, t => { t.Keeps[2394] = "keep 2394 (3) by o1"; return Item(52, 2394, "Black Garnet", Gem, 373); }, Detail: "kept by an order: keep 2394 (3) by o1"), // the table would sell it as a trade good
         new("gear-caster-kept", PackAction.Keep, SaleStep.KeptAside, t => { t.CasterNeeds[2] = "the floor's spare"; return Item(2, 2472, "Wand", Caster, 200); }, Detail: "her gear rules need it: the floor's spare"),
         new("kept-aside-match", PackAction.Keep, SaleStep.KeptAside, t => { t.Appraisals[3] = Appraised(3, spells: MajorFocus); return Item(3, 9003, "Ring of Focus", Jewelry, 700); }),
         new("quest-item", PackAction.Keep, SaleStep.KeptAside, _ => Item(4, QuestWcid, "Quest Thing", Misc, 100), Detail: "quest item: a hunt-until, expected or done item of a quest file"),
@@ -141,7 +150,8 @@ public sealed class SaleVerdictTests
         new("self-buff-gem", PackAction.Keep, SaleStep.Unsellable, _ => Item(29, 31000, "Blackmoor's Favor", Gem, 0), Detail: "value 0"),
         new("value-zero-attuned", PackAction.Keep, SaleStep.Unsellable, t => { t.Appraisals[30] = Appraised(30, attuned: 1); return Item(30, 9030, "Bound Token", Misc, 0); }, Detail: "value 0"),
         new("value-zero-gear", PackAction.Keep, SaleStep.Unsellable, _ => Item(31, 9031, "Pathwarden Sash", Clothing, 0), Detail: "value 0"),
-        new("value-zero-drop", PackAction.Drop, SaleStep.Unsellable, _ => Item(32, 12711, "Oil of Rendering", Misc, 0), Detail: "value 0"),
+        new("value-zero-drop", PackAction.Drop, SaleStep.Unsellable, _ => Item(32, 9032, "Broken Trinket", Misc, 0), Detail: "value 0"),
+        new("academy-oil", PackAction.Keep, SaleStep.Unsellable, _ => Item(50, 12711, "Oil of Rendering", Misc, 0), Detail: "value 0"), // M6 sprint (m6-drop-refused): kept aside for the Training Wand; ACE refuses its drop
         new("healing-kits", PackAction.Sell, SaleStep.Table, _ => Item(33, 630, "Gifted Healing Kit", Misc, 120)),
         new("healing-kits", PackAction.Sell, SaleStep.Table, _ => Item(34, 629, "Adept Healing Kit", Misc, 50), InSidePack: true), // one of the three kinds the sale reads in a side pack
         new("essences", PackAction.Sell, SaleStep.Table, _ => Item(35, 49422, "Acid Spectre Essence (80)", Misc, 5000)),
@@ -161,6 +171,9 @@ public sealed class SaleVerdictTests
         new("retained-kept", PackAction.Keep, SaleStep.Unsellable, _ => Item(47, 9047, "Retained Ring", Jewelry, 40, flags: VendorStock.RetainedFlag), Detail: "retained"),
         new("gear-caster-kept", PackAction.Keep, SaleStep.Unsellable, t => { t.FloorCasters.Add(48); return Item(48, 9048, "Odd Baton", Melee, 300); }, Detail: "floor caster"), // the last guard: a piece the caster verdicts keep that is no caster by type
         new("unsellable-class", PackAction.Keep, SaleStep.Unsellable, _ => Item(49, VendorStock.BreadWcid, "Bread", 0x20, 5), Detail: "unsellable class"), // M6 16 E5c2: ACE refuses the class whatever the mask
+
+        // part 4 (M6 sprint, m6-drop-refused): a drop row's guard: an item its appraisal reads attuned is never offered to ACE's drop, which refuses it
+        new("attuned-no-drop", PackAction.Keep, SaleStep.Unsellable, t => { t.Appraisals[51] = Appraised(51, attuned: 1); return Item(51, 20646, "Ust", 0x20000000, 10); }, Detail: "attuned"),
     ];
 
     public static TheoryData<int> CaseIndexes() => [.. Enumerable.Range(0, Cases.Length)];
@@ -193,6 +206,10 @@ public sealed class SaleVerdictTests
 
         Assert.Equal(rows, Cases.Select(c => c.Rule).Distinct().Order(StringComparer.Ordinal));
 
+        // the standing keep's row is a keep of the quest class, and its case is in the table
+        Assert.Equal((PackClass.Quest, PackAction.Keep), (PackRuleBook.Of("order-protected").Class, PackRuleBook.Of("order-protected").Action));
+        Assert.Contains(Cases, c => c.Rule == "order-protected");
+
         // the two rows the cases leave out, by name: the sale keeps every container before the table is asked (it passes no "spare" fact), and an unread spellbook keeps every component
         var trip = new Trip();
         Assert.Equal("containers-in-use", SaleVerdict.Of(60, Item(60, 9060, "Sack", Container, 65), false, trip.Book).Rule);
@@ -200,6 +217,65 @@ public sealed class SaleVerdictTests
         var unread = trip.Book with { Component = (_, o) => FociComponents.Judge(o.Weenie.WeenieClassId, o.ItemType, true, new Dictionary<uint, int>()) };
         var pea = SaleVerdict.Of(61, Item(61, SilverPea, "Silver Pea", FociComponents.ComponentType, 25000), false, unread);
         Assert.Equal((FociComponents.RuleBookUnread, SaleStep.ComponentKept), (pea.Rule, pea.Step));
+    }
+
+    [Fact]
+    public void A_pinned_piece_she_does_not_wear_is_held_from_the_sale_by_its_guid_in_the_keeps_row_and_its_twin_is_not()
+    {
+        // docs/instructions.md section 4, "Pins and keeps": a pin is the owner's word that the piece is wanted, so a pinned piece not worn is no loot. Every guid and wcid is a test argument.
+        var trip = new Trip();
+        var caster = Item(140, 9140, "Sceptre", Caster, 5658);
+        var loot = Item(141, 3828, "Flaming Khanjar", Melee, 2740);
+        var twin = Item(142, 3828, "Flaming Khanjar", Melee, 2740);
+        var inSide = Item(143, 9143, "Ruby", Gem, 500);
+        Assert.Equal(["gear-loot", "gear-loot"], new[] { caster, loot }.Select(o => SaleVerdict.Of(o.Guid, o, false, trip.Book).Rule)); // today's rows with no pin
+
+        trip.Pins.UnionWith([140, 141, 143]);
+        foreach (var o in new[] { caster, loot })
+        {
+            var kept = SaleVerdict.Of(o.Guid, o, false, trip.Book);
+            Assert.Equal(("order-protected", PackAction.Keep, SaleStep.OrderKept), (kept.Rule, kept.Action, kept.Step));
+            Assert.Equal(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"kept by an order: pin 0x{o.Guid:X8}"), kept.Detail);
+            Assert.False(SaleVerdict.WillSell(o.Guid, o, false, trip.Book));
+        }
+
+        Assert.Equal("gear-loot", SaleVerdict.Of(142, twin, false, trip.Book).Rule); // a pin names one piece, not its weenie
+        Assert.Equal("side-pack-held", SaleVerdict.Of(143, inSide, true, trip.Book).Rule); // the side pack's row first
+    }
+
+    [Fact]
+    public void A_standing_keep_keeps_every_kind_it_names_straight_after_the_side_pack_row_and_with_none_every_answer_is_todays()
+    {
+        // docs/instructions.md section 4, "Pins and keeps": the order-protected row stands after side-pack-held and before every other row. Every wcid, guid and reason is a test argument.
+        var trip = new Trip();
+        var loot = Item(130, 3828, "Flaming Khanjar", Melee, 2740);
+        var caster = Item(131, 9131, "Sceptre", Caster, 5658);
+        var drink = Item(132, 27319, "Health Tincture", Misc, 6500);
+        var stock = Item(133, LockpickLine, "Superb Lockpick", 0x4000, 1200);
+        var inSide = Item(134, 9134, "Ruby", Gem, 500);
+        trip.Surplus.Add(132); // the budget cut the drink's stack
+
+        var before = new[] { loot, caster, drink, stock }.Select(o => SaleVerdict.Of(o.Guid, o, false, trip.Book).Rule).ToList();
+        var sideBefore = SaleVerdict.Of(134, inSide, true, trip.Book).Rule;
+        Assert.Equal(["gear-loot", "gear-loot", "drinks-surplus", "supplies-stock"], before); // today's rows with no keep
+        Assert.Equal("side-pack-held", sideBefore);
+
+        foreach (var o in new[] { loot, caster, drink, stock, inSide })
+        {
+            trip.Keeps[o.Weenie.WeenieClassId] = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"keep {o.Weenie.WeenieClassId} (1) by o1");
+        }
+
+        foreach (var o in new[] { loot, caster, drink, stock })
+        {
+            var kept = SaleVerdict.Of(o.Guid, o, false, trip.Book);
+            Assert.Equal(("order-protected", PackAction.Keep, SaleStep.OrderKept), (kept.Rule, kept.Action, kept.Step));
+            Assert.Equal(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"kept by an order: keep {o.Weenie.WeenieClassId} (1) by o1"), kept.Detail);
+            Assert.False(SaleVerdict.WillSell(o.Guid, o, false, trip.Book));
+        }
+
+        Assert.Equal("side-pack-held", SaleVerdict.Of(134, inSide, true, trip.Book).Rule); // the side pack's row first
+        var other = Item(135, 2394, "Black Garnet", Gem, 373);
+        Assert.Equal(("trade-goods", PackAction.Sell), (SaleVerdict.Of(135, other, false, trip.Book).Rule, SaleVerdict.Of(135, other, false, trip.Book).Action)); // a weenie no keep names: today's row
     }
 
     [Fact]
@@ -251,10 +327,10 @@ public sealed class SaleVerdictTests
         var boxPea = SaleVerdict.Of(84, Item(84, SilverPea, "Silver Pea", FociComponents.ComponentType | Container, 25000), false, trip.Book);
         Assert.Equal(("containers-in-use", SaleStep.Table), (boxPea.Rule, boxPea.Step));
 
-        // an attuned piece on a keep or drop row keeps that row's name and action; the guard's word is the detail
+        // an attuned piece on a keep row keeps that row's name and action; the guard's word is the detail. On a drop row it is kept by the drop's guard (M6 sprint, m6-drop-refused: ACE refuses an attuned item's drop)
         trip.Appraisals[85] = Appraised(85, attuned: 1);
         var tool = SaleVerdict.Of(85, Item(85, 20646, "Ust", 0x20000000, 10), false, trip.Book);
-        Assert.Equal(("tinkering-tool", PackAction.Drop, SaleStep.Unsellable, "attuned"), (tool.Rule, tool.Action, tool.Step, tool.Detail));
+        Assert.Equal(("attuned-no-drop", PackAction.Keep, SaleStep.Unsellable, "attuned"), (tool.Rule, tool.Action, tool.Step, tool.Detail));
 
         // the guards' order: worn, no value, attuned, retained, the gear rules' caster
         trip.Appraisals[86] = Appraised(86, attuned: 1, retained: true);

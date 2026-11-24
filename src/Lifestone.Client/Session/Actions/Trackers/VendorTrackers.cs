@@ -193,6 +193,9 @@ internal abstract class TradeTracker : VendorLaneTracker
     private readonly List<uint> _removedGuids = [];
     private bool _failed;
     private int _coinsBefore;
+    private uint _currency;
+    private long _currencyBefore;
+    private string _currencyName = "pyreals";
     private long _predicted = -1;
     private string? _note;
     private VendorTradeResult? _result;
@@ -232,6 +235,16 @@ internal abstract class TradeTracker : VendorLaneTracker
         _failed = false;
         _result = null;
         _coinsBefore = api.State.Self.Qualities.CoinValue;
+        _currency = 0;
+        _currencyName = "pyreals";
+        if (IsBuy && api.State.Vendor is { AlternateCurrencyWcid: not 0 } stock && stock.Vendor == Vendor)
+        {
+            // Retail-gap S11: an alternate-currency vendor's buy is paid in its currency (ACE Vendor.BuyItems_ValidateTransaction, TryConsumeFromInventoryWithNetworking), counted as ACE counts it.
+            _currency = stock.AlternateCurrencyWcid;
+            _currencyBefore = VendorStock.HeldCurrency(api.State, _currency);
+            _currencyName = stock.AlternateCurrencyPluralName.Length > 0 ? stock.AlternateCurrencyPluralName : "currency items (wcid " + ActionText.Count(_currency) + ")";
+        }
+
         _predicted = Predict(api, out _note);
         Transmit(session!);
         return null;
@@ -305,7 +318,7 @@ internal abstract class TradeTracker : VendorLaneTracker
     // M5 7 D141: the typed reason of a vendor's 00A0, from the shortfall the prediction names or ACE's words (Vendor.cs 492-499 @95ef426d); none when neither says.
     private ActionReason RefusedReason()
     {
-        if (IsBuy && Text is null && _predicted >= 0 && _predicted > _coinsBefore)
+        if (IsBuy && Text is null && _predicted >= 0 && _predicted > PurseBefore)
         {
             return ActionReason.NotEnoughCoin;
         }
@@ -325,13 +338,16 @@ internal abstract class TradeTracker : VendorLaneTracker
             return text;
         }
 
-        if (IsBuy && _predicted >= 0 && _predicted > _coinsBefore)
+        if (IsBuy && _predicted >= 0 && _predicted > PurseBefore)
         {
-            return "no reason given (too few pyreals: the price is " + ActionText.Count(_predicted) + " and the player holds " + ActionText.Count(_coinsBefore) + "; ACE sends no text for it)";
+            return "no reason given (too few " + _currencyName + ": the price is " + ActionText.Count(_predicted) + " and the player holds " + ActionText.Count(PurseBefore) + "; ACE sends no text for it)";
         }
 
         return "no reason given";
     }
+
+    // What the buy is paid from at the send: the pyreals, or the vendor's alternate currency (retail-gap S11).
+    private long PurseBefore => _currency != 0 ? _currencyBefore : _coinsBefore;
 
     /// <summary>The prediction made at the send, or -1.</summary>
     protected long Predicted => _predicted;
@@ -353,7 +369,7 @@ internal abstract class TradeTracker : VendorLaneTracker
     {
         var predicted = SettledPrediction(out var refusedNote);
         var after = api.State.Self.Qualities.CoinValue;
-        long actual = IsBuy ? (long)_coinsBefore - after : (long)after - _coinsBefore;
+        long actual = _currency != 0 ? _currencyBefore - VendorStock.HeldCurrency(api.State, _currency) : IsBuy ? (long)_coinsBefore - after : (long)after - _coinsBefore;
         var warn = new List<string>();
         if (predicted < 0)
         {
@@ -361,7 +377,7 @@ internal abstract class TradeTracker : VendorLaneTracker
         }
         else if (actual != predicted)
         {
-            warn.Add("the pyreals " + (IsBuy ? "paid" : "received") + " are " + ActionText.Count(actual) + " but the 0062's rates predict " + ActionText.Count(predicted));
+            warn.Add("the " + _currencyName + " " + (IsBuy ? "paid" : "received") + " are " + ActionText.Count(actual) + " but the 0062's rates predict " + ActionText.Count(predicted));
         }
 
         if (arrived < _announced.Count)
@@ -381,8 +397,8 @@ internal abstract class TradeTracker : VendorLaneTracker
         }
 
         var warning = warn.Count == 0 ? null : string.Join("; ", warn);
-        _result = new VendorTradeResult(IsBuy, predicted, actual, _announced.Count, arrived, warning);
-        var detail = Verb + " of " + ActionText.Count(ItemCount) + " item(s): " + ActionText.Count(actual) + " pyreals " + (IsBuy ? "paid" : "received") +
+        _result = new VendorTradeResult(IsBuy, predicted, actual, _announced.Count, arrived, warning, _currency);
+        var detail = Verb + " of " + ActionText.Count(ItemCount) + " item(s): " + ActionText.Count(actual) + " " + _currencyName + " " + (IsBuy ? "paid" : "received") +
             (warning is null ? " (as predicted)" : "; WARN: " + warning) +
             (_removed > 0 ? "; " + ActionText.Count(_removed) + " item(s) left the pack" : string.Empty) +
             (_note is null ? string.Empty : "; " + _note) +
@@ -424,7 +440,7 @@ internal sealed class BuyTracker(VendorTradeHandle handle, uint vendor, IReadOnl
     /// <remarks>
     /// M5 7 D141's before-check, with the vendor's stock open in the model (without it there is no price to compare and the server judges): the pyreals cover the price the 0062's rates predict (ACE refuses a
     /// shortfall with a bare 00A0, <c>Vendor.cs</c> 546-552), and the packs have the free slots the rows need (ACE's <c>ItemsToReceive</c>: a stack per max stack size, an item each for what does not stack; a
-    /// pack bought is left out). An alternate currency is not checked.
+    /// pack bought is left out). An alternate-currency vendor's price is checked against the currency the player holds (<see cref="VendorStock.HeldCurrency"/>, ACE's <c>GetNumInventoryItemsOfWCID</c>; retail-gap S11).
     /// </remarks>
     internal override string? Refusal(ActionApi api) => base.Refusal(api) ?? Shortfall(api);
 
@@ -455,6 +471,13 @@ internal sealed class BuyTracker(VendorTradeHandle handle, uint vendor, IReadOnl
         {
             return Refuse(ActionReason.NotEnoughCoin, "not enough pyreals: the buy costs " + ActionText.Count(price) + " at the 0062's rates and the player holds " + ActionText.Count(coins));
         }
+
+        if (stock.AlternateCurrencyWcid != 0 && api.State.Self.Inventory.IsKnown && VendorStock.HeldCurrency(api.State, stock.AlternateCurrencyWcid) is var held && price > held)
+        {
+            var name = stock.AlternateCurrencyPluralName.Length > 0 ? stock.AlternateCurrencyPluralName : "currency items";
+            return Refuse(ActionReason.NotEnoughCoin, "not enough " + name + ": the buy costs " + ActionText.Count(price) + " and the player holds " + ActionText.Count(held));
+        }
+
 
         if (slots > 0 && Quartermaster.PackView.AllPacksLessFociFree(api.State) is { } free && slots > free)
         {

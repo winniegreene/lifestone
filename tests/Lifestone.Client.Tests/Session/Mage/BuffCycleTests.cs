@@ -26,10 +26,21 @@ public sealed class BuffCycleTests(Xunit.Abstractions.ITestOutputHelper output)
 
     private sealed class Rig
     {
-        public Rig(uint mana = 426, uint stamina = 275, BuffOptions? options = null, int manaSeed = ScriptedCaster.DefaultManaSeed)
+        /// <param name="lineSeconds">m6-one-home-pass: null, the table's own durations; else every buff spell that lasts longer lasts this long (both in the cycle's table and in the scripted ACE's answers), as a climber's own level VI lines do.</param>
+        public Rig(uint mana = 426, uint stamina = 275, BuffOptions? options = null, int manaSeed = ScriptedCaster.DefaultManaSeed, double? lineSeconds = null)
         {
             R = new WorldActionRig();
             Caster = new ScriptedCaster(R, mana, stamina, manaSeed);
+            if (lineSeconds is { } seconds)
+            {
+                foreach (var (id, info) in Caster.Table.ToArray())
+                {
+                    Caster.Table[id] = info.Duration > seconds ? info with { Duration = seconds } : info;
+                }
+
+                R.Spells([.. Caster.Table.Values]);
+            }
+
             Options = options ?? new BuffOptions();
             Cycle = new BuffCycle(R.Api, R.H.State, Caster.Table, Options, R.H.Log);
         }
@@ -694,6 +705,79 @@ public sealed class BuffCycleTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(recast, t.BuffCasts(answered).Select(c => c.Line).Distinct().Count());
         Assert.Equal(24, t.Cycle.Result.Active);
         Assert.Contains(t.R.H.Log.Lines, l => l.Contains($"cycle starts: 24 lines, margin {startMargin ?? 300:0} s", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// m6-one-home-pass (sprint run 11, 2026-11-21 UTC: the gate recast's pass at home ended at 14:42:23.735, her own pass at home began at 14:42:23.752 and recast the same 11 lines, every chat line "refreshing ..."; again at
+    /// 15:40:36, 16:39:55 and 17:39:45): two start passes on one buffed mage with the autopilot's margin (one buff cycle, 2,700 s), over lines that last one buff cycle, as her own level VI lines do. <paramref name="gap"/> 37 s
+    /// apart, the second casts nothing: every line stands by its own spell with more than a fresh cast's 2,700 s less the 300 s re-buff margin, each is named once by its check before with its time left, and the check after reads
+    /// them all up. 1,000 s apart (D126 (a)'s own case), every line is recast, as before. With the fix off (the start margin alone), the 37 s case recasts all 24.
+    /// </summary>
+    [Theory]
+    [InlineData(37, 0)]
+    [InlineData(1000, 24)]
+    public void M6_one_home_pass_a_start_pass_right_after_another_casts_no_line_that_stands_and_names_each_once(double gap, int recast)
+    {
+        var t = new Rig(options: new BuffOptions { StartMarginSeconds = BuffOptions.OneBuffCycleSeconds }, lineSeconds: BuffOptions.OneBuffCycleSeconds);
+        Assert.True(t.Cycle.Start(t.Now));
+        Assert.Equal(BuffStatus.Done, t.Run());
+        var first = t.Cycle.Result!;
+        output.WriteLine(first.Fields);
+        Assert.Equal(24, first.Active);
+        Assert.Equal(0, first.LeftStanding); // a bare mage: nothing stands, so nothing is named
+
+        t.R.Tick(gap);
+        var answered = t.Caster.Answered.Count;
+        var logged = t.R.H.Log.Lines.Count;
+        Assert.True(t.Cycle.Start(t.Now));
+        Assert.Equal(BuffStatus.Done, t.Run());
+        var second = t.Cycle.Result!;
+        output.WriteLine(second.Fields);
+        var lines = t.R.H.Log.Lines.Skip(logged).ToList();
+        foreach (var line in lines.Where(l => l.Contains("(m6-one-home-pass)", StringComparison.Ordinal)).Take(3))
+        {
+            output.WriteLine(line);
+        }
+
+        Assert.Equal(recast, t.BuffCasts(answered).Select(c => c.Line).Distinct().Count());
+        Assert.Equal(24, second.Active);
+        Assert.Equal(24 - recast, second.LeftStanding);
+        var before = lines.Where(l => l.Contains("buff: pass: check before (m6-one-home-pass): ", StringComparison.Ordinal)).ToList();
+        Assert.Equal(24 - recast, before.Count); // once a pass for each line left standing
+        Assert.Equal(before.Count, before.Select(l => l[..l.IndexOf(" stands at level ", StringComparison.Ordinal)]).Distinct().Count());
+        if (recast == 0)
+        {
+            Assert.All(before, l => Assert.Matches(@" stands at level VII with 2\d\d\d s left, over the 2400 s this start pass needs \(the least of its 2700 s margin and a fresh .+'s 2700 s less the 300 s re-buff margin\): not cast again$", l));
+            Assert.Single(lines, l => l.Contains("buff: pass: check after (m6-one-home-pass): the 24 line(s) this pass left standing are all up at its end, the least ", StringComparison.Ordinal) && l.EndsWith("; 0 line(s) cast", StringComparison.Ordinal));
+        }
+        else
+        {
+            Assert.DoesNotContain(lines, l => l.Contains("check after (m6-one-home-pass)", StringComparison.Ordinal)); // nothing was left standing, so there is nothing to read again
+        }
+    }
+
+    /// <summary>
+    /// m6-home-pass-mana (the owner's ruling of 2026-11-22): the home station's mana need rests on the pass's own reading of what it would cast (<see cref="BuffCycle.PassCastsNow(double, List{string}, double)"/>), so that reading takes
+    /// section 144's start rule as the pass does (<c>BeginLine</c>): 37 s after a start pass over lines that last 2,700 s, each stands with 2,663 s left, over the 2,400 s a start pass needs of it, and none is due though each is under the
+    /// 2,700 s margin (the reading before this rule, on the margin alone, named all 24). 400 s after, each has 2,300 s left, under the 2,400 s: all 24 are about to be due and named, as the pass then casts them (the theory above).
+    /// </summary>
+    [Fact]
+    public void M6_home_pass_mana_the_pass_reading_at_the_start_margin_reads_the_start_rule_as_the_pass_does()
+    {
+        var t = new Rig(options: new BuffOptions { StartMarginSeconds = BuffOptions.OneBuffCycleSeconds }, lineSeconds: BuffOptions.OneBuffCycleSeconds);
+        Assert.True(t.Cycle.Start(t.Now));
+        Assert.Equal(BuffStatus.Done, t.Run());
+        Assert.Equal(24, t.Cycle.Result!.Active);
+        var into = new List<string>();
+
+        t.R.Tick(37);
+        Assert.Equal(0, t.Cycle.PassCastsNow(t.Now, into)); // the cycle's own start margin, 2,700 s
+        Assert.Equal(0, t.Cycle.PassCastsNow(t.Now, into, BuffOptions.OneBuffCycleSeconds)); // the home station's, asked by name
+        Assert.Empty(into);
+
+        t.R.Tick(400 - 37);
+        Assert.Equal(24, t.Cycle.PassCastsNow(t.Now, into, BuffOptions.OneBuffCycleSeconds));
+        Assert.Equal(24, into.Distinct().Count());
     }
 
     [Fact]

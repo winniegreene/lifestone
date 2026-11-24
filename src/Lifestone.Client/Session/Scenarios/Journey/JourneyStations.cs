@@ -115,11 +115,6 @@ public static class JourneyStations
             options = options with { InFightPotion = true }; // the owner's call (m4-hunt-infight-heal): on in a journey unless the command line says otherwise
         }
 
-        if (CharacterPolicy.For(plan.Character).LiesToRest && !parsed.Any(a => a.Name == "--vitals-rest-posture"))
-        {
-            options = options with { Posture = RestPosture.Lie }; // M6 7 AN (the owner, 2026-11-06): she lies down to recharge, where nothing is awake within reach (VitalsKeeper.CreatureAwakeNear)
-        }
-
         // The fighters cast their heals and transfers through their caster swap (P5a C1b); the mage (no fighter template) casts with its own wand: null.
         var swap = CasterSwap.ForCharacter(plan.Character, session.Actions, session.State, log);
         log.Info(JourneyVerdict.LogCategory, $"journey keeper: {plan.Character}, infight_potion={(options.InFightPotion ? "on" : "off")}, caster_swap={(swap is null ? "none" : "yes")}");
@@ -205,6 +200,20 @@ public static class JourneyStations
     /// <param name="ground">The journey's ground.</param>
     internal static Mage.BuffOptions FieldOptions(StationSpec spec, Mage.BuffOptions options, Grounds.HuntingGround ground) =>
         spec.Arguments.ContainsKey(FieldArgument) ? options with { FieldDamageTypes = Mage.ArmourBanes.FieldMask(ground) } : options;
+
+    /// <summary><paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="StationSpec.BesideBot"/>, the lines of the bot's profile of that word are left to the round; a word the bot does not know fails at once by name.</summary>
+    /// <param name="spec">The buff station's spec.</param>
+    /// <param name="options">The station's buff options so far.</param>
+    internal static Mage.BuffOptions BesideBotOptions(StationSpec spec, Mage.BuffOptions options)
+    {
+        if (spec.BesideBot is not { } word)
+        {
+            return options;
+        }
+
+        var profile = Lifestone.ServerTools.BuffBotWire.ProfileOf(word) ?? throw new ArgumentException($"the buff spec's BesideBot '{word}' names no profile of the buff bot", nameof(spec));
+        return options with { LeftToBot = profile.Lines.Select(l => l.Line).ToHashSet(StringComparer.Ordinal) };
+    }
 
     /// <summary>
     /// The options of the den-fight station <paramref name="spec"/>: the command line's fight options <paramref name="baseline"/> without a leave on failure or at the end (the death follows in the den, lane J2b), then the spec's own arguments
@@ -754,7 +763,7 @@ public static class JourneyStations
                 StationKinds.Academy => new AcademyStation(spec.Arguments.TryGetValue(JourneyPlans.QuestArgument, out var quest) ? quest : AcademyStation.FullRouteKey),
                 StationKinds.Quest => QuestStation.Of(spec, Create), // M6 5 Q3: the quest station, its kill and hunt-until fights this factory's own den-fight
                 StationKinds.Logistics => new LogisticsStation(forced: TripForced(spec), trigger: TripTrigger(spec), resupply: new ResupplyOptions(Loot: _fight.Loot, Kept: KeptLoot, Memory: SaleMemory.Shared, Gear: _fight.Loot, AccountName: _kitAccount), accountName: _kitAccount), // M6 1 w: the login name, not the key
-                StationKinds.BuyTrip => new BuyTripStation(back: !spec.Arguments.ContainsKey(BuyTripStation.NoBackArgument), accountName: _kitAccount),
+                StationKinds.BuyTrip => new BuyTripStation(back: !spec.Arguments.ContainsKey(BuyTripStation.NoBackArgument), accountName: _kitAccount, fee: spec.Arguments.ContainsKey(BuyTripStation.FeeArgument)),
                 StationKinds.RungChange => RungChangeStation.FromArguments(spec.Arguments), // M6 4 t2; M6 6 C2: the direction and stop_at=
                 StationKinds.Villa => Housing.VillaStations.Create(spec), // M6 villa: the villa's steps, called by the level up job's villa schedule
                 StationKinds.DenRun => new DenRunStation(spec.Arguments.TryGetValue(DenRunStation.GroundArgument, out var denRunGround) ? denRunGround : null), // M6 item 14: the den run
@@ -773,14 +782,14 @@ public static class JourneyStations
                 return false;
             }
 
-            return trip is JourneyPlans.TripForced or JourneyPlans.TripErrandRoom
+            return trip is JourneyPlans.TripForced or JourneyPlans.TripErrandRoom or JourneyPlans.TripTopUp
                 ? true
-                : throw new ArgumentException($"journey: the logistics station '{spec.Name}' has trip={trip}: the trip is {JourneyPlans.TripForced}, {JourneyPlans.TripErrandRoom} or {TripByCounters}");
+                : throw new ArgumentException($"journey: the logistics station '{spec.Name}' has trip={trip}: the trip is {JourneyPlans.TripForced}, {JourneyPlans.TripErrandRoom}, {JourneyPlans.TripTopUp} or {TripByCounters}");
         }
 
-        /// <summary>M6 14 sell first: the forced trip's trigger name (<c>trigger=errand-room</c>), or null for <c>trigger=forced</c>.</summary>
+        /// <summary>M6 14 sell first: the forced trip's trigger name (<c>trigger=errand-room</c>; M6 sprint <c>m6-session-top-up</c>: <c>trigger=session-top-up</c>), or null for <c>trigger=forced</c>.</summary>
         private static string? TripTrigger(StationSpec spec) =>
-            spec.Arguments.TryGetValue(JourneyPlans.TripArgument, out var trip) && trip == JourneyPlans.TripErrandRoom ? JourneyPlans.TripErrandRoom : null;
+            spec.Arguments.TryGetValue(JourneyPlans.TripArgument, out var trip) && trip is JourneyPlans.TripErrandRoom or JourneyPlans.TripTopUp ? trip : null;
 
         private string KitAccount(ILogSink? log)
         {
@@ -833,6 +842,7 @@ public static class JourneyStations
             }
 
             options = FieldOptions(spec, options, _fight.GroundProfile); // M6 14 (m6-banes): a pass in the ground leaves the banes of damage its creatures do not deal to the pass at home
+            options = BesideBotOptions(spec, options); // the owner, 2026-11-22: a pass beside the bot's round leaves the round's lines to it
 
             // The fighters' buff has no gear step (gear=n/a, P5a C4): the mage's gear token is not judged for them.
             IReadOnlyList<string> unjudged = fighter is null ? HostOnlyProblems : [.. HostOnlyProblems, "gear=n/a"];

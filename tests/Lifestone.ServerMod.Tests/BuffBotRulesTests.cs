@@ -15,14 +15,15 @@ public sealed class BuffBotRulesTests
 
     private static string Watch => File.ReadAllText(RepositoryFiles.PathOf("server", "mod", "Lifestone.ServerMod", "StartupWatch.cs"));
 
+    /// <summary>M6 item 17 (the owner's ruling of 2026-11-22: the stand-in is retired): it is placed only when the flag says on.</summary>
     [Theory]
-    [InlineData(null, true)]
-    [InlineData("", true)]
-    [InlineData("on", true)]
-    [InlineData("offf", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
     [InlineData("off", false)]
-    [InlineData(" OFF ", false)]
-    public void The_bot_is_placed_unless_the_flag_says_off(string? value, bool on) => Assert.Equal(on, BuffBotRules.IsOn(value));
+    [InlineData("offf", false)]
+    [InlineData("on", true)]
+    [InlineData(" ON ", true)]
+    public void The_stand_in_is_placed_only_when_the_flag_says_on(string? value, bool on) => Assert.Equal(on, BuffBotRules.IsOn(value));
 
     [Theory]
     [InlineData(false, true, true)] // not standing, a player in Holtburg
@@ -31,6 +32,17 @@ public sealed class BuffBotRulesTests
     [InlineData(true, false, false)]
     public void It_is_placed_when_it_does_not_stand_and_a_player_is_on_its_landblock(bool stands, bool playerOnBlock, bool place) =>
         Assert.Equal(place, BuffBotRules.PlaceNow(stands, playerOnBlock));
+
+    /// <summary>M6 item 17 R6: while the real Koji is online the stand-in is never placed, and one that stands is taken off only with its day idle (no round, credit or trip cut); offline, the placing rule is as before.</summary>
+    [Theory]
+    [InlineData(false, true, true, true, "Nothing")] // he is online: not placed though a player is in Holtburg
+    [InlineData(true, true, true, true, "TakeOff")] // it stands, idle: taken off
+    [InlineData(true, true, true, false, "Nothing")] // in a round or a trip: it finishes first
+    [InlineData(false, true, false, true, "Place")] // he is offline: placed as before
+    [InlineData(true, true, false, true, "Nothing")]
+    [InlineData(false, false, false, true, "Nothing")]
+    public void The_stand_in_yields_to_the_real_bot_while_he_is_online(bool stands, bool playerOnBlock, bool realOnline, bool idle, string keep) =>
+        Assert.Equal(Enum.Parse<BuffBotKeep>(keep), BuffBotRules.KeepNow(stands, playerOnBlock, realOnline, idle)); // the rule's type is the mod's own (internal): named here
 
     [Fact]
     public void The_bots_id_is_a_static_id_of_Holtburg_past_the_world_databases_own_and_it_stands_in_the_cell_that_holds_its_point()
@@ -229,7 +241,8 @@ public sealed class BuffBotRulesTests
         Assert.Contains("internal sealed class BuffBotBody : Creature", code, StringComparison.Ordinal);
         Assert.Contains("public override void OnActivate(WorldObject activator)", code, StringComparison.Ordinal);
         Assert.Contains("block!.EnqueueAction(new ActionEventDelegate(Place));", code, StringComparison.Ordinal);
-        Assert.Contains("BuffBotRules.PlaceNow(stands, block is not null)", code, StringComparison.Ordinal);
+        Assert.Contains("BuffBotRules.KeepNow(stands, block is not null, real is not null, Desk.Phase == BuffBotPhase.Idle)", code, StringComparison.Ordinal); // M6 item 17 R6: the placing rule, and the real bot's yield
+        Assert.Contains("PlayerManager.GetOnlinePlayer(BuffBotWire.Name)", code, StringComparison.Ordinal);
         Assert.Contains("Category = answer.GiveWcid != 0 ? EmoteCategory.Give : EmoteCategory.ReceiveTalkDirect", code, StringComparison.Ordinal);
         Assert.Contains("[PropertyBool.Attackable] = false", code, StringComparison.Ordinal);
         Assert.Contains("[PropertyBool.AllowGive] = true", code, StringComparison.Ordinal);

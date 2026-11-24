@@ -413,6 +413,38 @@ internal sealed partial class SessionMachine
         return SendAction(connection, writer);
     }
 
+    // Retail gap S09: the spellbook and component page's sends.
+
+    public OutboundTicket SendRemoveSpell(uint spellId)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendRemoveSpell");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SpellbookActionCodecs.WriteRemoveSpell(writer, connection.NextActionSequence, spellId);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendSpellbookFilter(uint filters)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendSpellbookFilter");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SpellbookActionCodecs.WriteSpellbookFilter(writer, connection.NextActionSequence, filters);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendSetDesiredComponentLevel(uint wcid, int amount)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendSetDesiredComponentLevel");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SpellbookActionCodecs.WriteSetDesiredComponentLevel(writer, connection.NextActionSequence, wcid, amount);
+        return SendAction(connection, writer);
+    }
+
     // M5 6 w2: the first retail tranche's sends, in the existing pattern (slice w1's writers).
 
     public OutboundTicket SendConfirmationResponse(uint type, uint context, bool accepted)
@@ -432,6 +464,16 @@ internal sealed partial class SessionMachine
         var connection = _connection!;
         var writer = BeginMessage();
         MagicActionCodecs.WriteSetCharacterOptions(writer, connection.NextActionSequence, block);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendSetSingleCharacterOption(uint option, bool value)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendSetSingleCharacterOption");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        MagicActionCodecs.WriteSetSingleCharacterOption(writer, connection.NextActionSequence, option, value);
         return SendAction(connection, writer);
     }
 
@@ -467,6 +509,49 @@ internal sealed partial class SessionMachine
         return SendAction(connection, writer);
     }
 
+    // Retail-gap S07 (allegiance): the allegiance tab's sends.
+
+    public OutboundTicket SendSwearAllegiance(uint target)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendSwearAllegiance");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        AllegianceActionCodecs.WriteSwearAllegiance(writer, connection.NextActionSequence, target);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendBreakAllegiance(uint target)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendBreakAllegiance");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        AllegianceActionCodecs.WriteBreakAllegiance(writer, connection.NextActionSequence, target);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendAllegianceUpdateRequest(bool on)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendAllegianceUpdateRequest");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        AllegianceActionCodecs.WriteAllegianceUpdateRequest(writer, connection.NextActionSequence, on);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendCreateTinkeringTool(uint tool, IReadOnlyList<uint> items)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendCreateTinkeringTool");
+        SalvageActionCodecs.ValidateItems(items);
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SalvageActionCodecs.WriteCreateTinkeringTool(writer, connection.NextActionSequence, tool, items);
+        return SendAction(connection, writer);
+    }
+
     public OutboundTicket SendHouseQuery()
     {
         EnterGameThread(capture: false);
@@ -477,6 +562,149 @@ internal sealed partial class SessionMachine
         return SendAction(connection, writer);
     }
 
+    public OutboundTicket SendPingRequest()
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendPingRequest");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SupportActionCodecs.WritePingRequest(writer, connection.NextActionSequence);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendAbuseLogRequest(ReadOnlySpan<char> name, uint status, ReadOnlySpan<char> complaint)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendAbuseLogRequest");
+        SupportActionCodecs.Validate(name, complaint);
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SupportActionCodecs.WriteAbuseLogRequest(writer, connection.NextActionSequence, name, status, complaint);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendAbandonContract(uint contractId)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendAbandonContract");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        ContractCodecs.WriteAbandonContract(writer, connection.NextActionSequence, contractId);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendSetDisplayCharacterTitle(uint title)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendSetDisplayCharacterTitle");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        TitleCodecs.WriteSetDisplayCharacterTitle(writer, connection.NextActionSequence, title);
+        return SendAction(connection, writer);
+    }
+
+    // The social page's fellowship and friends tabs (docs/protocol.md section 5.8).
+
+    public OutboundTicket SendFellowshipCreate(string name, bool shareXp)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendFellowshipCreate");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SocialCodecs.WriteCreate(writer, connection.NextActionSequence, name, shareXp);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendFellowshipQuit(bool disband)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendFellowshipQuit");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SocialCodecs.WriteQuit(writer, connection.NextActionSequence, disband);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendFellowshipDismiss(uint guid)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendFellowshipDismiss");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SocialCodecs.WriteDismiss(writer, connection.NextActionSequence, guid);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendFellowshipRecruit(uint guid)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendFellowshipRecruit");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SocialCodecs.WriteRecruit(writer, connection.NextActionSequence, guid);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendFellowshipUpdateRequest(bool panelOpen)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendFellowshipUpdateRequest");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SocialCodecs.WriteUpdateRequest(writer, connection.NextActionSequence, panelOpen);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendFellowshipAssignNewLeader(uint guid)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendFellowshipAssignNewLeader");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SocialCodecs.WriteAssignNewLeader(writer, connection.NextActionSequence, guid);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendFellowshipChangeOpenness(bool open)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendFellowshipChangeOpenness");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SocialCodecs.WriteChangeOpenness(writer, connection.NextActionSequence, open);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendAddFriend(string name)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendAddFriend");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SocialCodecs.WriteAddFriend(writer, connection.NextActionSequence, name);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendRemoveFriend(uint friendId)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendRemoveFriend");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SocialCodecs.WriteRemoveFriend(writer, connection.NextActionSequence, friendId);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendRemoveAllFriends()
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendRemoveAllFriends");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        SocialCodecs.WriteRemoveAllFriends(writer, connection.NextActionSequence);
+        return SendAction(connection, writer);
+    }
+
     public OutboundTicket SendTeleToHouse()
     {
         EnterGameThread(capture: false);
@@ -484,6 +712,119 @@ internal sealed partial class SessionMachine
         var connection = _connection!;
         var writer = BeginMessage();
         HouseActionCodecs.WriteTeleToHouse(writer, connection.NextActionSequence);
+        return SendAction(connection, writer);
+    }
+
+    // Secure trade.
+
+    public OutboundTicket SendOpenTradeNegotiations(uint partner)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendOpenTradeNegotiations");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        TradeActionCodecs.WriteOpenTradeNegotiations(writer, connection.NextActionSequence, partner);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendCloseTradeNegotiations()
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendCloseTradeNegotiations");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        TradeActionCodecs.WriteCloseTradeNegotiations(writer, connection.NextActionSequence);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendAddToTrade(uint item, uint slot)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendAddToTrade");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        TradeActionCodecs.WriteAddToTrade(writer, connection.NextActionSequence, item, slot);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendAcceptTrade(TradeAcceptBlock block)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendAcceptTrade");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        TradeActionCodecs.WriteAcceptTrade(writer, connection.NextActionSequence, block);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendDeclineTrade()
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendDeclineTrade");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        TradeActionCodecs.WriteDeclineTrade(writer, connection.NextActionSequence);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendResetTrade()
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendResetTrade");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        TradeActionCodecs.WriteResetTrade(writer, connection.NextActionSequence);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendChessJoin(uint board)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendChessJoin");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        ChessCodecs.WriteJoin(writer, connection.NextActionSequence, board);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendChessQuit()
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendChessQuit");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        ChessCodecs.WriteQuit(writer, connection.NextActionSequence);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendChessMove(int x0, int y0, int x1, int y1)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendChessMove");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        ChessCodecs.WriteMove(writer, connection.NextActionSequence, x0, y0, x1, y1);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendChessMovePass()
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendChessMovePass");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        ChessCodecs.WriteMovePass(writer, connection.NextActionSequence);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendChessStalemate(bool on)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendChessStalemate");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        ChessCodecs.WriteStalemate(writer, connection.NextActionSequence, on);
         return SendAction(connection, writer);
     }
 
@@ -504,6 +845,58 @@ internal sealed partial class SessionMachine
         var connection = _connection!;
         var writer = BeginMessage();
         ChatActionCodecs.WriteSetInscription(writer, connection.NextActionSequence, item, inscription);
+        return SendAction(connection, writer);
+    }
+
+    // Retail-gap S12: the books page's requests.
+
+    public OutboundTicket SendBookData(uint book)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendBookData");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        BookCodecs.WriteBookData(writer, connection.NextActionSequence, book);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendBookModifyPage(uint book, int page, ReadOnlySpan<char> text)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendBookModifyPage");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        BookCodecs.WriteBookModifyPage(writer, connection.NextActionSequence, book, page, text);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendBookAddPage(uint book)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendBookAddPage");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        BookCodecs.WriteBookAddPage(writer, connection.NextActionSequence, book);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendBookDeletePage(uint book, int page)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendBookDeletePage");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        BookCodecs.WriteBookDeletePage(writer, connection.NextActionSequence, book, page);
+        return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendBookPageData(uint book, int page)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendBookPageData");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        BookCodecs.WriteBookPageData(writer, connection.NextActionSequence, book, page);
         return SendAction(connection, writer);
     }
 
@@ -565,6 +958,37 @@ internal sealed partial class SessionMachine
         var writer = BeginMessage();
         ChatActionCodecs.WriteTalkDirect(writer, connection.NextActionSequence, target, text);
         return SendAction(connection, writer);
+    }
+
+    public OutboundTicket SendCommandAction(CommandAction action)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendCommandAction");
+        var connection = _connection!;
+        var writer = BeginMessage();
+        CommandActions.Write(writer, connection.NextActionSequence, action);
+        return SendAction(connection, writer);
+    }
+
+    // S05: TurbineChat is a top-level message, not a game action, so it takes no action sequence. Its queue is not read from retail (TODO(s05-turbine-queue)); ACE does not check it.
+    public OutboundTicket SendTurbineChat(uint contextId, uint room, uint chatType, uint sender, ReadOnlySpan<char> text)
+    {
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendTurbineChat");
+        var writer = BeginMessage();
+        TurbineChatCodec.WriteRequest(writer, contextId, room, chatType, sender, text);
+        return SendMessage(writer, MessageQueue.Ui);
+    }
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFriendsOld(uint command, string player)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        EnterGameThread(capture: false);
+        RequirePhase(SessionPhase.InWorld, "SendFriendsOld");
+        var writer = BeginMessage();
+        SocialCodecs.WriteFriendsOld(writer, command, player);
+        return SendMessage(writer, MessageQueue.Control); // Proto_UI::SendToControl: a NetBlob on queue 2
     }
 
     /// <summary>

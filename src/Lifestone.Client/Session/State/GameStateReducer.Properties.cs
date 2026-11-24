@@ -9,7 +9,7 @@ namespace Lifestone.Client.Session.State;
 /// <summary>
 /// The property updates and the login notices (M5 6 w2; D31, DoD 11): the public updates GameMessages 0x02D0, 0x02D2, 0x02D4, 0x02D6 and 0x02D8 on the object
 /// table (<see cref="WorldObject.Properties"/>, and a door's or chest's <see cref="WorldObject.Locked"/>), the player's own private updates 0x02D1, 0x02D7, 0x02D9 and
-/// 0x02DB into <see cref="SelfState.Qualities"/>, and GameEvents 0x0295, 0x0029 and 0x0021, logged once each by name and otherwise ignored.
+/// 0x02DB into <see cref="SelfState.Qualities"/>, and GameEvents 0x0295 and 0x0029, logged once each by name and otherwise ignored (0x0021 is the friends list since retail-gap S08: GameStateReducer.Fellowship.cs).
 /// </summary>
 /// <remarks>
 /// <para><b>Sequences.</b> ACE keeps one 8-bit update sequence per object, kind and key (<c>worldObject.Sequences.GetNextSequence(SequenceType.UpdatePropertyBool,
@@ -38,7 +38,7 @@ internal sealed partial class GameStateReducer
     private long _characterTitles;
     private long _friendsListUpdates;
 
-    /// <summary>How many of the login notice <paramref name="eventType"/> (0x0295, 0x0029 or 0x0021) were decoded and ignored this session (tests and the inspector).</summary>
+    /// <summary>How many of the login notice <paramref name="eventType"/> (0x0295, 0x0029 or 0x0021) were decoded this session (0x0021 is kept by the friends list since retail-gap S08; the others are ignored) (tests and the inspector).</summary>
     internal long LoginNoticeCount(uint eventType) => eventType switch
     {
         GameEventTypes.SetTurbineChatChannels => _turbineChatChannels,
@@ -197,17 +197,14 @@ internal sealed partial class GameStateReducer
 
     // ---- The login notices (decoded by slice w1; nothing in the read model) ----
 
-    /// <summary>GameEvent 0x0295 SetTurbineChatChannels: logged once by name, then counted (the client keeps no channel ids; about six arrive per login).</summary>
-    public void OnTurbineChatChannels(in InboundContext context, in GameEventHeader header, TurbineChatChannelsEvent message) =>
+    /// <summary>GameEvent 0x0295 SetTurbineChatChannels: logged once by name, then counted (about six arrive per login); S05 keeps the ids (<see cref="GameState.ChatRooms"/>).</summary>
+    public void OnTurbineChatChannels(in InboundContext context, in GameEventHeader header, TurbineChatChannelsEvent message)
+    {
         NoteLoginNotice(ref _turbineChatChannels, "GameEvent 0x0295 SetTurbineChatChannels", 10);
+        KeepChatRooms(message);
+    }
 
-    /// <summary>GameEvent 0x0029 CharacterTitle: logged once by name, then counted (titles are not shown: no title panel).</summary>
-    public void OnCharacterTitle(in InboundContext context, in GameEventHeader header, CharacterTitleEvent message) =>
-        NoteLoginNotice(ref _characterTitles, "GameEvent 0x0029 CharacterTitle", message.Titles.IsDefault ? 0 : message.Titles.Length);
-
-    /// <summary>GameEvent 0x0021 FriendsListUpdate: logged once by name, then counted (no friends panel).</summary>
-    public void OnFriendsListUpdate(in InboundContext context, in GameEventHeader header, FriendsListUpdateEvent message) =>
-        NoteLoginNotice(ref _friendsListUpdates, "GameEvent 0x0021 FriendsListUpdate", message.Friends.IsDefault ? 0 : message.Friends.Length);
+    // GameEvent 0x0021 FriendsListUpdate is kept by the friends list since retail-gap S08 (GameStateReducer.Fellowship.cs); _friendsListUpdates still counts it.
 
     private void NoteLoginNotice(ref long count, string name, int entries)
     {

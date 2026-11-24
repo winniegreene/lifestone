@@ -459,17 +459,22 @@ public sealed class CharacterManagementScreenTests(DatSetFixture fixture) : ICla
     }
 
     [RequiresLocalDatsFact]
-    public void Create_starts_character_creation_and_credits_say_they_are_not_in_M2()
+    public void Create_starts_character_creation_and_Credits_starts_the_credits()
     {
         using var rig = Rig();
-        var screen = rig.ToCharacterManagement();
+        rig.ToCharacterManagement();
 
         Assert.True(rig.Click(rig.Element<UiButton>(CharacterManagementScreen.CreditsButtonId)));
         rig.Frame();
-        var dialog = Assert.Single(rig.Manager.Dialogs.OpenDialogs);
-        Assert.StartsWith("Not in Lifestone M2: Credits", Assert.IsAssignableFrom<UiTextElement>(dialog.GetChildRecursive(UiDialog.TextElement)).Text, StringComparison.Ordinal);
-        dialog.CancelDialog();
         rig.Frame();
+        Assert.Empty(rig.Manager.Dialogs.OpenDialogs);
+        Assert.Equal(UiModes.Credits, rig.Flow.CurrentMode); // gmCharacterManagementUI::ListenToElementMessage 0x004EE230 queues mode 0x10000005
+        Assert.IsType<CreditsScreen>(rig.Flow.CurrentScreen);
+        rig.Manager.Input.KeyDown(DikScanCodes.Escape);
+        rig.Manager.Input.KeyUp(DikScanCodes.Escape);
+        rig.Frame();
+        rig.Frame();
+        var screen = Assert.IsType<CharacterManagementScreen>(rig.Flow.CurrentScreen);
 
         Assert.True(rig.Click(screen.CreateButton!));
         rig.Frame();

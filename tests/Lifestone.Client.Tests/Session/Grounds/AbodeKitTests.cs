@@ -28,9 +28,9 @@ public sealed class AbodeKitTests(DatSetFixture fixture, ITestOutputHelper outpu
         var ground = GroundCatalog.Get(key);
 
         Assert.Equal(retreat, ground.FightRetreatHealthPercent); // over the Cave's 40: the Redeemer's 82 and the Liberator's 90 against the Crimsonback's 65, 4 s to leave by Lifestone Recall
-        Assert.Equal(new GroundPullRest(100, 70, 100, RestPosture.Lie, 20, 0, 100, Potions: true, PotionManaPercent: 75, PotionStaminaPercent: 15), ground.PullRest); // the Redeemers' and Liberators' VisualAwarenessRange 20
+        Assert.Equal(new GroundPullRest(100, 70, 100, 20, 0, 100, Potions: true, PotionManaPercent: 75, PotionStaminaPercent: 15), ground.PullRest); // the Redeemers' and Liberators' VisualAwarenessRange 20
         var cave = Cave.PullRest!;
-        Assert.Equal((cave.HealthPercent, cave.Posture, cave.FullPercent, cave.Potions, cave.PotionManaPercent, cave.PotionStaminaPercent), (ground.PullRest!.HealthPercent, ground.PullRest.Posture, ground.PullRest.FullPercent, ground.PullRest.Potions, ground.PullRest.PotionManaPercent, ground.PullRest.PotionStaminaPercent));
+        Assert.Equal((cave.HealthPercent, cave.FullPercent, cave.Potions, cave.PotionManaPercent, cave.PotionStaminaPercent), (ground.PullRest!.HealthPercent, ground.PullRest.FullPercent, ground.PullRest.Potions, ground.PullRest.PotionManaPercent, ground.PullRest.PotionStaminaPercent));
         Assert.True(ground.PullRest.UntilPercent >= ground.PullRest.ManaPercent);
     }
 

@@ -1,7 +1,8 @@
 // Ported from ACEmulator/ACE@95ef426d Source/ACE.Server/Physics/Common/LandCell.cs (FindCollisions,
 // FindEnvCollisions, find_terrain_poly, point_in_cell, find_transit_cells) and SortCell.cs (AGPL-3.0)
 // with changes: the two terrain polygons come from the scenery track's retail-exact TerrainSampler (its point-in-triangle
-// test and planes), not ACE's LandblockStruct; checked against the retail functions cited below.
+// test and planes), not ACE's LandblockStruct; checked against the retail functions cited below. ACE's float
+// point_in_poly2D (deviation 29) is PhysicsCompat row 23, for tests.
 
 using System.Numerics;
 using Lifestone.Data.Animation;
@@ -65,11 +66,13 @@ public sealed class PhysLandCell : PhysCell
     /// triangles whose footprint holds <paramref name="point"/> (landblock-local; retail <c>point_in_poly2D</c>, as the
     /// scenery track's <see cref="TerrainSampler"/> evaluates it), or null.
     /// </summary>
-    public PhysPolygon? FindTerrainPoly(Vector3 point)
+    /// <param name="point">The point, landblock-local.</param>
+    /// <param name="aceFloat">Test-only: ACE's float arithmetic (<see cref="PhysicsCompat.PointInPoly2DInFloat"/>).</param>
+    public PhysPolygon? FindTerrainPoly(Vector3 point, bool aceFloat = false)
     {
         for (var t = 0; t < 2; t++)
         {
-            if (_terrain.PointInPolygon2D(_firstPolygon + t, point.X, point.Y))
+            if (aceFloat ? _terrain.PointInPolygon2DFloat(_firstPolygon + t, point.X, point.Y) : _terrain.PointInPolygon2D(_firstPolygon + t, point.X, point.Y))
             {
                 return _polygons[t];
             }
@@ -122,7 +125,7 @@ public sealed class PhysLandCell : PhysCell
         var path = transition.SpherePath;
         var blockOffset = LandDefs.GetBlockOffset(path.CheckPos.CellId, Id);
         var localPoint = path.GlobalLowPoint - blockOffset;
-        var walkable = FindTerrainPoly(localPoint);
+        var walkable = FindTerrainPoly(localPoint, path.Compat.PointInPoly2DInFloat);
         if (walkable is null)
         {
             return state;

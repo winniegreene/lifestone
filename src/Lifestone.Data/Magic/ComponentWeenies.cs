@@ -176,7 +176,7 @@ public static class ComponentWeenies
     /// value; with the top bit set, the value is 15 bits, the low 7 bits of the first byte then the second byte; with the top two bits set, it is 30 bits, the low 6 bits of the first byte, the second byte, then a 16-bit little-endian
     /// word of the low bits. The branches are the format's own (the writer's thresholds 0x7F and 0x3FFF, same function), not copied from another reader.
     /// </summary>
-    private static uint ReadCompressed(ReadOnlySpan<byte> raw, ref int at)
+    internal static uint ReadCompressed(ReadOnlySpan<byte> raw, ref int at)
     {
         var b0 = raw[at++];
         if ((b0 & 0x80) == 0)

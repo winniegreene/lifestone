@@ -9,11 +9,12 @@ using Lifestone.Client.RetailUi.Toolbar;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.StandIn;
 using Lifestone.Game.Diagnostics;
+using Lifestone.Game.RetailUi;
 
 namespace Lifestone.Game.Sessions;
 
 // M4 3.2 s4c: the examine panel's rows. The only hook is one call in CheckAllAsync after the heal rows (the replay visit's player holds the Handy Healing Kit). Each row judges the session's model and the panel's own state (what the window shows is read back from the window), never the stand-in's
-// counters. No creature is examined (D23); the kit is the pack's own Handy Healing Kit. The offline rows prove the client's side (the Identify sent with the Ui source, the answer applied, the window filled) and the stand-in's labelled
+// counters. The kit is the pack's own Handy Healing Kit; the only creature examined is the stand-in vendor Thelnoth. The offline rows prove the client's side (the Identify sent with the Ui source, the answer applied, the window filled) and the stand-in's labelled
 // subset of ACE's tables (TODO(m4-standin-appraise-tables)), not ACE's acceptance (the lead's AppraiseLiveTests).
 public sealed partial class PlayChecks
 {
@@ -35,6 +36,7 @@ public sealed partial class PlayChecks
         if (kit == 0)
         {
             Check(identifyName, false, "setup: no Healing Kit in the pack");
+            await ExamineCreatureChecksAsync(session, examine);
             return;
         }
 
@@ -65,6 +67,7 @@ public sealed partial class PlayChecks
         }
 
         examine.Close();
+        await ExamineCreatureChecksAsync(session, examine); // the vendor rows left the player in Thelnoth's shop
     }
 
     /// <summary>The stand-in chest the S6 rows place (beside the rows' other chests).</summary>
@@ -229,8 +232,83 @@ public sealed partial class PlayChecks
             answered && examine.Kind == ExamineKind.Creature && vitals.Count == 3 && System.Text.RegularExpressions.Regex.IsMatch(vitals[0], "^Health: [0-9]+ %$") && vitals[1] == "Stamina: ???" && vitals[2] == "Mana: ???",
             $"answered={answered} kind={examine.Kind} level='{examine.LevelText}' vitals=[{string.Join(" | ", vitals)}]");
         await SaveExamineFrameAsync(PanelFramesPlan.ExamineFailedRollFrame, answered);
+        var (backing, settled) = await StatRowsBackingAsync();
+        ReportOnly(
+            "a-creature-examined-again-shows-through-its-stat-rows-as-at-first",
+            answered && _firstStatRowsSettled && settled && _firstStatRowsBacking > 0 && backing == _firstStatRowsBacking,
+            $"answered={answered} backing_alpha={backing} first_showing_alpha={_firstStatRowsBacking} paint_settled={settled} first_paint_settled={_firstStatRowsSettled}");
+        var bound = ViewPartsBound(out var unbound);
+        ReportOnly("a-creature-examined-again-draws-every-part-with-a-material", answered && bound, $"answered={answered} {unbound}");
         examine.Close();
         await CaptureFramesChecksAsync(session, server, examine, wand);
+    }
+
+    // The stat rows' backing alpha on the creature's first showing (StatRowsBackingAsync), -1 before, and whether that paint had settled.
+    private int _firstStatRowsBacking = -1;
+    private bool _firstStatRowsSettled;
+
+    // The alpha most of the stat list's drawn pixels have, -1 when it owns no surface (GameExaminePanel.OwnOverlaps gives it one). Each row's label 0x1000012A and value 0x1000012B own surfaces of their own, so the
+    // list's surface holds the rows' translucent backing alone (alpha 175 in a whole paint, ExaminePollTests); a surface that does not erase blends each repaint over the last.
+    private async Task<(int Alpha, bool Settled)> StatRowsBackingAsync()
+    {
+        var settled = await WaitFor(() => _ui is { } ui && !ui.Compositor.HasPendingWork, 2.0); // the paint-settled wait (bounded, 2 s)
+        if (_ui?.Screens?.Flow.CurrentScreen is not GamePlayScreen { Root: { } root } || root.GetChildRecursive(GameExaminePanel.StatsListId) is not { OwnsSurface: true } stats
+            || _ui.Compositor.GetSurface(stats) is not { } surface)
+        {
+            return (-1, settled);
+        }
+
+        var counts = new int[256];
+        var pixels = surface.Pixels;
+        var end = Math.Min(pixels.Length, surface.Width * surface.Height * 4);
+        for (var p = 3; p < end; p += 4)
+        {
+            counts[pixels[p]]++;
+        }
+
+        var best = -1;
+        for (var a = 1; a < counts.Length; a++)
+        {
+            if (counts[a] > 0 && (best < 0 || counts[a] > counts[best]))
+            {
+                best = a;
+            }
+        }
+
+        return (best, settled);
+    }
+
+    // Every shown part of the examine window's figure draws a mesh whose surfaces all have a material: CharGenViewportBinder.ForgetReleasedParts drops a released variant, whose materials are unbound.
+    private bool ViewPartsBound(out string detail)
+    {
+        if (_ui?.GetNodeOrNull<CharGenViewportBinder>($"CharGenViewport_0x{GameExaminePanel.ViewportId:X8}") is not { } binder)
+        {
+            detail = "binder=none";
+            return false;
+        }
+
+        var shown = 0;
+        var bare = new List<string>();
+        for (var i = 0; i < binder.Parts.Count; i++)
+        {
+            var node = binder.Parts[i];
+            if (!node.Visible || node.Mesh is not { } mesh)
+            {
+                continue;
+            }
+
+            shown++;
+            for (var s = 0; s < mesh.GetSurfaceCount(); s++)
+            {
+                if (mesh.SurfaceGetMaterial(s) is null)
+                {
+                    bare.Add($"{node.Name}/{s}");
+                }
+            }
+        }
+
+        detail = $"parts_shown={shown} surfaces_without_material=[{string.Join(", ", bare)}]";
+        return shown > 0 && bare.Count == 0;
     }
 
     /// <summary>

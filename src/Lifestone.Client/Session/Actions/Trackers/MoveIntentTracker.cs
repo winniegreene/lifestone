@@ -24,6 +24,12 @@ internal enum MoveIntent : byte
 
     /// <summary><c>DoJump(now)</c>.</summary>
     Jump,
+
+    /// <summary><c>StopCompletely()</c> (a world Escape while moving).</summary>
+    StopCompletely,
+
+    /// <summary><c>AbortJumpCharge()</c> (a world Escape while the jump bar charges).</summary>
+    AbortJumpCharge,
 }
 
 /// <summary>

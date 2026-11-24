@@ -87,21 +87,31 @@ public sealed class PlayerInput : ICameraInputHost
     public (long Events, long Taken) Counts => _feed?.Counts ?? _uiFeed?.Counts ?? (0, 0);
 
     /// <summary>
-    /// The player's own input: a router (on an element runtime with no elements, over <paramref name="dats"/>' layouts and the retail key maps), the
-    /// Godot feed as a child of <paramref name="host"/>, and the maps registered for <paramref name="sink"/>.
+    /// The player's own input: a router (on an element runtime with no elements, over <paramref name="dats"/>' layouts), carrying the user's key map as the retail UI loads it
+    /// (<see cref="RetailKeyMapSession.LoadAtStartup"/>), the Godot feed as a child of <paramref name="host"/>, and the maps registered for <paramref name="sink"/>.
     /// </summary>
     /// <param name="host">The node the feed is added to.</param>
     /// <param name="dats">The retail dats (the key maps and the layouts).</param>
+    /// <param name="keymaps">
+    /// The key map files (the same store rule as the retail UI's), or null when the retail UI's router takes the player over in the same frame (<see cref="UseRetailUi"/>): its own session has
+    /// loaded the file, so none is read here and this router carries no bindings until the hand-over.
+    /// </param>
+    /// <param name="preferences">The client preferences whose <c>Input.KeymapFile</c> names the start-up file, or null for the default name.</param>
     /// <param name="sink">The player controller's actions.</param>
     /// <param name="pointer">The player controller's world pointer.</param>
     /// <param name="clientActive">Told when the window gains or loses the focus (the controller drops its keys on a loss).</param>
-    public static PlayerInput CreateOwn(Node host, DatSet dats, IInputActionSink sink, IWorldPointerSink pointer, Action<bool> clientActive)
+    public static PlayerInput CreateOwn(Node host, DatSet dats, IRetailKeymapStore? keymaps, Lifestone.Client.Preferences.UserPreferences? preferences, IInputActionSink sink, IWorldPointerSink pointer,
+        Action<bool> clientActive)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(dats);
         var services = new UiServices { Descs = UiDescSource.From(new UiLayouts(dats)), Log = GodotLogSink.Instance };
         var manager = new UiElementManager(services);
-        manager.Input.Bindings = RetailKeyBindings.Load(dats);
+        if (keymaps is not null)
+        {
+            RetailKeyMapSession.LoadWithoutUi(dats, keymaps, preferences, manager.Input, services.Log);
+        }
+
         manager.Input.WorldPointer = pointer;
         var input = new PlayerInput(manager.Input, sink, pointer) { _ownManager = manager, _clientActive = clientActive };
         input._feed = RetailUiInput.Create(manager.Input, () => 1);
@@ -190,6 +200,7 @@ public sealed class PlayerInput : ICameraInputHost
     private void RegisterMaps()
     {
         _router.RegisterInputMap(UiInputRouter.MovementMap, _sink, Priority);
+        _router.RegisterInputMap(Lifestone.Client.RetailUi.Input.WorldKeyMaps.Emotes, _sink, Priority); // the command interpreter's emote keys (CPlayerSystem::RegisterInputMaps 11.6096 0x0055EAA0)
         _router.RegisterInputMap(CameraBindings.CameraMap, _sink, Priority);
         if (_alternate)
         {

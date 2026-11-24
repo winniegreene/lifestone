@@ -283,4 +283,68 @@ public sealed class EnchantmentRulesTests
         handler.OnPlayerDescription(context, new GameEventHeader(1, 2, 0x0013), new PlayerDescriptionMsg());
         Assert.Empty(q.Enchantments);
     }
+
+    // ------------------------------------------------------------------ an int quality (CBaseQualities::InqInt with raw 0: CEnchantmentRegistry::EnchantInt, 11.6096 0x00595710)
+
+    private const uint AdditiveInt = 0x2000000 | EnchantmentRules.Additive | 0x1000 | EnchantmentRules.IntKind;
+    private const uint MultiplicativeInt = 0x2000000 | EnchantmentRules.Multiplicative | 0x1000 | EnchantmentRules.IntKind;
+
+    // A quality filter whose base int list holds ints and nothing else: the file id, the eight base counts (ints first), the three attribute counts, then the int ids.
+    private static Lifestone.Data.Dat.QualityFilterData IntFilter(uint[] ints)
+    {
+        var words = new List<uint> { 0x0E010001, (uint)ints.Length, 0, 0, 0, 0, 0, 0, 0 };
+        words.AddRange(ints);
+        words.AddRange([0u, 0u, 0u]);
+        var bytes = new byte[words.Count * 4];
+        for (var i = 0; i < words.Count; i++)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(i * 4), words[i]);
+        }
+
+        return Lifestone.Data.Dat.QualityFilterData.Decode(bytes, 0x0E010001);
+    }
+
+    [Theory]
+    [InlineData("an additive buff of the rank", 5, 2f, 0f, true, 7)]
+    [InlineData("an int the filter does not keep stays raw", 5, 2f, 0f, false, 5)]
+    [InlineData("the multiplier applies before the adder; 8.5 rounds half up", 5, 1f, 1.5f, true, 9)]
+    [InlineData("a result at or below 0.5 reads 0", 5, -10f, 0f, true, 0)]
+    [InlineData("a kept int below 1 reads 0 with no enchantment", -3, 0f, 0f, true, 0)]
+    [InlineData("a kept int with no enchantment reads as it is", 4, 0f, 0f, true, 4)]
+    [InlineData("with no filter the int stays raw, as retail's failed GetByEnum leaves it", 5, 2f, 0f, null, 5)]
+    [InlineData("with no filter an int below 1 stays raw too", -3, 0f, 0f, null, -3)]
+    public void An_int_quality_takes_the_registry_when_the_filter_keeps_it(string because, int raw, float add, float multiply, bool? kept, int expected)
+    {
+        var enchantments = ImmutableArray.CreateBuilder<EnchantmentDesc>();
+        if (add != 0f)
+        {
+            enchantments.Add(Add(9, 100, AdditiveInt, 30, add));
+        }
+
+        if (multiply != 0f)
+        {
+            enchantments.Add(Multiply(10, 100, MultiplicativeInt, 30, multiply));
+        }
+
+        enchantments.Add(Add(11, 100, AdditiveInt, 31, 50f)); // another int's buff never reaches 30
+        enchantments.Add(Add(12, 100, AdditiveAttribute, 30, 50f)); // nor does an attribute keyed 30
+        var filter = kept is { } keeps ? IntFilter(keeps ? [28, 30] : [28]) : null;
+        Assert.True(expected == EnchantmentRules.EnchantInt(enchantments.ToImmutable(), 30, raw, filter), because);
+    }
+
+    [Fact]
+    public void The_players_enchanted_int_reads_the_registry_and_a_missing_int_reads_nothing()
+    {
+        var q = new PlayerQualities();
+        Assert.False(q.TryGetEnchantedInt(30, out var none));
+        Assert.Equal(0, none);
+        q.Ints[30] = 3;
+        q.Enchantments = [Add(9, 100, AdditiveInt, 30, 2f)];
+        Assert.True(q.TryGetEnchantedInt(30, IntFilter([28, 30]), out var buffed));
+        Assert.Equal(5, buffed); // AllegianceRank is kept by the shipped filter
+        Assert.True(q.TryGetEnchantedInt(30, null, out var unfiltered));
+        Assert.Equal(3, unfiltered); // no filter: raw
+        Assert.True(q.TryGetInt(30, out var raw));
+        Assert.Equal(3, raw);
+    }
 }

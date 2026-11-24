@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The retail oracle (docs/retail-oracle.md): calls the user's own retail client's collision functions offline, in a 32-bit process, and compares
+    them bit for bit with Lifestone's ports. It maps acclient.exe 11.6096 into its own memory without running its entry point, and resolves its imports
+    through an allow-list: anything else (the registry, files, the network, windows, sound) is a trap that names the call and stops the process.
+    It is not in Lifestone.slnx: it runs only on the 32-bit .NET runtime (not part of a checkout) and reads the user's own client/acclient.exe.
+    Build: dotnet build tools/retail-oracle/RetailOracle.csproj -c Release -disable-build-servers -o cache/retail-oracle/bin
+    Run:   <32-bit dotnet>/dotnet.exe cache/retail-oracle/bin/RetailOracle.dll <verb> [options]
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <PlatformTarget>x86</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Lifestone.RetailOracle</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="initialisers-skip.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Lifestone.Data/Lifestone.Data.csproj" />
+    <ProjectReference Include="../../src/Lifestone.Client/Lifestone.Client.csproj" />
+  </ItemGroup>
+</Project>

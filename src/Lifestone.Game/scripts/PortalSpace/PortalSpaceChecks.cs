@@ -267,7 +267,7 @@ public partial class PortalSpaceChecks : Node
         var creature = plain.WithLighting(SurfaceLighting.CreatureMode);
         var worldFogged = plain with { Fog = true };
         var towardCamera = AcToGodot.Direction(new AcVector3(0f, -1f, 0f)); // AC south: towards the test camera (Godot +Z)
-        RenderingServer.GlobalShaderParameterSet(RenderGlobals.MaxMipLevel, 3f);
+        RenderGlobals.SetMaxMipLevel(3f);
 
         // Probe 1: ambient 0.2, a light of colour 0.5 towards the camera. Four normals; the world globals are hostile.
         SetHostileWorld(sunColor: new Vector3(0.9f, 0.9f, 0.9f), ambient: new Vector3(0.9f, 0.9f, 0.9f), fogColor: new Vector3(0f, 0f, 1f));

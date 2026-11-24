@@ -90,6 +90,16 @@ internal sealed class ReducerHarness
     /// <summary>A position in <paramref name="cell"/>.</summary>
     public static AcPosition Position(uint cell, float x = 10, float y = 20, float z = 30) => new(cell, new Vector3(x, y, z), Quaternion.Identity);
 
+    /// <summary>
+    /// <paramref name="player"/> with the capacities ACE sends on a character's CreateObject: 102 items and 7 containers (ace_shard biota_properties_int types 6 and 7 of every player, a read-only SELECT). Retail's placement
+    /// reads an absent capacity as 0, so a rig whose player drops or picks things up needs them.
+    /// </summary>
+    public static CreateObjectMsg WithPlayerCapacity(CreateObjectMsg player)
+    {
+        ArgumentNullException.ThrowIfNull(player);
+        return player with { Weenie = player.Weenie with { Header = player.Weenie.Header | WeenieHeaderFlags.ItemsCapacity | WeenieHeaderFlags.ContainersCapacity, ItemsCapacity = 102, ContainersCapacity = 7 } };
+    }
+
     /// <summary>A CreateObject.</summary>
     public static CreateObjectMsg Create(
         uint guid,
@@ -102,9 +112,15 @@ internal sealed class ReducerHarness
         ModelData? model = null,
         uint setup = 0x02000001,
         Vector3? velocity = null,
-        uint itemType = 0)
+        uint itemType = 0,
+        uint? motionTable = null)
     {
         var flags = PhysicsDescFlags.CSetup;
+        if (motionTable is not null)
+        {
+            flags |= PhysicsDescFlags.MTable;
+        }
+
         if (position is not null)
         {
             flags |= PhysicsDescFlags.Position;
@@ -128,6 +144,7 @@ internal sealed class ReducerHarness
             Parent = parent,
             Movement = movement,
             SetupId = setup,
+            MotionTableId = motionTable,
             Velocity = velocity,
             Timestamps = stamps,
         };
@@ -176,6 +193,23 @@ internal sealed class ReducerHarness
         Track<GuardianOpened>(); // M6 villa
         Track<GuardianProfileChanged>();
         Track<GuardianClosed>();
+        Track<SalvagePanelOpened>();
+        Track<SalvageResultsReceived>();
+        Track<ItemRefusalLine>();
+        Track<TradeRegistered>();
+        Track<TradeOpenRequested>();
+        Track<TradeItemAdded>();
+        Track<TradeItemRemoved>();
+        Track<TradeAccepted>();
+        Track<TradeDeclined>();
+        Track<TradeReset>();
+        Track<TradeAcceptanceCleared>();
+        Track<TradeFailed>();
+        Track<TradeClosed>();
+        Track<TradeStateChanged>();
+        Track<BarberStarted>();
+        Track<PingReturned>(); // the support pages
+        Track<PortalStormChanged>();
         Track<SelfTravelChanged>();
         Track<ServerTimeUpdated>();
         Track<ChatReceived>();
@@ -202,6 +236,27 @@ internal sealed class ReducerHarness
         Track<ConfirmationRequested>(); // M5 6 w2
         Track<ConfirmationClosed>();
         Track<ObjectPropertyChanged>();
+        Track<ContractsChanged>(); // quest page e1
+        Track<CharacterTitlesChanged>(); // retail-gap S15
+        Track<ChatRoomsChanged>();
+        Track<SquelchesChanged>();
+        Track<TurbineChatAnswered>();
+        Track<AllegianceChanged>();
+        Track<AllegianceUpdateAborted>();
+        Track<AllegianceLoginNoticed>();
+        Track<FellowshipChanged>();
+        Track<FriendsChanged>();
+        Track<BookDataArrived>();
+        Track<BookPageArrived>();
+        Track<BookPageAdded>();
+        Track<BookPageDeleted>();
+        Track<BookPageModified>();
+        Track<ChessJoinAnswered>(); // chess (the mini-game page)
+        Track<ChessGameStarted>();
+        Track<ChessMoveAnswered>();
+        Track<ChessOpponentMoved>();
+        Track<ChessOpponentStalemate>();
+        Track<ChessGameOver>();
     }
 
     private void Track<T>()

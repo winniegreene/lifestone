@@ -62,6 +62,7 @@ public sealed class LandblockObjectBatches
         _prepared = prepared;
         _textures = textures;
         _lod = prepared.Lod ??= new LandblockObjectLod(prepared.Set, lodSettings);
+        _lod.Settings = lodSettings; // a prepared set kept from an earlier attach takes the settings of now
         var count = prepared.Set.Meshes.Count;
         _multiMeshes = new MultiMesh?[count];
         _nodes = new MultiMeshInstance3D?[count];

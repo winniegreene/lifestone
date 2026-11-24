@@ -79,10 +79,12 @@ public sealed class DefaultAnimationPlayer : IPoseDriver
 public sealed class MotionPlayer : IPoseDriver
 {
     private readonly List<AnimHook> _fired = [];
+    private readonly IAnimationSource _animations;
     private int _pendingAnimations;
 
     public MotionPlayer(MotionTableData table, IAnimationSource animations)
     {
+        _animations = animations;
         Sequence = new AnimSequence(animations) { HookSink = _fired.Add };
         Manager = new MotionTableManager(table);
         Manager.MotionDone += (_, _) => _pendingAnimations--;
@@ -113,6 +115,30 @@ public sealed class MotionPlayer : IPoseDriver
 
     /// <summary>Pose sampling; retail floor by default.</summary>
     public PoseSampling Sampling { get; set; } = PoseSampling.RetailFloor;
+
+    /// <summary>A new player of the same motion table and animations, in its default state (the physics ghost's: <see cref="CopyStateFrom"/> then gives it this one's).</summary>
+    public MotionPlayer MakeTwin() => new(Table, _animations);
+
+    /// <summary>
+    /// Makes this player equal to <paramref name="source"/>, a player of the same motion table: the sequence, the manager and
+    /// the pending count (the physics ghost's copy, docs/physics.md section 17). Raises no event and fires no hook.
+    /// </summary>
+    /// <exception cref="ArgumentException">The two players are of different motion tables.</exception>
+    public void CopyStateFrom(MotionPlayer source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (!ReferenceEquals(Table, source.Table) && Table.Id != source.Table.Id)
+        {
+            throw new ArgumentException($"a copy needs the same motion table: 0x{Table.Id:X8} is not 0x{source.Table.Id:X8}", nameof(source));
+        }
+
+        Sequence.CopyStateFrom(source.Sequence);
+        Manager.CopyStateFrom(source.Manager);
+        _pendingAnimations = source._pendingAnimations;
+        MotionsQueued = source.MotionsQueued;
+        Sampling = source.Sampling;
+        _fired.Clear();
+    }
 
     /// <summary>Per-part frames of the current pose (relative to the object frame), or null if nothing is posed.</summary>
     public IReadOnlyList<AcFrame>? Pose => Sequence.SamplePose(Sampling);

@@ -84,6 +84,9 @@ internal sealed record C2Character
     /// </summary>
     public ushort ManaConversionRanks { get; init; }
 
+    /// <summary>Her level (PropertyInt 25), or 0 to leave it out of the description.</summary>
+    public int Level { get; init; }
+
     /// <summary>M5 4 G1: extra pack stacks by weenie class and size (the foci and spell components of a ground's kit), so the level floor (<c>LevelFloor</c>) judges the pack as ACE's foci formula does; none by default.</summary>
     public (uint Wcid, int Stack)[] Pack { get; init; } = [];
 }
@@ -702,6 +705,7 @@ internal sealed class C2VitalsRig
             Spells = c.Spells.ToImmutableDictionary(s => s, _ => 2f),
             Inventory = [.. pack],
             Equipped = [.. equipped],
+            IntProperties = c.Level > 0 ? ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, c.Level) : ImmutableDictionary<uint, int>.Empty,
         });
         if (c.KitUses > 0)
         {

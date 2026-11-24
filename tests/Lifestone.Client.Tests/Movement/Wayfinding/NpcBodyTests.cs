@@ -31,7 +31,7 @@ public sealed class NpcBodyTests
         table.Set(Make(2, 0x10, 0x10 | 0x200, 12, setup: 0x02000001, scale: 2f)); // a vendor (attackable bit set, vendor bit set): a body
         table.Set(Make(3, 0x10, 0x10, 14)); // a hostile creature: the creature layer's, not a body
         table.Set(Make(4, 0x10, 0x8, 16)); // a player
-        table.Set(Make(5, 0x1000, 0x0, 18)); // not a creature
+        table.Set(Make(5, 0x1000, 0x0, 18)); // not a creature, and no Setup: the physics has no shape for it
         var ghost = Make(6, 0x10, 0x0, 20);
         ghost.State = PhysicsState.Ethereal; // the physics lets the body through
         table.Set(ghost);
@@ -57,37 +57,41 @@ public sealed class NpcBodyTests
     }
 
     /// <summary>
-    /// M6 4 f3 (live round 1: a "Bottle" in Holtburg logged as an NPC of 1 m): only a creature whose shape the physics has is a body. An item (a bottle, a sign: ItemType Misc 0x80, Writable
-    /// 0x2000) never is; a creature-typed prop whose Setup the lookup cannot read (ACE weenie 40526, Setup 0x02001A57) is not either, logged once by name (npc-setup-unread); the NPC with a
-    /// readable Setup is.
+    /// M6 4 f3 (live round 1: a "Bottle" in Holtburg logged as an NPC of 1 m): only an object whose shape the physics has is a body. A creature-typed prop whose Setup the lookup cannot read (ACE weenie 40526, Setup 0x02001A57)
+    /// is not, logged once by name (npc-setup-unread); the NPC with a readable Setup is. M6 sprint (the owner's correction of 2026-11-21, solid objects): a solid item or sign with a readable Setup is a body too, as the
+    /// player's physics meets it (it was left out before); an ethereal one, and one with no Setup, is not.
     /// </summary>
     [Fact]
-    public void Only_a_creature_the_physics_has_a_shape_for_is_a_body_never_an_item_or_an_unread_prop()
+    public void Only_an_object_the_physics_has_a_shape_for_is_a_body_and_a_solid_item_or_sign_is_one()
     {
         var table = new WorldObjectTable();
-        table.Set(Make(1, 0x80, 0x0, 10, setup: 0x02000001)); // a bottle as an item (Misc)
-        table.Set(Make(2, 0x2000, 0x0, 12, setup: 0x02000001)); // a sign (Writable)
+        table.Set(Make(1, 0x80, 0x0, 10, setup: 0x02000001)); // a solid item (Misc): a body since 2026-11-21
+        table.Set(Make(2, 0x2000, 0x0, 12, setup: 0x02000001)); // a sign (Writable): a body since 2026-11-21
         table.Set(Make(3, 0x10, 0x0, 14, setup: 0x02001A57)); // the creature-typed bottle prop: its Setup is not read
         table.Set(Make(4, 0x10, 0x0, 16, setup: 0x02000001)); // an NPC
+        var lying = Make(5, 0x80, 0x0, 18, setup: 0x02000001);
+        lying.State = PhysicsState.Ethereal; // an item lying on the ground as ACE drops one: walked through
+        table.Set(lying);
+        table.Set(Make(6, 0x80, 0x0, 20)); // no Setup: the physics has no shape for it
         var log = new CountingLogSink(new RecordingLogSink());
         var feed = new NpcBodyFeed(table, self: 99, log, id => id == 0x02000001 ? HumanRadius : null);
         var into = new List<NavBody>();
 
         feed.Fill(P(0, 0, 0x01050000).Global, 100f, into);
 
-        Assert.Equal([4u], into.Select(b => b.Guid));
-        Assert.Equal(HumanRadius, into[0].Radius, 4);
+        Assert.Equal([1u, 2u, 4u], into.Select(b => b.Guid).Order());
+        Assert.All(into, b => Assert.Equal(HumanRadius, b.Radius, 4)); // a plain lookup reads no shapes: an object by its bounds, the NPC as before
         Assert.Equal(1, log.Warnings); // npc-setup-unread, once
         feed.Fill(P(0, 0, 0x01050000).Global, 100f, into);
         Assert.Equal(1, log.Warnings);
-        Assert.False(NpcBodyFeed.IsBody(table.All.Single(o => o.Guid == 1), 99));
-        Assert.False(NpcBodyFeed.IsBody(table.All.Single(o => o.Guid == 2), 99));
+        Assert.True(NpcBodyFeed.IsBody(table.All.Single(o => o.Guid == 2), 99));
+        Assert.False(NpcBodyFeed.IsBody(table.All.Single(o => o.Guid == 5), 99));
     }
 
     /// <summary>
     /// M6 sprint (run 6, 2026-11-20 03:16:39 UTC): Lifestone Recall lands on the lifestone's own point, and the planner, which knew no lifestone, walked the body along the stone into Alcott beside it. A lifestone
-    /// (ItemType 0x10000000, ObjectDescriptionFlags BF_LIFESTONE 0x4000, as weenie 509 is) and a bind stone (BF_BINDSTONE 0x8000000) are bodies; an ethereal one is not, and an object with neither bit nor the creature
-    /// type is not either.
+    /// (ItemType 0x10000000, ObjectDescriptionFlags BF_LIFESTONE 0x4000, as weenie 509 is) and a bind stone (BF_BINDSTONE 0x8000000) are bodies; an ethereal one is not. Since 2026-11-21 (solid objects) an object with
+    /// neither bit is one too when it is solid and has a shape.
     /// </summary>
     [Fact]
     public void A_lifestone_and_a_bind_stone_are_bodies_though_no_creature()
@@ -98,13 +102,13 @@ public sealed class NpcBodyTests
         var ghost = Make(3, 0x10000000, 0x4000, 14, setup: 0x02000001);
         ghost.State = PhysicsState.Ethereal;
         table.Set(ghost);
-        table.Set(Make(4, 0x10000000, 0x0, 16, setup: 0x02000001)); // the type with no lifestone bit: not a body by the type alone
+        table.Set(Make(4, 0x10000000, 0x0, 16, setup: 0x02000001)); // the type with no lifestone bit: a solid object with a shape, a body since 2026-11-21
         var feed = new NpcBodyFeed(table, self: 99, null, id => id == 0x02000001 ? HumanRadius : null);
         var into = new List<NavBody>();
 
         feed.Fill(P(0, 0, 0x01050000).Global, 100f, into);
 
-        Assert.Equal([1u, 2u], into.Select(b => b.Guid).Order());
+        Assert.Equal([1u, 2u, 4u], into.Select(b => b.Guid).Order());
         Assert.True(NpcBodyFeed.IsBody(table.All.Single(o => o.Guid == 1), 99));
         Assert.False(NpcBodyFeed.IsBody(table.All.Single(o => o.Guid == 3), 99));
     }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 
 namespace Lifestone.Client.Session.Scenarios;
 
@@ -33,6 +34,7 @@ public sealed partial class FightScenario
         }
 
         _packPeakSampledAt = clock;
+        _livePackDue = true;
         var awake = HostileReach.CountWithin(session, PackPeakReachMetres);
         if (awake > _packPeak)
         {
@@ -40,11 +42,34 @@ public sealed partial class FightScenario
         }
     }
 
-    /// <summary>The pack line, then the verdict line.</summary>
+    private bool _livePackDue;
+
+    /// <summary>The live packs' read on the pack peak's own second (<see cref="LivePackSample"/>).</summary>
+    private void LivePackSampleOnce(IGameSessionView session, double clock)
+    {
+        if (_livePackDue)
+        {
+            _livePackDue = false;
+            LivePackSample(session, clock);
+        }
+    }
+
+    /// <summary>The pack line, the live packs' line, then the verdict line.</summary>
     private void LogVerdict(IGameSessionView session)
     {
         var at = double.IsNaN(_packPeakAt) ? "n/a" : _packPeakAt.ToString("0", CultureInfo.InvariantCulture);
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"pack: fight peak: awake={_packPeak} within {PackPeakReachMetres:0} m (an upper bound by distance) at_s={at} kills_then={_packPeakKills} kills={_tally.Kills} hits_taken={_tally.HitsTaken} cell=0x{session.State.Self.Position?.CellId ?? 0:X8} (report-only)"));
+        LogLivePack();
+        if (_walk?.Tour is GroundTour { SpotFields: { } spot })
+        {
+            _log.Info(LogCategory, spot);
+        }
+
+        if (_walk?.Tour is GroundTour { WorthFields: { } worth })
+        {
+            _log.Info(LogCategory, worth); // m6-walk-worth: the walks weighed against the hold
+        }
+
         _log.Info(LogCategory, "verdict " + VerdictFields());
     }
 }

@@ -27,6 +27,9 @@ public interface IUiStringSource
         reference = default;
         return false;
     }
+
+    /// <summary>True when the string <paramref name="reference"/> names is in its table, also when it renders only with variables the caller gives later (a dialog's <c>time</c>).</summary>
+    bool Exists(in UiStringRef reference) => TryGetString(reference, out _);
 }
 
 /// <summary>
@@ -39,10 +42,17 @@ public interface IUiStringSource
 /// <param name="language">The language's number formatting, or null to format integer variables invariantly.</param>
 public sealed class UiStringsSource(UiStrings strings, UiLanguageInfo? language = null) : IUiStringSource
 {
-    private readonly UiStrings _strings = strings ?? throw new ArgumentNullException(nameof(strings));
+    private readonly UiStrings _strings = WithLanguage(strings ?? throw new ArgumentNullException(nameof(strings)), language);
 
     /// <inheritdoc/>
     public UiLanguageInfo? Language { get; } = language;
+
+    // Retail-gap S15: the meta-language's choice blocks read the language's singular rule (one LanguageInfo for the client, as retail's CLanguageInfoInterface).
+    private static UiStrings WithLanguage(UiStrings strings, UiLanguageInfo? language)
+    {
+        strings.Language ??= language;
+        return strings;
+    }
 
     /// <inheritdoc/>
     public bool TryGetString(in UiStringRef reference, out string text) => TryGetString(reference, null, out text);
@@ -59,6 +69,9 @@ public sealed class UiStringsSource(UiStrings strings, UiLanguageInfo? language 
         reference = default;
         return false;
     }
+
+    /// <inheritdoc/>
+    public bool Exists(in UiStringRef reference) => _strings.Render(reference, null).Status is UiStringStatus.Ok or UiStringStatus.Unsupported or UiStringStatus.MissingVariable;
 
     /// <inheritdoc/>
     public bool TryGetString(in UiStringRef reference, UiStringVariables? variables, out string text)

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -166,7 +167,7 @@ public sealed partial class AutopilotScenario
     public int BuffBotFailures { get; private set; }
 
     /// <summary>True while the stop at the bot applies to this run, wherever it is asked (the Home arrow here, the logistics trip at home through <see cref="JourneyFacts.BuffBotOn"/>): the option on, the level up job, the home the bot's town. No rung is asked: the run's ground and its home are known from the first frame, and the start-up trip runs before the ladder's first decision.</summary>
-    private bool BuffBotApplies() => _options.BuffBot && _options.Job == AutopilotJob.LevelUp && _ground.Home.LifestoneCell >> 16 == BuffBotWire.Landblock; // no rung asked: live 2026-11-12 00:12 UTC the start-up trip ran before the ladder's first decision, the bot "did not apply", and the strength floor bought ranks the bot's line already gave
+    private bool BuffBotApplies() => _options.BuffBot && _options.Job == AutopilotJob.LevelUp && _ground.Home.LifestoneCell >> 16 == BuffBotWire.Landblock && !_selfBuffs; // the owner, 2026-11-23: not while she casts every spell the bot does (SelfBuffSync); no rung asked: live 2026-11-12 00:12 UTC the start-up trip ran before the ladder's first decision, the bot "did not apply", and the strength floor bought ranks the bot's line already gave
 
     /// <summary>
     /// M6 item 14 S3 (the build that leans on the bot): keeps the session's <see cref="BuffBotCover"/> in step with the run, each frame in the world, and logs each change once. The cover is on while the stop applies to the run
@@ -182,6 +183,12 @@ public sealed partial class AutopilotScenario
 
         // The run's ground is known from its first frame (the rung is decided later), so the cover stands before the start-up audit reads the learn plan.
         var here = _options.BuffBot && _ground.Home.LifestoneCell >> 16 == BuffBotWire.Landblock;
+        if (here)
+        {
+            SelfBuffSync(session);
+        }
+
+        here &= !_selfBuffs;
         var unanswered = BuffBotFailures > 0 && BuffBotStops == 0;
         var on = here && _botStationKnown != false && !unanswered;
         var cover = BuffBotCover.For(session.State);
@@ -197,6 +204,7 @@ public sealed partial class AutopilotScenario
         }
 
         var why = on ? $"the stop at {BuffBotWire.Name} applies to this run (home {_ground.Home.Town})"
+            : _selfBuffs ? SelfBuffRule.OnLine(_selfBuffVerdict!)[6..]
             : !_options.BuffBot ? "--autopilot-buff-bot=off"
             : !here ? $"the home of {_ground.Key} is {_ground.Home.Town}, and the bot stands in Holtburg (TODO(m6-buffbot-towns))"
             : _botStationKnown == false ? $"the host's station catalog makes no {BuffBotStation.StationName} station"
@@ -206,6 +214,62 @@ public sealed partial class AutopilotScenario
             ? $"bot cover: on: {why}: she buys, keeps and reads no Self scroll of the {BotProfile.Lines.Count} lines of '{BotProfile.Key}', and the experience push counts them in the bootstrap's place"
             : $"bot cover: off: {why}: her own scrolls are bought and her own whole pass is planned");
     }
+
+    private bool _selfBuffs;
+    private SelfBuffVerdict? _selfBuffVerdict;
+    private double _selfBuffReadAt = double.NegativeInfinity;
+    private string? _selfBuffSaid;
+
+    /// <summary>True while she casts every spell the bot does, so no stop at the bot is planned.</summary>
+    internal bool SelfBuffsOn => _selfBuffs;
+
+    /// <summary>
+    /// The owner's ruling of 2026-11-23: once she can cast every spell the bot casts on her, she stops visiting it for buffs (<see cref="SelfBuffRule"/>). Read each <see cref="BotTripReadSeconds"/>; a read in
+    /// doubt (her qualities, book or pack not read or not settled, the spell table short of a bot spell) keeps the last answer and is named once. The switch is logged once each way, and each change of
+    /// what is missing while it does not hold. While it holds, <see cref="BuffBotApplies"/> is false: no trip for the bot's lines, no stop at home, no fee stop, no fee reserve.
+    /// </summary>
+    private void SelfBuffSync(IGameSessionView session)
+    {
+        if (_clock < _selfBuffReadAt)
+        {
+            return;
+        }
+
+        _selfBuffReadAt = _clock + BotTripReadSeconds;
+        var verdict = _context.Spells is { Count: > 0 } spells
+            ? SelfBuffRule.Read(new SelfBuffInput(BotProfile, session.State, spells, BuffProfiles.Climber, LadderLoader.WarMage.PlanBuffChance, _options.Buff?.AccountName, w => SelfBuffRule.SoldOn(_ground, w)))
+            : new SelfBuffVerdict([], "the run has no spell table");
+        if (verdict.Doubt is { } doubt)
+        {
+            var said = "buff: whether she casts every spell the bot does is not read now (" + doubt + "): the last answer stands (" + (_selfBuffs ? "she buffs herself" : "the stop at the bot as before") + ")";
+            if (!string.Equals(_selfBuffSaid, said, StringComparison.Ordinal))
+            {
+                _selfBuffSaid = said;
+                _log.Info(LogCategory, said);
+            }
+
+            return;
+        }
+
+        _selfBuffVerdict = verdict;
+        var was = _selfBuffs;
+        _selfBuffs = verdict.Holds;
+        BuffBotCover.For(session.State).SetSelfBuffs(_selfBuffs);
+        var text = _selfBuffs ? SelfBuffRule.OnLine(verdict) : SelfBuffRule.NotLine(verdict);
+        if (!string.Equals(_selfBuffSaid, text, StringComparison.Ordinal))
+        {
+            _selfBuffSaid = text;
+            _log.Info(LogCategory, text);
+        }
+
+        if (_selfBuffs != was && (_selfBuffs || _selfBuffStoryOn))
+        {
+            _selfBuffStoryOn |= _selfBuffs;
+            _story.Add(_clock, _selfBuffs ? AutopilotPlain.SelfBuffsOn(verdict.Total) : AutopilotPlain.SelfBuffsOff(verdict.Covered, verdict.Total));
+        }
+    }
+
+    private bool _selfBuffStoryOn;
 
     /// <summary>Why the stop at the bot is due now, or null: check before, each reason for no stop logged once until it changes.</summary>
     private string? BuffBotDue(IGameSessionView session)
@@ -222,6 +286,10 @@ public sealed partial class AutopilotScenario
         else if (_ground.Home.LifestoneCell >> 16 != BuffBotWire.Landblock)
         {
             no = $"the home of {_ground.Key} is {_ground.Home.Town}, and the bot stands in Holtburg (TODO(m6-buffbot-towns)): her own pass alone";
+        }
+        else if (_selfBuffs)
+        {
+            no = "she casts every spell the bot does: her own pass alone, wherever she is (the owner, 2026-11-23)";
         }
         else if (_botFailedThisVisit)
         {
@@ -292,7 +360,7 @@ public sealed partial class AutopilotScenario
         }
 
         BuffBotFailures++;
-        if (++_botStopTry < BuffBotRule.StopTries)
+        if (++_botStopTry < BuffBotRule.StopTries && !BuffBotRule.NoScarab(why))
         {
             // M6 audit (fix 1, the owner's decision of 2026-11-19): a stop that failed is asked again at once, up to BuffBotRule.StopTries, before her own pass takes its place
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}): try {_botStopTry + 1} of {BuffBotRule.StopTries} now (m6-audit-bot-retry)"));
@@ -302,7 +370,14 @@ public sealed partial class AutopilotScenario
         _botStopTry = 0;
         _botFailedThisVisit = true;
         _botTripArmed = false; // no trip home for a bot that did not answer at home
-        _log.Warn(LogCategory, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}): the run goes on, her own whole pass runs now, and the stop is tried again at her next time home (m6-buffbot-fallback)");
-        return BeginRun(AutopilotState.Buff, BuffSpec, "home: the buff bot's stop failed: her own pass");
+        _log.Warn(LogCategory, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}){(BuffBotRule.NoScarab(why) ? " with no scarab after the stop for them: no try again now, it cannot change the pack;" : ":")} the run goes on, her own whole pass runs now and its end reads the bot's lines she knows, and the stop is tried again at her next time home (m6-buffbot-fallback, m6-bot-fail-own-pass)");
+        if (_session is { } session)
+        {
+            _log.Info(LogCategory, "buff bot: her own pass after the failed stop: check before: " + ReadBotLines(session, BotProfile).Words() + " (m6-bot-fail-own-pass)");
+        }
+
+        var pass = BeginRun(AutopilotState.Buff, BuffSpec, "home: the buff bot's stop failed: her own pass");
+        _botFallbackPass = 1; // the pass's end reads the bot's lines she knows (BotFallbackCheckAfter)
+        return pass;
     }
 }

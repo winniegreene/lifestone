@@ -31,20 +31,17 @@ public sealed class FightUpkeepManaTests(ITestOutputHelper output)
 
     private static string? LineOf(uint spell) => ArenaProfile.Lines.FirstOrDefault(l => l.IsBuff && l.Spells.Any(s => s.Id == spell))?.Name;
 
-    /// <summary>The way out's number for <paramref name="line"/>: the dearest level the book holds at its ceiling on her worn pieces, plus the line (the guard's own sum, <c>FightScenario.BuffGuardCost</c>).</summary>
-    private static uint GuardNeed(FightManaTests.Rig r, string line)
-    {
-        var self = r.R.H.State.Self;
-        var cost = ArenaProfile.LineNamed(line)!.Spells.Where(s => self.Spellbook.Knows(s.Id) && r.Caster.Table.ContainsKey(s.Id)).Max(s => GearCasts.ManaCeiling(r.Caster.Table[s.Id], self.Inventory.Equipped.Count));
-        return cost + WayOut.Line;
-    }
+    /// <summary>The way out's number for <paramref name="line"/>: the pass's level at ACE's worst roll on the worn leather, plus the line (the guard's own sum, <c>FightScenario.BuffGuardPrice</c>; m6-armour-recast).</summary>
+    private static uint GuardNeed(FightManaTests.Rig r, string line) => FightArmourRecastTests.GuardPrice(r, line) + WayOut.Line;
 
     /// <summary>The Quarters' shape: the climber, eight tuskers in reach and a hit every second, the two armour lines due in <paramref name="left"/> s, the way out armed, the mana under the guard's number.</summary>
     private (FightManaTests.Rig Rig, FightScenario Scenario, uint Need) Quarters(double left, uint stamina, uint manaPotions, bool knowsDance = true)
     {
         // The bolt is held to its first level (MaxLevel 1): a few mana a bolt after Mana Conversion, as the live Frost Bolt VI's 9 (the rig's level VII costs 70), so the mana sits where the old rules leave it; no Revitalize Self,
-        // so the stamina is only what she regenerates and drains.
-        var r = new FightManaTests.Rig(mana: 400, stamina: stamina, manaPotions: manaPotions, knowsRevitalize: false, knowsDrain: true, knowsStaminaDrain: true, knowsDance: knowsDance) { HitsToKill = 3, Respawn = true, Fight = new FightOptions { Kills = 200, MaxLevel = 1, Seconds = 3600 } };
+        // so the stamina is only what she regenerates. M6 sprint (docs/session.md section 190): no Drain Stamina Other either. The live shape had no stamina source read, which the rig's unanswered appraisals stood for while an
+        // unread creature was passed over; an unread Slave now stands at its kind's 600 and the policy's regular drain-and-press fills keep the mana over the guard's number before any upkeep window opens (both lines are
+        // still recast in time, no upkeep fill is counted). Those fills are FightTargetStaminaTests'; this rig proves the upkeep's own fill and drink.
+        var r = new FightManaTests.Rig(mana: 400, stamina: stamina, manaPotions: manaPotions, knowsRevitalize: false, knowsDrain: true, knowsStaminaDrain: false, knowsDance: knowsDance) { HitsToKill = 3, Respawn = true, Fight = new FightOptions { Kills = 200, MaxLevel = 1, Seconds = 3600 } };
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
         r.Caster.ManaRegenPerSecond = 0.43; // the live regeneration (Battlemage's Boon on ACE's human row)
         r.Caster.StaminaRegenPerSecond = 0.645;

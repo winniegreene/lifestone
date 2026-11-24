@@ -433,7 +433,7 @@ public static class EverySpellPlan
 
     /// <summary>
     /// The reserve (see <see cref="EverySpellReserve"/>), every number from the ground's data and the live state: each stock line a home vendor sells and each town stock line at its keep and its price (what a refill from empty costs), the buff
-    /// bot's fee line at its keep from the fee's level while the bot applies (<see cref="BuffBotFee"/>: four stops an hour, three hours kept), the villa's price and first rent (<see cref="VillaFacts.PricePyreals"/>,
+    /// bot's fee line at its keep from the fee's level while the bot applies (<see cref="BuffBotFee"/>: what the next lot costs, <paramref name="feeCount"/>), the villa's price and first rent (<see cref="VillaFacts.PricePyreals"/>,
     /// <see cref="VillaFacts.RentPyreals"/>: the guardian's create list) with no house or the next rent with one while the villa track is on, and the trip's planned needs.
     /// </summary>
     /// <param name="ground">The trip's ground.</param>
@@ -444,7 +444,8 @@ public static class EverySpellPlan
     /// <param name="planned">The trip's planned needs, in pyreals.</param>
     /// <param name="plannedWhy">What they are.</param>
     /// <param name="drinksDitched">M6 audit (fix 6): true while the stamina dance replaced the drinks (<see cref="PackRoomMemory.DrinksDitched"/>): the drink lines are left out.</param>
-    public static EverySpellReserve ReserveOf(HuntingGround ground, int level, bool botOn, bool villaOn, HouseOwnership house, long planned, string plannedWhy, bool drinksDitched = false)
+    /// <param name="feeCount">The count of the fee's ware the next lot buys (<see cref="BuffBotFee.LotOf"/>), or null for one whole <see cref="BuffBotFee.Lot"/>, never over the line's keep.</param>
+    public static EverySpellReserve ReserveOf(HuntingGround ground, int level, bool botOn, bool villaOn, HouseOwnership house, long planned, string plannedWhy, bool drinksDitched = false, int? feeCount = null)
     {
         ArgumentNullException.ThrowIfNull(ground);
         var c = CultureInfo.InvariantCulture;
@@ -466,8 +467,9 @@ public static class EverySpellPlan
 
             if (line.Wcid == BuffBotWire.FeeWcid)
             {
-                fee = (long)price * line.Keep;
-                feeLine = string.Create(c, $"{line.Keep} {line.Name} at {price}");
+                var lot = feeCount ?? Math.Min(line.Keep, BuffBotFee.Lot);
+                fee = (long)price * lot;
+                feeLine = string.Create(c, $"the next lot, {lot} {line.Name} at {price}");
                 continue;
             }
 
@@ -485,8 +487,9 @@ public static class EverySpellPlan
 
             if (line.Wcid == BuffBotWire.FeeWcid)
             {
-                fee = Math.Max(fee, (long)line.Price * line.Keep);
-                feeLine = string.Create(c, $"{line.Keep} {line.Name} at {line.Price} in {line.Town}");
+                var lot = feeCount ?? Math.Min(line.Keep, BuffBotFee.Lot);
+                fee = Math.Max(fee, (long)line.Price * lot);
+                feeLine = string.Create(c, $"the next lot, {lot} {line.Name} at {line.Price} in {line.Town}");
                 continue;
             }
 

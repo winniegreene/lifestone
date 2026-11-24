@@ -48,6 +48,15 @@ public enum SpellbookChange
 
     /// <summary>The client put a spell on a bar or took one off (it sent AddSpellFavorite or RemoveSpellFavorite; M3 4.2 p1). The next description replaces the bars.</summary>
     Favorites,
+
+    /// <summary>A spell was removed (GameEvent 0x01A8 MagicRemoveSpell; retail gap S09, appended). <see cref="SpellbookChanged.IsNew"/> is true when the book held it; retail notifies either way.</summary>
+    Removed,
+
+    /// <summary>The client sent a new filter word (GameAction 0x0286; retail gap S09, appended). <see cref="SpellbookChanged.SpellId"/> is 0.</summary>
+    Filters,
+
+    /// <summary>The client sent a desired component amount (GameAction 0x0224; retail gap S09, appended). <see cref="SpellbookChanged.SpellId"/> carries the component's weenie class, not a spell.</summary>
+    DesiredComponents,
 }
 
 /// <summary>

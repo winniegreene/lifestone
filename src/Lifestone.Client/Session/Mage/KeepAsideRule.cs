@@ -122,7 +122,8 @@ public sealed class KeepAsideRule
     }
 
     /// <summary>
-    /// M6 safe load (the owner, 2026-11-20: the great-cantrip pieces that need Melee, Missile or Magic Defense are not kept): the first wield requirement the appraisal names on a defence skill (ACE's <c>WieldRequirement</c> Skill 1, RawSkill 2 or
+    /// M6 safe load (the owner, 2026-11-20: the great-cantrip pieces that need Melee, Missile or Magic Defense are not kept; 2026-11-22: they are never picked up, and that covers the magic's own limit too): the first wield
+    /// requirement, then the first activation requirement, the appraisal names on a defence skill (ACE's <c>WieldRequirement</c> Skill 1, RawSkill 2 or
     /// Training 8 on the skill 6 Melee Defense, 7 Missile Defense or 15 Magic Defense: <c>CheckWieldRequirement</c>, Player_Inventory.cs @95ef426d), as "Magic Defense 245"; null when it names none. A mage trains none of the three past what
     /// her buffs lift, and the live case (2026-11-20, a read-only SELECT of her inventory) was a Covenant Helm (Magic Defense 245 base) and Covenant Bracers (Missile Defense 245 base), 1,140 burden she could never wear.
     /// </summary>
@@ -139,6 +140,22 @@ public sealed class KeepAsideRule
             if (r.Type is 1 or 2 or 8 && DefenceName(r.Skill) is { } name)
             {
                 return string.Create(CultureInfo.InvariantCulture, $"{name} {r.Difficulty}");
+            }
+        }
+
+        // The owner, 2026-11-22: a piece that needs a defence skill is never picked up, whether to wield it or to light its magic. Loot armour's activation limit (ItemSkillLevelLimit on ItemSkillLimit, CheckUseRequirements,
+        // WorldObject_Use.cs:214-229 @95ef426d) is rolled on Melee or Missile Defense (TryMutate_ItemSkillLimit, LootGenerationFactory_Magic.cs:177-203). Live, sprint 15: 23 such pieces rode in her review pack, 12,427 burden
+        // (a read-only SELECT), the heaviest the Tenassa Leggings ("its magic asks Melee Defense 260 and hers is 83").
+        if (appraisal.Int(SelfEquipJudge.ItemSkillLevelLimitInt) is { } limit and > 0 && SelfEquipJudge.ItemSkillLimitOf(appraisal) is { } limitSkill && DefenceName((int)limitSkill) is { } magic)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{magic} {limit} (its magic)");
+        }
+
+        foreach (var id in new[] { SelfEquipJudge.UseRequiresSkillInt, SelfEquipJudge.UseRequiresSkillSpecInt })
+        {
+            if (appraisal.Int(id) is { } skill and > 0 && DefenceName(skill) is { } trained)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"{trained} {(id == SelfEquipJudge.UseRequiresSkillInt ? "trained" : "specialised")} (its magic)");
             }
         }
 

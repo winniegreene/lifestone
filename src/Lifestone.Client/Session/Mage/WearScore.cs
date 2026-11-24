@@ -232,6 +232,15 @@ public static class WearScore
             return None(slotWhy);
         }
 
+        // a pinned piece is never displaced (docs/instructions.md section 4, "Pins and keeps"); when the great-cantrip guard holds for it too, the guard's words come first
+        if (displaced.FirstOrDefault(d => context.IsPinned(d.Guid)) is { } pinnedPiece)
+        {
+            var kept = context.UsefulGreat is null ? null : GreatOnBody.KeepsOn(pinnedPiece, context.GreatOn(pinnedPiece.Guid, pinnedPiece.Appraisal), context.GreatOn(candidate.Guid, a));
+            return None(kept is null
+                ? SelfEquipJudge.PinnedLine("worn", pinnedPiece.Name, pinnedPiece.Guid, candidate.Name, "never taken off")
+                : $"{kept}, and it is pinned (policy): never taken off; '{candidate.Name}' not worn");
+        }
+
         var after = worn.Where(w => !displaced.Contains(w)).Append(new WornPiece(candidate.Guid, candidate.Name, candidate.ItemType, location, candidate.Coverage, a)).ToList();
         var wield = SelfEquipJudge.WieldUnmet(a, context.Skills);
         var spellsOff = SpellsOff(a, context.Skills);
@@ -274,14 +283,43 @@ public static class WearScore
             return Pick(SelfEquipKind.None, "refused by the load: " + stop);
         }
 
+        // M6 14 (m6-lore-spend; the owner, 2026-11-14: her experience spend raises Arcane Lore when gear she holds needs it): a piece whose spells stay off for her Arcane Lore alone is judged again as the pick would judge it with her lore at
+        // its ItemDifficulty (every term, the armour, the burden and the load among them, not the cantrips alone); when the pick would then wear it, it is kept for the review with that verdict, which the experience spend reads (LoreSpend).
+        WearPick? LoreReview(string lead)
+        {
+            if (spellsOff is null || SelfEquipJudge.LoreShort(a, context.Skills, out var lore, out var difficulty) is null)
+            {
+                return null;
+            }
+
+            var lifted = SelfEquipJudge.WithLore(context.Skills, lore, difficulty);
+            if (SpellsOff(a, lifted) is not null || Judge(candidate, worn, context with { Skills = lifted }, terms) is not { Kind: SelfEquipKind.Wear or SelfEquipKind.Replace } at)
+            {
+                return null;
+            }
+
+            var atMargin = at.Displaced.Count == 0 ? 0 : terms.Weights.SwapMargin;
+            return Pick(SelfEquipKind.Review, lead + string.Create(CultureInfo.InvariantCulture, $"its spells would stay off ({spellsOff}); with Arcane Lore {difficulty} (its ItemDifficulty) the wear pick would {(at.Kind == SelfEquipKind.Wear ? "wear" : "replace with")} it, gain {at.Gain:0.###}% of the hour over the margin {atMargin:0.##}: kept for the review at the next visit while the experience spend raises Arcane Lore"))
+                with { LoreNeed = difficulty, LoreKind = at.Kind, LoreGain = at.Gain, LoreMargin = atMargin };
+        }
+
         // M6 16 E5e2 (the owner's standing rule, asked of the pieces themselves): a worn piece that casts a great cantrip useful to her is never taken off for a piece that casts none. The terms below score her core cantrips
         // alone, so a worn piece whose great cantrip they do not score (a Major Invulnerability the keep-aside list names, a Major Endurance) is worth nothing to them and any gain would displace it; with every site
         // reading the keep-aside in force, the restore wears such pieces on every ground, and the next visit's pick must not take them off for plain armour
         // M6 16 E5e5: the guard asks the second question of both sides, "does its great cantrip count for her on her body": a worn keeper ACE can never light does not hold its slot (she wears what works), and a
         // candidate whose own great cantrip can never light is no reason to take a working one off
-        if (displaced.Count > 0 && context.UsefulGreat is not null && context.GreatOn(candidate.Guid, a) is { HoldsSlot: false } itsOwn && displaced.FirstOrDefault(d => context.GreatOn(d.Guid, d.Appraisal).HoldsSlot) is { } keptOn)
+        // M6 sprint (m6-gear-lore; run 10, 2026-11-21 08:26:02): nor is a candidate whose own great cantrip cannot light now (ACE's activation refuses it at the wield): a working great cantrip is never put out for one that
+        // stays dark. The lore spend's want stays: such a piece is kept for the review with the lore it waits on when the pick would wear it there (GreatOnBody.KeepsOn, the guards' one rule)
+        if (displaced.Count > 0 && context.UsefulGreat is not null)
         {
-            return Pick(SelfEquipKind.None, string.Create(CultureInfo.InvariantCulture, $"the worn '{keptOn.Name}' 0x{keptOn.Guid:X8} casts a great cantrip useful to her and {GreatOnBody.CastsNone(itsOwn)}: never taken off for it"));
+            var itsOwn = context.GreatOn(candidate.Guid, a);
+            foreach (var d in displaced)
+            {
+                if (GreatOnBody.KeepsOn(d, context.GreatOn(d.Guid, d.Appraisal), itsOwn) is { } kept)
+                {
+                    return (itsOwn.Kind == GreatOnBodyKind.NotYet ? LoreReview(kept + " now; ") : null) ?? Pick(SelfEquipKind.None, kept);
+                }
+            }
         }
 
         // M6 cantrips first (the owner, 2026-11-20: we need major cantrips; a lit major cantrip beats armour differences; armour barely matters so long as it is not terrible, and she has no unarmoured areas; priority goes to
@@ -322,17 +360,10 @@ public static class WearScore
             return Pick(displaced.Count == 0 ? SelfEquipKind.Wear : SelfEquipKind.Replace, displaced.Count == 0 ? "an upgrade in a free slot" : string.Create(CultureInfo.InvariantCulture, $"beats what it displaces by more than the swap margin {margin:0.##}"));
         }
 
-        // M6 14 (m6-lore-spend; the owner, 2026-11-14: her experience spend raises Arcane Lore when gear she holds needs it): a piece whose spells stay off for her Arcane Lore alone is judged again as the pick would judge it with her lore at
-        // its ItemDifficulty (every term, the armour, the burden and the load among them, not the cantrips alone); when the pick would then wear it, it is kept for the review with that verdict, which the experience spend reads (LoreSpend).
-        if (spellsOff is not null && SelfEquipJudge.LoreShort(a, context.Skills, out var lore, out var difficulty) is not null)
+        // M6 14 (m6-lore-spend): the lore review (LoreReview, above)
+        if (LoreReview(string.Empty) is { } review)
         {
-            var lifted = SelfEquipJudge.WithLore(context.Skills, lore, difficulty);
-            if (SpellsOff(a, lifted) is null && Judge(candidate, worn, context with { Skills = lifted }, terms) is { Kind: SelfEquipKind.Wear or SelfEquipKind.Replace } at)
-            {
-                var atMargin = at.Displaced.Count == 0 ? 0 : terms.Weights.SwapMargin;
-                return Pick(SelfEquipKind.Review, string.Create(CultureInfo.InvariantCulture, $"its spells would stay off ({spellsOff}); with Arcane Lore {difficulty} (its ItemDifficulty) the wear pick would {(at.Kind == SelfEquipKind.Wear ? "wear" : "replace with")} it, gain {at.Gain:0.###}% of the hour over the margin {atMargin:0.##}: kept for the review at the next visit while the experience spend raises Arcane Lore"))
-                    with { LoreNeed = difficulty, LoreKind = at.Kind, LoreGain = at.Gain, LoreMargin = atMargin };
-            }
+            return review;
         }
 
         if (spellsOff is not null && cantripsAsIf > terms.Weights.SwapMargin + Eps)
@@ -428,10 +459,11 @@ public static class WearScore
         }
 
         var valid = candidate.ValidLocations;
-        var holders = worn.Where(w => (w.Location & valid) != 0 && w.Coverage == 0).ToList();
+        var all = worn.Where(w => (w.Location & valid) != 0 && w.Coverage == 0).ToList();
+        var holders = all.Where(w => !context.IsPinned(w.Guid)).ToList(); // a pinned side's slot is taken: it never comes off (docs/instructions.md section 4, "Pins and keeps")
         if (holders.Count == 0)
         {
-            return (0, [], blocker);
+            return all.Count == 0 ? (0, [], blocker) : (0, [], $"{blocker}; {string.Join(", ", all.Select(p => SelfEquipJudge.PinnedLine("worn", p.Name, p.Guid, null, "never taken off")))}");
         }
 
         // both sides of a ring or bracelet taken: the side whose piece is worth least to her comes off

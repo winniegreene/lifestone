@@ -83,6 +83,46 @@ public sealed class HubFirstPlanDatTests(DatSetFixture fixture, ITestOutputHelpe
     [Trait("Tier", "Exhaustive")]
     public void The_live_Town_Network_leg_works_its_rooms_out_on_a_worker_and_holds_no_frame() => LegHoldsNoFrame(TownDrop, "network-to-uziz", judgeRunnerStep: true);
 
+    /// <summary>
+    /// The thinking thread (docs/thinking-thread.md section 3): the Facility Hub's leg run as the autopilot's host runs it (settle, no step while a job computes, hand over after the step) works out its raised start's check and its
+    /// runner's first plan there, each logged as back from the thread, and the runner's route is the one the source plans in a step.
+    /// </summary>
+    [RequiresDatsFact]
+    public void With_the_thinking_thread_the_raised_start_check_and_the_first_plan_are_worked_out_there_and_the_route_is_the_same()
+    {
+        var log = new RecordingLogSink();
+        using var thinking = new Lifestone.Client.Scheduling.ThinkingThread(log);
+        using var rig = new LegRig(Dats, FacilityDrop, workers: true, log, thinking);
+        var (leg, goal, keep) = rig.Leg("hub-abode");
+        var real = Stopwatch.StartNew();
+        while ((leg.Runner?.Plans ?? 0) == 0 && real.Elapsed.TotalSeconds < 120)
+        {
+            Assert.NotEqual(TravelStatus.Failed, rig.HostStep(leg, thinking) ?? TravelStatus.Running);
+            if (leg.Runner is null)
+            {
+                Thread.Sleep(5);
+            }
+        }
+
+        foreach (var line in log.Lines.Where(l => l.Contains("thinking thread", StringComparison.Ordinal)))
+        {
+            output.WriteLine(line);
+        }
+
+        Assert.NotNull(leg.Runner);
+        Assert.Equal(1, leg.Runner!.Plans);
+        Assert.Equal(1, leg.Runner.ThinkingPlans);
+        Assert.True(log.AnyLineContains("the raised start's check plan came back from the thinking thread"), "the check's line");
+        Assert.True(log.AnyLineContains("the plan came back from the thinking thread"), "the first plan's line");
+        Assert.False(rig.Map.IsLent);
+
+        var planner = new JourneyLegPlanner(Dats);
+        var source = planner.SourceFor(FacilityDrop.CellId, JourneyLegPlanner.GoalCellOf(goal), rig.Map);
+        ((INavRoomSource)source).Rooms.KeepOff = keep;
+        AssertSame(source.Plan(FacilityDrop, goal, new NavScars()), leg.Runner.Path!, "hub-abode runner on the thinking thread");
+        leg.Dispose();
+    }
+
     /// <summary>A host with no workers (the headless host) plans as before: no worker line, and the leg plans in its first step.</summary>
     [RequiresDatsFact]
     public void A_host_with_no_workers_plans_at_once()
@@ -221,9 +261,9 @@ public sealed class HubFirstPlanDatTests(DatSetFixture fixture, ITestOutputHelpe
         private readonly bool _workers;
         private double _now;
 
-        public LegRig(DatSet dats, in CellFrame start, bool workers, ILogSink log)
+        public LegRig(DatSet dats, in CellFrame start, bool workers, ILogSink log, Lifestone.Client.Scheduling.ThinkingThread? thinking = null)
         {
-            (_workers, _log) = (workers, log);
+            (_workers, _log, Thinking) = (workers, log, thinking);
             Map = new NavMap();
             Planner = new JourneyLegPlanner(dats);
             _streamer = new HeadlessStreamer(dats, null, _world, Map, NullLogSink.Instance);
@@ -255,11 +295,36 @@ public sealed class HubFirstPlanDatTests(DatSetFixture fixture, ITestOutputHelpe
 
         public Func<Action, Task>? OffThread => _workers ? work => Task.Run(work) : null;
 
+        public Lifestone.Client.Scheduling.ThinkingThread? Thinking { get; }
+
         /// <summary>The hop's walk to <paramref name="key"/>'s front as a leg on foot (the planner's cells loaded first, as the hop's front point does).</summary>
         public (JourneyRunLeg Leg, NavGoal Goal, PortalKeepOff Keep) Leg(string key)
         {
             var (goal, keep, request) = FrontLeg(Planner, key, _walker.Position);
             return (new JourneyRunLeg(Planner, this, request, "cell-3", _now, _log), goal, keep);
+        }
+
+        /// <summary>One frame in the autopilot host's order (AutopilotHost._Process): the jobs that ended settled, the leg stepped unless a job computes, the queued jobs handed over after; null when the step was held.</summary>
+        public TravelStatus? HostStep(JourneyRunLeg leg, Lifestone.Client.Scheduling.ThinkingThread thinking)
+        {
+            _now += 1.0 / 60;
+            _walker.Controller.Tick(_now);
+            thinking.Pump();
+            TravelStatus? status = null;
+            if (!thinking.Computing)
+            {
+                try
+                {
+                    status = leg.Step(_view.View, _now);
+                }
+                finally
+                {
+                    thinking.Start(10_000);
+                }
+            }
+
+            _h.Tick(1.0 / 60);
+            return status;
         }
 
         public TravelStatus Step(JourneyRunLeg leg)
@@ -278,7 +343,7 @@ public sealed class HubFirstPlanDatTests(DatSetFixture fixture, ITestOutputHelpe
         public string WaitFailure(IGameSessionView session, string reason) => reason;
 
         public NavRunner NewRunner(IGameSessionView session, INavPathSource source, string name) =>
-            new(_h.Api.Move, new ControllerNavBody(_walker.Controller), source, _confirmer, null, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = HeadlessJourneyRunnerHost.ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true }, _log); // the hosts' confirm budget (2 ms a frame)
+            new(_h.Api.Move, new ControllerNavBody(_walker.Controller), source, _confirmer, null, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = HeadlessJourneyRunnerHost.ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true, Thinking = Thinking }, _log); // the hosts' confirm budget (2 ms a frame)
 
         public void FollowRoute(NavRunner runner)
         {

@@ -225,9 +225,45 @@ public sealed class AutopilotFullAuditTests(ITestOutputHelper output)
         Assert.Contains("after: no vendor open", AuditLine(w, "vendor"), StringComparison.Ordinal);
         Assert.Contains("fix=closed (NoLongerViewingContents): Confirmed", AuditLine(w, "container"), StringComparison.Ordinal);
         Assert.EndsWith("; after: no container open", AuditLine(w, "container"), StringComparison.Ordinal);
-        Assert.Contains("TODO(m6-trade-window)", AuditLine(w, "trade"), StringComparison.Ordinal);
+        Assert.Contains("none open", AuditLine(w, "trade"), StringComparison.Ordinal); // The trade model (TODO(m6-trade-window) closed)
         Assert.Contains(" windows=vendor-closed+corpse-closed ", autopilot.LastAudit, StringComparison.Ordinal);
         Assert.Contains(notices, n => n.Contains("vendor window closed, open corpse closed", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_open_trade_is_closed_and_checked_closed_or_named_a_gap_when_the_close_goes_unanswered(bool answered)
+    {
+        const uint Partner = 0x50000077;
+        var w = new ApWorld(Den, output) { Prime = c => Proven(c, Den) };
+        w.OwnKit();
+        var r = w.Trip.Vendor.H.R;
+        r.Reducer.OnRegisterTrade(r.Context, new GameEventHeader(ReducerHarness.PlayerGuid, 902, GameEventTypes.RegisterTrade), new RegisterTradeEvent(Partner, Partner, 0));
+        Assert.True(w.Trip.View.State.Trade.IsOpen);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, a => a.Audits >= 1, perFrame: _ =>
+        {
+            // ACE answers a close with CloseTrade (HandleActionCloseTradeNegotiations), or nothing during its finalize or with the partner offline.
+            if (answered && w.Trip.View.State.Trade.IsOpen && w.Trip.Vendor.H.Net.Of(FakeSendKind.CloseTradeNegotiations).Count > 0)
+            {
+                r.Reducer.OnCloseTrade(r.Context, new GameEventHeader(ReducerHarness.PlayerGuid, 903, GameEventTypes.CloseTrade), new CloseTradeEvent(EndTradeReasons.Normal));
+            }
+        });
+
+        Assert.Single(w.Trip.Vendor.H.Net.Of(FakeSendKind.CloseTradeNegotiations));
+        if (answered)
+        {
+            Assert.False(w.Trip.View.State.Trade.IsOpen);
+            Assert.EndsWith("; after: no trade open", AuditLine(w, "trade"), StringComparison.Ordinal);
+            Assert.Contains(" windows=trade-closed ", autopilot.LastAudit, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.True(w.Trip.View.State.Trade.IsOpen);
+            Assert.Contains("after: still open: gap", AuditLine(w, "trade"), StringComparison.Ordinal);
+            Assert.Contains(" windows=gap ", autopilot.LastAudit, StringComparison.Ordinal);
+        }
     }
 
     [Theory]

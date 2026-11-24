@@ -39,6 +39,18 @@ public partial class GameServices : Node
 
     public GameOptions Options { get; private set; } = new();
 
+    /// <summary>The client preferences (<c>UserPreferences.ini</c>, the options page's Config tab; docs/retail-ui.md section 21.8.1), loaded with the retail UI (<c>ClientPreferencesHost</c>); null without it.</summary>
+    public Lifestone.Client.Preferences.UserPreferences? Preferences { get; set; }
+
+    /// <summary>
+    /// The degrade settings every object, avatar and particle draws at (the Config tab's degrade preferences, <c>RenderPreferenceRules.DegradesOf</c>; <c>PreferencesApplier</c> is the one writer). The
+    /// draws compare it by reference each frame and take a new value at once.
+    /// </summary>
+    public Lifestone.Client.Objects.ObjectLodSettings Degrades { get; set; } = Lifestone.Client.Objects.ObjectLodSettings.Retail;
+
+    /// <summary>The loaded instance's <see cref="Degrades"/>, or retail's start values without the autoload (a test scene).</summary>
+    public static Lifestone.Client.Objects.ObjectLodSettings CurrentDegrades => _instance?.Degrades ?? Lifestone.Client.Objects.ObjectLodSettings.Retail;
+
     /// <summary>The user's dats, or null when they could not be opened (see <see cref="StartupError"/>).</summary>
     public DatSet? Dats { get; private set; }
 

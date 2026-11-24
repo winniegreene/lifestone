@@ -19,6 +19,12 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
 
     private static HuntingGround Abode => GroundCatalog.Get("tusker-abode");
 
+    /// <summary>M6 barracks and armory (the owner's decision, 2026-11-21): the rung that lists the Holding, the Armory's (50-126), whose alternate it is.</summary>
+    private static LadderRung HoldingRung => LadderLoader.WarMage.Rungs.Single(r => r.Alternates.Any(a => a.GroundKey == "tusker-holding"));
+
+    /// <summary>The levels the Holding is hunted at: its rung's band from its entry portal's minimum (60).</summary>
+    private static IEnumerable<int> HoldingLevels => Enumerable.Range(Holding.Entry!.MinLevel!.Value, HoldingRung.Band.To - Holding.Entry.MinLevel.Value + 1);
+
     [Fact]
     public void The_hand_sized_fight_block_is_gone_and_the_Rampagers_carry_their_attacks_facts()
     {
@@ -30,7 +36,7 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
 
         var hitter = ground.HardestHitter(out var types);
         Assert.NotNull(hitter);
-        Assert.Equal(("Rampager", 160, 0.75, 230, 293), (hitter.Name, hitter.DVal, hitter.DVar, hitter.Strength, hitter.Hit)); // the ladder's holding rung names the same hit 293 (sources.health)
+        Assert.Equal(("Rampager", 160, 0.75, 230, 293), (hitter.Name, hitter.DVal, hitter.DVar, hitter.Strength, hitter.Hit)); // the hit 293 the holding rung's sources.health named until M6 barracks and armory (the Armory's rung names its Armored Tusker's 165)
         Assert.Equal(0x4u, types);
         Assert.All(ground.Targets, t => Assert.Equal((160, 0.75), (t.DVal, t.DVar))); // the three weenies' rows of the pinned world SQL
     }
@@ -57,7 +63,7 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
     [Fact]
     public void The_Prismatic_Taper_line_is_the_general_rules_from_the_rungs_move_on_numbers()
     {
-        var rung = LadderLoader.WarMage.Rungs.Single(r => r.Key == "holding");
+        var rung = HoldingRung; // M6 barracks and armory: the Armory's rung, the Holding its alternate; the floor and the ceiling the Holding's rung carried (86, 7.3)
         var casts = 2 * rung.MoveOn.KillsAnHourFloor!.Value * rung.MoveOn.CastsAKillCeiling!.Value; // twice the floor at the ceiling, the worst case
         var tenMinutes = Math.Ceiling(casts * 4 / 6); // four tapers a cast on the foci formula, ten minutes
         var keep = (int)Math.Min(1000, Math.Ceiling(tenMinutes / 50) * 50);
@@ -78,7 +84,7 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
         }
 
         var platinum = ground.TownStockOf(8897)!;
-        Assert.Equal(("Platinum Scarab", 15, 6, 15_500, 4, "Uziz", 1824u), (platinum.Name, platinum.Keep, platinum.TripUnder, platinum.Price, platinum.Burden, platinum.Town, platinum.Vendor.Wcid)); // ceil(1.55 x 10,000 - 0.1)
+        Assert.Equal(("Platinum Scarab", BuffBotFee.BaseKeep, 6, 15_500, 4, "Uziz", 1824u), (platinum.Name, platinum.Keep, platinum.TripUnder, platinum.Price, platinum.Burden, platinum.Town, platinum.Vendor.Wcid)); // ceil(1.55 x 10,000 - 0.1); the keep is the fee's, larger than the profile's 15 (the owner's ruling of 2026-11-23), the trip line the profile's 6
         var seller = ScrivenerCatalog.Default.ScarabSellers.Single(s => s.Wcid == 1824);
         Assert.Equal(15_500, (int)Math.Ceiling((seller.SellRate * seller.SaleOf(8897)!.Value) - 0.1)); // the catalog's seller row (Vendor.GetSellCost)
         Assert.Equal(5, ground.TownStock.Count);
@@ -116,17 +122,14 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
     public void The_plan_names_VI_from_60_and_VII_at_the_projections_crossing_not_the_dens_100()
     {
         var ground = Holding;
-        Assert.Equal(new SpellPlanRow(60, 123, "Flame Bolt", 6), ground.PlanFor(60)); // M6 holding at 60 (the owner's decision, 2026-11-20): the rung, and so its first row, starts at 60
+        Assert.Equal(new SpellPlanRow(60, 125, "Flame Bolt", 6), ground.PlanFor(60)); // M6 holding at 60 (the owner's decision, 2026-11-20): its first row starts at 60, its entry portal's level (M6 barracks and armory: the Armory rung's alternate)
         Assert.Null(ground.PlanFor(59));
         Assert.Equal(6, ground.PlanFor(100)!.SpellLevel); // the den's "VII from 100" is gone
-        Assert.Equal(new SpellPlanRow(124, 126, "Flame Bolt", 7), ground.PlanFor(124));
+        Assert.Equal(6, ground.PlanFor(124)!.SpellLevel); // M6 barracks and armory: the Armory's health floor puts the VII crossing at 126 (base 342 at 124 and 125)
+        Assert.Equal(new SpellPlanRow(126, 126, "Flame Bolt", 7), ground.PlanFor(126));
         Assert.DoesNotContain("TODO(m6-holding-spell-vii-crossing)", ground.Sources["spell_plan"], StringComparison.Ordinal);
         Assert.Contains("closes m6-holding-spell-vii-crossing", ground.Sources["spell_plan"], StringComparison.Ordinal);
-        var rung = LadderLoader.WarMage.Rungs.Single(r => r.Key == "holding");
-        for (var level = rung.Band.From; level <= rung.Band.To; level++)
-        {
-            Assert.NotNull(ground.PlanFor(level));
-        }
+        Assert.All(HoldingLevels, level => Assert.NotNull(ground.PlanFor(level)));
     }
 
     [RequiresDatsFact]
@@ -135,9 +138,8 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
         var table = XpTableData.Load(fixture.Dats);
         var ladder = LadderLoader.WarMage;
         var ground = Holding;
-        var rung = ladder.Rungs.Single(r => r.Key == "holding");
         var carried = ground.Components.Select(c => c.SpellLevel).ToHashSet();
-        for (var level = rung.Band.From; level <= rung.Band.To; level++)
+        foreach (var level in HoldingLevels) // M6 barracks and armory: the Armory rung's band from the Holding's portal (60)
         {
             var skill = SpellPlan.ProjectedWarBase(table, level);
             var want = SpellPlan.LevelAt(skill, ladder.PlanCastChance);

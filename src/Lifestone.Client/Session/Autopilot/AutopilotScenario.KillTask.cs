@@ -165,8 +165,22 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
+    /// The refusal of a kill task's errand that stands whichever talk is owed, or null: it is set aside after a failure (<see cref="SetAsideNow"/>; <see cref="KillTaskTriesARun"/> starts without a read are one), or her
+    /// level is out of the quest's band. <see cref="KillTaskErrand"/> names it once; the finish rule reads it too (<see cref="FinishRule"/>).
+    /// </summary>
+    private (string Token, string Why, bool Warn)? KillTaskErrandRefusal(LadderKillTask task, int level)
+    {
+        if (AsideNow(task.Key))
+        {
+            return ("set-aside", $"its errand failed ({AsideText(task.Key)})", true);
+        }
+
+        return task.Quest.Level is { } band && !band.Fits(level) ? ("band", $"level {level} is out of the quest's band {band}: no errand", false) : null;
+    }
+
+    /// <summary>
     /// M6 14 guard task: the kill task's errand, when one is owed (<see cref="LadderKillTask.ErrandSteps"/>: the arm while unread and due, the turn-in when complete), as a ladder errand from home (<see cref="StartErrand"/>), the quest station
-    /// over the range of the file's steps. Not when the station already runs, the task failed this run (<c>_questFailed</c>), it was tried <see cref="KillTaskTriesARun"/> times this run, or her level is out of the quest's band. Null: none
+    /// over the range of the file's steps. Not when the station already runs, the task is set aside after a failure (<see cref="KillTaskTriesARun"/> starts without a read are one), or her level is out of the quest's band. Null: none
     /// runs, and the caller goes on.
     /// </summary>
     /// <param name="then">What the run does after it.</param>
@@ -186,32 +200,25 @@ public sealed partial class AutopilotScenario
                 continue;
             }
 
-            if (_questFailed.TryGetValue(task.Key, out var failed))
+            if (!AsideNow(task.Key) && _killTaskTries.GetValueOrDefault(task.Key) is var tries && tries >= KillTaskTriesARun)
             {
-                if (_killTaskNoted.Add(task.Key + ":failed"))
-                {
-                    _log.Warn(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: its errand failed this run ({failed}): not called again until the next run");
-                }
-
-                continue;
+                // the tries are spent: a failure like any other, set aside for one buff cycle; the count starts again when it is weighed again (AsideWatch)
+                var aside = SetAsideNow(task.Key, "failed:quest:" + task.Key + ":kill-task-tries");
+                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{LadderKillTask.LinePrefix}{task.State}: its errand was started {tries} times without a read: {aside.Text(_clock)}"));
             }
 
-            var tries = _killTaskTries.GetValueOrDefault(task.Key);
-            if (tries >= KillTaskTriesARun)
+            if (KillTaskErrandRefusal(task, session.State.Self.Qualities.Level) is { } refusal)
             {
-                if (_killTaskNoted.Add(task.Key + ":tries"))
+                if (_killTaskNoted.Add(task.Key + ":" + refusal.Token + ":" + _aside.Failures(task.Key).ToString(CultureInfo.InvariantCulture)))
                 {
-                    _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{LadderKillTask.LinePrefix}{task.State}: its errand was started {tries} times this run without a read: not called again until the next run"));
-                }
-
-                continue;
-            }
-
-            if (task.Quest.Level is { } band && !band.Fits(session.State.Self.Qualities.Level))
-            {
-                if (_killTaskNoted.Add(task.Key + ":band"))
-                {
-                    _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: level {session.State.Self.Qualities.Level} is out of the quest's band {band}: no errand");
+                    if (refusal.Warn)
+                    {
+                        _log.Warn(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: {refusal.Why}");
+                    }
+                    else
+                    {
+                        _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: {refusal.Why}");
+                    }
                 }
 
                 continue;
@@ -249,10 +256,10 @@ public sealed partial class AutopilotScenario
                 ? "the arm (his reply reads the counter: the start at 0, his count, a turn-in if it was complete, or his wait)"
                 : "the turn-in (the counter reads complete)";
             _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: errand: {what}: the quest station steps={steps} from={JourneyPlans.FromHome} ({why})");
-            var started = StartErrand(then, forced: false, task.Key, JourneyPlans.FromHome, ladder: true, $"{why}: the kill task {task.Key}: {what}", steps);
+            var started = StartErrand(then, forced: false, task.Key, JourneyPlans.FromHome, ladder: true, new QuestReason(QuestPurpose.KillTask, HandIn: steps != task.ArmSteps), $"{why}: the kill task {task.Key}: {what}", steps);
             if (started is not null)
             {
-                _killTaskTries[task.Key] = tries + 1;
+                _killTaskTries[task.Key] = _killTaskTries.GetValueOrDefault(task.Key) + 1;
             }
 
             return started;
@@ -289,8 +296,8 @@ public sealed partial class AutopilotScenario
                 return QuestThenStep("after the kill task's talk " + key + " (on its timer)");
             case KillTaskPhase.Unread when ok:
                 var stop = "failed:quest:" + key + ":kill-task-unread";
-                _questFailed[key] = stop;
-                _log.Warn(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: the talk ended and no line of the giver read the counter (no start, no count, no turn-in, no wait): a failed errand by name ({stop})");
+                SetAsideNow(key, stop);
+                _log.Warn(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: the talk ended and no line of the giver read the counter (no start, no count, no turn-in, no wait): a failed errand by name ({AsideText(key)})");
                 return LadderErrandFailed(key, stop, why);
             default:
                 return null;

@@ -58,8 +58,9 @@ public readonly record struct RunPastVerdict(RunPastCall Call, string Reason, st
 /// <item><b>On her</b> (<c>on-her</c>; M6 14 caught on the run): while she stands to fight (<see cref="RunPastHer.Standing"/>), a melee attacker within <see cref="MeleeReachMetres"/> is fought before she runs on, whatever its pace: she sheathes
 /// and runs only from what is not on her.</item>
 /// <item><b>Blocked</b> (<c>blocked</c>): she has moved under <see cref="BlockedGainMetres"/> in <see cref="BlockedSeconds"/> of the walk (the walker found no way round) with it within <see cref="MeleeReachMetres"/>: she fights it.</item>
-/// <item><b>Ranged</b> (<c>passing</c> or <c>ranged-line</c>): an attacker that hits her from beyond <see cref="MeleeReachMetres"/>: its measured damage a second over the seconds she stays in its range is the cost of passing; she stops only
-/// when that would bring her health to the derived retreat line before she is out of range.</item>
+/// <item><b>Ranged</b> (<c>passing</c> or <c>ranged-line</c>): an attacker of a kind that hits her from beyond <see cref="MeleeReachMetres"/>, standing beyond it now: its measured damage a second over the seconds she stays in its range is the
+/// cost of passing (all the run when it keeps pace or its pace is not known; none when it has dealt no damage); she stops only when that would bring her health to the derived retreat line before she is out of range. Within melee reach the
+/// melee rules judge it, as any other creature there.</item>
 /// <item><b>At the goal</b> (<c>at-goal</c>): an attacker still on her at the leg's door is fought there before the portal (or the safety lines recall her).</item>
 /// </list>
 /// </summary>
@@ -113,12 +114,13 @@ public static class RunPast
             return new(RunPastCall.Fight, "blocked", string.Create(c, $"{who} stands in melee and she has moved under {BlockedGainMetres:0} m in {BlockedSeconds:0} s: the way is blocked, so she fights it ({speeds})"));
         }
 
-        if (a.Ranged)
+        if (a.Ranged && a.Metres > MeleeReachMetres)
         {
-            var seconds = keepsPace && a.Pace is not null ? double.PositiveInfinity : a.SecondsInRange;
-            var expected = a.DamagePerSecond * seconds;
+            // a pace not known keeps pace here as in the melee rules below, and no damage measured is no cost (never 0 x infinity)
+            var seconds = keepsPace ? double.PositiveInfinity : a.SecondsInRange;
+            var expected = a.DamagePerSecond > 0 ? a.DamagePerSecond * seconds : 0;
             var numbers = string.Create(c, $"{a.DamagePerSecond:0.##} damage a second (measured) over {(double.IsPositiveInfinity(seconds) ? "all the run (it keeps pace)" : seconds.ToString("0.0", c) + " s")} left in its {a.RangeMetres:0} m range: about {(double.IsPositiveInfinity(expected) ? "all her health" : expected.ToString("0", c))}, against {her.HealthAboveLine:0} over the retreat line ({her.LineWhy})");
-            return expected >= her.HealthAboveLine && expected > 0
+            return expected > 0 && expected >= her.HealthAboveLine
                 ? new(RunPastCall.Fight, "ranged-line", $"{who} hits her from range and would bring her to the retreat line before she is out of its range: she fights it; {numbers}")
                 : new(RunPastCall.RunOn, "passing", $"{who} hits her from range: she runs past it; {numbers}");
         }

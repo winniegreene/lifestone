@@ -43,7 +43,8 @@ public sealed class QuestFileException : Exception
 /// on a kind that does not use it and never null when present; the quest's <c>level</c> <c>{min, max}</c> (max null for no top) and <c>experience</c>
 /// <c>{amount, kind, max, percent, source}</c> (<see cref="QuestExperience"/>), null when absent. Optional (M6 5 F1): a talk step's <c>armed_reply</c> (a task already armed: accepted as the arm) and
 /// <c>wait_reply</c> (a task on its timer: the station stops <c>talk:on-timer</c>), refused on the other kinds. Optional (item 8): a combine's or an apply's <c>count</c> (the repeats), <c>fail_item</c> (<c>{wcid, name}</c>, never null when present) and
-/// <c>fail_reply</c> (the recipe row's whole fail line), the last two refused on the other kinds; an apply needs <c>fail_reply</c>, and a <c>fail_item</c> needs it too (the field rules are on <see cref="QuestStep"/>). Optional (item 8, D118): the quest's <c>ladder</c> <c>{from_level, before_level, once}</c> (<see cref="QuestLadder"/>: all three required, <c>before_level</c> above <c>from_level</c>), null when absent. M6 0's optional <c>carry</c> and M6 2's <c>returns</c> stay.
+/// <c>fail_reply</c> (the recipe row's whole fail line), the last two refused on the other kinds; an apply needs <c>fail_reply</c>, and a <c>fail_item</c> needs it too (the field rules are on <see cref="QuestStep"/>). Optional (item 8, D118): the quest's <c>ladder</c> <c>{from_level, before_level, once}</c> (<see cref="QuestLadder"/>: all three required, <c>before_level</c> above <c>from_level</c>), null when absent. Optional: the quest's <c>hunt</c> <c>{landblock, hold_before_step, idle_seconds, source}</c> (<see cref="QuestHunt"/>: a hold needs the
+/// quest's <c>ladder</c> and <c>experience</c> and its <c>idle_seconds</c>; no hold, no <c>idle_seconds</c>), null when absent. M6 0's optional <c>carry</c> and M6 2's <c>returns</c> stay.
 /// </remarks>
 public static class QuestCatalog
 {
@@ -267,11 +268,12 @@ public static class QuestCatalog
             var level = Level(q.TakeOptional("level"));
             var experience = Experience(q.TakeOptional("experience"));
             var ladder = Ladder(q.TakeOptional("ladder"));
+            var hunt = Hunt(q.TakeOptional("hunt"), steps.Count, ladder, experience);
             q.End();
             return new Quest
             {
                 Key = key, Name = name, Giver = giver, Start = start, Steps = steps.AsReadOnly(), Done = done, TimerSeconds = timer, Sources = sources, Carry = carry,
-                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom,
+                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt,
             };
         }
 
@@ -633,6 +635,46 @@ public static class QuestCatalog
             }
 
             return new QuestLadder(from, before, onceElement.GetBoolean());
+        }
+
+        private QuestHunt? Hunt(JsonElement? e, int stepCount, QuestLadder? ladder, QuestExperience? experience)
+        {
+            if (e is not { } element || element.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+
+            var section = new Section(this, element, "$.hunt");
+            var landblockText = section.Text("landblock");
+            var holdElement = section.Take("hold_before_step");
+            var idleElement = section.Take("idle_seconds");
+            var source = section.Text("source");
+            section.End();
+            if (!landblockText.StartsWith("0x", StringComparison.Ordinal) || landblockText.Length != 6
+                || !uint.TryParse(landblockText.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var landblock) || landblock == 0)
+            {
+                throw Fail("$.hunt.landblock", $"is '{landblockText}', not a landblock id (0xLLLL, not 0)");
+            }
+
+            if (holdElement.ValueKind == JsonValueKind.Null)
+            {
+                Require(idleElement.ValueKind == JsonValueKind.Null, "$.hunt.idle_seconds", "is set with no hold: it bounds the hold only");
+                return new QuestHunt(landblock, null, null, source);
+            }
+
+            if (holdElement.ValueKind != JsonValueKind.Number || !holdElement.TryGetInt32(out var hold) || hold < 0 || hold >= stepCount)
+            {
+                throw Fail("$.hunt.hold_before_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index of the file (0 to {stepCount - 1}), or null"));
+            }
+
+            Require(ladder is not null, "$.hunt.hold_before_step", "needs the quest's ladder: its before_level is the level the hand-in is to reach");
+            Require(experience is not null, "$.hunt.hold_before_step", "needs the quest's experience: the hand-in's award is counted toward the level");
+            if (idleElement.ValueKind != JsonValueKind.Number || !double.IsFinite(idleElement.GetDouble()) || idleElement.GetDouble() <= 0)
+            {
+                throw Fail("$.hunt.idle_seconds", "is not a number of seconds above 0: a hold needs its bound");
+            }
+
+            return new QuestHunt(landblock, hold, idleElement.GetDouble(), source);
         }
 
         private QuestExperience? Experience(JsonElement? e)

@@ -120,11 +120,18 @@ public static class BindProofRule
 /// The dial has no run when it chooses the next run's ground, so without this it read that gate on the book alone, kept her on the ground the run had just left, and the next run's first check moved on again, for ever (live, 2026-11-12).
 /// </param>
 /// <param name="StartQuestAsked">
-/// M6 14 motes (live 2026-11-17 00:08:52: the Atlan wand's start quest failed in the Crater Caves, was marked "not called again this run", and the move-on's restart one minute later started it again from home): true when the ended run, or
+/// M6 14 motes (live 2026-11-17 00:08:52: the Atlan wand's start quest failed in the Crater Caves, was marked failed, and the move-on's restart one minute later started it again from home): true when the ended run, or
 /// one before it in the same chain of restarts, already asked the start quest (<c>--autopilot-start-quest</c>): it is asked once a process run, not once a restart.
 /// </param>
-/// <param name="QuestsFailed">M6 14 motes: the quests the ended run (and the chain before it) marked "not called again this run", by key, each with its stop name; the next run of the chain keeps them out too. Null: none.</param>
-public sealed record AutopilotHandOver(uint CharacterGuid, string Ground, string Stop, double EndedAt, BindProof? Bind = null, int? PassBook = null, double PassEndedAt = double.NaN, string? Kit = null, IReadOnlyList<GateStanding>? GateStands = null, bool StartQuestAsked = false, IReadOnlyDictionary<string, string>? QuestsFailed = null)
+/// <param name="SetAside">
+/// The quests and villa steps the ended run (and the chain before it) set aside after a failure, each with the time it has left and its failure count (docs/session.md section 213); the next run of the chain keeps them
+/// out for that time too. Null: none. Run 10: a writ hand-in failed at 07:22:07 UTC and, after the move-on's restart at 08:48:56, ran and failed again at 08:52:05.
+/// </param>
+/// <param name="Record">
+/// The ended run's own counts that the next run goes on from (<see cref="RunRecordCarry"/>), or null: the minutes used and the run-speed rule's walking record. A stop writes a finished checkpoint, which the next run does not
+/// resume, so without these each rung change began them at 0 (live sprint 18, 2026-11-23 19:17:30 UTC: <c>rung-moved:armory</c>, then <c>her record holds 0 s of closed cycles</c>).
+/// </param>
+public sealed record AutopilotHandOver(uint CharacterGuid, string Ground, string Stop, double EndedAt, BindProof? Bind = null, int? PassBook = null, double PassEndedAt = double.NaN, string? Kit = null, IReadOnlyList<GateStanding>? GateStands = null, bool StartQuestAsked = false, IReadOnlyList<SetAsideCarry>? SetAside = null, RunRecordCarry? Record = null)
 {
     /// <summary>What stands in a learned line's place for the dial's read of the named rung's gate (<see cref="RungAsk.StandsByAnother"/>): the ended run's read of a line at <paramref name="level"/> or over, or null.</summary>
     /// <param name="line">The gate's line.</param>
@@ -150,8 +157,17 @@ public sealed record AutopilotHandOver(uint CharacterGuid, string Ground, string
     /// <summary>The hand-over in one log phrase at <paramref name="now"/>.</summary>
     /// <param name="now">The session clock.</param>
     public string Line(double now) => string.Create(CultureInfo.InvariantCulture,
-        $"from the run on {Ground} that ended {Math.Max(0, now - EndedAt):0.#} s ago (stop={Stop}, character 0x{CharacterGuid:X8}): bind={(Bind is null ? "none" : Bind.Text)}; buffs={(PassBook is { } book && double.IsFinite(PassEndedAt) ? $"a whole pass ended {Math.Max(0, now - PassEndedAt):0.#} s ago on a book of {book} spells" : "no whole pass")}; kit={Kit ?? "no audit finished"}; start_quest={(StartQuestAsked ? "asked" : "not asked")}; quests_failed={(QuestsFailed is { Count: > 0 } failed ? string.Join(",", failed.Keys.Order(StringComparer.Ordinal)) : "none")}; gate={(GateStands is { Count: > 0 } stands ? $"{stands.Count} line(s) of the named rung's gate stand by another's spell ({string.Join(", ", stands.Select(s => s.Line))})" : "no line stands by another's spell")}");
+        $"from the run on {Ground} that ended {Math.Max(0, now - EndedAt):0.#} s ago (stop={Stop}, character 0x{CharacterGuid:X8}): bind={(Bind is null ? "none" : Bind.Text)}; buffs={(PassBook is { } book && double.IsFinite(PassEndedAt) ? $"a whole pass ended {Math.Max(0, now - PassEndedAt):0.#} s ago on a book of {book} spells" : "no whole pass")}; kit={Kit ?? "no audit finished"}; start_quest={(StartQuestAsked ? "asked" : "not asked")}; set_aside={(SetAside is { Count: > 0 } aside ? string.Join(",", aside.Select(a => string.Create(CultureInfo.InvariantCulture, $"{a.Key}({a.SecondsLeft:0}s)"))) : "none")}; gate={(GateStands is { Count: > 0 } stands ? $"{stands.Count} line(s) of the named rung's gate stand by another's spell ({string.Join(", ", stands.Select(s => s.Line))})" : "no line stands by another's spell")}");
 }
+
+/// <summary>
+/// The run's own counts a move-on's restart carries to the next run (<see cref="AutopilotHandOver.Record"/>; docs/session.md section 153.3). They are the run's tally, not a fact of the world, so the next run takes them as they are.
+/// </summary>
+/// <param name="SecondsUsed">The seconds the run has used over all its starts (<see cref="AutopilotScenario.SecondsUsed"/>): the minutes rule counts them.</param>
+/// <param name="WalkSeconds">The walking seconds of the run's record, the open cycle's among them.</param>
+/// <param name="WalkRatedSeconds">The same, each second times the run rate she walked it at.</param>
+/// <param name="WalkWindowSeconds">The seconds that walking was measured in, the open cycle's among them (<see cref="RunSpend.MeasuredWalk"/>'s window).</param>
+public sealed record RunRecordCarry(double SecondsUsed, double WalkSeconds, double WalkRatedSeconds, double WalkWindowSeconds);
 
 /// <summary>M6 item 14: one line of a rung's gate the ended run read met by another's standing spell (<see cref="AutopilotHandOver.GateStands"/>).</summary>
 /// <param name="Line">The gate's line.</param>

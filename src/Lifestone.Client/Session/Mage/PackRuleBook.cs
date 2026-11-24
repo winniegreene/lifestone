@@ -111,6 +111,7 @@ public static class PackRuleBook
     [
         // M6 16 E5c: the sale's own rows, tried before the table (they were the filters of ResupplyRun.SaleItems)
         new("side-pack-held", PackClass.Containers, PackAction.Keep, "inside a side pack and not a component, a healing kit or an essence: the sale reads the main pack and, in the side packs, those three kinds alone; the kit pack's and the review pack's pieces stay where the layout put them"),
+        new("order-protected", PackClass.Quest, PackAction.Keep, "a weenie a standing keep protects (an order fetched or bought it, or the owner keeps it: docs/instructions.md section 4, Pins and keeps): every stack is kept, never offered, dropped for room or banked while the keep stands"),
         new("gear-caster-kept", PackClass.Gear, PackAction.Keep, "a caster her gear rules need (CasterKeep: the wielded, the best for each element she casts, the floor's spare, the charged spare, a useful great cantrip, the spend's target, an unread one): never offered; any other caster is loot"),
         new("kept-aside-match", PackClass.KeptAside, PackAction.Keep, "the keep-aside rule matches its appraisal (KeepAsideRule: a useful great cantrip, or the bonus the rule names): worth a look, never offered"),
         new("scrolls-kept", PackClass.Scrolls, PackAction.Keep, "a scroll the scroll rule keeps (ScrollKeepRule: her book can use it at her rung; the every-spell rule's bought, refused and wanted scrolls)"),
@@ -135,6 +136,7 @@ public static class PackRuleBook
         new("value-zero-attuned", PackClass.ValueZero, PackAction.Keep, "no value and attuned: ACE refuses its sale (Player_Commerce.cs:275-280) and its drop (Player_Inventory.cs:1389-1393 @95ef426d): it stays"),
         new("value-zero-gear", PackClass.ValueZero, PackAction.Keep, "a piece of gear of no value (a quest set's, such as the Pathwarden's): the gear judge may wear it and the return pass gives it back to its NPC for the reward: kept"),
         new("self-buff-gem", PackClass.ValueZero, PackAction.Keep, "an eternal gem that casts a lasting buff on her (SelfBuffGems: Blackmoor's Favor, +50 natural armour for 24 hours, layered with the others): kept, never sold or dropped, and used at home whenever its spell runs low (the owner, 2026-11-15)"),
+        new("academy-oil", PackClass.ValueZero, PackAction.Keep, "the Oil of Rendering (weenie 12711): its one use is the Training Wand's upgrade (m6-academy-oil), made first at the visit's gear phase; with no Training Wand held it is kept aside, never dropped: ACE refuses its drop (ace_world weenie 12711: Attuned 1, PropertyInt 114, and Bonded 1, PropertyInt 33; Player.HandleActionDropItem refuses an item IsAttunedOrContainsAttuned with WeenieError 0x0426, Player_Inventory.cs:1389-1393 @95ef426d)"),
         new("value-zero-drop", PackClass.ValueZero, PackAction.Drop, "no value, so no buyer pays for it, and no rule needs it: dropped at the home, a player's own action; ACE leaves it on the ground to rot in 5 minutes (WorldObject_Decay.cs:18, 57-61 @95ef426d)"),
         new("healing-kits", PackClass.HealingKits, PackAction.Sell, "no autopilot rule uses a healing kit (her Healing is untrained; she heals by spell and drink): sold to Shopkeeper Renald the Elder (Misc 0x80 in his mask)"),
         new("essences", PackClass.Essences, PackAction.Sell, "a summoning essence: she has no Summoning: sold to Shopkeeper Renald the Elder (Misc 0x80)"),
@@ -151,6 +153,7 @@ public static class PackRuleBook
         // M6 16 E5c: the guards that stand on a row that would sell (they were ResupplyRun.NotSellable): the item stays
         new("value-zero-kept", PackClass.ValueZero, PackAction.Keep, "no value, on a row that would sell it (a component the rule sells): ACE refuses the sale of an item without a value (Player_Commerce.cs:275-280 @95ef426d): it stays, and no rule drops it"),
         new("attuned-kept", PackClass.Gear, PackAction.Keep, "attuned (PropertyInt 114), on a row that would sell it: ACE buys an attuned piece and only stops the vendor reselling it (Vendor.cs:626-627 @95ef426d); it is kept back so the return pass can give it to its NPC for the reward"),
+        new("attuned-no-drop", PackClass.Gear, PackAction.Keep, "attuned (PropertyInt 114, read by its appraisal), on a row that would drop it: ACE refuses the drop of an item IsAttunedOrContainsAttuned (Player.HandleActionDropItem, Player_Inventory.cs:1389-1393 @95ef426d, WeenieError 0x0426): it stays, and no drop is offered (m6-drop-refused)"),
         new("retained-kept", PackClass.Gear, PackAction.Keep, "retained (PropertyBool 91, or the description's Retained bit), on a row that would sell it: ACE refuses its sale (Player_Commerce.cs:268-273 @95ef426d)"),
         new("unsellable-class", PackClass.TradeGoods, PackAction.Keep, "a weenie class ACE answers 'is unsellable' whatever the vendor's mask (IsSellable 0, WorldObject_Properties.cs:1460-1464; the sale's check, Player_Commerce.cs:268-273 @95ef426d: Bread 259 and Arrow 31717, VendorStock.UnsellableClass), on a row that would sell it: no sale takes it, so it is no sale value; it stays"),
     ];
@@ -215,6 +218,11 @@ public static class PackRuleBook
         if (SelfBuffGems.Of(item.Wcid) is not null)
         {
             return Row("self-buff-gem"); // M6 14 (the owner): kept and used, whatever its value
+        }
+
+        if (item.Wcid == Scenarios.Journey.ResupplyRun.OilOfRenderingWcid)
+        {
+            return Row("academy-oil"); // M6 sprint (m6-drop-refused, docs/session.md section 149): run 12, 2026-11-21 18:31:46 UTC: its drop was refused 0x0426 in every run from 9 to 12, once a run
         }
 
         if (item.Value < 1)

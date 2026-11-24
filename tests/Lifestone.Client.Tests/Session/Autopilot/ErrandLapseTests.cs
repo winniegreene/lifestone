@@ -349,7 +349,7 @@ public sealed class ErrandLapseTests(ITestOutputHelper output)
         // The bot's line nothing of hers covers: one warning by name, and the hunt goes on.
         var warned = Assert.Single(w.Lines, l => l.Contains(BuffLapseRule.WarnToken, StringComparison.Ordinal));
         Assert.StartsWith($"autopilot quest: key={Key}: the bot's {BotLine(Uncovered).Spell} ({Uncovered}) has ", warned, StringComparison.Ordinal);
-        Assert.Contains("Sprint Self is no line of her own profile; no trip is taken for the bot", warned, StringComparison.Ordinal);
+        Assert.Contains("her book holds no level of Sprint Self her trained skill can cast; no trip is taken for the bot", warned, StringComparison.Ordinal); // a line of her profile since the owner's ruling of 2026-11-22 (OwnCoverLines), which this book does not hold
         Assert.Equal(1, autopilot.ErrandUncoveredWarnings);
 
         // No trip for the bot: the fight was never stopped, no logistics or bot station ran inside the hunt, and the errand ended well after its three hours.

@@ -26,7 +26,7 @@ public sealed class LifestoneHotkeysTests(DatSetFixture fixture) : IClassFixture
         {
             var keyboard = map.Bindings.Where(b => map.DeviceOf(b.Control) == RetailDeviceType.Keyboard).ToArray();
             Assert.NotEmpty(keyboard);
-            foreach (var dik in new[] { LifestoneHotkeys.ToolsKey, LifestoneHotkeys.InspectorKey, LifestoneHotkeys.AutoBuffKey, LifestoneHotkeys.AutopilotKey })
+            foreach (var dik in new[] { LifestoneHotkeys.ToolsKey, LifestoneHotkeys.InspectorKey, LifestoneHotkeys.AutoBuffKey, LifestoneHotkeys.AutopilotKey, LifestoneHotkeys.HudKey })
             {
                 // No binding of the key in any input map, whatever meta keys it needs; and it is no meta key either.
                 Assert.DoesNotContain(keyboard, b => b.Control.Semantic == dik);
@@ -43,7 +43,7 @@ public sealed class LifestoneHotkeysTests(DatSetFixture fixture) : IClassFixture
 
         // Lifestone's own input map is none of retail's.
         Assert.DoesNotContain(game.Bindings.Concat(engine.Bindings), b => b.InputMapId == LifestoneHotkeys.InputMap);
-        Assert.DoesNotContain(game.Bindings.Concat(engine.Bindings), b => b.ActionId is LifestoneHotkeys.OpenToolsAction or LifestoneHotkeys.OpenInspectorAction or LifestoneHotkeys.AutoBuffAction or LifestoneHotkeys.AutopilotAction);
+        Assert.DoesNotContain(game.Bindings.Concat(engine.Bindings), b => b.ActionId is LifestoneHotkeys.OpenToolsAction or LifestoneHotkeys.OpenInspectorAction or LifestoneHotkeys.AutoBuffAction or LifestoneHotkeys.AutopilotAction or LifestoneHotkeys.HudAction);
     }
 
     [RequiresLocalDatsFact]
@@ -54,6 +54,7 @@ public sealed class LifestoneHotkeysTests(DatSetFixture fixture) : IClassFixture
         Assert.Contains(LifestoneHotkeys.InspectorKey, reachable);
         Assert.Contains(LifestoneHotkeys.AutoBuffKey, reachable);
         Assert.Contains(LifestoneHotkeys.AutopilotKey, reachable);
+        Assert.Contains(LifestoneHotkeys.HudKey, reachable);
         Assert.Equal(0x41, LifestoneHotkeys.ToolsKey);
         Assert.Equal(0x46, LifestoneHotkeys.InspectorKey);
         Assert.Equal(0x45, LifestoneHotkeys.AutopilotKey); // Num Lock (M5 4 h2, D20)
@@ -65,7 +66,7 @@ public sealed class LifestoneHotkeysTests(DatSetFixture fixture) : IClassFixture
         var retail = RetailKeyBindings.Load(fixture.Dats);
         var both = retail.With(LifestoneHotkeys.Bindings);
 
-        Assert.Equal(retail.Bindings.Count + 4, both.Bindings.Count);
+        Assert.Equal(retail.Bindings.Count + 5, both.Bindings.Count);
         Assert.Equal(retail.Bindings, both.Bindings.Take(retail.Bindings.Count));
         Assert.False(retail.TryFindBestMatch(LifestoneHotkeys.InputMap, RetailKeyBindings.Keyboard(LifestoneHotkeys.ToolsKey), 0, 1, out _));
         Assert.True(both.TryFindBestMatch(LifestoneHotkeys.InputMap, RetailKeyBindings.Keyboard(LifestoneHotkeys.ToolsKey), 0, 1, out var tools));
@@ -76,6 +77,8 @@ public sealed class LifestoneHotkeysTests(DatSetFixture fixture) : IClassFixture
         Assert.Equal(LifestoneHotkeys.AutoBuffAction, autoBuff.ActionId);
         Assert.True(both.TryFindBestMatch(LifestoneHotkeys.InputMap, RetailKeyBindings.Keyboard(LifestoneHotkeys.AutopilotKey), 0, 1, out var autopilot));
         Assert.Equal(LifestoneHotkeys.AutopilotAction, autopilot.ActionId);
+        Assert.True(both.TryFindBestMatch(LifestoneHotkeys.InputMap, RetailKeyBindings.Keyboard(LifestoneHotkeys.HudKey), 0, 1, out var hud));
+        Assert.Equal(LifestoneHotkeys.HudAction, hud.ActionId);
     }
 
     /// <summary>

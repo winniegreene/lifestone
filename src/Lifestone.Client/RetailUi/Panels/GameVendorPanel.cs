@@ -39,9 +39,6 @@ public enum VendorSellVerdict
 
     /// <summary>No vendor is open.</summary>
     NoVendor = 8,
-
-    /// <summary>The vendor trades in an alternate currency (<c>TODO(m4-vendor-alt-currency)</c>).</summary>
-    AlternateCurrency = 9,
 }
 
 /// <summary>One line of the buy list (the cart): a row of the vendor's stock and how many of it.</summary>
@@ -61,7 +58,9 @@ public readonly record struct VendorCartLine(uint Guid, uint Amount);
 /// list (page 0x100000C4: list 0x100000C5, "Buying N items worth Xp" 0x100000C7, "You have Xp" 0x100000C8, buy this 0x100000C9, buy all 0x100000CA, remove 0x100000CB, clear 0x100000CC) and the sell list (page 0x100000CD: list 0x100000CE,
 /// "Selling N items worth Xp" 0x100000D0, "You have Xp" 0x100000D1, sell this 0x100000D2, sell all 0x100000D3, remove 0x100000D4, clear 0x100000D5), the close button 0x100000D6. Retail's window shows no vendor name; Lifestone adds it as
 /// a title text on the right of the tab bar (<c>TODO(m4-vendor-title)</c>). The cells show icons only, as retail: the selected item's name and cost are in the text lines (the cost is <c>PriceToBuy</c>, the prediction the Action API checks the
-/// trade against). A shop row of unlimited stock (amount -1, the 0062's 0xFFFFFF) shows no count, as retail's cell does for a stack of one (<c>TODO(m4-vendor-unlimited-mark)</c>: retail's unlimited mark is not read).
+/// trade against). The type filter menu 0x100000BF (a <c>UIElement_Menu</c> of layout 0x21000012: popup 0x1000034F, list 0x10000350, text row 0x10000352, selection display 0x1000034D) holds one row per category the stock has
+/// (<see cref="VendorRules.Filters"/>), and the shop lists the selected category's rows only. A shop cell shows no count except the selected limited row's listed amount (the quantity overlay); retail draws no mark for an unlimited row
+/// (the closed <c>m4-vendor-unlimited-mark</c>: <c>UpdateQuantityOverlay</c> hides a count of -1 or 0).
 /// </para>
 /// <para>
 /// <b>Follows the vendor model.</b> It opens on <see cref="VendorOpened"/> (the layout shows the window by default, so it hides itself until then, and the floaty that holds it follows), redraws on <see cref="VendorStockChanged"/>
@@ -69,19 +68,23 @@ public readonly record struct VendorCartLine(uint Guid, uint Amount);
 /// asks first when a list is not empty: "You have not completed all transactions. Are you sure you want to leave this vendor?"); a later 0062 shows it again.
 /// </para>
 /// <para>
-/// <b>Buy.</b> A double click on a shop cell buys one at once (<c>HandleMousePresses</c>); "buy" does the same for the selected cell; "add" (or a drag onto the window) puts one into the buy list, again for one more (the quantity is
-/// the number of adds: <c>TODO(m4-vendor-quantity-overlay)</c>, retail's slider <c>UpdateQuantityOverlay</c> 0x004C18B0 is not built); "buy all" sends the whole list. The total is the sum of <see cref="VendorStock.PriceToBuy(VendorStockEntry, uint)"/>.
+/// <b>Buy.</b> A double click on a shop cell buys at once (<c>HandleMousePresses</c>); "buy" does the same for the selected cell; "add" (or a drag onto the window, a Lifestone path) puts the split into the buy list. The amount of a stack is
+/// the toolbar stack slider's split (<see cref="SplitSizeSource"/>; a shop click selects its row, so the slider shows it at the shop's stack, <see cref="ShopStackOf"/>; unbound, retail's default split,
+/// <see cref="VendorRules.DefaultSplit"/>); "buy all" sends the whole list. The total is the
+/// sum of <see cref="VendorStock.PriceToBuy(VendorStockEntry, uint)"/>; an alternate-currency vendor's prices are counted in its currency (<see cref="HeldAlternate"/>).
 /// A buy that costs more than the pyreals carried is refused before anything is sent with retail's text "You don't have enough money". The list is cleared when the trade is <see cref="ActionOutcomeKind.Confirmed"/>, and kept with the
 /// refusal's text in the tab's first line when it is not. <b>Sell.</b> Items dragged from the packs onto the window go into the sell list (the window opens the sell tab while an acceptable item is over it: <c>UpdateDragOver</c>), refused
-/// with retail's texts (<see cref="VendorSellVerdict"/>); the payout is <see cref="VendorStock.PayoutFor(uint, uint)"/> and "sell all" sends <see cref="IActionApi.Sell"/>; the items in the list carry the sell mark
-/// (<see cref="UiItem.SetSellState"/>).
+/// with retail's texts (<see cref="VendorSellVerdict"/>); a stack whose split is below its size is first split into a pack and the new stack is listed (<see cref="AddToSell(uint, uint)"/>); the payout is
+/// <see cref="VendorStock.PayoutFor(uint, uint)"/> and "sell all" sends <see cref="IActionApi.Sell"/>; the items in the list carry the sell mark (<see cref="UiItem.SetSellState"/>). An item dropped on a vendor in the world
+/// is listed whole (<see cref="SellFromWorld"/>).
 /// </para>
 /// <para>
-/// <b>Not built (named, each answers where it can).</b> The type filter menu: the menu opens the not-built dialog (<c>TODO(m4-vendor-type-filter)</c>, <c>AddTypeFilter</c> 0x004C1240); an alternate-currency vendor: its texts say so and
-/// a trade is refused (<c>TODO(m4-vendor-alt-currency)</c>); splitting a stack before selling it (<c>TODO(m4-vendor-split-stack)</c>); the pack-space test of a buy (<c>TODO(m4-vendor-pack-space)</c>: the server's refusal shows).
+/// <b>Retail's glitches</b> (G1 to G10, docs/retail-ui.md section 23.11.1) are fixed by default; <see cref="UiRetailGlitches.VendorWindow"/> (<c>--retail-vendor-window</c>) restores them. <b>Still open:</b> the vendor's name as a title
+/// (<c>TODO(m4-vendor-title)</c>), the pack-space test of a buy (<c>TODO(m4-vendor-pack-space)</c>: the server's refusal shows), the magic rule (<c>TODO(m4-vendor-magic-rule)</c>), the texts' spew-box move
+/// (<c>TODO(m4-vendor-chat-lines)</c>) and the out-of-stock text (<c>TODO(m4-vendor-out-of-stock-text)</c>).
 /// </para>
 /// </remarks>
-public sealed class GameVendorPanel : UiElement
+public sealed partial class GameVendorPanel : UiElement
 {
     /// <summary>The retail class id (<c>gmVendorUI</c>; <c>gmVendorUI::Register</c> 11.6096 0x004C3BF0).</summary>
     public const uint RetailClassId = 0x10000017;
@@ -179,9 +182,6 @@ public sealed class GameVendorPanel : UiElement
     /// <summary>The most cells a redraw makes (a shop of fifty rows finishes over the next frames).</summary>
     public const int CellsPerRedraw = 24;
 
-    /// <summary>The most of one item a buy list holds (a Lifestone bound: <c>TODO(m4-vendor-quantity-overlay)</c>).</summary>
-    public const uint MaxCartAmount = 999;
-
     /// <summary>The frames between two sweeps that re-mark the sell list's items in the packs (the packs redraw their cells on their own).</summary>
     public const int MarkSweepFrames = 15;
 
@@ -190,9 +190,6 @@ public sealed class GameVendorPanel : UiElement
 
     /// <summary>Retail's text when a list is not empty and the close button is pressed (<c>HandleButtonClicks</c>, the callback dialog).</summary>
     public const string LeaveText = "You have not completed all transactions. Are you sure you want to leave this vendor?";
-
-    /// <summary>What the type filter menu answers.</summary>
-    public const string TypeFilterNotBuiltText = "The vendor's type filter is not built in M4";
 
     private readonly List<VendorCartLine> _cart = new(8);
     private readonly List<uint> _sells = new(8);
@@ -210,8 +207,12 @@ public sealed class GameVendorPanel : UiElement
     private UiTextElement? _buyPurse;
     private UiTextElement? _sellText;
     private UiTextElement? _sellPurse;
+    private UiButton? _buyNowButton;
+    private UiButton? _addButton;
     private IDisposable[] _subscriptions = [];
     private uint _shownVendor;
+    private uint _attemptVendor; // ClientUISystem's attemptOpenVendorID and attemptSaleObjectID: a world sale waiting for its vendor's window
+    private uint _attemptSale;
     private bool _more;
     private bool _frameRegistered;
     private bool _dialogOpen;
@@ -221,9 +222,6 @@ public sealed class GameVendorPanel : UiElement
     private uint _statusTab;
     private VendorTradeHandle? _pending;
     private Action? _onConfirmed;
-    private bool _typeFilterLogged;
-    private bool _quantityLogged;
-    private bool _unlimitedLogged;
     private string _titleText = string.Empty;
     private string _itemNameText = string.Empty;
     private string _itemCostText = string.Empty;
@@ -288,6 +286,9 @@ public sealed class GameVendorPanel : UiElement
 
     /// <summary>The last buy the window sent, or null.</summary>
     public VendorTradeHandle? LastBuy { get; private set; }
+
+    /// <summary>The lines (row, amount) of the last buy the window sent.</summary>
+    public IReadOnlyList<(uint Item, uint Amount)> LastBuyItems { get; private set; } = [];
 
     /// <summary>The last sale the window sent, or null.</summary>
     public VendorTradeHandle? LastSell { get; private set; }
@@ -359,6 +360,8 @@ public sealed class GameVendorPanel : UiElement
         _buyPurse = GetChildRecursive(BuyPurseTextId) as UiTextElement;
         _sellText = GetChildRecursive(SellTextId) as UiTextElement;
         _sellPurse = GetChildRecursive(SellPurseTextId) as UiTextElement;
+        _buyNowButton = GetChildRecursive(BuyNowButtonId) as UiButton;
+        _addButton = GetChildRecursive(AddToBuyButtonId) as UiButton;
         SetVisible(false);
         (Parent as UiFloatyEnvPanel)?.UpdateVisibility();
         if (_shop is not null)
@@ -398,6 +401,7 @@ public sealed class GameVendorPanel : UiElement
             events.Subscribe<VendorStockChanged>(OnStockChanged),
             events.Subscribe<VendorClosed>(OnClosed),
             events.Subscribe<CoinValueChanged>(OnCoinsChanged),
+            events.Subscribe<InventoryChanged>(OnInventoryChanged),
         ];
         if (_shop is null || _buyList is null || _sellList is null || _tabs is null || GetChildRecursive(CloseButtonId) is not UiButton)
         {
@@ -405,15 +409,10 @@ public sealed class GameVendorPanel : UiElement
         }
 
         MakeTitle(context);
-        if (_menu is not null && _menu.ItemCount == 0)
-        {
-            _menu.InsertTextItem(UiStringRef.FromLiteral("All"), 0); // the type filter: "All" only (VendorItemsUI::OpenVendor adds a row per type the shop holds: not built)
-        }
-
         _menu?.RegisterForElementMessages(AsListener);
         var drag = context.Manager.Input.Drag;
         drag.RegisterTarget(this, new GameVendorDrop(this));
-        context.Manager.Services.Log.Warn("retailui", "gmVendorUI: TODO(m4-vendor-title) retail's window names no vendor, the title is Lifestone's; TODO(m4-vendor-type-filter) the menu holds 'All' and opens the not-built dialog; TODO(m4-vendor-alt-currency) TODO(m4-vendor-quantity-overlay) TODO(m4-vendor-split-stack) TODO(m4-vendor-pack-space) TODO(m4-vendor-unlimited-mark) TODO(m4-vendor-magic-rule)");
+        context.Manager.Services.Log.Warn("retailui", "gmVendorUI: TODO(m4-vendor-title) retail's window names no vendor, the title is Lifestone's; TODO(m4-vendor-pack-space) TODO(m4-vendor-magic-rule)");
         if (context.Session.State.Vendor is not null)
         {
             Open();
@@ -428,9 +427,11 @@ public sealed class GameVendorPanel : UiElement
             return;
         }
 
-        if (_shownVendor != stock.Vendor)
+        var fresh = _shownVendor != stock.Vendor;
+        if (fresh)
         {
             ResetLists(); // another vendor: the lists of the last one go
+            _lastSale = 0; // gmVendorUI::OpenVendor 0x004C5790: a fresh open (start mode 2 or 3) clears m_last_sale
         }
 
         _shownVendor = stock.Vendor;
@@ -439,11 +440,55 @@ public sealed class GameVendorPanel : UiElement
         _tabs?.OpenTab(ItemsTabId);
         _lastTab = ItemsTabId;
         RegisterFrames();
+        RebuildTypeMenu(stock, fresh); // VendorItemsUI::OpenVendor: the menu, then UpdateItemsList(.., selectFirst)
         Redraw();
-        if (_shop is not null && _shop.SelectedItemId == 0 && stock.Entries.Length > 0)
+
+        TakeAttempt(stock.Vendor);
+    }
+
+    // ClientUISystem::Handle_VendorInfo (11.6096 0x00566AB0), on every 0062 whichever vendor it is for: the vendor a world sale used gets the item into its sell list, and the attempt is forgotten.
+    private void TakeAttempt(uint vendor)
+    {
+        var (attemptVendor, attemptSale) = (_attemptVendor, _attemptSale);
+        _attemptVendor = 0;
+        _attemptSale = 0;
+        if (attemptSale != 0 && attemptVendor == vendor)
         {
-            _shop.SelectItem(stock.Entries[0].Guid); // UpdateItemsList(.., selectFirst): the first row, once its cell exists
-            RedrawTexts();
+            SellWhole(attemptSale);
+        }
+    }
+
+    /// <summary>
+    /// <c>ClientUISystem::AttemptSellToVendor</c> (11.6096 0x00564DB0), for an item dropped on a vendor in the world or given to one with the give key (<c>ItemHolder::AttemptPlaceIn3D</c> 0x00589430 refuses a part of a stack
+    /// before it): an item the player does not hold does nothing; with this vendor's window shown the whole item goes into the sell list (<c>CM_Vendor::SendNotice_AddItemToSell</c>, <c>VendorSellUI::AddItemToSell</c>
+    /// 0x004C5610: the sell tab, the item selected); otherwise the vendor is used and the item is listed when that vendor's window opens. Lifestone's sell list keeps its sale prediction (<see cref="SellVerdictFor"/>): a refused
+    /// item shows retail's text instead.
+    /// </summary>
+    public void SellFromWorld(uint vendor, uint item)
+    {
+        if (_context is not { } context || vendor == 0 || !context.Session.State.Self.Inventory.Find(item).Held)
+        {
+            return; // ACCWeenieObject::IsOwnedByPlayer
+        }
+
+        if (ShownVendor == vendor)
+        {
+            SellWhole(item);
+            return;
+        }
+
+        // ItemHolder::UseObject(vendor, 0, 0): the use opens the vendor, and its 0062 lists the item.
+        _attemptVendor = vendor;
+        _attemptSale = item;
+        var handle = context.Session.Actions.Use(vendor, ActionSource.Ui);
+        context.Manager.Services.Log.Info("retailui", string.Create(CultureInfo.InvariantCulture, $"gmVendorUI: 0x{item:X8} dropped on the vendor 0x{vendor:X8}, whose window is not open: the vendor is used ({handle.Summary}) and the item is listed when it opens"));
+    }
+
+    private void SellWhole(uint item)
+    {
+        if (_context?.Session.State.Objects.TryGet(item, out var obj) == true)
+        {
+            AddToSell(item, obj.StackSizeOr1());
         }
     }
 
@@ -502,6 +547,7 @@ public sealed class GameVendorPanel : UiElement
         var opened = _tabs?.OpenTab(tabId) == true;
         if (opened)
         {
+            _lastSale = 0; // gmVendorUI::OpenTab clears m_last_sale (G7)
             AfterTabChange();
         }
 
@@ -519,20 +565,15 @@ public sealed class GameVendorPanel : UiElement
             return VendorSellVerdict.NoVendor;
         }
 
-        if (stock.AlternateCurrencyWcid != 0)
-        {
-            return VendorSellVerdict.AlternateCurrency;
-        }
-
         var state = _context.Session.State;
         if (!state.Objects.TryGet(itemGuid, out var item) || !state.Self.Inventory.Find(itemGuid).Held)
         {
             return VendorSellVerdict.NotCarried;
         }
 
-        if (_sells.Contains(itemGuid))
+        if (_sells.Contains(itemGuid) || (itemGuid == _splitStack && _splitStack != 0))
         {
-            return VendorSellVerdict.AlreadyListed;
+            return VendorSellVerdict.AlreadyListed; // a stack being split for a sale counts as listed (its placeholder is in the list)
         }
 
         if (!stock.BuysType(item.ItemType))
@@ -575,24 +616,18 @@ public sealed class GameVendorPanel : UiElement
         VendorSellVerdict.NotCarried => "You can only sell items you are carrying",
         VendorSellVerdict.AlreadyListed => "That item is already in the sell list",
         VendorSellVerdict.NoVendor => "No vendor is open",
-        VendorSellVerdict.AlternateCurrency => AlternateCurrencyText,
         _ => "You cannot sell that here",
     };
 
-    /// <summary>What the window says of an alternate-currency vendor (<c>TODO(m4-vendor-alt-currency)</c>).</summary>
-    public const string AlternateCurrencyText = "This vendor trades in another currency, which is not built in M4";
-
-    /// <summary>Puts one more of the stock row <paramref name="guid"/> into the buy list (the "add" button, a drag onto the window). False, with the reason in <see cref="Status"/>, when the row is not for sale (out of stock, not in the stock).</summary>
+    /// <summary>
+    /// Puts the split of the stock row <paramref name="guid"/> into the buy list (the "add" button, a drag onto the window; <c>VendorItemsUI::AddToBuyList</c> 0x004C49B0): <see cref="SplitFor"/> for a stack, else one. An existing line
+    /// above <see cref="VendorRules.MaxLineAmount"/> is refused with retail's text; a limited row the list then holds all of leaves the shop (<c>RemoveFromShop</c> 0x004C48D0). False, with the reason in <see cref="Status"/>, when the row
+    /// is not for sale (out of stock, not in the stock).
+    /// </summary>
     public bool AddToCart(uint guid)
     {
         if (_context?.Session.State.Vendor is not { } stock)
         {
-            return false;
-        }
-
-        if (stock.AlternateCurrencyWcid != 0)
-        {
-            SetStatus(AlternateCurrencyText, BuyTabId);
             return false;
         }
 
@@ -612,11 +647,17 @@ public sealed class GameVendorPanel : UiElement
             }
         }
 
-        var amount = have + 1;
-        if (!entry.IsBuyable(amount) || amount > MaxCartAmount)
+        var split = ShownStackOf(guid) > 1 ? SplitFor(guid) : 1u;
+        if (VendorRules.LineTooBig(have, split))
         {
-            SetStatus(entry.Name + " is out of stock", BuyTabId); // a Lifestone literal: retail's text for it was not read (TODO(m4-vendor-out-of-stock-text))
-            _context.Manager.LogOnce("vendor:oos", LogSeverity.Warning, "TODO(m4-vendor-out-of-stock-text): the text for a row the vendor cannot supply (a listed stack of 0, or more than it holds) is a Lifestone literal");
+            SetStatus(VendorRules.TooMuchText, ItemsTabId);
+            return false;
+        }
+
+        var amount = have + split;
+        if (!entry.IsBuyable(amount))
+        {
+            OutOfStock(entry);
             return false;
         }
 
@@ -629,18 +670,25 @@ public sealed class GameVendorPanel : UiElement
             _cart.Add(new VendorCartLine(guid, amount));
         }
 
-        if (entry.MaxStackSize > 1)
-        {
-            LogQuantityOnce();
-        }
-
         ClearStatus();
-        RedrawBuy();
+        AfterCartChange(guid);
         return true;
     }
 
-    /// <summary>Takes one of the line <paramref name="guid"/> out of the buy list (the remove button); the line goes at zero.</summary>
-    public void RemoveFromCart(uint guid)
+    // A row the vendor cannot supply that amount of (a listed stack of 0, or more than it holds).
+    private void OutOfStock(VendorStockEntry entry)
+    {
+        SetStatus(entry.Name + " is out of stock", BuyTabId); // a Lifestone literal: retail's text for it was not read (TODO(m4-vendor-out-of-stock-text))
+        Manager.LogOnce("vendor:oos", LogSeverity.Warning, "TODO(m4-vendor-out-of-stock-text): the text for a row the vendor cannot supply (a listed stack of 0, or more than it holds) is a Lifestone literal");
+    }
+
+    /// <summary>Takes the line <paramref name="guid"/> out of the buy list (the remove button; <c>HandleButtonClicks</c> case 0x100000CB, <c>RemoveProfileFromList</c> with -1 for a stackable line): a stackable line whole, one unit of a non-stackable one; the line goes at zero.</summary>
+    public void RemoveFromCart(uint guid) => RemoveLine(guid, whole: _context?.Session.State.Vendor?.Find(guid) is { MaxStackSize: > 1 });
+
+    /// <summary>Takes one unit of the line <paramref name="guid"/> out of the buy list, stackable or not (a double click on its cell; <c>HandleMousePresses</c> 11.6096 0x004C4CC0, <c>RemoveProfileFromList</c> with 1); the line goes at zero.</summary>
+    public void RemoveOneFromCart(uint guid) => RemoveLine(guid, whole: false);
+
+    private void RemoveLine(uint guid, bool whole)
     {
         for (var i = 0; i < _cart.Count; i++)
         {
@@ -649,7 +697,7 @@ public sealed class GameVendorPanel : UiElement
                 continue;
             }
 
-            if (_cart[i].Amount > 1)
+            if (_cart[i].Amount > 1 && !whole)
             {
                 _cart[i] = new VendorCartLine(guid, _cart[i].Amount - 1);
             }
@@ -662,7 +710,7 @@ public sealed class GameVendorPanel : UiElement
         }
 
         ClearStatus();
-        RedrawBuy();
+        AfterCartChange(guid);
     }
 
     /// <summary>Empties the buy list (the clear button).</summary>
@@ -670,10 +718,10 @@ public sealed class GameVendorPanel : UiElement
     {
         _cart.Clear();
         ClearStatus();
-        RedrawBuy();
+        AfterCartChange(0);
     }
 
-    /// <summary>Buys one of the stock row <paramref name="guid"/> at once (a double click on its cell, the "buy" button; <c>BuySingleItem</c> 0x004C3410): <see cref="IActionApi.Buy"/>, or the refusal text.</summary>
+    /// <summary>Buys the split of the stock row <paramref name="guid"/> at once (a double click on its cell, the "buy" button; <c>BuySingleItem</c> 0x004C3410: the split for a stack, else one): <see cref="IActionApi.Buy"/>, or the refusal text.</summary>
     public VendorTradeHandle? BuyNow(uint guid)
     {
         if (_context?.Session.State.Vendor is not { } stock || stock.Find(guid) is not { } entry)
@@ -681,9 +729,10 @@ public sealed class GameVendorPanel : UiElement
             return null;
         }
 
-        if (!CheckCanTrade(stock, ItemsTabId) || !entry.IsBuyable(1))
+        var amount = ShownStackOf(guid) > 1 ? SplitFor(guid) : 1u;
+        if (!CheckCanTrade(stock, ItemsTabId) || !entry.IsBuyable(amount))
         {
-            if (!entry.IsBuyable(1))
+            if (!entry.IsBuyable(amount))
             {
                 SetStatus(entry.Name + " is out of stock", ItemsTabId);
             }
@@ -691,57 +740,76 @@ public sealed class GameVendorPanel : UiElement
             return null;
         }
 
-        var price = stock.PriceToBuy(entry, 1);
-        if (price > Coins())
+        var price = stock.PriceToBuy(entry, amount);
+        if (!CanAfford(stock, price))
         {
             SetStatus(NotEnoughMoneyText, ItemsTabId);
             return null;
         }
 
         ClearStatus();
-        return SendBuy(stock, [(guid, 1u)], null);
+        return SendBuy(stock, [(guid, amount)], null, price);
     }
 
-    /// <summary>Buys one of each unit of the buy list's line <paramref name="guid"/> (the "buy" button of the buy page); the line goes when the trade is confirmed.</summary>
+    /// <summary>
+    /// Buys the buy list's line <paramref name="guid"/> (the "buy this" button of the buy page; <c>HandleButtonClicks</c> case 0x100000C9): a stackable line whole, which leaves when the trade is confirmed, and one unit of a non-stackable
+    /// line, which loses that unit when it is confirmed. With <see cref="UiRetailGlitches.VendorWindow"/>, retail's G5: a stackable line's split is bought and the whole line is dropped at once.
+    /// </summary>
     public VendorTradeHandle? BuyLine(uint guid)
     {
-        if (_context?.Session.State.Vendor is not { } stock || !CheckCanTrade(stock, BuyTabId))
+        if (_context?.Session.State.Vendor is not { } stock || !CheckCanTrade(stock, BuyTabId) || stock.Find(guid) is not { } entry)
         {
             return null;
         }
 
-        foreach (var line in _cart)
+        var have = CartAmount(guid);
+        if (have == 0)
         {
-            if (line.Guid != guid)
+            return null;
+        }
+
+        var stackable = entry.MaxStackSize > 1;
+        var amount = !stackable ? 1u : Retail ? LineSplit(guid, have) : have;
+        var price = stock.PriceToBuy(entry, amount);
+        if (!CanAfford(stock, price))
+        {
+            SetStatus(NotEnoughMoneyText, BuyTabId);
+            return null;
+        }
+
+        ClearStatus();
+        if (stackable && Retail)
+        {
+            var handle = SendBuy(stock, [(guid, amount)], null, price);
+            DropLine(guid, whole: true); // G5: RemoveProfileFromList(-1) at once, whatever the split bought
+            return handle;
+        }
+
+        return SendBuy(stock, [(guid, amount)], () => DropLine(guid, whole: stackable), price);
+    }
+
+    private void DropLine(uint guid, bool whole)
+    {
+        for (var i = 0; i < _cart.Count; i++)
+        {
+            if (_cart[i].Guid != guid)
             {
                 continue;
             }
 
-            var price = stock.Find(guid) is { } entry ? stock.PriceToBuy(entry, line.Amount) : 0;
-            if (price > Coins())
+            if (!whole && _cart[i].Amount > 1)
             {
-                SetStatus(NotEnoughMoneyText, BuyTabId);
-                return null;
+                _cart[i] = new VendorCartLine(guid, _cart[i].Amount - 1);
+            }
+            else
+            {
+                _cart.RemoveAt(i);
             }
 
-            ClearStatus();
-            var sent = line;
-            return SendBuy(stock, [(sent.Guid, sent.Amount)], () =>
-            {
-                for (var i = 0; i < _cart.Count; i++)
-                {
-                    if (_cart[i].Guid == sent.Guid)
-                    {
-                        _cart.RemoveAt(i);
-                        break;
-                    }
-                }
-
-                RedrawBuy();
-            });
+            break;
         }
 
-        return null;
+        AfterCartChange(guid);
     }
 
     /// <summary>Buys the whole buy list (the "buy all" button; <c>HandleButtonClicks</c> case 0x100000CA): one <see cref="IActionApi.Buy"/>; the list is cleared when it is confirmed and kept, with the refusal's text, when it is not.</summary>
@@ -752,7 +820,8 @@ public sealed class GameVendorPanel : UiElement
             return null;
         }
 
-        if (CartTotal > Coins())
+        var total = CartTotal;
+        if (!CanAfford(stock, total))
         {
             SetStatus(NotEnoughMoneyText, BuyTabId);
             return null;
@@ -768,12 +837,21 @@ public sealed class GameVendorPanel : UiElement
         return SendBuy(stock, items, () =>
         {
             _cart.Clear();
-            RedrawBuy();
-        });
+            AfterCartChange(0);
+        }, total);
     }
 
-    /// <summary>Puts the carried item <paramref name="guid"/> into the sell list (a drag from a pack; <c>VendorSellUI::AcceptDragObject</c> 0x004C5AF0 then <c>AddItemToSell</c>): the sell tab opens and the item carries the sell mark. The refusal's text is in <see cref="Status"/>.</summary>
-    public VendorSellVerdict AddToSell(uint guid)
+    /// <summary>
+    /// Puts the carried item <paramref name="guid"/> into the sell list (a drag from a pack; <c>VendorSellUI::AcceptDragObject</c> 0x004C5AF0 then <c>AddItemToSell</c>) at its split (<see cref="SplitFor"/>): the sell tab opens and
+    /// the item carries the sell mark. The refusal's text is in <see cref="Status"/>.
+    /// </summary>
+    public VendorSellVerdict AddToSell(uint guid) => AddToSell(guid, SplitFor(guid));
+
+    /// <summary>
+    /// Puts <paramref name="split"/> of the carried item <paramref name="guid"/> into the sell list: the whole item when the split is its stack (<c>AddItemToSell</c> 0x004C5610), else the stack is first split into a pack and the new
+    /// stack is listed when it arrives (<c>AcceptDragObject</c>; <see cref="LastSplit"/>). The refusal's text is in <see cref="Status"/>.
+    /// </summary>
+    public VendorSellVerdict AddToSell(uint guid, uint split)
     {
         var verdict = SellVerdictFor(guid);
         if (verdict != VendorSellVerdict.Ok)
@@ -782,6 +860,13 @@ public sealed class GameVendorPanel : UiElement
             return verdict;
         }
 
+        if (_context!.Session.State.Objects.TryGet(guid, out var item) && split < item.StackSizeOr1())
+        {
+            StartSplitSale(item, Math.Max(1u, split)); // clears m_last_sale only when the split is sent (AcceptDragObject reaches AddItemToSell)
+            return verdict;
+        }
+
+        _lastSale = 0; // VendorSellUI::AddItemToSell 0x004C5610 clears m_last_sale (G7)
         _sells.Add(guid);
         ClearStatus();
         OpenTab(SellTabId);
@@ -820,7 +905,14 @@ public sealed class GameVendorPanel : UiElement
             return null;
         }
 
+        if (_context.Session.State.Objects.TryGet(guid, out var item) && item.StackSizeOr1() > 1 && SplitFor(guid) < item.StackSizeOr1())
+        {
+            SetStatus(VendorRules.PartOfStackText, SellTabId); // SellSingleItem 0x004C3730: nothing is sent
+            return null;
+        }
+
         ClearStatus();
+        _lastSale = 0;
         return SendSell(stock, [guid], () => RemoveSold([guid]));
     }
 
@@ -855,6 +947,7 @@ public sealed class GameVendorPanel : UiElement
         }
 
         ClearStatus();
+        _lastSale = 0;
         var sent = _sells.ToArray();
         return SendSell(stock, sent, () => RemoveSold(sent));
     }
@@ -875,13 +968,7 @@ public sealed class GameVendorPanel : UiElement
 
     private bool CheckCanTrade(VendorStock stock, uint tab)
     {
-        if (stock.AlternateCurrencyWcid != 0)
-        {
-            SetStatus(AlternateCurrencyText, tab);
-            return false;
-        }
-
-        if (_pending is { IsCompleted: false })
+        if (_pending is { IsCompleted: false } || (PendingSplitStack != 0 && !Retail))
         {
             SetStatus("A transaction is already in progress", tab);
             return false;
@@ -890,9 +977,15 @@ public sealed class GameVendorPanel : UiElement
         return true;
     }
 
-    private VendorTradeHandle SendBuy(VendorStock stock, IReadOnlyList<(uint item, uint amount)> items, Action? onConfirmed)
+    private VendorTradeHandle SendBuy(VendorStock stock, IReadOnlyList<(uint item, uint amount)> items, Action? onConfirmed, long price)
     {
         Buys++;
+        if (stock.AlternateCurrencyWcid != 0)
+        {
+            _lastSale = price; // BuySingleItem: m_last_sale = the price of an alternate buy (G7)
+        }
+
+        LastBuyItems = [.. items];
         _pending = LastBuy = _context!.Session.Actions.Buy(stock.Vendor, items, ActionSource.Ui);
         _onConfirmed = onConfirmed;
         _context.Manager.Services.Log.Info("retailui", $"vendor window: buy sent for {items.Count} line(s): {LastBuy.Summary}");
@@ -955,17 +1048,6 @@ public sealed class GameVendorPanel : UiElement
 
         _status = string.Empty;
         _statusTab = 0;
-    }
-
-    private void LogQuantityOnce()
-    {
-        if (_quantityLogged || _context is null)
-        {
-            return;
-        }
-
-        _quantityLogged = true;
-        _context.Manager.Services.Log.Warn("retailui", "placeholder: the vendor window adds a stackable item to the buy list one at a time; retail's quantity slider (VendorItemsUI::UpdateQuantityOverlay 11.6096 0x004C18B0) is not built (TODO(m4-vendor-quantity-overlay))");
     }
 
     /// <summary>Redraws all three pages from the model.</summary>
@@ -1048,16 +1130,13 @@ public sealed class GameVendorPanel : UiElement
         }
 
         _rows.Clear();
-        foreach (var entry in stock.Entries)
+        foreach (var entry in ShopRows(stock))
         {
-            _rows.Add((entry.Guid, IconOf(entry, entry.IsUnlimited ? 1 : (int)entry.StackSize)));
-            if (entry.IsUnlimited)
-            {
-                LogUnlimitedOnce();
-            }
+            _rows.Add((entry.Guid, ShopIcon(entry)));
         }
 
         FillList(_shop, ref made);
+        AfterShopFill();
     }
 
     private void FillBuy(ref int made)
@@ -1070,9 +1149,20 @@ public sealed class GameVendorPanel : UiElement
         _rows.Clear();
         foreach (var line in _cart)
         {
-            if (stock.Find(line.Guid) is { } entry)
+            if (stock.Find(line.Guid) is not { } entry)
             {
-                _rows.Add((line.Guid, IconOf(entry, (int)line.Amount)));
+                continue;
+            }
+
+            if (entry.MaxStackSize > 1)
+            {
+                _rows.Add((line.Guid, IconOf(entry, (int)line.Amount))); // one cell of the line's amount (its count is Lifestone's pack convention, TODO(m3-quantity-source))
+                continue;
+            }
+
+            for (var unit = 0u; unit < line.Amount && _rows.Count < VendorRules.MaxLineAmount; unit++)
+            {
+                _rows.Add((line.Guid, IconOf(entry, 1))); // gmVendorUI::AdoptAsContents 0x004C38F0: one cell per unit of a non-stackable line
             }
         }
 
@@ -1096,6 +1186,7 @@ public sealed class GameVendorPanel : UiElement
             }
         }
 
+        AddSplitPlaceholder();
         FillList(_sellList, ref made);
     }
 
@@ -1152,6 +1243,11 @@ public sealed class GameVendorPanel : UiElement
     private void AfterTabChange()
     {
         _lastTab = OpenTabId;
+        if (_lastTab == ItemsTabId)
+        {
+            RebuildShopKeepingSelection(); // message 0x2C on the tab panel, page 0x100000BC: UpdateItemsList(0, false)
+        }
+
         PadVisibleLists();
         RedrawTexts();
     }
@@ -1160,23 +1256,12 @@ public sealed class GameVendorPanel : UiElement
     internal static UiItemIcon IconOf(VendorStockEntry entry, int stack)
     {
         var f = entry.ItemFields();
-        return new UiItemIcon(f.IconId, f.UnderlayId, f.OverlayId, entry.ItemType, f.UiEffects, stack, entry.Name, f.PluralName);
-    }
-
-    private void LogUnlimitedOnce()
-    {
-        if (_unlimitedLogged || _context is null)
-        {
-            return;
-        }
-
-        _unlimitedLogged = true;
-        _context.Manager.Services.Log.Warn("retailui", "placeholder: a shop row of unlimited stock (amount -1) shows no count, as a single item does; retail's mark for it was not read (TODO(m4-vendor-unlimited-mark))");
+        return new UiItemIcon(f.IconId, f.UnderlayId, f.OverlayId, entry.ItemType, f.UiEffects, stack, entry.Name, f.PluralName, MaterialType: entry.MaterialType, DescriptionFlags: entry.DescriptionFlags);
     }
 
     private string NameOf(uint vendor) => _context is not null && _context.Session.State.Objects.TryGet(vendor, out var v) && v.Name.Length > 0 ? v.Name : "Vendor";
 
-    private static string Coins(long n) => n.ToString("N0", CultureInfo.InvariantCulture) + "p";
+    private static string Coins(long n) => VendorRules.Coins(n);
 
     private static string Plural(long n) => n == 1 ? "item" : "items";
 
@@ -1189,15 +1274,8 @@ public sealed class GameVendorPanel : UiElement
         }
 
         var coins = Coins();
-        var alternate = stock.AlternateCurrencyWcid != 0;
-        var name = string.Empty;
-        var cost = string.Empty;
-        if (_shop is { SelectedItemId: not 0 } && stock.Find(_shop.SelectedItemId) is { } entry)
-        {
-            name = entry.Name;
-            cost = alternate ? AlternateCurrencyText : $"costs {Coins(stock.PriceToBuy(entry, 1))} (you have {Coins(coins)})";
-        }
-
+        var (name, cost) = ItemTexts(stock, coins);
+        SetItemButtons(IsListedNow(stock, _selectedRow));
         SetText(_itemName, ref _itemNameText, name);
         SetText(_itemCost, ref _itemCostText, _statusTab == ItemsTabId && _status.Length > 0 ? _status : cost);
         long units = 0;
@@ -1206,10 +1284,11 @@ public sealed class GameVendorPanel : UiElement
             units += line.Amount;
         }
 
-        var buying = alternate ? AlternateCurrencyText : $"Buying {units.ToString(CultureInfo.InvariantCulture)} {Plural(units)} worth {Coins(CartTotal)}";
+        var (buying, buyPurse) = BuyTexts(stock, units, coins);
         SetText(_buyText, ref _buyTextShown, _statusTab == BuyTabId && _status.Length > 0 ? _status : buying);
-        SetText(_buyPurse, ref _buyPurseShown, $"You have {Coins(coins)}");
-        var selling = alternate ? AlternateCurrencyText : $"Selling {_sells.Count.ToString(CultureInfo.InvariantCulture)} {Plural(_sells.Count)} worth {Coins(SellTotal)}";
+        SetText(_buyPurse, ref _buyPurseShown, buyPurse);
+        var count = SellUnits(); // VendorSellUI::UpdateTransactionValue 0x004C41A0: the sum of the listed stacks
+        var selling = $"Selling {count.ToString(CultureInfo.InvariantCulture)} {Plural(count)} worth {Coins(SellTotal)}";
         SetText(_sellText, ref _sellTextShown, _statusTab == SellTabId && _status.Length > 0 ? _status : selling);
         SetText(_sellPurse, ref _sellPurseShown, $"You have {Coins(coins)}");
     }
@@ -1264,6 +1343,11 @@ public sealed class GameVendorPanel : UiElement
 
     private void ResetLists()
     {
+        ResetSplit();
+        _selectedRow = 0;
+        _selectedUnlisted = false;
+        _overlaid.Clear();
+        _adoptLines = false;
         _cart.Clear();
         var hadSells = _sells.Count > 0;
         _sells.Clear();
@@ -1341,6 +1425,7 @@ public sealed class GameVendorPanel : UiElement
         }
 
         FinishPending();
+        PollSplit();
         if (_tabs is not null && _tabs.OpenTabId != _lastTab)
         {
             AfterTabChange();
@@ -1353,13 +1438,12 @@ public sealed class GameVendorPanel : UiElement
         }
     }
 
-    /// <summary>The buttons, and the type filter menu: its opening answers with the not-built dialog.</summary>
+    /// <summary>The buttons, and the type filter menu's choice (<c>gmVendorUI::ListenToElementMessage</c> 0x004C62F0, message 7 on 0x100000BF: <c>UpdateItemsList</c> with selectFirst).</summary>
     protected internal override UiListenResult ListenToElementMessage(in UiElementMessage message)
     {
-        if (message.MessageId == UiMessageIds.MenuOpened && _menu is not null && ReferenceEquals(message.Element, _menu))
+        if (message.MessageId == UiMessageIds.MenuSelection && _menu is not null && ReferenceEquals(message.Element, _menu))
         {
-            _menu.Close();
-            ShowTypeFilterNotBuilt();
+            OnTypeMenuChoice();
             return UiListenResult.Handled;
         }
 
@@ -1371,16 +1455,16 @@ public sealed class GameVendorPanel : UiElement
                     RequestClose();
                     return UiListenResult.Handled;
                 case BuyNowButtonId:
-                    if (_shop is { SelectedItemId: not 0 })
+                    if (SelectedRowListed)
                     {
-                        BuyNow(_shop.SelectedItemId);
+                        BuyNow(SelectedShopRow);
                     }
 
                     return UiListenResult.Handled;
                 case AddToBuyButtonId:
-                    if (_shop is { SelectedItemId: not 0 })
+                    if (SelectedRowListed)
                     {
-                        AddToCart(_shop.SelectedItemId);
+                        AddToCart(SelectedShopRow);
                     }
 
                     return UiListenResult.Handled;
@@ -1437,26 +1521,14 @@ public sealed class GameVendorPanel : UiElement
         return base.ListenToElementMessage(message);
     }
 
-    private void ShowTypeFilterNotBuilt()
-    {
-        if (_context is null)
-        {
-            return;
-        }
-
-        if (!_typeFilterLogged)
-        {
-            _typeFilterLogged = true;
-            _context.Manager.Services.Log.Warn("retailui", $"placeholder: '{TypeFilterNotBuiltText}' (VendorItemsUI::AddTypeFilter 11.6096 0x004C1240; TODO(m4-vendor-type-filter)); a retail message dialog says so");
-        }
-
-        var data = UiDialogData.Of(UiDialogType.Message, UiStringRef.FromLiteral(TypeFilterNotBuiltText)).WithFlag(UiPropertyIds.DialogModal, true);
-        _context.Manager.Dialogs.MakeDialog(data);
-    }
-
     private void OnShopSelected(UiItemList list, UiItem cell)
     {
+        SelectObject?.Invoke(cell.ItemId);
+        _selectedRow = cell.ItemId;
+        _selectedUnlisted = false;
+        _selectionChanged = true;
         ClearStatus();
+        ApplyOverlay(); // VendorItemsUI::HandleSetSelectedItem 0x004C55A0 -> UpdateQuantityOverlay
         RedrawTexts();
     }
 
@@ -1471,12 +1543,12 @@ public sealed class GameVendorPanel : UiElement
         }
     }
 
-    /// <summary>A double click on a buy-list line takes it out (retail says "Removing &lt;name&gt; from shopping list" in the chat; <c>TODO(m4-vendor-chat-lines)</c>).</summary>
+    /// <summary>A double click on a buy-list line takes one unit of it out (retail says "Removing &lt;name&gt; from shopping list" in the chat; <c>TODO(m4-vendor-chat-lines)</c>).</summary>
     private void OnBuyLineActivated(UiItemList list, UiItem cell)
     {
         if (cell.ItemId != 0)
         {
-            RemoveFromCart(cell.ItemId);
+            RemoveOneFromCart(cell.ItemId);
         }
     }
 
@@ -1499,7 +1571,11 @@ public sealed class GameVendorPanel : UiElement
 
         if (Visible && _shownVendor == changed.Vendor)
         {
+            _adoptLines = Retail; // G8: the buy page's AdoptAsContents runs last (gmVendorUI::OpenVendor 0x004C5790)
+            _overlaid.Clear(); // the list is rebuilt
+            RebuildTypeMenu(_context.Session.State.Vendor, fresh: false);
             Redraw();
+            TakeAttempt(changed.Vendor);
         }
         else
         {

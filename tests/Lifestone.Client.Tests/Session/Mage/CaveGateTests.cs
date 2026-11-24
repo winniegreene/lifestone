@@ -95,7 +95,6 @@ public sealed class CaveGateTests
         Assert.Equal(100, rest.FullPercent);
         Assert.Equal(70, rest.HealthPercent);
         Assert.Equal(90, rest.UntilPercent);
-        Assert.Equal(RestPosture.Lie, rest.Posture);
         Assert.Equal(aggro, rest.AggroMetres);
     }
 }

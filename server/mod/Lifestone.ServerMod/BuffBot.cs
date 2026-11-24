@@ -27,6 +27,8 @@ namespace Lifestone.ServerMod;
 /// <para><b>Placing it again.</b> ACE destroys an unsaved object when its landblock unloads (Entity/Landblock.cs 1141-1145). A look each <see cref="BuffBotRules.LookSeconds"/>, in the world loop's
 /// DelayManager stage as <see cref="ArrivalGuard"/>'s, places the bot when it does not stand and a player is on Holtburg's landblock; the placing itself runs on that landblock's own queue, as every
 /// change to a landblock's objects does. A bot placed again starts at its post and rested; a round or a trip it had in hand is forgotten (its ledger is not).</para>
+/// <para><b>The real bot (M6 item 17 R6).</b> While a player of the bot's name is online, the real Koji, the stand-in is not placed, and one that stands is taken off on its landblock's queue once its day is idle
+/// (<see cref="BuffBotRules.KeepNow"/>); when he logs off, it is placed again. Each change is logged once.</para>
 /// <para>Runs on the world thread and the landblock's. An exception would take the world loop down, so each is caught, logged and ends the bot's upkeep; a bot already standing stays.</para>
 /// </remarks>
 internal sealed class BuffBot
@@ -37,7 +39,9 @@ internal sealed class BuffBot
     private readonly string statePath;
     private volatile bool stopped;
     private volatile bool placing;
+    private volatile bool takingOff;
     private volatile BuffBotBody? bot;
+    private bool realSeen;
     private int failures;
 
     private BuffBot(string statePath, BuffBotLedger ledger)
@@ -57,7 +61,7 @@ internal sealed class BuffBot
     {
         if (!BuffBotRules.IsOn(Environment.GetEnvironmentVariable(BuffBotRules.EnvironmentVariable)))
         {
-            ModManager.Log($"{ModLog.BuffBot}off ({BuffBotRules.EnvironmentVariable}={BuffBotRules.Off}): no bot is placed", ModManager.LogLevel.Warn);
+            ModManager.Log($"{ModLog.BuffBot}the stand-in is retired (the owner's ruling, 2026-11-22): it is not placed; the buff bot is the real {BuffBotWire.Name}, whose own client runs his day ({BuffBotRules.EnvironmentVariable}={BuffBotRules.On} places the stand-in again)");
             return null;
         }
 
@@ -68,7 +72,7 @@ internal sealed class BuffBot
         {
             var mods = new DirectoryInfo(Path.GetFullPath(ModManager.ModPath));
             path = Path.Combine((mods.Parent ?? mods).FullName, BuffBotLedger.FileName);
-            ledger = BuffBotLedger.Load(path, out outfit);
+            ledger = BuffBotLedgerFile.Load(path, out outfit);
         }
         catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -84,7 +88,7 @@ internal sealed class BuffBot
 
         ModManager.Log(string.Create(
             CultureInfo.InvariantCulture,
-            $"{ModLog.BuffBot}on: {BuffBotWire.Name} (0x{BuffBotWire.Guid:X8}) is placed in cell 0x{BuffBotWire.Cell:X8} at ({BuffBotWire.X:0.#}, {BuffBotWire.Y:0.#}) while a player is in Holtburg; words: {string.Join(", ", BuffBotWire.Profiles.SelectMany(p => p.Words))}, {BuffBotWire.CreditWord}, {BuffBotWire.HelpWord}; the fee from level {BuffBotWire.FeeLevel}, a credit a {BuffBotWire.FeeName}; restock under {BuffBotRules.RestockUnder} tapers at Archmage Cindrue; state {path}{(outfit ? " (new: the outfit)" : string.Empty)}: {ledger.Summary()} ({BuffBotRules.EnvironmentVariable}={BuffBotRules.Off} keeps it out)"));
+            $"{ModLog.BuffBot}on: {BuffBotWire.Name} (0x{BuffBotWire.Guid:X8}) is placed in cell 0x{BuffBotWire.Cell:X8} at ({BuffBotWire.X:0.#}, {BuffBotWire.Y:0.#}) while a player is in Holtburg; words: {string.Join(", ", BuffBotWire.Profiles.SelectMany(p => p.Words))}, {BuffBotWire.CreditWord}, {BuffBotWire.HelpWord}; the fee from level {BuffBotWire.FeeLevel}, a credit a {BuffBotWire.FeeName}; restock under {BuffBotRules.RestockUnder} tapers at Archmage Cindrue; state {path}{(outfit ? " (new: the outfit)" : string.Empty)}: {ledger.Summary()} (placed because {BuffBotRules.EnvironmentVariable}={BuffBotRules.On}; unset, it is retired)"));
         keeper.Arm();
         return keeper;
     }
@@ -98,7 +102,7 @@ internal sealed class BuffBot
     {
         try
         {
-            Desk.Ledger.Save(statePath, DateTime.UtcNow);
+            BuffBotLedgerFile.Save(Desk.Ledger, statePath, DateTime.UtcNow);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -131,7 +135,8 @@ internal sealed class BuffBot
 
     private void Look()
     {
-        var stands = placing || bot is { IsDestroyed: false, CurrentLandblock: not null };
+        var standing = bot is { IsDestroyed: false, CurrentLandblock: not null } b ? b : null;
+        var stands = placing || takingOff || standing is not null;
         Landblock? block = null;
         foreach (var player in PlayerManager.GetAllOnline())
         {
@@ -142,13 +147,50 @@ internal sealed class BuffBot
             }
         }
 
-        if (!BuffBotRules.PlaceNow(stands, block is not null))
+        // M6 item 17 R6: the real bot is a player of the bot's name; the stand-in, a creature, is never one.
+        var real = PlayerManager.GetOnlinePlayer(BuffBotWire.Name);
+        if ((real is not null) != realSeen)
         {
-            return;
+            realSeen = real is not null;
+            ModManager.Log(realSeen
+                ? string.Create(CultureInfo.InvariantCulture, $"{ModLog.BuffBot}the real {BuffBotWire.Name} is online (0x{real!.Guid.Full:X8}): the stand-in yields ({(standing is null ? "it is not placed" : "taken off once its day is idle")})")
+                : $"{ModLog.BuffBot}the real {BuffBotWire.Name} is offline: the stand-in is placed again while a player is in Holtburg");
         }
 
-        placing = true;
-        block!.EnqueueAction(new ActionEventDelegate(Place));
+        switch (BuffBotRules.KeepNow(stands, block is not null, real is not null, Desk.Phase == BuffBotPhase.Idle))
+        {
+            case BuffBotKeep.Place:
+                placing = true;
+                block!.EnqueueAction(new ActionEventDelegate(Place));
+                break;
+            case BuffBotKeep.TakeOff when standing is { CurrentLandblock: { } at }:
+                takingOff = true;
+                at.EnqueueAction(new ActionEventDelegate(TakeOff));
+                break;
+        }
+    }
+
+    /// <summary>M6 item 17 R6, on the landblock's queue: the stand-in taken off for the real bot (an object in no save: its destruction writes nothing); its day is reset, its ledger kept.</summary>
+    private void TakeOff()
+    {
+        try
+        {
+            if (bot is { IsDestroyed: false } standing && Desk.Phase == BuffBotPhase.Idle)
+            {
+                standing.Destroy();
+                bot = null;
+                Desk.Reset();
+                ModManager.Log($"{ModLog.BuffBot}the stand-in is taken off: the real {BuffBotWire.Name} is online; {Desk.Ledger.Summary()}");
+            }
+        }
+        catch (Exception e)
+        {
+            ModManager.Log($"{ModLog.BuffBot}taking the stand-in off threw: {e}", ModManager.LogLevel.Error);
+        }
+        finally
+        {
+            takingOff = false;
+        }
     }
 
     /// <summary>Check, act, check, on the landblock's queue: the body is in ACE's cache; the bot is made and enters the world; it stands on a landblock, dressed, with its answers and its skills.</summary>

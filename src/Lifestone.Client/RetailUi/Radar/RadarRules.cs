@@ -292,4 +292,55 @@ public static class RadarRules
 
         return true;
     }
+
+    /// <summary>The squared pixel distance within which a blip is under the mouse (<c>DrawObjects</c> 0x004D9FE0: <c>d2 &lt;= 0x24</c>, 6 pixels).</summary>
+    public const int TooltipRadiusSquared = 0x24;
+
+    /// <summary>
+    /// <c>DrawObjects</c>' pick (0x004D9FE0): the index of the blip nearest (<paramref name="mouseX"/>, <paramref name="mouseY"/>), in the radar's own pixels, whose squared distance is at most
+    /// <see cref="TooltipRadiusSquared"/>; a tie keeps the earlier blip (the test is "less than the best"). -1 for none.
+    /// </summary>
+    public static int UnderMouse(ReadOnlySpan<RadarBlip> blips, int mouseX, int mouseY) => UnderMouse(blips, mouseX, mouseY, null);
+
+    /// <summary>
+    /// <see cref="UnderMouse(ReadOnlySpan{RadarBlip}, int, int)"/>, telling <paramref name="onCandidate"/> each blip that becomes the new best in list order: retail sets the tooltip at each one
+    /// (the retail-glitch path, <see cref="Core.UiRetailGlitches.RadarTooltipChurn"/>).
+    /// </summary>
+    public static int UnderMouse(ReadOnlySpan<RadarBlip> blips, int mouseX, int mouseY, Action<int>? onCandidate)
+    {
+        var best = -1;
+        var bestDistance = uint.MaxValue; // retail starts the best at 0xFFFFFFFF
+        for (var i = 0; i < blips.Length; i++)
+        {
+            var dx = blips[i].X - mouseX;
+            var dy = blips[i].Y - mouseY;
+            var d2 = (dx * dx) + (dy * dy);
+            if (d2 > TooltipRadiusSquared || (uint)d2 >= bestDistance)
+            {
+                continue;
+            }
+
+            best = i;
+            bestDistance = (uint)d2;
+            onCandidate?.Invoke(i);
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// <c>gmRadarUI::UpdateCoordinates</c>' combined text (0x004D98E0): <c>"%.1f%s,%.1f%s"</c> of |<paramref name="northSouth"/>| with N or S, then |<paramref name="eastWest"/>| with E or W, with no
+    /// space after the comma (the map's text has one, <see cref="Session.Contracts.MapCoordinateText"/>); exactly zero has no letter.
+    /// </summary>
+    public static string CoordinatesText(double eastWest, double northSouth) => string.Concat(NorthSouthText(northSouth), ",", EastWestText(eastWest));
+
+    /// <summary><c>UpdateCoordinates</c>' Y text: <c>"%.1f%s"</c> of |<paramref name="northSouth"/>| and N or S.</summary>
+    public static string NorthSouthText(double northSouth) => Axis(northSouth, "N", "S");
+
+    /// <summary><c>UpdateCoordinates</c>' X text: <c>"%.1f%s"</c> of |<paramref name="eastWest"/>| and E or W.</summary>
+    public static string EastWestText(double eastWest) => Axis(eastWest, "E", "W");
+
+    // UpdateCoordinates' "%.1f%s": the magnitude with one decimal and the letter by retail's >= 0 then <= 0 tests (no letter at exactly zero; a NaN reads as negative).
+    private static string Axis(double value, string positive, string negative) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Math.Abs(value):0.0}{(value >= 0.0 ? (value <= 0.0 ? string.Empty : positive) : negative)}");
 }

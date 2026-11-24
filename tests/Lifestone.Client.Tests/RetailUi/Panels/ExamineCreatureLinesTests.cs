@@ -346,10 +346,27 @@ public sealed class ExamineCreatureLinesTests
 
         var page = ExamineCreatureLines.Build(player, Context(noNames: true), log)!;
 
-        Assert.Equal("Gender and heritage: not in Lifestone M5", page.HeritageText);
-        Assert.Equal("Character title: not in Lifestone M5", page.ProfessionText);
-        Assert.Equal("Creature type: not in Lifestone M5", ExamineCreatureLines.Build(Creature(), Context(noNames: true), log)!.CreatureTypeName);
+        Assert.Equal("Gender and heritage: not known without the dats", page.HeritageText);
+        Assert.Equal("Character title: not known without the dats", page.ProfessionText);
+        Assert.Equal("Creature type: not known without the dats", ExamineCreatureLines.Build(Creature(), Context(noNames: true), log)!.CreatureTypeName);
         Assert.True(log.AnyLineContains("TODO(m5-examine-name-tables)"));
+    }
+
+    /// <summary>Tables that map a title to its token but hold no title string table, as a language dat without it.</summary>
+    private sealed class NoTitleStrings : IExamineNames
+    {
+        public string? EnumName(uint mapId, int value) => mapId == 0x10000006 && value == 1 ? "ID_CharacterTitle_Adventurer" : null;
+
+        public string? StringText(uint tableEnum, string token) => null;
+    }
+
+    [Fact]
+    public void A_title_string_the_language_dat_lacks_is_a_visible_placeholder_with_a_named_todo()
+    {
+        var log = new RecordingLogSink();
+        var page = ExamineCreatureLines.Build(Creature(ints: new() { [ExamineCreatureLines.CharacterTitleId] = 1, [ExamineCreatureLines.GenderId] = 1 }), Context(names: new NoTitleStrings()), log)!;
+        Assert.Equal("Character title: not in the language dat", page.ProfessionText);
+        Assert.True(log.AnyLineContains("TODO(m5-examine-title-strings)"));
     }
 
     [RequiresDatsFact]

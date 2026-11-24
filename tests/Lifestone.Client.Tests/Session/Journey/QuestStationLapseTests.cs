@@ -81,6 +81,38 @@ public sealed class QuestStationLapseTests
     }
 
     [Fact]
+    public void A_hunt_until_whose_fight_a_stop_request_cut_between_kills_ends_by_the_cuts_name_with_its_count_held()
+    {
+        // The owner's ruling of 2026-11-23: a stop request cuts a hunt between kills; the step ends by name (the autopilot reads it as no failure), and what it gathered stays held.
+        var rig = new QuestRig();
+        var ground = GroundCatalog.Get(FightOptions.DefaultGround);
+        rig.Put(ground.Arrival.Cell, ground.Arrival.Origin);
+        rig.PackItem(0x80000504, TuskWcid, "Female Tusker Tusk");
+        var steps = new[] { QuestRig.Step(0, QuestStepKind.HuntUntil, "three tusks", item: new QuestThing(TuskWcid, "Female Tusker Tusk"), count: 3, ground: ground.Key) };
+        var quest = QuestRig.Quest("test-cut", new QuestDone(null, null, new QuestThing(TuskWcid, "Female Tusker Tusk")), null, steps);
+        StoppableFight? fight = null;
+        var questRun = new QuestRun(rig.Context(), quest, JourneyPlans.FromHome, (_, _) => fight = new StoppableFight(n =>
+        {
+            if (n == 1)
+            {
+                rig.PackItem(0x80000505, TuskWcid, "Female Tusker Tusk"); // one gained in this call
+                fight!.RequestStop(FightStopReason.HuntCut); // the autopilot's ask at the lull
+            }
+
+            return n >= 2; // the fight's own safe point, after the ask
+        }));
+
+        var (_, status) = rig.Run(questRun);
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Contains(" fail=hunt-until:cut:2/3", " " + questRun.VerdictFields(), StringComparison.Ordinal);
+        Assert.True(QuestStation.IsHuntCut("hunt-until:cut:2/3") && QuestStation.IsHuntCut("kill:cut:4/10") && !QuestStation.IsHuntCut("hunt-until:short:2/3"));
+        var state = rig.Session.State;
+        Assert.Equal(2, state.Self.Inventory.Pack.Count(e => state.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == TuskWcid)); // what it gathered stays held
+        Assert.Single(rig.Lines("hunt-until: 1 of 3 Female Tusker Tusk (22423) held"));
+    }
+
+    [Fact]
     public void A_hunt_until_called_again_goes_on_from_what_she_holds()
     {
         // M6 16 E3.1: a hunt whose fight was left (for mana, on the retreat line) is called again that run; the step counts what she holds, so the hunt resumes with its count kept and its fight is asked for the rest.

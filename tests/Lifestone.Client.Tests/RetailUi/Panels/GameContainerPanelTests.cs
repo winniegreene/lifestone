@@ -115,7 +115,7 @@ public sealed class GameContainerPanelTests(DatSetFixture fixture) : IClassFixtu
 
         // The player with a pack of its own (the stand-in's inventory is replaced), and a corpse and a chest on the ground.
         handler!.OnPlayerCreate(game.Context, new PlayerCreateMsg(Player));
-        game.Create(ReducerHarness.Create(Player, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester"));
+        game.Create(ReducerHarness.WithPlayerCapacity(ReducerHarness.Create(Player, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester")));
         handler.OnPlayerDescription(game.Context, new GameEventHeader(Player, 1, 0x0013), new PlayerDescriptionMsg { Attributes = [new AttributeDesc(1, 0, 100, 0)], Inventory = [] });
         game.Create(Thing(Corpse, "Corpse of Tusker", itemType: 0x200));
         game.Create(Thing(Chest, "Chest", itemType: 0x200));
@@ -695,7 +695,7 @@ public sealed class GameContainerPanelTests(DatSetFixture fixture) : IClassFixtu
         watch.Stop();
         Assert.True(watch.Elapsed.TotalMilliseconds < 8.0, $"attach took {watch.Elapsed.TotalMilliseconds:0.00} ms");
         Assert.DoesNotContain(panels.RegisteredPages, static p => p is 0x12u); // a window that is not a host page has no panel id to register under
-        Assert.Equal(2, panels.ControllersOf(7).Count); // page 7 keeps its two controllers (the inventory page and the paperdoll): the window adds none
+        Assert.Equal(2, panels.ControllersOf(7).Count(static c => c is not GameItemUse and not GameStackWiring)); // page 7 keeps its two controllers (the inventory page and the paperdoll; the item use and the stack wiring ride on the page): the window adds none
         Assert.Single(window.Children, static c => c.GetType() == typeof(UiTextElement)); // the title is made once (a second Attach makes none)
     }
 }

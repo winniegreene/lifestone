@@ -182,6 +182,8 @@ public static class SessionBootstrap
             session.AllowClimberGrant = options.AllowClimberGrant;
             session.PlayerRules = options.PlayerRules; // M6 15: --autopilot-player-rules (on by default)
             session.State.Objects.WalkAwareness.Mode = options.WalkAwareness; // M6 16 E1f: --walk-awareness (own by default since M6 16 Q3)
+            session.State.Objects.WalkAwareness.TravelAggro = options.TravelAggro; // --travel-aggro (pull by default)
+            session.State.Objects.WalkAwareness.GhostPilot = options.Pilot; // --pilot (on by default)
             log.Info(
                 SessionLog.Category,
                 "live session created: idle, no socket until the login",
@@ -189,6 +191,11 @@ public static class SessionBootstrap
                 new LogField("allowClimberGrant", options.AllowClimberGrant),
                 new LogField("playerRules", options.PlayerRules),
                 new LogField("budgetMs", options.BudgetMs));
+            if (options.TravelAggro != Movement.Wayfinding.TravelAggroMode.Pull)
+            {
+                log.Info(SessionLog.Category, $"travel aggro: --travel-aggro={(options.TravelAggro == Movement.Wayfinding.TravelAggroMode.Off ? "off: the travel legs read no wake disc (the run past as before)" : "report: the travel legs plan round the wake discs and log it, and decide nothing by it")} (the default is pull)");
+            }
+
             if (options.WalkAwareness != Movement.Wayfinding.WalkAwarenessMode.Own)
             {
                 log.Info(SessionLog.Category, "walk awareness: the walks keep each creature kind's pinned awareness range off it (--walk-awareness=pinned; the default is each kind's own range)");

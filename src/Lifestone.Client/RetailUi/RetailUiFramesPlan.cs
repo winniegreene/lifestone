@@ -24,7 +24,7 @@ public static class RetailUiFramesPlan
         "dialog-please-wait",
         "charmanage-after-delete",
         "dialog-exit-confirm",
-        "dialog-credits-not-in-m2",
+        "credits-rolling",
         "dialog-entering-world",
         "dialog-enter-refused-offline",
         "dialog-character-error",

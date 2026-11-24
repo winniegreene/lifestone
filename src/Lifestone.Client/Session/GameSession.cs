@@ -153,6 +153,19 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
     private GuardianWindowView? _guardianView;
 
     /// <inheritdoc/>
+    public float? BodyDistance(uint guid)
+    {
+        // CPhysicsObj::get_distance_to_object (11.6096 0x00510270) with cylinders, as the shot check's bodies give them (ACE's Position.CylinderDistance is the same sum).
+        var objects = State.Objects;
+        if (_actions.Shots is not { } shots || State.Self.Position is not { } me || !objects.TryGet(State.Self.Guid, out var self) || !objects.TryGet(guid, out var other) || other.Position is not { } at)
+        {
+            return null;
+        }
+
+        return shots.Body(self) is { } mine && shots.Body(other) is { } theirs ? Casting.BoltLaunch.CylinderDistance(in me, in mine, in at, in theirs) : null;
+    }
+
+    /// <inheritdoc/>
     public AttackSequence Attack => _reducer.Attack;
 
     /// <summary>True for <c>--retail-cast-any-mode</c> (M3 4.2 D40): this session's casts are sent whatever the combat mode, as retail's client sends them. Default false: refused at once. Per session, so no test shares it (4.2 R1).</summary>
@@ -160,6 +173,16 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
     {
         get => _actions.RetailCastAnyMode;
         set => _actions.RetailCastAnyMode = value;
+    }
+
+    /// <summary>
+    /// True for <c>--retail-contract-delete-adds</c> (quest page e1): a contract delete (GameEvent 0x0315 with its delete word) for a contract the table does not hold adds it, as retail's
+    /// <c>CPlayerSystem::UpdateContractTracker</c> (11.6096 0x0055FF00) does. Default false: ignored and logged (a glitch fix; docs/retail-ui.md section 23.14.1).
+    /// </summary>
+    public bool RetailContractDeleteAdds
+    {
+        get => _reducer.RetailContractDeleteAdds;
+        set => _reducer.RetailContractDeleteAdds = value;
     }
 
     /// <summary>True for <c>--allow-climber-grant</c> (M6 0 F5, 0-R4): this session may grant or place the climber Winnie (item 8's one Alchemy grant, D34). Default false: the tools refuse it by name.</summary>
@@ -230,12 +253,15 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
         _spellHost = host;
         _actions.SpellLookup = host.Find;
         _actions.ProjectileSetupLookup = host.ProjectileSetup;
+        var motions = new Lifestone.Data.Animation.DatAnimationSource(dats);
+        _actions.MotionTableLookup = motions.GetMotionTable;
+        _actions.Animations = motions;
         UseStatTablesFrom(dats);
     }
 
     /// <summary>
     /// Loads the portal tables the panels and the enchantment rules read, from <paramref name="dats"/> (all small: a few milliseconds, on the calling thread, which is the host's start-up call and not the SpellTable's worker): the XpTable for
-    /// <see cref="XpTable"/>, the SkillTable for <see cref="SkillTable"/> and the quality filter's secondary-attribute table into <see cref="EnchantmentRules.Attribute2ndFilter"/> (a process-wide setting the vitals' maximums read, set once
+    /// <see cref="XpTable"/>, the SkillTable for <see cref="SkillTable"/>, the ContractTable for <see cref="ContractTable"/> (quest page e1), the material names for <see cref="MaterialName"/> and the quality filter's secondary-attribute table into <see cref="EnchantmentRules.EnchantableFilter"/> (a process-wide setting the vitals' maximums read, set once
     /// here: every host that opens the dats reaches it through <see cref="UseSpellsFrom"/>, the shell, the headless runner and the session bootstrap). A table that does not load is logged (<c>TODO(m3-stat-tables)</c>) and stays null.
     /// <see cref="UseSpellsFrom"/> calls this.
     /// </summary>
@@ -247,11 +273,29 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
         {
             _xpTable = Lifestone.Data.CharacterCreation.XpTableData.Load(dats);
             _skillTable = Lifestone.Data.CharacterCreation.SkillTableData.Load(dats);
-            EnchantmentRules.Attribute2ndFilter = Lifestone.Data.Dat.QualityFilterData.LoadEnchantable(dats);
+            EnchantmentRules.EnchantableFilter = Lifestone.Data.Dat.QualityFilterData.LoadEnchantable(dats);
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or KeyNotFoundException)
         {
             _log.Warn(SessionLog.Category, "TODO(m3-stat-tables): the XpTable or the SkillTable did not load; the skills page has no list or prices: " + ex.Message);
+        }
+
+        try
+        {
+            _contractTable = Lifestone.Data.Quests.ContractTableData.Load(dats); // the quest page's Contracts tab (quest page e1)
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or KeyNotFoundException)
+        {
+            _log.Warn(SessionLog.Category, "TODO(quest-contract-table): the ContractTable did not load; the Contracts tab names its rows by id only: " + ex.Message);
+        }
+
+        try
+        {
+            _itemMaps = Lifestone.Data.Dat.ItemEnumMaps.Load(dats); // the material names her bank inscriptions start with (BankInscription)
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or KeyNotFoundException)
+        {
+            _log.Warn(SessionLog.Category, "TODO(bank-inscription-material): the material names did not load; an inscription leaves its material out: " + ex.Message);
         }
 
         try
@@ -274,12 +318,27 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
     }
 
     private Lifestone.Data.Magic.SpellComponentTableData? _componentTable;
+    private Lifestone.Data.Dat.ItemEnumMaps? _itemMaps;
+
+    /// <inheritdoc/>
+    public string? MaterialName(uint materialType) => _itemMaps?.MaterialName(materialType);
+    private Lifestone.Data.Quests.ContractTableData? _contractTable;
+
+    /// <inheritdoc/>
+    public Lifestone.Data.Quests.ContractTableData? ContractTable => _contractTable;
+
+    /// <summary>Gives the session its ContractTable directly (tests and hosts that hold it already; quest page e1).</summary>
+    /// <param name="table">The ContractTable, or null for none.</param>
+    public void UseContractTable(Lifestone.Data.Quests.ContractTableData? table) => _contractTable = table;
     private Lifestone.Data.CharacterCreation.XpTableData? _xpTable;
     private Lifestone.Data.CharacterCreation.SkillTableData? _skillTable;
 
     /// <summary>The SpellComponentTable's icon (a RenderSurface DID) of the component with table id <paramref name="componentId"/>, as <c>gmSpellComponentUI::MakeIcon</c> (11.6096 0x0048A250) draws it; 0 when the table is not loaded or lacks the id.</summary>
     /// <param name="componentId">The SpellComponentTable id.</param>
     public uint ComponentIcon(uint componentId) => _componentTable is { } table && table.Components.TryGetValue(componentId, out var info) ? info.IconId : 0u;
+
+    /// <inheritdoc/>
+    public Lifestone.Data.Magic.SpellComponentInfo? Component(uint componentId) => _componentTable is { } table && table.Components.TryGetValue(componentId, out var info) ? info : null;
 
     /// <inheritdoc/>
     public Lifestone.Data.Magic.SpellInfo? Spell(uint id) => _actions.FindSpell(id);

@@ -25,7 +25,7 @@ public sealed class NoQuotedSpeechTests
     /// </summary>
     private static readonly (string File, string Text)[] Allowed =
     [
-        ("tests/Lifestone.Client.Tests/Session/Grounds/LadderTests.cs", "the owner, 2026-11-13\", ladder.RungFor(40).Sources[\""),
+        ("tests/Lifestone.Client.Tests/Session/Grounds/LadderTests.cs", "the owner, 2026-11-13\", ladder.RungFor(39).Sources[\""), // M6 barracks and armory: the Abode's last level is 39
         ("tests/Lifestone.Client.Tests/Session/Grounds/LadderTests.cs", "the owner's decision of 2026-11-08\", ladder.Sources[\""),
     ];
 

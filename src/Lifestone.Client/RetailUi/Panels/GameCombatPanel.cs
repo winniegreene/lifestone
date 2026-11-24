@@ -306,8 +306,8 @@ public sealed class UiFloatyCombatPanel : UiElement
 /// hides the field, and a move of the power slider re-reads the same rule, so it cannot bring the field back in missile mode (M3 3.2 review finding 14). The floaty that holds it (<see cref="UiFloatyCombatPanel"/>) follows. The toolbar's four combat buttons follow the same mode (<see cref="GameToolbar.SetCombatModeButtons"/>, <c>gmToolbarUI::RecvNotice_SetCombatMode</c> 0x004BE2A0): their
 /// notice rides this subscription because the toolbar has no end of life of its own.</para>
 /// <para><b>Its controls</b> (<c>PostInit</c> 0x004CCD90, <c>ListenToElementMessage</c> 0x004CD020). The three check boxes (0x10000053 auto-repeat attack, 0x10000054 auto-target, 0x10000055 view combat target) show the
-/// player options of those names with the <c>ID_CombatPanelOption_*</c> labels; a click sets the option and sends it (M5 6 u1, D32; the boxes are no longer ghosted and
-/// <c>TODO(m3-combat-options)</c> is closed). A mouse down on an attack height button (0x10000057 high, 0x10000058 medium, 0x10000059 low) requests that height; the click is the attack
+/// player options of those names with the <c>ID_CombatPanelOption_*</c> labels; a click sets the option and sends it (M5 6 u1, D32; the boxes are no longer ghosted;
+/// the options' own effects are in docs/retail-ui.md section 23.8). A mouse down on an attack height button (0x10000057 high, 0x10000058 medium, 0x10000059 low) requests that height; the click is the attack
 /// (<c>ClientCombatSystem::EndAttackRequest</c>, 0x0056CE30): <b>it sends the attack through the Action API, with the power <see cref="AttackPowerDriver"/> works out</b> (M4 1.2; the M3 stand-in that answered NotInM3 is gone). The power slider (0x1000004F) sets the requested power
 /// (its position as thousandths, clamped to 0..1, <c>m_rUIRequestedPower</c>). Notices the attack code will send: <see cref="SetPowerbarLevel"/> (the meter 0x10000050, power bar mode 1),
 /// <see cref="DesiredAttackPowerChanged"/> (the slider's goal) and <see cref="AttackHeightChanged"/> (the group box 0x10000056's selection).</para>
@@ -361,12 +361,17 @@ public sealed class GameCombatPanel : UiElement
         (0x10000055, "ViewCombatTarget", "ID_CombatPanelOption_ViewCombatTarget"),
     ];
 
+    // The boxes' tooltips, in OptionBoxes' order (gmCombatUI::PostInit 0x004CCD90, the option's SetTooltip; the same table enum).
+    private static readonly string[] OptionBoxHelp = ["ID_PlayerOption_AutoRepeatAttack_Help", "ID_PlayerOption_AutoTarget_Help", "ID_PlayerOption_ViewCombatTarget_Help"];
+
     private readonly List<UiOptionCheckbox> _boxes = new(3);
     private UiLoginContext? _context;
     private CombatToggleKey? _toggleKey;
     private GameOptions? _options;
     private GameToolbar? _toolbar;
-    private PlayerOptionDef? _advancedOption;
+    private bool _advanced;
+    private bool _modeTaken;
+    private bool _retailPowerBar;
     private UiElement? _recklessness;
     private UiElement? _meter;
     private UiElement? _slider;
@@ -400,8 +405,11 @@ public sealed class GameCombatPanel : UiElement
     /// <summary>Where the combat system's chat lines go (the screen's chat); null only logs them.</summary>
     public Action<string>? ChatNotice { get; set; }
 
-    /// <summary>True when the player's advanced combat UI option is on (the window never shows then).</summary>
-    public bool AdvancedCombatUi => _advancedOption is not null && _options is not null && _options.Get(_advancedOption);
+    /// <summary>
+    /// The advanced combat UI as the combat system holds it (<c>m_bAdvancedCombatMode</c>): the window never shows and an attack charges the floaty power bar while it is on. Retail latches the option at a real change of
+    /// combat mode only (<c>ClientCombatSystem::SetCombatMode</c>, 11.6096 0x0056CB80); Lifestone takes a change of the option at once, and <c>--retail-power-bar</c> restores the latch (docs/retail-ui.md section 23.8.1).
+    /// </summary>
+    public bool AdvancedCombatUi => _advanced;
 
     /// <summary>The three option check boxes.</summary>
     public IReadOnlyList<UiOptionCheckbox> OptionCheckboxes => _boxes;
@@ -448,12 +456,11 @@ public sealed class GameCombatPanel : UiElement
         _context = context;
         _options = options;
         _toolbar = toolbar;
-        foreach (var def in PlayerOptionTable.All)
+        _retailPowerBar = (context.Manager.Services.RetailGlitches & UiRetailGlitches.PowerBar) != 0;
+        _advanced = ReadAdvancedOption();
+        if (_options is not null)
         {
-            if (def.Name == "AdvancedCombatUI")
-            {
-                _advancedOption = def;
-            }
+            _options.Changed += OnOptionChanged;
         }
 
         LabelBoxes();
@@ -474,9 +481,12 @@ public sealed class GameCombatPanel : UiElement
                 ChatNotice?.Invoke(line);
             },
             wanted => _tick.Want(wanted),
-            todo => context.Manager.LogOnce("combat:" + todo[..Math.Min(todo.Length, 48)], LogSeverity.Warning, todo));
+            todo => context.Manager.LogOnce("combat:" + todo[..Math.Min(todo.Length, 48)], LogSeverity.Warning, todo),
+            () => _options?.Get(PlayerOptionTable.AutoRepeatAttack) ?? ((context.Session.State.Self.Qualities.CharacterOptions1 & PlayerOptionTable.AutoRepeatAttack.Mask) != 0))
+        {
+            RetailSharedBuild = _retailPowerBar,
+        };
         _toggleKey = new CombatToggleKey(context.Session, context.Manager, () => ChatNotice); // retail's combat key (M4 4.1 v3)
-        context.Manager.Services.Log.Warn("retailui", "TODO(m3-combat-tooltips): the combat window's check boxes have no tooltips (the _Help strings are not shown)");
         SetCombatMode(context.Session.State.Self.Qualities.CombatMode);
     }
 
@@ -486,6 +496,12 @@ public sealed class GameCombatPanel : UiElement
     /// </summary>
     public void SetCombatMode(int mode)
     {
+        if (!_retailPowerBar || !_modeTaken || mode != Mode)
+        {
+            _advanced = ReadAdvancedOption(); // retail: only on a real change of mode (SetCombatMode returns for the same mode)
+        }
+
+        _modeTaken = true;
         Mode = mode;
         _toolbar?.SetCombatModeButtons(mode);
         if (AdvancedCombatUi)
@@ -574,6 +590,11 @@ public sealed class GameCombatPanel : UiElement
         _modeSubscription?.Dispose();
         _qualitySubscription?.Dispose();
         _modeSubscription = _qualitySubscription = null;
+        if (_options is not null)
+        {
+            _options.Changed -= OnOptionChanged;
+        }
+
         _tick?.Want(false);
         Attacks?.Dispose();
         Attacks = null;
@@ -587,6 +608,20 @@ public sealed class GameCombatPanel : UiElement
     private static uint HeightButtonId(int height) => height switch { 1 => HighButtonId, 3 => LowButtonId, _ => MediumButtonId };
 
     private void OnCombatModeChanged(in CombatModeChanged change) => SetCombatMode(change.Mode);
+
+    private bool ReadAdvancedOption() => _options is not null
+        ? _options.Get(PlayerOptionTable.AdvancedCombatUI)
+        : _context is { } context && (context.Session.State.Self.Qualities.CharacterOptions1 & PlayerOptionTable.AdvancedCombatUI.Mask) != 0;
+
+    // A change of the AdvancedCombatUI option shows or hides the window for the mode in use at once; a bar already in use keeps its mode until it ends. Retail's handlers of the option-changed notice never read option 12, so
+    // under --retail-power-bar the change waits for the next combat mode change.
+    private void OnOptionChanged(PlayerOptionDef option)
+    {
+        if (option == PlayerOptionTable.AdvancedCombatUI && !_retailPowerBar && _context is not null)
+        {
+            SetCombatMode(Mode);
+        }
+    }
 
     private void OnQualitiesChanged(in QualitiesChanged change)
     {
@@ -619,6 +654,15 @@ public sealed class GameCombatPanel : UiElement
             {
                 _boxes[i].SetStringInfo(label);
             }
+
+            if (strings is not null && strings.TryReference(OptionTableEnum, OptionBoxHelp[i], out var tip))
+            {
+                _boxes[i].SetTooltip(tip);
+            }
+            else
+            {
+                _context?.Manager.LogOnce("combat:tooltip:" + OptionBoxHelp[i], LogSeverity.Error, $"TODO(s18-combat-tooltip-string): {OptionBoxHelp[i]} is not in string table enum 0x{OptionTableEnum:X8}; the box has no tooltip");
+            }
         }
 
         RefreshOptions();
@@ -647,12 +691,28 @@ public sealed class GameCombatPanel : UiElement
         }
     }
 
-    // The combat system's notices (CM_Character::SendNotice_*): the combat window's own meter for power bar mode 1, the power bar window for the others.
+    // The combat system's notices (CM_Character::SendNotice_*): the combat window's own meter for power bar mode 1, the floaty power bar 0x10000613 for the others (its PostInit is the only registrant of Begin and Finish,
+    // 11.6096 0x004D1D30).
     private sealed class PowerBarNotices(GameCombatPanel panel) : IPowerBarNotices
     {
         private GamePowerBar? _bar;
 
-        private GamePowerBar? Bar => _bar ??= panel.GetWindowRoot()?.GetChildRecursive(GamePowerBar.WindowId) as GamePowerBar;
+        private GamePowerBar? Bar
+        {
+            get
+            {
+                if (_bar is null)
+                {
+                    _bar = panel.GetWindowRoot()?.GetChildRecursive(UiFloatyPowerBar.FloatyWindowId) as GamePowerBar;
+                    if (_bar is null)
+                    {
+                        panel.Manager.LogOnce("powerbar:floaty-missing", LogSeverity.Error, "gmFloatyPowerBarUI: no floaty power bar 0x10000613 to show the advanced attack or the jump (TODO(s22-floaty-powerbar-missing))");
+                    }
+                }
+
+                return _bar;
+            }
+        }
 
         public void Begin(PowerBarMode mode) => Bar?.Begin(mode);
 

@@ -50,7 +50,9 @@ public sealed class ArmoryKitTests(ITestOutputHelper output)
         Assert.Equal(holding.Home, ground.Home);
         Assert.Equal("Holtburg", ground.Home.Town);
         Assert.Equal(holding.Vendors.Select(v => (v.Wcid, v.Guid, string.Join(",", v.Sells.Select(w => w.Wcid)))), ground.Vendors.Select(v => (v.Wcid, v.Guid, string.Join(",", v.Sells.Select(w => w.Wcid)))));
-        Assert.Equal(holding.SpellPlan, ground.SpellPlan);
+        // M6 barracks and armory (the owner's decision, 2026-11-21): the Armory is the rung from 50, so its plan's first row starts there; from 60, the Holding's portal, the two plans are one
+        Assert.Equal(holding.SpellPlan.Skip(1), ground.SpellPlan.Skip(1));
+        Assert.Equal((50, 60, holding.SpellPlan[0].MaxLevel, holding.SpellPlan[0].SpellLevel), (ground.SpellPlan[0].MinLevel, holding.SpellPlan[0].MinLevel, ground.SpellPlan[0].MaxLevel, ground.SpellPlan[0].SpellLevel));
         Assert.Equal(holding.Components, ground.Components);
         Assert.Equal(holding.Supplies.Stock, ground.Supplies.Stock);
         Assert.Empty(ground.Supplies.Kit);
@@ -59,7 +61,8 @@ public sealed class ArmoryKitTests(ITestOutputHelper output)
         Assert.All(ground.Supplies.Stock, line => Assert.True(ground.VendorSelling(line.Wcid) is not null, $"{line.Name} is sold at home: no carried line can stop a climber never granted anything"));
         Assert.Contains("TODO(m6-derived-supplies)", ground.Sources["supplies"], StringComparison.Ordinal); // the burn is the ladder's model, named
 
-        var rung = LadderLoader.WarMage.Rungs.Single(r => r.Key == "holding");
+        var rung = LadderLoader.WarMage.Rungs.Single(r => r.Key == "armory");
+        Assert.Equal((Armory.Key, 50, 126), (rung.GroundKey, rung.Band.From, rung.Band.To));
         for (var level = rung.Band.From; level <= rung.Band.To; level++)
         {
             Assert.NotNull(ground.PlanFor(level));
@@ -146,13 +149,16 @@ public sealed class ArmoryKitTests(ITestOutputHelper output)
         return (best, bit);
     }
 
-    /// <summary>Her live input at level 62 (<c>ApproachCostTests</c>' numbers), the rates the Quarters' rung and the holding rung's over <paramref name="ground"/>'s targets.</summary>
+    /// <summary>
+    /// Her live input at level 62 (<c>ApproachCostTests</c>' numbers), the rates the previous rung's and the rung's over <paramref name="ground"/>'s targets. M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks' rung and the
+    /// Armory's, the Holding its alternate; the same floors (80 and 86) and the same targets' experience (30,000 and 80,000) as the Quarters' and the Holding's rungs carried, so the verdicts stand.
+    /// </summary>
     private static CrossingInput Input(HuntingGround ground)
     {
         var ladder = LadderLoader.WarMage;
         Assert.True(WarSpellData.TryGet(85, out var row)); // Flame Bolt VI
-        var previous = ApproachCost.RungRate(ladder.Rungs.Single(r => r.Key == "quarters"), GroundCatalog.Get("tusker-quarters"), out var previousWhy);
-        var rung = ApproachCost.RungRate(ladder.Rungs.Single(r => r.Key == "holding"), ground, out var rungWhy);
+        var previous = ApproachCost.RungRate(ladder.Rungs.Single(r => r.Key == "barracks"), GroundCatalog.Get("tusker-barracks"), out var previousWhy);
+        var rung = ApproachCost.RungRate(ladder.Rungs.Single(r => r.Key == "armory"), ground, out var rungWhy);
         return new CrossingInput(352, 254, 387, 0.6, 120, 6.25, new CrossingBolt("Flame Bolt VI", "fire", row, 250, 30, ladder.VitalsPolicy.BoltSeconds(6)), BuffOptions.OneBuffCycleSeconds, previous, rung, previousWhy + "; " + rungWhy);
     }
 }

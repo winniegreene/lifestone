@@ -39,6 +39,9 @@ internal sealed class WalkContext
     /// <summary>Whether the room legs steer predictively (<c>--predictive</c>: <see cref="Lifestone.Client.Movement.Wayfinding.NavRunnerOptions.PredictiveSteering"/>).</summary>
     public bool PredictiveSteering { get; init; }
 
+    /// <summary>Whether the room legs are piloted by the ghost of the walker's body (<c>--pilot</c>, on by default: <see cref="Lifestone.Client.Movement.Wayfinding.NavRunnerOptions.Pilot"/>).</summary>
+    public bool Pilot { get; init; } = true;
+
     /// <summary>The room leg traced step by step (<c>--trace-leg=FROM-TO</c>, the cells' low words), or null.</summary>
     public string? TraceLeg { get; init; }
 

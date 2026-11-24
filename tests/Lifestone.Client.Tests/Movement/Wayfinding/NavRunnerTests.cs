@@ -319,24 +319,83 @@ public sealed class NavRunnerTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// M6 7 N (the live round 1c, <c>no path: no-path</c> 168 ms after the hop into the island): the streamer's kept corridor landblock left the goal's tile attached alone beside the ring round the body. The planner then does not plan a horizon (the goal has a tile) and
-    /// cannot reach it: <c>no-path</c>, though the ground is open. With no goal tile the same map plans a horizon; with the tile between it, the whole way.
+    /// M6 7 N (the live round 1c, <c>no path: no-path</c> 168 ms after the hop into the island): the streamer's kept corridor landblock left the goal's tile attached alone beside the ring round the body. m6-long-walk-horizon (sprint run 10,
+    /// 2026-11-21 09:05:16 UTC: the same shape 1,505 m from the Holding's entry, the goal's 0xEA7B attached and four tiles between missing, failed in 0.3 s): the planner plans the horizon it plans for a goal off the map, on the edge the body
+    /// reaches toward the goal, and names the tiles between (<see cref="NavPlanResult.HorizonNote"/>). With no goal tile the same map plans the same horizon; with the tile between it, the whole way.
     /// </summary>
     [Fact]
-    public void A_goal_tile_attached_alone_is_no_path_until_the_tile_between_comes()
+    public void A_goal_tile_attached_alone_plans_a_horizon_toward_it_until_the_tile_between_comes()
     {
         var (here, between, ground) = Blocks();
         var from = NavPoint.At(here, 50.5f, 50.5f);
         var goal = NavGoal.ToPoint(NavPoint.At(ground, 50.5f, 50.5f));
 
-        Assert.Equal(NavStatus.Horizon, new PathPlanner(S2TileKit.Map(S2TileKit.Flat(here))).Plan(from, goal).Status);
+        var off = new PathPlanner(S2TileKit.Map(S2TileKit.Flat(here))).Plan(from, goal);
+        Assert.Equal(NavStatus.Horizon, off.Status);
+        Assert.Null(off.HorizonNote); // the goal's own tile is missing: the old rule's horizon, no cut-off goal
         var lone = S2TileKit.Map(S2TileKit.Flat(here), S2TileKit.Flat(ground));
-        var failed = new PathPlanner(lone).Plan(from, goal);
-        Assert.Equal((NavStatus.NoPath, "no-path"), (failed.Status, failed.Reason));
+        var cut = new PathPlanner(lone).Plan(from, goal);
+        Assert.Equal(NavStatus.Horizon, cut.Status); // master: NoPath "no-path"
+        Assert.NotNull(cut.Route);
+        Assert.Equal(here, cut.HorizonPoint!.Value.Normalized().LandblockId & 0xFFFF0000u); // the horizon stands on the body's own tile
+        Assert.InRange(cut.HorizonPoint.Value.Normalized().Local.X, 190f, 192f); // on its edge toward the goal
+        Assert.Equal(off.HorizonPoint!.Value.Global, cut.HorizonPoint.Value.Global); // the same point the goal off the map gives
+        Assert.Contains("0x" + (between >> 16).ToString("X4", System.Globalization.CultureInfo.InvariantCulture) + " between are missing", cut.HorizonNote, StringComparison.Ordinal);
         Assert.Equal([between], NavRunner.MissingTiles(lone, from.Global, goal.Point.Global));
         lone.Attach(S2TileKit.Flat(between));
         Assert.Equal(NavStatus.Found, new PathPlanner(lone).Plan(from, goal).Status);
         Assert.Empty(NavRunner.MissingTiles(lone, from.Global, goal.Point.Global));
+    }
+
+    /// <summary>
+    /// m6-long-walk-horizon: the rule is for a way not on the map yet, not for a goal walled off on the tiles that are there: a goal whose tile is attached and joined, inside a closed ring of blocked nodes with every tile between attached, is
+    /// still <c>no-path</c> (no horizon is planned toward it).
+    /// </summary>
+    [Fact]
+    public void A_goal_walled_off_on_attached_tiles_is_still_no_path()
+    {
+        var (here, between, ground) = Blocks();
+        var walled = S2TileKit.Flat(ground).Box(40, 40, 60, 40).Box(40, 60, 60, 60).Box(40, 40, 40, 60).Box(60, 40, 60, 60); // a closed ring of statics round the goal
+        var map = S2TileKit.Map(S2TileKit.Flat(here), S2TileKit.Flat(between), walled);
+        var plan = new PathPlanner(map).Plan(NavPoint.At(here, 50.5f, 50.5f), NavGoal.ToPoint(NavPoint.At(ground, 50.5f, 50.5f)));
+
+        Assert.Equal((NavStatus.NoPath, "no-path"), (plan.Status, plan.Reason));
+        Assert.Null(plan.HorizonNote);
+    }
+
+    /// <summary>
+    /// m6-long-walk-horizon, the runner over the real planner (the run 10 shape): the goal's tile attached alone two landblocks east, the tile between missing. The run plans a horizon and runs toward it at once: no tile wait, the body moves,
+    /// and the plan's map line names the attached landblocks, the goal's tile attached and the tile missing on the line. On master the plan fails <c>no-path</c> and the body stands in the tile wait.
+    /// </summary>
+    [Fact]
+    public void The_run_to_a_goal_tile_attached_alone_runs_toward_its_horizon_and_logs_the_plans_map()
+    {
+        var (here, between, ground) = Blocks();
+        var map = S2TileKit.Map(S2TileKit.Flat(here), S2TileKit.Flat(ground));
+        var h = new Lifestone.Client.Tests.Session.ActionHarness(offline: true);
+        var body = new S5KinematicBody(50f, 50f, 0f);
+        h.Api.Move.Bind(body, false);
+        var runner = new NavRunner(h.Api.Move, body, new OutdoorPathSource(new PathPlanner(map)), log: h.Log);
+        runner.Start(NavGoal.ToPoint(NavPoint.At(ground, 50f, 50f)), body.Now);
+        var end = body.Now + 2.0;
+        while (body.Now < end && !runner.IsDone)
+        {
+            body.Advance(S5Rig.Dt);
+            runner.Step(body.Now);
+            h.Tick(S5Rig.Dt);
+        }
+
+        Assert.Equal(NavRunState.Running, runner.State);
+        Assert.Equal(0, runner.TileWaits); // master: 1, the body standing
+        Assert.Equal(NavPathStatus.Horizon, runner.Path!.Status);
+        Assert.True(body.TotalDepth > 0, "the body runs toward the horizon");
+        var line = Assert.Single(h.Log.Lines, l => l.Contains("the plan's map", StringComparison.Ordinal));
+        var hex = (uint id) => "0x" + (id >> 16).ToString("X4", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Contains("attached=2", line, StringComparison.Ordinal);
+        Assert.Contains(hex(here) + " " + hex(ground), line, StringComparison.Ordinal);
+        Assert.Contains("goal_tile=attached", line, StringComparison.Ordinal);
+        Assert.Contains("missing_on_line=" + hex(between), line, StringComparison.Ordinal);
+        Assert.Contains("between are missing", line, StringComparison.Ordinal);
     }
 
     /// <summary>M6 7 N: a plan that fails <c>no-path</c> with a tile missing on the way waits, keys released, one wait and no plan a frame; the map's change plans again and the run goes on.</summary>

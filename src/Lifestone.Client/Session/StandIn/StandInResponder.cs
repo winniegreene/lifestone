@@ -73,6 +73,24 @@ internal sealed class StandInResponder
     /// <summary>The spell bars the stand-in holds since the last AddSpellFavorite or RemoveSpellFavorite (M5 6 k1): kept here for the next visit's description, as ACE keeps them in the database.</summary>
     internal System.Collections.Immutable.ImmutableArray<System.Collections.Immutable.ImmutableArray<uint>>? KeptBars { get; set; }
 
+    /// <summary>The spells the stand-in removed this run (retail gap S09, GameAction 0x01A8), left out of the next visit's description as ACE's database leaves them out; a spell learned again leaves the set.</summary>
+    internal HashSet<uint> KeptRemovedSpells { get; } = [];
+
+    /// <summary>
+    /// The spells the stand-in taught this run (0x02C1), put in the next visit's description at ACE's probability 2.0 as ACE's database keeps them (<c>Player_Spells.cs</c> <c>LearnSpellWithNetworking</c> through
+    /// <c>BiotaExtensions.GetOrAddKnownSpell</c>); a spell removed again leaves the set.
+    /// </summary>
+    internal HashSet<uint> KeptLearnedSpells { get; } = [];
+
+    /// <summary>The last spellbook filter word the character sent (retail gap S09, GameAction 0x0286), or null when none was sent; the next visit's description carries it.</summary>
+    internal uint? KeptFilters { get; set; }
+
+    /// <summary>The desired component amounts the character sent (retail gap S09, GameAction 0x0224), the latest per component, 0 meaning removed; the next visit's description carries them.</summary>
+    internal List<DesiredComponentDesc> KeptDesiredComponents { get; } = [];
+
+    /// <summary>The friends list the stand-in keeps: here, not on the world, so the next visit sends it as ACE's database does across logins.</summary>
+    internal List<FriendEntry> KeptFriends { get; } = [];
+
     /// <summary>True for the character operations the responder always answers.</summary>
     internal static bool Answers(ActionKind kind) => kind is ActionKind.CreateCharacter or ActionKind.DeleteCharacter or ActionKind.RestoreCharacter;
 
@@ -180,7 +198,7 @@ internal sealed class StandInResponder
             entries.Add(new CharacterListEntry(slot.Guid, slot.Name, timeout));
         }
 
-        return new CharacterListMsg(0, entries.MoveToImmutable(), 0, _reducer.State.Characters.SlotCount, Account, 0, 1);
+        return new CharacterListMsg(0, entries.MoveToImmutable(), 0, _reducer.State.Characters.SlotCount, Account, 1, 1); // S05: UseTurbineChat 1, as ACE sends while use_turbine_chat is on (its default)
     }
 
     /// <summary>
@@ -228,7 +246,7 @@ internal sealed class StandInResponder
         public OutboundTicket SendUse(uint guid) => owner.World?.UseLockedChest(guid) ?? owner.World?.Use(guid) ?? throw new NotSupportedException(NoServer); // M5 6 k1: a locked stand-in chest answers first
 
         // M4 3.1 s2: the kit's heal (StandInWorld.Heal.cs; closes TODO(m4-standin-heal)).
-        public OutboundTicket SendUseWithTarget(uint item, uint target) => owner.Record(GameActionTypes.UseWithTarget, item, target, 0).UseKeyOnChest(item, target) ?? owner.World!.UseWithTarget(item, target); // M5 6 k1: a stand-in key on a chest first
+        public OutboundTicket SendUseWithTarget(uint item, uint target) => owner.Record(GameActionTypes.UseWithTarget, item, target, 0).UseKeyOnChest(item, target) ?? owner.World!.UseUnknownTool(item, target) ?? owner.World!.UseWithTarget(item, target); // M5 6 k1: a stand-in key on a chest first, then ACE's base path for any other tool
 
         public OutboundTicket SendQueryHealth(uint guid) => owner.World?.QueryHealth(guid) ?? throw new NotSupportedException(NoServer);
 
@@ -291,6 +309,12 @@ internal sealed class StandInResponder
 
         public OutboundTicket SendRemoveSpellFavorite(uint spellId, uint bar) => owner.Record(GameActionTypes.RemoveSpellFavorite, spellId, bar, 0).RemoveSpellFavoriteKept(spellId, bar);
 
+        public OutboundTicket SendRemoveSpell(uint spellId) => owner.Record(GameActionTypes.RemoveSpell, spellId, 0, 0).RemoveSpell(spellId); // retail gap S09 (StandInWorld.Spellbook.cs)
+
+        public OutboundTicket SendSpellbookFilter(uint filters) => owner.Record(GameActionTypes.SpellbookFilter, filters, 0, 0).SpellbookFilters(filters);
+
+        public OutboundTicket SendSetDesiredComponentLevel(uint wcid, int amount) => owner.Record(GameActionTypes.SetDesiredComponentLevel, wcid, unchecked((uint)amount), 0).SetDesiredComponentLevel(wcid, amount);
+
         public OutboundTicket SendGetAndWieldItem(uint item, uint equipMask) => owner.Record(GameActionTypes.GetAndWieldItem, item, equipMask, 0).GetAndWield(item, equipMask);
 
         public OutboundTicket SendPutItemInContainer(uint item, uint container, uint placement) => owner.Record(GameActionTypes.PutItemInContainer, item, container, placement).PutInContainer(item, container, placement);
@@ -302,6 +326,46 @@ internal sealed class StandInResponder
 
         public OutboundTicket SendSetCharacterOptions(CharacterOptionsBlock block) => owner.Record(GameActionTypes.SetCharacterOptions, block.Options1, block.Options2, 0).SetCharacterOptions(block);
 
+        public OutboundTicket SendSetSingleCharacterOption(uint option, bool value) => owner.Record(GameActionTypes.SetSingleCharacterOption, option, value ? 1u : 0u, 0).SetSingleCharacterOption(option, value);
+
+        public OutboundTicket SendHouseQuery() => owner.Record(GameActionTypes.HouseQuery, 0, 0, 0).QueryHouse(); // the map page's house tab: ACE's answer for a character with no house
+
+        // Retail-gap S07 (allegiance): the allegiance tab's sends (StandInWorld.Allegiance.cs).
+        public OutboundTicket SendSwearAllegiance(uint target) => owner.Record(GameActionTypes.SwearAllegiance, target, 0, 0).SwearAllegiance(target);
+
+        public OutboundTicket SendBreakAllegiance(uint target) => owner.Record(GameActionTypes.BreakAllegiance, target, 0, 0).BreakAllegiance(target);
+
+        public OutboundTicket SendAllegianceUpdateRequest(bool on) => owner.Record(GameActionTypes.AllegianceUpdateRequest, on ? 1u : 0u, 0, 0).RequestAllegianceUpdate(on);
+
+        // The social page's fellowship and friends tabs (StandInWorld.Social.cs).
+        public OutboundTicket SendFellowshipCreate(string name, bool shareXp) => owner.Record(GameActionTypes.FellowshipCreate, shareXp ? 1u : 0u, 0, 0).FellowshipCreate(name, shareXp);
+
+        public OutboundTicket SendFellowshipQuit(bool disband) => owner.Record(GameActionTypes.FellowshipQuit, disband ? 1u : 0u, 0, 0).FellowshipQuit(disband);
+
+        public OutboundTicket SendFellowshipDismiss(uint guid) => owner.Record(GameActionTypes.FellowshipDismiss, guid, 0, 0).FellowshipDismiss(guid);
+
+        public OutboundTicket SendFellowshipRecruit(uint guid) => owner.Record(GameActionTypes.FellowshipRecruit, guid, 0, 0).FellowshipRecruit(guid);
+
+        public OutboundTicket SendFellowshipUpdateRequest(bool panelOpen) => owner.Record(GameActionTypes.FellowshipUpdateRequest, panelOpen ? 1u : 0u, 0, 0).FellowshipUpdateRequest(panelOpen);
+
+        public OutboundTicket SendFellowshipAssignNewLeader(uint guid) => owner.Record(GameActionTypes.FellowshipAssignNewLeader, guid, 0, 0).FellowshipAssignNewLeader(guid);
+
+        public OutboundTicket SendFellowshipChangeOpenness(bool open) => owner.Record(GameActionTypes.FellowshipChangeOpenness, open ? 1u : 0u, 0, 0).FellowshipChangeOpenness(open);
+
+        public OutboundTicket SendAddFriend(string name) => owner.Record(GameActionTypes.AddFriend, 0, 0, 0).AddFriend(name);
+
+        public OutboundTicket SendRemoveFriend(uint friendId) => owner.Record(GameActionTypes.RemoveFriend, friendId, 0, 0).RemoveFriend(friendId);
+
+        public OutboundTicket SendRemoveAllFriends() => owner.Record(GameActionTypes.RemoveAllFriends, 0, 0, 0).RemoveAllFriends();
+
+        public OutboundTicket SendCreateTinkeringTool(uint tool, IReadOnlyList<uint> items) => owner.Record(GameActionTypes.CreateTinkeringTool, tool, (uint)items.Count, 0).Salvage(tool, items); // ACE's HandleSalvaging (StandInWorld.Salvage.cs)
+
+        public OutboundTicket SendFinishBarber(in BarberAppearance appearance) => owner.Record(GameActionTypes.FinishBarber, appearance.HeadObject, appearance.SetupId, appearance.Option1).FinishBarber(appearance); // the barber window
+
+        public OutboundTicket SendPingRequest() => owner.Record(GameActionTypes.PingRequest, 0, 0, 0).PingRequest(); // the link status page
+
+        public OutboundTicket SendAbuseLogRequest(ReadOnlySpan<char> name, uint status, ReadOnlySpan<char> complaint) => owner.Record(GameActionTypes.AbuseLogRequest, status, 0, 0).AbuseLogRequest(); // the abuse page
+
         public OutboundTicket SendTeleToLifestone() => owner.Record(GameActionTypes.TeleToLifestone, 0, 0, 0).Recall(false);
 
         public OutboundTicket SendTeleToMarketPlace() => owner.Record(GameActionTypes.TeleToMarketPlace, 0, 0, 0).Recall(true);
@@ -310,9 +374,58 @@ internal sealed class StandInResponder
 
         public OutboundTicket SendSetInscription(uint item, ReadOnlySpan<char> inscription) => owner.Record(GameActionTypes.SetInscription, item, 0, 0).SetInscription(item, inscription.ToString()); // M5 7 D137
 
+        // Retail-gap S12: the books (StandInWorld.Books.cs; ACE's Player_Book.cs).
+        public OutboundTicket SendBookData(uint book) => owner.Record(GameActionTypes.BookData, book, 0, 0).ReadBook(book);
+
+        public OutboundTicket SendBookModifyPage(uint book, int page, ReadOnlySpan<char> text) => owner.Record(GameActionTypes.BookModifyPage, book, unchecked((uint)page), (uint)text.Length).ModifyBookPage(book, page, text.ToString());
+
+        public OutboundTicket SendBookAddPage(uint book) => owner.Record(GameActionTypes.BookAddPage, book, 0, 0).AddBookPage(book);
+
+        public OutboundTicket SendBookDeletePage(uint book, int page) => owner.Record(GameActionTypes.BookDeletePage, book, unchecked((uint)page), 0).DeleteBookPage(book, page);
+
+        public OutboundTicket SendBookPageData(uint book, int page) => owner.Record(GameActionTypes.BookPageData, book, unchecked((uint)page), 0).ReadBookPage(book, page);
+
         public OutboundTicket SendSetAfkMode(bool afk) => owner.Record(GameActionTypes.SetAfkMode, afk ? 1u : 0u, 0, 0).SetAfkMode(afk);
 
+        public OutboundTicket SendCommandAction(CommandAction action) => owner.Record(action.Opcode, action.Args.Length > 0 ? action.Args[0].Number : 0, 0, 0).CommandAction(action); // S05 chat-commands (StandInWorld.Chat.cs)
+
+        public OutboundTicket SendTurbineChat(uint contextId, uint room, uint chatType, uint sender, ReadOnlySpan<char> text) => owner.Record(MessageOpcodes.TurbineChat, room, chatType, contextId).TurbineChat(contextId, room, text.ToString()); // S05
+
         public OutboundTicket SendSetAfkMessage(ReadOnlySpan<char> message) => owner.Record(GameActionTypes.SetAfkMessage, 0, 0, 0).SetAfkMessage(message.ToString());
+
+        public OutboundTicket SendFriendsOld(uint command, string player) => owner.Record(MessageOpcodes.FriendsOld, command, 0, 0).FriendsOld(); // ACE's FriendsOldHandler (StandInWorld.Chat.cs)
+
+        // Quest page e1: the abandon is ACE's erase (StandInWorld.Contracts.cs).
+        public OutboundTicket SendAbandonContract(uint contractId) => owner.Record(GameActionTypes.AbandonContract, contractId, 0, 0).AbandonContract(contractId);
+
+        // Retail-gap S15: the set-display is ACE's AddTitle (StandInWorld.Titles.cs).
+        public OutboundTicket SendSetDisplayCharacterTitle(uint title) => owner.Record(GameActionTypes.SetDisplayCharacterTitle, title, 0, 0).SetDisplayTitle(title);
+
+        // The secure trade with the stand-in trader (StandInWorld.Trade.cs).
+
+        public OutboundTicket SendOpenTradeNegotiations(uint partner) => owner.Record(GameActionTypes.OpenTradeNegotiations, partner, 0, 0).OpenTradeNegotiations(partner);
+
+        public OutboundTicket SendCloseTradeNegotiations() => owner.Record(GameActionTypes.CloseTradeNegotiations, 0, 0, 0).CloseTradeNegotiations();
+
+        public OutboundTicket SendAddToTrade(uint item, uint slot) => owner.Record(GameActionTypes.AddToTrade, item, slot, 0).AddToTrade(item, slot);
+
+        public OutboundTicket SendAcceptTrade(TradeAcceptBlock block) => owner.Record(GameActionTypes.AcceptTrade, block.Partner, (uint)block.Self.Length, (uint)block.PartnerItems.Length).AcceptTrade();
+
+        public OutboundTicket SendDeclineTrade() => owner.Record(GameActionTypes.DeclineTrade, 0, 0, 0).DeclineTrade();
+
+        public OutboundTicket SendResetTrade() => owner.Record(GameActionTypes.ResetTrade, 0, 0, 0).ResetTrade();
+
+        // Chess (the mini-game page): ACE's ChessMatch for the stand-in's board (StandInWorld.Chess.cs). A move records its squares as x + 8 * y.
+        public OutboundTicket SendChessJoin(uint board) => owner.Record(GameActionTypes.ChessJoin, board, 0, 0).ChessJoin(board);
+
+        public OutboundTicket SendChessMove(int x0, int y0, int x1, int y1) =>
+            owner.Record(GameActionTypes.ChessMove, unchecked((uint)(x0 + (8 * y0))), unchecked((uint)(x1 + (8 * y1))), 0).ChessMove(x0, y0, x1, y1);
+
+        public OutboundTicket SendChessMovePass() => owner.Record(GameActionTypes.ChessMovePass, 0, 0, 0).ChessMovePass();
+
+        public OutboundTicket SendChessQuit() => owner.Record(GameActionTypes.ChessQuit, 0, 0, 0).ChessQuit();
+
+        public OutboundTicket SendChessStalemate(bool on) => owner.Record(GameActionTypes.ChessStalemate, on ? 1u : 0u, 0, 0).ChessStalemate(on);
 
         public void LogOff()
         {

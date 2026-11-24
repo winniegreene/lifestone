@@ -24,7 +24,7 @@ namespace Lifestone.Client.Tests.RetailUi.Panels;
 /// the 0062, lists the shop's rows with their predicted prices and pads the empty cells, buys and sells through the Action API only (<see cref="ActionSource.Ui"/>), keeps the lists on a refusal, clears them on a confirmed trade, refuses an item
 /// the vendor's mask does not take with retail's text, and closes when the player leaves the vendor's range.
 /// </summary>
-public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
+public sealed partial class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
     private const uint Player = 0x50000001;
     private const uint Cell = 0x860201AD;
@@ -54,6 +54,8 @@ public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<
 
         public GameVendorPanel Window => Assert.IsType<GameVendorPanel>(screen.Root!.GetChildRecursive(GameVendorPanel.WindowId));
 
+        public GamePlayScreen Screen => screen;
+
         public UiElement Env => screen.Root!.GetChildRecursive(EnvPanelId)!;
 
         public IGameSessionView Session => rig.Session;
@@ -64,8 +66,12 @@ public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<
 
         public void Feed(byte[] message) => Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(Context, message, handler).Outcome);
 
-        public void Stock(uint mask = Mask, IReadOnlyList<AceVendorRow>? rows = null, uint min = 0, uint max = 1_000_000, bool magic = true, uint altWcid = 0) =>
-            Feed(AceVendorWriters.ApproachVendor(Player, ++_event, Thelnoth, mask, min, max, magic, 0.9f, 1.35f, rows ?? ThelnothRows(), altWcid, altWcid == 0 ? 0u : 1u, altWcid == 0 ? string.Empty : "Trade Notes"));
+        public void Stock(uint mask = Mask, IReadOnlyList<AceVendorRow>? rows = null, uint min = 0, uint max = 1_000_000, bool magic = true, uint altWcid = 0, uint altCount = 1, string altPlural = "Trade Notes", uint vendor = Thelnoth) =>
+            Feed(AceVendorWriters.ApproachVendor(Player, ++_event, vendor, mask, min, max, magic, 0.9f, 1.35f, rows ?? ThelnothRows(), altWcid, altWcid == 0 ? 0u : altCount, altWcid == 0 ? string.Empty : altPlural));
+
+        public void Create(CreateObjectMsg created) => handler.OnCreateObject(Context, created, isUpdate: false);
+
+        public uint NextEvent() => ++_event;
 
         public void SetCoins(int value) => Feed(AceWireWriters.PrivateUpdatePropertyInt(++_seq, PlayerQualities.CoinValueProperty, value));
 
@@ -136,7 +142,7 @@ public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<
     }
 
     /// <summary>The player (10,000 pyreals; a Handy Healing Kit, Leather Bracers, a scroll worth 1, a worthless trinket) and Thelnoth one metre away with his 0062: the order of the capture (the description, the objects, the vendor, then the open).</summary>
-    private Game Enter(bool openVendor = true, int coins = 10_000)
+    private Game Enter(bool openVendor = true, int coins = 10_000, UiRetailGlitches glitches = UiRetailGlitches.None, IReadOnlyList<CreateObjectMsg>? extra = null, byte packCapacity = 102)
     {
         IInboundMessageHandler? handler = null;
         var rig = new LoginRig(fixture, h =>
@@ -144,7 +150,7 @@ public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<
             handler = h;
             StandInSessions.DataCheckThenCharacterSelect(h, TimeSpan.FromSeconds(2));
             StandInSessions.AnswerLocally(h, TimeSpan.FromSeconds(0.6));
-        }, liveGame: true);
+        }, glitches: glitches, liveGame: true);
         rig.Run(2.5);
         rig.Flow.QueueUIMode(UiModes.GamePlay);
         rig.Frame();
@@ -152,7 +158,8 @@ public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<
         var screen = Assert.IsType<GamePlayScreen>(rig.Flow.CurrentScreen);
         var g = new Game(rig, screen, handler!);
         handler!.OnPlayerCreate(g.Context, new PlayerCreateMsg(Player));
-        handler.OnCreateObject(g.Context, ReducerHarness.Create(Player, ReducerHarness.Stamps(), ReducerHarness.Position(Cell), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester"), isUpdate: false);
+        var self = ReducerHarness.Create(Player, ReducerHarness.Stamps(), ReducerHarness.Position(Cell), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester");
+        handler.OnCreateObject(g.Context, self with { Weenie = self.Weenie with { Header = WeenieHeaderFlags.ItemsCapacity, ItemsCapacity = packCapacity } }, isUpdate: false); // a player's ItemsCapacity: 102 (ace_world weenie 1, PropertyInt 6)
         CreateObjectMsg[] pack =
         [
             Item(Coins, "Pyreal", 0x40, (uint)coins, stack: (ushort)Math.Min(coins, 25_000)),
@@ -161,6 +168,7 @@ public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<
             Item(Scroll, "Scroll of Leadership Ineptitude", 0x2000, 1),
             Item(Junk, "Worthless Trinket", 0x80, 0),
             Item(Gem, "Faceted Gem", 0x8, 40_000_000),
+            .. extra ?? [],
         ];
         foreach (var o in pack)
         {
@@ -214,7 +222,7 @@ public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<
         Assert.Equal(Thelnoth, window.ShownVendor);
         Assert.Equal("Thelnoth Cort the Healer", window.Title);
         Assert.Equal(GameVendorPanel.ItemsTabId, window.OpenTabId); // the window opens on the vendor's items
-        foreach (var other in new[] { 0x1000005Eu, 0x1000005Fu, 0x10000060u }) // salvage, secure trade, slumlord: not built (m4-env-panel-windows)
+        foreach (var other in new[] { 0x1000005Eu, 0x1000005Fu, 0x10000060u }) // salvage (not built, m4-env-panel-windows); secure trade and slumlord: hidden until their models open them
         {
             Assert.False(g.Env.GetChildRecursive(other)!.Visible);
         }
@@ -228,8 +236,9 @@ public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<
         using var g = Enter();
         var window = g.Window;
         var shop = window.ShopRow!;
-        Assert.Equal([KitRow, PotionRow, ArrowRow, ZeroRow], Shown(shop));
-        Assert.Equal(4, shop.OccupiedCount);
+        Assert.Equal("Miscellaneous", window.TypeFilterLabel); // the first category the stock has (the arrow is under "Weapons")
+        Assert.Equal([KitRow, PotionRow, ZeroRow], Shown(shop));
+        Assert.Equal(3, shop.OccupiedCount);
         Assert.True(shop.EmptyCount > 0, "the row's width is padded with empty cells (UpdateEmptySlots)");
         Assert.True(shop.CellCount * 32 >= shop.Box.Width - 31);
 
@@ -320,7 +329,7 @@ public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<
         g.Frames(2);
         Assert.Equal([new VendorCartLine(KitRow, 2), new VendorCartLine(PotionRow, 1)], window.Cart.ToArray());
         Assert.Equal(2 * 14 + 230, window.CartTotal);
-        Assert.Equal([KitRow, PotionRow], Shown(window.BuyRow!));
+        Assert.Equal([KitRow, KitRow, PotionRow], Shown(window.BuyRow!)); // one cell per unit of a non-stackable line (gmVendorUI::AdoptAsContents)
         Assert.Equal("Buying 3 items worth 258p", window.BuyText);
 
         // The out-of-stock row (a listed stack of 0) cannot be added; the window says so and the list is as it was.
@@ -601,33 +610,5 @@ public sealed class GameVendorPanelTests(DatSetFixture fixture) : IClassFixture<
         Assert.Empty(window.Cart);
     }
 
-    [RequiresLocalDatsFact]
-    public void The_type_filter_the_alternate_currency_and_the_quantity_overlay_answer_as_not_built()
-    {
-        using var g = Enter();
-        var window = g.Window;
-        var menu = window.TypeMenu!;
-        Assert.Equal(1, menu.ItemCount); // "All" only
-        menu.Open();
-        g.Frames(2);
-        Assert.False(menu.IsOpen); // the not-built dialog took it
-        Assert.True(g.Rig.Manager.Dialogs.OpenDialogs.Any());
-        Assert.Contains(g.Rig.Log.Lines, l => l.Contains("TODO(m4-vendor-type-filter)", StringComparison.Ordinal));
-
-        // A vendor that trades in another currency: its texts say so and a trade is refused, nothing sent.
-        g.Stock(altWcid: 2621);
-        g.Frames(3);
-        Assert.Equal(GameVendorPanel.AlternateCurrencyText, window.ItemCostText);
-        Assert.Null(window.BuyNow(KitRow));
-        Assert.False(window.AddToCart(KitRow));
-        Assert.Equal(VendorSellVerdict.AlternateCurrency, window.AddToSell(PackKit));
-        Assert.Equal(0, window.Buys);
-        Assert.Contains(g.Rig.Log.Lines, l => l.Contains("TODO(m4-vendor-alt-currency)", StringComparison.Ordinal));
-
-        // A stackable item (the arrow stacks to 25) is added one at a time; retail's slider is named.
-        g.Stock();
-        g.Frames(2);
-        window.AddToCart(ArrowRow);
-        Assert.Contains(g.Rig.Log.Lines, l => l.Contains("TODO(m4-vendor-quantity-overlay)", StringComparison.Ordinal));
-    }
 }
+

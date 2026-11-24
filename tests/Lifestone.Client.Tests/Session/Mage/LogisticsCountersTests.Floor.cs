@@ -82,7 +82,7 @@ public sealed partial class LogisticsCountersTests
     }
 
     [Fact]
-    public void Without_the_floor_only_lines_the_same_pack_stops_by_the_diamond_scarabs_name_as_before()
+    public void Without_the_floor_only_lines_the_same_pack_names_the_diamond_scarab_under_its_stop_line_and_stops_nothing()
     {
         var ground = Ground(Den);
         var counters = new LogisticsCounters(ground);
@@ -90,13 +90,13 @@ public sealed partial class LogisticsCountersTests
 
         var verdict = counters.Check(new Pack(With(ground, DiamondScarab, stop - 1), burden: 100).State);
 
-        Assert.Equal(LogisticsKind.Stop, verdict.Kind);
-        Assert.Equal("stop:Diamond Scarab", verdict.Trigger);
+        Assert.False(verdict.IsStop); // the owner's ruling of 2026-11-24: a missing supply never stops the climb
+        Assert.Contains("Diamond Scarab: ", counters.UnderStop, StringComparison.Ordinal);
         Assert.Equal(0UL, counters.FloorMask);
     }
 
     [Fact]
-    public void A_carried_line_the_bolt_needs_and_a_line_a_vendor_sells_still_stop_or_trip_with_the_floor_only_lines_set()
+    public void A_carried_line_the_bolt_needs_is_named_and_a_line_a_vendor_sells_trips_with_the_floor_only_lines_set()
     {
         var ground = Ground(Den);
         var floorOnly = ComponentFloor.FloorOnly(ground, FloorTable()).Keys;
@@ -105,14 +105,13 @@ public sealed partial class LogisticsCountersTests
         var taper = ground.Supplies.StockOf(PrismaticTaper)!;
 
         var pyrealShort = counters.Check(new Pack(With(ground, PyrealScarab, pyreal.StopUnder - 1), burden: 100).State);
-        Assert.Equal(LogisticsKind.Stop, pyrealShort.Kind);
-        Assert.Equal("stop:Pyreal Scarab", pyrealShort.Trigger);
-        Assert.True(pyrealShort.Carried);
+        Assert.False(pyrealShort.IsStop);
+        Assert.Contains("Pyreal Scarab: ", counters.UnderStop, StringComparison.Ordinal);
         Assert.Equal(IndexOf(counters, PyrealScarab), counters.FirstCarriedShort());
 
         var taperShort = counters.Check(new Pack(With(ground, PrismaticTaper, taper.StopUnder - 1), burden: 100).State);
-        Assert.Equal(LogisticsKind.Stop, taperShort.Kind);
-        Assert.Equal("stop:Prismatic Taper", taperShort.Trigger);
+        Assert.Equal(LogisticsKind.Trip, taperShort.Kind);
+        Assert.Equal("stock:Prismatic Taper", taperShort.Trigger);
         Assert.False(taperShort.Carried);
 
         var taperLow = counters.Check(new Pack(With(ground, PrismaticTaper, taper.TripUnder - 1), burden: 100).State);

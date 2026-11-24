@@ -325,6 +325,37 @@ public sealed class CorpseLooter
     /// <summary>True when the loop was abandoned (or ended) with a pick-up still in flight: the owner steps it until this is false (or <see cref="DrainSeconds"/> pass) and then reads <see cref="Looted"/>.</summary>
     public bool IsDraining => IsDone && (_pending is not null || _mergeHandle is not null);
 
+    /// <summary>
+    /// M6 sprint (<c>m6-loot-close-after-pickup</c>): true while the loop's pick-up has no answer yet (waiting its turn in the Inventory lane, or sent): the container it takes from must not be closed until it has one (ACE looks the item
+    /// up in the container she views when the pick-up's chain runs, Player_Inventory.cs 558-575 and 806-828 @95ef426d). An answered pick-up the loop has not settled yet is not one: ACE is done with the container.
+    /// </summary>
+    public bool PickUpUnanswered => _pending is { Outcome: null };
+
+    /// <summary>The pick-ups withdrawn before they were sent (<see cref="WithdrawQueued"/>).</summary>
+    public int Withdrawn { get; private set; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-loot-close-after-pickup</c>; run 12, 2026-11-21 UTC: pick-up #5358 was asked at 20:06:15.333, 3 ms after #5357's answer, inside the Inventory lane's hold for #5357's chain; the corpse was put off at 15.982 and
+    /// closed, and the pick-up went out after the close: ACE answered it "Source item not found!" at 16.814): an abandoned loop's pick-up that is still waiting its turn in the lane is withdrawn (<see cref="IActionApi.Withdraw"/>), so
+    /// nothing reaches ACE, as the abandon promises; the entry is left for the retry. One sent already is not touched (its answer still comes). True when it was withdrawn.
+    /// </summary>
+    /// <param name="actions">The Action API that holds it.</param>
+    /// <param name="why">Why, for the outcome and the log.</param>
+    public bool WithdrawQueued(IActionApi actions, string why)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        if (!IsDone || _pending is not { Outcome: null } pending || !actions.Withdraw(pending, why))
+        {
+            return false;
+        }
+
+        Withdrawn++;
+        _log.Info(_category, string.Create(CultureInfo.InvariantCulture, $"loot: the pick-up of 0x{_pendingItem:X8} was still waiting its turn in the Inventory lane at the abandon: withdrawn, nothing was sent ({why}; m6-loot-close-after-pickup)"));
+        _pending = null;
+        _pendingItem = 0;
+        return true;
+    }
+
     private void Settle(GameState state, ActionOutcome outcome)
     {
         var late = IsDone;

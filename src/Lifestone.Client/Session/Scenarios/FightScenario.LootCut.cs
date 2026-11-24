@@ -31,8 +31,9 @@ public sealed partial class FightScenario
     public const double LootWalkCutSeconds = 1;
 
     /// <summary>
-    /// The seconds a cast may go without an answer, with an attacker on her, before the fight says what it waits behind (and again each <see cref="StillAgainSeconds"/>). The live bolts of 2026-11-12 took 2.9 s at the median and
-    /// 5.3 s at the 99th percentile from the ask to the projectile. Lifestone's own.
+    /// The seconds a cast may go without an answer, with an attacker on her, before the fight says what it waits behind (and again each <see cref="StillAgainSeconds"/>), while its spell has fewer than
+    /// <see cref="CastAnswerMeasure.SampleBeforeLongest"/> answers measured this session: the seed. The live bolts of 2026-11-12 took 2.9 s at the median and 5.3 s at the 99th percentile from the ask to the projectile.
+    /// M6 sprint (section 150, m6-cast-wait): once measured, the spell's own longest answer stands (<see cref="CastAnswerMeasure.LateAfter"/>).
     /// </summary>
     public const double CastWaitSeconds = 5;
 
@@ -101,12 +102,12 @@ public sealed partial class FightScenario
         return 0;
     }
 
-    /// <summary>The cast the fight has asked and not had answered: the try in flight of whichever attempt is running (the bolt, the opener, the mana cast, the stamina drain, the heal), or null.</summary>
-    private ActionHandle? CastUnanswered()
+    /// <summary>The attempt whose cast the fight has asked and not had answered: the try in flight of whichever attempt is running (the bolt, the opener, the mana cast, the stamina drain, the heal), or null.</summary>
+    private CastAttempt? CastUnanswered()
     {
         return Of(_cast) ?? Of(_openerCast) ?? Of(_manaCast) ?? Of(_staminaDrainCast) ?? Of(_drain.Cast);
 
-        static ActionHandle? Of(CastAttempt? attempt) => attempt is { IsRunning: true, Handle: { Outcome: null } handle } ? handle : null;
+        static CastAttempt? Of(CastAttempt? attempt) => attempt is { IsRunning: true, Handle: { Outcome: null } } ? attempt : null;
     }
 
     /// <summary>
@@ -116,7 +117,7 @@ public sealed partial class FightScenario
     /// </summary>
     private void CastWaitWatch(IGameSessionView session, double clock)
     {
-        if (CastUnanswered() is not { } cast)
+        if (CastUnanswered() is not { Handle: { } cast } attempt)
         {
             return;
         }
@@ -126,8 +127,14 @@ public sealed partial class FightScenario
             (_castWaitId, _castWaitSaidAt) = (cast.Id, 0);
         }
 
+        // M6 sprint (section 150, m6-cast-wait): the spell's own measured answer, not a typed 5.0 s. A sent cast is judged from its send against the longest answer of its spell (sent to answered), a cast not sent yet from its ask
+        // against the same: one that waits its turn longer than a whole cast of its spell takes is held behind something.
+        var spell = attempt.Report.SpellId;
+        var seeded = true;
+        var lateAfter = session.Actions.CastAnswers is { } answers ? answers.LateAfter(spell, CastWaitSeconds, out seeded) : CastWaitSeconds;
         var waited = clock - cast.QueuedAt;
-        if (waited < CastWaitSeconds || (_castWaitSaidAt > 0 && clock - _castWaitSaidAt < StillAgainSeconds) || !AttackerOn(session, clock))
+        var judged = cast.SentAt is { } sentAt ? clock - sentAt : waited;
+        if (judged < lateAfter || (_castWaitSaidAt > 0 && clock - _castWaitSaidAt < StillAgainSeconds) || !AttackerOn(session, clock))
         {
             return;
         }
@@ -143,7 +150,11 @@ public sealed partial class FightScenario
             false => "no",
             _ => "unknown",
         };
-        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"cast wait: an attacker is on her and the cast #{cast.Id} ({cast.Summary}) has had no answer for {waited:0.0} s: {sent}; out: {actions.PendingText}; busy: {actions.BusyReason ?? "no"}; server walks her: {moving}; its last walk ended: {move.LastServerMoveToEnd ?? "unknown"}; motion: {move.MotionText ?? "unknown (no movement controller says)"}; phase={_phase} target=0x{_target:X8} (m6-cast-wait)"));
+        var measured = session.Actions.CastAnswers?.Of(spell) ?? (0, 0.0);
+        var over = seeded
+            ? string.Create(CultureInfo.InvariantCulture, $"over the seed {lateAfter:0.0} s ({measured.Count} answer(s) of spell {spell} measured this session, under the {CastAnswerMeasure.SampleBeforeLongest} its own measure needs)")
+            : string.Create(CultureInfo.InvariantCulture, $"over spell {spell}'s own longest answer {lateAfter:0.0} s of {measured.Count} measured this session");
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"cast wait: an attacker is on her and the cast #{cast.Id} ({cast.Summary}) has had no answer for {waited:0.0} s, {(cast.SentAt is null ? "not sent" : "sent")} {judged:0.0} s {over}: {sent}; out: {actions.PendingText}; busy: {actions.BusyReason ?? "no"}; server walks her: {moving}; its last walk ended: {move.LastServerMoveToEnd ?? "unknown"}; motion: {move.MotionText ?? "unknown (no movement controller says)"}; phase={_phase} target=0x{_target:X8} (m6-cast-wait)"));
     }
 
     private sealed partial class LootStep

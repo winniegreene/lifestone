@@ -22,6 +22,16 @@ namespace Lifestone.Data.Motion;
 public sealed class ConstraintManager
 {
     /// <summary>Retail <c>is_constrained</c>.</summary>
+    /// <summary>Makes this manager equal to <paramref name="source"/> (the physics ghost's copy).</summary>
+    internal void CopyStateFrom(ConstraintManager source)
+    {
+        IsConstrained = source.IsConstrained;
+        ConstraintPosition = source.ConstraintPosition;
+        StartDistance = source.StartDistance;
+        MaxDistance = source.MaxDistance;
+        Offset = source.Offset;
+    }
+
     public bool IsConstrained { get; private set; }
 
     /// <summary>Retail <c>constraint_pos</c>: the confirmed position (kept, never read by the adjustment).</summary>

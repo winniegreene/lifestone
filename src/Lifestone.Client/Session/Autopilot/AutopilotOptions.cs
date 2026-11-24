@@ -75,6 +75,15 @@ public sealed record AutopilotOptions
     public bool Villa { get; init; } = true;
 
     /// <summary>
+    /// The end goals the level stop waits for (<c>--autopilot-finish</c>, <see cref="FinishRule"/>, docs/session.md section 213): while a named goal is open, <see cref="Level"/>
+    /// does not stop the run. <see cref="FinishGoals.None"/> (the default): the level stops the run as it is reached. A stop request and <see cref="Minutes"/> are never held.
+    /// </summary>
+    public FinishGoals Finish { get; init; }
+
+    /// <summary>The option that names <see cref="Finish"/>.</summary>
+    public const string FinishOption = "--autopilot-finish";
+
+    /// <summary>
     /// M6 holding at 60 (the owner, 2026-11-20: the approach check does not seem correct; send her; the only thing that should stop her is her level): false (the default, <c>--autopilot-rung-holds=hold</c>): the rungs' gates, a
     /// ground's approach checks and the vitae burn may hold a rung. True (<c>--autopilot-rung-holds=report</c>): they are read and logged only (<see cref="RungAsk.HoldsReportOnly"/>): the ladder's band and the portals' level limits
     /// decide, and the travel leg never gives a crossing up or recalls her on its projection. Her buffs are still cast before every trip, the fights' own retreats are unchanged, and the grounds named by
@@ -159,6 +168,14 @@ public sealed record AutopilotOptions
     /// options are copies, so the host's restarts and the runs share it; a new options object (a test) starts empty.
     /// </summary>
     public ApproachHolds ApproachHolds { get; init; } = new();
+
+    /// <summary>
+    /// The ordered hunt of the process (<see cref="OrderLeases"/>). One object, as <see cref="ApproachHolds"/>: every run's options are copies, so the lease outlives the rung moves and the host's restarts it causes.
+    /// </summary>
+    public OrderLeases Leases { get; init; } = new();
+
+    /// <summary>The pins and keeps of the process (<see cref="OrderPolicy"/>). One object, as <see cref="Leases"/>: every run's options are copies, so the policy outlives the runs and the host's restarts.</summary>
+    public OrderPolicy Policy { get; init; } = new();
 
     /// <summary>
     /// M6 14 gate armour: the armour lines a way out sent her on a town trip for in this process (<see cref="Autopilot.GateArmourTrips"/>), so a restart on the rung under it does not take the same trip again. One object, as
@@ -429,6 +446,17 @@ public sealed record AutopilotOptions
                 case "--autopilot-villa":
                     o = o with { Villa = OptionValues.Switch(argument, errors, o.Villa) };
                     break;
+                case FinishOption:
+                    if (FinishRule.Parse(argument.Value, out var finishError) is { } finish)
+                    {
+                        o = o with { Finish = finish };
+                    }
+                    else
+                    {
+                        errors.Add($"{argument.Name}: {finishError}");
+                    }
+
+                    break;
                 case RungHoldsOption:
                     switch (argument.Value)
                     {
@@ -676,7 +704,7 @@ public sealed record AutopilotOptions
     /// <summary>The options as the run logs them, in invariant culture.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"minutes={(Minutes > 0 ? Minutes.ToString("0.#", CultureInfo.InvariantCulture) : "off")} level={(Level > 0 ? Level.ToString(CultureInfo.InvariantCulture) : "off")} trip_after_kills={(TripAfterKills > 0 ? TripAfterKills.ToString(CultureInfo.InvariantCulture) : "off")} test_death={(TestDeath ? "on" : "off")}{(Job == AutopilotJob.Den ? string.Empty : " job=" + JobName(Job))}{(BuffBot ? string.Empty : " buff_bot=off")}{(Villa ? string.Empty : " villa=off")}{(VillaAccountAge ? " villa_account_age=ace" : string.Empty)}{(EverySpell ? string.Empty : " every_spell=off")}{(ReferenceEquals(BuffBotProfile, BuffBotWire.Default) ? string.Empty : " buff_bot_word=" + BuffBotProfile.Key)}{(!LadderQuests ? " ladder_quests=off" : QuestSelection is { } chosen ? " ladder_quests=" + chosen.Text : string.Empty)}{(Trial is { } trial ? " " + trial : string.Empty)}{(HourLoad == new Mage.CycleLoadSettings() ? string.Empty : " hour_load=" + (HourLoad.On ? string.Create(CultureInfo.InvariantCulture, $"{HourLoad.Minutes:0.#}m/{HourLoad.TopPercent}%") : "off"))}");
+        $"minutes={(Minutes > 0 ? Minutes.ToString("0.#", CultureInfo.InvariantCulture) : "off")} level={(Level > 0 ? Level.ToString(CultureInfo.InvariantCulture) : "off")} trip_after_kills={(TripAfterKills > 0 ? TripAfterKills.ToString(CultureInfo.InvariantCulture) : "off")} test_death={(TestDeath ? "on" : "off")}{(Job == AutopilotJob.Den ? string.Empty : " job=" + JobName(Job))}{(BuffBot ? string.Empty : " buff_bot=off")}{(Villa ? string.Empty : " villa=off")}{(Finish == FinishGoals.None ? string.Empty : " finish=" + FinishRule.Text(Finish))}{(VillaAccountAge ? " villa_account_age=ace" : string.Empty)}{(EverySpell ? string.Empty : " every_spell=off")}{(ReferenceEquals(BuffBotProfile, BuffBotWire.Default) ? string.Empty : " buff_bot_word=" + BuffBotProfile.Key)}{(!LadderQuests ? " ladder_quests=off" : QuestSelection is { } chosen ? " ladder_quests=" + chosen.Text : string.Empty)}{(Trial is { } trial ? " " + trial : string.Empty)}{(HourLoad == new Mage.CycleLoadSettings() ? string.Empty : " hour_load=" + (HourLoad.On ? string.Create(CultureInfo.InvariantCulture, $"{HourLoad.Minutes:0.#}m/{HourLoad.TopPercent}%") : "off"))}");
 
     /// <summary>The command-line name of <paramref name="job"/> (<see cref="JobNames"/>).</summary>
     /// <param name="job">A job.</param>

@@ -96,11 +96,11 @@ public sealed class TownStockTests
     }
 
     [Fact]
-    public void A_stop_that_failed_this_run_is_not_tried_again()
+    public void A_stop_set_aside_is_not_tried()
     {
         var failed = TownStock.Decide(Mana, new TownStockInput(0, 50_000, 0, 17_400, 110, "hop:network-to-dryreach: no teleport"));
         Assert.Equal((TownStockKind.Failed, 0, "failed"), (failed.Kind, failed.Count, failed.Token));
-        Assert.Contains("failed earlier this run (hop:network-to-dryreach: no teleport): not tried again", failed.Why, StringComparison.Ordinal);
+        Assert.Contains("failed earlier (hop:network-to-dryreach: no teleport): not tried now", failed.Why, StringComparison.Ordinal);
 
         var facts = new JourneyFacts();
         Assert.Null(facts.TownStockFailure(Mana.Wcid));
@@ -116,7 +116,7 @@ public sealed class TownStockTests
         Assert.Null(facts.TownStockGivenUp(Mana.Wcid)); // a stop begun is not a stop failed
         facts.TownStockFailed(Mana.Wcid, "hop: the third stop");
         Assert.Equal(3, JourneyFacts.TownStockTries);
-        Assert.Equal("shop: nothing bought; 3 stops failed, the bound 3", facts.TownStockGivenUp(Mana.Wcid)); // given up for the run, by the first failure's name
+        Assert.Equal("shop: nothing bought; 3 stops failed, the bound 3; set aside for one buff cycle and weighed again in 45 min", facts.TownStockGivenUp(Mana.Wcid)); // set aside, by the first failure's name
         Assert.Null(facts.TownStockGivenUp(Mana.Wcid + 1)); // another ware is its own count
         Assert.True(facts.TownStockSayOnce(Mana.Wcid, "purse"));
         Assert.False(facts.TownStockSayOnce(Mana.Wcid, "purse")); // said once a run

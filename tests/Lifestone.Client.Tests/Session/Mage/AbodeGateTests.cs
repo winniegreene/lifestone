@@ -10,7 +10,8 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// M6 14 (the owner, 2026-11-13: the Temple 20-40 leaves the ladder): the Abode has a gate of the Cave's shape, so a climber whose lines are down is held in the Cave (gates chain, <see cref="RungGateRule.Walk"/>). D135 (the owner,
 /// 2026-11-13: the study's bands): the Cave 21-24, the Abode 25-41, the Quarters 42-64 behind the Abode's gate, the Holding from 65 behind the buff bot's level VII Armor and Protection. Proved: the gate is the Cave's lines at the
 /// Cave's levels; a shut Abode gate holds her at 24, on the Cave, at every level of the Abode's band, and a shut Cave gate under it drops her on to the Lodge unless she stands in the Cave; an open gate lets her on at 25; the gate can
-/// open (the plan on the rung that holds her names both V scrolls); and the rungs past the Abode have their gates (closes <c>m6-gate-past-the-cave</c>).
+/// open (the plan on the rung that holds her names both V scrolls); and the rungs past the Abode have their gates (closes <c>m6-gate-past-the-cave</c>). M6 barracks and armory (the owner's decision, 2026-11-21): the Abode 25-39, the
+/// Barracks 40-49 behind the Abode's lines (the Quarters' gate of before) and the Armory 50-126 behind Armor Self and Bludgeoning Protection at VI, a level the scriveners sell (the Holding's VII stood only by the buff bot's spell).
 /// </summary>
 public sealed class AbodeGateTests
 {
@@ -27,7 +28,7 @@ public sealed class AbodeGateTests
 
         Assert.Equal(cave.Skills, Gate.Skills);
         Assert.Equal(cave.Lines.Select(l => (l.Line, l.Level, l.Highest)), Gate.Lines.Select(l => (l.Line, l.Level, l.Highest)));
-        Assert.Equal(["burrow", "lodge", "cave", "abode", "quarters", "holding"], L.Gates.Select(g => g.Rung)); // climbing order
+        Assert.Equal(["burrow", "lodge", "cave", "abode", "barracks", "armory"], L.Gates.Select(g => g.Rung)); // climbing order (M6 barracks and armory: the Quarters' and the Holding's gates are the Barracks' and the Armory's)
         foreach (var line in Gate.Lines)
         {
             Assert.True(RungGateRule.LineOf(BuffProfiles.Climber, line.Line).Spells.Count >= line.Level, line.Line); // the climber's profile casts that level
@@ -39,7 +40,7 @@ public sealed class AbodeGateTests
     [Theory]
     [InlineData(25)]
     [InlineData(32)]
-    [InlineData(41)]
+    [InlineData(39)] // M6 barracks and armory: the Abode's band ends at 39
     public void A_shut_Abode_gate_holds_her_on_the_Cave_at_24(int level)
     {
         var read = RungGateRule.Walk(L, level, gate => gate.Rung == "abode" ? [Down] : []);
@@ -65,10 +66,10 @@ public sealed class AbodeGateTests
     }
 
     [Theory]
-    [InlineData(42, "quarters", 41)] // the Quarters' gate shut: held in the Abode
-    [InlineData(59, "quarters", 41)]
-    [InlineData(60, "holding", 59)] // the Holding's shut: held in the Quarters (M6 holding at 60, the owner's decision of 2026-11-20)
-    [InlineData(126, "holding", 59)]
+    [InlineData(40, "barracks", 39)] // M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks' gate shut: held in the Abode
+    [InlineData(49, "barracks", 39)]
+    [InlineData(50, "armory", 49)] // the Armory's shut: held on the Barracks
+    [InlineData(126, "armory", 49)]
     public void Past_the_Abode_each_rung_has_its_gate_and_a_shut_one_holds_her_on_the_rung_before_it(int level, string rung, int held)
     {
         Assert.Equal(rung, L.RungFor(level).Key);
@@ -79,26 +80,34 @@ public sealed class AbodeGateTests
     }
 
     [Fact]
-    public void The_Quarters_gate_is_the_Abodes_and_the_Holdings_asks_the_buff_bots_level_VII_armour_lines()
+    public void The_Barracks_gate_is_the_Abodes_and_the_Armorys_asks_Armor_Self_and_the_protection_at_VI()
     {
-        var quarters = L.GateOf("quarters")!;
-        var holding = L.GateOf("holding")!;
+        var barracks = L.GateOf("barracks")!;
+        var armory = L.GateOf("armory")!;
 
-        Assert.Equal(Gate.Lines.Select(l => (l.Line, l.Level, l.Highest)), quarters.Lines.Select(l => (l.Line, l.Level, l.Highest)));
-        Assert.Equal(Gate.Skills, holding.Skills);
-        Assert.Equal(Gate.Lines.Select(l => l.Line), holding.Lines.Select(l => l.Line));
-        Assert.All(holding.Lines.Where(l => l.Line is "Armor Self" or "Bludgeon Protection Self"), l => Assert.Equal((7, true), (l.Level, l.Highest)));
-        Assert.All(holding.Lines.Where(l => l.Line is not ("Armor Self" or "Bludgeon Protection Self")), l => Assert.Equal(Gate.Lines.Single(a => a.Line == l.Line), l));
+        Assert.Equal(Gate.Lines.Select(l => (l.Line, l.Level, l.Highest)), barracks.Lines.Select(l => (l.Line, l.Level, l.Highest)));
+        Assert.Equal(Gate.Skills, armory.Skills);
+        Assert.Equal(Gate.Lines.Select(l => l.Line), armory.Lines.Select(l => l.Line));
+        Assert.All(armory.Lines.Where(l => l.Line is "Armor Self" or "Bludgeon Protection Self"), l => Assert.Equal((6, true), (l.Level, l.Highest)));
+        Assert.All(armory.Lines.Where(l => l.Line is not ("Armor Self" or "Bludgeon Protection Self")), l => Assert.Equal(Gate.Lines.Single(a => a.Line == l.Line), l));
+        Assert.All(armory.Lines, l => Assert.True(l.Level <= 6, l.Line)); // a level the scriveners sell: no line of hers rests on the bot alone
 
-        // her own VI (the most she casts at 65: power 250 at the 0.75 bar asks Life 266) holds her; the bot's VII (Executor's Boon over Armor Self, Boon of the Mace Turner over the protection) opens it
         var q = new PlayerQualities { IsKnown = true };
         q.Skills[MageTemplate.ItemEnchantment] = new SkillDesc(MageTemplate.ItemEnchantment, 21, 1, 2u, 0, 0u, 0, 0);
-        Func<string, int, bool> book = (line, level) => level <= 6;
-        var own = RungGateRule.Check(holding, q, book, _ => 6, _ => 6);
-        Assert.Equal(["Armor Self VII learned", "Bludgeon Protection Self VII learned", "Armor Self up", "Bludgeon Protection Self up"], own.Where(c => !c.Met).Select(c => c.Name));
+
+        // her own V (the Abode's lines) opens the Barracks' gate and holds her on it: the Armory asks VI
+        Func<string, int, bool> five = (line, level) => level <= 5;
+        Assert.True(RungGateRule.Check(barracks, q, five, _ => 5, _ => 5).All(c => c.Met), "her own V opens the Barracks' gate");
+        var own = RungGateRule.Check(armory, q, five, _ => 5, _ => 5);
+        Assert.Equal(["Armor Self VI learned", "Bludgeon Protection Self VI learned", "Armor Self up", "Bludgeon Protection Self up"], own.Where(c => !c.Met).Select(c => c.Name));
+
+        // her own VI (bought: run 6 read both VI scrolls at level 33) opens it with no bot
+        Func<string, int, bool> six = (line, level) => level <= 6;
+        Assert.All(RungGateRule.Check(armory, q, six, _ => 6, _ => 6), c => Assert.True(c.Met, c.Name));
+
+        // the bot's VII (Executor's Boon over Armor Self, Boon of the Mace Turner over the protection) stands in for the VI she has not bought, by the gates' second form
         Func<string, int, string?> bot = (line, level) => line is "Armor Self" or "Bludgeon Protection Self" && level <= 7 ? "stands by another's spell at level VII" : null;
-        Assert.All(RungGateRule.Check(holding, q, book, name => name is "Armor Self" or "Bludgeon Protection Self" ? 7 : 6, _ => 6, bot), c => Assert.True(c.Met, c.Name));
-        Assert.True(RungGateRule.Check(quarters, q, book, _ => 6, _ => 6).All(c => c.Met), "her own VI opens the Quarters' gate");
+        Assert.All(RungGateRule.Check(armory, q, five, name => name is "Armor Self" or "Bludgeon Protection Self" ? 7 : 5, _ => 5, bot), c => Assert.True(c.Met, c.Name));
     }
 
     [Fact]

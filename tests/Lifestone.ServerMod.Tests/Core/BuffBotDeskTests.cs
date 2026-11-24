@@ -373,7 +373,7 @@ public sealed class BuffBotDeskTests
         try
         {
             var path = Path.Combine(folder, BuffBotLedger.FileName);
-            var first = BuffBotLedger.Load(path, out var outfit);
+            var first = BuffBotLedgerFile.Load(path, out var outfit);
             Assert.True(outfit); // no file yet: the monarchy's outfit
             Assert.Equal((500, 10, 50_000L, 0), (first.Tapers, first.Scarabs, first.Pyreals, first.Payers.Count));
 
@@ -383,10 +383,10 @@ public sealed class BuffBotDeskTests
             desk.Hear(new BuffBotCaller(Other, "Lifestone \"Smoke\"", 70), new BuffBotHook(BuffBotHookKind.Give), 0);
             desk.Hear(At(64), Word(), 1);
             first.Tapers = 487;
-            first.Save(path, new DateTime(2026, 11, 14, 18, 0, 0, DateTimeKind.Utc));
+            BuffBotLedgerFile.Save(first, path, new DateTime(2026, 11, 14, 18, 0, 0, DateTimeKind.Utc));
             Assert.False(File.Exists(path + ".writing")); // written whole, then moved over
 
-            var again = BuffBotLedger.Load(path, out outfit);
+            var again = BuffBotLedgerFile.Load(path, out outfit);
             Assert.False(outfit);
             Assert.Equal((487, 13, 50_000L), (again.Tapers, again.Scarabs, again.Pyreals));
             Assert.Equal((1, 1), (again.CreditsOf(Qwinnie), again.CreditsOf(Other)));

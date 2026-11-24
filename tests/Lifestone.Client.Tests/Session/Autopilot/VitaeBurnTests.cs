@@ -112,13 +112,14 @@ public sealed class VitaeBurnTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_death_on_the_holding_rungs_alternate_holds_the_rung_and_the_ground_so_she_hunts_the_Quarters()
+    public void A_death_on_the_armory_rungs_alternate_holds_the_rung_and_the_ground_so_she_hunts_the_Barracks()
     {
+        // M6 barracks and armory (the owner's decision, 2026-11-21): the Armory is the rung from 50, the Temple one of its alternates (the Holding's rung's before)
         var holds = new ApproachHolds();
-        holds.NoteAbandoned("tusker-holding", "held for the session at launch"); // the sprint's launch holds
-        holds.Vitae.Defer(Owed("holding", "tusker-temple-fort-tethana", 66));
+        holds.NoteAbandoned("tusker-holding", "held for the session at launch"); // a launch hold of the Armory's alternate
+        holds.Vitae.Defer(Owed("armory", "tusker-temple-fort-tethana", 66));
         var choice = RungOwner.Decide(L, Ask(66, "tusker-temple-fort-tethana", leaving: false) with { AheadHeld = holds.IsHeld, VitaeHeld = holds.Vitae.HeldWhy });
         output.WriteLine(choice.Why);
-        Assert.Equal(("quarters", "tusker-quarters", "vitae-held:holding"), (choice.Decision.Rung?.Key, choice.Decision.Rung?.GroundKey, choice.Reason));
+        Assert.Equal(("barracks", "tusker-barracks", "vitae-held:armory"), (choice.Decision.Rung?.Key, choice.Decision.Rung?.GroundKey, choice.Reason));
     }
 }

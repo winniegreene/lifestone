@@ -156,7 +156,7 @@ public sealed class RecallHome : IDisposable
         _spellName = SpellName(spellId);
         _travelSubscription = session.Events.Subscribe<SelfTravelChanged>(OnTravel);
         _chatSubscription = session.Events.Subscribe<ChatReceived>(OnChat);
-        _preempt = new OpenContainerPreempt(session.Actions, session.State, log, LogCategory, "recall");
+        _preempt = new OpenContainerPreempt(session.Actions, session.State, log, LogCategory, "recall", BusyWaitSeconds); // M6 sprint (m6-loot-close-after-pickup): a pick-up of the open corpse's item is waited out within the way out's own busy bound
     }
 
     /// <summary>The ground containers the recall closed before its cast (M6 14 recall unblock, m6-recall-preempt).</summary>
@@ -419,6 +419,7 @@ public sealed class RecallHome : IDisposable
 
     private ActionHandle? _rearm;
     private bool _rearmed;
+    private CastRules _rules = FizzleRules;
 
     private RecallStatus StepCast(double now)
     {
@@ -437,7 +438,7 @@ public sealed class RecallHome : IDisposable
             {
                 if (double.IsNaN(_busySince))
                 {
-                    _busySince = now;
+                    _busySince = Math.Min(now, double.IsNaN(_preempt.PickUpWaitBegan) ? now : _preempt.PickUpWaitBegan); // M6 sprint (m6-loot-close-after-pickup): the preempt's wait on a pick-up counts toward the same bound
                     _log.Info(LogCategory, busy is null
                         ? string.Create(CultureInfo.InvariantCulture, $"recall:busy-wait: the retry after ACE's busy refusal waits {_busyRetryAt - now:0.0#} s more (at least {CastRules.DefaultBusyWaitSeconds:0} s after the refusal)")
                         : $"recall:busy-wait: the player is busy ({busy}); the cast waits up to {BusyWaitSeconds:0} s, then goes anyway");
@@ -458,10 +459,18 @@ public sealed class RecallHome : IDisposable
                 _busySince = double.NaN;
             }
 
-            _log.Info(LogCategory, "recall: casting " + _spellName + " (" + _spell.ToString(CultureInfo.InvariantCulture) + ")");
             _casting = true;
             _fizzlesSeen = 0;
-            _attempt.Start(new CastRequest { Levels = _castIds, Rules = FizzleRules, Purpose = "recall " + _spellName }, now);
+            _rules = FizzleRules;
+            var manaAt = _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var manaHeld, out _) ? manaHeld : 0u;
+            if (_spell == LifestoneRecallSpell && Vitals.ManaWayOut.RuleOf(_state) == Vitals.RecallRule.Pound)
+            {
+                // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "The way out"): at the pound level with Mana Conversion trained the recall is recast on a fizzle or a refusal for mana, bounded by the fizzles her mana pays.
+                _rules = Vitals.ManaWayOut.RecallCastRules(Vitals.RecallRule.Pound, manaAt);
+            }
+
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"recall: casting {_spellName} ({_spell}) at mana {manaAt}; {_rules.Name}: {_rules.MaxFizzles} fizzle(s) and {_rules.MaxManaTries} refusal(s) for mana recast"));
+            _attempt.Start(new CastRequest { Levels = _castIds, Rules = _rules, Purpose = "recall " + _spellName }, now);
             return Status;
         }
 
@@ -501,7 +510,7 @@ public sealed class RecallHome : IDisposable
 
         if (report.End == CastEnd.Fizzled)
         {
-            return Fail("cast", $"{_spellName} fizzled {_fizzlesThisRecall} times in one recall, over the cap of {MaxFizzles}: " + described, now);
+            return Fail("cast", $"{_spellName} fizzled {_fizzlesThisRecall} times in one recall, over the cap of {_rules.MaxFizzles} ({_rules.Name}): " + described, now);
         }
 
         if (_refusal != 0)
@@ -531,9 +540,10 @@ public sealed class RecallHome : IDisposable
         {
             _fizzlesSeen++;
             _fizzles++;
-            if (++_fizzlesThisRecall <= MaxFizzles)
+            if (++_fizzlesThisRecall <= _rules.MaxFizzles)
             {
-                _log.Warn(LogCategory, $"recall: {_spellName} fizzled (fizzle {_fizzlesThisRecall} of at most {MaxFizzles}); casting again");
+                var mana = _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var held, out _) ? held.ToString(CultureInfo.InvariantCulture) : "unread";
+                _log.Warn(LogCategory, $"recall: {_spellName} fizzled (fizzle {_fizzlesThisRecall} of at most {_rules.MaxFizzles}, {_rules.Name}); mana {mana}; casting again");
             }
         }
     }

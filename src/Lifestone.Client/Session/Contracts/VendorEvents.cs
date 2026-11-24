@@ -29,11 +29,12 @@ public readonly record struct CoinValueChanged(int Previous, int Value) : IGameE
 /// <summary>What a vendor trade did, as <see cref="VendorTradeHandle.Result"/> reports it (M4 3.2 s1).</summary>
 /// <param name="IsBuy">True for <see cref="IActionApi.Buy"/>, false for <see cref="IActionApi.Sell"/>.</param>
 /// <param name="Predicted">The pyreals the 0062's rates predict the trade moves (paid for a buy, received for a sale), or -1 when the model could not predict (no open stock for the vendor, an unknown guid).</param>
-/// <param name="Actual">The pyreals that really moved, from the CoinValue before and after (paid for a buy, received for a sale).</param>
+/// <param name="Actual">What really moved (paid for a buy, received for a sale), in <see cref="CurrencyWcid"/>'s unit: the pyreals from the CoinValue before and after, or the alternate currency's count. A reader of pyreals checks <see cref="CurrencyWcid"/> is 0.</param>
 /// <param name="ObjectsExpected">The objects the server announced with a 0022 for the player (the bought items, the payout coins) that the model should hold.</param>
 /// <param name="ObjectsArrived">How many of them had their F745 inside the wait.</param>
 /// <param name="Warn">Null when everything matched; else what did not (a coin delta that differs from the prediction, objects that never arrived, items the vendor refused with a line).</param>
-public sealed record VendorTradeResult(bool IsBuy, long Predicted, long Actual, int ObjectsExpected, int ObjectsArrived, string? Warn)
+/// <param name="CurrencyWcid">The weenie class <see cref="Predicted"/> and <see cref="Actual"/> are counted in: 0 for pyreals, else an alternate-currency vendor's currency (a buy from such a vendor; its sales still pay pyreals; retail-gap S11).</param>
+public sealed record VendorTradeResult(bool IsBuy, long Predicted, long Actual, int ObjectsExpected, int ObjectsArrived, string? Warn, uint CurrencyWcid = 0)
 {
     /// <summary>True when the prediction held and every announced object arrived.</summary>
     public bool Matched => Warn is null;

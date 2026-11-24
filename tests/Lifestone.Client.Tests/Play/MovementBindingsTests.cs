@@ -2,6 +2,7 @@ using Lifestone.Client.Camera;
 using Lifestone.Client.Movement;
 using Lifestone.Client.Play;
 using Lifestone.Client.RetailUi.Input;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Tests.RetailUi.TestSupport;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Dat;
@@ -89,6 +90,26 @@ public sealed class MovementBindingsTests(DatSetFixture fixture) : IClassFixture
         }
 
         Assert.Equal(["cmd 41000003 True", "cmd 41000012 True", "cmd 41000013 True", "cmd 41000014 True"], intents.Calls);
+    }
+
+    [Fact]
+    public void The_emote_map_s_keys_send_retail_s_command_on_the_press_and_the_lock_swallows_them()
+    {
+        // ACCmdInterp::OnAction (11.6096 0x0058C1A0) over map 0x10000006: K is Point State (0x100000BE, motion 0x430000F0), O is Cheer (0x100000A2, motion 0x1300004C).
+        var intents = new RecordingIntents();
+        var bindings = new MovementBindings(intents, () => 0.0);
+
+        Assert.True(bindings.OnInputAction(WorldKeyMaps.Emotes, 0x100000BE, Activation(true)));
+        Assert.True(bindings.OnInputAction(WorldKeyMaps.Emotes, 0x100000BE, Activation(false)));
+        Assert.True(bindings.OnInputAction(WorldKeyMaps.Emotes, 0x100000A2, Activation(true)));
+        Assert.False(bindings.OnInputAction(WorldKeyMaps.Emotes, 0x99, Activation(true)));
+        Assert.Equal(["cmd 430000F0 True", "cmd 1300004C True"], intents.Calls);
+
+        var locked = new HumanKeyLock(new RecordingLogSink());
+        locked.Lock("test");
+        var gated = new MovementBindings(intents, () => 0.0) { Lock = locked };
+        Assert.True(gated.OnInputAction(WorldKeyMaps.Emotes, 0x100000BE, Activation(true)));
+        Assert.Equal(2, intents.Calls.Count); // swallowed: the autopilot has the controls (D145)
     }
 
     [Fact]

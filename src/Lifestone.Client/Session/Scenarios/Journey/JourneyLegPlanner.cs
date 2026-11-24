@@ -5,6 +5,7 @@ using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Travel;
+using Lifestone.Data.Animation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Terrain;
 using Lifestone.Data.World;
@@ -30,6 +31,7 @@ public sealed class JourneyLegPlanner
     private readonly Dictionary<string, RoomGraph> _graphs = [];
     private readonly Dictionary<string, RoomGraph> _legGraphs = []; // M6 7 U: the grounds' graphs with the exit portal's cell in
     private readonly Dictionary<uint, CellRoutePlanner.Memo> _memos = []; // M6 14 hub plan: the indoor-outdoor legs' rooms' work, kept from leg to leg
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, CellRoutePlanner.Memo> _ahead = new(); // HubWarmUp's memo, made on its own thread; the game thread takes it up at its next ask for the landblock
 
     /// <summary>A planner over the dats.</summary>
     /// <param name="dats">The dats (the terrain's heights, the landblocks' cells), or null for a planner that plans only point goals with a height and the host's ground graph (tests).</param>
@@ -79,6 +81,12 @@ public sealed class JourneyLegPlanner
         var landblock = cellId >> 16;
         if (!_cells.TryGetValue(landblock, out var cells))
         {
+            if (_ahead.TryGetValue(landblock, out var ahead))
+            {
+                _cells[landblock] = cells = ahead.Cells; // HubWarmUp's: the same cells, loaded on its thread
+                return cells;
+            }
+
             _structures ??= new CellStructureLibrary(_dats ?? throw new InvalidOperationException("the leg planner has no dats to load the cells of 0x" + landblock.ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
             _cells[landblock] = cells = LandblockCellSet.Load(_structures, LandblockCoord.FromId(cellId));
         }
@@ -97,10 +105,84 @@ public sealed class JourneyLegPlanner
         var landblock = cellId >> 16;
         if (!_memos.TryGetValue(landblock, out var memo))
         {
-            _memos[landblock] = memo = new CellRoutePlanner.Memo(CellsOf(cellId), RoomGraph.BuildingDoorwayLean, RoomGraph.DefaultHeadSlackMetres);
+            // HubWarmUp's memo, when its cells are the ones this planner holds (CellsOf takes them up first): it may still be filling on its thread, which its concurrent tables allow.
+            _memos[landblock] = memo = _ahead.TryGetValue(landblock, out var ahead) && ReferenceEquals(ahead.Cells, CellsOf(cellId))
+                ? ahead
+                : new CellRoutePlanner.Memo(CellsOf(cellId), RoomGraph.BuildingDoorwayLean, RoomGraph.DefaultHeadSlackMetres);
         }
 
         return memo;
+    }
+
+    /// <summary>The Town Network's place key in the travel file: the hub every Town Network route crosses.</summary>
+    public const string TownNetwork = "town-network";
+
+    /// <summary>
+    /// The thinking thread's change (the owner, 2026-11-22: the route planning while other things happen, ideally while she gets buffed; docs/thinking-thread.md section 5): the work that fills a hub's rooms memo
+    /// (<see cref="RoomsMemoOf"/>) ahead with the walks its legs take: from each room a hop into the hub drops her in to the front of each portal out of it (the hop's own front point,
+    /// <see cref="TravelLeg.FrontOf"/>), bare and with the hub's portals kept off (the target portal her own). Sprint 15 (cache/m6/sprint/run15/step3-levelup.log): the run's first Town Network leg worked its rooms out
+    /// for 6,905 ms with her standing (06:09:30.304Z), the later legs 82 to 157 ms. The memo holds the doorways' and the physics' answers only, so no route changes for it (HubFirstPlanDatTests: routes identical with and
+    /// without reuse), and it is safe on several threads, so the work runs on a thread of its own while the autopilot goes on (it holds nothing). The work loads the cells, makes the memo and works the fronts out on its own
+    /// thread (sprint 16: done on the game thread, they held the run's first frame of the autopilot 431 ms); the game thread takes the memo up at its next ask for the landblock (<see cref="CellsOf"/>, <see cref="RoomsMemoOf"/>).
+    /// Null when the travel file has no portal into or out of <paramref name="hub"/>.
+    /// </summary>
+    /// <param name="routes">The travel file.</param>
+    /// <param name="hub">The hub's place key (<see cref="TownNetwork"/>).</param>
+    /// <returns>The work (it returns the walks it planned) and the walks asked (a drop by a portal), or null.</returns>
+    public (Func<int> Work, int Walks)? HubWarmUp(TravelRoutes routes, string hub)
+    {
+        ArgumentNullException.ThrowIfNull(routes);
+        var drops = routes.Edges.Where(e => e.To == hub).Select(e => (Cell: e.DestCell, At: e.DestOrigin)).Distinct().ToList();
+        if (drops.Count == 0 || !LandDefs.IsEnvCell(drops[0].Cell))
+        {
+            return null;
+        }
+
+        var landblock = drops[0].Cell >> 16;
+        drops.RemoveAll(d => d.Cell >> 16 != landblock || !LandDefs.IsEnvCell(d.Cell));
+        var portals = routes.Edges.Where(e => e.From == hub && e.Cell >> 16 == landblock && LandDefs.IsEnvCell(e.Cell)).Select(e => RungPortal.Of(e, routes)).ToList();
+        if (portals.Count == 0)
+        {
+            return null;
+        }
+
+        // On the game thread only what touches this planner's tables: the structure library (thread-safe), the memo the landblock has already. The cells, the fronts and the plans are the work's, on its own thread.
+        var structures = _structures ??= new CellStructureLibrary(_dats ?? throw new InvalidOperationException("the leg planner has no dats to warm the rooms of 0x" + landblock.ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
+        var have = _memos.GetValueOrDefault(landblock);
+        var hubCell = drops[0].Cell;
+        return (() =>
+        {
+            var memo = have ?? _ahead.GetOrAdd(landblock, _ => new CellRoutePlanner.Memo(LandblockCellSet.Load(structures, LandblockCoord.FromId(hubCell)), RoomGraph.BuildingDoorwayLean, RoomGraph.DefaultHeadSlackMetres));
+            var cells = memo.Cells;
+            var planned = 0;
+            foreach (var drop in drops)
+            {
+                var from = new CellFrame(drop.Cell, new AcFrame(drop.At, Quaternion.Identity));
+                foreach (var portal in portals)
+                {
+                    // The hop's own choices (PortalHopLeg's walk to the front): its front, turned round the portal when a neighbour's clearance holds it, moved into the room that holds it; its list, with the leg's reach and her stop's own clearance.
+                    var keep = portal.KeepOffForFront();
+                    var (cell, front, _, _) = TravelLeg.HopFront(portal, portal.Cell, from, keep, (c, a) => LandDefs.IsOutdoorCell(c) || (c >> 16 == landblock && TravelLeg.FrontRoomIn(cells, c, a, portal.Origin) is { Moved: 0f }));
+                    if (cell >> 16 != landblock || !LandDefs.IsEnvCell(cell))
+                    {
+                        continue;
+                    }
+
+                    var (toCell, to) = TravelLeg.FrontRoomIn(cells, cell, front, portal.Origin) is { } room ? (room.Cell, room.At) : (cell, front);
+                    var goal = NavGoal.ToPoint(new NavPoint(toCell & 0xFFFF0000u, to), toCell);
+                    var legKeep = keep.Near(NavMap.FromCellFrame(from).Global, goal.Point.Global, JourneyRunLeg.KeepOffReachMetres).WithOwnClearance(PortalKeepOff.OwnReach(NavRunner.StopMetres(goal.StopTolerance)));
+
+                    // As RoomsWarmUp: a graph of its own a walk on the landblock's memo, bare, then with the walk's kept portals.
+                    var graph = new RoomGraph(memo.Cells, memo.MaxLean, memo.HeadSlack, memo);
+                    _ = graph.Plan(drop.Cell, drop.At, toCell, to);
+                    graph.KeepOff = legKeep;
+                    _ = graph.Plan(drop.Cell, drop.At, toCell, to);
+                    planned++;
+                }
+            }
+
+            return planned;
+        }, drops.Count * portals.Count);
     }
 
     /// <summary>

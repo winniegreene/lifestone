@@ -28,7 +28,8 @@ namespace Lifestone.Game.World.Interiors;
 /// <item>The cell variants use no instance uniforms: with more cell-material instances than the global shader-uniform
 /// buffer has instance blocks, an instance-uniform probe still gets its block; then, as a negative control, filling
 /// the buffer with instance-uniform instances makes the next probe lose its block (Godot prints its "Too many
-/// instances using shader instance variables" errors for those, as expected).</item>
+/// instances using shader instance variables" errors for those, as expected). The creature-mode variant is the one that
+/// declares them (the paperdoll's part light and a sharp view's mip bias, one block per creature-view node: SurfaceLightingCode remarks).</item>
 /// <item>The moving objects' variants (M2 W2-pre(c): <see cref="SurfaceLighting.DynamicObject"/> and
 /// <see cref="SurfaceLighting.DynamicCellObject"/>, MultiMesh instances through <see cref="DynamicObjectBatch"/>) read
 /// <c>INSTANCE_CUSTOM</c>: z overrides the luminosity, w scales the alpha of a blended surface (an instance with 0 is untouched),
@@ -123,6 +124,10 @@ public partial class InteriorEngineChecks : Node
             var code = SurfaceShaders.GenerateCode(Variant(lighting));
             Check(!code.Contains("instance uniform", StringComparison.Ordinal), $"the {lighting} variant declares no instance uniform", "none", code.Contains("instance uniform", StringComparison.Ordinal) ? "declared" : "none");
         }
+
+        var creatureCode = SurfaceShaders.GenerateCode(Variant(SurfaceLighting.CreatureMode));
+        var creatureUniforms = creatureCode.Split("instance uniform", StringSplitOptions.None).Length - 1;
+        Check(creatureUniforms == 4, "the CreatureMode variant declares its four per-node instance uniforms (part light on, luminosity, diffuse, mip bias)", "4", creatureUniforms.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         var cellObject = Solid(shaders, SurfaceLighting.CellObject);
         var envCell = Solid(shaders, SurfaceLighting.EnvCell);

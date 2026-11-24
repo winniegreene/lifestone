@@ -8,7 +8,8 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// <param name="Radius">The aggro disc's radius from the creature's centre to the player's, in metres (<see cref="NavCreatures.AggroRadius"/>).</param>
 /// <param name="Z">Its height: its feet's z in its landblock's frame, the frame of a room route's points (M5 2 fix F2, 2-R6). A room route counts the creature only within <see cref="NavCreatures.StoreyBandMetres"/> of the route's height there
 /// (<see cref="NavCreatures.SameStorey"/>); NaN, the default, is a creature whose height is not known, which counts at every height, and outdoors the height is never read.</param>
-public readonly record struct NavCreature(uint Guid, Vector2 Centre, float Radius, float Z = float.NaN);
+/// <param name="Weight">How many times its disc's cost the walker pays (<see cref="WalkAwareness.WeightOf"/>: <see cref="WalkAwareness.AvoidWeight"/> for a creature of a group she cannot take); 1, the default, for every other.</param>
+public readonly record struct NavCreature(uint Guid, Vector2 Centre, float Radius, float Z = float.NaN, float Weight = 1f);
 
 /// <summary>Where a run's creature layer comes from: the hostile creatures the client sees now (<see cref="HostileCreatureFeed"/>).</summary>
 public interface INavCreatureFeed
@@ -155,7 +156,7 @@ public sealed class NavCreatures
         {
             if ((ignore == 0 || c.Guid != ignore) && (float.IsNaN(z) || SameStorey(c.Z, z)))
             {
-                cost += CostPerMetre(Vector2.Distance(global, c.Centre), c.Radius);
+                cost += CostPerMetre(Vector2.Distance(global, c.Centre), c.Radius) * c.Weight; // a group she cannot take costs more (1 for every other)
             }
         }
 

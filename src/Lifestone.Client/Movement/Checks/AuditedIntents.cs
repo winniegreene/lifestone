@@ -48,6 +48,12 @@ public sealed class AuditedIntents : IPlayerMovementIntents, IDisposable
     public bool InTheAir => _controller.InTheAir;
 
     /// <inheritdoc/>
+    public bool InContact => _controller.InContact;
+
+    /// <inheritdoc/>
+    public bool Placed => _controller.Placed;
+
+    /// <inheritdoc/>
     public int ServerMoveToStuckEnds => _controller.ServerMoveToStuckEnds;
 
     /// <inheritdoc/>
@@ -61,6 +67,18 @@ public sealed class AuditedIntents : IPlayerMovementIntents, IDisposable
 
     /// <inheritdoc/>
     public string? MotionText => _controller.MotionText;
+
+    /// <inheritdoc/>
+    public bool IsStandingStill => _controller.IsStandingStill;
+
+    /// <inheritdoc/>
+    public bool JumpCharging => _controller.JumpCharging;
+
+    /// <inheritdoc/>
+    public void AbortJumpCharge() => _controller.AbortJumpCharge();
+
+    /// <inheritdoc/>
+    public void StopCompletely() => _controller.StopCompletely();
 
     /// <inheritdoc/>
     public void HandleCommand(uint command, bool start, float speed = 1f)

@@ -52,6 +52,7 @@ public sealed class Cg3DViewModel : ICreatureView
     private uint _backdropSetupId;
     private double _now;
     private bool _animating;
+    private bool _started;
     private bool _pinned;
     private int _version;
     private bool _composeProblemLogged;
@@ -101,6 +102,22 @@ public sealed class Cg3DViewModel : ICreatureView
     /// <summary>The heritage's environment Setup shown behind the character, or 0.</summary>
     public uint BackdropSetupId => _backdropSetupId;
 
+    /// <summary>Character creation's view is sharp (<c>gmCG3DView::Initialize</c>, 11.6096 0x004EF3F0, calls <c>CreatureMode::UseSharpMode</c>) and draws at creature mode's own π/4 field of view.</summary>
+    public bool SharpMode => true;
+
+    /// <summary>
+    /// <c>gmCG3DView::m_alternateSetupID</c>: a Setup that replaces the state's (<c>CharGenState::GetSetupID</c>) at the next <see cref="Update"/>, or 0 for none. Character
+    /// creation never sets it; the barber window does (docs/retail-ui.md section 23.22).
+    /// </summary>
+    public uint AlternateSetupId { get; set; }
+
+    /// <summary>
+    /// True for a view whose page never starts or stops its animation (the barber window, docs/retail-ui.md section 23.22): the object keeps the pose <c>gmCG3DView::Update</c> (11.6096 0x004EF660) makes it in,
+    /// <c>CPhysicsObj::makeObject</c> of the Setup with its default motion table playing the table's default state (or the Setup's default animation), and <see cref="Advance"/> steps it every frame, as
+    /// <c>CreatureMode::Render</c> updates every object. <see cref="StartAnimation"/> and <see cref="StopAnimation"/> still act when called.
+    /// </summary>
+    public bool KeepsMadePose { get; set; }
+
     /// <summary>The last composition's ObjDesc result (every step that failed, loud and never fatal).</summary>
     public AppearanceResult LastResult { get; private set; } = AppearanceResult.Success;
 
@@ -127,6 +144,7 @@ public sealed class Cg3DViewModel : ICreatureView
     public void StartAnimation()
     {
         _animating = true;
+        _started = true;
         _pinned = false;
         ApplyAnimation();
     }
@@ -135,6 +153,7 @@ public sealed class Cg3DViewModel : ICreatureView
     public void StopAnimation()
     {
         _animating = false;
+        _started = true;
         _pinned = false;
         ApplyAnimation();
     }
@@ -172,7 +191,7 @@ public sealed class Cg3DViewModel : ICreatureView
             return;
         }
 
-        var composition = CharGenAppearance.Compose(_data.Record, _state.ToLook(), _data.Dats);
+        var composition = CharGenAppearance.ComposeOnSetup(_data.Record, _state.ToLook(), _data.Dats, AlternateSetupId);
         LastResult = composition.Result;
         if (!composition.Result.AllApplied && !_composeProblemLogged)
         {
@@ -216,7 +235,7 @@ public sealed class Cg3DViewModel : ICreatureView
     public void Advance(double now)
     {
         _now = now;
-        if (_animating && !_pinned)
+        if ((_animating || (KeepsMadePose && !_started)) && !_pinned)
         {
             _preview?.Advance(now);
         }
@@ -233,7 +252,7 @@ public sealed class Cg3DViewModel : ICreatureView
     private void ApplyAnimation()
     {
         _pinned = false;
-        if (_preview is null)
+        if (_preview is null || (KeepsMadePose && !_started))
         {
             return;
         }

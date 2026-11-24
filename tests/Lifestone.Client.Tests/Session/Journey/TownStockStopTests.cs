@@ -16,7 +16,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// teleport to their destination; it holds no vendor). The stop is made in line, from the Town Network and back to it, before the route goes on to the Facility Hub; a purse too poor holds it back and says so once; a failure is named
 /// once, remembered for the run and the way out goes on. The buy itself is the resupply's shop step (<c>ResupplyStationTests.TownStock</c>).
 /// </summary>
-public sealed class TownStockStopTests
+public sealed partial class TownStockStopTests
 {
     private static readonly TravelRoutes Routes = TravelRoutes.Default;
 

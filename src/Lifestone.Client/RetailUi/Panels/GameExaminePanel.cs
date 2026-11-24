@@ -22,10 +22,13 @@ public enum ExamineKind
 
     /// <summary>A creature, an NPC or a player (<c>CreatureExamineUI</c>/<c>BasicCreatureExamineUI</c>, 0x004AD0B0): the level and the vitals.</summary>
     Creature,
+
+    /// <summary>A spell (<c>SpellExamineUI</c>, 0x004ABFD0): its school, mana, duration, range, description and components, from the SpellTable.</summary>
+    Spell,
 }
 
 /// <summary>
-/// The examine panel (M4 3.2 s4c; <c>gmExaminationUI</c>, class 0x1000001C of layout 0x2100001C, which the gameplay layout merges into the floaty <c>gmFloatyExaminationUI</c> 0x100005F7, 310 by 400 at 180,128). The panel is re-expressed from
+/// The examine panel (<c>gmExaminationUI</c>, class 0x1000001C of layout 0x2100001C, which the gameplay layout merges into the floaty <c>gmFloatyExaminationUI</c> 0x100005F7, 310 by 400 at 180,128). The panel is re-expressed from
 /// the layout and the retail functions the symbol table names: <c>gmExaminationUI::RecvNotice_ExamineObject</c> (11.6096 0x004ABB30) receives the object to examine, <c>SetTitleText</c> (0x004ADCB0) writes the name, <c>SetAppraiseInfo</c>
 /// (0x004ADE60) hands the appraisal to the active sub-window, <c>ItemExamineUI::SetAppraiseInfo</c> (0x004B7ED0) fills the item window line by line (<c>Appraisal_ShowValueInfo</c> 0x004AE220, <c>ShowBurdenInfo</c> 0x004AE500,
 /// <c>ShowTinkeringInfo</c> 0x004B1510, <c>ShowWeaponAndArmorData</c> 0x004B1780, <c>ShowArmorMods</c> 0x004B2600, <c>ShowUsage</c> 0x004AFFD0, <c>ShowWieldRequirements</c> 0x004B0040, <c>ShowBoostValue</c> 0x004B2B20, <c>ShowHealKitValues</c>
@@ -39,23 +42,23 @@ public enum ExamineKind
 /// is open.
 /// </para>
 /// <para>
-/// <b>Not built, named.</b> Each part retail shows that the model or the layout cannot yet draw answers with a named <c>TODO</c> in the log and a line saying so where the part would be: the creature's 3D view
-/// (<c>TODO(m4-examine-creature-view)</c>), and the poll that re-asks while the window stays open
-/// outside peace (<c>gmExaminationUI::UseTime</c> 0x004AB8B0, creatures only, <c>TODO(m3-examine-poll-mode)</c>).
+/// <b>The re-ask, the creature view and the words (docs/retail-ui.md section 23).</b> The two ids, the busy count, the re-ask out of peace and the selection the window follows are <c>GameExaminePanel.Poll.cs</c>
+/// (<c>gmExaminationUI::UseTime</c> 0x004AB8B0); the 3D creature is <c>GameExaminePanel.View.cs</c> and <see cref="ExamineCreatureView"/>, logged as <c>TODO(m4-examine-creature-view)</c> only where the host cannot draw it;
+/// the item lines retail adds after M5 (special properties, level and usage limits, item level, capacity, lock, craftsman, rare, the decorated description) are <c>GameExaminePanel.Properties.cs</c> over <see cref="ExamineItemWords"/>.
 /// </para>
 /// <para>
-/// <b>Built in M5 7 D137.</b> The inscription box (<c>GameExaminePanel.Inscription.cs</c>), every wield requirement kind with the dats' heritage and creature-type names (<see cref="WieldLine"/>), the set and the gear ratings
-/// (<see cref="ExamineRatingLines"/>, lane L2; the set's pieces and spells behind <c>--examine-set-details on</c>), and the failed roll's texts (the creature's vitals in retail's value format, an item's unknown uses).
+/// <b>Also built.</b> The inscription box (<c>GameExaminePanel.Inscription.cs</c>), every wield requirement kind with the dats' heritage and creature-type names (<see cref="WieldLine"/>), the set and the gear ratings
+/// (<see cref="ExamineRatingLines"/>; the set's pieces and spells behind <c>--examine-set-details on</c>), and the failed roll's texts (the creature's vitals in retail's value format, an item's unknown uses).
 /// </para>
 /// <para>
-/// <b>Magic and words (M5 7 S4, D122, D125).</b> The workmanship and weapon speed carry retail's words (<see cref="WorkmanshipWord"/>, <see cref="SpeedWord"/>: the client's own literals, read from the 11.6096 executable; closes
+/// <b>Magic and words.</b> The workmanship and weapon speed carry retail's words (<see cref="WorkmanshipWord"/>, <see cref="SpeedWord"/>: the client's own literals, read from the 11.6096 executable; closes
 /// <c>TODO(m4-examine-words)</c>). A magic item shows its spells by name in retail's place ("Spells: ..."), what activates them in retail's words ("Activation requires Arcane Lore: N, ..."; closes
 /// <c>TODO(m5-examine-activation-wording)</c> and <c>TODO(m5-examine-skill-limit)</c>), a caster's bonuses in retail's three lines (closes <c>TODO(m5-examine-caster-wording)</c>), and near the end the spellcraft, the mana now and at
-/// most ("Mana: N / M."), the mana it burns, each spell's description and the enchantments on the item (closes <c>TODO(m4-examine-enchantments)</c>). The lines are one a row; retail's blank line before a double-spaced line
-/// (<c>ItemExamineUI::AddItemInfo</c> 0x004AE020's last argument) is not drawn, except where a retail line holds one itself. The floaty's half of the window is <see cref="UiFloatyExamination"/>.
+/// most ("Mana: N / M."), the mana it burns, each spell's description and the enchantments on the item (closes <c>TODO(m4-examine-enchantments)</c>). The lines are one a row, and a double-spaced line
+/// (<c>ItemExamineUI::AddItemInfo</c> 0x004AE020's last argument 0) has a blank row before it (<see cref="AddSpaced"/>). The floaty's half of the window is <see cref="UiFloatyExamination"/>.
 /// </para>
 /// <para>
-/// <b>Spell-changed values (M5 7 D142).</b> A line whose value an enchantment raised or lowered is drawn whole in the raised or lowered colour, as retail's <c>AddItemInfo</c> draws it (<see cref="ItemPage"/>,
+/// <b>Spell-changed values.</b> A line whose value an enchantment raised or lowered is drawn whole in the raised or lowered colour, as retail's <c>AddItemInfo</c> draws it (<see cref="ItemPage"/>,
 /// <c>GameExaminePanel.Enchanted.cs</c>): the damage and speed, the defence bonus, the armour level and the protections (now shown, <c>Appraisal_ShowArmorMods</c>), the mana conversion and elemental bonuses.
 /// </para>
 /// </remarks>
@@ -76,7 +79,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     /// <summary>The creature window's field (<c>BasicCreatureExamineUI::m_basicCreatureExamineBaseField</c>).</summary>
     public const uint CreatureFieldId = 0x10000140;
 
-    /// <summary>The spell window's field (not built: spells are another milestone's).</summary>
+    /// <summary>The spell window's field (<c>SpellExamineUI::m_spellExamineBaseField</c>; <c>GameExaminePanel.Spell.cs</c>).</summary>
     public const uint SpellFieldId = 0x10000153;
 
     /// <summary>The item window's name text (<c>ItemExamineUI</c> constructor 0x004ABB70).</summary>
@@ -87,7 +90,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
 
     /// <summary>
     /// The item window's icon: the standalone layout 0x2100001C has it (244,12, 32 by 32), but the floaty's merged layout the gameplay layout uses has none (retail's <c>m_itemIcon</c> is then null: <c>ItemExamineUI::SetAppraiseInfo</c> 0x004B7ED0
-    /// skips it). Lifestone makes that element from the standalone layout as a child of the item field (M4 4.1 v4; closes <c>TODO(m4-examine-icon)</c>, a deliberate addition: the owner wants the item's art on the panel; per the fidelity rule it is behind <c>--examine-icon on</c> (<see cref="UiServices.ExamineIcon"/>, default off = retail's window), review R8) and draws the object's composed icon
+    /// skips it). Lifestone makes that element from the standalone layout as a child of the item field (<c>TODO(m4-examine-icon)</c>, closed; a deliberate addition: the owner wants the item's art on the panel; per the fidelity rule it is behind <c>--examine-icon on</c> (<see cref="UiServices.ExamineIcon"/>, default off = retail's window)) and draws the object's composed icon
     /// in it (<c>IconData::RenderIcons</c> 0x0058DFB0: the type background, the underlay, the icon and its overlay, the glow), the same picture as the pack's cell; <see cref="IconId"/> names the icon.
     /// </summary>
     public const uint ItemIconId = 0x1000013B;
@@ -123,6 +126,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     private readonly UiTextElement? _itemText;
     private readonly UiTextElement? _level;
     private IDisposable? _subscription;
+    private IDisposable? _moveSubscription;
     private bool _disposed;
 
     private GameExaminePanel(UiLoginContext context, UiElement window)
@@ -144,6 +148,8 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         _spellField?.SetVisible(false);
         _itemField?.SetVisible(false);
         _creatureField?.SetVisible(false);
+        _tick = new PollTick(this);
+        RegisterTick();
     }
 
     /// <summary>
@@ -175,6 +181,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         ByContext.AddOrUpdate(context, panel);
         var target = context.Manager.TargetMode;
         target.Examiner = guid => panel.Open(guid); // ClientUISystem::ExamineObject: a list with no owner of its own, the toolbar's Examine and the examine target mode reach the window here (M5 7 S6)
+        target.SpellExaminer = spell => panel.OpenSpell(spell); // ClientUISystem::ExamineSpell: a spell cell's right press and the examine target mode
         return panel;
     }
 
@@ -202,7 +209,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     /// <summary>The item window's lines now, one per row.</summary>
     public IReadOnlyList<string> Lines { get; private set; } = [];
 
-    /// <summary>The font colour index of each of <see cref="Lines"/> (<see cref="ExamineColor"/>; M5 7 D142: a line an enchantment raised or lowered).</summary>
+    /// <summary>The font colour index of each of <see cref="Lines"/> (<see cref="ExamineColor"/>: a line an enchantment raised or lowered).</summary>
     public IReadOnlyList<int> LineColors { get; private set; } = [];
 
     /// <summary>The icon the item window shows (0 for none).</summary>
@@ -223,7 +230,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     /// <summary>The last Identify <see cref="Open"/> sent, or null.</summary>
     public IdentifyHandle? LastIdentify { get; private set; }
 
-    /// <summary>Whether the answer the window shows was a successful roll, or null before it came (M5 7 D138: the capture's frames tell a full page from a failed roll).</summary>
+    /// <summary>Whether the answer the window shows was a successful roll, or null before it came (the capture's frames tell a full page from a failed roll).</summary>
     public bool? ShownSuccess { get; private set; }
 
     /// <summary>How many times <see cref="Open"/> sent an Identify.</summary>
@@ -233,7 +240,9 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     public int Fills { get; private set; }
 
     /// <summary>
-    /// <c>gmExaminationUI::RecvNotice_ExamineObject</c> (11.6096 0x004ABB30): shows the window for <paramref name="guid"/> and asks the server about it. False for guid 0. The window shows the object's name at once; the answer fills it.
+    /// <c>gmExaminationUI::RecvNotice_ExamineObject</c> (11.6096 0x004ABB30): shows the window for <paramref name="guid"/> and asks the server about it. False for guid 0. The id becomes the awaited one (<see cref="AwaitingGuid"/>) and
+    /// the busy count goes up when nothing was awaited. Lifestone shows the window at once with the object's name and "???" values, so a new selection never shows the last object's page under it; the answer fills it. Retail
+    /// keeps the old content and shows the window only at the first answer (<c>SetAppraiseInfo</c> 0x004ADE60), which <c>--retail-examine-window</c> (<see cref="UiRetailGlitches.ExamineWindowLifecycle"/>) restores.
     /// </summary>
     public bool Open(uint guid)
     {
@@ -247,6 +256,17 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         var stock = obj is null ? session.State.Vendor?.Find(guid) : null; // a vendor's row is no world object: its name and icon come from the vendor's list (M5 7 S6)
         ShownGuid = guid;
         Pending = true;
+        _subscription ??= session.Events.Subscribe<AppraisalReceived>(OnAppraisal);
+        _moveSubscription ??= session.Events.Subscribe<InventoryChanged>(OnInventoryChanged);
+        if (RetailLifecycle && Kind != ExamineKind.None)
+        {
+            // Retail: the shown page stays until the answer, and the answer shows the window.
+            Await(guid);
+            LastIdentify = session.Actions.Identify(guid, ActionSource.Ui);
+            Opens++;
+            return true;
+        }
+
         Kind = obj is not null && (obj.ItemType & CreatureItemType) != 0 ? ExamineKind.Creature : ExamineKind.Item;
         SetTitle(obj?.Name is { Length: > 0 } name ? name : stock?.Name is { Length: > 0 } stockName ? stockName : "???");
         var objectIcon = obj is not null ? GameInventoryPage.IconOf(obj) : stock is not null ? GameVendorPanel.IconOf(stock, 0) : default;
@@ -263,15 +283,15 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
 
         ClearInscription(); // the box waits for the answer (SetInscription runs with the appraisal)
         ShownSuccess = null;
-        _window.SetVisible(true);
-        _subscription ??= session.Events.Subscribe<AppraisalReceived>(OnAppraisal);
+        _window.SetVisible(!RetailLifecycle);
+        Await(guid);
         LastIdentify = session.Actions.Identify(guid, ActionSource.Ui);
         Opens++;
         return true;
     }
 
     /// <summary>
-    /// The lines the examination's review frame needs on screen (M5 7 S6, D136): the spells by name ("Spells: "), the activation line ("Activation requires "), the mana ("Mana: ") and the workmanship ("Workmanship: "). Null when
+    /// The lines the examination's review frame needs on screen: the spells by name ("Spells: "), the activation line ("Activation requires "), the mana ("Mana: ") and the workmanship ("Workmanship: "). Null when
     /// <paramref name="lines"/> shows all four, else the missing ones, comma separated.
     /// </summary>
     public static string? MissingReviewLines(IReadOnlyList<string> lines)
@@ -291,16 +311,45 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
 
     private static readonly (string Prefix, string Name)[] ReviewLines = [("Spells: ", "spells"), ("Activation requires ", "activation"), ("Mana: ", "mana"), ("Workmanship: ", "workmanship")];
 
-    /// <summary>Hides the window and stops listening to the session.</summary>
+    /// <summary>
+    /// Hides the window and stops listening to the session. Lifestone ends the wait here: the busy count is released at once and a late answer does not re-open a window the player closed. Retail's close only hides
+    /// (<c>gmFloatyExaminationUI::ListenToElementMessage</c>, element 0x100005F3): the awaited id and the busy count stay, and the answer shows the window again; <c>--retail-examine-window</c> restores it.
+    /// </summary>
     public void Close()
+    {
+        if (RetailLifecycle && !_disposed)
+        {
+            _window.SetVisible(false);
+            return;
+        }
+
+        TearDown();
+    }
+
+    /// <summary>Whether <c>--retail-examine-window</c> restores retail's window lifecycle (<see cref="UiRetailGlitches.ExamineWindowLifecycle"/>).</summary>
+    private bool RetailLifecycle => (_context.Manager.Services.RetailGlitches & UiRetailGlitches.ExamineWindowLifecycle) != 0;
+
+    /// <summary>Hides the window, ends the wait and forgets the shown object.</summary>
+    private void TearDown()
     {
         _window.SetVisible(false);
         _subscription?.Dispose();
         _subscription = null;
+        _moveSubscription?.Dispose();
+        _moveSubscription = null;
+        _inventorySubscription?.Dispose();
+        _inventorySubscription = null;
+        _createdSubscription?.Dispose();
+        _createdSubscription = null;
         StopRetry();
+        AwaitingGuid = 0;
+        ReleaseBusy();
+        CurrentGuid = 0;
+        ClearView();
         ShownGuid = 0;
         Kind = ExamineKind.None;
         Pending = false;
+        ShownSpell = 0;
     }
 
     /// <summary>The floaty's close button.</summary>
@@ -310,6 +359,11 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         {
             Close();
             return UiListenResult.Handled;
+        }
+
+        if (message.MessageId == UiMessageIds.MouseDown && Kind == ExamineKind.Spell && InFormulaList(message.Element))
+        {
+            _context.Manager.LogOnce("examine:spell-component-select", LogSeverity.Warning, "TODO(spell-examine-component-select): retail selects the pressed component in the pack (gmExaminationUI::ListenToElementMessage, element 0x1000032D, SpellExamineUI::GetComponentObjectID 0x004AC2E0); the spell window is given no way to select, so nothing is selected");
         }
 
         InscriptionMessage(message); // the inscription's press and focus (M5 7 D137)
@@ -325,24 +379,50 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         }
 
         _disposed = true;
-        Close();
+        TearDown();
+        UnregisterTick();
+        DetachView();
         _window.UnregisterForElementMessages(this);
         if (ByContext.TryGetValue(_context, out var current) && ReferenceEquals(current, this))
         {
             ByContext.Remove(_context);
             _context.Manager.TargetMode.Examiner = null;
+            _context.Manager.TargetMode.SpellExaminer = null;
             _context.Manager.TargetMode.Set(UiTargetModeKind.None);
         }
     }
 
+    /// <summary><c>gmExaminationUI::SetAppraiseInfo</c> (0x004ADE60): an answer is taken only for the awaited id (a first answer) or the current one (a re-ask's).</summary>
     private void OnAppraisal(in AppraisalReceived received)
     {
-        if (received.Guid != ShownGuid || ShownGuid == 0 || !_context.Session.TryGetAppraisal(ShownGuid, out var appraisal))
+        if (ShownGuid == 0 || Accept(received.Guid) is not { } first || !_context.Session.TryGetAppraisal(received.Guid, out var appraisal))
         {
             return;
         }
 
+        if (!first && appraisal.IsNotFound && !RetailLifecycle)
+        {
+            KeepOnNotFound(received.Guid);
+            return;
+        }
+
         Fill(appraisal);
+        if (first)
+        {
+            _window.SetVisible(true); // SetAppraiseInfo 0x004ADE60 shows the window for a first answer
+        }
+    }
+
+    /// <summary>
+    /// <c>ItemExamineUI</c>'s editable state again when the shown item moves (<c>gmExaminationUI::RecvNotice_ServerSaysMoveItem</c>, 11.6096 0x004ADB80, re-runs <c>SetInscriptionEditableState</c>): an item picked up from the ground
+    /// becomes writable while its window stays open.
+    /// </summary>
+    private void OnInventoryChanged(in InventoryChanged changed)
+    {
+        if (Kind == ExamineKind.Item && changed.Guid != 0 && changed.Guid == ShownGuid && !Pending)
+        {
+            RefreshInscriptionEditable();
+        }
     }
 
     /// <summary><c>gmExaminationUI::SetAppraiseInfo</c> (0x004ADE60): the answer goes to the active window.</summary>
@@ -359,25 +439,28 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         SetTitle(name);
         var log = _context.Manager.Services.Log;
         var page = ExamineCreatureLines.Build(appraisal, ContextFor(appraisal, obj), log); // gmExaminationUI::SetAppraiseInfo 0x004ADE60: a creature profile picks the creature window (M5 7 D137, lane L3)
-        var creature = page is not null || (appraisal.ItemType is { } type ? (type & CreatureItemType) != 0 : obj is not null && (obj.ItemType & CreatureItemType) != 0);
+        var retailEmpty = appraisal.IsNotFound && RetailLifecycle; // retail picks the sub-window by the creature profile alone, so an empty answer about a held creature flips to an empty item page
+        var creature = page is not null || (!retailEmpty && (appraisal.ItemType is { } type ? (type & CreatureItemType) != 0 : obj is not null && (obj.ItemType & CreatureItemType) != 0));
         Kind = creature ? ExamineKind.Creature : ExamineKind.Item;
         ShowKind(Kind);
         if (page is not null)
         {
             ShowCreaturePage(page);
+            BuildView(); // BasicCreatureExamineUI::Init 0x004ABD40 runs before the sub-window's SetAppraiseInfo at every answer
         }
         else if (creature)
         {
             ShowPendingCreature(); // no creature profile (ACE always sends one for a creature): the values stay unknown
             LevelText = ExamineCreatureLines.LevelText(appraisal);
             _level?.SetText(LevelText);
+            BuildView();
         }
         else
         {
             // The object's composed icon; the Appraisal's own icon (property data 8) only when the world table has none for it.
             var icon = obj is not null && obj.ItemFields().IconId != 0 ? GameInventoryPage.IconOf(obj) : stock is not null && stock.IconId != 0 ? GameVendorPanel.IconOf(stock, 0) : new UiItemIcon(appraisal.DataId(8) ?? 0, 0, 0, obj?.ItemType ?? 0, 0);
             var enumNames = _context.Manager.Services.EnumNames;
-            SetItem(icon, ItemPage(appraisal, log, session.Spell, enumNames is null ? null : enumNames.GetString, obj?.DescriptionFlags ?? 0, SetDetails(appraisal)));
+            SetItem(icon, ItemPage(appraisal, log, session.Spell, enumNames is null ? null : enumNames.GetString, obj?.DescriptionFlags ?? 0, SetDetails(appraisal), ItemContextFor(obj, appraisal)), keepScroll: !IsNewItem(ShownGuid));
             LogEnchantedLines(appraisal); // M5 7 D142
             SetInscription(appraisal, obj); // ItemExamineUI::SetInscription 0x004AE670 (M5 7 D137)
         }
@@ -386,7 +469,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     }
 
     /// <summary>
-    /// The set details (<c>--examine-set-details on</c>, an addition to retail; M5 7 D137): for an item of a set retail names, the pieces of that set the player wears (each worn item's set from its own appraisal; one not yet appraised
+    /// The set details (<c>--examine-set-details on</c>, an addition to retail): for an item of a set retail names, the pieces of that set the player wears (each worn item's set from its own appraisal; one not yet appraised
     /// counts as unknown) and the set's spells by pieces (<see cref="ExamineSetLines.WornLines"/>). Null when the option is off or the item has no named set.
     /// </summary>
     private IReadOnlyList<string>? SetDetails(Appraisal appraisal)
@@ -423,16 +506,19 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     /// <param name="enumString">The dat's EnumMapper strings (<see cref="Lifestone.Data.Dat.EnumMapperNames.GetString"/>: map id, value): the heritage and creature-type names of a requirement; null names none (the line is left out, a named TODO).</param>
     /// <param name="objectFlags">The object's ObjectDescriptionFlags (its healer 0x10000 and lockpick 0x20000 bits make a failed appraisal say its uses are unknown); 0 when the world table has no object.</param>
     /// <param name="setDetails">Lines under "Set: name" (<c>--examine-set-details on</c>: the pieces worn and the set's spells, <see cref="ExamineSetLines.WornLines"/>), or null for retail's name alone.</param>
-    public static IReadOnlyList<string> ItemLines(Appraisal a, ILogSink log, Func<uint, Lifestone.Data.Magic.SpellInfo?>? spell = null, Func<uint, uint, string?>? enumString = null, uint objectFlags = 0, IReadOnlyList<string>? setDetails = null) =>
-        ItemPage(a, log, spell, enumString, objectFlags, setDetails).Lines;
+    /// <param name="context">The object's slots, priority, ammunition and capacities and the player's tables (<see cref="ExamineItemContext"/>); null for <see cref="ExamineItemContext.Empty"/>.</param>
+    public static IReadOnlyList<string> ItemLines(Appraisal a, ILogSink log, Func<uint, Lifestone.Data.Magic.SpellInfo?>? spell = null, Func<uint, uint, string?>? enumString = null, uint objectFlags = 0, IReadOnlyList<string>? setDetails = null, ExamineItemContext? context = null) =>
+        ItemPage(a, log, spell, enumString, objectFlags, setDetails, context).Lines;
 
     /// <summary>
-    /// <see cref="ItemLines"/> with each line's font colour index (M5 7 D142): the lines an enchantment raised or lowered (the appraisal's armour, weapon and resist masks, <see cref="EnchantmentColor"/>) in <see cref="ExamineColor.Raised"/> or
+    /// <see cref="ItemLines"/> with each line's font colour index: the lines an enchantment raised or lowered (the appraisal's armour, weapon and resist masks, <see cref="EnchantmentColor"/>) in <see cref="ExamineColor.Raised"/> or
     /// <see cref="ExamineColor.Lowered"/>, every other line <see cref="ExamineColor.Normal"/>. The parameters are <see cref="ItemLines"/>'.
     /// </summary>
-    public static ExamineItemPage ItemPage(Appraisal a, ILogSink log, Func<uint, Lifestone.Data.Magic.SpellInfo?>? spell = null, Func<uint, uint, string?>? enumString = null, uint objectFlags = 0, IReadOnlyList<string>? setDetails = null)
+    public static ExamineItemPage ItemPage(Appraisal a, ILogSink log, Func<uint, Lifestone.Data.Magic.SpellInfo?>? spell = null, Func<uint, uint, string?>? enumString = null, uint objectFlags = 0, IReadOnlyList<string>? setDetails = null, ExamineItemContext? context = null)
     {
         ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(log);
+        var c = context ?? ExamineItemContext.Empty;
         var lines = new List<string>(12);
         var colors = new Dictionary<int, int>();
         lines.Add(a.Value is { } value ? "Value: " + Number(value) : "Value: ???"); // Appraisal_ShowValueInfo 0x004AE220
@@ -440,28 +526,31 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         TinkeringLines(a, lines); // Appraisal_ShowTinkeringInfo 0x004B1510
         lines.AddRange(ExamineRatingLines.SetAndRatings(a, setDetails)); // Appraisal_ShowSet 0x004AEC00, Appraisal_ShowRatings 0x004AF400 and SetAppraiseInfo's blank line (M5 7 D137, lane L2)
 
-        if (a.Weapon is not null || a.WeaponDamage is not null)
-        {
-            WeaponLines(a, lines, colors);
-        }
+        WeaponAndArmorLines(a, c, lines, colors); // Appraisal_ShowWeaponAndArmorData 0x004B1780
 
         DefenseModLines(a, lines, colors); // Appraisal_ShowDefenseModData 0x004B2490 (M5 7 D142)
         ArmorModLines(a, lines, colors); // Appraisal_ShowArmorMods 0x004B2600 (M5 7 D142: the protections and the colours)
 
         SpellNamesLine(a, lines, log, spell); // Appraisal_ShowShortMagicInfo 0x004B3330
+        SpecialPropertiesLines(a, c, lines, enumString); // Appraisal_ShowSpecialProperties 0x004B07E0
         if (a.UseText is { Length: > 0 } use)
         {
-            lines.Add(use); // Appraisal_ShowUsage 0x004AFFD0
+            AddSpaced(lines, use); // Appraisal_ShowUsage 0x004AFFD0
         }
 
-        WieldLines(a, lines, log, enumString); // Appraisal_ShowWieldRequirements 0x004B0040
-        ActivationLines(a, lines, log, enumString); // Appraisal_ShowActivationRequirements 0x004B3910
+        LevelLimitLines(a, lines); // Appraisal_ShowLevelLimitInfo 0x004B2FC0
+        WieldLines(a, c, lines, log, enumString); // Appraisal_ShowWieldRequirements 0x004B0040
+        UsageLimitLines(a, c, lines, log); // Appraisal_ShowUsageLimitInfo 0x004B3110
+        ItemLevelLines(a, lines); // Appraisal_ShowItemLevelInfo 0x004B4300
+        ActivationLines(a, c, lines, log, enumString); // Appraisal_ShowActivationRequirements 0x004B3910
         CasterLines(a, lines, colors); // Appraisal_ShowCasterData 0x004B21B0
         if (a.HealingBoost is not null || a.Float(100) is not null)
         {
             BoostLines(a, lines);
         }
 
+        CapacityLines(a, c, lines); // Appraisal_ShowCapacity 0x004B2D20
+        LockLines(a, lines); // Appraisal_ShowLockAppraiseInfo 0x004B2E30
         ManaStoneLines(a, lines); // Appraisal_ShowManaStoneInfo 0x004B3FA0
         if (a.UsesLeft is { } left)
         {
@@ -469,20 +558,18 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         }
         else if (!a.Success && ((objectFlags & HealerOrLockpickFlags) != 0 || (a.HookFlags is { } hook && (hook & HookHealerOrLockpickFlags) != 0)))
         {
-            lines.Add("Number of uses remaining:  Unknown"); // the failed roll's line (Appraisal_ShowRemainingUses), two spaces as retail's literal (M5 7 D137)
+            AddSpaced(lines, "Number of uses remaining:  Unknown"); // the failed roll's line (Appraisal_ShowRemainingUses), two spaces as retail's literal (M5 7 D137)
         }
 
+        CraftsmanLine(a, lines); // Appraisal_ShowCraftsman 0x004B1440
         if (a.Bool(69) == false)
         {
             lines.Add("This item cannot be sold.");
         }
 
+        RareLines(a, lines); // Appraisal_ShowRareInfo 0x004B4200
         MagicLines(a, lines, log, spell); // Appraisal_ShowMagicInfo 0x004B34B0
-
-        if (a.LongDescription is { Length: > 0 } description)
-        {
-            lines.Add(description); // Appraisal_ShowDescription 0x004B75B0
-        }
+        DescriptionLines(a, c, lines, log); // Appraisal_ShowDescription 0x004B75B0
 
         var lineColors = new int[lines.Count];
         foreach (var (index, color) in colors)
@@ -494,7 +581,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     }
 
     /// <summary>
-    /// One INFO line an answer the window shows (M5 7 D137; the failed-roll live capture reads it): the guid, the name, success, the flags of the answer and of its creature profile, the health it holds, and the window's lines once filled
+    /// One INFO line an answer the window shows (the failed-roll live capture reads it): the guid, the name, success, the flags of the answer and of its creature profile, the health it holds, and the window's lines once filled
     /// (<see cref="LogShownLines"/>).
     /// </summary>
     private void LogAnswer(Appraisal a)
@@ -532,7 +619,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     /// <summary>PropertyInt 170 (ACE <c>NumItemsInMaterial</c>): how many items a salvage bag was made from.</summary>
     internal const uint SalvagedItemsId = 170;
 
-    /// <summary>PropertyInt 265 (ACE <c>EquipmentSetId</c>): the set an item belongs to, the one property <c>Appraisal_ShowSet</c> (11.6096 0x004AEC00) asks for (before M5 7 S4 the placeholder looked for 170 instead).</summary>
+    /// <summary>PropertyInt 265 (ACE <c>EquipmentSetId</c>): the set an item belongs to, the one property <c>Appraisal_ShowSet</c> (11.6096 0x004AEC00) asks for.</summary>
     internal const uint SetId = 265;
 
     /// <summary>PropertyInt 171 (ACE <c>NumTimesTinkered</c>).</summary>
@@ -646,7 +733,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
 
         if (!a.Success)
         {
-            lines.Add("Spells: unknown.");
+            AddSpaced(lines, "Spells: unknown.");
             return;
         }
 
@@ -661,7 +748,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
             names.Add(SpellText(id, log, spell).Name);
         }
 
-        lines.Add("Spells: " + string.Join(", ", names));
+        AddSpaced(lines, "Spells: " + string.Join(", ", names));
     }
 
     /// <summary>
@@ -678,7 +765,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
 
         if (!a.Success)
         {
-            lines.Add("Spells: unknown.");
+            AddSpaced(lines, "Spells: unknown.");
             return;
         }
 
@@ -700,14 +787,14 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
             }
             else if (a.Int(ItemManaCostId) is { } cost)
             {
-                lines.Add(string.Create(CultureInfo.InvariantCulture, $"Mana Cost: {cost}."));
+                AddSpaced(lines, string.Create(CultureInfo.InvariantCulture, $"Mana Cost: {cost}.")); // the use cost's line is double-spaced, the rate's not
                 if (cost > 0)
                 {
                     lines.Add("(Can be reduced by the Mana Conversion skill)");
                 }
             }
 
-            lines.Add("Spell Descriptions:");
+            AddSpaced(lines, "Spell Descriptions:");
             foreach (var id in a.Spells)
             {
                 var (name, description) = SpellText(id, log, spell);
@@ -717,7 +804,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
 
         if (a.ItemEnchantments.Length > 0)
         {
-            lines.Add("Enchantments:");
+            AddSpaced(lines, "Enchantments:");
             lines.Add(string.Empty);
             foreach (var id in a.ItemEnchantments)
             {
@@ -732,7 +819,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     /// an attribute's (258, the attribute in 257) and a vital's (260, the vital in 259); then "This item can only be activated by" the craftsman (PropertyString 25, else "the original owner") when PropertyBool 94 is set. A heritage
     /// retail names from the EnumMapper table 0x10000002 (all but Gharu'ndim, Umbraen and Olthoi) is not read here: it is left out with a named TODO, never guessed.
     /// </summary>
-    private static void ActivationLines(Appraisal a, List<string> lines, ILogSink log, Func<uint, uint, string?>? enumString)
+    private static void ActivationLines(Appraisal a, ExamineItemContext c, List<string> lines, ILogSink log, Func<uint, uint, string?>? enumString)
     {
         if (!a.Success)
         {
@@ -764,7 +851,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
 
         if (a.Int(115) is { } skillLimit and > 0 && a.Int(176) is { } skill)
         {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{SkillName(skill)}: {skillLimit}"));
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{SkillNameFor(skill, c, log)}: {skillLimit}"));
         }
 
         if (a.Int(258) is { } attributeLimit and > 0 && a.Int(257) is { } attribute && AttributeName(attribute) is { } attributeName)
@@ -791,19 +878,19 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     /// <summary>
     /// <c>Appraisal_ShowCasterData</c> (11.6096 0x004B21B0): a caster's bonus to Mana Conversion (PropertyFloat 144, shown as one more than it is), then its elemental damage bonus (PropertyFloat 152, with the element in PropertyInt 45) as
     /// three lines: "Damage bonus for &lt;element&gt; spells:", the bonus against monsters and the smaller one against players (<see cref="ElementalModPKShare"/>). A bonus an enchantment raised or lowered (Hermetic Link, Spirit Drinker:
-    /// the resist mask's 0x1000 and 0x2000) is drawn in the raised or lowered colour, all three damage lines alike (M5 7 D142).
+    /// the resist mask's 0x1000 and 0x2000) is drawn in the raised or lowered colour, all three damage lines alike.
     /// </summary>
     private static void CasterLines(Appraisal a, List<string> lines, Dictionary<int, int> colors)
     {
         if (a.Float(ManaConversionModId) is { } manaConversion)
         {
-            AddColored(lines, colors, $"Bonus to Mana Conversion: {ModifierText(manaConversion + 1.0)}.", ResistColor(a, ResistManaConversionBit));
+            AddColored(lines, colors, $"Bonus to Mana Conversion: {ModifierText(manaConversion + 1.0)}.", ResistColor(a, ResistManaConversionBit), spaced: true);
         }
 
         if (a.Float(ElementalDamageModId) is { } damageMod && a.Int(AppraisalIds.DamageType) is { } element)
         {
             var color = ResistColor(a, ResistElementalDamageBit);
-            AddColored(lines, colors, $"Damage bonus for {DamageTypeName(unchecked((uint)element))} spells:", color);
+            AddColored(lines, colors, $"Damage bonus for {DamageTypeName(unchecked((uint)element))} spells:", color, spaced: true);
             AddColored(lines, colors, $" vs. Monsters: {SmallModifierText(damageMod)}.", color);
             AddColored(lines, colors, $" vs. Players: {SmallModifierText(((damageMod - 1.0) * ElementalModPKShare) + 1.0)}.", color);
         }
@@ -847,57 +934,17 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         _ => null,
     };
 
-    /// <summary>
-    /// <c>Appraisal_ShowWeaponAndArmorData</c> (11.6096 0x004B1780): the skill, the damage (in the raised or lowered colour when an enchantment changed the greatest damage, the weapon mask's 0x8, else the variance, 0x10), the elemental
-    /// bonus and the speed (the mask's 0x4; M5 7 D142).
-    /// </summary>
-    private static void WeaponLines(Appraisal a, List<string> lines, Dictionary<int, int> colors)
-    {
-        if (a.WeaponSkill is { } skill and > 0)
-        {
-            lines.Add("Skill: " + SkillName(skill)); // Appraisal_ShowWeaponAndArmorData 0x004B1780
-        }
-
-        if (a.WeaponDamage is { } damage)
-        {
-            // Retail shows the range ("%s%.3g - %d%s": the low end to three significant digits, then the greatest damage); the low end is the greatest damage less the weapon profile's variance share. Without a profile (or a variance of 0) the greatest shows alone.
-            var type = a.WeaponDamageType is { } damageType ? DamageTypeName(unchecked((uint)damageType)) : "Unknown";
-            var range = a.WeaponDamageVariance is { } variance and > 0.0 && variance < 1.0 ? (damage * (1.0 - variance)).ToString("G3", CultureInfo.InvariantCulture) + " - " + damage.ToString(CultureInfo.InvariantCulture) : damage.ToString(CultureInfo.InvariantCulture);
-            var damageColor = WeaponColor(a, WeaponDamageBit);
-            AddColored(lines, colors, $"Damage: {range}, {type}", damageColor != ExamineColor.Normal ? damageColor : WeaponColor(a, WeaponVarianceBit));
-        }
-
-        if (a.Int(ElementalDamageBonusId) is { } elementalBonus and > 0)
-        {
-            var element = a.WeaponDamageType is { } elementType ? DamageTypeName(unchecked((uint)elementType)) : "Unknown";
-            lines.Add(string.Create(CultureInfo.InvariantCulture, $"Elemental Damage Bonus: {elementalBonus}, {element}."));
-        }
-
-        if (a.WeaponSpeed is { } speed)
-        {
-            // "Speed: <word> (<time>)" (AppraisalSystem::WeaponTimeToString 0x005B5A20 gives the word); a time below 0 is retail's "Speed:  Unknown", two spaces and all.
-            if (speed <= -1)
-            {
-                lines.Add("Speed:  Unknown");
-            }
-            else
-            {
-                AddColored(lines, colors, string.Create(CultureInfo.InvariantCulture, $"Speed: {SpeedWord(speed)} ({speed})"), WeaponColor(a, WeaponSpeedBit));
-            }
-        }
-    }
-
     /// <summary>The PropertyInt triples of the four wield requirements (type, skill or quality, difficulty), in retail's order: 158-160, 270-272, 273-275, 276-278.</summary>
     private static readonly (uint Type, uint Skill, uint Difficulty)[] WieldSlots = [(158, 159, 160), (270, 271, 272), (273, 274, 275), (276, 277, 278)];
 
     /// <summary>
-    /// <c>Appraisal_ShowWieldRequirements</c> (11.6096 0x004B0040; M5 7 D137 builds every kind): "Wield requires" the craftsman (PropertyString 25, "the original owner") when PropertyBool 85 is set; "Use requires Throne of Destiny." for
+    /// <c>Appraisal_ShowWieldRequirements</c> (11.6096 0x004B0040): "Wield requires" the craftsman (PropertyString 25, "the original owner") when PropertyBool 85 is set; "Use requires Throne of Destiny." for
     /// PropertyInt 26 of 1; the heritage of PropertyInt 324 by name; then each of the four requirements whose three ints are all present (<c>GetAppraisalStringFromRequirements</c> 0x004ACE40 names the kind): a skill (1, "base " for 2),
     /// an attribute (3, 4), a vital (5, 6), the level (7), a training (8: "trained" or "specialized" before the skill, capitalised in the fourth slot as retail's text is), a society standing (9, 10), a creature type (11, "... type")
     /// and a heritage (12, "... race"). As retail, an unknown kind in the first slot ends the lines (the later slots are not read); an unknown kind in a later slot is skipped. A name the dats do not give leaves its line out with a
     /// named TODO, never a guess.
     /// </summary>
-    private static void WieldLines(Appraisal a, List<string> lines, ILogSink log, Func<uint, uint, string?>? enumString)
+    private static void WieldLines(Appraisal a, ExamineItemContext c, List<string> lines, ILogSink log, Func<uint, uint, string?>? enumString)
     {
         if (a.Bool(85) == true)
         {
@@ -922,7 +969,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
                 continue;
             }
 
-            var line = WieldLine(type, skill, difficulty, capitalTraining: slot == 3, log, enumString);
+            var line = WieldLine(type, skill, difficulty, capitalTraining: slot == 3, log, enumString, s => SkillNameFor(s, c, log));
             if (line is not null)
             {
                 lines.Add(line);
@@ -936,12 +983,12 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     }
 
     /// <summary>One wield requirement's line (<c>GetAppraisalStringFromRequirements</c> 0x004ACE40 and the line's format), or null when the kind is unknown or the dats give no name for it.</summary>
-    internal static string? WieldLine(int type, int skill, int difficulty, bool capitalTraining, ILogSink log, Func<uint, uint, string?>? enumString)
+    internal static string? WieldLine(int type, int skill, int difficulty, bool capitalTraining, ILogSink log, Func<uint, uint, string?>? enumString, Func<int, string>? skillName = null)
     {
         var basePrefix = type is 2 or 4 or 6 ? "base " : string.Empty;
         string? name = type switch
         {
-            1 or 2 or 8 => SkillName(skill),
+            1 or 2 or 8 => skillName is null ? SkillName(skill) : skillName(skill),
             3 or 4 => AttributeName(skill),
             5 or 6 => VitalName(skill),
             7 => "level",
@@ -1000,7 +1047,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         {
             if (boost is { } skillBonus)
             {
-                lines.Add("Bonus to Healing Skill: " + skillBonus.ToString(CultureInfo.InvariantCulture));
+                AddSpaced(lines, "Bonus to Healing Skill: " + skillBonus.ToString(CultureInfo.InvariantCulture));
             }
 
             lines.Add(string.Create(CultureInfo.InvariantCulture, $"Restoration Bonus: {(long)(mod * 100.0)}%"));
@@ -1021,13 +1068,13 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         };
         if (word.Length > 0)
         {
-            lines.Add(string.Create(CultureInfo.InvariantCulture, $"{(amount < 0 ? "Depletes" : "Restores")} {Math.Abs(amount)} {word} when {when}."));
+            AddSpaced(lines, string.Create(CultureInfo.InvariantCulture, $"{(amount < 0 ? "Depletes" : "Restores")} {Math.Abs(amount)} {word} when {when}."));
         }
     }
 
     /// <summary>
-    /// A skill's name by its id. Retail reads the skill table's names; this keeps the ones a weapon, a wield requirement or the combat skills name (ACE's skill ids, which the client shares) and answers "skill N" for another with a logged
-    /// <c>TODO(m4-examine-skill-names)</c> (the skill table dat is not read here).
+    /// A skill's name by its id, a hand table of ACE's skill ids (which the client shares), "skill N" for another. Retail's examine window reads the dat's SkillTable (<see cref="SkillNameFor"/>) and its own weapon-skill table
+    /// (<see cref="ExamineItemWords.SkillToString"/>); this table answers only without the SkillTable, with <c>TODO(m4-examine-skill-names)</c> logged, and for the automation (<c>CantripJudge</c>).
     /// </summary>
     internal static string SkillName(int id) => id switch
     {
@@ -1061,10 +1108,18 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
 
     private static string Number(int value) => value.ToString("N0", CultureInfo.InvariantCulture);
 
-    private static string Placeholder(string feature, string todo, ILogSink log)
+    /// <summary>
+    /// <c>ItemExamineUI::AddItemInfo</c> (11.6096 0x004AE020) with its last argument 0, a double-spaced line: two line breaks go before it once the text holds anything, so a blank row precedes it (the first line of
+    /// the text has none). Every other line is added with one break, a plain row.
+    /// </summary>
+    private static void AddSpaced(List<string> lines, string text)
     {
-        Todo(log, todo, feature + " is not built yet");
-        return feature + ": not in Lifestone M4";
+        if (lines.Count > 0)
+        {
+            lines.Add(string.Empty);
+        }
+
+        lines.Add(text);
     }
 
     private static void Todo(ILogSink log, string name, string text) => log.Warn("retailui", $"placeholder: TODO({name}): {text}");
@@ -1075,7 +1130,11 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     {
         _itemField?.SetVisible(kind == ExamineKind.Item);
         _creatureField?.SetVisible(kind == ExamineKind.Creature);
-        _spellField?.SetVisible(false);
+        _spellField?.SetVisible(kind == ExamineKind.Spell); // gmExaminationUI::SetActiveExamineUI (0x004AB7A0) shows one sub-window
+        if (kind != ExamineKind.Spell)
+        {
+            ShownSpell = 0;
+        }
     }
 
     private void SetTitle(string text)
@@ -1087,10 +1146,10 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     }
 
     /// <summary>
-    /// <c>ItemExamineUI::AddItemInfo</c> (11.6096 0x004AE020): each line appended whole in font 0 and its colour index (<c>AppendTextWithFont</c>; the constructor 0x004ABB70 makes index 1 the raised font and 2 the lowered, M5 7 D142),
+    /// <c>ItemExamineUI::AddItemInfo</c> (11.6096 0x004AE020): each line appended whole in font 0 and its colour index (<c>AppendTextWithFont</c>; the constructor 0x004ABB70 makes index 1 the raised font and 2 the lowered),
     /// a line break between lines in the normal colour.
     /// </summary>
-    private void SetItem(in UiItemIcon icon, ExamineItemPage page)
+    private void SetItem(in UiItemIcon icon, ExamineItemPage page, bool keepScroll = false)
     {
         Lines = page.Lines;
         LineColors = page.Colors;
@@ -1098,6 +1157,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         Icon = icon;
         if (_itemText is { } text)
         {
+            var (scrollX, scrollY) = (text.ScrollX, text.ScrollY);
             text.ClearAllText();
             for (var i = 0; i < page.Lines.Count; i++)
             {
@@ -1107,6 +1167,16 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
                 }
 
                 text.AppendTextWithFont(page.Lines[i], 0, page.ColorOf(i));
+            }
+
+            // ItemExamineUI::SetAppraiseInfo (0x004B7ED0) scrolls to the top only for a new object; the same object again keeps its place.
+            if (keepScroll)
+            {
+                text.SetScrollableXY(scrollX, scrollY);
+            }
+            else
+            {
+                text.SetScrollableXY(0, 0);
             }
         }
 

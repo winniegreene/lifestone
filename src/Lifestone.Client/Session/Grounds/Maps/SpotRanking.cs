@@ -1,0 +1,684 @@
+using System.Globalization;
+using System.Numerics;
+using System.Text.Json;
+using Lifestone.Client.Movement;
+using Lifestone.Client.Movement.Routes;
+
+namespace Lifestone.Client.Session.Grounds.Maps;
+
+/// <summary>Her numbers against one creature kind, from the fight simulator (<c>fight-sim kills</c>: ACE's combat code offline on her as last saved).</summary>
+/// <param name="Wcid">The kind.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Xp">The experience a kill gives her.</param>
+/// <param name="SecondsPerKill">Her mean seconds a kill with her fastest bolt, or null when she cannot kill it.</param>
+/// <param name="ReachMetres">Her cast range with that bolt (ACE's <c>VerifySpellRange</c>), or null.</param>
+/// <param name="BoltMetresPerSecond">That bolt's speed (its projectile's MaximumVelocity), or null.</param>
+/// <param name="Death">Her chance of dying with one to six of it on her at once; index 0 is one.</param>
+/// <param name="Attackable">False for a kind ACE does not let be attacked (PropertyBool Attackable false): it never counts as a hit, and it fights her only when <see cref="FightsUnharmed"/>.</param>
+public sealed record SpotKill(uint Wcid, string Name, double Xp, double? SecondsPerKill, double? ReachMetres, double? BoltMetresPerSecond, IReadOnlyList<double> Death, bool Attackable = true)
+{
+    /// <summary>
+    /// True for a kind she cannot attack that ACE still wakes and sends at her: one with a TargetingTactic (<c>Creature.AlertMonster</c>, Creature_Combat.cs:1129-1132 @95ef426d, "the invisible archers in Oswald's Dirk Quest"). A pack
+    /// with it is never one she survives: she cannot kill it.
+    /// </summary>
+    public bool FightsUnharmed { get; init; }
+
+    /// <summary>Her mean mana a kill, or null when the numbers do not say.</summary>
+    public double? ManaPerKill { get; init; }
+
+    /// <summary>Her mean health lost a kill with one on her, or null.</summary>
+    public double? LossPerKill { get; init; }
+
+    /// <summary>Her health back a second of healing (her heals on this kind), or null.</summary>
+    public double? HealthPerSecond { get; init; }
+
+    /// <summary>The mana a point of that healing costs, or null.</summary>
+    public double? ManaPerHealth { get; init; }
+
+    /// <summary>Her mana back a second at rest (her own regeneration and the stamina-to-mana dance), or null.</summary>
+    public double? ManaPerSecond { get; init; }
+
+    /// <summary>Its death animation's length (Ready to Dead), after which ACE starts the slot's delay, or null.</summary>
+    public double? DeathAnimSeconds { get; init; }
+
+    /// <summary>
+    /// The seconds she spends getting back what a kill cost, at rest between kills: its mana and the mana to heal its health loss at her rest's mana a second, and its health loss at her healing's rate (the simulator's all-in,
+    /// with nothing regained while casting); 0 when the numbers do not say (<c>TODO(maps-mana)</c> for that kind), and null when a cost cannot be regained at all.
+    /// </summary>
+    public double? RestSeconds()
+    {
+        if (ManaPerKill is not { } mana || ManaPerSecond is not { } manaRate)
+        {
+            return 0;
+        }
+
+        var loss = LossPerKill ?? 0;
+        var healMana = loss * (ManaPerHealth ?? 0);
+        if (manaRate <= 0 && mana + healMana > 0)
+        {
+            return null;
+        }
+
+        var heal = loss > 0 ? (HealthPerSecond is { } h and > 0 ? loss / h : (double?)null) : 0;
+        return heal is null ? null : ((mana + healMana) / Math.Max(manaRate, 1e-9)) + heal.Value;
+    }
+}
+
+/// <summary>Who the spots are ranked for: her name and level, the source of her numbers, the death chance at or under which a pack is one she survives, and her numbers by kind.</summary>
+/// <param name="Character">Her name.</param>
+/// <param name="Level">Her level.</param>
+/// <param name="Source">What gave the numbers.</param>
+/// <param name="DeathBar">The death chance at or under which she survives a pack.</param>
+/// <param name="Kills">Her numbers by creature kind.</param>
+public sealed record SpotHer(string Character, int Level, string Source, double DeathBar, IReadOnlyDictionary<uint, SpotKill> Kills)
+{
+    /// <summary>Her running jump's flight on level ground, from her Run and Jump skills (<see cref="JumpReach.FlightMetres(Lifestone.Data.Physics.Objects.IPhysicsWeenie)"/>), or null when the numbers do not say.</summary>
+    public float? JumpFlightMetres { get; init; }
+
+    /// <summary>Her maximum health (ACE's, buffs in), or null when the numbers do not say.</summary>
+    public double? MaxHealth { get; init; }
+
+    /// <summary>The simulator's death chance for mixed packs she was judged against (<c>fight-sim packs</c>), by <see cref="SpotRanking.PackKey"/>; empty when none was read.</summary>
+    public IReadOnlyDictionary<string, double> PackDeaths { get; init; } = new Dictionary<string, double>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// dungeon-fit: the quests whose portals let her through (ACE's Portal.cs:246-255 @95ef426d: she holds the quest and cannot solve it again), and any the simulator was told to treat as held (<c>--quests</c>), compared
+    /// as ACE's QuestManager compares names (OrdinalIgnoreCase); null when the numbers do not say (a quest-held way then counts as closed, as before).
+    /// </summary>
+    public IReadOnlySet<string>? Quests { get; init; }
+
+    /// <summary>
+    /// Reads the fight simulator's <c>kills</c> file. A kind written as not attackable is kept as one that never fights, or, with a TargetingTactic, as one that fights unharmed; a kind the simulator could not fight is left out (a pack with
+    /// it is not judged safe).
+    /// </summary>
+    /// <param name="json">The file's text.</param>
+    public static SpotHer FromJson(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var kills = new Dictionary<uint, SpotKill>();
+        foreach (var c in root.GetProperty("creatures").EnumerateArray())
+        {
+            var wcid = c.GetProperty("wcid").GetUInt32();
+            var name = c.TryGetProperty("name", out var n) ? n.GetString() ?? "(no name)" : "(no name)";
+            if (c.TryGetProperty("attackable", out var attackable) && attackable.ValueKind == JsonValueKind.False)
+            {
+                kills[wcid] = new SpotKill(wcid, name, 0, null, null, null, [], Attackable: false)
+                {
+                    FightsUnharmed = c.TryGetProperty("targeting_tactic", out var tactic) && tactic.ValueKind == JsonValueKind.Number && tactic.GetInt32() != 0,
+                };
+                continue;
+            }
+
+            if (!c.TryGetProperty("xp", out var xp) || !c.TryGetProperty("death", out var death))
+            {
+                continue; // the simulator could not fight it: no numbers
+            }
+
+            double? Maybe(string field) => c.TryGetProperty(field, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+            kills[wcid] = new SpotKill(wcid, name, xp.GetDouble(), Maybe("seconds_per_kill"), Maybe("reach_m"), Maybe("bolt_m_per_s"), [.. death.EnumerateArray().Select(d => d.GetDouble())])
+            {
+                ManaPerKill = Maybe("mana_per_kill"),
+                LossPerKill = Maybe("loss_per_kill"),
+                HealthPerSecond = Maybe("health_per_s"),
+                ManaPerHealth = Maybe("mana_per_health"),
+                ManaPerSecond = Maybe("mana_per_s"),
+                DeathAnimSeconds = Maybe("death_anim_s"),
+            };
+        }
+
+        float? flight = root.TryGetProperty("run_skill", out var run) && root.TryGetProperty("jump_skill", out var jump)
+            ? JumpReach.FlightMetres(new OfflinePlayerWeenie(run.GetInt32(), jump.GetInt32()))
+            : null;
+        return new SpotHer(root.GetProperty("character").GetString() ?? "(no name)", root.GetProperty("level").GetInt32(), root.GetProperty("source").GetString() ?? string.Empty, root.GetProperty("death_bar").GetDouble(), kills)
+        {
+            JumpFlightMetres = flight,
+            MaxHealth = root.TryGetProperty("max_health", out var health) && health.ValueKind == JsonValueKind.Number ? health.GetDouble() : null,
+            Quests = root.TryGetProperty("quests", out var quests) && quests.ValueKind == JsonValueKind.Array
+                ? quests.EnumerateArray().Select(q => q.GetString()).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : null,
+        };
+    }
+
+    /// <summary>Reads the fight simulator's <c>packs</c> file: each mixed pack's death chance, by its key.</summary>
+    /// <param name="json">The file's text.</param>
+    public static Dictionary<string, double> PacksFromJson(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var packs = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var p in doc.RootElement.GetProperty("packs").EnumerateArray())
+        {
+            if (p.TryGetProperty("death", out var death) && death.ValueKind == JsonValueKind.Number)
+            {
+                packs[p.GetProperty("pack").GetString()!] = death.GetDouble();
+            }
+        }
+
+        return packs;
+    }
+}
+
+/// <summary>
+/// The best places to fight from in a dungeon, for her (M7 head start, docs/dungeon-maps.md): every candidate (<see cref="SpotFacts"/>) scored by the experience an hour she makes standing there, safely. The rules are ACE
+/// @95ef426d's (WorldObject_Generators.cs, GeneratorProfile.cs, WorldObject_Tick.cs, Creature_Death.cs; cited in docs/dungeon-maps.md):
+/// <list type="bullet">
+/// <item><b>Reached.</b> Her walk in is routed by the spawns (the owner, 2026-11-20), not by a hand list: the shortest walk from the arrival over the ways she can take, a jump her flight clears, a drop whose falling damage does not
+/// kill her, and an entry whose pack (the slots that notice her where the way puts her, <see cref="MapWay.Wakes"/>, with the friends they alert) she survives. A spot that walk does not reach scores nothing, and says what stops the
+/// shortest walk.</item>
+/// <item><b>Hits.</b> The slots with a clear line within her cast range with her fastest bolt for that kind, of kinds she can kill and ACE lets be attacked.</item>
+/// <item><b>The pack.</b> Shooting a slot wakes it; with the slots that notice her where she stands, each of them wakes its friends (<see cref="MapSlot.Alerts"/>, one hop) that can see her room (ACE retargets an alerted creature that
+/// cannot see its target to its home, Monster_Awareness.cs:143-150). Kinds ACE does not let be attacked never fight. A slot is hit only when that pack is one she survives; a spot whose standing pack alone is not is unsafe.
+/// A pack of one kind is judged by the simulator's death chance with that many on her (one to six); a mixed pack by the simulator's own mixed fight when its verdict was read (<see cref="SpotHer.PackDeaths"/>), else by the
+/// share rule (each kind's count over the most of it she survives, summed, at most one), and it is named to be judged (<c>fight-sim packs</c>). A kind with no numbers, or more than six of one, is not judged safe.</item>
+/// <item><b>The hour.</b> A slot is free once its delay has passed after its death animation (strictly), and comes back at its generator's next tick (<see cref="Returns"/>): one kill a <c>R x (floor((k + a + d) / R) + 1)</c> seconds,
+/// k her seconds a kill and the last bolt's flight, a the death animation, d the delay. A generator with no tick scores nothing; a generator keeps at most its MaxGeneratedObjects standing; a generator of random rows fills one
+/// pick a tick, shared by its rows' Probabilities. Each kill also costs her the rest to get its mana and health back (<see cref="SpotKill.RestSeconds"/>). Her hour holds the kills that pay most a second of her time, first.</item>
+/// </list>
+/// The best of each room is ranked, by experience an hour, then fewer noticing her where she stands, the narrowest way into the room, then the shorter walk from the arrival.
+/// </summary>
+public static class SpotRanking
+{
+    /// <summary>The seconds in an hour.</summary>
+    private const double Hour = 3600;
+
+    private static readonly long[] _bursts = new long[Enum.GetValues<BurstMixes>().Length];
+
+    /// <summary>The shots this process judged, by which mixes of their pack it judged (<see cref="PackTick.Bursts"/>): the spots verb prints the ones judged by the swap rule and the ones left out (<c>TODO(maps-burst-mixes)</c>).</summary>
+    /// <param name="how">Which mixes.</param>
+    public static long BurstsJudged(BurstMixes how) => Interlocked.Read(ref _bursts[(int)how]);
+    /// <summary>
+    /// How long after a kill a slot stands again: the first tick of the generator's interval <paramref name="tick"/> strictly past <paramref name="seconds"/> (the kill, the death animation and the delay; GeneratorProfile.IsAvailable is
+    /// <c>now &gt; NextAvailable</c>, and the generator runs on its tick grid: WorldObject_Tick.cs:40-85).
+    /// </summary>
+    /// <param name="tick">The generator's RegenerationInterval, above 0.</param>
+    /// <param name="seconds">The seconds from the spawn to the slot being free.</param>
+    public static double Returns(double tick, double seconds) => tick * (Math.Floor(seconds / tick) + 1);
+
+    /// <summary>
+    /// The damage ACE does to a player landing from a fall of <paramref name="dropMetres"/> (<c>Player.HandleFallingDamage</c>, Player_Move.cs:247-276 @95ef426d, re-expressed: the landing speed under the client's gravity, past the
+    /// jump velocity ACE fixes at 11.25434 m/s plus 4.5 m/s of leeway, over that jump velocity, times 87.29381; nothing below that speed). Before her resistances (<c>TakeDamage_Falling</c>): the most it can do.
+    /// </summary>
+    /// <param name="dropMetres">The fall's height.</param>
+    public static double FallDamage(double dropMetres)
+    {
+        const double JumpVelocity = 11.25434, Leeway = 4.5, DamageScale = 87.293810; // ACE's own constants, Player_Move.cs:254, 259, 270
+        var landing = Math.Sqrt(2 * -Lifestone.Data.Physics.PhysicsGlobals.Gravity * Math.Max(dropMetres, 0));
+        var ratio = -(JumpVelocity - landing + Leeway) / JumpVelocity;
+        return ratio > 0 ? ratio * DamageScale : 0;
+    }
+
+    /// <summary>A pack's key: its kinds and counts, the kinds in order, as <c>236x3,22589x2</c>.</summary>
+    /// <param name="pack">The pack's kinds, one a creature.</param>
+    public static string PackKey(IEnumerable<uint> pack) =>
+        string.Join(",", pack.GroupBy(w => w).OrderBy(g => g.Key).Select(g => string.Create(CultureInfo.InvariantCulture, $"{g.Key}x{g.Count()}")));
+
+    /// <summary>The best spots of <paramref name="map"/> for <paramref name="her"/>, best first, one a room, at most <paramref name="most"/>; the map's header names her.</summary>
+    /// <param name="map">A map with candidates.</param>
+    /// <param name="her">Her numbers.</param>
+    /// <param name="most">How many to keep.</param>
+    /// <param name="asked">Where to add the keys of the mixed packs judged by the share rule (for <c>fight-sim packs</c>), or null.</param>
+    public static DungeonMap Rank(DungeonMap map, SpotHer her, int most = 10, ICollection<string>? asked = null)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(her);
+        var context = new Context(map, her, asked);
+        var best = map.Candidates
+            .Select(c => (C: c, Spot: context.Score(c)))
+            .Where(s => s.Spot.XpPerHour > 0)
+            .GroupBy(s => s.C.Cell)
+            .Select(g => g.OrderByDescending(s => s.Spot.XpPerHour).ThenBy(s => s.C.Wakes.Count).First())
+            .OrderByDescending(s => s.Spot.XpPerHour)
+            .ThenBy(s => s.C.Wakes.Count)
+            .ThenBy(s => s.C.Doorways.Count == 0 ? float.MaxValue : s.C.Doorways.Max())
+            .ThenBy(s => s.Spot.WalkMetres is { } walked and >= 0 ? walked : float.MaxValue)
+            .Take(most)
+            .Select((s, i) => s.Spot with { Rank = i + 1 })
+            .ToArray();
+        var header = map.Header with { RankedFor = new MapRankedFor(her.Character, her.Level, her.Source) };
+        return map with { Header = header, BestSpots = best };
+    }
+
+    /// <summary>One candidate of <paramref name="map"/> scored for <paramref name="her"/>, ranked or not (its <see cref="MapSpot.Reason"/> says why it pays or does not): for the tests.</summary>
+    /// <param name="map">A map with candidates.</param>
+    /// <param name="her">Her numbers.</param>
+    /// <param name="candidate">One of its candidates.</param>
+    internal static MapSpot Score(DungeonMap map, SpotHer her, MapCandidate candidate) => new Context(map, her, null).Score(candidate);
+
+    /// <summary>The most of each kind she survives at once: the largest count from one to six whose death chance is at or under the bar, 0 when even one is not.</summary>
+    /// <param name="kill">Her numbers against the kind.</param>
+    /// <param name="bar">The bar.</param>
+    public static int MostAtOnce(SpotKill kill, double bar)
+    {
+        ArgumentNullException.ThrowIfNull(kill);
+        var most = 0;
+        for (var n = 1; n <= kill.Death.Count; n++)
+        {
+            if (kill.Death[n - 1] <= bar)
+            {
+                most = n;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return most;
+    }
+
+    /// <summary>Whether she survives a pack of these kinds at once (the rules above).</summary>
+    /// <param name="pack">The slots' kinds.</param>
+    /// <param name="her">Her numbers.</param>
+    public static bool Survives(IEnumerable<uint> pack, SpotHer her) => Judge(pack, her) is null;
+
+    /// <summary>Why she does not survive a pack of these kinds at once, or null when she does.</summary>
+    /// <param name="pack">The slots' kinds.</param>
+    /// <param name="her">Her numbers.</param>
+    /// <param name="asked">Where to add a mixed pack's key when the share rule judged it, or null.</param>
+    public static string? Judge(IEnumerable<uint> pack, SpotHer her, ICollection<string>? asked = null)
+    {
+        ArgumentNullException.ThrowIfNull(her);
+        var fighting = new List<uint>();
+        var unknown = new List<uint>();
+        var unharmed = new List<SpotKill>();
+        foreach (var wcid in pack)
+        {
+            if (!her.Kills.TryGetValue(wcid, out var kill))
+            {
+                unknown.Add(wcid);
+            }
+            else if (kill.Attackable)
+            {
+                fighting.Add(wcid);
+            }
+            else if (kill.FightsUnharmed)
+            {
+                unharmed.Add(kill);
+            }
+
+            // else a kind ACE does not let be attacked and does not wake: it never fights
+        }
+
+        if (unknown.Count > 0)
+        {
+            return $"the simulator has no numbers for creature {string.Join(", ", unknown.Distinct().Order())}";
+        }
+
+        if (unharmed.Count > 0)
+        {
+            return $"{unharmed[0].Name} ({unharmed[0].Wcid}) cannot be attacked but attacks her (its TargetingTactic)";
+        }
+
+        var kinds = fighting.GroupBy(w => w).ToArray();
+        if (kinds.Length == 0)
+        {
+            return null;
+        }
+
+        // A pack the one-kind numbers do not cover (more than one kind, or more of one kind than they reach) is the simulator's own fight when its verdict was read.
+        var key = PackKey(fighting);
+        var oversize = kinds.FirstOrDefault(k => k.Count() > her.Kills[k.Key].Death.Count);
+        if ((kinds.Length > 1 || oversize is not null) && her.PackDeaths.TryGetValue(key, out var judged))
+        {
+            return judged <= her.DeathBar ? null : string.Create(CultureInfo.InvariantCulture, $"the simulator's fight against {key} kills her {judged:P1} of the time");
+        }
+
+        if (oversize is not null)
+        {
+            asked?.Add(key); // judged by the simulator on the next pass (fight-sim packs); not safe till then
+            return string.Create(CultureInfo.InvariantCulture, $"{oversize.Count()} {her.Kills[oversize.Key].Name} at once: more than her one-kind numbers reach, not yet fought as a pack");
+        }
+
+        var share = 0.0;
+        foreach (var kind in kinds)
+        {
+            var kill = her.Kills[kind.Key];
+            var most = MostAtOnce(kill, her.DeathBar);
+            if (most == 0)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"{kind.Count()} {kill.Name} at once are more than she survives");
+            }
+
+            share += kind.Count() / (double)most;
+        }
+
+        if (kinds.Length > 1)
+        {
+            asked?.Add(key);
+        }
+
+        return share <= 1.0 + 1e-9 ? null : string.Create(CultureInfo.InvariantCulture, $"the pack is {share:0.##} times what she survives");
+    }
+
+    /// <summary>One map's ranking: its slots, generators, the rooms' sight and her numbers.</summary>
+    private sealed class Context(DungeonMap map, SpotHer her, ICollection<string>? asked)
+    {
+        private readonly Dictionary<int, MapSlot> _slots = map.Slots.DistinctBy(s => s.Id).ToDictionary(s => s.Id);
+        private readonly Dictionary<uint, MapGenerator> _generators = map.Generators.DistinctBy(g => g.Guid).ToDictionary(g => g.Guid);
+        private readonly Dictionary<uint, HashSet<uint>> _visible = map.Rooms.DistinctBy(r => r.Cell).ToDictionary(r => r.Cell, r => r.Visible.ToHashSet());
+        private readonly Dictionary<uint, double> _weights = map.Slots.Where(s => s.Random).GroupBy(s => s.Generator).ToDictionary(g => g.Key, g => g.Sum(s => s.Probability!.Value));
+        private readonly Dictionary<(uint Room, string Wakes), bool> _safe = [];
+        private Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)>? _walk;
+        private string? _arrivalWhy;
+
+        /// <summary>
+        /// Her walk in: the map's walk (<see cref="SpotFacts.Distances"/>) from the arrival over the ways and portals she can take (<see cref="Opens"/>); empty when the arrival's own pack is one she does not survive. Worked out once.
+        /// A way of a map read before the wakes (<see cref="MapWay.Wakes"/> null) meets no pack.
+        /// </summary>
+        private Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> Walk()
+        {
+            if (_walk is not null)
+            {
+                return _walk;
+            }
+
+            if (map.ArrivalWakes is { Count: > 0 } here && PackOf(here, map.Header.Arrival, map.ArrivalReaches) is { Count: > 0 } met && Judge(met.Select(s => _slots[s].Wcid), her, asked) is { } why)
+            {
+                _arrivalWhy = why;
+                return _walk = [];
+            }
+
+            return _walk = SpotFacts.Distances(map, [(map.Header.Arrival, map.Header.ArrivalPoint)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.Reaches));
+        }
+
+        /// <summary>Whether her walk takes <paramref name="way"/>: a jump her flight clears, a drop whose falling damage does not kill her (<see cref="FallDamage"/>), an entry whose pack she survives.</summary>
+        private bool Opens(MapWay way)
+        {
+            if (way.NeedMetres is { } need and > 0f && (her.JumpFlightMetres is not { } flight || flight < need))
+            {
+                return false;
+            }
+
+            if (way.DropMetres is { } fall && FallDamage(fall) is var hurt and > 0 && (her.MaxHealth is not { } health || hurt >= health))
+            {
+                return false;
+            }
+
+            return Safe(way.Wakes, way.To, way.Reaches);
+        }
+
+        /// <summary>
+        /// Whether she survives the pack that notices her entering <paramref name="room"/> (<paramref name="wakes"/> and the friends they alert, of them the ones that reach her there: <paramref name="reaches"/>, <see cref="Judge"/>); true for
+        /// none. A fresh pack: no generator's tick spaces it.
+        /// </summary>
+        private bool Safe(IReadOnlyList<int>? wakes, uint room, IReadOnlyList<int>? reaches)
+        {
+            if (wakes is not { Count: > 0 })
+            {
+                return true;
+            }
+
+            var key = (room, string.Join(",", wakes) + "|" + (reaches is null ? "*" : string.Join(",", reaches)));
+            if (!_safe.TryGetValue(key, out var safe))
+            {
+                var pack = PackOf(wakes, room, reaches);
+                _safe[key] = safe = pack.Count == 0 || Judge(pack.Select(s => _slots[s].Wcid), her, asked) is null;
+            }
+
+            return safe;
+        }
+
+        /// <summary>The rooms of her walk to <paramref name="cell"/>, the arrival's first.</summary>
+        private IReadOnlyList<uint> RouteTo(uint cell)
+        {
+            var walk = Walk();
+            var route = new List<uint>();
+            for (uint? at = cell; at is { } here && walk.ContainsKey(here) && route.Count <= walk.Count; at = walk[here].From)
+            {
+                route.Add(here);
+            }
+
+            route.Reverse();
+            return route;
+        }
+
+        /// <summary>Why her walk does not reach <paramref name="c"/>, from what stops the shortest walk in (the candidate's own facts, <see cref="MapCandidate.ApproachPacks"/>); <paramref name="survives"/> false for a pack or a fall.</summary>
+        private string Unreached(MapCandidate c, out bool survives)
+        {
+            survives = false;
+            if (_arrivalWhy is { } at)
+            {
+                return $"unsafe at the arrival: {at}";
+            }
+
+            if (c.JumpNeedMetres is { } need && (her.JumpFlightMetres is not { } flight || flight < need))
+            {
+                survives = true;
+                return string.Create(CultureInfo.InvariantCulture, $"behind a jump needing {need:0.##} m, which her flight ({(her.JumpFlightMetres is { } f ? $"{f:0.##} m" : "not known")}) does not clear");
+            }
+
+            if (c.DropMetres is { } fall && FallDamage(fall) is var hurt and > 0 && (her.MaxHealth is not { } health || hurt >= health))
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"the walk in drops {fall:0.#} m: ACE's falling damage {hurt:0} {(her.MaxHealth is { } h ? $"kills her ({h:0} health)" : "and her health is not known")}");
+            }
+
+            foreach (var met in c.ApproachPacks ?? [])
+            {
+                if (met.Count > 0 && Judge(PackOf(met, c.Cell).Select(s => _slots[s].Wcid), her, asked) is { } why)
+                {
+                    return $"unsafe on the walk in, every way round too: the shortest meets {why}";
+                }
+            }
+
+            return "no walk in she survives: every way into its rooms meets a pack she does not, a jump her flight does not clear or a drop that kills her";
+        }
+
+        /// <summary>Whether two cells see each other by the rooms' lists, either way; true when neither is a room the map holds (counted: the safe side).</summary>
+        private bool Sees(uint a, uint b)
+        {
+            if (a == b)
+            {
+                return true;
+            }
+
+            var known = false;
+            if (_visible.TryGetValue(a, out var fromA))
+            {
+                known = true;
+                if (fromA.Contains(b))
+                {
+                    return true;
+                }
+            }
+
+            if (_visible.TryGetValue(b, out var fromB))
+            {
+                known = true;
+                if (fromB.Contains(a))
+                {
+                    return true;
+                }
+            }
+
+            return !known;
+        }
+
+        /// <summary>
+        /// The woken slots and the friends they alert that can see her room, of them the ones that reach her (<paramref name="reaches"/>: <see cref="MapCandidate.Reaches"/>, <see cref="MapWay.Reaches"/>; null, a map read before the
+        /// chase: every one).
+        /// </summary>
+        private HashSet<int> PackOf(IEnumerable<int> woken, uint room, IReadOnlyList<int>? reaches = null)
+        {
+            var pack = new HashSet<int>(woken);
+            foreach (var w in pack.ToArray())
+            {
+                foreach (var friend in _slots[w].Alerts ?? [])
+                {
+                    if (Sees(_slots[friend].Cell, room))
+                    {
+                        pack.Add(friend);
+                    }
+                }
+            }
+
+            if (reaches is not null)
+            {
+                pack.IntersectWith(reaches);
+            }
+
+            return pack;
+        }
+
+        /// <summary>
+        /// The packs of <paramref name="pack"/> that can be on her at once while she holds the spot (the owner, 2026-11-21: the packs as they really reach her; the rule is <see cref="PackTick.Bursts"/>'s): a slot she kills comes back on its
+        /// generator's first tick past its delay (<see cref="Returns"/>), so the ones she kills within one tick come back together, and no more than that. She kills one at a time; the most she kills within <paramref name="tick"/> seconds
+        /// is the count of the pack's quickest kills that fit in it (her seconds a kill, <see cref="SpotKill.SecondsPerKill"/>), and the one that spills past the tick comes with them. A larger pack is every mix of that many by kind, the
+        /// slot she shoots always one of them; she must survive each. Live, 2026-11-20 and 21 (cache/m7/maps/live-vs-sim.md): one generator of tick 60 s and her 13 to 14 s a kill give 5, the most that ever attacked her at once in the
+        /// Quarters, the Armory and the Barracks.
+        /// </summary>
+        private IReadOnlyList<IReadOnlyCollection<int>> Bursts(HashSet<int> pack, int target, double tick, out BurstMixes how)
+        {
+            // The tick rule's one owner (PackTick, D139): the live fight's read counts with PackTick.Most too.
+            double Seconds(int s) => her.Kills.TryGetValue(_slots[s].Wcid, out var k) && k.SecondsPerKill is { } spk && spk > 0 ? spk : double.PositiveInfinity;
+            IReadOnlyList<double> Figures(uint wcid) => her.Kills.TryGetValue(wcid, out var k) ? k.Death : [];
+            return PackTick.Bursts(pack, target, tick, Seconds, s => _slots[s].Wcid, Figures, (a, b) => a.CompareTo(b), out how);
+        }
+
+        public MapSpot Score(MapCandidate c)
+        {
+            MapSpot Nothing(bool survives, string why) => new(0, c.Id, c.Cell, c.Point, [], c.Wakes, survives, 0, why);
+
+            // Every pack the spot asks about is judged before the spot is (so one pass names every pack the simulator must fight): her walk in's (Walk), where she stands, then each hit's below.
+            var walk = Walk();
+            var unreachedSurvives = false;
+            var walkWhy = walk.ContainsKey(c.Cell) ? null : Unreached(c, out unreachedSurvives);
+            if (walkWhy is not null && unreachedSurvives && asked is null)
+            {
+                return Nothing(true, walkWhy);
+            }
+
+            var walked = walkWhy is null ? SpotFacts.Walked(walk, c.Cell, c.Point) : -1f;
+
+            var standing = PackOf(c.Wakes, c.Cell, c.Reaches);
+            var standWhy = Judge(standing.Select(s => _slots[s].Wcid), her, asked);
+            if ((walkWhy is not null || standWhy is not null) && asked is null)
+            {
+                return walkWhy is not null ? Nothing(unreachedSurvives, walkWhy) : Nothing(false, $"unsafe where she stands: {standWhy}");
+            }
+
+            var hits = new List<Hit>();
+            var worst = standing.Count;
+            foreach (var line in c.Lines.Where(l => l.Clear))
+            {
+                var slot = _slots[line.Slot];
+                if (!her.Kills.TryGetValue(slot.Wcid, out var kill) || !kill.Attackable || kill.SecondsPerKill is not { } spk || kill.ReachMetres is not { } reach || line.Metres > reach
+                    || !_generators.TryGetValue(slot.Generator, out var generator) || generator.TickSeconds is not { } tick || tick <= 0 || (slot.DelaySeconds ?? generator.DelaySeconds) is not { } delay
+                    || kill.RestSeconds() is not { } rest)
+                {
+                    continue;
+                }
+
+                var bursts = Bursts(PackOf(c.Wakes.Append(slot.Id), c.Cell, c.Reaches is null ? null : [.. c.Reaches, slot.Id]), slot.Id, tick, out var how);
+                Interlocked.Increment(ref _bursts[(int)how]);
+                if (how == BurstMixes.Cut)
+                {
+                    continue; // TODO(maps-burst-mixes): more mixes can come back at once than PackTick.MostMixes, even of those no swap makes harder; not judged, so the slot is not hit (the spots verb prints the count)
+                }
+                // Every mix that can be on her at once is judged, and in a pass that collects the packs to fight every one is judged, so that pass asks the simulator for every mix it lacks. The slot is hit only when she survives
+                // them all.
+                string? burstWhy = null;
+                foreach (var group in bursts)
+                {
+                    var why = Judge(group.Select(s => _slots[s].Wcid), her, asked);
+                    burstWhy ??= why;
+                    if (burstWhy is not null && asked is null)
+                    {
+                        break;
+                    }
+                }
+
+                if (burstWhy is not null)
+                {
+                    continue;
+                }
+
+                worst = Math.Max(worst, bursts[0].Count);
+                var seconds = spk + (kill.BoltMetresPerSecond is { } speed and > 0 ? line.Metres / speed : 0);
+                hits.Add(new Hit(slot, Hour / Returns(tick, seconds + (kill.DeathAnimSeconds ?? 0) + delay), seconds + rest, kill.Xp));
+            }
+
+            if (walkWhy is not null)
+            {
+                return Nothing(unreachedSurvives, walkWhy);
+            }
+
+            if (standWhy is not null)
+            {
+                return Nothing(false, $"unsafe where she stands: {standWhy}");
+            }
+
+            Cap(hits);
+            if (hits.Count == 0)
+            {
+                return Nothing(true, "no slot she can kill and survive is in a clear line");
+            }
+
+            // Her hour: the kills that pay most a second of her time (casting and resting) first, the last one in part.
+            var left = Hour;
+            var xpPerHour = 0.0;
+            var used = new List<Hit>();
+            foreach (var hit in hits.OrderByDescending(h => h.Xp / Math.Max(h.Busy, 1e-9)))
+            {
+                var kills = Math.Min(hit.KillsPerHour, left / Math.Max(hit.Busy, 1e-9));
+                if (kills <= 0)
+                {
+                    break;
+                }
+
+                xpPerHour += kills * hit.Xp;
+                left -= kills * hit.Busy;
+                used.Add(hit);
+            }
+
+            var dropped = hits.Count - used.Count;
+            var kinds = string.Join(", ", used.GroupBy(h => h.Slot.Name, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
+            var reason = string.Create(CultureInfo.InvariantCulture,
+                $"hits {used.Count} slots ({kinds}){(dropped > 0 ? $"; {dropped} more in line pay too little a second" : string.Empty)}; {c.Wakes.Count} notice her here; the largest pack she meets is {worst}, which she survives; {xpPerHour:N0} XP an hour, her time {100 * (Hour - left) / Hour:0}% busy; {walked:0} m from the arrival{(c.FromArrival >= 0 && walked > c.FromArrival + 1f ? $" ({walked - c.FromArrival:0} m more than the shortest, round packs she does not survive)" : string.Empty)}");
+            return new MapSpot(0, c.Id, c.Cell, c.Point, [.. used.Select(h => h.Slot.Id)], c.Wakes, Survives: true, Math.Round(xpPerHour), reason, RouteTo(c.Cell), walked);
+        }
+
+        /// <summary>
+        /// A generator brings back at most its cap standing at once (MaxGeneratedObjects), and a generator of random rows one pick a tick, shared by its rows' Probabilities (SelectAProfile: one weighted pick a tick,
+        /// WorldObject_Generators.cs:108-178): each hit's kills are cut to its share.
+        /// </summary>
+        private void Cap(List<Hit> hits)
+        {
+            foreach (var group in hits.GroupBy(h => h.Slot.Generator).ToArray())
+            {
+                var generator = _generators[group.Key];
+                if (generator.MaxCreate is { } most and > 0)
+                {
+                    var cap = most * group.Max(h => h.KillsPerHour);
+                    var total = group.Sum(h => h.KillsPerHour);
+                    if (total > cap)
+                    {
+                        foreach (var h in group)
+                        {
+                            h.KillsPerHour *= cap / total;
+                        }
+                    }
+                }
+
+                if (_weights.TryGetValue(group.Key, out var weight) && weight > 0 && generator.TickSeconds is { } tick and > 0)
+                {
+                    foreach (var h in group)
+                    {
+                        h.KillsPerHour = Math.Min(h.KillsPerHour, Hour / tick * h.Slot.Probability!.Value / weight);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>One slot she would kill from a spot: how often it comes back, her time a kill (casting and resting) and its experience.</summary>
+    private sealed class Hit(MapSlot slot, double killsPerHour, double busy, double xp)
+    {
+        public MapSlot Slot { get; } = slot;
+
+        public double KillsPerHour { get; set; } = killsPerHour;
+
+        public double Busy { get; } = busy;
+
+        public double Xp { get; } = xp;
+    }
+}

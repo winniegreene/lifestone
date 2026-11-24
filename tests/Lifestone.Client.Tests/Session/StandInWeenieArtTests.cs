@@ -127,7 +127,7 @@ public sealed class StandInWeenieArtTests
     public void The_vendor_items_the_player_is_announced_with_carry_their_icons()
     {
         var burst = StandInWorld.WithVendorItems(new HealItemBurst(ImmutableArray<ContentDesc>.Empty, ImmutableArray<CreateObjectMsg>.Empty), 0x50000001);
-        Assert.Equal(3, burst.Objects.Length);
+        Assert.Equal(4, burst.Objects.Length); // the coin, the kit, the bracers and (retail-gap S11) the trade notes for Ianto
         foreach (var o in burst.Objects)
         {
             Assert.NotEqual(Placeholder, o.Weenie.IconId);

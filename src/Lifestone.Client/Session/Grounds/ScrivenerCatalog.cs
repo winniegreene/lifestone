@@ -77,7 +77,7 @@ public sealed record ScrivenerLine(string Name, ScrivenerLineKind Kind, string? 
 public sealed record ScrivenerSale(uint VendorWcid, int CreateListId);
 
 /// <summary>A spell the catalog's scriveners sell as a scroll.</summary>
-/// <param name="SpellId">The spell id (the scroll's int property 28, SpellDID).</param>
+/// <param name="SpellId">The spell id (the scroll's PropertyDataId 28 Spell, ACE PropertyDataId.cs; PropertyInt 28 would be ArmorLevel).</param>
 /// <param name="Name">The spell's name.</param>
 /// <param name="Line">The line's name (<see cref="ScrivenerLine.Name"/>).</param>
 /// <param name="Level">1 to 6, or 0 for a travel spell.</param>

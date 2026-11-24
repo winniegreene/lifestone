@@ -13,6 +13,8 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// </summary>
 /// <remarks>
 /// It never holds the fight: a step reads two numbers and at most sends one Identify through the Query lane (ACE answers in milliseconds, with no busy or range check); nothing waits. A creature that is gone is not asked again.
+/// The window it opens stays open, so out of peace the window itself re-asks the creature every 0.75 s (<c>gmExaminationUI::UseTime</c> 0x004AB8B0); those answers fill the window and are logged like the capture's, and ACE
+/// answers a re-ask of a failed roll within 5 s of that roll as failed with no roll (<c>Player.HandleActionIdentifyObject</c>), so the first ask 5 s after it, the window's re-ask or the capture's retry, rolls again.
 /// Game thread only (play mode steps it each frame).
 /// </remarks>
 public sealed class ExamineCreatureCapture : IDisposable

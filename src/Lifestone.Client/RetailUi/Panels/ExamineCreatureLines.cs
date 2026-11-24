@@ -536,7 +536,7 @@ public static class ExamineCreatureLines
     /// <c>AppraisalSystem::InqHeritageGroupDisplayName</c> (11.6096 0x005B57C0): the client's own spellings for heritages 2 "Gharu'ndim", 5 "Umbraen" and 13 "Olthoi" (literals 0x007E785C, 0x007E7854, 0x007E784C), else the EnumMapper
     /// 0x10000002 name.
     /// </summary>
-    private static string? HeritageDisplayName(IExamineNames names, int heritage) => heritage switch
+    internal static string? HeritageDisplayName(IExamineNames names, int heritage) => heritage switch
     {
         2 => "Gharu'ndim",
         5 => "Umbraen",
@@ -594,7 +594,7 @@ public static class ExamineCreatureLines
             if (names.EnumName(0x10000006, id) is { } token)
             {
                 return names.StringText(CharacterTitleStringTable, token)
-                    ?? Placeholder("Character title", "m5-examine-title-strings", $"title {id} ({token}): the string table 0x{CharacterTitleStringTable:X8} is not in the language dat", log);
+                    ?? Placeholder("Character title", "not in the language dat", "m5-examine-title-strings", $"title {id} ({token}): the string table 0x{CharacterTitleStringTable:X8} is not in the language dat", log);
             }
         }
 
@@ -653,13 +653,18 @@ public static class ExamineCreatureLines
         return table?[rank - 1];
     }
 
-    private static string NoTables(string feature, ILogSink log) =>
-        Placeholder(feature, "m5-examine-name-tables", "the creature window was given no dat name tables (ExamineCreatureContext.Names); wire ExamineNameTables", log);
+    // A host without dats gives the window no name tables (the shell wires ExamineNameTables whenever it has the dats' EnumMapper names).
+    private static string NoTables(string feature, ILogSink log)
+    {
+        Todo(log, "m5-examine-name-tables", "the creature window was given no dat name tables (ExamineCreatureContext.Names): this host has no dats");
+        return feature + ": not known without the dats";
+    }
 
-    private static string Placeholder(string feature, string todo, string text, ILogSink log)
+    // A placeholder line says on screen why it is one ("Character title: not in the language dat"), as NoTables does.
+    private static string Placeholder(string feature, string why, string todo, string text, ILogSink log)
     {
         Todo(log, todo, text);
-        return feature + ": not in Lifestone M5";
+        return feature + ": " + why;
     }
 
     private static void Todo(ILogSink log, string name, string text) => log.Warn("retailui", $"placeholder: TODO({name}): {text}");

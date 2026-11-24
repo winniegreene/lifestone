@@ -32,12 +32,33 @@ public sealed partial class AutopilotHost
     /// <summary>The seconds after the desk opens whose worst frame is logged at close.</summary>
     private const double SteerFrameWatchAfterSeconds = 3;
 
+    /// <summary>
+    /// <c>TODO(m7-log-flush-s)</c>, the owner's decided default (docs/instructions.md section 14, default 6: 2 s): how often the spool's thread flushes the log file, so the MCP's
+    /// log tool reads lines seconds old. The game thread never flushes for it: an Info line otherwise reaches the disk only when the 4 KB buffer fills or a warning flushes it.
+    /// </summary>
+    internal const double LogFlushSeconds = 2;
+
+    /// <summary>M7 slice S4 (decision E10): why the runner holds desk items when this run has no desk at all.</summary>
+    private const string NoDeskThisRun = "no desk in this run";
+
+    /// <summary>
+    /// M7 slice S4 (the review, desk-spool#2): why the runner holds the desk items a book brought back when this run's desk takes no command orders (the orders switch off, observe-only or not): the desk would neither
+    /// follow a model's saved order nor take its cancel, so they wait <c>held:desk-closed</c> for their life. A person's chat items are not desk items and are not held.
+    /// </summary>
+    private const string NoCommandOrdersThisRun = "this run takes no command orders: start it with --autopilot-steer-orders=on";
+
+    /// <summary>M7 slice S4 (the review, host-threads#6): why a faulted desk stays closed for the process when its spool's thread did not stop within <see cref="SteerCloseMilliseconds"/>.</summary>
+    private const string SteerThreadLeft = "its spool's thread did not stop when asked, so it is closed for this run (two spool threads must never work one inbox)";
+
     private string? _steerFolder;
     private DateTimeOffset _steerClientStarted;
     private OrderDesk? _desk;
     private SteerSpool? _spool;
     private Thread? _steerThread;
-    private volatile bool _steerStop;
+    private SteerLoopStop? _steerStop;
+    private Thread? _steerThreadLeft; // M7 slice S4 (the review): a spool thread that did not stop within its bound; no reopen starts while it lives
+    private readonly DeskReopen _steerReopen = DeskReopen.FromLimits();
+    private OrderDesk? _steerFaultNoted;
     private double _steerInWorldAt = double.NaN;
     private double _steerOpenedAt = double.NaN;
     private double _steerWorstBeforeMs;
@@ -54,23 +75,32 @@ public sealed partial class AutopilotHost
     /// <summary>The steer desk, or null when the option is absent or the desk has not opened (the checks read it).</summary>
     internal OrderDesk? Desk => _desk;
 
+    /// <summary>
+    /// The desk's options. M7 slice S4: the boot is taken in <c>Setup</c> (with or without a desk), and with no desk at all, or a desk that takes no command orders (the review), the runner holds the desk items a book
+    /// brought back (<c>held:desk-closed</c>).
+    /// </summary>
     private void SetupSteer(AutopilotHostOptions hostOptions)
     {
         if (hostOptions.SteerDirectory is not { } path)
         {
+            SetDeskClosed(NoDeskThisRun);
             return;
         }
 
         if (!Lifestone.Client.Diagnostics.OutputPaths.TryResolve(path, Diagnostics.ScreenshotWriter.RepositoryRoot, out var full, out var problem))
         {
             Log.Error(LogCategory, $"autopilot: --autopilot-steer-dir {problem}; no desk is opened");
+            SetDeskClosed(NoDeskThisRun + " (the steer folder cannot be used)");
             return;
         }
 
         _steerFolder = full;
         _steerObserveOnly = hostOptions.SteerObserveOnly;
         _steerOrders = hostOptions.SteerOrders;
-        _steerClientStarted = DateTimeOffset.UtcNow;
+        if (!_steerOrders)
+        {
+            SetDeskClosed(NoCommandOrdersThisRun); // a previous run's saved model orders wait for their life; with orders on (observe-only or not) nothing is held
+        }
     }
 
     /// <summary>One frame of the desk: opens it once the character has been in the world for <see cref="SteerOpenDelaySeconds"/> (the server must be on this computer), then answers what the spool read.</summary>
@@ -99,9 +129,17 @@ public sealed partial class AutopilotHost
             {
                 OpenSteer(session);
             }
+            else if (!_desk.Open && SteerReopenDue(session))
+            {
+                ReopenSteer(session); // M7 slice S4: the one reopen after a fault (owner decision 8)
+            }
 
             _desk?.Tick(session, _logic);
-            if (_desk is { Open: false })
+            if (_desk is { Open: false, ClosedByFault: true } faulted && !ReferenceEquals(faulted, _steerFaultNoted))
+            {
+                NoteDeskFault(faulted, faulted.ClosedWhy ?? "a fault", session.Clock.Now); // the spool gave up: the desk closed itself
+            }
+            else if (_desk is { Open: false })
             {
                 StopSteerThread();
             }
@@ -109,9 +147,9 @@ public sealed partial class AutopilotHost
         catch (Exception e) when (LegFaultGuard.Guards(e))
         {
             Log.Error(LogCategory, $"autopilot steer: the desk faulted ({e.GetType().Name}: {e.Message}); the run carries on");
-            _desk?.Close($"desk fault: {e.GetType().Name}", null);
-            _steerFolder = null;
-            StopSteerThread();
+            var why = $"desk fault: {e.GetType().Name}";
+            _desk?.Close(why, null);
+            NoteDeskFault(_desk, why, session.Clock.Now); // a throw in the reopen itself is the desk's second fault
         }
 
         var ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -156,6 +194,44 @@ public sealed partial class AutopilotHost
         return session.Clock.Now - _steerInWorldAt >= SteerOpenDelaySeconds;
     }
 
+    /// <summary>M7 slice S4: the closed desk's reopen is due (its delay passed) and the character is in the world, so the reopen's first work stays out of a login, as the first open's does.</summary>
+    private bool SteerReopenDue(IGameSessionView session) => _steerReopen.Due(session.Clock.Now) && Lifestone.Client.Session.RetailChecks.KeepAcrossLogins.InWorld(session);
+
+    /// <summary>
+    /// M7 slice S4 (owner decision 8; the checklist's B28 and E17): a desk closed by a fault. Its thread stops and the runner holds the desk items not yet started (<c>held:desk-closed</c>; the active one finishes); the desk opens
+    /// again once, <c>InstructionLimits.DeskReopenDelay</c> later. A fault after that, or one with no desk to hand over (the open itself), closes the desk for the process, and the runner's hold stays. The review: so does
+    /// a fault whose spool thread did not stop within <see cref="SteerCloseMilliseconds"/> (two spool threads must never work one inbox), and the reopen reads the dead spool only after its thread stopped.
+    /// </summary>
+    /// <param name="desk">The desk that faulted, or null when it faulted before it existed.</param>
+    /// <param name="why">The fault, in words.</param>
+    /// <param name="now">The session's clock.</param>
+    private void NoteDeskFault(OrderDesk? desk, string why, double now)
+    {
+        StopSteerThread(out var stopped);
+        _steerFaultNoted = desk;
+        _steerReopen.Faulted(now, stopped);
+        if (desk is null || _steerReopen.ClosedForGood)
+        {
+            _steerFolder = null; // closed for the process: TickSteer returns at once from now on
+            SetDeskClosed(stopped ? $"the desk faulted ({why}) and is closed for this run" : $"the desk faulted ({why}) and {SteerThreadLeft}");
+            Log.Error(LogCategory, $"autopilot steer: the desk is closed for this run after {_steerReopen.Faults} fault(s){(stopped ? string.Empty : $" ({SteerThreadLeft}; it was given {SteerCloseMilliseconds} ms)")} (TODO(m7-desk-reopens): {_steerReopen.Reopens} reopen(s) a run); desk items not yet started wait held:desk-closed until their life ends");
+        }
+        else
+        {
+            SetDeskClosed($"the desk faulted ({why}); it opens again {_steerReopen.DelaySeconds:0} s after the fault");
+            Log.Warn(LogCategory, $"autopilot steer: the desk opens again {_steerReopen.DelaySeconds:0} s after its fault (TODO(m7-desk-reopen-s); TODO(m7-desk-reopens): {_steerReopen.Reopens} reopen(s) a run); desk items not yet started wait held:desk-closed, the active one finishes");
+        }
+    }
+
+    /// <summary>M7 slice S4: tells the runner why the desk cannot follow desk items now (null: it can again).</summary>
+    private void SetDeskClosed(string? why)
+    {
+        if (_orders is { } orders)
+        {
+            orders.DeskClosed = why;
+        }
+    }
+
     private void OpenSteer(IGameSessionView session)
     {
         var folder = _steerFolder!;
@@ -163,6 +239,7 @@ public sealed partial class AutopilotHost
         {
             Log.Error(LogCategory, "autopilot steer: the session's server is not on this computer; no desk is opened");
             _steerFolder = null;
+            SetDeskClosed(NoDeskThisRun + " (the session's server is not on this computer)");
             return;
         }
 
@@ -175,19 +252,67 @@ public sealed partial class AutopilotHost
         {
             Log.Error(LogCategory, $"autopilot steer: the run folder cannot be made ({e.GetType().Name}); no desk is opened");
             _steerFolder = null;
+            SetDeskClosed(NoDeskThisRun + " (the run folder cannot be made)");
             return;
         }
 
-        var build = typeof(AutopilotHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
-        var margin = _jobOptions?.Buff?.RebuffMarginSeconds ?? BuffOptions.DefaultRebuffMarginSeconds;
-        var spool = new SteerSpool(disk, _steerClientStarted);
+        // M7 slice S4: the start sweep leaves the book's desk ids (decision E11), and the desk adopts the book's desk entries: it follows them again and posts each one's report once.
+        var spool = new SteerSpool(disk, _steerClientStarted, keep: _orders?.BookDeskIds);
         _spool = spool;
         _steerCamera = new SteerCamera(this, System.IO.Path.Combine(folder, "shots"));
-        _desk = new OrderDesk(spool, System.IO.Path.GetFileName(folder.TrimEnd('/', '\\')), build, margin, _steerTimers, GodotLogSink.Instance, startedBy => Press(startedBy), disk.ReadOverlay(), WithdrawSteerPress, _steerObserveOnly, _steerCamera, _orders, _steerOrders);
+        _desk = NewDesk(spool, disk, folder, DeskHandover.FromEntries(_orders?.BookDeskEntries ?? []));
         _steerOpenedAt = session.Clock.Now;
-        _steerThread = new Thread(() => SteerLoop(spool)) { IsBackground = true, Name = "autopilot-steer" };
+        StartSteerThread(spool);
+        Log.Info(LogCategory, "autopilot steer: the desk is open", ("folder", System.IO.Path.GetRelativePath(Diagnostics.ScreenshotWriter.RepositoryRoot, folder).Replace('\\', '/')), ("build", SteerBuild), ("observe_only", _steerObserveOnly), ("orders", _steerOrders), ("boot", _steerClientStarted.ToUnixTimeMilliseconds()), ("kept_ids", _orders?.BookDeskIds.Count ?? 0));
+    }
+
+    /// <summary>
+    /// M7 slice S4 (decision E17): the desk's one reopen after a fault. The closed desk hands over what it followed (its orders, the ids it answered, its event and picture sequences); a new spool over new files makes no start
+    /// sweep and treats the answered ids as duplicates; a new desk follows the same orders and goes on with the same sequences; a new thread with its own stop flag runs the same loop. The runner's desk items are released
+    /// (in a run that takes no command orders they stay held). The review: the dead spool's writes it never made (<see cref="SteerSpool.Unwritten"/>) go to the new spool; they are read here, after its thread stopped
+    /// (<see cref="NoteDeskFault"/> leaves no reopen otherwise).
+    /// </summary>
+    private void ReopenSteer(IGameSessionView session)
+    {
+        var folder = _steerFolder!;
+        if (!OrderDesk.ServerIsLocal(session))
+        {
+            Log.Error(LogCategory, "autopilot steer: the session's server is not on this computer; the desk stays closed for this run");
+            _steerFolder = null;
+            SetDeskClosed("the desk is closed for this run (the session's server is not on this computer)");
+            return;
+        }
+
+        _steerReopen.Reopened(); // spent first: a throw below is the desk's second fault, never a second reopen
+        var handover = _desk!.Handover();
+        var carry = _spool!.Unwritten(); // the dead spool's thread has stopped: what it never wrote is read once, now
+        var disk = new SteerDiskFiles(folder);
+        var spool = new SteerSpool(disk, _steerClientStarted, seen: handover.Answered, recover: false, carry: carry);
+        _spool = spool;
+        _desk = NewDesk(spool, disk, folder, handover);
+        _steerOpenedAt = session.Clock.Now;
+        StartSteerThread(spool);
+        SetDeskClosed(_steerOrders ? null : NoCommandOrdersThisRun);
+        Log.Info(LogCategory, "autopilot steer: the desk is open again after its fault (its one reopen)", ("faults", _steerReopen.Faults), ("answered_ids", handover.Answered.Count), ("carried_writes", carry.Writes.Count), ("carried_sweep_owed", !carry.Swept), ("events_seq", handover.EventsSeq), ("picture_seq", handover.PictureSeq), ("boot", _steerClientStarted.ToUnixTimeMilliseconds()));
+    }
+
+    /// <summary>The build's version, as the desk's picture names it.</summary>
+    private static string SteerBuild => typeof(AutopilotHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
+    /// <summary>A desk over <paramref name="spool"/>, handed <paramref name="handover"/> (the book's desk entries at the first open, the closed desk's at a reopen).</summary>
+    private OrderDesk NewDesk(SteerSpool spool, SteerDiskFiles disk, string folder, DeskHandover handover)
+    {
+        var margin = _jobOptions?.Buff?.RebuffMarginSeconds ?? BuffOptions.DefaultRebuffMarginSeconds;
+        return new OrderDesk(spool, System.IO.Path.GetFileName(folder.TrimEnd('/', '\\')), SteerBuild, margin, _steerTimers, GodotLogSink.Instance, startedBy => Press(startedBy), disk.ReadOverlay(), WithdrawSteerPress, _steerObserveOnly, _steerCamera, _orders, _steerOrders, _steerClientStarted.ToUnixTimeMilliseconds(), handover: handover);
+    }
+
+    /// <summary>The spool's thread, with its own stop flag (M7 slice S4: a reopen starts a second thread, so the flag is the loop's, never the host's, and an old loop's stop never stops the new one).</summary>
+    private void StartSteerThread(SteerSpool spool)
+    {
+        var stop = new SteerLoopStop();
+        _steerStop = stop;
+        _steerThread = new Thread(() => SteerLoop(spool, stop)) { IsBackground = true, Name = "autopilot-steer" };
         _steerThread.Start();
-        Log.Info(LogCategory, "autopilot steer: the desk is open", ("folder", System.IO.Path.GetRelativePath(Diagnostics.ScreenshotWriter.RepositoryRoot, folder).Replace('\\', '/')), ("build", build), ("observe_only", _steerObserveOnly), ("orders", _steerOrders));
     }
 
     /// <summary>Takes back a press the desk made that is still waiting for the journey's parts.</summary>
@@ -200,20 +325,28 @@ public sealed partial class AutopilotHost
         }
     }
 
-    private void SteerLoop(SteerSpool spool)
+    private void SteerLoop(SteerSpool spool, SteerLoopStop stop)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        var lastFlush = 0.0;
         try
         {
-            while (!_steerStop)
+            while (!stop.Requested)
             {
                 spool.Step(clock.Elapsed.TotalSeconds);
                 _steerCamera?.SaveWaiting();
+                if (clock.Elapsed.TotalSeconds - lastFlush >= LogFlushSeconds)
+                {
+                    lastFlush = clock.Elapsed.TotalSeconds;
+                    FlushLogFromSpool();
+                }
+
                 Thread.Sleep(SteerTurnMilliseconds);
             }
 
             spool.Step(clock.Elapsed.TotalSeconds); // what the desk posted as it closed
             _steerCamera?.SaveWaiting();
+            FlushLogFromSpool();
         }
         catch (Exception e) when (LegFaultGuard.Guards(e))
         {
@@ -221,14 +354,69 @@ public sealed partial class AutopilotHost
         }
     }
 
-    private void StopSteerThread()
+    /// <summary>
+    /// M7 slice S2: the log file's flush, on the spool's thread (it takes the log's file lock for one buffered write, so the game thread never pays for it). A flush that fails is
+    /// noted once and the desk carries on: a full disk must not close steering.
+    /// </summary>
+    private void FlushLogFromSpool()
     {
-        _steerStop = true;
+        try
+        {
+            Log.FlushFile();
+        }
+        catch (Exception e) when (e is System.IO.IOException or ObjectDisposedException or UnauthorizedAccessException)
+        {
+            if (!_steerFlushFailed)
+            {
+                _steerFlushFailed = true;
+                try
+                {
+                    // A warning flushes the same file, so on a full disk the note itself can throw: it is tried once and dropped, and the desk carries on either way.
+                    Log.Warn(LogCategory, $"autopilot steer: the log flush on the spool's thread failed ({e.GetType().Name}); it is tried again every {LogFlushSeconds:0.#} s and not noted again");
+                }
+                catch (Exception again) when (again is System.IO.IOException or ObjectDisposedException or UnauthorizedAccessException)
+                {
+                    GD.PushWarning($"[autopilot steer] the log flush failed ({e.GetType().Name}) and so did its note ({again.GetType().Name})");
+                }
+            }
+        }
+    }
+
+    private volatile bool _steerFlushFailed;
+
+    private void StopSteerThread() => StopSteerThread(out _);
+
+    /// <summary>
+    /// Stops the spool's thread, waiting <see cref="SteerCloseMilliseconds"/> at most. M7 slice S4 (the review, host-threads#6): a thread that does not stop in that bound (a file call under way) is kept and named in the log,
+    /// and <paramref name="stopped"/> is false while it lives, so no reopen starts a second spool thread beside it.
+    /// </summary>
+    private void StopSteerThread(out bool stopped)
+    {
+        _steerStop?.Request();
         if (_steerThread is { } thread)
         {
-            thread.Join(SteerCloseMilliseconds);
+            if (!thread.Join(SteerCloseMilliseconds))
+            {
+                _steerThreadLeft = thread;
+                Log.Warn(LogCategory, $"autopilot steer: the spool's thread did not stop within {SteerCloseMilliseconds} ms (a file call under way); it is left to end by itself, and no second spool thread starts while it lives");
+            }
+
             _steerThread = null;
         }
+
+        stopped = _steerThreadLeft is not { IsAlive: true };
+    }
+
+    /// <summary>M7 slice S4: one spool loop's stop flag (a reopen's thread gets its own; the host's old flag was never reset, so no second thread could run).</summary>
+    private sealed class SteerLoopStop
+    {
+        private volatile bool _requested;
+
+        /// <summary>True once the loop is asked to end.</summary>
+        public bool Requested => _requested;
+
+        /// <summary>Asks the loop to end after its turn.</summary>
+        public void Request() => _requested = true;
     }
 
     private void CloseSteer()

@@ -251,7 +251,27 @@ public sealed class ServerConfirmationTests
         using var confirmation = new ServerConfirmation(scene.Manager, new View(r.H));
 
         Assert.Equal([(1u, 0x40u), (4u, 0x41u)], confirmation.Questions);
-        Assert.Single(scene.Log.Lines, static l => l.Contains("TODO(g6-confirm-social)", StringComparison.Ordinal));
+        Assert.Equal(2, scene.Log.Lines.Count(static l => l.Contains("TODO(g6-confirm-social)", StringComparison.Ordinal))); // once per unclaimed type (retail-gap S08)
+    }
+
+    [Fact]
+    public void A_claimed_type_moves_its_open_question_to_the_claimant_and_is_not_shown_again()
+    {
+        // Retail-gap S08 (one shape with S07): the fellowship tab claims type 4; its open dialog is withdrawn with no answer and the question handed over.
+        var r = new WorldActionRig();
+        Ask(r, 4, 0x41, "Join the fellowship?");
+        var scene = DialogFactoryTests.Scene();
+        using var confirmation = new ServerConfirmation(scene.Manager, new View(r.H));
+        Assert.Equal([(4u, 0x41u)], confirmation.Questions);
+
+        var handed = confirmation.ClaimType(4, "gmFellowshipUI");
+        Assert.Equal([(0x41u, "Join the fellowship?")], handed);
+        Assert.Empty(confirmation.Questions);
+        Assert.Equal(0, confirmation.Answered);
+        Assert.Equal("gmFellowshipUI", confirmation.ClaimedBy(4));
+        Ask(r, 4, 0x42, "Again?");
+        Assert.Empty(confirmation.Questions);
+        Assert.Empty(r.H.Net.Of(FakeSendKind.ConfirmationResponse));
     }
 
     private sealed class View(ActionHarness h) : IGameSessionView
@@ -270,4 +290,29 @@ public sealed class ServerConfirmationTests
 
         public LinkStats Link => default;
     }
+
+    // Retail-gap S07: a window claims its type (the allegiance tab type 1, the fellowship tab type 4).
+    [Fact]
+    public void A_claimed_type_is_not_shown_an_open_one_is_withdrawn_unanswered_and_others_stay()
+    {
+        var r = new WorldActionRig();
+        var scene = DialogFactoryTests.Scene();
+        using var confirmation = new ServerConfirmation(scene.Manager, new View(r.H));
+
+        Ask(r, 1, 0x31, "Hopeful");
+        Ask(r, 7, 0x32, "Really?");
+        Assert.Equal(2, confirmation.Open);
+
+        var claimed = confirmation.ClaimType(1, "gmAllegianceUI");
+        Assert.Equal([(0x31u, "Hopeful")], claimed);
+        Assert.Equal([(7u, 0x32u)], confirmation.Questions);
+        Assert.Contains(1u, confirmation.ClaimedTypes);
+        r.Tick();
+        Assert.Empty(r.H.Net.Of(FakeSendKind.ConfirmationResponse)); // withdrawn with no answer
+
+        Done(r, 1, 0x31);
+        Ask(r, 1, 0x33, "Another");
+        Assert.Equal([(7u, 0x32u)], confirmation.Questions); // a claimed type is the window's
+    }
+
 }

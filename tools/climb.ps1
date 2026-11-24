@@ -16,7 +16,9 @@
     the way the gate does (tools\lib\GateHost.psm1: one child process holding SetThreadExecutionState, ended in the finally; no setting is changed). Account test and the character Winnie only (M6 D7).
 
 .PARAMETER Minutes
-    The level up job's duration stop rule in minutes (--autopilot-minutes). Default 60.
+    The level up job's duration stop rule in minutes (--autopilot-minutes). Default 0: no time rule, so the run ends at
+    -TargetLevel or a stop (the owner, 2026-11-23: a sprint has no time cap). The game keeps a timeout all the same
+    (CLAUDE.md, "Running Godot"): with no time rule it is a week, the option's 10080 minutes, plus the walk home.
 
 .PARAMETER TargetLevel
     The level up job's level stop rule (--autopilot-level). Default 10.
@@ -65,7 +67,8 @@
 
 .PARAMETER HoldGrounds
     Grounds held for the session (M6 14; default none): passes --autopilot-hold-grounds=<key,key> to the level up job, whose every way out then holds each by name (a crossing given up) and hunts the rung's other ground or the
-    rung before it. For a ground found unsafe live until its cause is fixed (the Tusker Armory after the death of 2026-11-14).
+    rung before it. For a ground found unsafe live until its cause is fixed (the Tusker Armory after the death of 2026-11-14). Since M6 barracks and armory (the owner's decision, 2026-11-21) the Tusker
+    Armory is the rung from level 50: holding tusker-armory keeps her on the Barracks from 50 on; tusker-holding is the Armory's alternate (docs\session.md section 125).
 
 .PARAMETER RungHoldsReport
     Passes --autopilot-rung-holds=report to the level up job (M6 holding at 60, the owner 2026-11-20: the only thing that should stop her is her level; default hold): the rungs' gates, the grounds' approach checks and the vitae
@@ -74,6 +77,11 @@
 .PARAMETER NoVilla
     Passes --autopilot-villa=off to the level up job (M6 villa, default on): no writ stones, lockpick, purchase, storage or rent steps at the town trips. For a character
     about to be rebuilt (the owner, 2026-11-16: the rebuild tosses everything), whose villa steps would only spend her hunting time.
+
+.PARAMETER Finish
+    The end goals the level stop waits for (default none): passes --autopilot-finish=<list> to the level up job. The list names wand (the Atlan wand's errand), villa (the purchase of her house) and turn-ins (a held trophy
+    that is due, a kill task whose kills are complete), or all. While a named goal is open, -TargetLevel does not stop the run: the wand and the villa stay open until they are done (a failure only sets a step aside for
+    one buff cycle), and only a goal the stop level puts out of reach is closed, with a warning at the run's start. A held trophy alone holds nothing: the stop's way home hands it in. A stop request and -Minutes stop the run as always (docs\session.md section 213). Not with -DenRun or -DenRunRehearse.
 
 .PARAMETER DenRun
     The den run's order (M6 item 14, off by default): passes --autopilot-den-run to the level up job, which then does one thing and stops: the trip home with its sale, the buff bot (the word all), her own pass, one run to the Black
@@ -90,7 +98,7 @@
 
 .PARAMETER Record
     Records the game window to video during step 3 (the hero cut; off by default), the way tools\soak.ps1 -Record does, through tools\WindowCapture.psm1: ffmpeg's gfxcapture source on the game window itself, never a screen
-    region (a window on top is not recorded). Needs ffmpeg 8 or later on PATH; without it, or without gfxcapture, the script refuses before anything starts. Adds --video-sync-marker and the hero cut's screen to step 3's game arguments: --clean-hud (no diagnostic text), --video-chat (the main chat 0.37 of the window tall, 400 at 1080, and as wide as it can be short of her), --video-timer=<TargetLevel> (the clock since her creation, under the indicators, stopping at the target level) and --video-cantrip-look (each ideal great cantrip she loots looked at in the examine window with the paper doll and packs up, 3 s). The window is
+    region (a window on top is not recorded). Needs ffmpeg 8 or later on PATH; without it, or without gfxcapture, the script refuses before anything starts. Adds --video-sync-marker and the hero cut's screen to step 3's game arguments: --clean-hud (no diagnostic text), --video-chat (the main chat 0.37 of the window tall, 400 at 1080, and as wide as it can be short of her), --video-timer=<TargetLevel> (the clock since her creation, under the indicators, stopping at the target level) and --video-cantrip-look (each ideal great cantrip she loots looked at in the examine window with the paper doll and packs up, 3 s). The game plays at 1920x1080, as a -SteerRun run does. The window is
     this run's Godot window (its command line holds --video-sync-marker), found after step 3 starts; if none appears within 180 s the run goes on unrecorded. Files: rec-NNN.ts (MPEG-TS: a crash loses nothing already
     written), segments.csv, record.txt and ffmpeg.log in -RecordDir. Steps 1 and 2 are headless and are not recorded. -PlanOnly prints the recording plan (no window exists then, so the window handle is a placeholder).
 
@@ -122,8 +130,8 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateRange(1, 10080)]
-    [int] $Minutes = 60,
+    [ValidateRange(0, 10080)]
+    [int] $Minutes = 0,
     [ValidateRange(1, 275)]
     [int] $TargetLevel = 10,
     [switch] $SkipCreate,
@@ -141,6 +149,8 @@ param(
     [string] $HoldGrounds = '',
     [string] $StartQuest = '',
     [switch] $NoVilla,
+    [ValidatePattern('^(none|all|(wand|villa|turn-ins)(,(wand|villa|turn-ins))*)$')]
+    [string] $Finish = 'none',
     [switch] $RungHoldsReport,
     [switch] $DenRun,
     [switch] $DenRunRehearse,
@@ -164,13 +174,15 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $pwshExe = (Get-Process -Id $PID).Path
 Import-Module (Join-Path $PSScriptRoot 'lib\Climb.psm1') -Force -DisableNameChecking
-$playTimeout = $Minutes * 60 + 900   # the stop rule fires at a safe point; the rest is the walk home and the log off
+$timeoutMinutes = if ($Minutes -gt 0) { $Minutes } else { 10080 }   # no time rule: the game's timeout is --autopilot-minutes' maximum, a week
+$playTimeout = $timeoutMinutes * 60 + 900   # the stop rule fires at a safe point; the rest is the walk home and the log off
+$minutesText = if ($Minutes -gt 0) { "$Minutes" } else { 'none' }
 if ($Quests -and $NoQuests) { Write-Host '[climb] REFUSED: -Quests is a selection and -NoQuests the sprint: give one of them'; exit 1 }
 if (-not $Record -and ($RecordDir -or $PSBoundParameters.ContainsKey('RecordSegmentSeconds'))) { Write-Host '[climb] REFUSED: -RecordDir and -RecordSegmentSeconds are read only with -Record'; exit 1 }
 if ($OneWindow -and $SkipCreate) { Write-Host '[climb] REFUSED: -OneWindow is the whole run from the climber''s re-creation; -SkipCreate resumes an existing climber: give one of them'; exit 1 }
 if (-not $OneWindow -and $PSBoundParameters.ContainsKey('CreationPace')) { Write-Host '[climb] REFUSED: -CreationPace is read only with -OneWindow'; exit 1 }
 $oneWindowTimeout = $playTimeout + $HeadlessTimeoutSeconds   # -OneWindow: the creation and the start-up journey run before the level up job in the same process
-$commands = Get-ClimbCommands -Minutes $Minutes -TargetLevel $TargetLevel -PlayTimeoutSeconds $playTimeout -NoLoot:$NoLoot -NoQuests:$NoQuests -Quests $Quests -NoBuffBot:$NoBuffBot -Climber $Climber -SteerRun $SteerRun -NoOrders:$NoOrders -DenRun:$DenRun -DenRunRehearse:$DenRunRehearse
+$commands = Get-ClimbCommands -Minutes $Minutes -TargetLevel $TargetLevel -PlayTimeoutSeconds $playTimeout -NoLoot:$NoLoot -NoQuests:$NoQuests -Quests $Quests -NoBuffBot:$NoBuffBot -Climber $Climber -SteerRun $SteerRun -NoOrders:$NoOrders -Record:$Record -DenRun:$DenRun -DenRunRehearse:$DenRunRehearse
 
 function ConvertTo-ClimbArgumentString([string[]] $Arguments) {
     # One command-line string: an argument with a space is double-quoted (none holds a quote).
@@ -213,6 +225,18 @@ if ($NoVilla) {
     $commands.LevelUp = $levelUp
     Write-Host '[climb] villa: off (-NoVilla: no villa steps at the town trips)'
 }
+if ($Finish -ne 'none') {
+    if ($DenRun -or $DenRunRehearse) { Write-Host '[climb] REFUSED: -Finish is the level up job''s own loop; the den run is a task of its own'; exit 1 }
+    $finishWords = @($Finish -split ',')
+    if (@($finishWords | Sort-Object -Unique).Count -ne $finishWords.Count) { Write-Host "[climb] REFUSED: -Finish $Finish names a goal twice; the game refuses the option"; exit 1 }
+    $levelUp = @($commands.LevelUp)
+    $at = -1
+    for ($i = 0; $i -lt $levelUp.Count; $i++) { if ($levelUp[$i] -like '-GameArgs:*') { $at = $i } }
+    if ($at -lt 0) { Write-Host '[climb] REFUSED: the level up command has no -GameArgs: to add --autopilot-finish to'; exit 1 }
+    $levelUp[$at] += " --autopilot-finish=$Finish"
+    $commands.LevelUp = $levelUp
+    Write-Host "[climb] finish: $Finish (-Finish: the level stop waits while a named goal is open and can still move)"
+}
 
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot ('cache\m6\climb\' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')) }
 if ($Record) {
@@ -242,7 +266,7 @@ if ($OneWindow) {
 }
 
 if ($PlanOnly) {
-    Write-Host "[climb] plan: character $Climber, minutes=$Minutes target_level=$TargetLevel loot=$(if ($NoLoot) { 'off (-NoLoot)' } else { 'on' }) quests=$(if ($NoQuests) { 'off (-NoQuests, the sprint)' } elseif ($Quests) { "$Quests (-Quests, the selection)" } else { 'on' }) buff_bot=$(if ($NoBuffBot) { 'off (-NoBuffBot)' } else { 'on' })$(if ($DenRun) { ' den_run=on (-DenRun: the order; the level rule is not read)' })$(if ($SkipCreate) { ', steps 1-2 skipped (-SkipCreate)' })"
+    Write-Host "[climb] plan: character $Climber, minutes=$minutesText target_level=$TargetLevel loot=$(if ($NoLoot) { 'off (-NoLoot)' } else { 'on' }) quests=$(if ($NoQuests) { 'off (-NoQuests, the sprint)' } elseif ($Quests) { "$Quests (-Quests, the selection)" } else { 'on' }) buff_bot=$(if ($NoBuffBot) { 'off (-NoBuffBot)' } else { 'on' })$(if ($DenRun) { ' den_run=on (-DenRun: the order; the level rule is not read)' })$(if ($SkipCreate) { ', steps 1-2 skipped (-SkipCreate)' })"
     if (-not $NoBuild) { Write-Host '[climb] build: dotnet build Lifestone.slnx --disable-build-servers -nologo' }
     if ($OneWindow) {
         Write-Host "[climb] one window: pwsh $(ConvertTo-ClimbArgumentString $commands.OneWindow)"
@@ -298,7 +322,7 @@ $runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot
 Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib\LifestoneServer.psm1') -Force -DisableNameChecking
 $state = Get-LsBackendState (Get-LsConfig)
 if (-not ([bool]$state.Ace -and [bool]$state.ModReady)) { Stop-Climb 'the backend is not up with the Lifestone mod ready; the lead starts it (this script never starts or stops it)' }
-Write-Climb "[climb] start out=$OutDir minutes=$Minutes target_level=$TargetLevel skip_create=$([bool]$SkipCreate) one_window=$([bool]$OneWindow) quests=$(if ($NoQuests) { 'off' } elseif ($Quests) { $Quests } else { 'on' }) buff_bot=$(if ($NoBuffBot) { 'off' } else { 'on' })"
+Write-Climb "[climb] start out=$OutDir minutes=$minutesText target_level=$TargetLevel skip_create=$([bool]$SkipCreate) one_window=$([bool]$OneWindow) quests=$(if ($NoQuests) { 'off' } elseif ($Quests) { $Quests } else { 'on' }) buff_bot=$(if ($NoBuffBot) { 'off' } else { 'on' })"
 if ($SteerRun) {
     # The clean way to end a watched run early: the game looks for this file every 5 s. One left from an earlier run would end this one at once.
     $stopFile = Join-Path $repoRoot "cache\avatar\$SteerRun\stop"

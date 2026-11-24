@@ -16,13 +16,13 @@ namespace Lifestone.Client.RetailUi.Toolbar;
 /// <item>The seven <b>panel buttons</b> (social, spell management, skill management, quest management, map, options, inventory) have no handler in retail's toolbar: each is a button whose click action (property 0x12)
 /// is the input action that toggles its page of the panel host (<c>UIElementManager::DoVisibilityToggleAction</c>, 11.6096 0x0045B740). Lifestone keeps that, and <see cref="Panels.GamePanelHost"/> answers the page that opens.</item>
 /// <item>The <b>action buttons</b> are heard here (<c>gmToolbarUI::ListenToElementMessage</c>, 11.6096 0x004BFB20): the four combat-mode buttons call <c>ToggleCombatMode</c>, Examine calls
-/// <c>ClientUISystem::ExamineObject</c> (or asks for a target) and Use calls <c>ItemHolder::UseObject</c> (or asks for a target). Use uses the selected object through the action layer (nothing happens without a selection, R10). <b>M3 3.2:</b> the combat buttons
+/// <c>ClientUISystem::ExamineObject</c> (or asks for a target) and Use calls <c>ItemHolder::UseObject</c> (or asks for a target). Use uses the selected object through the item use (<c>ItemHolder::UseObject</c>), or with nothing selected enters the use mode. <b>M3 3.2:</b> the combat buttons
 /// change the combat mode through <see cref="IActionApi.SetCombatMode"/> (<see cref="CombatModeRules.Toggle"/>: <c>ClientCombatSystem::ToggleCombatMode</c>, 11.6096 0x0056D610, asks for the wielded weapon's mode from non-combat and for non-combat otherwise) and the layout's button for the current mode
 /// shows (<see cref="SetCombatModeButtons"/>). <b>M5 7 S6 (D136):</b> Examine examines the selected object (<c>ClientUISystem::ExamineObject</c> 11.6096 0x005657B0, the examine panel) or, with nothing selected, enters the examine target mode
 /// (<see cref="UiTargetMode"/>: the pointer changes and the next object clicked in the world or in an item list is examined), as retail's case 0x100001A5 does; it no longer opens the NotInM3 message.</item>
 /// </list>
 /// The selection display (name, health and mana meters) and the stack slider are built by <see cref="Selection.GameSelection"/>; the 18 shortcut slots (class 0x10000031) are the hotbar (<see cref="GameHotbar"/>, M4 3.2 h2): drawn from the
-/// shortcut model, used by the number keys and a click, a drag source and target.
+/// shortcut model, used by the number keys and a double click (a press selects; retail gap S09), a drag source and target.
 /// <para>
 /// <b>The panel buttons are one radio group</b> (M5 7 P7r, D148, <c>m5-8-toolbar-radio</c>). <c>gmToolbarUI::PostInit</c> (11.6096 0x004BF710) keeps each panel button with its panel id (property 0x10000029) in its button array, and
 /// <c>gmToolbarUI::RecvNotice_SetPanelVisibility</c> (11.6096 0x004BDF90; 11.4186 0x004BD300) answers the panel host's notice: the button of the panel shown enters Highlight (state 6) and the button of the panel hidden enters Normal (state 1).
@@ -214,12 +214,13 @@ public sealed class GameToolbar : IUiElementListener, IDisposable
 
     /// <summary>
     /// <c>gmToolbarUI::RecvNotice_SetCombatMode</c> (11.6096 0x004BE2A0): the button for <paramref name="mode"/> shows (0x10000192 non-combat, 0x10000193 melee, 0x10000194 missile, 0x10000195 magic) and the others hide.
-    /// The combat window (<see cref="Panels.GameCombatPanel"/>) calls it on <c>CombatModeChanged</c>, because the toolbar has no end of life to unsubscribe at. Retail also ghosts the shortcut slots that hold spells outside the
-    /// magic mode; the hotbar holds items only (a spell row is not drawn: <c>TODO(m4-shortcut-spell)</c>), so there is nothing to ghost (<c>TODO(m3-toolbar-shortcut-ghost)</c>).
+    /// The combat window (<see cref="Panels.GameCombatPanel"/>) calls it on <c>CombatModeChanged</c>, because the toolbar has no end of life to unsubscribe at. Retail also ghosts, in Magic mode, the number of every shortcut slot
+    /// that holds an object (the digit keys cast from the spell bar then); the hotbar draws that (<see cref="GameHotbar.SetCombatMode"/>; retail gap S09, the earlier reading "spells outside the magic mode" was a misread).
     /// </summary>
     public void SetCombatModeButtons(int mode)
     {
         _combatMode = mode;
+        Hotbar?.SetCombatMode(mode);
         var shown = mode switch { CombatModes.Melee => 1, CombatModes.Missile => 2, CombatModes.Magic => 3, _ => 0 };
         for (var i = 0; i < CombatButtonIds.Count; i++)
         {
@@ -232,25 +233,26 @@ public sealed class GameToolbar : IUiElementListener, IDisposable
     {
         if (message.MessageId == UiMessageIds.ButtonClick && message.Element.ElementId == UseButtonId)
         {
-            // The same Use the double click makes (docs/retail-ui.md section 21.7): the selection is used through the action layer. With nothing selected it does nothing, as retail's does.
+            // gmToolbarUI::ListenToElementMessage (11.6096 0x004BFB20) case 0x1000019D: ClientUISystem::UseObject (0x00565750) uses the selection through ItemHolder::UseObject (the item use the shell attaches;
+            // docs/retail-ui.md "Using one item on another"), or with nothing selected enters the use mode (TARGET_MODE_USE: the next object clicked is used).
             UseClicks++;
             var selected = SelectedSource?.Invoke() ?? 0;
-            if (selected != 0)
+            if (selected == 0)
             {
-                _context.Session.Actions.Use(selected, ActionSource.Ui);
+                _context.Manager.TargetMode.Set(UiTargetModeKind.Use);
+            }
+            else if (_context.Manager.ItemUse is { } use)
+            {
+                use.UseObject(selected);
             }
             else
             {
-                _context.Manager.Services.Log.Info("retailui", "the toolbar's Use button was pressed with nothing selected; nothing happens");
+                _context.Session.Actions.Use(selected, ActionSource.Ui); // no item use attached (a rig without the shell's panels): the plain use
             }
 
             return UiListenResult.Handled;
         }
 
-        if (message.MessageId is UiMessageIds.Click or UiMessageIds.DoubleClick && message.Param1 == UiMouseActions.Left && Hotbar is not null && Hotbar.HandleClick(message.Element))
-        {
-            return UiListenResult.Handled; // a left click on a shortcut slot uses it
-        }
 
         if (message.MessageId == UiMessageIds.ButtonClick && IsCombatButton(message.Element.ElementId))
         {

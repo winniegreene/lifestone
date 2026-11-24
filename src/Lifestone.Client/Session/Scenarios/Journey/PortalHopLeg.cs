@@ -94,7 +94,7 @@ internal abstract partial class TravelLeg
     /// <summary>A portal's true cell: an outdoor row's 0xLLLL0000 resolved to its land cell at <paramref name="at"/>.</summary>
     /// <param name="cell">The stored cell.</param>
     /// <param name="at">The landblock-local point.</param>
-    protected static uint CellAt(uint cell, Vector3 at) =>
+    protected internal static uint CellAt(uint cell, Vector3 at) =>
         (cell & 0xFFFF) < 0x100 ? CellIds.LandCellAt(LandblockCoord.FromId(cell), Math.Clamp(at.X, 0.01f, 191.99f), Math.Clamp(at.Y, 0.01f, 191.99f)) ?? cell : cell;
 
     /// <summary>
@@ -238,7 +238,7 @@ internal abstract partial class TravelLeg
             HopStep = key + ":walk";
             var (frontCell, front, frontBasis, frontWhy) = HopFront(portal, portalCell, from, frontKeep, FrontStands);
 
-            (frontCell, front) = FrontRoom(key, frontCell, front, out var inNoRoom);
+            (frontCell, front) = FrontRoom(key, frontCell, front, portal.Origin, out var inNoRoom);
             Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: front point 0x{frontCell:X8} ({front.X:0.0}, {front.Y:0.0}) front={frontBasis}{frontWhy}{(inNoRoom ? " in-no-room" : string.Empty)}"));
             string? facingFailure = null;
             string? walkFailure = null;
@@ -276,12 +276,12 @@ internal abstract partial class TravelLeg
                     // M6 14: the approach side was taken because the straight line from the start lies past the portal, but the walk there would cross the portal (the rooms come in from its facing side): the facing side once.
                     var here = S.State.Self.Position ?? from;
                     var (facingCell, facingAt, _) = FrontOf(portal, portalCell, here);
-                    (facingCell, facingAt) = FrontRoom(key, facingCell, facingAt, out _);
-                    Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: front point 0x{facingCell:X8} ({facingAt.X:0.0}, {facingAt.Y:0.0}) front={FrontBasisFacing} recovery=front-own-portal: the walk to the approach side would pass through {portal.Name}: {walkFailure}"));
+                    (facingCell, facingAt) = FrontRoom(key, facingCell, facingAt, portal.Origin, out var facingNoRoom);
+                    Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: front point 0x{facingCell:X8} ({facingAt.X:0.0}, {facingAt.Y:0.0}) front={FrontBasisFacing}{(facingNoRoom ? " in-no-room" : string.Empty)} recovery=front-own-portal: the walk to the approach side would pass through {portal.Name}: {walkFailure}"));
                     var ownFailure = walkFailure;
-                    walkFailure = null;
+                    walkFailure = facingNoRoom ? FrontInNoRoom(portal, facingAt) : null;
                     frontBasis = FrontBasisFacing;
-                    foreach (var h in Catching(FrontWalk(portal, facingCell, facingAt, $"to the front of {portal.Name} ({why}; front={FrontBasisFacing} recovery=front-own-portal)", life, frontKeep), f => walkFailure = f))
+                    foreach (var h in facingNoRoom ? Enumerable.Empty<ActionHandle?>() : Catching(FrontWalk(portal, facingCell, facingAt, $"to the front of {portal.Name} ({why}; front={FrontBasisFacing} recovery=front-own-portal)", life, frontKeep), f => walkFailure = f))
                     {
                         yield return h;
                     }
@@ -320,11 +320,11 @@ internal abstract partial class TravelLeg
                 // M6 4 w6a (TODO(m6-front-wall), T3a's note): the point on the facing side may stand in a wall of a Network room. One recovery: T2's point on the approach side, from where the body stands now.
                 var here = S.State.Self.Position ?? from;
                 var (approachCell, approach, _) = FrontOf(portal with { Facing = null }, portalCell, here);
-                (approachCell, approach) = FrontRoom(key, approachCell, approach, out _);
-                Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: front point 0x{approachCell:X8} ({approach.X:0.0}, {approach.Y:0.0}) front={FrontBasisApproach} recovery=front-wall: the walk to the facing side failed: {facingFailure}"));
+                (approachCell, approach) = FrontRoom(key, approachCell, approach, portal.Origin, out var approachNoRoom);
+                Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: front point 0x{approachCell:X8} ({approach.X:0.0}, {approach.Y:0.0}) front={FrontBasisApproach}{(approachNoRoom ? " in-no-room" : string.Empty)} recovery=front-wall: the walk to the facing side failed: {facingFailure}"));
                 outcome.FrontWall = true;
-                string? approachFailure = null;
-                foreach (var h in Catching(FrontWalk(portal, approachCell, approach, $"to the front of {portal.Name} ({why}; front={FrontBasisApproach} recovery=front-wall)", life, frontKeep), f => approachFailure = f))
+                var approachFailure = approachNoRoom ? FrontInNoRoom(portal, approach) : null;
+                foreach (var h in approachNoRoom ? Enumerable.Empty<ActionHandle?>() : Catching(FrontWalk(portal, approachCell, approach, $"to the front of {portal.Name} ({why}; front={FrontBasisApproach} recovery=front-wall)", life, frontKeep), f => approachFailure = f))
                 {
                     yield return h;
                 }
@@ -366,7 +366,7 @@ internal abstract partial class TravelLeg
                 outcome.Recoveries++;
                 Log(_handOverStalled
                     ? $"hop {key}: recovery=own-steering: the game's walk to {portal.Name} stalled; her own steering walks up and uses it once more"
-                    : $"hop {key}: recovery=use-again: no teleport {HopUseSeconds:0} s after the Use; walking up again and using it once more");
+                    : string.Create(CultureInfo.InvariantCulture, $"hop {key}: recovery=use-again: no teleport {_useWait.Seconds:0.0} s after the Use ({_useWait.Ended}); walking up again and using it once more")); // m6-hop-iteleported: the line says its real wait
             }
 
             HopStep = key + ":find";
@@ -478,46 +478,78 @@ internal abstract partial class TravelLeg
                 yield return h;
             }
 
+            if (MovedBeforeUse(key, portal, touchMark, portalCell))
+            {
+                // m6-hop-moved-before-use: check before the Use: the portal took her after the seek's settle ended (the stance change gave the server's touch the time); she is not sent a Use from its destination.
+                foreach (var h in DiedAfterMove(HopLegKind, "hop " + key, life, from))
+                {
+                    yield return h;
+                }
+
+                if (TookOnTouch(touchMark, portal, outcome, from))
+                {
+                    foreach (var h in CheckTouch(touchMark, portal, from))
+                    {
+                        yield return h;
+                    }
+
+                    break;
+                }
+            }
+
             var before = S.State.Self.Position ?? from;
             outcome.WalkMetres = MetresBetween(from, before) is var m && !double.IsNaN(m) ? m : 0;
             var mark = ChatMark;
             var travelMark = TravelMark;
             var use = S.Actions.Use(found, ActionSource.Automation);
+            var usedAt = S.Clock.Now;
             Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: use {portal.Name} 0x{found:X8} from cell 0x{before.CellId:X8} (attempt {attempt + 1})"));
             // The hub walk: a Use from beyond the portal's reach is ACE's walk-to-use; her body's progress toward the portal is read, and a walk that brings her no nearer for HandOverStallSeconds is stopped by name.
-            var portalGlobal = new NavPoint(at.Item1 & 0xFFFF0000u, at.Item2).Global;
-            var nearest = MetresTo(before, portalGlobal);
+            // m6-hop-moved-before-use: the distance is read only where it means something (both outdoors, or one landblock: MetresBetween); a body in another landblock's room is never a stall (run 6's 46,478.6 m was the Network's room
+            // against Holtburg's portal, after the portal had taken her).
+            var portalFrame = new CellFrame(at.Item1, new AcFrame(at.Item2, Quaternion.Identity));
+            var nearest = MetresBetween(before, portalFrame);
             var nearestAt = S.Clock.Now;
             var walked = nearest > DenTravelStation.PortalRangeMetres;
             var stalled = false;
             foreach (var h in Until(
                 () =>
                 {
-                    if (walked && S.State.Self.Position is { } now && MetresTo(now, portalGlobal) is var m && m < nearest - HandOverStallMetres)
+                    if (walked && S.State.Self.Position is { } now && MetresBetween(now, portalFrame) is var m && m < nearest - HandOverStallMetres)
                     {
                         (nearest, nearestAt) = (m, S.Clock.Now);
                     }
 
                     stalled = walked && !_handOverStalled && nearest > DenTravelStation.PortalRangeMetres && S.Clock.Now - nearestAt > HandOverStallSeconds;
-                    return TeleportSince(travelMark) || RefusalSince(mark) != 0 || stalled;
+                    return TeleportSince(travelMark) || TeleportedNoticeSince(mark) || UseRefusalSince(mark) != 0 || stalled;
                 },
                 HopUseSeconds))
             {
                 yield return h;
             }
 
+            var waited = S.Clock.Now - usedAt;
+            var noticed = TeleportedNoticeSince(mark);
+            var taken = TeleportSince(travelMark) || noticed;
             if (walked)
             {
-                Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: check after the game's walk: {(TeleportSince(travelMark) ? "taken" : stalled ? "stalled" : "not taken")}, {nearest:0.0} m from {portal.Name} at the nearest"));
+                Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: check after the game's walk: {(taken ? "taken" : stalled ? "stalled" : "not taken")}, {nearest:0.0} m from {portal.Name} at the nearest"));
             }
 
-            if (stalled && !TeleportSince(travelMark))
+            if (stalled && !taken)
             {
                 _handOverStalled = true;
                 Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: the game's walk to {portal.Name} brought her no nearer for {HandOverStallSeconds:0} s ({nearest:0.0} m away): stopping it; her own steering takes the rest (recovery=own-steering)"));
             }
 
-            var refusal = RefusalSince(mark);
+            if (noticed && !TeleportSince(travelMark))
+            {
+                // m6-hop-iteleported: ACE's own word that the portal moved her (Portal.ActOnUse sends WeenieError ITeleported 0x003C after Player.Teleport, WorldObjects/Portal.cs:269-290 @95ef426d); live it can come before the teleport message
+                // (sprint run 8, 2026-11-20 18:35:55.430 the 0x003C, 18:35:55.446 the teleport). It is the Use's success: the arrival is waited for, never a second Use.
+                Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: check after the Use: ACE answered ITeleported (WeenieError 0x003C) {waited:0.00} s after the Use, before the teleport message: the portal took her; the arrival decides (no second Use)"));
+            }
+
+            var refusal = UseRefusalSince(mark);
             if (refusal is 0x04AB or 0x04AC || TextSince(mark, "powerful enough to interact with that portal") || TextSince(mark, "too powerful to interact with that portal"))
             {
                 Fail(
@@ -525,7 +557,7 @@ internal abstract partial class TravelLeg
                     $"the server refused the Use: {(refusal != 0 ? $"WeenieError 0x{refusal:X4}" : "its text")} (ACE Portal.CheckUseRequirements, Portal.cs:166-176)");
             }
 
-            if (TeleportSince(travelMark))
+            if (taken)
             {
                 foreach (var h in ArriveNamed(portal.DestLandblock, travelMark, "hop:" + key))
                 {
@@ -541,21 +573,28 @@ internal abstract partial class TravelLeg
                 yield break;
             }
 
-            Log($"hop {key}: no teleport after the Use (attempt {attempt + 1}; {(refusal != 0 ? Named(refusal) : Describe(use))}, travel {S.State.Self.Travel})");
+            var waitEnd = UseWaitEnd(refusal, stalled, waited);
+            Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: no teleport after the Use (attempt {attempt + 1}; {(refusal != 0 ? Named(refusal) : Describe(use))}, travel {S.State.Self.Travel}; the wait ended {waited:0.0} s after the Use: {waitEnd})"));
             if (attempt == 1)
             {
                 Fail("hop:" + key + ":no-teleport", $"two Uses of {portal.Name} and no teleport (the recovery use-again was spent)");
             }
 
-            if (refusal == 0x04A7)
+            if (refusal == YouHaveBeenTeleportedTooRecently)
             {
-                foreach (var h in Pause(HopTooRecentSeconds))
+                // m6-hop-iteleported: ACE refuses a Use within 3.5 s of the last portal (Portal.CheckUseRequirements, Portal.cs:136-155 @95ef426d), but her walk's own touch can take her a moment later (sprint run 8, 2026-11-20 18:59:08.288 the
+                // 0x04A7, 18:59:08.389 the teleport): the pause ends at a teleport, and the next attempt reads it as the portal's touch.
+                foreach (var h in Until(() => TeleportSince(travelMark), HopTooRecentSeconds))
                 {
                     yield return h;
                 }
+
+                waited = S.Clock.Now - usedAt;
+                waitEnd = TeleportSince(travelMark) ? string.Create(CultureInfo.InvariantCulture, $"{waitEnd}, then a teleport {waited:0.0} s after the Use") : string.Create(CultureInfo.InvariantCulture, $"{waitEnd}, then the {HopTooRecentSeconds:0} s pause");
             }
 
-            touchMark = TravelMark;
+            _useWait = (waited, waitEnd);
+            touchMark = travelMark; // m6-hop-iteleported: a teleport since this Use (the walk's touch after a refusal) is the next attempt's touch, never lost under a new mark
         }
 
         // Taken on touch: the arrival is checked as a Use's.
@@ -594,7 +633,56 @@ internal abstract partial class TravelLeg
     /// <summary>How much nearer the portal the server's walk must bring her within <see cref="HandOverStallSeconds"/>, in metres. Not retail: Lifestone's own.</summary>
     internal const float HandOverStallMetres = 0.5f;
 
+    /// <summary>
+    /// m6-hop-iteleported: ACE's WeenieError ITeleported (ACE.Entity/Enum/WeenieError.cs, 0x003C). The only one the client sees is <c>Portal.ActOnUse</c>'s, sent in the action that follows <c>Player.Teleport</c>
+    /// (WorldObjects/Portal.cs:269-290 @95ef426d; the one in <c>Player_Location.cs</c> 779 is commented out, and <c>PhysicsObj.teleport_hook</c>'s CancelMoveTo stays on the server): the portal's success notice, never a refusal.
+    /// </summary>
+    internal const uint ITeleported = 0x003C;
+
+    /// <summary>ACE's WeenieError YouHaveBeenTeleportedTooRecently (0x04A7): a Use within 3.5 s of the last portal (<c>Portal.CheckUseRequirements</c>, Portal.cs:120 and 136-155 @95ef426d).</summary>
+    internal const uint YouHaveBeenTeleportedTooRecently = 0x04A7;
+
     private bool _handOverStalled;
+
+    /// <summary>m6-hop-iteleported: the last attempt's wait after its Use, in seconds, and what ended it (the recovery's line says it).</summary>
+    private (double Seconds, string Ended) _useWait = (HopUseSeconds, "the bound");
+
+    /// <summary>m6-hop-iteleported: true when ACE's ITeleported notice (<see cref="ITeleported"/>) came in the chat since <paramref name="mark"/>: a portal moved her.</summary>
+    private bool TeleportedNoticeSince(int mark) => WeenieErrorsSince(mark).Contains(ITeleported);
+
+    /// <summary>m6-hop-iteleported: the first WeenieError since <paramref name="mark"/> that answers a Use (any but <see cref="ITeleported"/>, the success notice), or 0.</summary>
+    private uint UseRefusalSince(int mark) => WeenieErrorsSince(mark).FirstOrDefault(code => code != ITeleported);
+
+    /// <summary>
+    /// m6-hop-iteleported: what ended the wait after a Use that took her nowhere, in words (the retry line reads it): the server's refusal by name, the stalled game's walk, or the bound <see cref="HopUseSeconds"/>.
+    /// </summary>
+    internal static string UseWaitEnd(uint refusal, bool stalled, double waited) =>
+        refusal != 0 ? "the server's answer " + Named(refusal)
+        : stalled ? string.Create(CultureInfo.InvariantCulture, $"the game's walk stalled for {HandOverStallSeconds:0} s")
+        : waited >= HopUseSeconds - 0.01 ? string.Create(CultureInfo.InvariantCulture, $"the {HopUseSeconds:0} s bound, with no answer")
+        : "no answer";
+
+    /// <summary>
+    /// m6-hop-moved-before-use (sprint run 6, 2026-11-19 22:13:40.033 UTC: the seek's check after read no teleport, the server's touch came 12 ms later, and the Use went out at 22:13:41.083 from the Network's room 0x00070143; the stall then
+    /// read 46,478.6 m, the Network room against Holtburg's portal, 46 times in the run): the check before the Use, one line. True when a teleport began since <paramref name="touchMark"/> (the touch rule reads it), or when she stands in another
+    /// landblock than the portal's with no teleport seen (named, and the Use goes on: the server decides).
+    /// </summary>
+    private bool MovedBeforeUse(string key, RungPortal portal, int touchMark, uint portalCell)
+    {
+        var here = S.State.Self.Position;
+        if (TeleportSince(touchMark))
+        {
+            Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: check before the Use: a teleport began after the seek's check ({(here is { } h ? $"cell 0x{h.CellId:X8}" : "no cell")}, travel {S.State.Self.Travel}): {portal.Name} took her on touch; no Use is sent from where it put her"));
+            return true;
+        }
+
+        if (here is { } at && at.CellId >> 16 != portalCell >> 16 && !(LandDefs.IsOutdoorCell(at.CellId) && LandDefs.IsOutdoorCell(portalCell)))
+        {
+            Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: check before the Use: she stands in cell 0x{at.CellId:X8}, not in the portal's landblock 0x{portalCell >> 16:X4}, and no teleport is seen: the Use goes on and its distance is not read (two landblocks' rooms cannot be compared)"));
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// M6 8 B1: the edge's way in to the portal's room (<see cref="RungPortal.WalkIn"/>), check, act, check: the first point by the ordinary walk (the door's front), then the rest as the file's way (<see cref="AuthoredWaySource"/>, the confirmer's physics first), each <see cref="WalkToPoint"/>'s arrival check; a walk that
@@ -824,12 +912,10 @@ internal abstract partial class TravelLeg
         return metres <= NavRunner.StopMetres(NavGoal.DefaultStopTolerance);
     }
 
-    /// <summary>The horizontal metres from a position to a global point.</summary>
-    private static float MetresTo(in CellFrame at, Vector2 global) => Vector2.Distance(NavMap.FromCellFrame(at).Global, global);
-
     /// <summary>M6 14: true when <paramref name="failure"/> is the runner's refusal of a plan through the walk's own portal (<see cref="RungPortal.KeepOffForFront"/>), named by that portal.</summary>
-    private static bool OwnPortalRefused(RungPortal portal, string failure) =>
-        failure.Contains(NavRunner.PortalKeepOffFailure + ":" + portal.Name.Replace(' ', '_') + ":", StringComparison.Ordinal);
+    internal static bool OwnPortalRefused(RungPortal portal, string failure) =>
+        failure.Contains(NavRunner.PortalKeepOffFailure + ":" + portal.Name.Replace(' ', '_') + ":", StringComparison.Ordinal)
+        || failure.Contains(NavRunner.OwnPortalPassWords + portal.Name.Replace(' ', '_') + ",", StringComparison.Ordinal); // m6-hop-own-portal-named: or named after the first portal the plan without the list met
 
     /// <summary>M6 14 (m6-14-plaza): whether a body stands at the point (<see cref="HopFront"/>'s turn): outdoors always, indoors where a room of the landblock holds it unmoved (<see cref="FrontRoomIn"/>); true with no dats.</summary>
     private bool FrontStands(uint cell, Vector3 at) => LandDefs.IsOutdoorCell(cell) || FrontCells(cell) is not { } cells || FrontRoomIn(cells, cell, at) is { Moved: 0f };
@@ -856,7 +942,7 @@ internal abstract partial class TravelLeg
     /// the physics at its end. The point is moved to the nearest point a room of the portal's landblock holds within <see cref="FrontSnapMetres"/> (<see cref="FrontRoomIn"/>), logged by name
     /// (<c>front-room</c>); <paramref name="inNoRoom"/> is true when there is none. An outdoor point, or no dats (an offline rig), is kept as it is.
     /// </summary>
-    private (uint Cell, Vector3 At) FrontRoom(string key, uint cell, Vector3 at, out bool inNoRoom)
+    private (uint Cell, Vector3 At) FrontRoom(string key, uint cell, Vector3 at, Vector3 portal, out bool inNoRoom)
     {
         inNoRoom = false;
         if (LandDefs.IsOutdoorCell(cell) || FrontCells(cell) is not { } cells)
@@ -864,7 +950,7 @@ internal abstract partial class TravelLeg
             return (cell, at);
         }
 
-        if (FrontRoomIn(cells, cell, at) is not { } room)
+        if (FrontRoomIn(cells, cell, at, portal) is not { } room)
         {
             inNoRoom = true;
             return (cell, at);
@@ -878,18 +964,35 @@ internal abstract partial class TravelLeg
         return (room.Cell, room.At);
     }
 
+    /// <summary>A recovery's failure, named before any walk, when its front point stands in no room outside the portal's own reach (<see cref="FrontRoomIn"/>): the alcove of most Town Network portals holds none on its approach side.</summary>
+    private static string FrontInNoRoom(RungPortal portal, Vector3 at) =>
+        string.Create(CultureInfo.InvariantCulture, $"front-in-no-room: no room holds a point within {FrontSnapMetres:0.0} m of ({at.X:0.0}, {at.Y:0.0}) that stands {FrontKeepMetres:0.00} m or more from {portal.Name}");
+
     /// <summary>The farthest an indoor front point is moved to stand in a room (metres; Lifestone's, the hop's own 3 m front).</summary>
     internal const float FrontSnapMetres = 3f;
 
     /// <summary>
-    /// <see cref="FrontRoom"/>'s rule, pure: the room of <paramref name="cells"/> that holds <paramref name="at"/> (a body's middle, 0.5 m over it; <paramref name="cell"/> first), else the nearest point on
-    /// rings round it every 0.25 m out to <see cref="FrontSnapMetres"/> (16 bearings) that a room holds; null when none does.
+    /// The nearest a hop's front point may stand to its own portal, planar metres: the reach the walk to the front keeps that portal off by, the touch and her stop at the goal's tolerance
+    /// (<see cref="PortalKeepOff.OwnReach"/>, as the runner sets it). A goal nearer than this is refused before a step (<c>portal-keep-off:&lt;portal&gt;: the goal stands ... from the walk's own portal</c>).
     /// </summary>
-    internal static (uint Cell, Vector3 At, float Moved)? FrontRoomIn(LandblockCellSet cells, uint cell, Vector3 at)
+    internal static float FrontKeepMetres => PortalKeepOff.OwnReach(NavRunner.StopMetres(NavGoal.DefaultStopTolerance));
+
+    /// <summary>
+    /// <see cref="FrontRoom"/>'s rule, pure: the room of <paramref name="cells"/> that holds <paramref name="at"/> (a body's middle, 0.5 m over it; <paramref name="cell"/> first), else the nearest point on
+    /// rings round it every 0.25 m out to <see cref="FrontSnapMetres"/> (16 bearings) that a room holds; null when none does. Given the hop's own portal, no point within <see cref="FrontKeepMetres"/> of it at its
+    /// storey is taken: the walk to the front would refuse it.
+    /// </summary>
+    /// <param name="cells">The landblock's cells.</param>
+    /// <param name="cell">The cell the point was placed in.</param>
+    /// <param name="at">The point, landblock-local.</param>
+    /// <param name="portal">The hop's own portal's origin, landblock-local, or null for a point beside no portal.</param>
+    internal static (uint Cell, Vector3 At, float Moved)? FrontRoomIn(LandblockCellSet cells, uint cell, Vector3 at, Vector3? portal = null)
     {
         ArgumentNullException.ThrowIfNull(cells);
         var lift = new Vector3(0f, 0f, 0.5f);
-        if (cells.FindCell(at + lift, cell) is { } room)
+        var keep = FrontKeepMetres;
+        bool Clear(Vector3 p) => portal is not { } o || MathF.Abs(p.Z - o.Z) > PortalKeepOff.StoreyMetres || Vector2.Distance(new Vector2(p.X, p.Y), new Vector2(o.X, o.Y)) >= keep;
+        if (Clear(at) && cells.FindCell(at + lift, cell) is { } room)
         {
             return (room.Id, at, 0f);
         }
@@ -900,7 +1003,7 @@ internal abstract partial class TravelLeg
             {
                 var a = k * MathF.PI / 8f;
                 var p = at + new Vector3(r * MathF.Cos(a), r * MathF.Sin(a), 0f);
-                if (cells.FindCell(p + lift, cell) is { } near)
+                if (Clear(p) && cells.FindCell(p + lift, cell) is { } near)
                 {
                     return (near.Id, p, r);
                 }

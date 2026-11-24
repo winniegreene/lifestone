@@ -22,6 +22,15 @@ public sealed record VendorStockEntry(int Stack, uint Guid, WeenieDesc Desc)
     /// <summary>The item's weenie class.</summary>
     public uint WeenieClassId => Desc.WeenieClassId;
 
+    /// <summary>The item's plural name, or null when the description sent none.</summary>
+    public string? PluralName => Desc.PluralName;
+
+    /// <summary>The item's MaterialType as the description carries it (0 when it sent none).</summary>
+    public uint MaterialType => Desc.MaterialType ?? 0;
+
+    /// <summary>The item's ObjectDescriptionFlags (ACE <c>ObjectDescriptionFlag</c>), which its name's hidden-admin rule reads.</summary>
+    public uint DescriptionFlags => Desc.ObjectDescriptionFlags;
+
     /// <summary>The Value of the stock object as the description carries it (0 when it sent none): the base of the price.</summary>
     public uint Value => Desc.Value ?? 0;
 
@@ -136,7 +145,7 @@ public sealed class VendorStock
     /// <summary>The weenie class of the alternate currency this vendor trades in, 0 for pyreals.</summary>
     public uint AlternateCurrencyWcid { get; }
 
-    /// <summary>How many of the alternate currency the player holds (0 without one).</summary>
+    /// <summary>How many of the alternate currency the player holds as the 0062 says (0 without one): ACE sends the held count plus what the last buy spent after a buy (<c>GameEventApproachVendor</c>: <c>altCurrencyInInventory + altCurrencySpent</c>), so the vendor window counts the inventory instead (<see cref="HeldCurrency"/>, retail-gap S11 G7).</summary>
     public uint AlternateCurrencyCount { get; }
 
     /// <summary>The alternate currency's plural name (empty without one).</summary>
@@ -290,6 +299,44 @@ public sealed class VendorStock
         var rate = itemType == PromissoryNoteType ? PromissoryNoteBuyRate : BuyPrice;
         var payout = Math.Floor((double)(rate * stackValue) + 0.1);
         return payout < 1 ? 1u : payout >= uint.MaxValue ? uint.MaxValue : (uint)payout;
+    }
+
+    /// <summary>
+    /// How many of the weenie class <paramref name="wcid"/> the player holds as ACE counts an alternate currency (<c>Container.GetNumInventoryItemsOfWCID</c>, <c>Container.cs</c> 312-335 @95ef426d): the stack sizes (1 for an object
+    /// that sends none) of the main pack's items and of the items inside the side packs; a wielded or worn object is not counted. The vendor window's count of an alternate currency and the buy tracker's measure (retail-gap S11).
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="wcid">The currency's weenie class (<see cref="AlternateCurrencyWcid"/>).</param>
+    public static long HeldCurrency(GameState state, uint wcid)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (wcid == 0)
+        {
+            return 0;
+        }
+
+        var inventory = state.Self.Inventory;
+        long held = Count(state, inventory.Pack, wcid);
+        foreach (var pack in inventory.SidePacks)
+        {
+            held += Count(state, inventory.ItemsIn(pack.Guid), wcid);
+        }
+
+        return held;
+
+        static long Count(GameState state, IReadOnlyList<InventoryEntry> items, uint wcid)
+        {
+            long n = 0;
+            foreach (var entry in items)
+            {
+                if (state.Objects.TryGet(entry.Guid, out var item) && item.Weenie.WeenieClassId == wcid)
+                {
+                    n += item.StackSizeOr1();
+                }
+            }
+
+            return n;
+        }
     }
 
     /// <summary>What the vendor pays for the object, its whole stack at its current Value (a stack of five is paid and taken whole whatever the sale names).</summary>

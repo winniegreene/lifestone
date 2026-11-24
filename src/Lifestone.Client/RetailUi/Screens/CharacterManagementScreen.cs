@@ -47,7 +47,7 @@ namespace Lifestone.Client.RetailUi.Screens;
 /// retail's contexts do.
 /// </para>
 /// <para>
-/// <b>Differences, all loud.</b> Credits opens a "Not in Lifestone M2" dialog (D38). Entering the world with the offline stand-in session,
+/// <b>Differences, all loud.</b> Credits opens the credits (<see cref="CreditsScreen"/>). Entering the world with the offline stand-in session,
 /// which has no server, says so in a message dialog (Lifestone's own literal); an action that fails for any reason other than a server
 /// error does too. TODO(retailui-runtime): the Delete button's state argument is lost in the 11.4186 decompile of <c>UpdateButtons</c>;
 /// it is taken as Normal (the button is always usable), to confirm in the 11.6096 bytes. Retail also records the selected slot in
@@ -427,8 +427,7 @@ public sealed class CharacterManagementScreen : UiLoginScreen, IInputActionSink
                 Track(Session.Actions.RestoreCharacter(restore, ActionSource.Ui), "restore");
                 break;
             case CreditsButtonId when message.MessageId == UiMessageIds.ButtonClick:
-                // Retail queues the credits mode; M2 answers with a "not in M2" dialog (D38).
-                NotInM2.Show(Manager.Dialogs, Log, "Credits");
+                Context.Flow.QueueUIMode(UiModes.Credits); // gmCharacterManagementUI::ListenToElementMessage 0x004EE230 queues mode 0x10000005
                 break;
             case ExitButtonId when message.MessageId == UiMessageIds.ButtonClick:
                 MakeConfirmExitDialog();

@@ -11,7 +11,7 @@ namespace Lifestone.Game.Sessions;
 
 /// <summary>
 /// The steer desk on real files and its real thread, offline (<c>--autopilot-steer-dir</c>; the rules are <c>SteerDeskTests</c>): the desk opens and writes the live picture; orders dropped as a harness drops them (a temporary file, then a rename) get their
-/// reports, the sheets are written, a torn file and a kind not built are refused by name, the events are appended, and closing says so in a last picture. The dial stays off: nothing here starts it. The folder is <c>cache/avatar/play-check</c> and is left for reading.
+/// reports, the sheets are written, a torn file and a command order while the run takes none (<c>--autopilot-steer-orders</c> off, the default) are refused by name, the events are appended, and closing says so in a last picture. The dial stays off: nothing here starts it. The folder is <c>cache/avatar/play-check</c> and is left for reading.
 /// </summary>
 public sealed partial class PlayChecks
 {
@@ -85,7 +85,7 @@ public sealed partial class PlayChecks
         }
 
         CheckSteerReport(root, "torn", "refused", "bad-json");
-        CheckSteerReport(root, "trip", "refused", "not-built");
+        CheckSteerReport(root, "trip", "refused", "orders-off"); // since the command registry (aa79ce6b) a trip is a command order: with --autopilot-steer-orders off it is refused by name (OrderDesk.Judge); on, it would start a real trip
         CheckSteerReport(root, "resume", "refused", "wrong-mode");
         CheckSteerReport(root, "cancel", "refused", "unknown-order");
         CheckSteerReport(root, "stale", "refused", "guard-character");

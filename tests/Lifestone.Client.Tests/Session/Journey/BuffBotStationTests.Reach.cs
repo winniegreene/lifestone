@@ -21,7 +21,8 @@ public sealed partial class BuffBotStationTests
         Assert.Equal((N, N, 2, 1, "yes"), Counts(f)); // two tells, one recovery
         Assert.Equal(["tusker", "tusker"], bot.Heard.Select(h => h.Text));
         Assert.Equal(2, bot.T.Travel.Requests.Count); // the walk, then the walk back
-        Assert.All(bot.T.Travel.Requests, r => Assert.Equal((BuffBotWire.Guid, BuffBotWire.ReachMetres), (r.ObjectGuid, r.Range)));
+        Assert.Equal([BuffBotStation.StandMetres, BuffBotWire.ReachMetres], bot.T.Travel.Requests.Select(r => r.Range)); // she stands back for the round; the walk back closes to the reach
+        Assert.All(bot.T.Travel.Requests, r => Assert.Equal(BuffBotWire.Guid, r.ObjectGuid));
 
         var lines = bot.Log.ToList();
         var before = lines.FindIndex(l => l.Contains("recovery=walk-back 1 of 2: check before: the bot stopped the round with \"" + BuffBotWire.OutOfReach + "\" after 11 of " + N + " lines; her client reads her ", StringComparison.Ordinal));

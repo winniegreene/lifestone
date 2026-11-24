@@ -12,7 +12,8 @@ namespace Lifestone.Client.Session.Contracts;
 /// <param name="ScriptTableId">The object's physics-effect (script) table, or 0.</param>
 /// <param name="ObjDesc">The current visual description as an <see cref="ObjDesc"/> (the create's, or the last accepted ObjDescEvent's).</param>
 /// <param name="Scale">The physics description's ObjScale, or 1 when it sent none.</param>
-public readonly record struct FigureFields(uint SetupId, uint MotionTableId, uint ScriptTableId, ObjDesc ObjDesc, float Scale = 1f);
+/// <param name="Translucency">The physics description's translucency, or 0 when it sent none (the paperdoll's figure copies it).</param>
+public readonly record struct FigureFields(uint SetupId, uint MotionTableId, uint ScriptTableId, ObjDesc ObjDesc, float Scale = 1f, float Translucency = 0f);
 
 /// <summary>The figure fields of a <see cref="WorldObject"/> (additive; <see cref="WorldObject"/> itself is unchanged).</summary>
 public static class WorldObjectFigure
@@ -25,6 +26,6 @@ public static class WorldObjectFigure
     {
         ArgumentNullException.ThrowIfNull(obj);
         var physics = obj.Physics;
-        return new FigureFields(physics.SetupId ?? 0, physics.MotionTableId ?? 0, physics.PhysicsEffectTableId ?? 0, AvatarWire.ToObjDesc(obj.Model), physics.Scale ?? 1f);
+        return new FigureFields(physics.SetupId ?? 0, physics.MotionTableId ?? 0, physics.PhysicsEffectTableId ?? 0, AvatarWire.ToObjDesc(obj.Model), physics.Scale ?? 1f, physics.Translucency ?? 0f);
     }
 }

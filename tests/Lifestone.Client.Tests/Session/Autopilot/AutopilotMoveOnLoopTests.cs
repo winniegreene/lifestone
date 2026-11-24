@@ -41,10 +41,10 @@ public sealed class AutopilotMoveOnLoopTests(ITestOutputHelper output)
     /// </remarks>
     internal sealed class Climb
     {
-        public Climb(ITestOutputHelper output, bool tripFirst, bool keepsTheGround = false, int level = 10, Func<string, int>? active = null, Func<AutopilotOptions, AutopilotOptions>? withOptions = null, IReadOnlyList<Lifestone.Client.Session.Quests.Quest>? trophyQuests = null)
+        public Climb(ITestOutputHelper output, bool tripFirst, bool keepsTheGround = false, int level = 10, Func<string, int>? active = null, Func<AutopilotOptions, AutopilotOptions>? withOptions = null, IReadOnlyList<Lifestone.Client.Session.Quests.Quest>? trophyQuests = null, Action<ApWorld, int>? onKill = null)
         {
             Options = withOptions?.Invoke(Options) ?? Options; // M6 item 14: a test's own options (the trial switch's tests: LadderTrialTests)
-            World = ClimberWorld(output, tripFirst, level);
+            World = ClimberWorld(output, tripFirst, level, onKill); // a test's own hook at each scripted kill (a level-up there)
             Ground = World.Ground;
             var home = World.Ground.Home;
             World.Factory.Script = spec => spec.Kind switch
@@ -69,6 +69,7 @@ public sealed class AutopilotMoveOnLoopTests(ITestOutputHelper output)
                     {
                         BuffsForTest = new RungBuffRead(active ?? (static _ => 8), static _ => 4), // every line up, as after the bot's pass and her own (or as the test says)
                         GateStandsForTest = Stands,
+                        VillaFromLevelForTest = 0, // the villa's rigs run on the climb's level, under the villa's start
                         TrophyQuests = trophyQuests ?? [], // no trophy errand: the scripted world makes no quest station (M6 14 guard task: a test may give its own)
                     };
                     carry.Apply(scenario);
@@ -166,18 +167,29 @@ public sealed class AutopilotMoveOnLoopTests(ITestOutputHelper output)
 
         public int Restarts => World.Lines.Count(l => l == "autopilot: started by rung-moved" || l.Contains("the dial starts the next run now", StringComparison.Ordinal));
 
-        public void Run(Func<Climb, bool>? until = null, int frames = 6000)
+        /// <summary>Steps the world and the dial; <paramref name="each"/> runs after every frame (a test's own reads, or a runner's tick).</summary>
+        public void Run(Func<Climb, bool>? until = null, int frames = 6000, Action<Climb>? each = null)
         {
             for (var i = 0; i < frames && Logic.Mode != AutopilotMode.Done && until?.Invoke(this) != true; i++)
             {
-                var t = World.Trip;
-                t.Vendor.R.Tick(0.25);
-                t.Shops.Pump();
-                t.Xp.Pump();
-                t.Vendor.R.Tick();
-                AnswerWieldsAndModes(World);
-                Logic.Tick(World.Trip.View, World.Now);
+                Frame();
+                each?.Invoke(this);
             }
+        }
+
+        /// <summary>The session seconds one frame moves the world: a quarter second, coarser than the play host's frames; a test may make it finer.</summary>
+        public double FrameSeconds { get; set; } = 0.25;
+
+        /// <summary>One frame of the world and the dial, as the play host runs them (a desk over this climb steps it by this).</summary>
+        public void Frame()
+        {
+            var t = World.Trip;
+            t.Vendor.R.Tick(FrameSeconds);
+            t.Shops.Pump();
+            t.Xp.Pump();
+            t.Vendor.R.Tick();
+            AnswerWieldsAndModes(World);
+            Logic.Tick(World.Trip.View, World.Now);
         }
 
         public void Print() => World.Output.WriteLine(string.Join(Environment.NewLine, World.Lines.Where(l => (l.StartsWith("autopilot", StringComparison.Ordinal) || l.StartsWith("ladder", StringComparison.Ordinal)) && !l.StartsWith("autopilot audit ", StringComparison.Ordinal))));
@@ -295,6 +307,10 @@ public sealed class AutopilotMoveOnLoopTests(ITestOutputHelper output)
         Assert.Equal(Outskirts, AutopilotHostLogic.MoveOnGround(view, "rung-moved:burrow", out _, handOver: handOver with { GateStands = [stands[0]] })?.Key); // one line still not met: shut
         Assert.Null(handOver.StandsAt("Focus Self", 3)); // a line that stood at level II says nothing of level III
 
+        // The fresh sprint of 2026-11-24 (run-fresh/one-window.log 20:08:31 to 20:08:55 UTC): with --autopilot-rung-holds=report the fight's read reads the Burrow's gate shut and holds nothing (read_at=10), so its
+        // move-on is due; the dial's move-on, given the same setting, takes the Burrow too, where without it the gate held her on the outskirts and the dial refused the move-on as a loop.
+        Assert.Equal(Burrow, AutopilotHostLogic.MoveOnGround(view, "rung-moved:burrow", out _, holdsReportOnly: true)?.Key);
+
         // M6 retreat: a stop that names the rung's live alternate after it (a trophy job's move, rung-moved:<rung>@<ground>) restarts on that ground; the hand-over of that stop reads its gate as above
         var onAlternate = handOver with { Stop = "rung-moved:burrow@tusker-burrow" };
         Assert.Equal("tusker-burrow", AutopilotHostLogic.MoveOnGround(view, "rung-moved:burrow@tusker-burrow", out _, handOver: onAlternate)?.Key);
@@ -356,20 +372,26 @@ public sealed class AutopilotMoveOnLoopTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void M6_14_gate_lapse_a_gate_line_on_none_of_her_spell_bars_is_not_hers_to_recast_and_the_gate_holds_by_name()
+    public void M6_sprint_gate_get_a_gate_line_on_none_of_her_spell_bars_is_put_on_her_bar_and_recast_and_still_down_the_gate_holds_by_name()
     {
+        // M6 sprint (m6-gate-get, docs/session.md section 194; sprint run 5, 2026-11-19 18:22:32 UTC: "Impenetrability V is on none of her spell bars", the gate walk dropped her and the run ended): this test pinned the old rule,
+        // "on none of her bars is not hers to recast": no pass was tried and the gate was read as it stood. The rule now is a player's: she puts the spell on her bar (IActionApi.PlaceOnBar, as the player rules do before a cast)
+        // and a pass recasts it; check after: a line still down holds the gate by name. The rig's action double places nothing and its pass casts no spell that is off the bar, so the line stays down here and the gate holds her.
         var (c, passes) = BaneDown(onBar: false);
         c.Logic.Toggle(c.World.Trip.View, startedBy: StartOption);
         c.Run(x => x.FightsOn(Outskirts));
         c.Print();
 
         Assert.True(c.FightsOn(Outskirts), "the gate holds her on the outskirts");
-        Assert.True(passes() >= 1); // the run's own first pass, not a gate recast
-        Assert.DoesNotContain(c.Lines, l => l.Contains("the gate recast's pass ended", StringComparison.Ordinal));
-        Assert.Contains(c.Lines, l => l.StartsWith("ladder: gate recast: check before (cycle 1): level 10: not recast here: Bludgeon Bane up (level 0 of 3, the burrow gate): ", StringComparison.Ordinal)
-            && l.EndsWith("is on none of her spell bars (the autopilot casts only from the spell bar): the gate is read as it stands", StringComparison.Ordinal));
+        Assert.True(passes() >= 2); // the gate recast's pass and the run's own first pass
+        Assert.Contains(c.Lines, l => l.StartsWith("ladder: gate recast: Bludgeon Bane up (level 0 of 3, the burrow gate): check before: on none of her spell bars; act: put on her bar (spell ", StringComparison.Ordinal) && l.EndsWith("(m6-gate-get)", StringComparison.Ordinal));
+        var before = Assert.Single(c.Lines, l => l.StartsWith("ladder: gate recast: check before (cycle 1): level 10: Bludgeon Bane up (level 0 of 3, the burrow gate): ", StringComparison.Ordinal));
+        Assert.Contains("put on her bar for the recast (m6-gate-get)", before, StringComparison.Ordinal);
+        Assert.Contains("act: a pass where she stands (the rebuff margin, the field's lines) recasts it", before, StringComparison.Ordinal);
+        Assert.Single(c.Lines, l => l.Contains("the gate recast's pass ended", StringComparison.Ordinal)); // one try a cycle
+        Assert.Contains(c.Lines, l => l.StartsWith("ladder: gate recast: check after (cycle 1): still down after the pass: Bludgeon Bane up (level 0 of 3, the burrow gate): the gate holds the rung by name", StringComparison.Ordinal));
         Assert.Contains(c.Lines, l => l.StartsWith("ladder: gate burrow: level 10: ", StringComparison.Ordinal) && l.Contains("Bludgeon Bane up: NOT MET (level 0 of 3)", StringComparison.Ordinal));
-        Assert.DoesNotContain(c.Lines, l => l.StartsWith("ladder: gate recast: check after", StringComparison.Ordinal));
+        Assert.DoesNotContain(c.Lines, l => l.Contains("ladder: gate get", StringComparison.Ordinal)); // a bar is no trip's
         Assert.Equal([Outskirts], c.Grounds);
     }
 }

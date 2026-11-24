@@ -130,6 +130,58 @@ public sealed class CollisionStreamerCorridorTests
         Assert.All(released, c => Assert.Equal(Centre.X - 1, c.X));
     }
 
+    /// <summary>
+    /// m6-holding-walk (sprint run 10, 2026-11-21 09:05:16.597 UTC: the goal's landblock 0xEA7B, a stopped walk's corridor, rode the recall and three hops and stood attached alone beside the Barracks drop's ring,
+    /// <c>attached=10</c>, and the plan failed <c>no-path</c>): a teleport ends the corridor and the landblocks kept behind it. The focus needs only its own 3x3 at once; the next corridor is the next walk's.
+    /// </summary>
+    [Fact]
+    public void A_teleport_ends_the_corridor_and_the_landblocks_kept_behind()
+    {
+        var world = new PhysicsWorld();
+        using var workers = new WorkerPool(2);
+        var log = new RecordingLogSink(Lifestone.Client.Diagnostics.LogSeverity.Info);
+        using var streamer = new CollisionStreamer(world, (c, _) => Flat(c), workers, log);
+        streamer.SetFocus(Cell(Centre));
+        streamer.SetCorridor([Block(3), Block(4)], 1);
+        streamer.SetCorridor([], 1); // a walk that names nothing ahead: block 4 is kept behind
+        streamer.PumpSynchronously();
+        Assert.True(world.IsAttached(new LandblockCoord((byte)(Centre.X + 4), Centre.Y)));
+        Assert.Equal(10, world.AttachedCount);
+
+        var away = new LandblockCoord(0x20, 0x20);
+        streamer.SetFocus(Cell(away)); // the recall
+        streamer.PumpSynchronously();
+        Assert.Empty(streamer.Corridor);
+        Assert.Equal(9, world.AttachedCount); // the new focus's own 3x3
+        Assert.False(world.IsAttached(new LandblockCoord((byte)(Centre.X + 4), Centre.Y)));
+        streamer.SetFocus(Cell(Centre)); // back where the walk was: nothing of the old route comes back
+        streamer.PumpSynchronously();
+        Assert.Equal(9, world.AttachedCount);
+        Assert.Single(log.Lines, l => l.Contains("check before: the focus jumped beyond the ring", StringComparison.Ordinal) && l.Contains("kept_behind=0x5450", StringComparison.Ordinal));
+        Assert.Single(log.Lines, l => l.Contains("check after: the focus requests its own landblocks only", StringComparison.Ordinal) && l.Contains("requested=9", StringComparison.Ordinal));
+    }
+
+    /// <summary>m6-holding-walk: a walk's step into the next landblock is no teleport: the corridor and the landblock kept behind stay, as before. So does a focus that was never set, or an invalid cell.</summary>
+    [Fact]
+    public void A_step_into_the_next_landblock_keeps_the_corridor_and_only_a_jump_past_the_ring_is_a_teleport()
+    {
+        var world = new PhysicsWorld();
+        using var workers = new WorkerPool(2);
+        using var streamer = Make(world, workers);
+        streamer.SetFocus(Cell(Centre));
+        streamer.SetCorridor([Block(3), Block(4)], 1);
+        streamer.SetFocus(Cell(new LandblockCoord((byte)(Centre.X + 1), Centre.Y)));
+        streamer.PumpSynchronously();
+        Assert.Equal(2, streamer.Corridor.Count);
+        Assert.True(world.IsAttached(new LandblockCoord((byte)(Centre.X + 4), Centre.Y)));
+
+        Assert.False(CollisionStreamer.IsTeleport(Cell(Centre), Cell(new LandblockCoord((byte)(Centre.X + 1), (byte)(Centre.Y + 1))))); // a diagonal step
+        Assert.True(CollisionStreamer.IsTeleport(Cell(Centre), Cell(new LandblockCoord((byte)(Centre.X + 2), Centre.Y))));
+        Assert.True(CollisionStreamer.IsTeleport(Cell(Centre), 0x00070143)); // into the Town Network's dungeon
+        Assert.False(CollisionStreamer.IsTeleport(Cell(Centre), ((uint)Centre.X << 24) | ((uint)Centre.Y << 16) | 0x0100)); // a room of the same landblock
+        Assert.False(CollisionStreamer.IsTeleport(0, Cell(Centre))); // no focus before
+    }
+
     [Fact]
     [Trait("Tier", "Timing")] // m6-6-a: rides a 100 ms frame budget; the collision-streamer settle family (M5 item 0's flakes row); a timing subject
     public void The_frame_budget_path_attaches_a_corridor_too()

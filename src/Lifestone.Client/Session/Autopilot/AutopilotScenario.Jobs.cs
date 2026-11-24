@@ -140,7 +140,7 @@ public sealed partial class AutopilotScenario
             return TaskStop(TaskDoneQuestPrefix + key, ok: true, "the quest task's turn-in was made (the recall home before the stop was cut and is asked again)");
         }
 
-        if (_questFailed.TryGetValue(key, out var failed))
+        if (_aside.Standing(key, _clock) is { Stop: var failed })
         {
             return TaskStop(failed, ok: false, "the quest task's station failed and its one recovery is spent: the run stops by the station's own name");
         }

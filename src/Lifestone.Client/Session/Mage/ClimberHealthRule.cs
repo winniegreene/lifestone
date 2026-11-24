@@ -13,7 +13,12 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="Road">True when the hardest hitter is the road's (the rung's island run), not the ground's.</param>
 /// <param name="PayPercent">The ladder's <see cref="Ladder.HealthPayPercent"/>.</param>
 /// <param name="Pack">The pack counted (<see cref="LadderHealth.Pack"/>; 1 for a road hitter, met alone).</param>
-public sealed record HealthNeed(string Rung, int Want, int Hit, double Hits, string Hitter, bool Road, int PayPercent, int Pack = 1);
+/// <param name="ArmourFactor">
+/// The owner's ruling of 2026-11-22 (be more graceful with the health requirement: lower the floor, not the cap): what her worn armour leaves of the hit, no spell counted (<see cref="ClimberHealthRule.ThroughArmour"/>); 1 for the
+/// unarmoured hit (no armour read).
+/// </param>
+/// <param name="ArmourPieces">The worn pieces the factor reads (0 with no armour read).</param>
+public sealed record HealthNeed(string Rung, int Want, int Hit, double Hits, string Hitter, bool Road, int PayPercent, int Pack = 1, double ArmourFactor = 1, int ArmourPieces = 0);
 
 /// <summary>What the floor buys: the target ranks of Max Health and Endurance, the health they reach, the experience they cost, and the last comparison made.</summary>
 /// <param name="HealthRanks">The Max Health ranks wanted (at or above the character's).</param>
@@ -82,6 +87,22 @@ public static class ClimberHealthRule
     /// <param name="hits">N (<see cref="Ladder.HealthHits"/>).</param>
     /// <param name="pack">The attackers.</param>
     public static double PackHits(double hits, int pack) => hits + ((Math.Max(1, pack) - 1) * (hits - 1));
+
+    /// <summary>
+    /// The owner's ruling of 2026-11-22 (be more graceful with the health requirement; lower the floor, not the cap): <paramref name="need"/> with its hit taken through her worn armour, no spell counted. A buff lapses, which is
+    /// why the floor is base health; her armour stays on. So the want is <c>Hit x factor x Hits</c>, where the factor is <see cref="ArmorReport.ArmourFactor"/> over her worn pieces' own armour levels and protections, with no Armor Self,
+    /// Impenetrability or bane (each piece's own Impenetrability spell counts while it has mana). A fresh climber's thin armour leaves the factor near 1 and the floor where it was. Live, sprint 15 (2026-11-22 13:04:42): the armory's
+    /// want of 330 (the Armored Tusker's unarmoured hit 165, twice) against a cap that allowed 237, while <c>tools\fight-sim.ps1 matchup 11540</c> on her saved sheet gave that creature's melee a mean of 3.7 and a most of 12 on her.
+    /// </summary>
+    /// <param name="need">The unarmoured need (<see cref="NeedFor"/>).</param>
+    /// <param name="factor">What her worn armour leaves of a hit of the hitter's type, 0 to 1.</param>
+    /// <param name="pieces">The worn pieces it reads.</param>
+    public static HealthNeed ThroughArmour(HealthNeed need, double factor, int pieces)
+    {
+        ArgumentNullException.ThrowIfNull(need);
+        var f = Math.Clamp(factor, 0.0, 1.0);
+        return need with { Want = (int)Math.Ceiling(need.Hit * f * need.Hits), ArmourFactor = f, ArmourPieces = pieces };
+    }
 
     /// <summary>The base maximum health of <paramref name="endurance"/> (its start and ranks) and <paramref name="healthRanks"/> Max Health ranks over the vital's start.</summary>
     /// <param name="endurance">The base Endurance.</param>
@@ -185,7 +206,7 @@ public static class ClimberHealthRule
         var verdict = buy.Health > now ? string.Create(c, $"the floor raises health {now} -> {buy.Health} before the shares") : now >= need.Want ? "held: no floor rank to buy" : "the pay limit leaves no floor rank to buy";
         return string.Create(
             c,
-            $"health: now={now} want={need.Want} reach={Math.Max(now, buy.Health)} short={Math.Max(0, need.Want - Math.Max(now, buy.Health))} why={need.Hits:0.##}x{need.Hit}({who}{(need.Road ? ",road" : string.Empty)}{(need.Pack > 1 ? string.Create(c, $",pack={need.Pack}") : string.Empty)}) rung={need.Rung} max_health_ranks={buy.HealthRanks} endurance_ranks={buy.EnduranceRanks} buyer={buy.Buyer.Replace(" ", string.Empty, StringComparison.Ordinal)} price_health={Price(buy.HealthPrice)} price_endurance={Price(buy.EndurancePrice)} pay_limit={need.PayPercent}%{(buy.Limited ? " limited=yes" : string.Empty)}: {verdict}");
+            $"health: now={now} want={need.Want} reach={Math.Max(now, buy.Health)} short={Math.Max(0, need.Want - Math.Max(now, buy.Health))} why={need.Hits:0.##}x{need.Hit}({who}{(need.Road ? ",road" : string.Empty)}{(need.Pack > 1 ? string.Create(c, $",pack={need.Pack}") : string.Empty)}){(need.ArmourPieces > 0 ? string.Create(c, $"x{need.ArmourFactor:0.###}(armour,pieces={need.ArmourPieces})") : string.Empty)} rung={need.Rung} max_health_ranks={buy.HealthRanks} endurance_ranks={buy.EnduranceRanks} buyer={buy.Buyer.Replace(" ", string.Empty, StringComparison.Ordinal)} price_health={Price(buy.HealthPrice)} price_endurance={Price(buy.EndurancePrice)} pay_limit={need.PayPercent}%{(buy.Limited ? " limited=yes" : string.Empty)}: {verdict}");
 
         static string Price(ulong price) => price == ulong.MaxValue ? "capped" : price.ToString(CultureInfo.InvariantCulture);
     }

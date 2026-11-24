@@ -30,6 +30,18 @@ public sealed class ClimbScriptTests
     }
 
     [Fact]
+    public void With_no_minutes_the_level_up_job_has_no_time_rule_and_the_game_a_weeks_timeout()
+    {
+        var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-SkipCreate", "-TargetLevel", "80");
+
+        Assert.Equal(0, plan.ExitCode);
+        Assert.DoesNotContain("--autopilot-minutes", plan.Output, StringComparison.Ordinal);
+        Assert.Contains("\"-GameArgs:--autopilot-job=level-up --autopilot-start --autopilot-level=80 --max-fps=60 --mute --fight-loot=on", plan.Output, StringComparison.Ordinal);
+        Assert.Contains("-TimeoutSeconds 605700", plan.Output, StringComparison.Ordinal); // 10080 minutes, --autopilot-minutes' maximum, plus the 900 s walk home
+        Assert.Contains("minutes=none target_level=80", plan.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Plan_only_without_record_shows_no_recording_and_no_sync_marker()
     {
         var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly");
@@ -38,6 +50,7 @@ public sealed class ClimbScriptTests
         Assert.Contains("record: off", plan.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("--video-sync-marker", plan.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("ffmpeg", plan.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("-Resolution", plan.Output, StringComparison.Ordinal); // the checks' 800x600
 
         var strayDir = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-RecordDir", "x");
         Assert.NotEqual(0, strayDir.ExitCode);
@@ -52,6 +65,7 @@ public sealed class ClimbScriptTests
 
         Assert.Equal(0, plan.ExitCode);
         Assert.Contains("record: on", plan.Output, StringComparison.Ordinal);
+        Assert.Contains("-NoBuild -TimeoutSeconds 605700 -Resolution 1920x1080 \"-GameArgs:", plan.Output, StringComparison.Ordinal); // a recording without -SteerRun is taken at 1080 too
         Assert.Contains(dir, plan.Output, StringComparison.Ordinal);
         Assert.Contains("segment_s=600", plan.Output, StringComparison.Ordinal);
         Assert.Contains("--max-fps=60 --mute --fight-loot=on --video-sync-marker --clean-hud --video-chat --video-timer=10 --video-cantrip-look\"", plan.Output, StringComparison.Ordinal); // M6 hero video: the screen of the cut (no diagnostic text, the taller chat, the clock to the target level, the cantrip looks)
@@ -211,10 +225,31 @@ public sealed class ClimbScriptTests
     }
 
     [Fact]
+    public void Finish_passes_the_end_goals_to_the_level_up_job_and_the_default_passes_none()
+    {
+        var plain = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-TargetLevel", "80");
+        Assert.Equal(0, plain.ExitCode);
+        Assert.DoesNotContain("--autopilot-finish", plain.Output, StringComparison.Ordinal);
+
+        var finish = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-TargetLevel", "80", "-Finish", "wand,villa,turn-ins");
+        Assert.Equal(0, finish.ExitCode);
+        Assert.Contains("--autopilot-level=80 --max-fps=60 --mute --fight-loot=on --autopilot-finish=wand,villa,turn-ins\"", finish.Output, StringComparison.Ordinal);
+        Assert.Contains("[climb] finish: wand,villa,turn-ins ", finish.Output, StringComparison.Ordinal);
+
+        Assert.NotEqual(0, Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-Finish", "house").ExitCode);
+        var twice = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-Finish", "wand,wand");
+        Assert.Equal(1, twice.ExitCode);
+        Assert.Contains("[climb] REFUSED: -Finish wand,wand names a goal twice", twice.Output, StringComparison.Ordinal);
+        var den = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-SkipCreate", "-DenRun", "-Finish", "all");
+        Assert.Equal(1, den.ExitCode);
+        Assert.Contains("[climb] REFUSED: -Finish is the level up job's own loop", den.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_options_the_third_step_passes_are_registered()
     {
         var catalog = string.Concat(Directory.GetFiles(RepositoryFiles.PathOf("src", "Lifestone.Client", "Options"), "OptionCatalog*.cs").Select(File.ReadAllText));
-        foreach (var option in new[] { "--autopilot-job", "--autopilot-start", "--autopilot-minutes", "--autopilot-level", "--max-fps", "--mute", "--autopilot-ladder-quests", "--autopilot-buff-bot" })
+        foreach (var option in new[] { "--autopilot-job", "--autopilot-start", "--autopilot-minutes", "--autopilot-level", "--max-fps", "--mute", "--autopilot-ladder-quests", "--autopilot-buff-bot", "--autopilot-finish" })
         {
             Assert.Contains($"new(\"{option}\"", catalog, StringComparison.Ordinal);
         }

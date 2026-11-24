@@ -355,12 +355,14 @@ internal sealed partial class StandInWorld
         };
         var weenie = new WeenieDesc
         {
-            Header = WeenieHeaderFlags.None,
+            // ACE's corpse weenie 21 is Stuck (weenie_properties_bool type 1 = 1) with ItemsCapacity -1 (int 6), which ACE sends as the byte 0xFF (WorldObject.ItemCapacity's byte cast).
+            Header = WeenieHeaderFlags.ItemsCapacity,
             Name = "Corpse of " + (self.Name ?? "You"),
             WeenieClassId = CorpseWeenieClass,
             IconId = 0x06000001,
             ItemType = CorpseItemType,
-            ObjectDescriptionFlags = WorldObjectTable.CorpseFlag,
+            ObjectDescriptionFlags = WorldObjectTable.CorpseFlag | StandInSessions.StuckFlag,
+            ItemsCapacity = unchecked((byte)-1),
         };
         AnswerLog.Add("F745");
         // ACE's CreateCorpse saves the dying creature's CalculateObjDesc on the corpse (Creature_Death.cs 474-480) and Corpse.CalculateObjDesc sends it: the corpse wears what the player wore.

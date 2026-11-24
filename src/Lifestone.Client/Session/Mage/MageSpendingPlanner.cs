@@ -22,7 +22,7 @@ public enum MageStatKind
 /// <param name="Name">The stat's name.</param>
 /// <param name="Specialized">For a skill: true when the skill is specialised (the specialised list prices its ranks), false when trained.</param>
 /// <param name="Ranks">The target ranks above the creation value (ACE counts a stat's ranks from rank 0 at creation, whatever the start value).</param>
-/// <param name="Floor">M6 1 b (<c>m6-climber-strength</c>): true for a floor's target (the Strength floor, M6 7 R the health floor's two), which the plan lists first and the spend raises before every share (<see cref="MageSpendingPlanner.Compute"/>'s <c>strengthFloorRanks</c>, <c>healthFloor</c>): a pool that does not cover its next rank waits, it is never passed over.</param>
+/// <param name="Floor">True for a floor's target (the Strength floor and the health floor's two), which the plan lists first and the spend raises before every share (<see cref="MageSpendingPlanner.Compute"/>'s <c>strengthFloorRanks</c>, <c>healthFloor</c>): a pool that does not cover its next rank waits, it is never passed over.</param>
 public sealed record StatTarget(MageStatKind Kind, uint Id, string Name, bool Specialized, int Ranks, bool Floor = false)
 {
     /// <summary>The cumulative XpTable list that prices this stat's ranks.</summary>
@@ -57,7 +57,7 @@ public sealed record StatTarget(MageStatKind Kind, uint Id, string Name, bool Sp
 }
 
 /// <summary>
-/// M6 7 finish (the owner's decision of 2026-11-08, changing D72 and D101): no single attribute and not Max Health takes more than a small share of the experience. A floor (the Strength floor, the health floor) aims at <see cref="AimPercent"/> of the experience earned; nothing passes <see cref="MaxPercent"/>. The hard limit is at least <see cref="GraceXp"/>, because at level 2 a single attribute rank is more than 10% of the total; the aim has no grace.
+/// The owner's cap: no single attribute and not Max Health takes more than a small share of the experience. A floor (the Strength floor, the health floor) aims at <see cref="AimPercent"/> of the experience earned; nothing passes <see cref="MaxPercent"/>. The hard limit is at least <see cref="GraceXp"/>, because at level 2 a single attribute rank is more than 10% of the total; the aim has no grace.
 /// </summary>
 /// <param name="AimPercent">The floors' share of the experience earned, per stat.</param>
 /// <param name="MaxPercent">The most any capped stat may have cost, of the experience earned.</param>
@@ -80,7 +80,7 @@ public sealed record StatCap(int AimPercent, int MaxPercent, ulong GraceXp)
     public static bool IsHealth(MageStatKind kind, uint id) => (kind == MageStatKind.Vital && id == MageTemplate.MaxHealth) || (kind == MageStatKind.Attribute && id == MageTemplate.Endurance);
 
     /// <summary>
-    /// M6 item 14 (the owner's standing rule, read against the allocation of 2026-11-11; serves D112): the percent of the experience earned a bound stat may have cost: <see cref="AimPercent"/> for Max Health and Endurance (about 5% each: the floor's share and the
+    /// The percent of the experience earned a bound stat may have cost: <see cref="AimPercent"/> for Max Health and Endurance (about 5% each: the floor's share and the
     /// pool's share are one account, not two), <see cref="MaxPercent"/> for every other attribute. 100 for a stat the cap does not bind.
     /// </summary>
     public int LimitPercent(MageStatKind kind, uint id) => !Binds(kind, id) ? 100 : IsHealth(kind, id) ? AimPercent : MaxPercent;
@@ -92,20 +92,20 @@ public sealed record StatCap(int AimPercent, int MaxPercent, ulong GraceXp)
 }
 
 /// <summary>
-/// M5 7 F3 (D87): the shares of a spending plan as data, named. <see cref="D19"/> is the owner's split of 2026-10-15 (level 126: 50/30/5/5 to magic, the rest in equal shares); <see cref="Dance"/> is the level-80 soak mage's, for a mage that
+/// The shares of a spending plan as data, named. <see cref="D19"/> is the owner's split of 2026-10-15 (level 126: 50/30/5/5 to magic, the rest in equal shares); <see cref="Dance"/> is the level-80 soak mage's, for a mage that
 /// fights by the stamina-to-mana dance (Stamina to Mana Self moves 0.875 of the current stamina to mana at VII, so a stamina point is worth far more than a mana point, and a stamina point is also far cheaper in experience).
 /// </summary>
 /// <param name="Name">The set's name, logged with the plan.</param>
 /// <param name="MagicPercents">The percent of the total for the four magic skills, Focus and Self, Mana Conversion and Max Mana, in that order.</param>
-/// <param name="PoolWeights">The weight of a stat of the rest-of-the-stats pool by (kind, id); a stat not listed has weight 1. The pool is what the magic percents leave, split by weight. D126 (b): weight 0 leaves the stat out of the plan (never raised).</param>
-/// <param name="RunCap">D126 (b): when set, the Run skill is raised only while its next rank pays for itself within the payback's horizon (<see cref="RunPayback.CapRanks"/>); null: no cap.</param>
+/// <param name="PoolWeights">The weight of a stat of the rest-of-the-stats pool by (kind, id); a stat not listed has weight 1. The pool is what the magic percents leave, split by weight. Weight 0 leaves the stat out of the plan (never raised).</param>
+/// <param name="RunCap">When set, the Run skill is raised only while its next rank pays for itself within the payback's horizon (<see cref="RunPayback.CapRanks"/>); null: no cap.</param>
 public sealed record MageShares(string Name, IReadOnlyList<int> MagicPercents, IReadOnlyDictionary<(MageStatKind Kind, uint Id), int> PoolWeights, RunPayback? RunCap = null)
 {
     /// <summary>The owner's D19 split (level 126): 50, 30, 5, 5 and the remaining 10% in equal shares.</summary>
     public static MageShares D19 { get; } = new("d19", [50, 30, 5, 5], new Dictionary<(MageStatKind, uint), int>());
 
     /// <summary>
-    /// The soak mage's dance split (M5 7 F3, D87): 45, 27, 5, 5 to magic and the other 18% by weight, Endurance and Max Stamina four shares each. Mana Conversion keeps its 5% and Max Mana its 5%.
+    /// The soak mage's dance split: 45, 27, 5, 5 to magic and the other 18% by weight, Endurance and Max Stamina four shares each. Mana Conversion keeps its 5% and Max Mana its 5%.
     /// <para>D126 (b), checked against ACE (docs/session.md section 56): Loyalty and Salvaging are left out (weight 0): Loyalty is read only by the allegiance's pass-up (<c>AllegianceManager.cs:265</c>, through
     /// <c>Creature_Skills.cs:72</c>), and a mage sworn to no one passes nothing up; Salvaging only by the salvage operation (<c>Player_Crafting.cs:220, 313-327</c>), which item 7 does not run (tinkering is later). Run is capped
     /// by its payback (<see cref="RunPayback.Soak"/>: 81 ranks), so the soak mage, at 121, raises it no more.</para>
@@ -123,13 +123,17 @@ public sealed record MageShares(string Name, IReadOnlyList<int> MagicPercents, I
         RunPayback.Soak);
 
     /// <summary>
-    /// M6 item 14 (the owner's standing rule for the climber: Health and Endurance about 5% of the experience earned each, no attribute over 10%, the rest to her magic skills; serves D112, read against the allocation of 2026-11-11 that gave Jump 18 ranks and Magic
-    /// Defense 14): the ladder's character's split, used wherever her <see cref="StatCap"/> is. 55% to the magic skills she has trained (War Magic, Life Magic, Item Enchantment, Creature Enchantment once trained), 20% to Focus and Self (each bound by the 10% line), 5% to Mana
-    /// Conversion once trained, 5% to Max Mana, and the other 15% in three equal shares: Endurance, Max Health (each bound by the 5% aim, floor and share together) and Max Stamina (the stamina-to-mana dance's supply, D88 and D114). What a share cannot spend goes to the
-    /// magic skills and Max Mana (D112), never down the pool.
-    /// <para><b>Left out, each by name</b> (weight 0: the plan never lists it, so it is never raised). Strength: bought only by its floor, when the measured burden asks (<see cref="StrengthFloor"/>). Coordination: she has no skill that reads it (no Melee or Missile
-    /// Defense). Quickness and Run: the buff bot's level VII lines stand on both, and a run rank at her level buys little speed (<see cref="RunPayback"/>). Jump: no rule of hers jumps. Magic Defense: the tuskers do not cast. Arcane Lore: no share; M6 14
-    /// (<c>m6-lore-spend</c>, the owner, 2026-11-14) buys it only toward a piece she holds whose spells her lore alone keeps off, when the piece's gain pays for the experience (<see cref="LoreSpend"/>, through <see cref="MageSpendingPlanner.Compute"/>'s <c>beforeShares</c>). Loyalty and Salvaging: as the dance split (D126 b).</para>
+    /// The ladder character's split, used wherever her <see cref="StatCap"/> is. The owner's standing rule for the
+    /// climber: Health and Endurance about 5% of the experience earned each, no attribute over 10%, the rest to her
+    /// magic skills. 55% goes to the magic skills she has trained (War Magic, Life Magic, Item Enchantment, Creature
+    /// Enchantment once trained), 20% to Focus and Self (each bound by the 10% line), 5% to Mana Conversion once
+    /// trained and 5% to Max Mana. The other 15% is in three equal shares: Endurance, Max Health (each bound by the 5%
+    /// aim, floor and share together) and Max Stamina (the stamina-to-mana dance's supply, D88 and D114). What a share
+    /// cannot spend goes to the magic skills and Max Mana (D112), never down the pool.
+    /// <para><b>Left out, each by name</b> (weight 0: the plan never lists it, so it is never raised). Strength and Coordination: no share; Strength is bought by its floor when the measured burden asks (<see cref="StrengthFloor"/>), and both, as every attribute, to the
+    /// every-attribute floor (<see cref="AttributeFloor"/>, the owner's ruling of 2026-11-23). Quickness and Run: no share; they are bought by the walking minutes an hour a rank saves, against the same experience on her magic skills (<see cref="RunSpend"/>, through <c>beforeShares</c>), and Quickness to the every-attribute floor. Jump: no rule of hers jumps. Magic Defense: the tuskers do not cast. Arcane Lore: no share; it is bought
+    /// only toward a piece she holds whose spells her lore alone keeps off, when the piece's gain pays for the experience (<see cref="LoreSpend"/>, through <see cref="MageSpendingPlanner.Compute"/>'s <c>beforeShares</c>). Loyalty and Salvaging: as the dance split (D126 b).
+    /// Every skill left out here that she holds trained is still raised to the every-skill floor (<see cref="SkillFloor"/>, the owner's ruling of 2026-11-24).</para>
     /// </summary>
     public static MageShares Climber { get; } = new(
         "climber",
@@ -152,7 +156,7 @@ public sealed record MageShares(string Name, IReadOnlyList<int> MagicPercents, I
 }
 
 /// <summary>
-/// D126 (b): what one more Run point is worth to a mage that walks part of its hour, and the rank where it stops paying. ACE runs a player at <c>MovementSystem.GetRunRate(burden, Run, 1)</c>
+/// What one more Run point is worth to a mage that walks part of its hour, and the rank where it stops paying. ACE runs a player at <c>MovementSystem.GetRunRate(burden, Run, 1)</c>
 /// (<c>Monster_Navigation.cs:346-368</c>, <c>MovementSystem.cs:20-28</c> at 95ef426d; the client's <see cref="MovementSystem.GetRunRate"/> is the same retail formula): <c>(loadMod × Run / (Run + 200) × 11 + 4) / 4</c>, the load
 /// modifier 1 under a full burden (<c>EncumbranceSystem.cs:32-40</c>; the soak mage carries about half its capacity). One point more saves the walking time's share <c>1 - rate(S) / rate(S + 1)</c>, and the time saved is fought at the
 /// hour's experience rate. A rank is bought while its price (the trained list's step) is earned back within <see cref="HorizonHours"/>.
@@ -198,7 +202,20 @@ public sealed record RunPayback(double WalkShare, double XpPerHour, double Horiz
 /// <param name="TotalXp">The experience that was split.</param>
 /// <param name="Spent">The experience the targets cost.</param>
 /// <param name="Remainder"><c>TotalXp - Spent</c>: what could not be spent.</param>
-public sealed record SpendingPlan(IReadOnlyList<StatTarget> Targets, ulong TotalXp, ulong Spent, ulong Remainder);
+public sealed record SpendingPlan(IReadOnlyList<StatTarget> Targets, ulong TotalXp, ulong Spent, ulong Remainder)
+{
+    /// <summary>The every-attribute floor's targets of this plan (<see cref="AttributeFloor"/>), also listed in <see cref="Targets"/>; empty when no floor was asked or every attribute already holds it.</summary>
+    public IReadOnlyList<StatTarget> AttributeFloors { get; init; } = [];
+
+    /// <summary>The experience the every-attribute floor asked of each attribute (<see cref="AttributeFloor.FloorXp"/>), 0 when no floor was asked.</summary>
+    public ulong AttributeFloorXp { get; init; }
+
+    /// <summary>The every-skill floor's targets of this plan (<see cref="SkillFloor"/>), in its order and also listed in <see cref="Targets"/>; empty when no floor was asked or every skill already holds it.</summary>
+    public IReadOnlyList<StatTarget> SkillFloors { get; init; } = [];
+
+    /// <summary>The experience the every-skill floor asked of each skill (<see cref="SkillFloor.FloorXp"/>), 0 when no floor was asked.</summary>
+    public ulong SkillFloorXp { get; init; }
+}
 
 
 /// <summary>
@@ -213,7 +230,7 @@ public sealed record SpendingPlan(IReadOnlyList<StatTarget> Targets, ulong Total
 /// the percentages) in EQUAL experience shares, one per stat, in this order: the attributes Strength, Endurance, Coordination and
 /// Quickness, the vitals Max Health and Max Stamina, then every other skill the mage has trained or specialised (Melee Defense, the
 /// skills the heritage and <c>HeadlessCharacter.RetailSkillClasses</c> train at creation, then the skills trained later with
-/// the spare credits, which are none now: Healing was dropped by an owner ruling of 2026-10-15; see <see cref="MageTemplate.CreationTrained"/> and <see cref="ChooseSurvivalSkills"/>).</para>
+/// the spare credits, which are none now: Healing was dropped by an owner ruling; see <see cref="MageTemplate.CreationTrained"/> and <see cref="ChooseSurvivalSkills"/>).</para>
 /// <para><b>Buying.</b> A share with several stats (the four magic skills, Focus and Self) buys ranks cheapest next rank first
 /// (a tie goes to the stat listed first), so equal stats stay level; a share with one stat buys its ranks until the next rank does
 /// not fit. A stat never goes past its list (ACE's rank cap, <c>IsMaxRank</c>: list length - 1).</para>
@@ -226,7 +243,6 @@ public sealed record SpendingPlan(IReadOnlyList<StatTarget> Targets, ulong Total
 /// </remarks>
 public static class MageSpendingPlanner
 {
-    /// <summary>The percentages of the magic shares: the four magic skills, Focus and Self, Mana Conversion, Max Mana (the rest is the pool).</summary>
 
     /// <summary>One share: the experience it starts with and the stats it buys.</summary>
     private sealed record Share(ulong Xp, StatTarget[] Stats);
@@ -263,22 +279,29 @@ public static class MageSpendingPlanner
     /// <summary>Runs the rule over <paramref name="table"/> with <paramref name="totalXp"/> experience to spend.</summary>
     /// <param name="table">The XpTable.</param>
     /// <param name="totalXp">The experience to split.</param>
-    /// <param name="untrained">M5 7 F3 (D87): skills the credits of a lower level could not train (<see cref="MageTemplate.PlanAt"/>); they get no ranks and their share rolls on to the next. Null or empty: every skill of the plan is bought (level 126).</param>
+    /// <param name="untrained">Skills the credits of a lower level could not train (<see cref="MageTemplate.PlanAt"/>); they get no ranks and their share rolls on to the next. Null or empty: every skill of the plan is bought (level 126).</param>
     /// <param name="shares">The shares (<see cref="MageShares"/>); null: <see cref="MageShares.D19"/>.</param>
-    /// <param name="build">M5 7 F6 (D87, amended): the mage planned. <see cref="MageBuild.Gate126"/> (the default): War Magic and Melee Defense specialised. <see cref="MageBuild.Traditional"/>: no Melee Defense (the pool is shared over the stats that remain by the same rule) and Life Magic specialised (its ranks priced by the specialised list), War Magic as before.</param>
-    /// <param name="strengthFloorRanks">M6 1 b (<c>m6-climber-strength</c>): the Strength ranks bought BEFORE the shares (<see cref="StrengthFloor.Ranks"/>: the ranks whose capacity carries the measured burden under the ground's line), listed first as a
-    /// <see cref="StatTarget.Floor"/> target; the shares then split what the floor leaves, and Strength's own pool share buys on from the floor's rank. 0 (the default): no floor, the plan of before. A floor the total cannot pay is
+    /// <param name="build">The mage planned. <see cref="MageBuild.Gate126"/> (the default): War Magic and Melee Defense specialised. <see cref="MageBuild.Traditional"/>: no Melee Defense (the pool is shared over the stats that remain by the same rule) and Life Magic specialised (its ranks priced by the specialised list), War Magic as before.</param>
+    /// <param name="strengthFloorRanks">The Strength ranks bought BEFORE the shares (<see cref="StrengthFloor.Ranks"/>: the ranks whose capacity carries the measured burden under the ground's line), listed first as a
+    /// <see cref="StatTarget.Floor"/> target; the shares then split what the floor leaves, and Strength's own pool share buys on from the floor's rank. 0 (the default): no floor. A floor the total cannot pay is
     /// bought as far as it goes.</param>
-    /// <param name="healthFloor">M6 7 R: the climber's health floor (<see cref="ClimberHealthRule"/>): the Max Health and Endurance ranks bought BEFORE the shares and after the Strength floor, listed after it as <see cref="StatTarget.Floor"/> targets; each stat's pool share buys on
+    /// <param name="healthFloor">The climber's health floor (<see cref="ClimberHealthRule"/>): the Max Health and Endurance ranks bought BEFORE the shares and after the Strength floor, listed after it as <see cref="StatTarget.Floor"/> targets; each stat's pool share buys on
     /// from the floor's rank. Null (the default): no floor. What the total left after the Strength floor cannot pay is bought as far as it goes.</param>
-    /// <param name="push">M6 7 AK (the owner: a mage keeps pushing for stronger buffs): skills the magic skills' share raises first, in order, each to its ranks (<see cref="BuffReach.Push"/>), as far as the share pays, and listed first in it; the health floor and every other share stand. Null: the plan of before.</param>
-    /// <param name="cap">M6 7 finish (the owner, 2026-11-08): the cap on each attribute and Max Health (<see cref="StatCap"/>); what a capped stat leaves goes to the four magic skills and Max Mana. Null (the default): no cap, the plan of before.
-    /// M6 item 14: each stat's limit is <see cref="StatCap.Limit"/> (the 5% aim for Max Health and Endurance, the 10% line for every other attribute).</param>
-    /// <param name="strengthCureRanks">M6 item 14: the Strength ranks the floor keeps whatever the cap says (<see cref="StrengthFloor.CureWant"/>: the least that brings a load she cannot run under back under the run line), as far as the total pays. The one case a floor
+    /// <param name="push">Skills the magic skills' share raises first, in order, each to its ranks (<see cref="BuffReach.Push"/>), as far as the share pays, and listed first in it; the health floor and every other share stand. Null: no push.</param>
+    /// <param name="cap">The cap on each attribute and Max Health (<see cref="StatCap"/>); what a capped stat leaves goes to the four magic skills and Max Mana. Null (the default): no cap.
+    /// Each stat's limit is <see cref="StatCap.Limit"/> (the 5% aim for Max Health and Endurance, the 10% line for every other attribute).</param>
+    /// <param name="strengthCureRanks">The Strength ranks the floor keeps whatever the cap says (<see cref="StrengthFloor.CureWant"/>: the least that brings a load she cannot run under back under the run line), as far as the total pays. The one case a floor
     /// passes the cap; the spend names it each time. 0 (the default): the cap wins everywhere.</param>
-    /// <param name="beforeShares">M6 14 (<c>m6-lore-spend</c>): stats bought after the floors and before every share, each to its ranks as far as the total pays (the Arcane Lore rule's target, <see cref="LoreSpend"/>), listed after the floors and not
-    /// as floors (the walk passes over one whose next rank the pool does not cover); their experience comes off the total the shares split, and a share holding the same stat buys on from its rank. Null (the default): the plan of before.</param>
-    public static SpendingPlan Compute(XpTableData table, ulong totalXp, IReadOnlyCollection<uint>? untrained = null, MageShares? shares = null, MageBuild build = MageBuild.Gate126, int strengthFloorRanks = 0, HealthBuy? healthFloor = null, IReadOnlyList<SkillPush>? push = null, StatCap? cap = null, int strengthCureRanks = 0, IReadOnlyList<StatTarget>? beforeShares = null)
+    /// <param name="beforeShares">Stats bought after the floors and before every share, each to its ranks as far as the total pays (the Arcane Lore rule's target, <see cref="LoreSpend"/>), listed after the floors and not
+    /// as floors (the walk passes over one whose next rank the pool does not cover); their experience comes off the total the shares split, and a share holding the same stat buys on from its rank. Null (the default): none.</param>
+    /// <param name="spentByStat">The experience the character has spent on each stat. What it spent on a stat no share splits (Run, Quickness, Arcane Lore, Alchemy, Strength over its floor), beyond what a floor or a before-shares target of
+    /// the plan already takes for it, comes off the total the shares split: that experience is gone, and a share counting it would aim at ranks the total cannot pay. Null (the default): none is taken off.</param>
+    /// <param name="everyAttribute">With a <paramref name="cap"/>: each of the six attributes is raised, after the before-shares targets and before every share, to the ranks whose cost is within the every-attribute floor
+    /// (<see cref="AttributeFloor.FloorXp"/> of the experience earned, and its cap), from the ranks a floor or a before-shares target already gives it, as far as the total pays (<see cref="SpendingPlan.AttributeFloors"/>). False (the default): none.</param>
+    /// <param name="skillFloor">The skills she holds trained or specialised (each with its <see cref="StatTarget.Specialized"/>; the ranks are not read). After the every-attribute floor and before every share, each whose experience spent
+    /// (<paramref name="spentByStat"/>) is under <see cref="SkillFloor.FloorXp"/> of the experience earned is raised to the first rank whose cost is at or over it, from the ranks a floor or a before-shares target already gives it, in
+    /// <see cref="SkillFloor.Order"/>, as far as the total pays (<see cref="SpendingPlan.SkillFloors"/>). Null (the default): none.</param>
+    public static SpendingPlan Compute(XpTableData table, ulong totalXp, IReadOnlyCollection<uint>? untrained = null, MageShares? shares = null, MageBuild build = MageBuild.Gate126, int strengthFloorRanks = 0, HealthBuy? healthFloor = null, IReadOnlyList<SkillPush>? push = null, StatCap? cap = null, int strengthCureRanks = 0, IReadOnlyList<StatTarget>? beforeShares = null, IReadOnlyDictionary<(MageStatKind Kind, uint Id), ulong>? spentByStat = null, bool everyAttribute = false, IReadOnlyList<StatTarget>? skillFloor = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegative(strengthFloorRanks);
@@ -336,6 +359,66 @@ public static class MageSpendingPlanner
         }
 
         totalXp -= firstXp;
+        int Before(MageStatKind kind, uint id) => Math.Max(
+            kind == MageStatKind.Attribute && id == MageTemplate.Strength ? floorRanks : kind == MageStatKind.Vital && id == MageTemplate.MaxHealth ? healthRanks : kind == MageStatKind.Attribute && id == MageTemplate.Endurance ? enduranceRanks : 0,
+            first.Where(f => f.Kind == kind && f.Id == id).Select(f => f.Ranks).DefaultIfEmpty(0).Max());
+        var attributeFloors = new List<StatTarget>();
+        ulong attributeFloorXp = 0, floorEach = 0;
+        if (everyAttribute && cap is not null)
+        {
+            floorEach = AttributeFloor.FloorXp(cap, earned);
+            foreach (var (id, name) in AttributeFloor.Attributes)
+            {
+                var from = Math.Min(Before(MageStatKind.Attribute, id), attributes.Count - 1);
+                var want = Math.Min(floorEach, cap.Limit(MageStatKind.Attribute, id, earned));
+                var r = from;
+                while (r + 1 < attributes.Count && attributes[r + 1] <= want && attributes[r + 1] - (ulong)attributes[from] <= totalXp - attributeFloorXp)
+                {
+                    r++;
+                }
+
+                if (r > from)
+                {
+                    attributeFloorXp += attributes[r] - (ulong)attributes[from]; // only what the floor adds: the ranks under `from` are a floor's or a before-shares target's, already off the total
+                    attributeFloors.Add(new StatTarget(MageStatKind.Attribute, id, name, false, r));
+                }
+            }
+
+            totalXp -= attributeFloorXp;
+        }
+
+        var skillFloors = new List<StatTarget>();
+        ulong skillFloorXp = 0, skillEach = 0;
+        if (skillFloor is not null)
+        {
+            skillEach = SkillFloor.FloorXp(earned);
+            ulong SpentOn(uint id) => spentByStat?.GetValueOrDefault((MageStatKind.Skill, id)) ?? 0;
+            foreach (var s in SkillFloor.Order(skillFloor.Where(s => s.Kind == MageStatKind.Skill), SpentOn))
+            {
+                if (SpentOn(s.Id) >= skillEach)
+                {
+                    continue; // at or over the floor already: the floor gives it nothing
+                }
+
+                var list = s.XpList(table);
+                var from = Math.Min(Before(MageStatKind.Skill, s.Id), list.Count - 1);
+                var r = from;
+                while (r + 1 < list.Count && list[r] < skillEach && list[r + 1] - (ulong)list[from] <= totalXp - skillFloorXp) // at least the floor: the first rank at or over it
+                {
+                    r++;
+                }
+
+                if (r > from)
+                {
+                    skillFloorXp += list[r] - (ulong)list[from]; // only what the floor adds, as the every-attribute floor's
+                    skillFloors.Add(s with { Ranks = r, Floor = false });
+                }
+            }
+
+            totalXp -= skillFloorXp;
+        }
+
+        int Planned(StatTarget t) => Math.Max(Before(t.Kind, t.Id), attributeFloors.Concat(skillFloors).Where(f => f.Kind == t.Kind && f.Id == t.Id).Select(f => f.Ranks).DefaultIfEmpty(0).Max());
         var split = shares ?? MageShares.D19;
         var left = untrained ?? [];
         var magic = new StatTarget[][]
@@ -380,6 +463,30 @@ public static class MageSpendingPlanner
             pool.Insert(0, target); // D126 (b): the capped stat first in the pool, so what its cap leaves rolls on to the stats after it, not into the remainder
         }
 
+        ulong outside = 0;
+        if (spentByStat is not null)
+        {
+            var shared = magic.SelectMany(g => g).Concat(pool).Select(t => (t.Kind, t.Id)).ToHashSet();
+            foreach (var (stat, xp) in spentByStat)
+            {
+                if (shared.Contains(stat))
+                {
+                    continue;
+                }
+
+                var taken = stat == (MageStatKind.Attribute, MageTemplate.Strength) ? floorXp : 0;
+                foreach (var f in first.Concat(attributeFloors).Concat(skillFloors).Where(f => f.Kind == stat.Kind && f.Id == stat.Id))
+                {
+                    taken = Math.Max(taken, (ulong)f.XpList(table)[f.Ranks]);
+                }
+
+                outside += xp > taken ? xp - taken : 0;
+            }
+
+            outside = Math.Min(outside, totalXp);
+            totalXp -= outside;
+        }
+
         var shareList = new List<Share>();
         ulong magicXp = 0;
         for (var g = 0; g < magic.Length; g++)
@@ -417,15 +524,18 @@ public static class MageSpendingPlanner
         }
 
         targets.AddRange(first); // M6 14 (m6-lore-spend): after the floors, before every share
+        targets.AddRange(attributeFloors);
+        targets.AddRange(skillFloors);
+        var sharesFrom = targets.Count; // the cap's sinks are the shares' targets, never a floor's or a before-shares one
 
         ulong carried = 0;
         ulong freed = 0; // M6 7 finish: under a cap, what each share leaves goes to the magic skills and Max Mana, not on down the shares
-        ulong spent = floorXp + healthXp + firstXp;
+        ulong spent = floorXp + healthXp + firstXp + attributeFloorXp + skillFloorXp + outside;
         foreach (var share in shareList)
         {
             var budget = share.Xp + carried;
             var stats = share.Stats;
-            var ranks = stats.Select(t => IsStrength(t) ? floorRanks : IsMaxHealth(t) ? healthRanks : IsEndurance(t) ? enduranceRanks : first.FirstOrDefault(f => f.Kind == t.Kind && f.Id == t.Id)?.Ranks ?? 0).ToArray(); // a floor's stat (and one bought before the shares): its share buys on from that rank
+            var ranks = stats.Select(Planned).ToArray(); // a floor's stat (and one bought before the shares): its share buys on from that rank
             var pushed = new List<int>();
             foreach (var p in push ?? [])
             {
@@ -486,7 +596,7 @@ public static class MageSpendingPlanner
 
         if (cap is not null)
         {
-            var sinks = Enumerable.Range(0, targets.Count).Where(i => !targets[i].Floor && (magic[0].Any(m => m.Id == targets[i].Id && targets[i].Kind == MageStatKind.Skill) || (targets[i].Kind == MageStatKind.Vital && targets[i].Id == MageTemplate.MaxMana))).ToArray();
+            var sinks = Enumerable.Range(sharesFrom, targets.Count - sharesFrom).Where(i => !targets[i].Floor && (magic[0].Any(m => m.Id == targets[i].Id && targets[i].Kind == MageStatKind.Skill) || (targets[i].Kind == MageStatKind.Vital && targets[i].Id == MageTemplate.MaxMana))).ToArray();
             while (sinks.Length > 0)
             {
                 var best = -1;
@@ -511,15 +621,9 @@ public static class MageSpendingPlanner
             }
         }
 
-        var total = totalXp + floorXp + healthXp + firstXp;
-        return new SpendingPlan(targets, total, spent, total - spent);
+        var total = totalXp + floorXp + healthXp + firstXp + attributeFloorXp + skillFloorXp + outside;
+        return new SpendingPlan(targets, total, spent, total - spent) { AttributeFloors = attributeFloors, AttributeFloorXp = floorEach, SkillFloors = skillFloors, SkillFloorXp = skillEach };
     }
-
-    private static bool IsStrength(StatTarget t) => t.Kind == MageStatKind.Attribute && t.Id == MageTemplate.Strength;
-
-    private static bool IsEndurance(StatTarget t) => t.Kind == MageStatKind.Attribute && t.Id == MageTemplate.Endurance;
-
-    private static bool IsMaxHealth(StatTarget t) => t.Kind == MageStatKind.Vital && t.Id == MageTemplate.MaxHealth;
 
     private static StatTarget Skill(uint id, bool specialized) => new(MageStatKind.Skill, id, MageTemplate.SkillName(id), specialized, 0);
 
@@ -527,7 +631,7 @@ public static class MageSpendingPlanner
 }
 
 /// <summary>
-/// M6 1 b (<c>m6-climber-strength</c>): the Strength the spend raises before the planner's shares. Item 0's climb walked 91% of its time at about 113% burden (Strength 10, capacity 1,500), and ACE slows a run over 100%: the load
+/// The Strength the spend raises before the planner's shares. A climb walked 91% of its time at about 113% burden (Strength 10, capacity 1,500), and ACE slows a run over 100%: the load
 /// modifier is 1 under a load of 1 and 2 - load from 1 to 2 (retail <c>EncumbranceSystem::LoadMod</c>, <see cref="EncumbranceSystem.LoadMod"/>; ACE <c>EncumbranceSystem.GetBurdenMod</c>). The capacity is
 /// <see cref="EncumbranceSystem.EncumbranceCapacity"/> (150 x Strength, plus 30 x Strength a carrying augmentation; ACE <c>Player.GetEncumbranceCapacity</c>, @95ef426d <c>WorldObjects/Player_Inventory.cs:46-51</c>).
 /// </summary>
@@ -559,18 +663,18 @@ public static class StrengthFloor
     }
 
     /// <summary>
-    /// M6 item 14: the load from which she cannot run, in percent of the capacity: retail's load modifier is 0 from a load of 2 (<see cref="EncumbranceSystem.LoadMod"/>; ACE <c>EncumbranceSystem.GetBurdenMod</c>), so the run rate is the walk's
+    /// The load from which she cannot run, in percent of the capacity: retail's load modifier is 0 from a load of 2 (<see cref="EncumbranceSystem.LoadMod"/>; ACE <c>EncumbranceSystem.GetBurdenMod</c>), so the run rate is the walk's
     /// (<see cref="MovementSystem.GetRunRate"/>).
     /// </summary>
     public const int RunLinePercent = 200;
 
-    /// <summary>M6 item 14: true when <paramref name="burden"/> is at or over the run line of <paramref name="capacity"/> (<see cref="RunLinePercent"/>): she cannot run.</summary>
+    /// <summary>True when <paramref name="burden"/> is at or over the run line of <paramref name="capacity"/> (<see cref="RunLinePercent"/>): she cannot run.</summary>
     /// <param name="burden">The measured burden.</param>
     /// <param name="capacity">The capacity the server judges (the Strength with what stands on it).</param>
     public static bool CannotRun(int burden, int capacity) => (long)burden * 100 >= (long)capacity * RunLinePercent;
 
     /// <summary>
-    /// M6 item 14, the one case a floor passes the owner's cap: the smallest Strength whose capacity puts <paramref name="burden"/> strictly under the run line (<see cref="RunLinePercent"/>), so she runs again. The least that cures it: the rest of the floor's want
+    /// The one case a floor passes the owner's cap: the smallest Strength whose capacity puts <paramref name="burden"/> strictly under the run line (<see cref="RunLinePercent"/>), so she runs again. The least that cures it: the rest of the floor's want
     /// stays under the cap.
     /// </summary>
     /// <param name="burden">The measured burden.</param>

@@ -256,6 +256,27 @@ public sealed class GameEffectsPageTests(DatSetFixture fixture, ITestOutputHelpe
         Assert.Equal(string.Empty, Assert.Single(off.Beneficial.Lines).Time); // PlayerModule::SpellDuration is off
     }
 
+    [RequiresLocalDatsFact]
+    public void SpellDuration_turned_off_while_the_page_shows_clears_the_times_and_retails_flag_freezes_them()
+    {
+        // EffectInfoRegion::Update (11.6096 0x004F2860) writes nothing without the option; Lifestone clears the text, --retail-option-stale-text keeps it.
+        var good = Spells(true, 1);
+        foreach (var retail in new[] { false, true })
+        {
+            using var s = Enter(Description([Ench(good[0], 600.5)]), glitches: retail ? UiRetailGlitches.OptionStaleText : UiRetailGlitches.None);
+            Open(s, BeneficialPage);
+            s.Rig.Run(1.0);
+            var shown = Assert.Single(s.Beneficial.Lines).Time;
+            Assert.NotEqual(string.Empty, shown);
+            var q = s.Rig.Session.State.Self.Qualities;
+            var off = q.CharacterOptions1 & ~EffectRules.SpellDurationOption; // the option's local apply, as a sent 0x01A1 makes it (the login rig's stand-in has no world part for the send)
+            s.Rig.Session.Reducer.ApplyLocal(new Lifestone.Client.Session.Recording.RecordingNotice(Lifestone.Client.Session.State.SessionNotices.CharacterOptionsSet, off, q.CharacterOptions2.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)));
+            s.Rig.Run(2.0);
+            Assert.Equal(0u, s.Rig.Session.State.Self.Qualities.CharacterOptions1 & EffectRules.SpellDurationOption);
+            Assert.Equal(retail ? shown : string.Empty, Assert.Single(s.Beneficial.Lines).Time);
+        }
+    }
+
     // ------------------------------------------------------------------ the countdown and the redraw
 
     [RequiresLocalDatsFact]

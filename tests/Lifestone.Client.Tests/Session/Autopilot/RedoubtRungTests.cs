@@ -136,7 +136,8 @@ public sealed class RedoubtRungTests
 
         // a dungeon listed as a later alternate is still no ladder ground here: BSD Mage's den trips are unchanged
         Assert.Null(ScrivenerLearnPlan.RungOf(L, "black-spawn-den-aluvian", 80));
-        Assert.Null(ScrivenerLearnPlan.RungOf(L, "tusker-armory", 65));
+        Assert.Null(ScrivenerLearnPlan.RungOf(L, "tusker-holding", 65)); // M6 barracks and armory: the Holding is the Armory's alternate
+        Assert.Equal("armory", ScrivenerLearnPlan.RungOf(L, "tusker-armory", 65)!.Key); // and the Armory a rung
         Assert.Null(ScrivenerLearnPlan.RungOf(L, "low-b-belt", 9)); // an outdoor ground no rung lists
     }
 

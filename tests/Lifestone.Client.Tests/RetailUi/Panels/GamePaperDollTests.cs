@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using Lifestone.Client.Avatars;
 using Lifestone.Client.RetailUi;
+using Lifestone.Client.RetailUi.CharacterCreation;
 using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.RetailUi.Flow;
 using Lifestone.Client.RetailUi.Input;
 using Lifestone.Client.RetailUi.Panels;
+using Lifestone.Client.RetailUi.Rendering;
 using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Client.RetailUi.Widgets;
 using Lifestone.Client.Session.Actions;
@@ -12,6 +14,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.StandIn;
 using Lifestone.Client.Tests.RetailUi.Screens;
 using Lifestone.Client.Tests.Session;
+using Lifestone.Data.Dat;
 using Lifestone.Data.Tests;
 using Lifestone.Net.Dispatch;
 using Lifestone.Net.Messages;
@@ -111,7 +114,7 @@ public sealed class GamePaperDollTests(DatSetFixture fixture) : IClassFixture<Da
         return basis with { Weenie = basis.Weenie with { IconId = icon, ItemType = itemType, ContainerId = Player, ValidLocations = valid } };
     }
 
-    private Game Enter(bool equip, bool figure = false)
+    private Game Enter(bool equip, bool figure = false, UiRetailGlitches glitches = UiRetailGlitches.None, Func<IUiImageSource, IUiImageSource>? wrapImages = null)
     {
         IInboundMessageHandler? handler = null;
         var views = new RecordingViewHost();
@@ -120,7 +123,7 @@ public sealed class GamePaperDollTests(DatSetFixture fixture) : IClassFixture<Da
             handler = h;
             StandInSessions.DataCheckThenCharacterSelect(h, TimeSpan.FromSeconds(2));
             StandInSessions.AnswerLocally(h, TimeSpan.FromSeconds(0.6));
-        }, liveGame: true, view3D: figure, viewHost: figure ? views : null);
+        }, liveGame: true, view3D: figure, viewHost: figure ? views : null, glitches: glitches, wrapImages: wrapImages);
         rig.Run(2.5);
         rig.Flow.QueueUIMode(UiModes.GamePlay);
         rig.Frame();
@@ -128,7 +131,7 @@ public sealed class GamePaperDollTests(DatSetFixture fixture) : IClassFixture<Da
         var screen = Assert.IsType<GamePlayScreen>(rig.Flow.CurrentScreen);
         var game = new Game(rig, screen, handler!, views);
         game.Handler.OnPlayerCreate(game.Context, new PlayerCreateMsg(Player));
-        game.Create(ReducerHarness.Create(Player, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester"));
+        game.Create(ReducerHarness.WithPlayerCapacity(ReducerHarness.Create(Player, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester")));
         game.Create(Item(Wand, "Wand", 0x060011CF, 0x01000000, Held));
         game.Create(Item(Cap, "Leather Cap", 0x060011D1, 0x2, HeadWear));
         game.Create(Item(Coat, "Leather Coat", 0x060011D2, 0x2, CoatLocations));
@@ -769,6 +772,61 @@ public sealed class GamePaperDollTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.False(GamePaperDoll.TryGetClickEntry(0x10000001, out _)); // not a slot
     }
 
+    /// <summary>The figure's click map answers what <see cref="Answer"/> says (the real image when Ready); every ask is counted.</summary>
+    private sealed class ClickMapImages(IUiImageSource inner, uint clickMap) : IUiImageSource
+    {
+        public UiImageLookup Answer { get; set; } = UiImageLookup.Ready;
+
+        public int Asks { get; private set; }
+
+        public UiImageLookup TryGetImage(uint did, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out UiImage? image)
+        {
+            if (did != clickMap)
+            {
+                return inner.TryGetImage(did, out image);
+            }
+
+            Asks++;
+            if (Answer == UiImageLookup.Ready)
+            {
+                return inner.TryGetImage(did, out image);
+            }
+
+            image = null;
+            return Answer;
+        }
+    }
+
+    // gmPaperDollUI::PostInit (11.6096 0x004A56D0) makes the click map through CreateClickMap (0x004A4BC0) before any click. The game decodes images on a worker and answers the first ask pending, so the page asks when it
+    // shows; a map still decoding answers no part and logs nothing, a decoded one gives the chest its pixel, and a map that does not exist is the loud TODO.
+    [RequiresLocalDatsFact]
+    public void The_page_asks_for_the_click_map_when_it_shows_and_only_a_missing_map_is_the_loud_todo()
+    {
+        const string todo = "TODO(m4-paperdoll-figure-click)";
+        Assert.True(fixture.Dats.EnumMaps.TryResolve(EnumGroup.UiAsset, GamePaperDoll.ClickMapEnum, out var did)); // the lookup Cg3DViewData.UiAssetDid makes
+        ClickMapImages? images = null;
+        using (var g = Enter(equip: true, figure: true, wrapImages: inner => images = new ClickMapImages(inner, did) { Answer = UiImageLookup.Pending }))
+        {
+            Assert.NotNull(images);
+            Assert.Equal(0, images.Asks);
+            g.Open();
+            Assert.True(images.Asks > 0, "the page did not ask for the click map when it showed");
+            Assert.False(g.Doll.TryGetPartScreenPoint(0x202, out _, out _));
+            Assert.DoesNotContain(g.Rig.Log.Lines, l => l.Contains(todo, StringComparison.Ordinal));
+            images.Answer = UiImageLookup.Ready;
+            Assert.True(g.Doll.TryGetPartScreenPoint(0x202, out _, out _));
+            Assert.DoesNotContain(g.Rig.Log.Lines, l => l.Contains(todo, StringComparison.Ordinal));
+        }
+
+        using (var g = Enter(equip: true, figure: true, wrapImages: inner => images = new ClickMapImages(inner, did) { Answer = UiImageLookup.Missing }))
+        {
+            g.Open();
+            Assert.Single(g.Rig.Log.Lines, l => l.Contains(todo, StringComparison.Ordinal));
+            Assert.False(g.Doll.TryGetPartScreenPoint(0x202, out _, out _));
+            Assert.Single(g.Rig.Log.Lines, l => l.Contains(todo, StringComparison.Ordinal)); // once
+        }
+    }
+
     [RequiresLocalDatsFact]
     public void A_ring_or_bracelet_dropped_on_a_slot_asks_for_that_side_when_it_is_free_else_the_free_side_else_the_slot_dropped_on()
     {
@@ -852,14 +910,14 @@ public sealed class GamePaperDollTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.Equal(CoatLocations, mask);
         Assert.Equal(DropVerdict.Ok, figure.Check(Cap, out mask));
         Assert.Equal(HeadWear, mask);
-        Assert.Equal(DropVerdict.AlreadyThere, figure.Check(Gauntlets, out _)); // worn already: stays, no word
+        // S16: retail's AutoWearIsLegal (11.6096 0x0055FCB0) finds no priority overlap for a worn item without a clothing priority, so it is legal and worn again (the server is asked).
+        Assert.Equal(DropVerdict.Ok, figure.Check(Gauntlets, out _));
         Assert.Equal(DropVerdict.DoesNotFit, figure.Check(Wand, out _)); // a weapon goes in a slot, not on the body
         Assert.Equal(DropVerdict.NotHeld, figure.Check(Leggings, out _));
 
         var source = doll.SlotList(LeftRingSlot)!.CellAt(0)!; // any cell stands for the drag's source
         Assert.NotNull(figure.Refusal(new UiDragPayload(Wand, source, null, false), null));
-        Assert.NotNull(figure.Refusal(new UiDragPayload(Gauntlets, source, null, false), null));
-        Assert.Equal([GamePaperDollFigureDrop.CannotPutThere], notices); // the wand's refusal alone, aloud
+        Assert.Equal([GamePaperDollFigureDrop.CannotPutThere], notices); // the wand's refusal, aloud
 
         var before = g.Rig.Session.ActionLog.Total;
         figure.Drop(new UiDragPayload(Coat, source, null, false), null);
@@ -894,6 +952,405 @@ public sealed class GamePaperDollTests(DatSetFixture fixture) : IClassFixture<Da
         DragCell(g, ring, headSlot);
         Assert.Equal(0, actions.NextId() - mark2 - 1);
         Assert.Equal(Lifestone.Client.RetailUi.UiDragEnd.Refused, g.Rig.Manager.Input.Drag.LastEnd);
+    }
+
+    // ------------------------------------------------------------------ retail-gap slice S16
+
+    // gmPaperDollUI::RecvNotice_SetSelectedItem (11.6096 0x004A51E0) and BeginPartSelectionLighting (0x004A4FC0): a new selection flashes the figure's parts it covers bright, then dark, then their own;
+    // the slots show the selected object's cell selected (UIElement_ItemList::RecvNotice_SetSelectedItem 0x004E41F0). The rig's coat is synthetic (chest, abdomen, upper and lower arm armour: mask 0x1E).
+    [RequiresLocalDatsFact]
+    public void A_new_selection_flashes_the_figures_parts_it_covers_and_the_slots_show_it_selected()
+    {
+        using var g = Enter(equip: true, figure: true);
+        var doll = g.Doll;
+        uint selected = 0;
+        doll.SelectedProvider = () => selected;
+        g.Open();
+        var figure = doll.Figure!;
+        Assert.False(figure.TryGetPartLighting(9, out _, out _));
+
+        selected = Coat;
+        g.Frames(1);
+        Assert.True(figure.TryGetPartLighting(9, out var l, out var d)); // the chest, bright at once
+        Assert.Equal((0.99f, 1.0f), (l, d));
+        foreach (var part in new[] { 0, 10, 13, 11, 14 })
+        {
+            Assert.True(figure.TryGetPartLighting(part, out _, out _));
+        }
+
+        Assert.False(figure.TryGetPartLighting(16, out _, out _)); // the head is the cap's
+        Assert.Equal(Coat, doll.SlotList(ChestSlot)!.SelectedItemId);
+        Assert.Equal(0u, doll.SlotList(HeadSlot)!.SelectedItemId);
+
+        g.Rig.Run(0.21);
+        Assert.True(figure.TryGetPartLighting(9, out l, out d));
+        Assert.Equal((0f, 0.35f), (l, d)); // dark
+        g.Rig.Run(0.21);
+        Assert.False(figure.TryGetPartLighting(9, out _, out _)); // its own again
+        Assert.False(doll.PartLighting.Running);
+
+        // The player lights every part; a ring would light none (it covers no body region).
+        selected = Player;
+        g.Frames(1);
+        Assert.All(Enumerable.Range(0, figure.Preview!.Setup.Parts.Count), p => Assert.True(figure.TryGetPartLighting(p, out _, out _)));
+
+        // Closing the page ends a running flash.
+        Assert.True(g.Rig.Click(g.Button));
+        g.Frames(4);
+        Assert.False(doll.PartLighting.Running);
+        Assert.False(figure.TryGetPartLighting(9, out _, out _));
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_page_opening_on_an_existing_selection_flashes_nothing_and_a_refilled_slot_keeps_the_selection()
+    {
+        using var g = Enter(equip: true, figure: true);
+        var doll = g.Doll;
+        doll.SelectedProvider = () => Cap;
+        g.Open();
+        g.Frames(2);
+        Assert.False(doll.PartLighting.Running); // retail flashes on the selection notice only
+        Assert.Equal(Cap, doll.SlotList(HeadSlot)!.SelectedItemId);
+
+        g.Unwield(Cap);
+        g.Frames(2);
+        Assert.Equal(0u, doll.SlotList(HeadSlot)!.SelectedItemId);
+        g.Wield(Cap, HeadWear);
+        g.Frames(2);
+        Assert.Equal(Cap, doll.SlotList(HeadSlot)!.SelectedItemId); // the refilled slot follows the one selected object
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_click_on_a_worn_item_selects_it_and_the_figures_right_click_selects_before_it_examines()
+    {
+        using var g = Enter(equip: true);
+        var doll = g.Doll;
+        g.Open();
+        var selected = new List<uint>();
+        doll.SelectRequester = selected.Add;
+        var cell = doll.SlotList(WeaponSlot)!.CellAt(0)!;
+        var box = cell.ScreenBox;
+        g.Rig.Manager.Input.MouseMove((box.X0 + box.X1) / 2, (box.Y0 + box.Y1) / 2);
+        g.Rig.Manager.Input.MouseButton(UiMouseButton.Left, down: true);
+        g.Rig.Manager.Input.MouseButton(UiMouseButton.Left, down: false);
+        g.Frames(1);
+        Assert.Equal([Wand], selected);
+
+        var examine = Assert.IsType<GameExaminePanel>(g.Host.Examine);
+        Assert.True(doll.ExamineMask(0x202, examine)); // the chest: the coat
+        Assert.Equal([Wand, Coat], selected);
+        Assert.Equal(Coat, examine.ShownGuid);
+    }
+
+    // ClientUISystem::ExecuteTargetModeForItem(GetPlayerID(), mode) (11.6096 0x005658D0): with a target mode on, the figure's left click runs it on the player, whatever part it is on, and selects nothing.
+    [RequiresLocalDatsFact]
+    public void A_pending_target_mode_runs_on_the_player_from_the_figures_left_click()
+    {
+        using var g = Enter(equip: true);
+        var doll = g.Doll;
+        g.Open();
+        var selected = new List<uint>();
+        doll.SelectRequester = selected.Add;
+        var mode = g.Rig.Manager.TargetMode;
+        mode.Examiner = _ => { };
+        mode.Set(UiTargetModeKind.Examine);
+        var before = mode.Executions;
+        Assert.True(doll.SelectMask(0x202)); // over the coat
+        Assert.Equal(before + 1, mode.Executions);
+        Assert.Equal(Player, mode.LastTarget);
+        Assert.Empty(selected);
+        Assert.False(doll.SelectMask(0)); // no part: nothing runs
+        Assert.Equal(before + 1, mode.Executions);
+        mode.Set(UiTargetModeKind.None);
+        Assert.True(doll.SelectMask(0x202));
+        Assert.Equal([Coat], selected);
+    }
+
+    // RedressCreature (0x004A3F30): frame 1 held, the player's ObjScale copied once (CPartArray::MorphToExistingObject 0x00519870); PostInit's sharp view at creature mode's own pi/4 (CreatureMode::CreatureMode 0x00454430).
+    [RequiresLocalDatsFact]
+    public void The_figure_holds_frame_one_at_the_players_scale_in_a_sharp_view_at_creature_modes_own_field_of_view()
+    {
+        using var g = Enter(equip: false, figure: true);
+        var player = ReducerHarness.Create(Player, ReducerHarness.Stamps(all: 2), ReducerHarness.Position(0x860201AD), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester");
+        g.Handler.OnCreateObject(g.Context, player with { Physics = player.Physics with { Scale = 1.25f } }, isUpdate: true);
+        g.Frames(1);
+        g.Open();
+        var figure = g.Doll.Figure!;
+        var preview = figure.Preview!;
+        Assert.Equal(1, PaperDollFigure.HeldFrame);
+        Assert.Equal(1.0, preview.Sequence.FrameNumber, 6); // the sequence itself holds frame 1, at 0 fps
+        g.Frames(3);
+        Assert.Equal(1.0, preview.Sequence.FrameNumber, 6);
+        Assert.Equal(1.25f, preview.ObjectScale);
+        var setup = preview.Setup;
+        var draw = preview.Draws.ToArray().First(d => d.GfxObjId != 0);
+        Assert.Equal(setup.Parts[draw.PartIndex].DefaultScale * 1.25f, draw.Scale);
+
+        ICreatureView view = figure;
+        Assert.True(view.SharpMode);
+        Assert.Equal(CreatureModeRules.FieldOfViewRadians, view.FieldOfViewRadians);
+        Assert.Equal(MathF.PI / 4f, CreatureModeRules.FieldOfViewRadians, 6);
+        Assert.Equal(-1.4f, CreatureModeRules.SharpMipBias);
+    }
+
+    // CPhysicsObj::makeObject (11.6096 0x00514FB0) runs MorphToExistingObject (0x00510580): the figure takes the player's original translucency, which every part then draws with; a redress keeps it.
+    [RequiresLocalDatsFact]
+    public void The_figure_copies_the_players_translucency_when_it_is_made()
+    {
+        using var g = Enter(equip: false, figure: true);
+        var player = ReducerHarness.Create(Player, ReducerHarness.Stamps(all: 2), ReducerHarness.Position(0x860201AD), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester");
+        g.Handler.OnCreateObject(g.Context, player with { Physics = player.Physics with { Translucency = 0.4f } }, isUpdate: true);
+        g.Frames(1);
+        g.Open();
+        var figure = g.Doll.Figure!;
+        ICreatureView view = figure;
+        Assert.Equal(0.4f, view.Translucency);
+        Assert.DoesNotContain(g.Rig.Log.Lines, static l => l.Contains("TODO(paperdoll-figure-translucency)", StringComparison.Ordinal));
+    }
+
+    // UpdateItemSlotTooltip (0x004A5200) names the item NAME_APPROPRIATE (GetObjectNameWide 0x0058F8E0): the plural of a stack, the material in front.
+    [RequiresLocalDatsFact]
+    public void A_slot_tooltip_names_a_stack_by_its_plural_and_an_item_with_its_material()
+    {
+        const uint Arrows = 0x80000230;
+        const uint GoldRing = 0x80000231;
+        using var g = Enter(equip: false);
+        var arrows = Item(Arrows, "Arrow", 0x060011CF, 0x100, 0x800000);
+        g.Create(arrows with { Weenie = arrows.Weenie with { StackSize = 25 } });
+        var ring = Item(GoldRing, "Ring", 0x060011D1, 0x8, Rings);
+        g.Create(ring with { Weenie = ring.Weenie with { MaterialType = 0x3C } }); // ACE MaterialType.Gold (MaterialType.cs:65)
+        g.Wield(Arrows, 0x800000);
+        g.Wield(GoldRing, RightRing);
+        g.Open();
+        string? Tip(uint slot) => g.Doll.SlotList(slot)!.CellAt(0)!.TooltipText?.Literal;
+        Assert.Equal("Arrows (wielded)\nDouble-click to unwield", Tip(0x100001E0));
+        Assert.Equal("Gold Ring (worn)\nDouble-click to take off", Tip(RightRingSlot)); // the rig's UI services carry the dat's material names
+    }
+
+    // ListenToElementMessage message 33 (0x004A5FA0): the figure drags the worn item under the mouse; HandlePaperDollDragOver (0x004A3DE0) sets the overlay 0x1000046D.
+    [RequiresLocalDatsFact]
+    public void The_figure_carries_the_worn_items_slot_cell_and_the_overlay_answers_a_drag_over_the_body()
+    {
+        using var g = Enter(equip: true);
+        var doll = g.Doll;
+        g.Open();
+        Assert.Same(doll.SlotList(ChestSlot)!.CellAt(0), doll.CellToCarryMask(0x202)); // the coat's first slot (the chest armour slot, hidden on the figure view)
+        Assert.Same(doll.SlotList(0x100005B0)!.CellAt(0), doll.CellToCarryMask(0x20)); // the gauntlets
+        Assert.Null(doll.CellToCarryMask(0)); // no part
+        g.Unwield(Cap);
+        g.Frames(2);
+
+        // GetUpperInvObj (0x004A4AC0) names the player for the bare head, and PrepareDragIcon (0x004A48F0) drags the player's own icon: a hidden cell of the slots' template carries it.
+        var self = doll.CellToCarryMask(0x1);
+        Assert.NotNull(self);
+        Assert.Same(doll.SelfCell, self);
+        Assert.Equal(Player, self!.ItemId);
+        Assert.False(self.Visible);
+        Assert.True(self.TryGetIcon(out var selfIcon));
+        Assert.True(g.Rig.Session.State.Objects.TryGet(Player, out var playerObject));
+        Assert.Equal(GameInventoryPage.IconOf(playerObject).IconId, selfIcon.IconId);
+        Assert.Same(self, doll.CellToCarryMask(0x1)); // the one cell, shown again
+
+        // No target takes the player: the pack refuses it with retail's line (ItemHolder's), and the world view, away from the player, with AttemptPlaceIn3D's (0x00589430).
+        var state = g.Rig.Session.State;
+        Assert.Equal("You cannot place yourself within a container!", GamePlaceRules.ChooseContainer(state, Player, Player, 0, autoMerge: true, 0, 0).Line);
+        var world = GamePlaceRules.WorldDrop(state, Player, 0, onGround: true, 0, null, null);
+        Assert.Equal(PlaceKind.Refuse, world.Kind);
+        Assert.StartsWith("You must first pick up the ", world.Line, StringComparison.Ordinal);
+
+        var figure = doll.FigureDrop;
+        Assert.NotNull(figure.Overlay); // the layout's 32x32 field under the mask
+        Assert.Equal(0u, figure.OverlayState);
+        var source = doll.SlotList(ChestSlot)!.CellAt(0)!;
+        figure.DragOver(new UiDragPayload(Coat, source, null, false));
+        Assert.Equal(GamePaperDollFigureDrop.OverlayAccept, figure.OverlayState); // worn, no priority: legal
+
+        // AutoWearIsLegal (11.6096 0x0055FCB0) asks IsPlayerReadyToMakeInventoryRequest (0x0058DE80) first: while a move waits it is false, not blocked by self, so the refuse mark; Lifestone's drag-over says nothing.
+        var shared = Assert.IsType<GameDropState>(figure.Shared); // the S10 wiring's
+        var waiting = new ActionHandle(999_201, ActionKind.MoveToPack, ActionSource.Ui, "MoveToPack (a test's waiting move)", 0);
+        shared.SentWield(waiting, splitting: false);
+        var lines = shared.Lines.Count;
+        figure.DragOver(new UiDragPayload(Coat, source, null, false));
+        Assert.Equal(GamePaperDollFigureDrop.OverlayRefuse, figure.OverlayState);
+        Assert.Equal(lines, shared.Lines.Count);
+        Assert.True(waiting.TryComplete(new ActionOutcome(ActionOutcomeKind.Confirmed, 0, "moved"), 1.0, static (_, _) => { }));
+        figure.DragOver(new UiDragPayload(Coat, source, null, false));
+        Assert.Equal(GamePaperDollFigureDrop.OverlayAccept, figure.OverlayState);
+
+        figure.DragOver(new UiDragPayload(Wand, source, null, false));
+        Assert.Equal(GamePaperDollFigureDrop.OverlayRefuse, figure.OverlayState); // not wearable
+        const uint Sleeves = 0x80000232;
+        g.Create(Item(Sleeves, "Sleeves", 0x060011D2, 0x2, 0x800 | 0x1000)); // a wearable not carried and not in sight
+        figure.DragOver(new UiDragPayload(Coat, source, null, false));
+        Assert.Equal(GamePaperDollFigureDrop.OverlayAccept, figure.OverlayState);
+        figure.DragOver(new UiDragPayload(Sleeves, source, null, false));
+        Assert.Equal(GamePaperDollFigureDrop.OverlayRefuse, figure.OverlayState); // neither held nor in sight (GameDrops.HeldOrVisible): its release is refused, so the overlay does not promise a wear
+        figure.DragOver(new UiDragPayload(0, source, null, false, SpellId: 1));
+        Assert.Equal(GamePaperDollFigureDrop.OverlayRefuse, figure.OverlayState); // a spell leaves it
+    }
+
+    // --retail-paperdoll-ready-line: AutoWearIsLegal (11.6096 0x0055FCB0) asks the ready test without its quiet flag from HandlePaperDollDragOver (0x004A3DE0), so retail says the line on each move over the figure.
+    [RequiresLocalDatsFact]
+    public void With_the_retail_flag_each_drag_over_move_while_a_move_waits_says_the_ready_line()
+    {
+        using var g = Enter(equip: true, glitches: UiRetailGlitches.PaperDollReadyLine);
+        var doll = g.Doll;
+        g.Open();
+        var figure = doll.FigureDrop;
+        var source = doll.SlotList(ChestSlot)!.CellAt(0)!;
+        var shared = Assert.IsType<GameDropState>(figure.Shared);
+        var waiting = new ActionHandle(999_202, ActionKind.MoveToPack, ActionSource.Ui, "MoveToPack (a test's waiting move)", 0);
+        shared.SentWield(waiting, splitting: false);
+        var lines = shared.Lines.Count;
+        figure.DragOver(new UiDragPayload(Coat, source, null, false));
+        figure.DragOver(new UiDragPayload(Coat, source, null, false));
+        Assert.Equal(GamePaperDollFigureDrop.OverlayRefuse, figure.OverlayState);
+        Assert.Equal([TradeLockText.OneAtATime, TradeLockText.OneAtATime], shared.Lines.Skip(lines));
+
+        Assert.True(waiting.TryComplete(new ActionOutcome(ActionOutcomeKind.Confirmed, 0, "moved"), 1.0, static (_, _) => { }));
+        figure.DragOver(new UiDragPayload(Coat, source, null, false));
+        Assert.Equal(GamePaperDollFigureDrop.OverlayAccept, figure.OverlayState);
+        Assert.Equal(lines + 2, shared.Lines.Count);
+        figure.DragLeft();
+        Assert.Equal(GamePaperDollFigureDrop.OverlayNormal, figure.OverlayState);
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_worn_item_dragged_off_the_figure_onto_the_pack_is_taken_off_through_the_action_api()
+    {
+        using var g = Enter(equip: true, figure: true);
+        var doll = g.Doll;
+        g.Open();
+        g.Frames(2);
+        if (!doll.TryGetPartScreenPoint(0x202, out var x, out var y))
+        {
+            Assert.Fail("the click map has no chest pixel inside the click mask");
+        }
+
+        var page = Assert.Single(g.Screen.PanelControllers!.ControllersOf(7).OfType<GameInventoryPage>());
+        var actions = Assert.IsType<ActionApi>(g.Rig.Session.Actions);
+        var input = g.Rig.Manager.Input;
+        input.MouseMove(x, y);
+        input.MouseButton(UiMouseButton.Left, down: true);
+        input.MouseMove(x + 12, y + 3);
+        Assert.Equal(UiDragPhase.Dragging, input.Drag.Phase);
+        Assert.Same(doll.ClickMask, input.Drag.PressElement);
+        Assert.Equal(Coat, input.Drag.ItemId);
+        input.MouseMove(x + 13, y + 3); // still over the body: the overlay hears the drag (IUiDropHover)
+        Assert.Equal(GamePaperDollFigureDrop.OverlayAccept, doll.FigureDrop.OverlayState);
+        var mark = actions.NextId();
+        var t = page.PackList.CellAt(0)!.ScreenBox; // a cell of the list: a release off its cells is refused (UIElement_ItemList::AcceptDragObject, GamePlaceRules.ListDrop)
+        input.MouseMove((t.X0 + t.X1) / 2, (t.Y0 + t.Y1) / 2);
+        input.MouseButton(UiMouseButton.Left, down: false);
+        g.Frames(1);
+        Assert.Equal(Lifestone.Client.RetailUi.UiDragEnd.Dropped, input.Drag.LastEnd);
+        Assert.Equal(GamePaperDollFigureDrop.OverlayNormal, doll.FigureDrop.OverlayState); // the drag left the body
+        Assert.Equal(1, actions.NextId() - mark - 1);
+        Assert.Equal(UiDragPhase.Idle, input.Drag.Phase);
+        Assert.Null(input.Drag.PressElement);
+    }
+
+    // A press on a bare part carries the player through the input layer (GetUpperInvObj 0x004A4AC0, PrepareDragIcon 0x004A48F0). The main pack's list refuses it with
+    // UIElement_ItemList::AcceptDragObject's line (0x004E4EE0), the world view away from the player with ItemHolder::AttemptPlaceIn3D's (0x00589430), and nothing is sent.
+    [RequiresLocalDatsFact]
+    public void The_bare_body_dragged_carries_the_player_and_the_pack_and_the_world_refuse_it_with_nothing_sent()
+    {
+        using var g = Enter(equip: true, figure: true);
+        var doll = g.Doll;
+        g.Open();
+        g.Unwield(Cap);
+        g.Frames(2);
+        if (!doll.TryGetPartScreenPoint(0x1, out var x, out var y))
+        {
+            Assert.Fail("the click map has no head pixel inside the click mask");
+        }
+
+        var page = Assert.Single(g.Screen.PanelControllers!.ControllersOf(7).OfType<GameInventoryPage>());
+        var world = g.Screen.PanelControllers.WorldDrop!;
+        var actions = Assert.IsType<ActionApi>(g.Rig.Session.Actions);
+        var input = g.Rig.Manager.Input;
+        var mark = actions.NextId();
+        void CarryTo(int tx, int ty)
+        {
+            input.MouseMove(x, y);
+            input.MouseButton(UiMouseButton.Left, down: true);
+            input.MouseMove(x + 12, y + 3);
+            Assert.Equal(UiDragPhase.Dragging, input.Drag.Phase);
+            Assert.Same(doll.ClickMask, input.Drag.PressElement);
+            Assert.Equal(Player, input.Drag.ItemId);
+            input.MouseMove(tx, ty);
+            input.MouseButton(UiMouseButton.Left, down: false);
+            g.Frames(1);
+            Assert.Equal(UiDragPhase.Idle, input.Drag.Phase);
+        }
+
+        var t = page.PackList.CellAt(0)!.ScreenBox;
+        CarryTo((t.X0 + t.X1) / 2, (t.Y0 + t.Y1) / 2);
+        Assert.Equal("You cannot place yourself in your inventory!", page.PackDrop.LastVerdict!.Value.Line);
+        Assert.Contains("You cannot place yourself in your inventory!", page.PackDrop.Shared.Lines); // said in chat
+
+        CarryTo(120, 120); // the world view, away from the windows and from the player
+        Assert.Equal(Lifestone.Client.RetailUi.UiDragEnd.Dropped, input.Drag.LastEnd); // the world takes every item drag and answers it
+        Assert.Equal(PlaceKind.Refuse, world.LastVerdict!.Value.Kind);
+        Assert.StartsWith("You must first pick up the ", world.LastVerdict!.Value.Line, StringComparison.Ordinal);
+        Assert.Contains(world.LastVerdict!.Value.Line!, world.Shared.Lines);
+        Assert.Equal(0, actions.NextId() - mark - 1); // nothing was sent
+    }
+
+    // gmPaperDollUI::OnItemListDragOver (11.6096 0x004A45E0) answers a slot's drag-over with the locations and a quiet AutoWieldIsLegal (0x0055FAD0), which has no clothing-priority test; AcceptDragObject (0x004A3E80) wears
+    // through CPlayerSystem::AutoWear (0x00560F30) only when the item's locations meet the slot's, and AutoWear asks AutoWearIsLegal (0x0055FCB0) aloud.
+    [RequiresLocalDatsFact]
+    public void A_covered_item_shows_accept_over_its_slot_and_is_refused_aloud_only_at_the_release_and_no_stale_wear_line_follows()
+    {
+        const uint Shirt = 0x80000230;
+        const uint Robe = 0x80000231;
+        const uint ShirtSlot = 0x100001E2;
+        const uint ShirtLocations = 0x2 | 0x8 | 0x10;
+        using var g = Enter(equip: false);
+        g.Create(Prioritised(Shirt, "Shirt", ShirtLocations, 0x8));
+        g.Create(Prioritised(Robe, "Robe", ShirtLocations | 0x4, 0x8)); // overlaps the shirt's priority
+        g.Create(Item(RingA, "Ring", 0x060011D1, 0x8, Rings));
+        foreach (var item in new[] { Shirt, Robe, RingA })
+        {
+            g.Unwield(item);
+        }
+
+        g.Wield(Shirt, ShirtLocations);
+        g.Open();
+        var slot = g.Doll.DropOf(ShirtSlot)!;
+        var notices = new List<string>();
+        slot.Notice = notices.Add;
+        var source = g.Doll.SlotList(LeftRingSlot)!.CellAt(0)!;
+        UiDragPayload Carry(uint item) => new(item, source, null, false);
+
+        Assert.True(slot.Accepts(Carry(Robe), null)); // over the slot: the locations meet and it is held, so accept
+        Assert.Empty(notices);
+
+        // A ring released on the same slot after the robe's hover: its locations miss the slot, and retail says nothing.
+        Assert.False(slot.Accepts(Carry(RingA), null));
+        Assert.Equal(GameDrops.Describe(DropVerdict.DoesNotFit), slot.Refusal(Carry(RingA), null));
+        Assert.Empty(notices);
+        Assert.Equal(WearVerdict.Legal, slot.LastWear);
+
+        // The robe released: refused with retail's line, and nothing is sent.
+        var before = g.Rig.Session.ActionLog.Total;
+        slot.Drop(Carry(Robe), null);
+        Assert.Equal(before, g.Rig.Session.ActionLog.Total);
+        Assert.Equal(0, slot.Drops);
+        Assert.Equal(["You must remove your Shirt to wear that"], notices);
+        Assert.Equal((WearVerdict.Covered, Shirt), (slot.LastWear, slot.LastBlocker));
+
+        // The worn shirt released on its own slot: AutoWear's "already being worn".
+        notices.Clear();
+        Assert.False(slot.Accepts(Carry(Shirt), null));
+        Assert.Equal("The Shirt is already being worn", slot.Refusal(Carry(Shirt), null));
+        Assert.Equal(["The Shirt is already being worn"], notices);
+    }
+
+    private static CreateObjectMsg Prioritised(uint guid, string name, uint valid, uint priority)
+    {
+        var basis = Item(guid, name, 0x060011D2, 0x4, valid);
+        return basis with { Weenie = basis.Weenie with { Priority = priority } };
     }
 
     private static void DragCell(Game g, UiElement source, UiElement target)

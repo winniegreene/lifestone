@@ -52,18 +52,7 @@ internal static class StaminaDance
             return null;
         }
 
-        var book = state.Self.Spellbook;
-        var held = LevelFloor.HeldFor(state, DatReaderWriter.Enums.MagicSchool.LifeMagic);
-        SpellInfo? revitalize = null;
-        var revitalizeIndex = -1;
-        for (var i = 0; i < VitalsMeans.RevitalizeSelf.Count; i++)
-        {
-            if (book.Knows(VitalsMeans.RevitalizeSelf[i]) && spells.TryGetValue(VitalsMeans.RevitalizeSelf[i], out var info) && (held is null || !LevelFloor.ShortOf(held, info, out _)))
-            {
-                (revitalize, revitalizeIndex) = (info, i); // the highest level the book holds and the pack pays (the ids run lowest first)
-            }
-        }
-
+        var revitalize = RevitalizeLevel(state, spells, out var revitalizeIndex);
         if (revitalize is null)
         {
             why = "no Revitalize Self level the book holds and the pack pays: the potions stay";
@@ -76,8 +65,7 @@ internal static class StaminaDance
             return null;
         }
 
-        var row = BuffStatMods.Revitalize.FirstOrDefault(r => r.Id == revitalize.Id);
-        var boost = row.Id == revitalize.Id ? Math.Abs((row.Boost + row.Max) / 2.0) : 0; // the mean of ACE's roll in [Boost, Boost + Variance] (BuffStatMods.Revitalize, the world SELECT); unknown: a full stamina
+        var boost = RevitalizeMean(revitalize.Id);
         var restored = boost > 0 ? (uint)Math.Min(staminaMax, Math.Round(boost)) : staminaMax;
         var cost = ManaConversionModel.ExpectedCost(GearCasts.ManaCeiling(revitalize, 0), revitalize.Power, conversion);
         var press = ManaOrder.BestNetLevel(presses, restored, manaMax, conversion, ManaOrderOptions.DefaultTryChance, out var net);
@@ -95,6 +83,44 @@ internal static class StaminaDance
         var secondsWord = double.IsNaN(seconds) ? "seconds not read (the ladder's cast_seconds_self)" : seconds.ToString("0.#", c) + " s";
         var words = string.Create(c, $"{revitalize.Name} ({restored} stamina for {cost:0.#} mana) then {pressName} (nets {net:0.#}): {net - cost:0.#} mana a round in {secondsWord} on Mana Conversion {conversion}");
         return new DanceRound(revitalize.Id, revitalizeIndex, revitalize.Name, restored, cost, presses[press].SpellId, pressLevel, net, net - cost, seconds, conversion, words) { RevitalizeMana = GearCasts.ManaCeiling(revitalize, 0) };
+    }
+
+    /// <summary>The highest Revitalize Self level her book holds and her pack pays (the level floor, <see cref="LevelFloor"/>), or null; <paramref name="index"/> is its index in <see cref="VitalsMeans.RevitalizeSelf"/>, -1 with none.</summary>
+    /// <param name="state">The game state.</param>
+    /// <param name="spells">The spell table.</param>
+    /// <param name="index">The level's index.</param>
+    public static SpellInfo? RevitalizeLevel(GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, out int index)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(spells);
+        var book = state.Self.Spellbook;
+        var held = LevelFloor.HeldFor(state, DatReaderWriter.Enums.MagicSchool.LifeMagic);
+        SpellInfo? revitalize = null;
+        index = -1;
+        for (var i = 0; i < VitalsMeans.RevitalizeSelf.Count; i++)
+        {
+            if (book.Knows(VitalsMeans.RevitalizeSelf[i]) && spells.TryGetValue(VitalsMeans.RevitalizeSelf[i], out var info) && (held is null || !LevelFloor.ShortOf(held, info, out _)))
+            {
+                (revitalize, index) = (info, i); // the ids run lowest first
+            }
+        }
+
+        return revitalize;
+    }
+
+    /// <summary>The mean stamina one cast of the Revitalize Self <paramref name="spellId"/> restores: the middle of ACE's roll in [Boost, Boost + Variance] (<see cref="BuffStatMods.Revitalize"/>, the world database's <c>spell</c> rows); 0 when the row is unknown.</summary>
+    /// <param name="spellId">The spell.</param>
+    public static double RevitalizeMean(uint spellId)
+    {
+        foreach (var row in BuffStatMods.Revitalize)
+        {
+            if (row.Id == spellId)
+            {
+                return Math.Abs((row.Boost + row.Max) / 2.0);
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>

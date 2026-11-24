@@ -86,10 +86,12 @@ public sealed class GameShellG4Tests(DatSetFixture fixture) : IClassFixture<DatS
 
     /// <summary>
     /// The retail panel keys, fed through <see cref="UiInputRouter"/> with the real key map (dod-3-4-8): for each gameplay page whose toggle action has a plain
-    /// keyboard binding, pressing the key opens the same "Not in Lifestone M3" message that names the panel as the toolbar button does, and closing it leaves the shell as it was.
+    /// keyboard binding, pressing the key opens the page when a controller built it (the same key closes it), or else the same "Not in Lifestone M3" message that names the panel as the toolbar button
+    /// does, and closing it leaves the shell as it was. The map (F10) is built since docs/retail-ui.md section 23.15; no page left to the message has a plain key today, so the message's branch is kept
+    /// for the next page that has one.
     /// </summary>
     [RequiresLocalDatsFact]
-    public void Every_panel_key_of_the_real_key_map_opens_the_NotInM3_message_naming_its_panel()
+    public void Every_panel_key_of_the_real_key_map_opens_its_built_page_or_the_NotInM3_message_naming_it()
     {
         using var rig = new LoginRig(fixture, liveGame: true);
         var screen = EnterGame(rig);
@@ -100,7 +102,8 @@ public sealed class GameShellG4Tests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.True(rig.Manager.Input.RegisterInputMap(Lifestone.Client.Play.EndSessionKey.InputMap, endKey, 0));
         var maps = rig.Manager.Input.InputMaps.Select(m => m.InputMapId).ToHashSet(); // a binding counts when its map has a registrant
         var tried = new List<string>();
-        foreach (var page in GamePanelHost.Pages.Where(p => screen.PanelHost!.KindOf(p.PanelId) == PanelPageKind.NotInM3))
+        var built = screen.PanelControllers!.RegisteredPages;
+        foreach (var page in GamePanelHost.Pages.Where(p => screen.PanelHost!.KindOf(p.PanelId) == PanelPageKind.NotInM3 || built.Contains(p.PanelId)))
         {
             var action = Assert.IsAssignableFrom<UiElement>(screen.PanelHost!.ElementFor(page.PanelId)).VisibilityToggleAction;
             var key = bindings.Bindings.Where(b => b.ActionId == action && maps.Contains(b.InputMapId) && b.Control.DeviceIndex == RetailKeyBindings.KeyboardDevice && b.MetaMode == 0).Select(b => (int)(b.Control.Key >> 16)).FirstOrDefault();
@@ -112,6 +115,18 @@ public sealed class GameShellG4Tests(DatSetFixture fixture) : IClassFixture<DatS
             Assert.True(rig.Manager.Input.KeyDown(key), $"{page.Name}: key 0x{key:X2} is not taken");
             rig.Manager.Input.KeyUp(key);
             rig.Frame();
+            if (built.Contains(page.PanelId))
+            {
+                Assert.Empty(rig.Manager.Dialogs.OpenDialogs);
+                Assert.Equal(page.PanelId, screen.PanelHost!.CurrentPanel);
+                Assert.True(rig.Manager.Input.KeyDown(key), $"{page.Name}: key 0x{key:X2} is not taken the second time");
+                rig.Manager.Input.KeyUp(key);
+                rig.Frame();
+                Assert.False(screen.PanelHost!.IsOpen, $"{page.Name}: its key did not close it");
+                tried.Add($"{page.Name} (key 0x{key:X2}, built)");
+                continue;
+            }
+
             Assert.Equal(NotInM3.Prefix + page.Name, TextOf(OnlyDialog(rig)));
             Assert.False(screen.PanelHost!.IsOpen);
             Assert.True(rig.Click(Assert.IsAssignableFrom<UiElement>(OnlyDialog(rig).GetChildRecursive(UiMessageDialog.OkButton))));
@@ -120,11 +135,12 @@ public sealed class GameShellG4Tests(DatSetFixture fixture) : IClassFixture<DatS
             tried.Add($"{page.Name} (key 0x{key:X2})");
         }
 
-        Assert.True(tried.Count >= 1, "too few gameplay pages left to the message have a plain key in the real key map (the map has one): " + string.Join(", ", tried));
+        Assert.Contains(tried, static t => t.StartsWith("Map (", StringComparison.Ordinal) && t.EndsWith(", built)", StringComparison.Ordinal)); // F10 opens the map page
+        Assert.True(tried.Count >= 2, "too few gameplay pages have a plain key in the real key map (the map and the inventory have one each): " + string.Join(", ", tried));
     }
 
     [RequiresLocalDatsFact]
-    public void The_Use_button_uses_the_selection_through_the_action_layer_and_does_nothing_without_one()
+    public void The_Use_button_uses_the_selection_through_the_item_use_and_enters_the_use_mode_without_one()
     {
         using var rig = new LoginRig(fixture, liveGame: true, window: 1920, windowHeight: 1080);
         var screen = EnterGame(rig);
@@ -135,8 +151,10 @@ public sealed class GameShellG4Tests(DatSetFixture fixture) : IClassFixture<DatS
         button.BroadcastElementMessage(UiMessageIds.ButtonClick);
         rig.Frame();
         Assert.Empty(rig.Manager.Dialogs.OpenDialogs); // no NotInM3 message any more
-        Assert.Equal(before, rig.Session.ActionLog.Total); // nothing selected: nothing happens
+        Assert.Equal(before, rig.Session.ActionLog.Total); // nothing selected: nothing is sent, the use mode asks for the object (ClientUISystem::UseObject)
+        Assert.Equal(UiTargetModeKind.Use, rig.Manager.TargetMode.Mode);
         Assert.Equal(1, toolbar.UseClicks);
+        rig.Manager.TargetMode.Escape();
 
         screen.SelectionUi!.SelectedProvider = () => 0x80000001;
         rig.Frame();
@@ -144,24 +162,31 @@ public sealed class GameShellG4Tests(DatSetFixture fixture) : IClassFixture<DatS
         rig.Frame();
         Assert.Empty(rig.Manager.Dialogs.OpenDialogs);
         Assert.Equal(2, toolbar.UseClicks);
-        Assert.True(rig.Session.ActionLog.Total > before); // the Use went through the action layer (the offline session refuses it, which the log records)
+        Assert.Equal(before, rig.Session.ActionLog.Total); // ItemHolder::UseObject: an object the client does not know is not used
+        Assert.NotNull(rig.Manager.ItemUse);
     }
 
     [RequiresLocalDatsFact]
-    public void The_message_closes_with_OK_and_the_same_button_opens_it_again()
+    public void The_message_closes_with_OK_and_the_same_toggle_opens_it_again()
     {
         using var rig = new LoginRig(fixture, liveGame: true);
         var screen = EnterGame(rig);
-        var button = Assert.IsAssignableFrom<UiButton>(screen.Root!.GetChildRecursive(0x1000019A)); // the map: still a page left to the message
-        Assert.True(rig.Click(button));
+        // A page left to the message, by its toggle: every page is built, so the mini-game page with its handler withheld.
+        var host = Assert.IsType<GamePanelHost>(screen.PanelHost);
+        var page = GamePanelHost.Pages.Single(p => p.PanelId == 9);
+        Assert.True(host.ElementFor(page.PanelId)?.VisibilityToggleAction is > 0);
+        host.WithholdPageHandler(page.PanelId);
+        Assert.Equal(PanelPageKind.NotInM3, host.KindOf(page.PanelId));
+
+        Assert.True(host.Toggle(page.PanelId));
         rig.Frame();
         var dialog = OnlyDialog(rig);
         Assert.True(rig.Click(Assert.IsAssignableFrom<UiElement>(dialog.GetChildRecursive(UiMessageDialog.OkButton))));
         rig.Frame();
         Assert.Empty(rig.Manager.Dialogs.OpenDialogs);
-        Assert.True(rig.Click(button));
+        Assert.True(host.Toggle(page.PanelId));
         rig.Frame();
-        Assert.Contains("Map", TextOf(OnlyDialog(rig)), StringComparison.Ordinal);
+        Assert.Equal(NotInM3.Prefix + page.Name, TextOf(OnlyDialog(rig)));
     }
 
     [RequiresLocalDatsFact]

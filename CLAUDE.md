@@ -2,19 +2,25 @@
 
 Lifestone is a faithful, single-player Asheron's Call. It is a Godot 4.7 (.NET, C#) client that:
 - renders the user's own retail dats;
-- talks the AC protocol to a bundled ACE server on localhost.
+- talks the AC protocol to a bundled ACE server on localhost;
+- plays the game by itself: the automation is part of the client.
 
-Read `README.md`, `TECHNICAL.md` and `docs/goals.md` for the project. The current milestone is **M6, "the level ladder"**, under way: a fresh mage that climbs from level 1 on its own over
-varied grounds, cheat-free. Its plan is [docs/milestones/m6-plan.md](docs/milestones/m6-plan.md) (canonical) and its spec
-[docs/milestones/m6-the-ladder.md](docs/milestones/m6-the-ladder.md); items 0-7 are done; items 8 and 14 (the buff bot) are merged unfinished (D134), and the climb is built out as the climber Qwinnie climbs (D131). The seed list of grounds is in [docs/milestones/m5-first-dungeon.md](docs/milestones/m5-first-dungeon.md)
-section 7.1. M5 ([docs/milestones/m5-first-dungeon.md](docs/milestones/m5-first-dungeon.md), **"the first dungeon"**: a mage
-that plays the Black Spawn Den by itself for hours, cheat-free; its plan, gates, decisions and open TODOs in
-[docs/milestones/m5-plan.md](docs/milestones/m5-plan.md), section 9's last table the rows placed M6) is complete (2026-10-31).
-M4 ([docs/milestones/m4-fights-and-loot.md](docs/milestones/m4-fights-and-loot.md), "fights and loot"; its plan,
-gates, decisions and open TODOs in [docs/milestones/m4-plan.md](docs/milestones/m4-plan.md), §9 the rows placed "M5"),
-M3 ([docs/milestones/m3-lights-and-sound.md](docs/milestones/m3-lights-and-sound.md), "fights and sound" in prose;
-its plan [docs/milestones/m3-plan.md](docs/milestones/m3-plan.md)) and M2
-([docs/milestones/m2-log-in.md](docs/milestones/m2-log-in.md)) are complete.
+The milestone under way is **M6, "the level ladder"**: a fresh mage that climbs from level 1 to 80 on its own over
+varied grounds, cheat-free. M1 to M5 are complete. The road from 80 to 126 is M7's.
+
+## What to read
+
+1. This file. Every standing rule is here or in a file it names; none is defined only in a finished milestone's plan.
+2. [docs/milestones/m6-plan.md](docs/milestones/m6-plan.md), section 0 (where M6 stands) and section 1 (what to read
+   for each open item). Then only the sections your work names.
+3. For work on the automation, [docs/autopilot-rules.md](docs/autopilot-rules.md): the owner's standing rules for how
+   a character plays.
+4. `cache/m6/now.md`, when it exists (untracked, this machine only): what is running now, the unmerged branches and
+   the open questions.
+
+Read by section. Never read `docs/milestones/m6-plan.md` or `docs/session.md` whole; `docs/session.md` opens with a
+map by topic. `README.md`, `TECHNICAL.md` and `docs/goals.md` describe the project for people. The finished
+milestones' plans under `docs/milestones/` are history.
 
 ## Hard rules
 
@@ -68,6 +74,8 @@ its plan [docs/milestones/m3-plan.md](docs/milestones/m3-plan.md)) and M2
 - Never paste decompiled Turbine code. Re-express the behaviour, and cite the function name and its 11.6096 address.
 - Ported code carries a header naming the source repository, commit, path and licence, and is listed in
   `docs/third-party/`.
+- The owner's knowledge corpus (a sibling checkout, outside the repository) is read-only, and nothing from it is
+  committed.
 
 ### Numbers come from the corpus
 
@@ -82,6 +90,10 @@ before it is said or written. It is never guessed, hoped, expected or rounded fr
     creature does to her, how many at once she survives.
   - `rank`: every placed creature and ground, ranked for her, with the way in.
   - `her`, `creature <name>`, `cast <spell>`: the facts about her, a creature and a cast.
+  - `--set "War Magic=420,health=300,level=80"` on any command: the same with a what-if sheet, in memory only.
+- **Which dungeons a character can run:** `pwsh -File tools\dungeon-fit.ps1 -Her <name>` ([docs/dungeon-fit.md](docs/dungeon-fit.md)).
+  It ranks every dungeon of the world by the experience an hour at its best spot, with her heals counted, and caches
+  each step in `cache\dungeon-fit\`, so a sheet already worked out costs seconds.
 - **What it does not answer, read at the source:**
   - a rule or formula: `vendor-eval/ACE/Source/ACE.Server`, cited by file and function;
   - a creature, item, spell, spawn, portal or quest fact: a read-only SELECT through `server\runtime\mariadb-ace.cnf`;
@@ -102,12 +114,11 @@ before it is said or written. It is never guessed, hoped, expected or rounded fr
 ### Running Godot
 
 Automated runs go through `pwsh -File tools\godot.ps1 -Run -Offscreen -IsolateUserData -TimeoutSeconds <n>`. Keep
-`-IsolateUserData` and `-TimeoutSeconds`. A visible window is fine (the owner's correction of 2026-10-14): `-Offscreen`
-stays the documented flag but does not hide the window. Tests, checks and review frames run at 800x600 (M2 decision
-D57); larger sizes are opt-in.
+`-IsolateUserData` and `-TimeoutSeconds`. A visible window is fine: `-Offscreen` stays the documented flag but does not
+hide the window. Tests, checks and review frames run at 800x600; larger sizes are opt-in.
 
-Video: every recording is of the game window itself, never a screen region (the owner, 2026-11-16). Use
-`tools/WindowCapture.psm1` (ffmpeg `gfxcapture`, Windows Graphics Capture); never gdigrab or ddagrab (`docs/hero-video.md` §9).
+Video: every recording is of the game window itself, never a screen region. Use `tools/WindowCapture.psm1` (ffmpeg
+`gfxcapture`, Windows Graphics Capture); never gdigrab or ddagrab (`docs/hero-video.md` §9).
 
 ### Rules for agent sessions
 
@@ -116,30 +127,59 @@ Every brief cites this section instead of restating it. All of these are in forc
 - **Database:** no writes of any kind. Read-only SELECTs only, through the existing `server\runtime\mariadb-ace.cnf`, or
   through `tools\fight-sim.ps1`, whose reads are ACE's own queries (it never initialises ACE's writer, so no save can
   run).
-- **Backend:** it runs only from the main checkout, and only an item's lead starts and stops it. Never
-  `-AllowStaleMod`. `server\setup-server.ps1` runs only with the owner's go-ahead (for M4, `-ModOnly` is
-  pre-authorised for the leads: docs/milestones/m4-plan.md §7, D8, as M3 D6 was). Slices never run `server\*.ps1`, `tools\play.ps1`
-  against a live server, Loopback or Soak tests, or `smoke.ps1 -Backend require|start`; loopback tests they write must
-  compile and say what they prove, and the lead runs them.
-- **Accounts:** automation uses the test accounts `test`, `test-melee`, `test-archer` and `test-tools` (M4 D39) and `qwinnie` only. The graduated test
-  characters (`Lifestone Smoke`, `Lifestone Loopback`) are the baseline and are never reset or levelled. M3's `BSD Mage`
-  (m3-plan.md §7, D3) and M4's `Holtburg Hunter` (m4-plan.md §7, D1), `Holtburg Brawler` (`test-melee`) and `Holtburg
-  Archer` (`test-archer`) (both M4 D31) are levelled only by their build scenarios and by the loops' kills and are
-  never reset or purged, with one exception: the live gate deletes and re-creates `BSD Mage`, `Holtburg Brawler` and
-  `Holtburg Archer` at the start of each gate (their builds' `--fresh-character`, M4 D44), and the new copy purges the
-  old one (M4 D45). `Holtburg Hunter` is never re-created. M6's `Winnie` (on `test`; m6-plan.md §7, D7) is the ladder's climber, re-created at each gate by the M4 D44/D45 pattern and run alone on `test` after the gate's lanes (D25); it is never granted anything (D10, D34). Only `Lifestone Throwaway` (on `test-tools`) may be levelled freely or purged. `Lifestone Tools` (on `test-tools`, the Throwaway's purge caller; owner decision D43) is created once when absent, never levelled or reset: it only enters and leaves to purge. `Qwinnie` (on `qwinnie`; the owner's decision) is the local model's own climber, cheat-free like Winnie: only she and her own tools run on that account, and it is in no gate's lane. A new test character is the
-  owner's decision.
+- **Backend:** it runs only from the main checkout, and only the lead of the live work starts and stops it.
+  - Never `-AllowStaleMod`.
+  - `server\setup-server.ps1 -ModOnly` (the server mod's reinstall) is pre-approved for an item's lead. Any other run
+    of `setup-server.ps1` needs the owner's go-ahead.
+  - Slices never run `server\*.ps1`, `tools\play.ps1` against a live server, Loopback or Soak tests, or
+    `smoke.ps1 -Backend require|start`. Loopback tests they write must compile and say what they prove, and the lead
+    runs them.
+- **Live runs:** never stop, pause, kill or restart a live run (a climb, a sprint, a soak, the buff bot) without the
+  owner's go-ahead in chat, even when it is stuck. Report what happened, and write the fix in a worktree.
+  - Every build, test and simulator run starts at BelowNormal priority, beside a live run or not:
+    `pwsh -NoProfile -Command "(Get-Process -Id $PID).PriorityClass = 'BelowNormal'; dotnet test ..."`. Test hosts
+    also lower themselves and keep to cores 16 to 31 (`tests/Shared/TestHostLimits.cs`). While iterating, run the
+    tests a change touches by `--filter`; the whole suite is for the slice check and the gates.
+  - At most three heavy runs at a time. A slow frame with other builds running is the machine: rerun before blaming
+    the code.
+- **Accounts:** automation uses only the accounts `test`, `test-melee`, `test-archer`, `test-tools`, `qwinnie` and
+  `buffbot`. Who lives where is the table in [docs/development.md](docs/development.md), "Live tests and the live gate".
+  - **Baseline, never reset or levelled:** `Lifestone Smoke` and `Lifestone Loopback`.
+  - **Gate characters:** `BSD Mage`, `Holtburg Hunter`, `Holtburg Brawler` and `Holtburg Archer` are levelled only by
+    their build scenarios and their loops' kills, and are never reset or purged. One exception: each live gate deletes
+    and re-creates `BSD Mage`, the Brawler and the Archer at its start (`--fresh-character`), and the new copy purges
+    the old one. `Holtburg Hunter` is never re-created.
+  - **Climbers, never granted anything:** `Winnie` (on `test`; re-created at each gate the same way, and run alone on
+    `test` after the gate's lanes) and `Qwinnie` (on `qwinnie`; in no gate's lane; only she and her own tools run on
+    that account). A gate above the ladder's reach runs on a character built to the level, never on a climber.
+  - **The buff bot:** `Koji the Enchanter` (on `buffbot`) is a real character with a granted kit. Only its own
+    windowless client and its own tools run on that account, and it is in no gate's lane.
+  - **Free to level or purge:** only `Lifestone Throwaway` (on `test-tools`). `Lifestone Tools` (on `test-tools`) is
+    its purge caller: created once when absent, never levelled or reset.
+  - A new test character or account is the owner's decision.
 - **Off limits:** never open or print the user profile's `.lifestone-secrets` key file, the values in
   `server\runtime\secrets.json`, or the files listed in `.git/info/exclude`.
-- **Godot:** as "Running Godot" above; other agents may run Godot at the same time (at most three), so a frame-time
-  failure is likely contention: rerun once, then report it.
-- **Git:** commit with `tools/commit.ps1` on your own branch; push only when the owner asks; never `git stash`; never
-  touch master or another worktree (the one exception: an item's lead merges the item branch to master at the end of
-  the item's gates); leave existing worktrees alone unless a decision names them.
-- **Numbers:** as "Numbers come from the corpus" above. `tools\fight-sim.ps1` is not a server script: a slice runs it.
-  A report states each game number with its source, and holds no guess.
-- **Checks:** no silent retries; a judged verdict field reads what it names on screen or in the state; a new judge is
-  report-only in its first gate.
+- **Godot:** at most three Godot runs at a time across all agents, so a frame-time failure is likely contention:
+  rerun once, then report it.
+- **Git:** work on your own branch, in your own worktree. Never touch master or another worktree; the one exception
+  is an item's lead merging the item branch to master at the end of the item's gates. Leave existing worktrees alone
+  unless a decision names them.
+- **Numbers:** a report states each game number with its source and holds no guess. `tools\fight-sim.ps1` is not a
+  server script: a slice runs it.
+- **Checks:**
+  - No silent retries. A judged verdict field reads what it names on screen or in the state. A new judge is
+    report-only in its first gate.
+  - No test depends on luck, and every wait is bounded and named.
+  - No stand-in or tool-spawned creature in any test, check or stand-in world. Fights, loot and heals are proved live
+    against real spawns, or by scripted tests that draw nothing.
+  - Test coverage, not test count. The baseline count is a floor that a slice never lowers. The lead lowers it only
+    for deletions it names, each with where the behaviour is proved now. One table test beats many near-identical rows.
+- **Sessions:** one agent leads an item. It holds the plan, the slices, the live runs and the owner's channel; there
+  are no separate coordinator, lead and watcher sessions.
+  - One go-ahead from the owner for an item lets its lead run every slice, the review, the gates and the merge.
+  - The lead asks the owner only what these rules reserve (a scope cut, a rule change here, a new test character, an
+    install, a push, stopping a live run), in batches, with the recommendation first.
+  - Separate topics may run in their own sessions, each in its own worktree.
 - **Roadmap:** at every slice or phase transition, a compact done / now / next roadmap.
 
 ### Quality
@@ -149,16 +189,73 @@ Every brief cites this section instead of restating it. All of these are in forc
 - **Loud stubs.** An unknown is a named, logged TODO that fails visibly, never a silent guess.
 - **Placeholders.** Say when something on screen is a placeholder.
 - **Visible results.** The owner judges progress by what is on screen, so get real visuals in early.
+- **Inspect every frame** before accepting it: name what the player holds and every creature shown. A frame that
+  contradicts its log line is a fix, not a note.
+- **Check, act, check.** Every automated action reads the state for what it needs, acts, then reads the state for the
+  result. "Confirmed" or "no error" is not proof. A missing precondition is fixed first or fails at once by name; a
+  failure gets one named recovery, then a safe stop.
+- **Log everything in long runs.** The log file gets every server chat line, the vitals on a timer, every picker
+  decision with its scores, every cast and its outcome. The console stays light.
+
+## Writing
+
+### Comments
+
+A comment says what the code cannot: where a number or rule comes from, why the code does something unexpected, a quirk
+of the server or retail, a unit, an open TODO. History and plans live in git and the docs, not in the code.
+
+- **Keep:** the source of a game number or rule (the ACE function, the 11.6096 address, the SELECT, the log line); the
+  measured reason for a constant; a server, wire or retail quirk; a unit; a named `TODO(...)`.
+- **Leave out:** milestone, item, slice, run or branch tags; dates and who asked; what the code used to do; anything
+  git or a doc already records. A decision number appears only where it is the source of a value, once, at that value.
+- **No echo.** No doc comment that only repeats the name or type (`<param name="guid">The guid.</param>`). A member
+  whose name and type say it all gets none. A member's `<param>` tags go together: the build fails when some
+  parameters are documented and others are not (CS1573). Drop them all when all are echoes; otherwise keep them all,
+  each as short as it can be.
+- **Short class notes.** A type's summary says what it is for in a few lines and points to its doc section. The
+  walk-through of the design lives in the doc.
+- **Plain sentences.** One idea a sentence; no brackets inside brackets; point to one place, not a chain of them.
+- **Same commit.** A change that makes a comment wrong fixes or deletes it in the same commit.
+- **Old code** is cleaned when a file is next touched, not in a sweep: a sweep collides with every open branch.
+
+### Notes and docs
+
+- **One home for each fact.** A rule or a number is written in one file, and the others link to it.
+- **Docs describe the code as it is.** A change edits the section that owns the topic. `docs/session.md` gets a new
+  section only for a new topic, with the next number clear of every open branch, and a line in its topic map.
+- **The story of a fix goes to the record,** not the reference: the run, the times, the findings and the test lists
+  belong in the commit message, or in `docs/session-log.md` under the section's number.
+- **A decision that replaces another marks it** (`Superseded by D136.`) in the same commit. A decision number from
+  another milestone carries its milestone: `M5 D88`.
+- **Status has two homes:** the plan's section 0 for where the milestone stands, and `cache/m6/now.md` for what is
+  running on this machine. That note is rewritten in place, not appended to. No status goes in this file or in code.
+- **No hand-off files in `docs/`.** A slice hands back through its report and its commit message.
+- **A new owner ruling** on how characters play goes into `docs/autopilot-rules.md` in the change that builds it. A
+  new rule for agents goes here.
+
+### Player-facing text
+
+What the autopilot HUD shows is written for a player, not a developer ([docs/session.md](docs/session.md) section 212).
+
+- **No jargon on screen.** No internal names ("rung", "station", "keeper", "cycle", "verdict"), option or argument
+  keys, hex ids, decision or milestone numbers, or TODOs. `AutopilotPlain.Jargon` is the check, and the HUD tests run
+  it over every sentence.
+- **The why comes first.** Each move says why she made it, with the place, the supply or the count by name: "Left
+  Crater Caves: low on Prismatic Tapers (n left)."
+- **Every new move has its sentence** in `AutopilotPlain`, in the change that adds the move. A move with none shows
+  "Not explained yet." and logs `TODO(hud-plain-why)`, and that is a defect to fix, not a resting place.
+- **The numbers on screen** are read from the live state, never typed in.
 
 ## Build and test
 
 ```powershell
-# PowerShell 7, from the repository root; only needed for a per-user .NET SDK that is not on PATH
+# PowerShell 7, from the repository root; the first line is only needed for a per-user .NET SDK that is not on PATH
 $env:DOTNET_ROOT = "$env:LOCALAPPDATA\Microsoft\dotnet"; $env:PATH = "$env:DOTNET_ROOT;$env:PATH"
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'; $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'
 dotnet build Lifestone.slnx --disable-build-servers
-dotnet test Lifestone.slnx --disable-build-servers --filter "Category!=Loopback&Tier!=Soak"   # Loopback/Soak: TECHNICAL.md, Development
+dotnet test Lifestone.slnx --disable-build-servers --filter "Category!=Loopback&Tier!=Soak&Tier!=Exhaustive&Tier!=Timing&Tier!=Tool&Status!=KnownFailure"
+pwsh -File tools\slice-check.ps1   # a slice's one check command
 pwsh -File tools\smoke.ps1
 ```
 
@@ -166,10 +263,11 @@ pwsh -File tools\smoke.ps1
 # Git Bash
 export DOTNET_ROOT="$(cygpath -u "$LOCALAPPDATA")/Microsoft/dotnet"; export PATH="$DOTNET_ROOT:$PATH"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false DOTNET_GENERATE_ASPNET_CERTIFICATE=false
-dotnet build Lifestone.slnx --disable-build-servers && dotnet test Lifestone.slnx --disable-build-servers --filter "Category!=Loopback&Tier!=Soak"
 ```
 
 The build treats warnings as errors. Tests that need the dats skip when the dats are missing.
+[docs/development.md](docs/development.md) owns the rest: the test tiers and their filters, the slice check, the live
+gate, the accounts and the smoke suite.
 
 ## Layout
 
@@ -180,5 +278,6 @@ The build treats warnings as errors. Tests that need the dats skip when the dats
 - **Options.** Every command-line option is registered in `src/Lifestone.Client/Options/OptionCatalog.cs`.
 - **`server/`:** the localhost ACE and MariaDB backend (`server/README.md`).
 - **`tools/`:** the Godot launcher, the smoke suite and helpers; `tools/fight-sim.ps1`, ACE's own combat code run
-  offline ("Numbers come from the corpus").
-- **`docs/`:** design docs, milestones and research.
+  offline ("Numbers come from the corpus"); `tools/dungeon-fit.ps1`, which dungeons a character can run.
+- **`docs/`:** design docs, milestones and research. `docs/session.md` is the reference for the session and
+  automation layers, and `docs/session-log.md` its record.

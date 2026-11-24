@@ -40,8 +40,8 @@ internal sealed class ActionLink
 
 /// <summary>
 /// The Action API's local-notice codes (<see cref="Recording.RecordingNotice.Code"/>), recorded so a replay can reproduce
-/// what the Action API published without a server message. Codes 1 to 15 are the reducer's
-/// (<see cref="State.SessionNotices"/>); these start at 16.
+/// what the Action API published without a server message. Codes 1 to 15 and 256 to 511 are the
+/// reducer's (<see cref="State.SessionNotices"/>); these start at 16 and stay below 256.
 /// </summary>
 /// <remarks>The values are part of the <c>.lsrec</c> format: never renumber one, only add.</remarks>
 internal static class ActionNotices
@@ -52,8 +52,11 @@ internal static class ActionNotices
     /// <summary><see cref="Contracts.LogOffRequested"/> was published (<c>Value</c>: 1 when the player-killer delay applies, else 0).</summary>
     internal const ushort LogOffRequested = First;
 
+    /// <summary><see cref="Contracts.SalvagePanelOpened"/> was published (<c>Value</c>: the salvage tool; <c>Text</c>: the <see cref="Contracts.ActionSource"/> name).</summary>
+    internal const ushort SalvagePanelOpened = First + 1;
+
     /// <summary>The last code assigned so far.</summary>
-    internal const ushort Last = LogOffRequested;
+    internal const ushort Last = SalvagePanelOpened;
 
     /// <summary>True when <paramref name="code"/> is one of the Action API's (<see cref="First"/> to <see cref="Last"/>).</summary>
     internal static bool Owns(ushort code) => code is >= First and <= Last;
@@ -72,6 +75,9 @@ internal static class ActionNotices
         {
             case LogOffRequested:
                 bus.Publish(new Contracts.LogOffRequested(frameTime, notice.Value != 0));
+                break;
+            case SalvagePanelOpened:
+                bus.Publish(new Contracts.SalvagePanelOpened(notice.Value, Enum.TryParse<Contracts.ActionSource>(notice.Text, out var source) ? source : Contracts.ActionSource.Ui));
                 break;
             default:
                 throw new InvalidDataException(

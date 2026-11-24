@@ -91,6 +91,18 @@ public sealed record SessionOptions
     /// </summary>
     public Movement.Wayfinding.WalkAwarenessMode WalkAwareness { get; init; } = Movement.Wayfinding.WalkAwarenessMode.Own;
 
+    /// <summary>
+    /// <c>--pilot[=on|off]</c> (default on; docs/wayfinding.md, "The ghost pilot"): the session's walks are planned on the ghost of her body and played back, and her
+    /// physics steps on the steady step (<see cref="Movement.MovementOptions.SteadyStepSeconds"/>). Off: retail's stepping by the frames' own times, and the steerings before the pilot.
+    /// </summary>
+    public bool Pilot { get; init; } = true;
+
+    /// <summary>
+    /// <c>--travel-aggro=pull|report|off</c> (default pull; docs/session.md section 200): what a travel leg does with each creature's wake disc on its route (<see cref="Movement.Wayfinding.WalkAwareness.TravelAggro"/>,
+    /// <c>TravelLegWakeReach.cs</c>). Read here because the setting is the session's, as <see cref="WalkAwareness"/> is.
+    /// </summary>
+    public Movement.Wayfinding.TravelAggroMode TravelAggro { get; init; } = Movement.Wayfinding.TravelAggroMode.Pull;
+
     /// <summary>The problems <see cref="Parse(IEnumerable{string})"/> found, one line each; the option keeps its default.</summary>
     public IReadOnlyList<string> Errors { get; init; } = [];
 
@@ -158,8 +170,14 @@ public sealed record SessionOptions
                 case "--autopilot-player-rules":
                     o = o with { PlayerRules = OptionValues.Switch(argument, errors, o.PlayerRules) };
                     break;
+                case "--pilot":
+                    o = o with { Pilot = OptionValues.Switch(argument, errors, o.Pilot) };
+                    break;
                 case "--walk-awareness":
                     o = o with { WalkAwareness = OptionValues.Choice(argument, errors, o.WalkAwareness, ("pinned", Movement.Wayfinding.WalkAwarenessMode.Pinned), ("own", Movement.Wayfinding.WalkAwarenessMode.Own)) };
+                    break;
+                case "--travel-aggro":
+                    o = o with { TravelAggro = OptionValues.Choice(argument, errors, o.TravelAggro, ("pull", Movement.Wayfinding.TravelAggroMode.Pull), ("report", Movement.Wayfinding.TravelAggroMode.Report), ("off", Movement.Wayfinding.TravelAggroMode.Off)) };
                     break;
             }
         }

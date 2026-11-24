@@ -237,25 +237,56 @@ public sealed partial class FightScenario : IBuffRefreshFight
     /// <param name="rule">The rule that picked it, for the line.</param>
     private RefreshGate GateFor(IGameSessionView session, double clock, ProfileLine line, bool hostile, string rule)
     {
-        if (HealthUnderFloor(session, clock))
+        var gate = GateRead(session, clock, line, hostile, out var heal, out var mana, out var cost, out var reserve, out var plan, out var facts, out var reads, out var what);
+        if (heal)
         {
             session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax);
             Hold(clock, line.Name, "heal", string.Create(CultureInfo.InvariantCulture, $"{line.Name} waits for the heal: health {health} of {healthMax} is under the heal line {healthMax * (double)_drain.UnderPercent / 100:0}; the heal comes first and the line is recast at the first moment it is safe ({rule})"));
             return RefreshGate.Held;
         }
 
-        if (!WayOutRefusesBuff(session, clock, line, hostile, out var mana, out var cost, out var reserve))
+        if (gate == RefreshGate.Go)
         {
             return RefreshGate.Go;
         }
 
-        var fill = UpkeepPlanOnce(session, clock, out var plan, out var facts, out var reads, out var what);
-        var need = (ulong)cost + reserve;
-        var over = session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var manaMax) && need > manaMax
+        WayOutRefusesBuff(session, clock, line, hostile); // the guard's own line, once each time its answer changes
+        Hold(clock, line.Name, "mana", string.Create(CultureInfo.InvariantCulture, $"{line.Name} waits for mana: {mana} of the {(ulong)cost + reserve} the way out needs ({GuardPriceWords(session, line, cost)} + reserve {reserve}); {what}{OverHerMaximum(session, cost, reserve)} ({rule}; m6-upkeep-mana)"));
+        return gate == RefreshGate.Filling && UpkeepStart(session, clock, in plan, in facts, in reads) ? RefreshGate.Filling : RefreshGate.Held;
+    }
+
+    /// <summary>The fight's one buff cycle for its refresh and the way out's guard price (built once, on first use; the one owner of a buff pass, stage E4 of docs/automation-engine.md).</summary>
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_refreshCycle))]
+    private BuffCycle RefreshCycle(IGameSessionView session) =>
+        _refreshCycle ??= new BuffCycle(session, _spells, _buffOptions with { RebuffMarginSeconds = RefreshCycleMarginSeconds }, _log, ArmourBuffLedger.For(session.State), profile: _options.BuffProfile);
+
+    /// <summary>The note a mana hold carries when the way out's need is over her maximum mana: no fill can meet it under fire.</summary>
+    private static string OverHerMaximum(IGameSessionView session, uint cost, uint reserve) =>
+        session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var manaMax) && (ulong)cost + reserve > manaMax
             ? string.Create(CultureInfo.InvariantCulture, $"; the need is over her maximum {manaMax}: under fire it cannot be met, the line waits for a lull")
             : string.Empty;
-        Hold(clock, line.Name, "mana", string.Create(CultureInfo.InvariantCulture, $"{line.Name} waits for mana: {mana} of the {need} the way out needs (cast up to {cost} + reserve {reserve}); {what}{over} ({rule}; m6-upkeep-mana)"));
-        return fill && UpkeepStart(session, clock, in plan, in facts, in reads) ? RefreshGate.Filling : RefreshGate.Held;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-refresh-walk-gate</c>): the one gate of a line's recast, read with no line written and nothing started, which the recast (<see cref="GateFor"/>) and the walk's drop (<see cref="RefreshDropsWalk"/>) share.
+    /// <see cref="RefreshGate.Held"/> under the heal line (<paramref name="heal"/>: the heal comes first); <see cref="RefreshGate.Go"/> when the way out's guard lets the recast go (<see cref="BuffWayOutHolds"/> on the refresh's own
+    /// hostile read, the attackers on her added by the guard itself); else <see cref="RefreshGate.Filling"/> when the vitals policy's fill toward it starts now (<see cref="UpkeepPlanOnce"/>: its startable moves are the ones
+    /// <see cref="UpkeepStart"/> starts), <see cref="RefreshGate.Held"/> when it has none (the stamina dance's whole-give rule refusing the press is one: section 121). <paramref name="what"/> names the policy's answer.
+    /// </summary>
+    private RefreshGate GateRead(IGameSessionView session, double clock, ProfileLine line, bool hostile, out bool heal, out uint mana, out uint cost, out uint reserve, out VitalsPlan plan, out VitalsPolicyFacts facts, out PolicyReads reads, out string what)
+    {
+        (mana, cost, reserve, plan, facts, reads, what) = (0, 0, 0, default, default, default, string.Empty);
+        heal = HealthUnderFloor(session, clock);
+        if (heal)
+        {
+            return RefreshGate.Held;
+        }
+
+        if (!BuffWayOutHolds(session, clock, line, hostile, out mana, out cost, out reserve, out _))
+        {
+            return RefreshGate.Go;
+        }
+
+        return UpkeepPlanOnce(session, clock, out plan, out facts, out reads, out what) ? RefreshGate.Filling : RefreshGate.Held;
     }
 
     /// <summary>M6 14 upkeep mana: <see cref="UpkeepPlan"/>, asked once a decision when it finds no fill (the rules after the first hold read its answer again).</summary>
@@ -298,12 +329,43 @@ public sealed partial class FightScenario : IBuffRefreshFight
     /// </summary>
     private bool RefreshStep(IGameSessionView session, double clock)
     {
+        var acted = RefreshDecides(session, clock);
+        WalkDropCheckAfter(clock, acted);
+        return acted;
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-refresh-walk-gate</c>), the check after a walk dropped for a line (<see cref="RefreshDropsWalk"/>): the first refresh decision after the drop names what it did. A pass begun (the phase is the refresh's) or a fill
+    /// toward it begun (the mana phase or the drain) is the act the drop counted on; anything else is a warning with the hold the decision read, so a drop that gained nothing is never silent.
+    /// </summary>
+    private void WalkDropCheckAfter(double clock, bool acted)
+    {
+        if (_walkDropFor is not { } dropped)
+        {
+            return;
+        }
+
+        _walkDropFor = null;
+        var after = clock - dropped.At;
+        if (acted)
+        {
+            var what = _phase == Phase.Refresh ? $"the pass of {_refreshLine} began" : _phase == Phase.Choose && _refreshStanceFor is not null ? $"the magic stance was asked first for {_refreshStanceFor} (m6-stance-every-cast)" : $"the fill toward it began ({_phase.ToString().ToLowerInvariant()})";
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff refresh: check after the walk's drop for {dropped.Line} ({dropped.Rule}): {what}, {after:0.0#} s after the drop (m6-refresh-walk-gate)"));
+            return;
+        }
+
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff refresh: check after the walk's drop for {dropped.Line} ({dropped.Rule}): the decision {after:0.0#} s later did not recast it: {(_refreshBlock.Length > 0 && _refreshBlockAt >= dropped.At ? _refreshBlock : "no hold was named")}; the next walk goes on and the line waits for its next chance (m6-refresh-walk-gate)"));
+    }
+
+    /// <summary>The refresh decision of a <c>Choose</c> point (<see cref="RefreshStep"/>'s body).</summary>
+    private bool RefreshDecides(IGameSessionView session, double clock)
+    {
         if (!_refreshArmed)
         {
             return false;
         }
 
-        _refreshCycle ??= new BuffCycle(session, _spells, _buffOptions with { RebuffMarginSeconds = RefreshCycleMarginSeconds }, _log, ArmourBuffLedger.For(session.State), profile: _options.BuffProfile);
+        _ = RefreshCycle(session);
         var seeding = _refreshCycle.SeedPending;
         ReadRefreshLines(clock);
         CountExpired(clock, seeding);
@@ -323,7 +385,7 @@ public sealed partial class FightScenario : IBuffRefreshFight
             {
                 var left = urgent.Active ? string.Create(CultureInfo.InvariantCulture, $"has {urgent.Remaining:0.#} s left, under the {hard:0.#} s hard floor{BatchNote(hard)}") : "has lapsed";
                 var note = string.Create(CultureInfo.InvariantCulture, $"buff refresh: hard: {urgent.Line.Name} {left}: recast between the fight's casts{(what.Length > 0 ? " with " + what : " with no hostile in reach")} (F24, F25)");
-                return StartLinePass(clock, urgent.Line.Name, note, hard: true, session);
+                return StartLinePass(clock, urgent.Line.Name, note, hard: true, session, BuffGuardCap(session, clock, urgent.Line, hostile));
             }
         }
 
@@ -338,7 +400,7 @@ public sealed partial class FightScenario : IBuffRefreshFight
             if (gate == RefreshGate.Go)
             {
                 var left = leaving.Active ? string.Create(CultureInfo.InvariantCulture, $"has {leaving.Remaining:0} s left") : "has lapsed";
-                return StartLinePass(clock, leaving.Line.Name, string.Create(CultureInfo.InvariantCulture, $"buff refresh: leave: {leaving.Line.Name} {left}, inside the {_leaveHorizon:0} s before the fight ends ({_leaveDetail}){BatchNote(_leaveHorizon)}; recast first (D126)"), hard: true, session);
+                return StartLinePass(clock, leaving.Line.Name, string.Create(CultureInfo.InvariantCulture, $"buff refresh: leave: {leaving.Line.Name} {left}, inside the {_leaveHorizon:0} s before the fight ends ({_leaveDetail}){BatchNote(_leaveHorizon)}; recast first (D126)"), hard: true, session, BuffGuardCap(session, clock, leaving.Line, hostile));
             }
         }
 
@@ -377,7 +439,7 @@ public sealed partial class FightScenario : IBuffRefreshFight
                 {
                     var left = next.Active ? string.Create(CultureInfo.InvariantCulture, $"has {next.Remaining:0.#} s left") : "has lapsed";
                     var note = string.Create(CultureInfo.InvariantCulture, $"buff refresh: between kills: {next.Line.Name} {left}, under {plan.Horizon(hard):0.#} s: the {hard:0.#} s hard floor, the next kill's {plan.KillGap:0.#} s and its recast's {plan.LandSeconds:0.#} s ({plan.CastSeconds:0.##} s a cast at a chance of {plan.Chance:0.###}); standing for it at {plan.Incoming:0.##} damage a second leaves {plan.HealthAfter:0} health over the heal line {plan.HealLine:0}: recast now, with {what} (M6 14 gate lapse)");
-                    return StartLinePass(clock, next.Line.Name, note, hard: true, session);
+                    return StartLinePass(clock, next.Line.Name, note, hard: true, session, BuffGuardCap(session, clock, next.Line, hostile));
                 }
             }
         }
@@ -716,6 +778,14 @@ public sealed partial class FightScenario : IBuffRefreshFight
     /// <summary>
     /// D126 (a) (round 12, 09:41 to 09:43 UTC: a walk replanned around creatures to 491 m reached no decision point for two minutes and 15 lines lapsed under it): in the Walk phase, checked every
     /// <see cref="WalkRefreshCheckSeconds"/>, a line under the hard floor (as a batch), or one a pending trip's refresh wants, drops the walk; the next decision recasts it. True when the walk was dropped.
+    /// <para>
+    /// M6 sprint (<c>m6-refresh-walk-gate</c>; runs 9, 10 and 11: 108, 12 and 87 drops (run 11 live when read), run 9 from 2026-11-21 03:10:58 UTC 70 drops in 69.7 s, about one a second, each for Impenetrability, and no recast
+    /// between them; M6 14 upkeep mana's 56 drops of 2026-11-14 02:16:48 UTC, for a recast the guard refused with no fill, are the same rule's). The drop read
+    /// the way out's guard with no hostile of its own (<c>hostile: false</c>: only the attackers on her), where the decision reads the refresh's own (<see cref="RefreshHostileOwn"/>: a hit within <see cref="RefreshQuietSeconds"/>, or a
+    /// living target creature within the reach): in run 9 the Tusker Slave the walk went to was within the reach and no hit had come for 17 s, so the drop's guard let the recast go and the decision's refused it, and its hold was said
+    /// once and then silent. The drop now asks the same gate the decision asks, in the decision's order and with its hostile read (<see cref="RecastsNow"/>): the walk is dropped only when the next decision will cast the line now, or
+    /// start the fill that pays for it now. Otherwise the walk goes on and the line waits for its next chance, logged once a line and reason. The check after is the first refresh decision after a drop (<see cref="WalkDropCheckAfter"/>).
+    /// </para>
     /// </summary>
     private bool RefreshDropsWalk(IGameSessionView session, double clock)
     {
@@ -725,7 +795,7 @@ public sealed partial class FightScenario : IBuffRefreshFight
         }
 
         _walkRefreshCheckAt = clock + WalkRefreshCheckSeconds;
-        _refreshCycle ??= new BuffCycle(session, _spells, _buffOptions with { RebuffMarginSeconds = RefreshCycleMarginSeconds }, _log, ArmourBuffLedger.For(session.State), profile: _options.BuffProfile);
+        _ = RefreshCycle(session);
         var seeding = _refreshCycle.SeedPending;
         ReadRefreshLines(clock);
         var hard = _buffOptions.HardMarginSeconds;
@@ -736,19 +806,116 @@ public sealed partial class FightScenario : IBuffRefreshFight
             return false;
         }
 
-        if (BuffWayOutHolds(session, clock, due.Line, hostile: false, out var mana, out var cost, out var reserve, out _) && !UpkeepPlan(session, clock, out _, out _, out _, out var what))
+        // Check before: the decision's own read (its hostile, its order, the one gate); the drop is made only for a recast, or its fill, that the decision starts now.
+        var hostile = RefreshHostileOwn(session, clock, out var near);
+        var left = due.Active ? string.Create(CultureInfo.InvariantCulture, $"has {due.Remaining:0.#} s left") : "has lapsed";
+        var under = string.Create(CultureInfo.InvariantCulture, $"under the {margin:0.#} s {(LeaveRefreshAsked ? "trip horizon" : "hard floor")} (its batch: under {threshold:0.#} s)");
+        if (!RecastsNow(session, clock, hostile, seeding, out var cast, out var gate, out var rule, out var why, out var kind))
         {
-            // M6 14 upkeep mana (live 2026-11-14 02:16:48 to 02:17:50 UTC: the walk was dropped 56 times, about once a second, for a recast the way out's guard refused each time): with no fill to be had, dropping the walk gains nothing
-            Hold(clock, due.Line.Name, "mana", string.Create(CultureInfo.InvariantCulture, $"{due.Line.Name} waits for mana: {mana} of the {(ulong)cost + reserve} the way out needs (cast up to {cost} + reserve {reserve}); {what}; the walk is not dropped for it (m6-upkeep-mana)"));
+            var text = string.Create(CultureInfo.InvariantCulture, $"the walk goes on: {due.Line.Name} {left}, {under}, but the next decision would not recast it now: {why}{(hostile ? " (" + near + ")" : string.Empty)}; it waits for its next chance (m6-refresh-walk-gate)");
+            _refreshHeld[due.Line.Name] = (clock, text); // the expiry line names the hold
+            (_refreshBlock, _refreshBlockAt) = (text, clock);
+            if (!_walkKeptNoted.TryGetValue(due.Line.Name, out var noted) || !string.Equals(noted, kind, StringComparison.Ordinal))
+            {
+                _walkKeptNoted[due.Line.Name] = kind; // once a line and reason: the numbers move every second
+                _log.Info(LogCategory, "buff refresh: " + text);
+            }
+
             return false;
         }
 
+        // Act: the walk is dropped; the next decision casts the line (or its fill).
         _walk?.Abandon();
         WalksDroppedForBuffs++;
-        var left = due.Active ? string.Create(CultureInfo.InvariantCulture, $"has {due.Remaining:0.#} s left") : "has lapsed";
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff refresh: the walk is dropped: {due.Line.Name} {left}, under the {margin:0.#} s {(LeaveRefreshAsked ? "trip horizon" : "hard floor")} (its batch: under {threshold:0.#} s); the next decision recasts it (D126)"));
+        _walkKeptNoted.Remove(due.Line.Name);
+        _walkDropFor = (cast.Line.Name, rule, clock);
+        var what = gate == RefreshGate.Filling ? $"the fill toward {cast.Line.Name} first" : string.Equals(cast.Line.Name, due.Line.Name, StringComparison.Ordinal) ? "the gate lets it go" : $"the gate lets {cast.Line.Name} go first";
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff refresh: the walk is dropped: {due.Line.Name} {left}, {under}; the next decision recasts it (D126): check before: {rule}, {what}{(hostile ? " (" + near + ")" : string.Empty)} (m6-refresh-walk-gate)"));
         _phase = Phase.Choose;
         return true;
+    }
+
+    private readonly Dictionary<string, string> _walkKeptNoted = new(StringComparer.Ordinal);
+    private (string Line, string Rule, double At)? _walkDropFor;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-refresh-walk-gate</c>): what the next decision's refresh does now, read with nothing written and nothing started: <see cref="RefreshDecides"/>'s rules in its order, each through the one gate
+    /// (<see cref="GateRead"/>) with the decision's hostile read: the hard floor's batch, then the leave refresh's, then (under fire, between kills) the most urgent line inside the next kill's horizon when standing for it is safe, or
+    /// the heal toward the stand when it is not. True when one of them casts its line now (<see cref="RefreshGate.Go"/>) or starts the fill that pays for it (<see cref="RefreshGate.Filling"/>); <paramref name="line"/> and
+    /// <paramref name="rule"/> name it. False: every rule's line is held; <paramref name="why"/> names the first hold with its numbers and <paramref name="kind"/> its rule and reason (stable while the hold is the same: the once-a-reason key).
+    /// </summary>
+    private bool RecastsNow(IGameSessionView session, double clock, bool hostile, bool seeding, out BuffCycle.LineState line, out RefreshGate gate, out string rule, out string why, out string kind)
+    {
+        (line, gate, rule, why, kind) = (default, RefreshGate.Held, string.Empty, string.Empty, string.Empty);
+        var hard = _buffOptions.HardMarginSeconds;
+        var hardEnd = _hardBatchEnd; // a copy: the read keeps the batch's end as the decision will find it
+        if (hard > 0 && PickBatchLine(clock, hard, seeding, chain: false, ref hardEnd, out var urgent))
+        {
+            gate = GateRead(session, clock, urgent.Line, hostile, out var heal, out var mana, out var cost, out var reserve, out _, out _, out _, out var what);
+            if (gate != RefreshGate.Held)
+            {
+                (line, rule) = (urgent, "the hard floor");
+                return true;
+            }
+
+            (why, kind) = HoldOf("the hard floor", urgent.Line, heal, mana, cost, reserve, what);
+        }
+
+        var leaveEnd = _leaveBatchEnd;
+        if (LeaveRefreshAsked && PickBatchLine(clock, _leaveHorizon, seeding, chain: true, ref leaveEnd, out var leaving))
+        {
+            gate = GateRead(session, clock, leaving.Line, hostile, out var heal, out var mana, out var cost, out var reserve, out _, out _, out _, out var what);
+            if (gate != RefreshGate.Held)
+            {
+                (line, rule) = (leaving, "the leave refresh");
+                return true;
+            }
+
+            if (why.Length == 0)
+            {
+                (why, kind) = HoldOf("the leave refresh", leaving.Line, heal, mana, cost, reserve, what);
+            }
+        }
+
+        if (hostile && (_killBoundary || _tally.Kills != _refreshKillsSeen) && PickBetweenKills(session, clock, seeding, hard, out var next, out var plan))
+        {
+            if (plan.Safe)
+            {
+                gate = GateRead(session, clock, next.Line, hostile, out var heal, out var mana, out var cost, out var reserve, out _, out _, out _, out var what);
+                if (gate != RefreshGate.Held)
+                {
+                    (line, rule) = (next, "between kills");
+                    return true;
+                }
+
+                if (why.Length == 0)
+                {
+                    (why, kind) = HoldOf("between kills", next.Line, heal, mana, cost, reserve, what);
+                }
+            }
+            else if (UpkeepPlanOnce(session, clock, out var upkeep, out _, out _, out _) && upkeep.Choice.Move == VitalsMove.DrainHealth)
+            {
+                (line, gate, rule) = (next, RefreshGate.Filling, "between kills, the heal toward the stand");
+                return true;
+            }
+            else if (why.Length == 0)
+            {
+                why = string.Create(CultureInfo.InvariantCulture, $"between kills: standing {plan.LandSeconds:0.#} s for {next.Line.Name} would leave {plan.HealthAfter:0} health, not over the heal line {plan.HealLine:0}, and no heal toward the stand is to be had now");
+                kind = "between kills:unsafe:" + next.Line.Name;
+            }
+        }
+
+        if (why.Length == 0)
+        {
+            (why, kind) = ("no rule of the decision picks a line now", "none");
+        }
+
+        gate = RefreshGate.Held;
+        return false;
+
+        (string Why, string Kind) HoldOf(string by, ProfileLine held, bool heal, uint mana, uint cost, uint reserve, string what) => heal
+            ? (string.Create(CultureInfo.InvariantCulture, $"{by}: {held.Name} waits for the heal (her health is under the heal line)"), by + ":heal:" + held.Name)
+            : (string.Create(CultureInfo.InvariantCulture, $"{by}: the way out's guard refuses {held.Name}: mana {mana} of the {(ulong)cost + reserve} it needs ({GuardPriceWords(session, held, cost)} + reserve {reserve}) with a hostile on her or within a pull; {what}{OverHerMaximum(session, cost, reserve)}"), by + ":mana:" + held.Name);
     }
 
     /// <summary>
@@ -767,7 +934,7 @@ public sealed partial class FightScenario : IBuffRefreshFight
             _leaveAskedAt = clock;
         }
 
-        _refreshCycle ??= new BuffCycle(session, _spells, _buffOptions with { RebuffMarginSeconds = RefreshCycleMarginSeconds }, _log, ArmourBuffLedger.For(session.State), profile: _options.BuffProfile);
+        _ = RefreshCycle(session);
         var seeding = _refreshCycle.SeedPending;
         ReadRefreshLines(clock);
         var threshold = BatchMargin(clock, _leaveHorizon, seeding, chain: true);
@@ -841,10 +1008,38 @@ public sealed partial class FightScenario : IBuffRefreshFight
         return found;
     }
 
-    /// <summary>Starts the buff cycle's one-line pass for <paramref name="name"/>; true when the phase is the refresh's now.</summary>
-    private bool StartLinePass(double clock, string name, string note, bool hard, IGameSessionView session)
+    /// <summary>The kept line named <paramref name="name"/> as the refresh last read it, or null.</summary>
+    private ProfileLine? RefreshLineNamed(string name)
     {
-        if (!_refreshCycle!.StartRebuffLine(clock, name))
+        foreach (var state in _refreshStates)
+        {
+            if (string.Equals(state.Line.Name, name, StringComparison.Ordinal))
+            {
+                return state.Line;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Starts the buff cycle's one-line pass for <paramref name="name"/>; true when the phase is the refresh's now. M6 sprint (<c>m6-armour-recast</c>): <paramref name="maxLevel"/> (1-based, 0 for none) is the level the way out's guard
+    /// priced (<see cref="BuffGuardCap"/>): the pass casts no dearer level, and the start's line names it.
+    /// </summary>
+    private bool StartLinePass(double clock, string name, string note, bool hard, IGameSessionView session, int maxLevel = 0)
+    {
+        if (RefreshNeedsStance(session, clock, name))
+        {
+            return true; // M6 sprint (m6-stance-every-cast): out of the magic stance the pass would be refused and the line blocked as a try (run 6's Spirit Drinker): the stance first, the pass at the decision after it (FightScenario.Stance.cs)
+        }
+
+        if (_refreshStanceFor is { } waited)
+        {
+            _refreshStanceFor = null;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff refresh: check after the stance: the mode is {session.State.Self.Qualities.CombatMode}; the pass of {name} starts ({waited} waited for it) (m6-stance-every-cast)"));
+        }
+
+        if (!_refreshCycle!.StartRebuffLine(clock, name, maxLevel))
         {
             _log.Warn(LogCategory, "buff refresh: the buff cycle did not start (" + (_refreshCycle.Result?.Failure ?? "a pass is already running") + "); the fight goes on and the autopilot asks again");
             _refreshBlockedUntil[name] = clock + RefreshRetrySeconds;
@@ -857,8 +1052,9 @@ public sealed partial class FightScenario : IBuffRefreshFight
             return false;
         }
 
-        _log.Info(LogCategory, note);
+        _log.Info(LogCategory, maxLevel > 0 && RefreshLineNamed(name) is { } capped && maxLevel <= capped.Spells.Count ? string.Create(CultureInfo.InvariantCulture, $"{note}; the way out's guard priced {capped.Spells[maxLevel - 1].Name}: no dearer level is cast (m6-armour-recast)") : note);
         _refreshWaitNoted.Remove(name); // M6 14 upkeep mana: its wait is over; a later hold is named again
+        _walkKeptNoted.Remove(name); // M6 sprint (m6-refresh-walk-gate): so is the walk's
         _refreshHeld.Remove(name);
         _refreshLine = name;
         (_refreshPassHard, _refreshPassHits) = (hard, _tally.HitsTaken + _tally.Evades);

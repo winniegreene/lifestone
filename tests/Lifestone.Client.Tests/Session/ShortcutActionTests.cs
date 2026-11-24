@@ -274,15 +274,17 @@ public sealed class ShortcutActionTests
         Assert.Empty(rig.R.H.Net.Of(FakeSendKind.Use));
     }
 
+    // Retail gap S09: retail's toolbar reads only a row's object (gmToolbarUI::UseShortcut 0x004BDFE0), so a spell-only row is refused, retail-exact, and nothing is sent.
     [Fact]
-    public void A_spell_shortcut_answers_not_built_with_its_named_TODO()
+    public void A_spell_only_shortcut_row_is_refused_as_retail_uses_nothing()
     {
         var rig = new ShortcutRig();
         rig.R.H.Describe(new PlayerDescriptionMsg { Shortcuts = [new ShortcutDesc(8, 0, 0x0001_0035)] });
         var handle = rig.Api.UseShortcut(8, ActionSource.Ui);
 
-        Assert.Equal(ActionOutcomeKind.NotImplemented, handle.Outcome!.Value.Kind);
-        Assert.Contains("TODO(m4-shortcut-spell)", handle.Outcome.Value.Detail, StringComparison.Ordinal);
+        Assert.Equal(ActionOutcomeKind.Refused, handle.Outcome!.Value.Kind);
+        Assert.Contains("gmToolbarUI::UseShortcut", handle.Outcome.Value.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("TODO(m4-shortcut-spell)", handle.Outcome.Value.Detail, StringComparison.Ordinal);
         rig.R.Tick();
         Assert.Empty(rig.R.H.Net.Of(FakeSendKind.Use));
     }

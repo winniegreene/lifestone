@@ -71,6 +71,20 @@ internal interface ISkirmishHost
     /// <summary>Where the client draws her, or null when unread.</summary>
     CellFrame? WhereSheStands();
 
+    /// <summary>
+    /// The step for a line (<c>Skirmish.Line.cs</c>): a walk on foot to <paramref name="spot"/> that never fails the host, stopped once <paramref name="maxSeconds"/> have passed; <paramref name="result"/> holds why it did not arrive, or
+    /// null. The default: the host keeps its spot and does not walk.
+    /// </summary>
+    /// <param name="spot">The point with a clear line.</param>
+    /// <param name="why">The walk in words (logged).</param>
+    /// <param name="maxSeconds">The walk's bound.</param>
+    /// <param name="result">Why the walk did not arrive.</param>
+    IEnumerable<ActionHandle?> StepForLine(CellFrame spot, string why, double maxSeconds, LineStepResult result)
+    {
+        result.Failure = "this host keeps its spot: it does not walk for a line";
+        return [];
+    }
+
     // ------------------------------------------------------------------ which creatures it fights and leaves
 
     /// <summary>The nearest attacker to fight now (the ones the host leaves skipped), false when none.</summary>
@@ -128,6 +142,13 @@ internal interface ISkirmishHost
 
     /// <summary>The host's measure gives the way on up, in words, or null.</summary>
     string? GivesUp();
+}
+
+/// <summary>How a step for a line ended (<see cref="ISkirmishHost.StepForLine"/>).</summary>
+internal sealed class LineStepResult
+{
+    /// <summary>Why the walk did not arrive, or null when it did.</summary>
+    public string? Failure { get; set; }
 }
 
 /// <summary>What a <see cref="Skirmish"/> hands its host to count (<see cref="ISkirmishHost.Counted"/>).</summary>

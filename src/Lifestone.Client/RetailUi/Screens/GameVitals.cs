@@ -187,8 +187,8 @@ public sealed class VitalsWindow
 /// The in-game shell's vitals (D16; docs/retail-ui.md section 21.3): both floaty windows, the stacked 0x100005FA (<c>gmFloatyVitalsUI</c>) and the side-by-side 0x100006D5
 /// (<c>gmFloatySideVitalsUI</c>), and the choice between them. <c>UpdateFromPlayerModule</c> of each (11.4186 0x004CF140 and 0x004D0810, 11.6096 0x004CFD50 and 0x004D15C0)
 /// shows its window by <c>PlayerModule::SideBySideVitals</c> (11.6096 0x005D4070: option bit 21 of the character's options): the stacked one when it is clear, the side-by-side one
-/// when it is set. The options arrive in the PlayerDescription, so the stacked window shows until it does. Each window's saved place, size and lock state
-/// (<c>UpdateFromPlayerModule</c>'s other half, options 0x10000080 to 0x10000089 and <c>UpdateLockedStatus</c>) are not applied (TODO(g4-vitals-place): D56 settles what Lifestone saves).
+/// when it is set. The options arrive in the PlayerDescription, so the stacked window shows until it does. Each window's lock state (<c>UpdateLockedStatus</c>) is applied by
+/// <see cref="GameWindowLocks"/>; its saved place and size (<c>UpdateFromPlayerModule</c>'s other half, options 0x10000080 to 0x10000089) are not (TODO(g4-vitals-place): D56 settles what Lifestone saves).
 /// Both windows update on every quality change (<c>gmVitalsUI::OnQualityChanged</c>, 11.6096 0x004C0E70) and when the description arrives
 /// (<c>RecvNotice_PlayerDescReceived</c>, 0x004C0E80).
 /// </summary>

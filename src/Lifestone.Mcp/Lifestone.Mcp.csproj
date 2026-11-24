@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Lifestone MCP server (M7, docs/instructions.md section 7): a stdio JSON-RPC program a model client (Claude Code,
+    OpenCode) starts, bound to one character's run folder (cache/avatar/<run>/). It reads the folder the steer desk writes
+    and the game's log, and it writes only the desk's inbox, through one writer lock. It listens on nothing: the game's only
+    network peer stays ACE on loopback (ArchitectureTests). The protocol is hand-written; no package is added.
+    Slices S1 and S2: read-only tools; slice S3: queue and wait for every role, and the act tools (instruct, queue_edit,
+    policy) for a director or the owner. UseAppHost=false, so the build writes no unsigned .exe; run as 'dotnet Lifestone.Mcp.dll'.
+    TargetFramework / Nullable / LangVersion come from ../../Directory.Build.props.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <RootNamespace>Lifestone.Mcp</RootNamespace>
+    <AssemblyName>Lifestone.Mcp</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Lifestone.Client\Lifestone.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lifestone.Mcp.Tests" />
+  </ItemGroup>
+
+</Project>

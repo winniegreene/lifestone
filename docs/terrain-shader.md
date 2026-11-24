@@ -32,8 +32,8 @@ Lifestone does the same arithmetic per pixel in a shader, using two texture arra
 
 | Array | Layers | Format | Sampler (Godot hints) |
 |---|---|---|---|
-| `terrain_layers` | `TerrainLayers` (30 in Dereth, 512²) | RGBA8. **No** `source_color` hint (see §6) | `filter_linear_mipmap, repeat_enable` |
-| `alpha_layers` | `AlphaLayers` (8: corner ×4, side ×1, road ×3, all 512²) | R8 (alpha byte) | `filter_linear_mipmap, repeat_disable` |
+| `terrain_layers` | `TerrainLayers` (30 in Dereth, 512²) | RGBA8. **No** `source_color` hint (see §6) | `filter_linear_mipmap_anisotropic, repeat_enable` |
+| `alpha_layers` | `AlphaLayers` (8: corner ×4, side ×1, road ×3, all 512²) | R8 (alpha byte) | `filter_linear_mipmap_anisotropic, repeat_disable` |
 
 - **Layer identity.** Each colour layer is a unique (SurfaceTexture, TexTiling) pair. 33 TMTerrainDesc entries collapse to 30, because types 0/24/31 share one texture and 16/22 share another. `LayerForTerrainType(t)` implements retail `TexMerge::GetTerrainTex` (acclient.c:304870): the first desc with that type, else desc 0. The road is terrain type 32; its layer is `manifest.RoadLayer`.
 - **Texture decoding.** The textures track turns the SurfaceTexture ids into pixels. Retail uses level `[0]` of a SurfaceTexture (`ImgTex::GetSurfaceDID`, acclient.c:366232). For the alpha maps that level is the copy in `client_highres.dat`.

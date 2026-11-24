@@ -17,65 +17,15 @@ namespace Lifestone.Client.Session.Scenarios;
 /// </summary>
 public sealed partial class FightScenario
 {
-    /// <summary>The seconds a projectile is still counted in flight after its modelled arrival (Lifestone's own: the bolt's measured hit waits are a few tenths over the flight).</summary>
-    public const double InFlightMarginSeconds = 0.5;
+    /// <summary>The seconds a projectile is still counted in flight after its modelled arrival (<see cref="ProjectilesInFlight.MarginSeconds"/>).</summary>
+    public const double InFlightMarginSeconds = ProjectilesInFlight.MarginSeconds;
 
-    private const int InFlightCap = 4;
-    private const int InFlightHitCap = 8;
-
-    private readonly InFlightCast[] _inFlight = [new(), new(), new(), new()];
+    private readonly ProjectilesInFlight _flight = new();
     private readonly HashSet<uint> _doomedNoted = [];
     private int _doomedThisPick;
-    private static readonly WarSpellPicker InFlightModel = new(new WarPickSettings());
 
     /// <summary>The creatures left out of a pick because a projectile in flight was predicted to kill them (each once per prediction; the verdict's <c>doomed_skips</c>).</summary>
     public int DoomedSkips { get; private set; }
-
-    /// <summary>A confirmed war cast whose projectiles may still be flying.</summary>
-    private sealed class InFlightCast
-    {
-        public bool Active;
-        public uint Target;
-        public WarOption Option = null!;
-        public double MeanHit;
-        public double Until;
-        public GlobalPosition From;
-        public string LineEnd = string.Empty;
-        public readonly uint[] HitGuids = new uint[InFlightHitCap];
-        public readonly int[] HitCounts = new int[InFlightHitCap];
-        public int HitN;
-
-        public int Seen(uint guid)
-        {
-            for (var i = 0; i < HitN; i++)
-            {
-                if (HitGuids[i] == guid)
-                {
-                    return HitCounts[i];
-                }
-            }
-
-            return 0;
-        }
-
-        public void NoteHit(uint guid)
-        {
-            for (var i = 0; i < HitN; i++)
-            {
-                if (HitGuids[i] == guid)
-                {
-                    HitCounts[i]++;
-                    return;
-                }
-            }
-
-            if (HitN < InFlightHitCap)
-            {
-                (HitGuids[HitN], HitCounts[HitN]) = (guid, 1);
-                HitN++;
-            }
-        }
-    }
 
     /// <summary>The war option of <paramref name="spellId"/>: the built one when the picks hold it, else one made from the spell table and the projectile rows; null for a spell with no projectile row (a drain, a debuff).</summary>
     private WarOption? InFlightOptionOf(uint spellId)
@@ -94,7 +44,7 @@ public sealed partial class FightScenario
         return _spells.TryGetValue(spellId, out var info) && WarSpellData.TryGet(spellId, out var row) ? WarOptionOf(info, info.Name, row) : null;
     }
 
-    private WarSpellPicker InFlightPicker => _warPicks?.Picker ?? InFlightModel;
+    private WarSpellPicker InFlightPicker => _warPicks?.Picker ?? ProjectilesInFlight.DefaultModel;
 
     /// <summary>A war cast at <paramref name="target"/> was confirmed (its projectile exists): it is entered as in flight.</summary>
     internal void NoteInFlight(IGameSessionView session, double clock, uint spellId, uint target, double sentAt)
@@ -107,54 +57,12 @@ public sealed partial class FightScenario
         GearCasts.TryCurrentSkill(session.State.Self.Qualities, MageTemplate.WarMagic, out var war, out _);
         var from = here.ToGlobal();
         var reach = option.Row.Kind == WarKind.Ring ? option.ReachMetres : session.State.Objects.TryGet(target, out var t) && StandsAt(session, t) is { } at ? at.ToGlobal().DistanceTo(from) : option.ReachMetres;
-        var slot = _inFlight[0];
-        foreach (var cast in _inFlight)
-        {
-            if (!cast.Active || cast.Until < slot.Until)
-            {
-                slot = cast;
-                if (!cast.Active)
-                {
-                    break;
-                }
-            }
-        }
-
-        slot.Active = true;
-        slot.Target = target;
-        slot.Option = option;
-        slot.MeanHit = InFlightPicker.MeanHit(option, war);
-        slot.Until = clock + (option.Row.SpeedMetresPerSecond > 0 ? reach / option.Row.SpeedMetresPerSecond : 0) + InFlightMarginSeconds;
-        slot.From = from;
-        slot.LineEnd = " with " + option.Name + ".";
-        slot.HitN = 0;
-        ClaimEarlyHits(slot, sentAt);
+        var slot = _flight.Enter(target, null, option, InFlightPicker.MeanHit(option, war), from, reach, clock, sentAt);
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"in flight: {option.Name} at 0x{target:X8}, mean hit {slot.MeanHit:0}, counted until {slot.Until - clock:0.0#} s from now ({option.Row.Kind.ToString().ToLowerInvariant()}, {reach:0.#} m at {option.Row.SpeedMetresPerSecond:0.#} m/s)"));
     }
 
     /// <summary>A damage line of a spell in flight landed on <paramref name="guid"/>: one expected hit fewer on it, taken from the oldest cast of that spell that still expects a hit there (the first sent lands first).</summary>
-    internal void NoteInFlightHit(uint guid, string text)
-    {
-        InFlightCast? oldest = null;
-        foreach (var cast in _inFlight)
-        {
-            if (cast.Active && text.EndsWith(cast.LineEnd, StringComparison.Ordinal) && (oldest is null || cast.Until < oldest.Until)
-                && cast.Seen(guid) < Math.Max(1.0, InFlightPicker.RawHits(cast.Option, 0, castTarget: guid == cast.Target)))
-            {
-                oldest = cast;
-            }
-        }
-
-        if (oldest is not null)
-        {
-            oldest.NoteHit(guid);
-            return;
-        }
-
-        // A hit no cast in flight claims: kept a moment, for a cast whose projectile and hit came in the same update, before the fight entered it (NoteInFlight claims it).
-        _unclaimed[_unclaimedNext] = (guid, text, _lastClock);
-        _unclaimedNext = (_unclaimedNext + 1) % _unclaimed.Length;
-    }
+    internal void NoteInFlightHit(uint guid, string text) => _flight.NoteHit(guid, null, text, _lastClock, InFlightPicker);
 
     /// <summary>
     /// M6 7 AA: "<paramref name="victim"/> resists your spell": the oldest cast still expecting a hit on a creature of that name loses one (a resisted projectile is in flight no more: left in, the pick would hold for a kill that cannot come, and the finishing bolt would count it).
@@ -163,20 +71,13 @@ public sealed partial class FightScenario
     private void NoteInFlightResist(IGameSessionView session, string victim)
     {
         var objects = session.State.Objects;
-        InFlightCast? oldest = null;
-        foreach (var cast in _inFlight)
-        {
-            if (cast.Active && (oldest is null || cast.Until < oldest.Until) && cast.Seen(cast.Target) < ProjectilesAt(cast) && objects.TryGet(cast.Target, out var t) && t.Name == victim)
-            {
-                oldest = cast;
-            }
-        }
-
+        var oldest = _flight.OldestUnanswered(g => objects.TryGet(g, out var t) && t.Name == victim, InFlightPicker);
         if (oldest is null)
         {
             if (objects.TryGet(_target, out var target) && target.Name == victim)
             {
                 _boltResists++; // its projectile and its resist came before the fight entered it
+                NoteEarlyResist(_target, _view?.Clock.Now ?? _lastClock); // M6 sprint (m6-bolt-struck): a bolt that struck as it entered the world answers before its create; its confirmation takes it (FightScenario.BoltStruck.cs)
             }
 
             return;
@@ -190,7 +91,7 @@ public sealed partial class FightScenario
     }
 
     /// <summary>The projectiles of <paramref name="cast"/> aimed at its target, at least one.</summary>
-    private double ProjectilesAt(InFlightCast cast) => Math.Max(1.0, InFlightPicker.RawHits(cast.Option, 0, castTarget: true));
+    private double ProjectilesAt(ProjectilesInFlight.Cast cast) => ProjectilesInFlight.ProjectilesAt(cast, InFlightPicker);
 
     /// <summary>
     /// M6 7 AA: true when the projectiles in flight are expected to kill <paramref name="guid"/> (the sum <see cref="ExcludeDoomed"/> reads: its live health; a target with no maximum health never); <paramref name="seconds"/> is what is left of the last one's flight on it.
@@ -210,59 +111,12 @@ public sealed partial class FightScenario
             return false;
         }
 
-        foreach (var cast in _inFlight)
-        {
-            if (cast.Active && cast.Target == guid)
-            {
-                seconds = Math.Max(seconds, cast.Until - InFlightMarginSeconds - clock);
-            }
-        }
-
+        seconds = _flight.FlightLeft(guid, clock);
         return true;
     }
 
-    private readonly (uint Guid, string? Text, double At)[] _unclaimed = new (uint, string?, double)[4];
-    private int _unclaimedNext;
-
-    /// <summary>The hits no cast claimed that landed since <paramref name="sentAt"/> on <paramref name="cast"/>'s creatures with its spell: they are that cast's own (its projectile and its hit came before the fight entered it).</summary>
-    private void ClaimEarlyHits(InFlightCast cast, double sentAt)
-    {
-        for (var i = 0; i < _unclaimed.Length; i++)
-        {
-            if (_unclaimed[i] is { Text: { } text } hit && hit.At >= sentAt && text.EndsWith(cast.LineEnd, StringComparison.Ordinal))
-            {
-                cast.NoteHit(hit.Guid);
-                _unclaimed[i] = default;
-            }
-        }
-    }
-
     /// <summary>The damage the projectiles in flight are expected to deal <paramref name="guid"/> standing at <paramref name="at"/> (the model's hits at its distance from each cast's origin, less the hits seen, times the mean hit).</summary>
-    internal double InFlightDamageOn(uint guid, GlobalPosition at, double clock)
-    {
-        var sum = 0.0;
-        foreach (var cast in _inFlight)
-        {
-            if (!cast.Active)
-            {
-                continue;
-            }
-
-            if (clock > cast.Until)
-            {
-                cast.Active = false;
-                continue;
-            }
-
-            var hits = InFlightPicker.Hits(cast.Option, at.DistanceTo(cast.From), castTarget: guid == cast.Target) - cast.Seen(guid);
-            if (hits > 0)
-            {
-                sum += hits * cast.MeanHit;
-            }
-        }
-
-        return sum;
-    }
+    internal double InFlightDamageOn(uint guid, GlobalPosition at, double clock) => _flight.DamageOn(guid, at, clock, InFlightPicker);
 
     /// <summary>
     /// Before a pick: every creature that the projectiles in flight are predicted to kill goes into the pick's exclusions (logged once a prediction and counted). True when any was left out. Allocation-free while nothing is in flight.
@@ -270,13 +124,7 @@ public sealed partial class FightScenario
     private bool ExcludeDoomed(IGameSessionView session, double clock)
     {
         _doomedThisPick = 0;
-        var any = false;
-        foreach (var cast in _inFlight)
-        {
-            any |= cast.Active && clock <= cast.Until;
-        }
-
-        if (!any)
+        if (!_flight.Any(clock))
         {
             _doomedNoted.Clear();
             return false;

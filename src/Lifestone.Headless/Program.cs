@@ -70,6 +70,9 @@ internal static class Program
     /// <summary>M6 item 0 a3a: the climber's creation (a delete, a create, an entry, a purge loop and a log off) needs no more than the mage build's ten minutes.</summary>
     internal const double ClimberCreateQuitAfterSeconds = 600;
 
+    /// <summary>M6 item 17 R2: the bot's creation and kit (a create, an entry, eight raises, the spells, about a dozen items, the wear and the packing, a log off) needs no more than the mage build's ten minutes.</summary>
+    internal const double BotCreateQuitAfterSeconds = 600;
+
     /// <summary>The villa proof's time limit (M6 villa): its sixteen stages at 45 s each at most, plus the login.</summary>
     internal const double VillaProofQuitAfterSeconds = 900;
 
@@ -343,11 +346,13 @@ internal static class Program
         var runOptions = new HeadlessRunOptions
         {
             Session = options.Session with { Account = options.Session.Account ?? DefaultAccount },
-            QuitAfterSeconds = options.QuitAfter ?? options.Scenario switch
+            // M6 item 17: the bot's day ends itself, with success, at --quit-after (BotBrainScenario), so the runner's own limit never fails it.
+            QuitAfterSeconds = options.Scenario == HeadlessScenario.BotRun ? HeadlessRunOptions.Unlimited : options.QuitAfter ?? options.Scenario switch
             {
                 HeadlessScenario.AcademyExit => AcademyExitQuitAfterSeconds,
                 HeadlessScenario.MageBuild => MageBuildQuitAfterSeconds,
                 HeadlessScenario.ClimberCreate => ClimberCreateQuitAfterSeconds,
+                HeadlessScenario.BotCreate => BotCreateQuitAfterSeconds,
                 HeadlessScenario.VillaProof => VillaProofQuitAfterSeconds,
                 HeadlessScenario.FighterBuild => FighterBuildQuitAfterSeconds,
                 HeadlessScenario.Gear => GearQuitAfterSeconds,
@@ -409,6 +414,25 @@ internal static class Program
                     // M6 D7: the climber's creation; the character is always Winnie (the options refuse --character and --create-character), and the credits are read from the dats.
                     // M6 item 14 S3: the credits are planned in the order of the buff bot's option (--autopilot-buff-bot, on by default), the order the level up job then trains by.
                     scenario = new ClimberCreateScenario(HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanFromDats(dats, options.Autopilot.BuffBot), log, climber: string.Equals(options.Session.Account, TestAccounts.Qwinnie, StringComparison.Ordinal) ? Lifestone.Client.Session.Mage.MageTemplate.ModelClimberName : null, orderLine: Lifestone.Client.Session.Mage.MageTemplate.ClimberOrderLine(options.Autopilot.BuffBot));
+                }
+                else if (options.Scenario == HeadlessScenario.BotCreate)
+                {
+                    // M6 item 17 R2 (D142, D143): the real buff bot, found or created as the Sho of BotKit's intent, then its kit; every number from the dats.
+                    var xp = XpTableData.Load(dats);
+                    var kit = Lifestone.Client.Session.BuffBot.BotKit.Plan(CharGenData.Load(dats), SkillTableData.Load(dats), HeadlessCharacter.RetailSkillClasses(dats, Lifestone.Client.Session.BuffBot.BotKit.ShoHeritage), xp, SpellTableData.Load(dats).Spells);
+                    scenario = new LoginScenario(character: TestAccounts.BuffBotCharacter, createCharacter: TestAccounts.BuffBotCharacter, skillClasses: kit.Intent.SkillAdvancementClasses, play: new Lifestone.Client.Session.BuffBot.BotKitScenario(kit, xp, log, BankedItems(runtime, log)))
+                    {
+                        CreateIntent = kit.Intent,
+                    };
+                }
+                else if (options.Scenario == HeadlessScenario.BotRun)
+                {
+                    // M6 item 17 R3c, R4b: the real bot's day. Its files live in the backend's runtime folder, beside the database whose items they describe; the brain ends with success at --quit-after.
+                    // M7: his order desk beside his files (docs/bot-orders.md): the MCP's bot tools read his picture there and write the owner's orders.
+                    var files = new BotFiles(Path.Combine(runtime.Folder, BotFiles.FolderName), log);
+                    var desk = new BotDeskFiles(Path.Combine(runtime.Folder, BotFiles.FolderName, BotDeskFiles.FolderName));
+                    var brain = new Lifestone.Client.Session.BuffBot.BotBrainScenario(new HeadlessJourneyRunnerHost(dats, log), files, log, () => TimeProvider.System.GetUtcNow().UtcDateTime, options.QuitAfter ?? double.PositiveInfinity, desk);
+                    scenario = new LoginScenario(character: TestAccounts.BuffBotCharacter, createCharacter: null, skillClasses: null, play: brain);
                 }
                 else if (options.Scenario == HeadlessScenario.FighterBuild)
                 {
@@ -532,6 +556,7 @@ internal static class Program
                     }
 
                     var checkpoint = new AutopilotFileCheckpointStore(Path.Combine(checkpointFolder, Lifestone.Client.Session.Autopilot.AutopilotHostOptions.CheckpointFileName(autopilotPlan.Character)));
+                    Lifestone.Client.Session.Mage.LootTableStore.Use(new LootTableFolder(Path.Combine(root, Lifestone.Client.Session.Mage.LootTableStore.Directory))); // the fight's loot rule reads the ground tables (docs/loot-table.md)
                     // 4-R11: never an absolute path in a log line: the file relative to the output folder (it is resolved under it), else its file name.
                     var checkpointRelative = Path.GetRelativePath(root, checkpoint.Path);
                     log.Info("headless", "autopilot checkpoint: " + (Path.IsPathRooted(checkpointRelative) || checkpointRelative.StartsWith("..", StringComparison.Ordinal) ? checkpoint.Describe : checkpointRelative.Replace('\\', '/')));
@@ -676,6 +701,13 @@ internal static class Program
         }
 
         return result.ExitCode;
+    }
+
+    /// <summary>M6 item 17 (closes TODO(m6-bank-kit-file)): the items the real bot's bank holds, from its notebook in the runtime folder (none when there is no notebook yet), so its kit leaves them in its main pack.</summary>
+    private static IReadOnlySet<uint> BankedItems(ServerRuntimePaths runtime, ILogSink log)
+    {
+        var text = new BotFiles(Path.Combine(runtime.Folder, BotFiles.FolderName), log).LoadBank();
+        return text is null ? new HashSet<uint>() : Lifestone.Client.Session.BuffBot.BotBank.FromJson(text).Items.ToHashSet();
     }
 
     /// <summary>The login name of the account <paramref name="key"/> picks in the secrets file (the password is parsed and zeroed at once; the name is for the gear kit's hash only).</summary>

@@ -199,6 +199,13 @@ internal static class Strikes
         return [.. best.Values.OrderBy(s => s.Name, StringComparer.Ordinal)];
     }
 
+    /// <summary>Her bolts (<see cref="BoltsOf(Player)"/>) and the one-projectile spells <paramref name="with"/> names as if she knew them (<c>--with</c>, as matchup takes them), each once.</summary>
+    public static IReadOnlyList<Spell> BoltsOf(Player her, string? with)
+    {
+        var known = BoltsOf(her);
+        return with is null ? known : [.. known, .. World.SpellsNamed(with).Where(s => s.School == MagicSchool.WarMagic && s.NumProjectiles == 1 && !s.IsSelfTargeted && known.All(k => k.Id != s.Id))];
+    }
+
     /// <summary>A spell's name without its level numeral ("Flame Bolt VI" gives "Flame Bolt").</summary>
     public static string Family(string name)
     {

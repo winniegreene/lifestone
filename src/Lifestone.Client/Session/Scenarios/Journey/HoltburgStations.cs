@@ -203,6 +203,36 @@ internal static class StationItems
 
         return list;
     }
+
+    /// <summary>
+    /// The world object (not in a container) of <paramref name="wcid"/> nearest <paramref name="at"/> in <paramref name="cell"/>'s landblock within <paramref name="metres"/>, or 0: the stations' one lookup of a person or a thing by its weenie
+    /// class (the quest station's go and its person, M6 sprint section 129; the villa's generated people, section 148).
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="wcid">The weenie class.</param>
+    /// <param name="cell">A cell of the landblock looked in.</param>
+    /// <param name="at">The point the distance is measured from (landblock-local).</param>
+    /// <param name="metres">The farthest the object may stand from <paramref name="at"/>.</param>
+    internal static uint WorldObjectNear(GameState state, uint wcid, uint cell, Vector3 at, double metres)
+    {
+        uint best = 0;
+        var bestDistance = double.MaxValue;
+        foreach (var o in state.Objects.All)
+        {
+            if (o.Weenie.WeenieClassId != wcid || o.Position is not { } p || p.CellId >> 16 != cell >> 16 || (o.ContainerId is { } c && c != 0))
+            {
+                continue;
+            }
+
+            var d = Vector3.Distance(p.Origin, at);
+            if (d < bestDistance)
+            {
+                (best, bestDistance) = (o.Guid, d);
+            }
+        }
+
+        return bestDistance <= metres ? best : 0;
+    }
 }
 
 /// <summary>

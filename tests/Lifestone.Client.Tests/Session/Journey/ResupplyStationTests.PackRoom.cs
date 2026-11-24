@@ -125,6 +125,48 @@ public sealed partial class ResupplyStationTests
         Assert.Null(run.Failure);
     }
 
+    /// <summary>
+    /// M6 sprint (<c>m6-drinks-ditched</c>, docs/session.md section 143): her live shape with the stamina dance covering her mana (<see cref="DrinksDitchedShape"/>): the visit sells every drink, buys none (the check after says so), and
+    /// leaves the memory no drink keep, so the town stock's stop on the way out has none to buy back to (run 11, 2026-11-21: the 15:37:04 visit sold 6 Health and 3 Mana Tinctures, and the way out at 15:42:10 bought 6 and 10 again).
+    /// </summary>
+    [Fact]
+    public void M6_sprint_with_the_dance_covering_her_the_visit_sells_every_drink_buys_none_and_leaves_no_drink_keep()
+    {
+        var description = new PlayerDescriptionMsg
+        {
+            IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, 66),
+            Attributes = [new AttributeDesc(1, 0, 119, 0)],
+        };
+        var home = new Home(Barracks, 2_000_000, held: l => l.Wcid switch { GearKit.PrismaticTaperWcid => 333, FighterKit.PotionWcid or FighterKit.ManaPotionWcid => 0, _ => l.Keep }, description: description);
+        home.Own("Health Tincture", HealthDrinks.TinctureWcid, MiscType, 6 * 500, stack: 6, maxStack: 100); // run 11's 15:37:04 visit: 6 held
+        home.Own("Mana Tincture", ManaDrinks.TinctureWcid, MiscType, 3 * 500, stack: 3, maxStack: 100); // and 3
+        var table = DrinksDitchedShape.Table();
+        foreach (var (wcid, count) in DrinksDitchedShape.PackOf(table))
+        {
+            home.Own("Dance " + wcid, wcid, MiscType, 1, stack: (ushort)count, maxStack: 100);
+        }
+
+        home.Vendor.R.PrivateInt(PlayerInventory.EncumbranceProperty, 12_000);
+        var state = home.Vendor.State;
+        DrinksDitchedShape.Qualities(state);
+        var room = PackRoomMemory.For(state);
+        room.Visited(-56 * 60, home.Ground.Supplies.Stock.ToDictionary(l => l.Wcid, l => l.Keep), new Dictionary<uint, int>()); // the visit before, 56 minutes ago
+        Assert.True(StaminaDance.Covers(state, table, out var why), why);
+        var run = home.Start(new ResupplyOptions(true, () => []), spells: table);
+
+        Assert.Equal(ScenarioStatus.Succeeded, home.Run(run, 1_200));
+
+        int Held(uint wcid) => GearInventory.CountOf(state, [], wcid);
+        Assert.True(home.Logged("potions: ditched: the stamina dance pays"));
+        Assert.True(run.PackBudget!.DrinksDitched);
+        Assert.Equal((0, 0, 0, 0), (Held(HealthDrinks.TinctureWcid), Held(ManaDrinks.TinctureWcid), Held(FighterKit.ManaPotionWcid), Held(FighterKit.PotionWcid))); // every drink sold, none bought
+        Assert.DoesNotContain(run.BuyList, b => DrinkDitch.IsDrink(b.Line.Wcid));
+        Assert.True(home.Logged("potions: check after: the buy list holds no drink: the stamina dance covers her mana (m6-drinks-ditched)"));
+        Assert.Null(room.KeepOf(HealthDrinks.TinctureWcid)); // no keep for the town stock to buy back to (the rule of before left 0, which the stop read as a cut to its trip line)
+        Assert.Null(room.KeepOf(ManaDrinks.TinctureWcid));
+        Assert.Null(run.Failure);
+    }
+
     [Fact]
     public void M6_14_pack_room_the_first_visit_of_a_session_cuts_nothing_and_starts_the_measure()
     {

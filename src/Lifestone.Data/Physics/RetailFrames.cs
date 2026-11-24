@@ -25,10 +25,17 @@ public static class RetailFrames
     /// result of <c>fmod</c> keeps the dividend's sign, so a heading vector a little east of north gives a value just
     /// under 360 rather than a negative one.
     /// </remarks>
-    public static float GetHeading(in AcFrame frame)
+    public static float GetHeading(in AcFrame frame) => (float)GetHeadingUnrounded(frame);
+
+    /// <summary>
+    /// <see cref="GetHeading"/> as the client's x87 hands it back (11.6096 0x005364A0 returns <c>fmod</c>'s result on the
+    /// FPU stack): a caller that subtracts it before storing (the MoveTo and sticky managers) works on this value, and
+    /// one that stores it first rounds it to a float.
+    /// </summary>
+    public static double GetHeadingUnrounded(in AcFrame frame)
     {
         var heading = RetailHeadings.GetVectorHeading(frame);
-        return (float)((450.0 - (Math.Atan2(heading.Y, heading.X) * RadiansToDegrees)) % 360.0);
+        return (450.0 - (Math.Atan2(heading.Y, heading.X) * RadiansToDegrees)) % 360.0;
     }
 
     /// <summary>

@@ -104,8 +104,9 @@ public sealed class StandInInventoryTests
     }
 
     [Fact]
-    public void Each_grant_takes_the_next_slot_a_refusal_adds_nothing_and_a_clamped_stack_is_the_world_objects()
+    public void Each_grant_goes_to_the_front_of_the_pack_a_refusal_adds_nothing_and_a_clamped_stack_is_the_world_objects()
     {
+        // ACE: TryCreateInInventoryWithNetworking (Player_Inventory.cs:90) adds at placementPosition 0 (Container.cs:499) and moves the rest along one.
         using var rig = new Rig();
         var first = rig.Spawn(273, 60_000);
         var sword = rig.Spawn(100, null);
@@ -114,8 +115,8 @@ public sealed class StandInInventoryTests
 
         Assert.Null(none.Result);
         Assert.Null(stone.Result);
-        Assert.Equal([first.Result!.Guid, sword.Result!.Guid], rig.Inventory.Pack.Select(e => e.Guid));
-        Assert.Equal([0, 1], rig.Changes.Select(c => c.Placement));
+        Assert.Equal([sword.Result!.Guid, first.Result!.Guid], rig.Inventory.Pack.Select(e => e.Guid));
+        Assert.Equal([0, 0], rig.Changes.Select(c => c.Placement));
         Assert.True(rig.Session.State.Objects.TryGet(first.Result.Guid, out var coins));
         Assert.Equal((ushort)25_000, coins.Weenie.StackSize);
         Assert.Equal(25_000u, coins.Weenie.Value);

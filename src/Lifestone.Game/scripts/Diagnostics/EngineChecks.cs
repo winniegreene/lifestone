@@ -284,7 +284,7 @@ public partial class EngineChecks : Node
         RenderingServer.GlobalShaderParameterSet(RenderGlobals.SunColor, new Vector3(0.5f, 0.5f, 0.5f));
         RenderingServer.GlobalShaderParameterSet(RenderGlobals.Ambient, new Vector3(0.2f, 0.2f, 0.2f));
         RenderingServer.GlobalShaderParameterSet(RenderGlobals.FogEnabled, false);
-        RenderingServer.GlobalShaderParameterSet(RenderGlobals.MaxMipLevel, 3f);
+        RenderGlobals.SetMaxMipLevel(3f);
 
         var viewport = new SubViewport
         {

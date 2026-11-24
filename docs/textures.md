@@ -129,6 +129,7 @@ Record layout: `id, dataCategory, i32 w, i32 h, u32 format, i32 len, u8 data[len
     - `TextureDetail.High` starts at level 0.
     - `TextureDetail.Low` starts at level 1 of a two-level list, which is retail's `ShouldDropHighDetail` branch.
   - **Deliberate divergence:** Lifestone defaults to `High`, i.e. retail with Environment Texture Detail at maximum. Pass `Low` to match retail's default.
+    - The Config tab's Environment Texture Detail row does not change the level, only the halving (docs/render-contract.md section 2.5). A value below VeryHigh logs `TODO(texture-detail-level)` once, since retail would draw level 1 there.
   - **Without `client_highres.dat`** the loader behaves as `Low` whatever is requested, as retail does. `HighDetailDropped` reports this case.
   - **`MissingIds`** lists only ids the walk tried and did not find, so a non-empty list on a resolved texture means a real fallback.
     - A level-0 id skipped because highres is absent is not reported. Retail never asks for it, so reporting it would raise 2,284 false alarms on such an install.

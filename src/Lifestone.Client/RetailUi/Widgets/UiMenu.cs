@@ -175,6 +175,36 @@ public class UiMenu : UiButton
         return InsertItem(row, index) ? row : null;
     }
 
+    /// <summary><c>UIElement_Menu::Flush</c> (11.6096 0x0046CE20; retail-gap S12): the list box's rows are all deleted, and nothing is selected.</summary>
+    public void Flush() => ListBox?.Flush();
+
+    /// <summary>
+    /// <c>UIElement_Menu::ReplaceTextItem</c> (11.6096 0x0046D420; retail-gap S12): row <paramref name="index"/> is deleted when it exists and a text row showing <paramref name="text"/> is inserted
+    /// at <paramref name="index"/>; when the old row was the selected one, the list box selects the new row with a broadcast (the list box's own select, whose
+    /// <see cref="UiMessageIds.ListBoxSelection"/> the menu turns into one <see cref="UiMessageIds.MenuSelection"/>). Null when the row cannot be made.
+    /// </summary>
+    public UiTextElement? ReplaceTextItem(in UiStringRef text, int index)
+    {
+        if (ListBox is not { } list)
+        {
+            return null;
+        }
+
+        var wasSelected = index >= 0 && list.SelectedIndex == index;
+        if (index >= 0 && index < list.Items.Count)
+        {
+            list.DeleteItem(index);
+        }
+
+        var row = InsertTextItem(text, index);
+        if (wasSelected && row is not null)
+        {
+            list.SetSelectedItem(row, broadcast: true);
+        }
+
+        return row;
+    }
+
     /// <summary><c>UIElement_Menu::InsertItem</c>: <paramref name="item"/> takes the mouse and goes into the list.</summary>
     public bool InsertItem(UiElement item, int index)
     {

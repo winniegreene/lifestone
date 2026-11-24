@@ -16,7 +16,11 @@ public interface IAutopilotCheckpointStore
     /// <summary>The checkpoint's text, or null when there is none. Throws <see cref="IOException"/> when it cannot be read.</summary>
     string? Read();
 
-    /// <summary>Replaces the checkpoint with <paramref name="json"/> atomically: a reader sees the old one or the new one, never half of either. Throws <see cref="IOException"/> when it cannot.</summary>
+    /// <summary>
+    /// Replaces the checkpoint with <paramref name="json"/> atomically: a reader sees the old one or the new one, never half of either. Throws <see cref="IOException"/> when it cannot (the checkpoint's stores keep this contract).
+    /// M7 slice S4: the order book's store, <see cref="Commands.OrderBookPump"/>, never throws for the disk: its write only queues the text for the book's thread, and a failure is reported in the pump's own log line
+    /// (once for each run of failures) and kept in <see cref="Commands.OrderBookPump.LastError"/>.
+    /// </summary>
     /// <param name="json">The checkpoint's text.</param>
     void Write(string json);
 
@@ -279,6 +283,107 @@ public sealed class CheckpointBind
     public BindProof ToProof() => new(Cell, X, Y, Z, Tied, string.IsNullOrWhiteSpace(How) ? "an earlier run" : How);
 }
 
+/// <summary>M6 sprint (<c>m6-session-top-up</c>): one ware's use in <see cref="CheckpointSupplyUse"/>.</summary>
+public sealed class CheckpointWareUse
+{
+    /// <summary>The ware's weenie class id.</summary>
+    public uint Wcid { get; init; }
+
+    /// <summary>The count used over the record's minutes.</summary>
+    public int Used { get; init; }
+}
+
+/// <summary>
+/// M6 sprint (<c>m6-session-top-up</c>, docs/session.md section 191): her measured use as the checkpoint keeps it (<see cref="Lifestone.Client.Session.Mage.SupplyUse"/>): the ground it was measured on, her level at the last visit that added
+/// to it, the minutes and the visits summed, and each ware's count used.
+/// </summary>
+public sealed class CheckpointSupplyUse
+{
+    /// <summary>The ground key.</summary>
+    public string Ground { get; init; } = string.Empty;
+
+    /// <summary>Her level at the last visit that added to it.</summary>
+    public int Level { get; init; }
+
+    /// <summary>The minutes measured, summed.</summary>
+    public double Minutes { get; init; }
+
+    /// <summary>The visits whose measure it holds.</summary>
+    public int Visits { get; init; }
+
+    /// <summary>Each ware's count used.</summary>
+    public List<CheckpointWareUse> Use { get; init; } = [];
+
+    /// <summary>The checkpoint's copy of <paramref name="use"/>, or null for none.</summary>
+    /// <param name="use">The record.</param>
+    public static CheckpointSupplyUse? From(Lifestone.Client.Session.Mage.SupplyUse? use) => use is null ? null : new CheckpointSupplyUse
+    {
+        Ground = use.Ground,
+        Level = use.Level,
+        Minutes = use.Minutes,
+        Visits = use.Visits,
+        Use = [.. use.Use.OrderBy(u => u.Key).Select(u => new CheckpointWareUse { Wcid = u.Key, Used = u.Value })],
+    };
+
+    /// <summary>The record this entry makes.</summary>
+    public Lifestone.Client.Session.Mage.SupplyUse ToUse()
+    {
+        var use = new Dictionary<uint, int>();
+        foreach (var ware in Use)
+        {
+            use[ware.Wcid] = use.GetValueOrDefault(ware.Wcid) + Math.Max(0, ware.Used);
+        }
+
+        return new(Ground, Level, Minutes, use, Visits);
+    }
+}
+
+/// <summary>One item of a villa chest in <see cref="CheckpointChest"/>.</summary>
+public sealed class CheckpointChestThing
+{
+    /// <summary>The item's guid.</summary>
+    public uint Guid { get; init; }
+
+    /// <summary>Its weenie class.</summary>
+    public uint Wcid { get; init; }
+
+    /// <summary>Its name.</summary>
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>Its stack size.</summary>
+    public int Count { get; init; }
+}
+
+/// <summary>A villa chest's last view as the checkpoint keeps it (<see cref="Housing.VillaChestMemory"/>, docs/session.md section 117): the chest, when it was last seen and what it held.</summary>
+public sealed class CheckpointChest
+{
+    /// <summary>The chest's guid.</summary>
+    public uint Guid { get; init; }
+
+    /// <summary>When it was last seen, or null when no time was kept.</summary>
+    public DateTimeOffset? LastSeenUtc { get; init; }
+
+    /// <summary>What it held then.</summary>
+    public List<CheckpointChestThing> Items { get; init; } = [];
+
+    /// <summary>The checkpoint's copy of <paramref name="views"/>, or null for none.</summary>
+    /// <param name="views">Each chest's last view (<see cref="Housing.VillaChestMemory.Views"/>).</param>
+    public static List<CheckpointChest>? From(IEnumerable<(uint Chest, Housing.ChestView View)> views)
+    {
+        ArgumentNullException.ThrowIfNull(views);
+        List<CheckpointChest> chests = [.. views.Select(v => new CheckpointChest
+        {
+            Guid = v.Chest,
+            LastSeenUtc = v.View.SeenUtc,
+            Items = [.. v.View.Things.Select(t => new CheckpointChestThing { Guid = t.Guid, Wcid = t.Wcid, Name = t.Name, Count = t.Stack })],
+        })];
+        return chests.Count == 0 ? null : chests;
+    }
+
+    /// <summary>The view this entry makes.</summary>
+    public Housing.ChestView ToView() => new(LastSeenUtc, [.. (Items ?? []).Select(t => new Housing.ChestThing(t.Guid, t.Wcid, t.Name ?? string.Empty, Math.Max(0, t.Count)))]);
+}
+
 /// <summary>
 /// The autopilot's checkpoint (M5 item 4 a2, D57; automation-vision section 1.4 K): JSON written on every state change and on exit, read at the next start. It holds the counts and the stop rule's budget, never the position:
 /// at a start the totals and the budget resume and the state is classified from the world (D57), so <see cref="State"/> and <see cref="LastDecision"/> are for the person reading the file and the log, not for the loop. A file that is torn,
@@ -358,6 +463,18 @@ public sealed class AutopilotCheckpoint
     /// <summary>M6 6 ME: the trips folded into <see cref="TripMeanSeconds"/> (0 in a file written before it).</summary>
     public int TripMeanCount { get; init; }
 
+    /// <summary>
+    /// The walking seconds of the ended cycles (the <c>[ladder]</c> lines' <c>walk_s=</c> summed), or null in a file written before it. With <see cref="WalkWindowSeconds"/> it is the walking share the run-speed rule reads
+    /// (<see cref="Mage.RunSpend.MeasuredWalk"/>): a resumed run's totals carry the seconds, so they carry the walking too.
+    /// </summary>
+    public double? WalkSeconds { get; init; }
+
+    /// <summary>The ended cycles' seconds over which <see cref="WalkSeconds"/> was measured, or null in a file written before it (whose totals' seconds then hold no walking measure).</summary>
+    public double? WalkWindowSeconds { get; init; }
+
+    /// <summary>The ended cycles' walking seconds, each times the run rate she walked it at (<see cref="Mage.WalkRecord.RateShare"/>'s record), or null in a file written before it.</summary>
+    public double? WalkRatedSeconds { get; init; }
+
     /// <summary>M6 6 F3 (<c>m6-resume-loot-queue</c>): the last kills' corpses found and not yet looted at the write (the fight's <see cref="Scenarios.FightScenario.KillCorpses"/>), or null in a file written before it; the resumed fight queues those still in view.</summary>
     public List<CheckpointCorpse>? Corpses { get; init; }
 
@@ -368,10 +485,29 @@ public sealed class AutopilotCheckpoint
     public Lifestone.Client.Session.Mage.PackHold? PackHold { get; init; }
 
     /// <summary>
+    /// M6 item 17 (closes TODO(m6-bank-book-checkpoint)): the pieces the real buff bot holds for her (<see cref="BuffBot.BankBook"/>: each one's number, name and the appraisal she read before the give), or null when none and in a file written
+    /// before it. The character's, not the run's: read back by <see cref="ReadBanked"/> at each start, so a restart keeps them banked and still judged while the bot holds them.
+    /// </summary>
+    public List<BuffBot.BankedPiece>? Banked { get; init; }
+
+    /// <summary>
     /// M6 item 14: the lifestone bind's proof at the write (<see cref="BindProof"/>), or null when none stands and in a file written before it. It is the character's, not the run's: read back by <see cref="ReadBindProof"/> at each start,
     /// whatever <see cref="Load"/> decides of the run, and only for the same character guid, so a start does not walk to the lifestone again.
     /// </summary>
     public CheckpointBind? Bind { get; init; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-session-top-up</c>, docs/session.md section 191): her measured use at the write (<see cref="Lifestone.Client.Session.Mage.PackRoomMemory.UseRecord"/>), or null when none is measured and in a file written before it.
+    /// It is the character's, not the run's: read back by <see cref="ReadSupplyUse"/> at each start, whatever <see cref="Load"/> decides of the run, and only for the same character guid, so a new session's first audit reads how long
+    /// her stock lasts (<see cref="Lifestone.Client.Session.Mage.SupplyTopUp"/>).
+    /// </summary>
+    public CheckpointSupplyUse? SupplyUse { get; init; }
+
+    /// <summary>
+    /// The villa chests' last views at the write (<see cref="Housing.VillaChestMemory.Views"/>), or null when none was seen and in a file written before it. The character's, not the run's: read back by <see cref="ReadChests"/> at each
+    /// start as an earlier session's views (docs/session.md section 117).
+    /// </summary>
+    public List<CheckpointChest>? Chests { get; init; }
 
     /// <summary>
     /// True when the run ended by its own stop rule or by a request (<c>ok=yes</c>): a finished run, over which a new run starts fresh. A run that stopped by a failure (<c>ok=no</c>: a watchdog, a failed reconnect, a station)
@@ -544,6 +680,107 @@ public sealed class AutopilotCheckpoint
     }
 
     /// <summary>
+    /// M6 item 17: her bank's book in the store's checkpoint of <paramref name="character"/> (<see cref="Banked"/>), read as <see cref="ReadPackHold"/> reads the pack hold: whatever <see cref="Load"/> decides of the run, and only when the
+    /// file names the character and both guids are known and equal (a character re-created under the same name banked nothing). Null when there is nothing to carry, with <paramref name="note"/> naming a refusal. Never throws for a bad
+    /// file.
+    /// </summary>
+    /// <param name="store">The store.</param>
+    /// <param name="character">The character this run plays.</param>
+    /// <param name="characterGuid">The character's guid now.</param>
+    /// <param name="note">One log phrase, or null.</param>
+    public static List<BuffBot.BankedPiece>? ReadBanked(IAutopilotCheckpointStore store, string character, uint characterGuid, out string? note)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        note = null;
+        AutopilotCheckpoint? file;
+        try
+        {
+            if (store.ReadForTies() is not { } text)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("schema", out var schema) || !schema.TryGetInt32(out var version) || version < 1 || version > CurrentSchema)
+            {
+                note = "bank: none carried (no readable schema)";
+                return null;
+            }
+
+            file = document.RootElement.Deserialize<AutopilotCheckpoint>(Options);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        {
+            note = "bank: none carried (unreadable: " + e.Message.Split('\n')[0].Trim() + ")";
+            return null;
+        }
+
+        if (file?.Banked is not { Count: > 0 } banked)
+        {
+            return null;
+        }
+
+        if (!string.Equals(file.Character, character, StringComparison.OrdinalIgnoreCase) || file.CharacterGuid == 0 || characterGuid == 0 || file.CharacterGuid != characterGuid)
+        {
+            note = string.Create(CultureInfo.InvariantCulture, $"bank: not this character's (the file's {file.Character} 0x{file.CharacterGuid:X8}, now 0x{characterGuid:X8}): nothing is carried");
+            return null;
+        }
+
+        note = string.Create(CultureInfo.InvariantCulture, $"bank: carried from the checkpoint: {banked.Count} piece(s) the bot holds for her ({string.Join(", ", banked.Select(p => $"#{p.Number} {p.Name}"))})");
+        return banked;
+    }
+
+    /// <summary>
+    /// The villa chests' last views in the store's checkpoint of <paramref name="character"/> (<see cref="Chests"/>), read as <see cref="ReadBanked"/> reads the bank: whatever <see cref="Load"/> decides of the run, and only when the file
+    /// names the character and both guids are known and equal (a character re-created under the same name owns no chest). Null when there is nothing to carry, with <paramref name="note"/> naming a refusal. Never throws for a bad file.
+    /// </summary>
+    /// <param name="store">The store.</param>
+    /// <param name="character">The character this run plays.</param>
+    /// <param name="characterGuid">The character's guid now.</param>
+    /// <param name="note">One log phrase, or null.</param>
+    public static List<CheckpointChest>? ReadChests(IAutopilotCheckpointStore store, string character, uint characterGuid, out string? note)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        note = null;
+        AutopilotCheckpoint? file;
+        try
+        {
+            if (store.ReadForTies() is not { } text)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("schema", out var schema) || !schema.TryGetInt32(out var version) || version < 1 || version > CurrentSchema)
+            {
+                note = "chests: none carried (no readable schema)";
+                return null;
+            }
+
+            file = document.RootElement.Deserialize<AutopilotCheckpoint>(Options);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        {
+            note = "chests: none carried (unreadable: " + e.Message.Split('\n')[0].Trim() + ")";
+            return null;
+        }
+
+        if (file?.Chests?.Where(c => c is { Guid: not 0 }).ToList() is not { Count: > 0 } chests)
+        {
+            return null;
+        }
+
+        if (!string.Equals(file.Character, character, StringComparison.OrdinalIgnoreCase) || file.CharacterGuid == 0 || characterGuid == 0 || file.CharacterGuid != characterGuid)
+        {
+            note = string.Create(CultureInfo.InvariantCulture, $"chests: not this character's (the file's {file.Character} 0x{file.CharacterGuid:X8}, now 0x{characterGuid:X8}): nothing is carried");
+            return null;
+        }
+
+        note = string.Create(CultureInfo.InvariantCulture, $"chests: carried from the checkpoint as an earlier session's views: {string.Join(", ", chests.Select(c => $"0x{c.Guid:X8} {c.Items?.Count ?? 0} item(s) last seen {(c.LastSeenUtc is { } at ? at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture) : "at no known time")}"))}");
+        return chests;
+    }
+
+    /// <summary>
     /// M6 item 14: the lifestone bind's proof in the store's checkpoint of <paramref name="character"/> (<see cref="Bind"/>), read as <see cref="ReadTieMemory"/> reads the tie: whatever <see cref="Load"/> decides of the run, because the bind is the
     /// character's: a finished run's file or another run tag's still gives it. It is given only when the file names the character and both guids are known and equal (a character re-created under the same name is bound nowhere). Null when
     /// nothing is carried; <paramref name="why"/> always says what was read (the reason no proof is carried, or where it came from). Never throws for a bad file.
@@ -599,6 +836,64 @@ public sealed class AutopilotCheckpoint
 
         why = string.Create(CultureInfo.InvariantCulture, $"the checkpoint of character 0x{characterGuid:X8} (written in the {file.State} state{(file.Stop is null ? string.Empty : ", stop=" + file.Stop)})");
         return bind.ToProof();
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-session-top-up</c>, docs/session.md section 191): her measured use in the store's checkpoint of <paramref name="character"/> (<see cref="SupplyUse"/>), read as <see cref="ReadBindProof"/> reads the bind: whatever
+    /// <see cref="Load"/> decides of the run, because her use is the character's: a finished run's file or another run tag's still gives it. It is given only when the file names the character and both guids are known and equal (a
+    /// character re-created under the same name has measured nothing). Null when nothing is carried; <paramref name="why"/> always says what was read. Never throws for a bad file.
+    /// </summary>
+    /// <param name="store">The store.</param>
+    /// <param name="character">The character this run plays.</param>
+    /// <param name="characterGuid">The character's guid now.</param>
+    /// <param name="why">One log phrase.</param>
+    public static Lifestone.Client.Session.Mage.SupplyUse? ReadSupplyUse(IAutopilotCheckpointStore store, string character, uint characterGuid, out string why)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        AutopilotCheckpoint? file;
+        try
+        {
+            if (store.ReadForTies() is not { } text)
+            {
+                why = "no checkpoint file is there (a first start, or a character never run)";
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("schema", out var schema) || !schema.TryGetInt32(out var version) || version < 1 || version > CurrentSchema)
+            {
+                why = "the checkpoint has no readable schema";
+                return null;
+            }
+
+            file = document.RootElement.Deserialize<AutopilotCheckpoint>(Options);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            why = "the checkpoint is unreadable (" + e.Message.Split('\n')[0].Trim() + ")";
+            return null;
+        }
+
+        if (file?.SupplyUse is not { } use)
+        {
+            why = "the checkpoint holds no measure of her use (no visit measured it before it was written, or an older build wrote it)";
+            return null;
+        }
+
+        if (!string.Equals(file.Character, character, StringComparison.OrdinalIgnoreCase) || file.CharacterGuid == 0 || characterGuid == 0 || file.CharacterGuid != characterGuid)
+        {
+            why = string.Create(CultureInfo.InvariantCulture, $"the checkpoint's measure of her use is another character's (the file's {file.Character} 0x{file.CharacterGuid:X8}, now 0x{characterGuid:X8}: a character re-created under the same name has measured nothing)");
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(use.Ground) || !(use.Minutes > 0) || !double.IsFinite(use.Minutes) || use.Use.Any(u => u.Used < 0))
+        {
+            why = "the checkpoint's measure of her use names no ground, no minutes or a negative count";
+            return null;
+        }
+
+        why = string.Create(CultureInfo.InvariantCulture, $"the checkpoint of character 0x{characterGuid:X8} (written in the {file.State} state{(file.Stop is null ? string.Empty : ", stop=" + file.Stop)})");
+        return use.ToUse();
     }
 
     /// <summary>

@@ -63,6 +63,20 @@ public sealed partial class InterpretedMotionState
         TurnSpeed = 1f;
     }
 
+    /// <summary>Makes this state equal to <paramref name="source"/>, keeping its own <see cref="Actions"/> list.</summary>
+    public void CopyStateFrom(InterpretedMotionState source)
+    {
+        CurrentStyle = source.CurrentStyle;
+        ForwardCommand = source.ForwardCommand;
+        ForwardSpeed = source.ForwardSpeed;
+        SideStepCommand = source.SideStepCommand;
+        SideStepSpeed = source.SideStepSpeed;
+        TurnCommand = source.TurnCommand;
+        TurnSpeed = source.TurnSpeed;
+        Actions.Clear();
+        Actions.AddRange(source.Actions);
+    }
+
     /// <summary>An independent copy: the same values and a new <see cref="Actions"/> list with the same entries.</summary>
     public InterpretedMotionState Clone()
     {

@@ -28,9 +28,9 @@ public enum UiTargetModeKind
 /// Escape ends it at once (<c>OnAction</c>'s escape action, after a focused element's own escape).
 /// </summary>
 /// <remarks>
-/// <para><b>Not built (named).</b> The use-target mode (3) has no tool flow in Lifestone (<c>TODO(m5-target-mode-use-target)</c>: <see cref="Execute"/> logs it and does nothing); the pointer over an object (retail's 11 and 13,
-/// <c>SmartBox::get_found_object_id</c>) needs the world's hover pick, which the host does not report (<c>TODO(m5-target-cursor-over-object)</c>: the pointer is the not-over one); a busy count wins over the target pointer in retail
-/// (<see cref="UiBusyCount"/>), and its picture is not drawn either (<c>TODO(g6-busy-cursor-image)</c>). Game thread only.</para>
+/// <para>The use mode (1) runs <c>ItemHolder::UseObject</c> and the use-target mode (3) <c>ItemHolder::TargetAcquired</c> through the item use the game shell attaches (<see cref="ItemUse"/>,
+/// <see cref="UiElementManager.ItemUse"/>; docs/retail-ui.md, "Using one item on another"). The pointer is <see cref="UiCursorState"/>'s (<c>UpdateCursorState</c>: the busy count first, the over-object variants
+/// from the hover search). Game thread only.</para>
 /// </remarks>
 public sealed class UiTargetMode
 {
@@ -54,11 +54,18 @@ public sealed class UiTargetMode
     /// <summary>Opens the examination of an object (the shell sets it to the examine panel's <c>Open</c>; <c>CM_Examine::SendNotice_ExamineObject</c>). Null: an examine is logged and nothing opens.</summary>
     public Action<uint>? Examiner { get; set; }
 
-    /// <summary>Uses an object (the shell sets it to the Action API's Use; <c>ItemHolder::UseObject</c>). Null: a use is logged and nothing is sent.</summary>
-    public Action<uint>? User { get; set; }
+    /// <summary>The pointer's owner (the world click asks it whether a picked object may be clicked: <see cref="UiCursorState.IsFindable"/>).</summary>
+    public UiCursorState CursorState => _manager.CursorState;
 
-    /// <summary>The UICURSOR table the pointer comes from (the host sets it); null: the pointer does not change (logged once).</summary>
-    public Func<uint, UiCursor?>? Cursors { get; set; }
+    /// <summary>The item use the game shell attached (<c>ItemHolder</c>), or null outside the game.</summary>
+    public IUiItemUse? ItemUse => _manager.ItemUse;
+
+    /// <summary>The UICURSOR table the pointer comes from (the host sets it; it is <see cref="UiCursorState.Cursors"/>); null: the pointer does not change (logged once).</summary>
+    public Func<uint, UiCursor?>? Cursors
+    {
+        get => _manager.CursorState.Cursors;
+        set => _manager.CursorState.Cursors = value;
+    }
 
     /// <summary>How many times a mode ran on an object (<see cref="Execute"/>).</summary>
     public int Executions { get; private set; }
@@ -84,6 +91,51 @@ public sealed class UiTargetMode
         }
 
         examine(guid);
+        return true;
+    }
+
+    /// <summary>Opens the examination of a spell (the shell sets it to the examine panel's <c>OpenSpell</c>; <c>CM_Examine::SendNotice_ExamineSpell</c> 11.6096 0x006B0560). Null: an examine is logged and nothing opens.</summary>
+    public Action<uint>? SpellExaminer { get; set; }
+
+    /// <summary>
+    /// <c>ClientUISystem::ExamineSpell</c> (11.6096 0x00565810): examines spell <paramref name="spellId"/> through <see cref="SpellExaminer"/>; with 0 it enters the examine mode instead, as <see cref="ExamineObject"/> does. True when
+    /// something happened.
+    /// </summary>
+    public bool ExamineSpell(uint spellId)
+    {
+        if (spellId == 0)
+        {
+            Set(UiTargetModeKind.Examine);
+            return true;
+        }
+
+        if (SpellExaminer is not { } examine)
+        {
+            _manager.LogOnce("target:spell-examiner", LogSeverity.Warning, "ClientUISystem::ExamineSpell: no examine panel is attached to the UI (the shell sets it); the spell is not examined");
+            return false;
+        }
+
+        examine(spellId);
+        return true;
+    }
+
+    /// <summary>
+    /// <c>ClientUISystem::ExecuteTargetModeForSpell</c> (11.6096 0x00565910): a target-mode click on a spell (a list cell that holds a spell, <c>UIElement_ItemList::HandleTargetedUseLeftClick</c> 0x004E3160) examines it in the
+    /// examine mode and does nothing in another. False with no mode or no spell. A spell is no object: <see cref="Executions"/> and <see cref="LastTarget"/> count object clicks only.
+    /// </summary>
+    public bool ExecuteForSpell(uint spellId)
+    {
+        if (Mode == UiTargetModeKind.None || spellId == 0)
+        {
+            return false;
+        }
+
+        _manager.Services.Log.Info("retailui", $"target mode click mode={Mode} spell={spellId}");
+        if (Mode == UiTargetModeKind.Examine)
+        {
+            ExamineSpell(spellId);
+        }
+
         return true;
     }
 
@@ -120,22 +172,71 @@ public sealed class UiTargetMode
             case UiTargetModeKind.Examine:
                 ExamineObject(guid);
                 break;
-            case UiTargetModeKind.Use:
-                if (User is { } use)
-                {
-                    use(guid);
-                }
-                else
-                {
-                    _manager.LogOnce("target:user", LogSeverity.Warning, "ClientUISystem::ExecuteTargetModeForItem: no Use is attached to the UI (the shell sets it); the object is not used");
-                }
-
+            case UiTargetModeKind.Use when ItemUse is { } use:
+                use.UseObject(guid);
+                break;
+            case UiTargetModeKind.UseTarget when ItemUse is { } use:
+                use.TargetAcquired(guid);
                 break;
             default:
-                _manager.LogOnce("target:use-target", LogSeverity.Warning, "TODO(m5-target-mode-use-target): the use-target mode runs ItemHolder::TargetAcquired in retail (a tool used on the clicked object); Lifestone has no tool flow, so nothing happens");
+                _manager.LogOnce("target:item-use", LogSeverity.Warning, "ClientUISystem::ExecuteTargetModeForItem: no item use is attached (the game shell attaches it); the object is not used");
                 break;
         }
 
+        return true;
+    }
+
+    /// <summary>
+    /// <c>CPlayerSystem::OnAction</c>'s select-self action 0x1000002A (11.6096 0x00562600; S04 binds the key): in the use-target mode the mode ends and the tool is used on the player; in the examine mode
+    /// the player is selected, the mode ends and the player is examined; otherwise the player is selected. True (the action is taken).
+    /// </summary>
+    public bool SelectSelf(uint player, Action<uint> select)
+    {
+        ArgumentNullException.ThrowIfNull(select);
+        switch (Mode)
+        {
+            case UiTargetModeKind.UseTarget:
+                Set(UiTargetModeKind.None);
+                if (ItemUse is { } use)
+                {
+                    use.TargetAcquired(player);
+                }
+                else
+                {
+                    _manager.LogOnce("target:item-use", LogSeverity.Warning, "ClientUISystem::ExecuteTargetModeForItem: no item use is attached (the game shell attaches it); the object is not used");
+                }
+
+                break;
+            case UiTargetModeKind.Examine:
+                select(player);
+                Set(UiTargetModeKind.None);
+                ExamineObject(player);
+                break;
+            default:
+                select(player);
+                break;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// <c>gmToolbarUI::UseShortcut</c>'s first branch (0x004BDFE0), for an occupied slot: with a mode on, it runs on the slot's <paramref name="item"/> (nothing for 0, a slot with no object) and the mode
+    /// ends. True when a mode was on.
+    /// </summary>
+    public bool RunOnShortcut(uint item)
+    {
+        if (!Active)
+        {
+            return false;
+        }
+
+        if (item != 0)
+        {
+            Execute(item);
+        }
+
+        Set(UiTargetModeKind.None);
         return true;
     }
 
@@ -170,31 +271,5 @@ public sealed class UiTargetMode
         }
     }
 
-    private void UpdateCursor()
-    {
-        var cursorEnum = Mode switch
-        {
-            UiTargetModeKind.Examine => ExamineCursor,
-            UiTargetModeKind.Use => UseCursor,
-            UiTargetModeKind.UseTarget => 39u, // UpdateCursorState: 39 over no object
-            _ => UiCursors.DefaultEnum,
-        };
-        var hot = Mode is UiTargetModeKind.Use or UiTargetModeKind.UseTarget ? 14 : 0;
-        if (Cursors?.Invoke(cursorEnum) is not { } cursor)
-        {
-            if (Mode != UiTargetModeKind.None)
-            {
-                _manager.LogOnce("target:cursor", LogSeverity.Warning, $"ClientUISystem::UpdateCursorState: UICURSOR {cursorEnum} has no image here (no cursor table attached, or the map lacks it); the pointer does not change for the target mode");
-            }
-
-            return;
-        }
-
-        if (Mode != UiTargetModeKind.None)
-        {
-            _manager.LogOnce("target:cursor-over", LogSeverity.Warning, "TODO(m5-target-cursor-over-object): retail's target pointer changes over an object in the world (UICURSOR 11 and 13); the host does not report what the pointer is over, so the pointer is the not-over one");
-        }
-
-        _manager.Cursor.SetDefaultCursor(cursor.ImageId, hot, hot); // UIElementManager::SetCursor with the default flag, as UpdateCursorState passes it
-    }
+    private void UpdateCursor() => _manager.CursorState.Update(); // ClientUISystem::UpdateCursorState
 }

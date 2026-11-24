@@ -233,6 +233,7 @@ public sealed class StringTests(DatSetFixture fixture) : IClassFixture<DatSetFix
         var todo = new List<string>();
         var strings = new UiStrings(tables, todo.Add);
         var statuses = new Dictionary<UiStringStatus, int>();
+        var notOk = new List<string>();
         foreach (var table in tables.TableIds.Select(tables.GetTable))
         {
             foreach (var id in table.StringIds)
@@ -244,16 +245,25 @@ public sealed class StringTests(DatSetFixture fixture) : IClassFixture<DatSetFix
                     variables.SetText(variable, "x");
                 }
 
-                var status = strings.Render(new UiStringRef(id, table.Id), variables).Status;
-                statuses[status] = statuses.GetValueOrDefault(status) + 1;
+                var result = strings.Render(new UiStringRef(id, table.Id), variables);
+                statuses[result.Status] = statuses.GetValueOrDefault(result.Status) + 1;
+                if (result.Status != UiStringStatus.Ok)
+                {
+                    notOk.Add($"{result.Status} 0x{table.Id:X8} 0x{id:X8}: {result.Detail}");
+                }
             }
         }
 
-        // 6,899 strings: 6,875 render with the subset; 24 use choice blocks, numbered labels or {{keepspaces}}, reported once each.
+        // The strings that do not render go to the cache dump (dat-derived: never a tracked file).
+        File.WriteAllLines(Path.Combine(CacheDir(), "meta-census.txt"), [.. statuses.OrderBy(static s => s.Key).Select(static s => $"{s.Key}: {s.Value}"), .. notOk]);
+
+        // 6,899 strings. Before retail-gap S15, 24 used choice blocks, numbered labels or {{keepspaces}}; with the labels and blocks rendered (StringMeta.Choice.cs) 23 of them render, none
+        // is one of retail's render errors with these values, and one ({{keepspaces}}, an outside-information block) stays unsupported, reported once.
         Assert.Equal(6899, statuses.Values.Sum());
-        Assert.Equal(24, statuses.GetValueOrDefault(UiStringStatus.Unsupported));
-        Assert.Equal(6875, statuses.GetValueOrDefault(UiStringStatus.Ok));
-        Assert.Equal(24, todo.Count);
+        Assert.Equal(1, statuses.GetValueOrDefault(UiStringStatus.Unsupported));
+        Assert.Equal(0, statuses.GetValueOrDefault(UiStringStatus.RenderError));
+        Assert.Equal(6898, statuses.GetValueOrDefault(UiStringStatus.Ok));
+        Assert.Single(todo);
         Assert.All(todo, line => Assert.StartsWith("TODO(retailui-data): string 0x", line, StringComparison.Ordinal));
 
         // A second pass reports nothing new.
@@ -265,7 +275,22 @@ public sealed class StringTests(DatSetFixture fixture) : IClassFixture<DatSetFix
             }
         }
 
-        Assert.Equal(24, todo.Count);
+        Assert.Single(todo);
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_English_language_info_s_singular_flags_drive_IsNumberSingular()
+    {
+        // LanguageInfo 0x41000000's five flags (CLanguageInfoInterface::IsNumberSingular, 11.6096 0x00422160): the played time's choice blocks depend on 0 not being singular.
+        var language = UiLanguageInfo.Load(Dats);
+        Assert.False(language.IsZeroSingular);
+        Assert.True(language.IsOneSingular);
+        Assert.Equal(language.IsNegativeOneSingular, language.IsNumberSingular(-1));
+        Assert.Equal(language.IsTwoOrMoreSingular, language.IsNumberSingular(2));
+        Assert.Equal(language.IsNegativeTwoOrLessSingular, language.IsNumberSingular(-2));
+        Assert.False(language.IsNumberSingular(0));
+        Assert.True(language.IsNumberSingular(1));
+        Assert.False(language.IsTwoOrMoreSingular);
     }
 
     [Trait("Tier", "Exhaustive")]
@@ -379,10 +404,11 @@ public sealed class StringTests(DatSetFixture fixture) : IClassFixture<DatSetFix
         Assert.Equal("Item: Sword.", Render(["Item: ", "."], ["Sword [mn]"])); // a variable's meta letters
         Assert.Equal("x", Render(["  x"], []));
 
+        // Retail-gap S15: choice blocks and labels render (StringMetaChoiceTests); a block with no variable to bind is retail's render error.
         Assert.Null(StringMeta.Render(["{time[1]|times}"], [], out var problem, out var syntax));
-        Assert.Equal((false, "a choice block '{' at 0"), (syntax, problem));
-        Assert.Null(StringMeta.Render(["#1:", " #1:{a|b}"], ["2"], out problem, out syntax));
-        Assert.Equal("a numbered label '#n:' at 0", problem);
+        Assert.True(syntax);
+        Assert.StartsWith("no default variable exists", problem, StringComparison.Ordinal);
+        Assert.Equal("2 b", StringMeta.Render(["#1:", " #1:{a[1]|b[!1]}"], ["2"], out problem, out syntax));
         Assert.Null(StringMeta.Render(["{{keepspaces}}A  B"], [], out problem, out _));
         Assert.Equal("an outside-information block '{{...}}' at 0", problem);
         Assert.Null(StringMeta.Render(["^", ""], ["x"], out problem, out _));
@@ -394,6 +420,19 @@ public sealed class StringTests(DatSetFixture fixture) : IClassFixture<DatSetFix
     }
 
     private static string? Render(string[] parts, string[] values) => StringMeta.Render(parts, values, out _, out _);
+
+    private static string CacheDir()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !Directory.Exists(Path.Combine(dir, ".git")) && !File.Exists(Path.Combine(dir, ".git")))
+        {
+            dir = Path.GetDirectoryName(dir);
+        }
+
+        var path = Path.Combine(dir ?? Path.GetTempPath(), "cache", "ui", "s15");
+        Directory.CreateDirectory(path);
+        return path;
+    }
 
     private static StringTable Table(uint id, params (uint Key, uint Redirect, string[] Parts, uint[] Variables)[] strings)
     {

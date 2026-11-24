@@ -10,25 +10,25 @@ using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>
-/// M6 14 guard task, the scheduling over the scripted ACE and the dial (<see cref="AutopilotMoveOnLoopTests.Climb"/>, as the trial's tests): the climber at level 41 (the Abode's last level since D135) on the Abode's rung with
+/// M6 14 guard task, the scheduling over the scripted ACE and the dial (<see cref="AutopilotMoveOnLoopTests.Climb"/>, as the trial's tests): the climber at level 55 (M6 barracks and armory, the owner's decision of 2026-11-21: the Armory's band from 50; the Abode's 41 before) on the Armory's rung with
 /// <c>--autopilot-ladder-quests=tusker-guard-kill-task</c>. Unread and due, the task's talk is made from home before she leaves (the quest station's steps 0-1), the giver's start arms the counter, and the next rung read moves her to the
 /// Tusker Barracks by a normal rung change. Armed, the dial's start builds the run on the Barracks and she fights there with the ladder's own fight; the server's complete line ends the fight in a lull, the turn-in starts from there
-/// (steps 3-4), and after it her rung's own ground, the Abode, by a normal rung change.
+/// (steps 3-4), and after it her rung's own ground, the Armory, by a normal rung change.
 /// </summary>
 public sealed class KillTaskLadderTests(ITestOutputHelper output)
 {
     private const string Barracks = "tusker-barracks";
-    private const string Abode = "tusker-abode";
+    private const string Armory = "tusker-armory"; // M6 barracks and armory: her rung's own ground at 55
     private const string Key = "tusker-guard-kill-task";
     private const string Start = "If you wish to do the same you must first go out and experience combat with these creatures. Return to me after you have killed 500 Tusker Guards and I will reward you.";
     private const string TurnIn = "Excellent, now go contemplate what you have learned from fighting the Tusker Guards. You may be able to apply these pratices in various different types of combat with a great variety of creatures.";
 
-    /// <summary>The climber at level 41 with the task selected (the quest selection names it alone unless <paramref name="selected"/> says more: no other errand), every gate line up and the bot's hour standing, the Abode's and the Barracks' stock in the pack.</summary>
+    /// <summary>The climber at level 55 with the task selected (the quest selection names it alone unless <paramref name="selected"/> says more: no other errand), every gate line up and the bot's hour standing, the Armory's and the Barracks' stock in the pack.</summary>
     private (AutopilotMoveOnLoopTests.Climb Climb, List<StationSpec> Quests) Climb(LadderKillTask task, Func<StationSpec, int, AutopilotMoveOnLoopTests.Climb, ScenarioStatus?> talk, string selected = Key, IReadOnlyList<Quest>? trophies = null, Func<string, int>? active = null, Func<AutopilotOptions, AutopilotOptions>? more = null)
     {
         var selection = LadderQuestSelection.Parse(selected, QuestCatalog.All, out _)!;
-        var c = new AutopilotMoveOnLoopTests.Climb(output, tripFirst: false, level: 41, active: active, withOptions: o => (more ?? (static x => x))(o with { LadderQuests = true, QuestSelection = selection, KillTasks = [task] }), trophyQuests: trophies);
-        foreach (var key in new[] { Barracks, Abode })
+        var c = new AutopilotMoveOnLoopTests.Climb(output, tripFirst: false, level: 55, active: active, withOptions: o => (more ?? (static x => x))(o with { LadderQuests = true, QuestSelection = selection, KillTasks = [task] }), trophyQuests: trophies);
+        foreach (var key in new[] { Barracks, Armory })
         {
             foreach (var line in GroundCatalog.Get(key).Supplies.Stock)
             {
@@ -89,13 +89,13 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
         Assert.Equal((Key, JourneyPlans.FromHome, "0-1"), (arm.Arguments[JourneyPlans.QuestArgument], arm.Arguments[JourneyPlans.FromArgument], arm.Arguments[JourneyPlans.StepsArgument]));
         Assert.Equal((KillTaskPhase.Armed, 0), (task.Phase, task.Counter));
         Assert.True(c.FightsOn(Barracks), "she fights on the Barracks after the arm");
-        Assert.Equal([Abode, Barracks], c.Grounds); // the dial's start on her rung's ground; the talk before she left home; the rung change to the task's ground
+        Assert.Equal([Armory, Barracks], c.Grounds); // the dial's start on her rung's ground; the talk before she left home; the rung change to the task's ground
         Assert.Empty(c.Stopped);
         var lines = TaskLines(c);
         Assert.Contains(lines, l => l.Contains(": errand: the arm (his reply reads the counter", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains("phase=armed counter=0/500 read=talk", StringComparison.Ordinal) && l.Contains("the server armed the counter at 0", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains(": armed: the next rung read takes tusker-barracks in place of her rung's ground", StringComparison.Ordinal));
-        Assert.Contains(c.Lines, l => l.StartsWith("ladder: move-on: level 41: the kill task's rung change: ", StringComparison.Ordinal));
+        Assert.Contains(c.Lines, l => l.StartsWith("ladder: move-on: level 55: the kill task's rung change: ", StringComparison.Ordinal));
         Assert.DoesNotContain(c.Lines, l => l.Contains("errand=ladder from=home", StringComparison.Ordinal)); // the selection names the task alone: no ladder errand runs
     }
 
@@ -137,7 +137,9 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
     {
         var task = new LadderKillTask(QuestCatalog.Get(Key));
         task.Read(new Lifestone.Client.Session.Contracts.ChatLine(0, Lifestone.Client.Session.Contracts.ChatKind.System, 0, null, 0, "You've killed 498 out of 500 Tusker Guards."), Lifestone.Client.Diagnostics.NullLogSink.Instance); // an earlier run's talk read it
-        var (c, quests) = Climb(task, (_, step, x) => Talk(x, step, TurnIn, "You've earned 20,000,000 experience."));
+        // M6 barracks and armory: the way back to her rung's ground is the Armory's, whose approach records its crossing; the scripted climber (52 health, no armour read) fails its approach check, which her live state passes
+        // (ArmoryKitTests, level 62): the approach is not this test's question, so its holds are report-only here (--autopilot-rung-holds=report: read and logged, never a hold)
+        var (c, quests) = Climb(task, (_, step, x) => Talk(x, step, TurnIn, "You've earned 20,000,000 experience."), more: static o => o with { RungHoldsReportOnly = true });
 
         c.Press();
         c.Run(x => x.FightsOn(Barracks), frames: 4000);
@@ -146,21 +148,21 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
 
         Say(c, "You have killed 499 Tusker Guards! You must kill 500 to complete your task.");
         Say(c, "You have killed 500 Tusker Guards! Your task is complete!");
-        c.Run(x => x.FightsOn(Abode), frames: 6000);
+        c.Run(x => x.FightsOn(Armory), frames: 6000);
         c.Print();
 
         var turnIn = Assert.Single(quests);
         Assert.Equal((Key, JourneyPlans.FromHome, "3-4"), (turnIn.Arguments[JourneyPlans.QuestArgument], turnIn.Arguments[JourneyPlans.FromArgument], turnIn.Arguments[JourneyPlans.StepsArgument]));
         Assert.Equal(KillTaskPhase.TurnedIn, task.Phase);
-        Assert.True(c.FightsOn(Abode), "she fights on the Abode after the turn-in");
-        Assert.Equal([Barracks, Abode], c.Grounds);
+        Assert.True(c.FightsOn(Armory), "she fights on the Armory after the turn-in");
+        Assert.Equal([Barracks, Armory], c.Grounds);
         Assert.Empty(c.Stopped);
         var lines = TaskLines(c);
         Assert.Contains(lines, l => l.Contains("phase=complete counter=500/500 read=kill-line", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains("the counter reads complete and no hostile is in reach: the fight ends; the turn-in follows", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains(": errand: the turn-in (the counter reads complete)", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains(": turned in (the experience the station read: 20000000)", StringComparison.Ordinal));
-        Assert.Contains(c.Lines, l => l.StartsWith("ladder: move-on: level 41: the kill task's hunt on tusker-barracks is over: back to her rung's own ground: ", StringComparison.Ordinal));
+        Assert.Contains(c.Lines, l => l.StartsWith("ladder: move-on: level 55: the kill task's hunt on tusker-barracks is over: back to her rung's own ground: ", StringComparison.Ordinal));
         Assert.Contains(c.Lines, l => l.StartsWith("autopilot cycle ", StringComparison.Ordinal) && l.Contains(" state=kill-task ", StringComparison.Ordinal)); // the Barracks' cycle closed by the task
     }
 
@@ -182,12 +184,91 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
         c.Print();
 
         var after = Assert.Single(c.Lines, l => l.StartsWith("ladder: check after (cycle 2)", StringComparison.Ordinal));
-        Assert.Contains("level=41 rung=abode ", after, StringComparison.Ordinal); // her own rung, not the outskirts' five rungs down
+        Assert.Contains("level=55 rung=barracks ", after, StringComparison.Ordinal); // M6 barracks and armory: the Armory's gate (her band's, above the run's guard) shut by the bane holds her on the Barracks, the ground she runs on, not the outskirts' six rungs down
         Assert.Contains(" ground=tusker-barracks ", after, StringComparison.Ordinal);
-        Assert.Contains(c.Lines, l => l.StartsWith("ladder: gate abode: not read mid-run (", StringComparison.Ordinal) && l.Contains("tusker-barracks, the ground of this run, is guarded by the quarters gate, read whole at the way out with every gate under it", StringComparison.Ordinal));
+        Assert.Contains(c.Lines, l => l.StartsWith("ladder: gate armory: level 55: ", StringComparison.Ordinal) && l.Contains("Bludgeon Bane up: NOT MET (level 0 of 3)", StringComparison.Ordinal)); // the Barracks' own gate guards the run's ground and is not read
         Assert.DoesNotContain(c.Lines, l => l.Contains("rung=outskirts", StringComparison.Ordinal) || l.Contains("stop asked (move-on-reached)", StringComparison.Ordinal));
         Assert.True(c.FightsOn(Barracks), "she fights on the Barracks again after the trip");
         Assert.Equal([Barracks], c.Grounds); // no restart
         Assert.Empty(c.Stopped);
+    }
+
+    /// <summary>
+    /// The level stop's hold for the turn-ins (<c>--autopilot-finish=turn-ins</c>, docs/session.md section 213): she reaches her stop level on the Barracks. With the kills complete the talk is owed, so the stop waits
+    /// for the turn-in and goes after it; with the task only armed nothing is owed, and the level stops the run at once.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void At_her_stop_level_a_complete_kill_task_holds_the_stop_until_its_talk_and_an_armed_one_holds_nothing(bool complete)
+    {
+        var task = new LadderKillTask(QuestCatalog.Get(Key));
+        task.Read(new Lifestone.Client.Session.Contracts.ChatLine(0, Lifestone.Client.Session.Contracts.ChatKind.System, 0, null, 0, "You've killed 498 out of 500 Tusker Guards."), Lifestone.Client.Diagnostics.NullLogSink.Instance);
+        var (c, quests) = Climb(task, (_, step, x) => Talk(x, step, TurnIn, "You've earned 20,000,000 experience."), more: static o => o with { RungHoldsReportOnly = true, Level = 56, Finish = FinishGoals.TurnIns });
+
+        c.Press();
+        c.Run(x => x.FightsOn(Barracks), frames: 4000);
+        Assert.True(c.FightsOn(Barracks), "the dial's start builds the first run on the Barracks");
+        if (complete)
+        {
+            Say(c, "You have killed 500 Tusker Guards! Your task is complete!");
+        }
+
+        c.World.Level(56);
+        c.Run(x => x.Stopped.Count > 0, frames: 8000);
+        c.Print();
+
+        Assert.Equal(["level"], c.Stopped);
+        if (!complete)
+        {
+            Assert.Empty(quests);
+            Assert.Equal(KillTaskPhase.Armed, task.Phase);
+            Assert.DoesNotContain(c.Lines, l => l.StartsWith("autopilot finish: the level stop is held", StringComparison.Ordinal));
+            Assert.Contains(c.Lines, l => l.StartsWith("autopilot finish: the level stop is not held: level 56 ", StringComparison.Ordinal) && l.Contains("turn-ins=done: turn-ins: done (none-owed): no kill task's kills are complete with its talk owed", StringComparison.Ordinal));
+            return;
+        }
+
+        var turnIn = Assert.Single(quests);
+        Assert.Equal(task.TurnInSteps, turnIn.Arguments[JourneyPlans.StepsArgument]);
+        Assert.Equal(KillTaskPhase.TurnedIn, task.Phase);
+        var lines = c.Lines.ToList();
+        var held = lines.FindIndex(l => l.StartsWith("autopilot finish: the level stop is held: level 56 has reached --autopilot-level=56, and --autopilot-finish=turn-ins names goals still open: wand=not-asked villa=not-asked turn-ins=open: turn-ins: open (owed): kill tasks complete, their talk owed: " + Key, StringComparison.Ordinal));
+        var talk = lines.FindIndex(l => l.StartsWith(LadderKillTask.LinePrefix, StringComparison.Ordinal) && l.Contains(": errand: the turn-in (the counter reads complete)", StringComparison.Ordinal));
+        var released = lines.FindIndex(l => l.StartsWith("autopilot finish: the hold is released at level 56 after ", StringComparison.Ordinal) && l.Contains("turn-ins=done: turn-ins: done (none-owed): ", StringComparison.Ordinal));
+        var stopped = lines.FindIndex(l => l.StartsWith("autopilot stop=level", StringComparison.Ordinal));
+        Assert.True(held >= 0 && talk > held && released > talk && stopped > released, $"held={held} talk={talk} released={released} stopped={stopped}");
+    }
+
+    /// <summary>
+    /// A talk that reads nothing of the counter is a failed errand: the task is set aside for one buff cycle, not for the run. The giver is not asked inside the cycle, and is asked again once it has passed.
+    /// </summary>
+    [Fact]
+    public void A_talk_that_read_nothing_sets_the_task_aside_for_one_buff_cycle_and_is_made_again_after_it()
+    {
+        var task = new LadderKillTask(QuestCatalog.Get(Key));
+        var at = new List<double>();
+        var (c, quests) = Climb(task, (_, step, x) =>
+        {
+            if (step == 0)
+            {
+                at.Add(x.World.Now);
+            }
+
+            return at.Count == 1 ? Talk(x, step) : Talk(x, step, Start); // the first talk hears nothing; the next hears his start
+        });
+
+        c.Press();
+        c.Run(x => at.Count >= 2 || x.Stopped.Count > 0, frames: 80000);
+        c.Print();
+
+        Assert.Empty(c.Stopped);
+        Assert.Equal(2, at.Count);
+        Assert.True(at[1] - at[0] >= SetAsides.CycleSeconds, $"asked again {at[1] - at[0]:0.0} s after the failure, inside the buff cycle of {SetAsides.CycleSeconds:0} s");
+        var lines = c.Lines.ToList();
+        var stop = $"failed:quest:{Key}:kill-task-unread";
+        var failed = lines.FindIndex(l => l.StartsWith(LadderKillTask.LinePrefix, StringComparison.Ordinal) && l.Contains($"a failed errand by name ({stop}, failure 1 of this run; set aside for one buff cycle and weighed again in 45 min)", StringComparison.Ordinal));
+        var refused = lines.FindIndex(l => l.StartsWith(LadderKillTask.LinePrefix, StringComparison.Ordinal) && l.Contains($": its errand failed ({stop}, failure 1 of this run; set aside for one buff cycle and weighed again in ", StringComparison.Ordinal));
+        var back = lines.FindIndex(l => l == $"autopilot set-aside: key={Key}: one buff cycle ({SetAsides.CycleSeconds:0} s, BuffOptions.OneBuffCycleSeconds) has passed since {stop} (failure 1 of this run): it is weighed again by its own rules");
+        Assert.True(failed >= 0 && refused > failed && back > refused, $"failed={failed} refused={refused} back={back}");
     }
 }

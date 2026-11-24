@@ -42,6 +42,14 @@ internal static class StandInWeenieArt
         new(2625, 0x02000155, 0x060016C9, 0, 0, 0), // tradenote10000
         new(2626, 0x02000155, 0x060016CA, 0, 0, 0), // tradenote50000
         new(20630, 0x02000155, 0x06002761, 0, 0, 0), // tradenote250000
+        // retail-gap S11: Ianto's stock (the pinned world SQL v0.9.296 weenie_properties_d_i_d type 1 Setup and type 8 Icon)
+        new(42724, 0x020004DD, 0x06006C3E, 0, 0, 0), // armorlayeringtooltop
+        new(42726, 0x020004DD, 0x06006C3D, 0, 0, 0), // armorlayeringtoolbottom
+        new(51445, 0x020004DD, 0x060074E1, 0, 0, 0), // weapontailoringkit
+        new(41956, 0x020004DD, 0x06006BCB, 0, 0, 0), // armortailoringkit
+        new(42622, 0x020004DD, 0x060070F0, 0, 0, 0), // armormainreductiontool
+        new(44880, 0x020004DD, 0x060070F2, 0, 0, 0), // armormiddlereductiontool
+        new(44879, 0x020004DD, 0x060070F1, 0, 0, 0), // armorlowerreductiontool
         new(3715, 0x020000DA, 0x06000FCF, 0, 0, 0), // helmolthoi
         new(6600, 0x020001A6, 0x06001BE3, 0, 0, 0), // coatamullianshadowgreater
         new(6606, 0x020001A8, 0x06001BEB, 0, 0, 0), // leggingsamullianshadowgreater
@@ -82,6 +90,7 @@ internal static class StandInWeenieArt
         new(2589, 0x020000D4, 0x06000FF0, 0, 0, 0), // smock
         new(136, 0x02000151, 0x06001BAF, 0, 0, 0), // backpack
         new(143, 0x0200007C, 0x06001022, 0, 0, 0), // chest
+        new(14341, 0x02000E15, 0x06002816, 0, 0, 0), // chessboard (the mini-game page's board; the live world database's weenie_properties_d_i_d types 1 and 8)
         new(715, 0x02000001, 0x06001036, 0, 0, 0), // holtburghealer
         new(718, 0x02000001, 0x06001036, 0, 0, 0), // holtburgshopkeep
         // the spell components (ComponentWeenies.All)
@@ -163,6 +172,16 @@ internal static class StandInWeenieArt
         new(7581, 0x02000309, 0x06001D0F, 0, 0, 0), // alchemchorizite
         new(9148, 0x02000309, 0x0600144D, 0, 0, 0), // alchemmoojuice
         new(25730, 0x02000307, 0x06003161, 0, 0, 0), // banyantalisman
+        // retail-gap S12: the stand-in's books (ace_world weenie_properties_d_i_d types 1 Setup and 8 Icon, read-only SELECT 2026-11-22)
+        new(364, 0x02000153, 0x060012D5, 0, 0, 0), // book
+        new(365, 0x02000155, 0x06001310, 0, 0, 0), // parchment
+        // the salvage window's weenies (StandInWorld.SalvageWeenies; read-only SELECT of weenie_properties_d_i_d types 1 Setup, 8 Icon and 50 IconOverlay)
+        new(20646, 0x02000D5C, 0x060026BA, 0, 0, 0), // Ust (class tinkeringtool)
+        new(53308, 0x02001C3F, 0x06007556, 0, 0, 0), // Stormwood Axe
+        new(53312, 0x02001C43, 0x0600755A, 0, 0, 0), // Stormwood Mace
+        new(24173, 0x020001A8, 0x06002AE1, 0, 0, 0), // Jaleh's Leggings
+        new(20989, 0x02000181, 0x0600102C, 0, 0x060026D2, 0), // Salvaged Oak
+        new(20981, 0x02000181, 0x0600102C, 0, 0x060026C8, 0), // Salvaged Armoredillo Hide
     }.ToFrozenDictionary(static a => a.Wcid);
 
     /// <summary>The class ids the table holds.</summary>

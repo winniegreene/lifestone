@@ -61,7 +61,9 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     private static readonly Dictionary<(string Edge, string Start), string> Known = new()
     {
         [("neydisa-castle-to-network", "drop of network-to-neydisa")] = "TODO(m6-neydisa-network-front)",
-        [("facility-hub-to-blackmire", "drop of network-to-facility-hub")] = "TODO(villa-blackmire-portal-ground)", // M6 villa: the Blackmire Temple portal 0x78A02082 stands where the confirmer's ground probe finds no walkable ground (0x8A020196 near (22.0, -50.1, 0.31))
+
+        // m6-holding-walk (docs/session.md section 192.2): ("facility-hub-to-blackmire", "drop of network-to-facility-hub"), pinned TODO(villa-blackmire-portal-ground), now reaches (109.2 m): the seek inside the
+        // portal's room 0x8A020196 is planned round what its floor test meets instead of straight into it.
     };
 
     private DatSet Dats => fixture.Dats;
@@ -84,7 +86,7 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     [Fact]
     public void Every_edge_of_the_travel_file_has_a_start_in_its_from_place()
     {
-        Assert.Equal(56, Routes.Edges.Count); // M6 villa: the four of the minor stones' runs (Holtburg Wilderness Settlement, Blackmire Temple, Mayoi and the West Mayoi Mountain Villas); M6 item 14 (m6-goldscarab): Uziz's two (the town stock's stop at Archmage Sammam al-Ashiz); M6 item 14: the den run's three (Danby's Outpost, the Desert March Portal, the Black Hill portal); M6 5 q6b: the 28 and the four Shoushi and Lin edges; M6 8 B1: the seven of the chains to Crater Lake and to Yinar; M6 8 B2a: the Holtburg Redoubt's way in and out; M6 8 B2c: the Stone Cathedral's two, and Yaraq's four
+        Assert.Equal(58, Routes.Edges.Count); // M6 villa: the two of the purchase trip to villa 1423 (the Sawato Portal and the Mire Hill Portal); the four of the minor stones' runs (Holtburg Wilderness Settlement, Blackmire Temple, Mayoi and the West Mayoi Mountain Villas); M6 item 14 (m6-goldscarab): Uziz's two (the town stock's stop at Archmage Sammam al-Ashiz); M6 item 14: the den run's three (Danby's Outpost, the Desert March Portal, the Black Hill portal); M6 5 q6b: the 28 and the four Shoushi and Lin edges; M6 8 B1: the seven of the chains to Crater Lake and to Yinar; M6 8 B2a: the Holtburg Redoubt's way in and out; M6 8 B2c: the Stone Cathedral's two, and Yaraq's four
         Assert.All(Routes.Edges, e => Assert.NotEmpty(StartsIn(e.From)));
         Assert.Contains(StartsIn("holtburg"), s => s.Cell == 0xA9B40019u);
         Assert.Contains(StartsIn("holtburg"), s => s.Name == "lifestone");

@@ -72,6 +72,37 @@ public static class MotionCommandTable
     /// <summary>The command's name (DatReaderWriter's spelling), or null when it is not one of the table's full ids.</summary>
     public static string? NameOf(uint command) => Contains(command) ? Entries[(ushort)command].Name : null;
 
+    /// <summary>
+    /// Retail's <c>string2command</c> (11.6096 0x006B5B60): the command whose name is <paramref name="name"/>, compared case-blind over the whole name, in the exe's spelling (so the three names
+    /// spelled differently there are matched as 2HandedSwordCombat, 2HandedStaffCombat and BreatheFlame_). False (and 0) for a name the table does not have.
+    /// </summary>
+    public static bool TryFromRetailName(string name, out uint command)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return LazyInitializer.EnsureInitialized(ref _retailNames, BuildRetailNames).TryGetValue(name, out command);
+    }
+
+    private static Dictionary<string, uint>? _retailNames;
+
+    private static Dictionary<string, uint> BuildRetailNames()
+    {
+        var names = new Dictionary<string, uint>(Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, name) in Entries)
+        {
+            names[ExeSpelling(name)] = id;
+        }
+
+        return names;
+    }
+
+    private static string ExeSpelling(string name) => name switch
+    {
+        "TwoHandedSwordCombat" => "2HandedSwordCombat",
+        "TwoHandedStaffCombat" => "2HandedStaffCombat",
+        "BreatheFlame" => "BreatheFlame_",
+        _ => name,
+    };
+
     /// <summary>The name of the command at a wire low word, or false when there is none.</summary>
     public static bool TryGetName(ushort lowWord, [NotNullWhen(true)] out string? name)
     {

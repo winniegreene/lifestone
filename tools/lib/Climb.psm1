@@ -214,19 +214,21 @@ function Format-ClimbVerdict {
 
 function Get-ClimbCommands {
     <# The three command lines as argument arrays: Create and Journey are dotnet's; LevelUp is pwsh's (tools\play.ps1). $PlayTimeoutSeconds is play.ps1's hard stop. #>
-    param([int] $Minutes, [int] $TargetLevel, [int] $PlayTimeoutSeconds, [switch] $NoLoot, [switch] $NoQuests, [string] $Quests = '', [switch] $NoBuffBot, [switch] $DenRun, [switch] $DenRunRehearse, [string] $Climber = 'Winnie', [string] $SteerRun = '', [switch] $NoOrders)
+    param([int] $Minutes, [int] $TargetLevel, [int] $PlayTimeoutSeconds, [switch] $NoLoot, [switch] $NoQuests, [string] $Quests = '', [switch] $NoBuffBot, [switch] $DenRun, [switch] $DenRunRehearse, [string] $Climber = 'Winnie', [string] $SteerRun = '', [switch] $NoOrders, [switch] $Record)
     $model = $Climber -eq 'Qwinnie'
     $account = if ($model) { 'qwinnie' } else { 'test' }
     $journey = if ($model) { 'qwinnie' } else { 'climber' }
     $headless = @('run', '--disable-build-servers', '--no-build', '--project', 'src/Lifestone.Headless', '--')
-    $gameArgs = "--autopilot-job=level-up --autopilot-start --autopilot-minutes=$Minutes --autopilot-level=$TargetLevel --max-fps=60 --mute"
+    $minutesArg = if ($Minutes -gt 0) { " --autopilot-minutes=$Minutes" } else { '' }   # 0: no time rule (the option's own default)
+    $gameArgs = "--autopilot-job=level-up --autopilot-start$minutesArg --autopilot-level=$TargetLevel --max-fps=60 --mute"
     # M6 item 2: the climber loots (the equip pass and the gear floor run on loot trips: the resupply's Gear follows --fight-loot); -NoLoot (tools\climb.ps1) leaves it at the option's default, off.
     if (-not $NoLoot) { $gameArgs += ' --fight-loot=on' }
     if ($model) { $gameArgs += " --autopilot-climber=$Climber" }
     # The watched run: the desk opens for looking (its controls refused), it takes the command orders (tools\order.ps1: trip, rebuff, quest <key>, ladder, ...; -NoOrders turns them off), and the screenshots are retail's native size.
     if ($SteerRun) { $gameArgs += " --autopilot-steer-dir=cache/avatar/$SteerRun --autopilot-steer-observe --autopilot-stop-file=cache/avatar/$SteerRun/stop" }
     if ($SteerRun -and -not $NoOrders) { $gameArgs += ' --autopilot-steer-orders' }
-    $size = if ($SteerRun) { @('-Resolution', '1920x1080') } else { @() }
+    # A watched or recorded run plays at 1920x1080: the video's chat and timer are laid out for 1080. Any other run keeps the checks' 800x600.
+    $size = if ($SteerRun -or $Record) { @('-Resolution', '1920x1080') } else { @() }
     # M6 item 14 S3: the sprint (-NoQuests: no quest errand from home, no trophy want; the Academy and the Pathwarden chest of step 2 stay) and the buff bot's option. The bot is on by default in both the creation
     # (its skill order: Life Magic, Item Enchantment, Mana Conversion, Creature Enchantment) and the level up job; -NoBuffBot passes --autopilot-buff-bot=off to both, so the character is created and trained in the order of before.
     if ($NoQuests) { $gameArgs += ' --autopilot-ladder-quests=off' }

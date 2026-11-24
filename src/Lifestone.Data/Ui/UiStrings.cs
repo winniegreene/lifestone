@@ -87,6 +87,22 @@ public sealed class UiStringVariables
     }
 
     /// <summary>
+    /// <c>StringInfo::AddVariable_Float</c> (11.6096 0x0042E080): a number shown with <paramref name="precision"/> decimals, formatted
+    /// as <c>Double_StringInfoData::ToString</c> (11.6096 0x0042F9D0) formats it (<see cref="UiLanguageInfo.FormatNumber"/>: grouped, "1,234.50").
+    /// <paramref name="retailCarry"/> keeps retail's dropped carry (<see cref="UiLanguageInfo.FormatNumber"/>).
+    /// </summary>
+    public UiStringVariables SetFloat(uint variableId, double value, int precision, UiLanguageInfo language, bool retailCarry = false)
+    {
+        ArgumentNullException.ThrowIfNull(language);
+        _values[variableId] = language.FormatNumber(value, precision, retailCarry);
+        return this;
+    }
+
+    /// <summary><see cref="SetFloat(uint, double, int, UiLanguageInfo, bool)"/> with the id hashed from the variable's name.</summary>
+    public UiStringVariables SetFloat(string variableName, double value, int precision, UiLanguageInfo language, bool retailCarry = false) =>
+        SetFloat(StringHash.Tokenize(variableName), value, precision, language, retailCarry);
+
+    /// <summary>
     /// A value that is already meta-language text (a nested StringInfo: <c>StringInfo_StringInfoData::ToString</c>
     /// renders it with its metas retained and its escapes kept).
     /// </summary>
@@ -149,6 +165,12 @@ public sealed class UiStrings
     /// <summary>The string tables.</summary>
     public UiStringTables Tables => _tables;
 
+    /// <summary>
+    /// The language whose singular rule the meta-language's choice blocks read (<c>StringTableMetaLanguage::IsNumberSingular</c>, 11.6096 0x0067C7C0, asks the loaded LanguageInfo; without one,
+    /// only 1 is singular). Set once by the string source (retail-gap S15).
+    /// </summary>
+    public UiLanguageInfo? Language { get; set; }
+
     /// <summary><c>StringInfo::GetString</c>: the text to show for <paramref name="reference"/> (the error text when it fails).</summary>
     public string GetString(in UiStringRef reference, UiStringVariables? variables = null, bool retainMetas = false) =>
         Render(reference, variables, retainMetas).Text;
@@ -200,7 +222,7 @@ public sealed class UiStrings
             }
         }
 
-        var rendered = StringMeta.Render(entry.Parts, values, out var problem, out var syntaxError);
+        var rendered = StringMeta.Render(entry.Parts, values, out var problem, out var syntaxError, Language is { } language ? language.IsNumberSingular : null);
         if (rendered is null && syntaxError)
         {
             return Fail(error, UiStringStatus.RenderError, $"string 0x{entry.StringId:X8} of StringTable 0x{reference.TableId:X8}: {problem}");

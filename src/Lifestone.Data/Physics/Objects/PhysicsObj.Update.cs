@@ -1,6 +1,7 @@
 using System.Numerics;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Motion;
+using Lifestone.Data.Physics.Primitives;
 using Lifestone.Data.Physics.Transitions;
 using Lifestone.Data.Physics.World;
 using Lifestone.Data.World;
@@ -48,7 +49,7 @@ public sealed partial class PhysicsObj
             return;
         }
 
-        if (World.Player is { } player)
+        if ((_ghost ? (_ghostOfPlayer ? this : null) : World.Player) is { } player)
         {
             PlayerVector = player.Position.GetOffset(Position);
             var distance = Math.Sqrt(((double)PlayerVector.X * PlayerVector.X) + ((double)PlayerVector.Y * PlayerVector.Y) + ((double)PlayerVector.Z * PlayerVector.Z));
@@ -163,6 +164,7 @@ public sealed partial class PhysicsObj
                 var transition = World.Transitions.Rent();
                 try
                 {
+                    OwnTransitions++;
                     if (RunTransition(transition, Position, new CellFrame(Position.CellId, newFrame), admin: false))
                     {
                         CachedVelocity = Position.GetOffset(transition.SpherePath.CurPos) / quantum;
@@ -296,11 +298,16 @@ public sealed partial class PhysicsObj
     /// ground (<see cref="CalcFriction"/>), and zeroed when its squared length (before friction) is within the epsilon of
     /// <see cref="PhysicsGlobals.SmallVelocity"/>'s square or below.</item>
     /// </list>
+    /// The arithmetic is the client's x87 (docs/retail-oracle.md, "What the client computes"): the squared speed is summed
+    /// x, y, z and stored; the x move adds a stored half-acceleration term to <c>q·vx</c> and is stored, the y move stays in
+    /// its register until the origin's add, and the z move adds the unrounded half-acceleration term to a stored
+    /// <c>q·vz</c>; each new velocity component is <c>q·a + v</c>, with <c>q·az</c> stored first.
     /// </summary>
     private void UpdatePhysicsInternal(float quantum, ref AcFrame frame)
     {
         var velocity = Velocity;
-        var magnitude2 = velocity.LengthSquared();
+        var magnitude2 = (float)((((double)velocity.X * velocity.X) + ((double)velocity.Y * velocity.Y)) + ((double)velocity.Z * velocity.Z));
+        double q = quantum;
         if (magnitude2 <= 0.0f)
         {
             if (Motion is null && OnWalkable)
@@ -312,25 +319,42 @@ public sealed partial class PhysicsObj
         {
             if (magnitude2 > PhysicsGlobals.MaxVelocitySquared)
             {
-                Velocity = Vector3.Normalize(Velocity) * PhysicsGlobals.MaxVelocity;
+                // Vector3::normalize (11.6096 0x00452440): one reciprocal, the components stored; then each times the cap.
+                var unit = Velocity;
+                VectorMath.NormalizeCheckSmall(ref unit);
+                Velocity = new Vector3(
+                    (float)((double)PhysicsGlobals.MaxVelocity * unit.X),
+                    (float)((double)PhysicsGlobals.MaxVelocity * unit.Y),
+                    (float)((double)PhysicsGlobals.MaxVelocity * unit.Z));
                 magnitude2 = PhysicsGlobals.MaxVelocitySquared;
             }
 
             CalcFriction(quantum, magnitude2);
-            if (magnitude2 - PhysicsGlobals.SmallVelocitySquared < PhysicsGlobals.Epsilon)
+            if (magnitude2 - ((double)PhysicsGlobals.SmallVelocity * PhysicsGlobals.SmallVelocity) < PhysicsGlobals.Epsilon)
             {
                 Velocity = Vector3.Zero;
             }
 
-            var half = Acceleration * 0.5f;
-            var movement = new Vector3(
-                (quantum * Velocity.X) + (half.X * quantum * quantum),
-                (quantum * Velocity.Y) + (half.Y * quantum * quantum),
-                (quantum * Velocity.Z) + (half.Z * quantum * quantum));
-            frame = frame with { Origin = frame.Origin + movement };
+            var v = Velocity;
+            var a = Acceleration;
+            var termX = (float)((double)(float)((a.X * 0.5) * q) * q);
+            var termY = (float)(((a.Y * 0.5) * q) * q);
+            var termZ = ((a.Z * 0.5) * q) * q;
+            var moveX = (float)((q * v.X) + termX);
+            var moveY = (q * v.Y) + termY;
+            var moveZ = (float)((double)(float)(q * v.Z) + termZ);
+            frame = frame with
+            {
+                Origin = new Vector3((float)(moveX + (double)frame.Origin.X), (float)(moveY + frame.Origin.Y), (float)(moveZ + (double)frame.Origin.Z)),
+            };
         }
 
-        Velocity += Acceleration * quantum;
+        var current = Velocity;
+        var acceleration = Acceleration;
+        Velocity = new Vector3(
+            (float)((q * acceleration.X) + current.X),
+            (float)((q * acceleration.Y) + current.Y),
+            (float)((double)(float)(q * acceleration.Z) + current.Z));
         frame = frame.GRotate(Omega * quantum);
     }
 
@@ -368,7 +392,7 @@ public sealed partial class PhysicsObj
 
         var normal = ContactPlane.Normal;
         var velocity = Velocity;
-        double into = (velocity.Z * normal.Z) + (velocity.Y * normal.Y) + (velocity.X * normal.X);
+        var into = (((double)velocity.Z * normal.Z) + ((double)velocity.Y * normal.Y)) + ((double)velocity.X * normal.X);
         if (into >= 0.25)
         {
             return;
@@ -408,6 +432,7 @@ public sealed partial class PhysicsObj
     /// </summary>
     private bool RunTransition(Transition transition, in CellFrame from, in CellFrame to, bool admin, bool? carriedContact = null)
     {
+        TransitionTrace.Requested?.Invoke(from, to);
         InitObject(transition, admin, carriedContact);
         transition.InitPath(Cell, from, to);
         if ((TransientState & TransientState.StationaryStuck) != 0)
@@ -474,6 +499,12 @@ public sealed partial class PhysicsObj
     /// reset when the pool hands it out again, so the answer is taken before it goes back. A value; nothing allocates.
     /// </summary>
     public TransitionObstacle LastTransitionObstacle { get; private set; }
+
+    /// <summary>
+    /// How many transitions the object's own steps have run (Lifestone's diagnostic): a reader of <see cref="LastTransitionObstacle"/>
+    /// tells a fresh answer from the last one kept over steps that did not move the origin.
+    /// </summary>
+    public long OwnTransitions { get; private set; }
 
     private TransitionObstacle ObstacleOf(Transition transition)
     {

@@ -229,16 +229,35 @@ public sealed class CharGenScreenTests(DatSetFixture fixture) : IClassFixture<Da
     }
 
     [RequiresLocalDatsFact]
-    public void Help_says_it_is_not_in_M2_and_logs_a_todo()
+    public void Help_opens_one_placeholder_message_through_action_123()
+    {
+        using var rig = Rig();
+        var screen = Open(rig);
+        var help = Assert.IsAssignableFrom<UiElement>(Child(screen, CharGenMainScreen.HelpButtonId));
+        Assert.True(help.TryGetEnumProperty(UiPropertyIds.ButtonClickAction, out var action) && action == CharGenMainScreen.HelpAction); // the button fires action 123; the screen has no case for it
+
+        ClickAndRun(rig, help);
+
+        var dialog = Assert.Single(rig.Manager.Dialogs.OpenDialogs);
+        Assert.Equal(RetailHelp.Text, Assert.IsAssignableFrom<UiTextElement>(dialog.GetChildRecursive(UiDialog.TextElement)).Text);
+        Assert.Equal(1, screen.Help.Requests); // one click, one request: the action alone answers
+        Assert.Single(rig.Log.Lines, static l => l.Contains("placeholder: Help (action 0x7B", StringComparison.Ordinal));
+        Assert.False(rig.Log.AnyLineContains("TODO(retailui-chargen-help)"));
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_help_key_opens_the_same_message_and_twice_opens_one()
     {
         using var rig = Rig();
         var screen = Open(rig);
 
-        ClickAndRun(rig, Child(screen, CharGenMainScreen.HelpButtonId));
+        rig.Manager.BroadcastGlobalMessage(UiGlobalMessageIds.ActionStart, (int)CharGenMainScreen.HelpAction);
+        rig.Manager.BroadcastGlobalMessage(UiGlobalMessageIds.ActionStart, (int)CharGenMainScreen.HelpAction);
 
         var dialog = Assert.Single(rig.Manager.Dialogs.OpenDialogs);
-        Assert.StartsWith("Not in Lifestone M2: Help", Assert.IsAssignableFrom<UiTextElement>(dialog.GetChildRecursive(UiDialog.TextElement)).Text, StringComparison.Ordinal);
-        Assert.True(rig.Log.AnyLineContains("TODO(retailui-chargen-help)"));
+        Assert.Equal(RetailHelp.Text, Assert.IsAssignableFrom<UiTextElement>(dialog.GetChildRecursive(UiDialog.TextElement)).Text);
+        Assert.Equal(2, screen.Help.Requests);
+        Assert.True(screen.Help.IsOpen);
     }
 
     // ---------------------------------------------------------------- Navigation

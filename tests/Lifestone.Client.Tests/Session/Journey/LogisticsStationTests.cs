@@ -22,7 +22,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// home, the vendors, the buys, the experience, the recall back, <c>granted=0 places=0</c>), the counters' own trip without the force, a skip when none is due, a stop that fails by name even when forced, a resupply that fails named with the recall
 /// back still made, a failed recall home, the verb counter's delta read, the kept loot reaching the sale, and the fields' names and order. Every number is the profile's; no vendor, price or threshold is a constant here.
 /// </summary>
-public sealed class LogisticsStationTests(ITestOutputHelper output)
+public sealed partial class LogisticsStationTests(ITestOutputHelper output)
 {
     private const string Den = "black-spawn-den-aluvian";
     private const string Temple = "tusker-temple-fort-tethana";
@@ -479,13 +479,14 @@ public sealed class LogisticsStationTests(ITestOutputHelper output)
     [InlineData(Den, true)]
     [InlineData(Den, false)]
     [InlineData(Temple, true)]
-    public void A_stop_fails_the_station_by_name_even_when_the_trip_is_forced_and_the_mage_goes_nowhere(string key, bool forced)
+    public void A_carried_line_under_its_stop_line_fails_nothing_and_is_named_loudly(string key, bool forced)
     {
+        // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): before it, this pack failed the station by the stop's name.
         var ground = GroundCatalog.Get(key);
-        var stop = ground.Supplies.Stock.FirstOrDefault(l => l.StopUnder > 0 && ground.IsCarried(l.Wcid)); // M5 7 audit: a carried line (no vendor restocks it); a restockable one is the trip's to restock (below)
+        var stop = ground.Supplies.Stock.FirstOrDefault(l => l.StopUnder > 0 && ground.IsCarried(l.Wcid));
         if (stop is null)
         {
-            Assert.All(ground.Supplies.Stock.Where(l => l.StopUnder > 0), l => Assert.False(ground.IsCarried(l.Wcid))); // the ground's home sells every line with a stop line: no stop fails its trip
+            Assert.All(ground.Supplies.Stock.Where(l => l.StopUnder > 0), l => Assert.False(ground.IsCarried(l.Wcid))); // the ground's home sells every line with a stop line
             return;
         }
 
@@ -496,18 +497,9 @@ public sealed class LogisticsStationTests(ITestOutputHelper output)
 
         var fields = run.VerdictFields();
         output.WriteLine(fields);
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.False(run.Ok);
-        Assert.Contains($"stop: {stop.Name}: {stop.StopUnder - 1} held, under its stop line {stop.StopUnder}", run.Failure, StringComparison.Ordinal);
-        Assert.Equal("stop:" + stop.Name.Replace(' ', '_'), Field(fields, "trigger"));
-        Assert.Contains(" why=logistics:_stop:", fields, StringComparison.Ordinal);
-        Assert.Empty(trip.Travel.Requests);
-        if (ground.IsCarried(stop.Wcid))
-        {
-            Assert.DoesNotContain("m5-platinum-stock", run.Failure, StringComparison.Ordinal); // M6 1 d (D12): the carried stop names the buy-trip
-            Assert.Contains("; buy-trip ", run.Failure, StringComparison.Ordinal);
-            Assert.True(trip.Logged("logistics: the carried line is the buy-trip's: "));
-        }
+        Assert.NotEqual(ScenarioStatus.Failed, status);
+        Assert.DoesNotContain(" why=logistics:_stop:", fields, StringComparison.Ordinal);
+        Assert.True(trip.Logged($"logistics: supply-short: {stop.Name}: {stop.StopUnder - 1} held, under its stop line {stop.StopUnder}"), fields);
     }
 
     [Theory]
@@ -524,10 +516,9 @@ public sealed class LogisticsStationTests(ITestOutputHelper output)
 
         var fields = run.VerdictFields();
         output.WriteLine(fields);
-        Assert.Equal("stop:" + stop.Name.Replace(' ', '_'), Field(fields, "trigger"));
+        Assert.Equal("stock:" + stop.Name.Replace(' ', '_'), Field(fields, "trigger")); // under its stop line, a trip as under its trip line (no stop verdict since the owner's ruling of 2026-11-24)
         Assert.Contains(TravelPurpose.Vendor, trip.Travel.Requests.Select(r => r.Purpose));
         Assert.True(Int(fields, "bought") > 0);
-        Assert.True(trip.Logged("logistics: the line under its stop line is sold at home: the trip restocks it (M5 7 audit)"));
     }
 
     [Theory]

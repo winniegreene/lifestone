@@ -141,6 +141,23 @@ public sealed class TargetManager
     /// <summary>The owner's target (retail <c>target_info</c>), or null.</summary>
     public TargetInfo? Target => _target;
 
+    /// <summary>
+    /// Makes this manager equal to <paramref name="source"/>: its target, the objects that watch it and the last report's time
+    /// (the physics ghost's copy). Nobody is told.
+    /// </summary>
+    internal void CopyStateFrom(TargetManager source)
+    {
+        _target = source._target;
+        LastUpdateTime = source.LastUpdateTime;
+        _voyeurs.Clear();
+        foreach (var voyeur in source._voyeurs)
+        {
+            _voyeurs.Add(new Voyeur(voyeur.ObjectId, voyeur.Radius, voyeur.Quantum) { LastSentPosition = voyeur.LastSentPosition });
+        }
+
+        _sending.Clear();
+    }
+
     /// <summary>Retail <c>last_update_time</c>: when <see cref="HandleTargetting"/> last checked the voyeurs.</summary>
     public double LastUpdateTime { get; private set; }
 

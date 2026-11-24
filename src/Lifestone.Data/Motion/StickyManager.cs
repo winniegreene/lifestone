@@ -1,4 +1,6 @@
 using Lifestone.Data.Animation;
+using Lifestone.Data.Physics;
+using Lifestone.Data.Physics.Primitives;
 using Lifestone.Data.World;
 
 namespace Lifestone.Data.Motion;
@@ -46,6 +48,16 @@ public sealed class StickyManager
     }
 
     /// <summary>Retail <c>target_id</c>: the object stuck to, or 0.</summary>
+    /// <summary>Makes this manager equal to <paramref name="source"/> (the physics ghost's copy).</summary>
+    internal void CopyStateFrom(StickyManager source)
+    {
+        TargetId = source.TargetId;
+        TargetRadiusOfObject = source.TargetRadiusOfObject;
+        Initialized = source.Initialized;
+        TargetPosition = source.TargetPosition;
+        TimeoutTime = source.TimeoutTime;
+    }
+
     public uint TargetId { get; private set; }
 
     /// <summary>Retail <c>target_radius</c>.</summary>
@@ -147,15 +159,10 @@ public sealed class StickyManager
         var global = PositionFrames.Offset(position, target);
         var local = position.Frame.GlobalToLocalVec(global);
         local.Z = 0f;
-        var gap = PositionFrames.CylinderDistanceNoZ(_host.Radius, position, TargetRadiusOfObject, target) - StickyGap;
-        var length = local.Length();
-        if (length < MotionInterpreter.Epsilon)
+        var gap = (float)(PositionFrames.CylinderDistanceNoZUnrounded(_host.Radius, position, TargetRadiusOfObject, target) - StickyGap);
+        if (VectorMath.NormalizeCheckSmall(ref local))
         {
             local = default;
-        }
-        else
-        {
-            local /= length;
         }
 
         var speed = _host.Motion is { } motion ? motion.GetMaxSpeed() * (double)MaxSpeedFactor : 0.0;
@@ -178,8 +185,11 @@ public sealed class StickyManager
         }
 
         local.Z = (float)(local.Z * step);
-        var soughtHeading = PositionFrames.HeadingTo(position, target) - PositionFrames.Heading(position.Orientation);
-        if (Math.Abs(soughtHeading) < MotionInterpreter.Epsilon)
+        // The heading to the target is stored as a float; the object's own is subtracted as get_heading returns it
+        // (0x005561BA to 0x005561E7).
+        var turn = PositionFrames.HeadingTo(position, target) - RetailFrames.GetHeadingUnrounded(position.Frame);
+        var soughtHeading = (float)turn;
+        if (Math.Abs(turn) < MotionInterpreter.Epsilon)
         {
             soughtHeading = 0f;
         }

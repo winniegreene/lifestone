@@ -96,37 +96,102 @@ public sealed class JourneyFacts
     /// </summary>
     public const int TownStockTries = 3;
 
-    private readonly Dictionary<uint, (string Why, int Stop, int Stops)> _townStockFailed = [];
+    /// <summary>
+    /// The session clock the give-ups below run on (docs/session.md section 213.4): the autopilot sets it to its own. A journey nobody gave a clock reads 0 for ever, so a give-up of its own stands until the journey ends.
+    /// </summary>
+    public Func<double> Clock { get; set; } = static () => 0;
+
+    private readonly Dictionary<uint, (string Why, int Stop, int Stops, double Until, string? Name)> _townStockFailed = [];
+    private readonly List<TownStockAside> _townStockNews = [];
     private readonly HashSet<(uint Wcid, string Token)> _townStockSaid = [];
     private int _townStockStop;
 
     /// <summary>M6 14: a stop for the town stock begins: the failures recorded until the next one are one failed stop for each ware they name.</summary>
     public void TownStockStopBegins() => _townStockStop++;
 
-    /// <summary>M6 14 T: why the stop for the town stock ware <paramref name="wcid"/> first failed this run, or null (kept for the run, not in the checkpoint).</summary>
+    /// <summary>M6 14 T: why the stop for the town stock ware <paramref name="wcid"/> first failed since it was last weighed afresh, or null (not in the checkpoint).</summary>
     /// <param name="wcid">The ware's weenie class id.</param>
     public string? TownStockFailure(uint wcid) => _townStockFailed.TryGetValue(wcid, out var f) ? f.Why : null;
 
-    /// <summary>M6 14: why the stop for <paramref name="wcid"/> is given up for this run (<see cref="TownStockTries"/> stops failed for it; the first failure's name), or null while it is still tried on the next way out.</summary>
+    /// <summary>
+    /// Why the stop for <paramref name="wcid"/> is set aside now (<see cref="TownStockTries"/> stops failed for it; the first failure's name and the minutes left), or null while it is still tried on the next way out. It is
+    /// set aside for one buff cycle from the last of those stops (<see cref="SetAsides.CycleSeconds"/>), then tried again with its count from nothing.
+    /// </summary>
     /// <param name="wcid">The ware's weenie class id.</param>
     public string? TownStockGivenUp(uint wcid) =>
-        _townStockFailed.TryGetValue(wcid, out var f) && f.Stops >= TownStockTries ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{f.Why}; {f.Stops} stops failed, the bound {TownStockTries}") : null;
+        _townStockFailed.TryGetValue(wcid, out var f) && f.Stops >= TownStockTries && Clock() < f.Until
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{f.Why}; {f.Stops} stops failed, the bound {TownStockTries}; set aside for one buff cycle and weighed again in {MinutesLeft(f.Until)} min")
+            : null;
 
-    /// <summary>M6 14 T: remembers that the stop for <paramref name="wcid"/> failed, by name (the first failure stands; one stop counts once, whatever failed in it).</summary>
+    /// <summary>M6 14 T: remembers that the stop for <paramref name="wcid"/> failed, by name (the first failure stands; one stop counts once, whatever failed in it). The stop that reaches <see cref="TownStockTries"/> sets the ware aside.</summary>
     /// <param name="wcid">The ware's weenie class id.</param>
     /// <param name="why">The failure's name and words.</param>
-    public void TownStockFailed(uint wcid, string why)
+    /// <param name="name">The ware's name, for the HUD.</param>
+    public void TownStockFailed(uint wcid, string why, string? name = null)
     {
         ArgumentNullException.ThrowIfNull(why);
-        if (!_townStockFailed.TryGetValue(wcid, out var f))
+        if (_townStockFailed.TryGetValue(wcid, out var f) && f.Stops >= TownStockTries && Clock() >= f.Until)
         {
-            _townStockFailed[wcid] = (why, _townStockStop, 1);
+            _townStockFailed.Remove(wcid); // its buff cycle passed and nobody took it back yet: this failure counts from nothing
+        }
+
+        if (!_townStockFailed.TryGetValue(wcid, out f))
+        {
+            f = (why, _townStockStop, 1, double.PositiveInfinity, name);
         }
         else if (f.Stop != _townStockStop)
         {
-            _townStockFailed[wcid] = (f.Why, _townStockStop, f.Stops + 1);
+            f = (f.Why, _townStockStop, f.Stops + 1, f.Until, f.Name ?? name);
         }
+        else
+        {
+            return;
+        }
+
+        if (f.Stops == TownStockTries)
+        {
+            f.Until = Clock() + SetAsides.CycleSeconds;
+            _townStockNews.Add(new TownStockAside(wcid, f.Name, f.Why, f.Stops, MinutesLeft(f.Until)));
+        }
+
+        _townStockFailed[wcid] = f;
     }
+
+    /// <summary>The wares set aside since the last call, each once: the autopilot tells the story.</summary>
+    public IReadOnlyList<TownStockAside> TownStockSetAsideNews()
+    {
+        if (_townStockNews.Count == 0)
+        {
+            return [];
+        }
+
+        TownStockAside[] news = [.. _townStockNews];
+        _townStockNews.Clear();
+        return news;
+    }
+
+    /// <summary>The wares whose buff cycle has passed, each handed back once and forgotten: the next way out tries the stop again with its count from nothing.</summary>
+    public IReadOnlyList<TownStockAside> TownStockTakeBack()
+    {
+        List<TownStockAside>? back = null;
+        var now = Clock();
+        foreach (var (wcid, f) in _townStockFailed)
+        {
+            if (f.Stops >= TownStockTries && now >= f.Until)
+            {
+                (back ??= []).Add(new TownStockAside(wcid, f.Name, f.Why, f.Stops, 0));
+            }
+        }
+
+        foreach (var b in back ?? [])
+        {
+            _townStockFailed.Remove(b.Wcid);
+        }
+
+        return back is null ? [] : back;
+    }
+
+    private int MinutesLeft(double until) => (int)Math.Ceiling(Math.Max(0, until - Clock()) / 60);
 
     /// <summary>M6 14 T: true the first time this run that <paramref name="token"/> is said of the ware <paramref name="wcid"/> (a line held back for the purse is said once, not on every way out).</summary>
     /// <param name="wcid">The ware's weenie class id.</param>
@@ -229,6 +294,42 @@ public sealed class JourneyFacts
         set.Add(route);
     }
 
+    private readonly Dictionary<string, Dictionary<string, string>> _raceLost = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// m6-race-lost-route: the route of the rung change out that runs now (its ground's key and the route's key, <see cref="Travel.TravelRoute.Key"/>), set by the station at each plan out and cleared at a plan home; null when none. The
+    /// autopilot's survival layer reads it when it ends a travel out for a lost race, so the race is a fact of that route.
+    /// </summary>
+    public (string Ground, string Route)? RouteOut { get; set; }
+
+    /// <summary>
+    /// m6-race-lost-route (sprint run 10, 2026-11-21: three races lost to Reapers on the Holding's approach by the same route, at 09:02:21, 09:14:23 and 09:24:50 UTC): the race was lost on <paramref name="route"/> of
+    /// <paramref name="ground"/> this run, with <paramref name="why"/>. The route is also remembered as failed (<see cref="RouteFailed"/>), so the next rung change plans another admitted route first; the first reason stands.
+    /// </summary>
+    /// <param name="ground">The ground's key.</param>
+    /// <param name="route">The route's key.</param>
+    /// <param name="why">The race's numbers in words.</param>
+    public void RouteRaceLost(string ground, string route, string why)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(route);
+        if (!_raceLost.TryGetValue(ground, out var routes))
+        {
+            _raceLost[ground] = routes = new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        routes.TryAdd(route, why ?? string.Empty);
+        RouteFailed(ground, route);
+    }
+
+    /// <summary>m6-race-lost-route: the routes of <paramref name="ground"/> on which a race was lost this run, each with its reason; empty when none.</summary>
+    /// <param name="ground">The ground's key.</param>
+    public IReadOnlyDictionary<string, string> RaceLostOf(string ground)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        return _raceLost.TryGetValue(ground, out var routes) ? routes : new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
     /// <summary>
     /// M6 4 F1 (4-R2): what the journey knows of <paramref name="ground"/>'s portal tie: its own fact (<see cref="PortalTieOf"/>) when known; else, when the slot (<see cref="PrimaryPortalSlot"/>) holds another ground and this ground has
     /// a tie record (<see cref="HuntingGround.Portal"/>) or a tieable entry, <see cref="PortalTie.Untied"/> (the one slot holds the other); else <see cref="PortalTie.Unknown"/>.
@@ -317,6 +418,26 @@ public sealed class JourneyFacts
     /// </summary>
     public Func<IGameSessionView, string?>? PassAtHomeDue { get; set; }
 
+    /// <summary>The owner's ruling of 2026-11-22: her own pass run during the buff bot's round (<see cref="IPassBesideBot"/>); the autopilot sets it for the level up job. Null: the stop waits for the round alone, as before.</summary>
+    public IPassBesideBot? PassBesideBot { get; set; }
+
+    /// <summary>The autopilot's part in the stop at the buff bot (<see cref="IBotStopOwner"/>: her own pass after a failed stop, the bot's lines as her pass knows them, the fee's scarab stop); the level up job sets it. Null: none.</summary>
+    public IBotStopOwner? BotStopOwner { get; set; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-trip-next-rung</c>, docs/session.md section 149): at the logistics trip's end at home, after its buys and the experience spent, the ground the next rung read moves her to (the cycle's check read on her
+    /// live state, which logs nothing it decides), or null when the rung stays on the trip's ground. The trip then buys to that ground's lines too and makes no way back. Run 5 (2026-11-19 15:26:16, 17:20:55, 18:19:44 UTC)
+    /// and run 6 (2026-11-19 22:10:49, 23:10:05, 2026-11-20 00:12:56, 01:15:53): each move-on's start audit made a second trip at once for the new ground's lines. The autopilot sets it for the level up job; null: none read.
+    /// </summary>
+    public Func<IGameSessionView, HuntingGround?>? NextRungGround { get; set; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-trip-owes-home</c>, docs/session.md section 149): at the logistics trip's end at home, the reason an errand that starts from home runs right after the trip (the villa schedule's step of this boundary,
+    /// a quest errand that waited for the sale from home), else null. The trip then makes no way back: the errand starts where she stands. Run 8 (2026-11-20 18:57:57 and 19:17:13 UTC) and run 9 (2026-11-21 05:32:42): the way
+    /// back ran into the Quarters and the errand recalled her home at once. The autopilot sets it; null: none.
+    /// </summary>
+    public Func<IGameSessionView, string?>? HomeErrandDue { get; set; }
+
     /// <summary>
     /// M6 item 14 (D125): true while the run's stop at the buff bot applies (the autopilot's option is on, the job is the level up job; <c>AutopilotScenario.BuffBot.cs</c>): the logistics trip then stops at the bot at home,
     /// after the errand and before the way back, when a line of its profile is due. Null (a plain journey): no stop.
@@ -334,6 +455,12 @@ public sealed class JourneyFacts
     /// lowest one that pays, as the level-up spend does. The autopilot's level up job sets it; null (a plain journey): no lore is read.
     /// </summary>
     public Func<Mage.LoreSpendFacts?>? LoreSpend { get; set; }
+
+    /// <summary>
+    /// Her measured walking share, rate and wear terms for the run-speed rule (<see cref="Mage.RunSpendFacts"/>), so the trip's experience spend weighs Run and Quickness as the level-up spend does (<see cref="Mage.XpSpendRule"/>'s
+    /// <c>runFacts</c>). The autopilot's level up job sets it; null (a plain journey): none.
+    /// </summary>
+    public Func<Mage.RunSpendFacts?>? RunSpend { get; set; }
 
     /// <summary>
     /// M6 14 (<c>m6-lore-spend</c>): the resupply's last wear pick, with the terms of her at that visit (<c>ResupplyRun.WithWearTerms</c>): what the Arcane Lore rule judges her held pieces with between visits (the level-up spend in the field).
@@ -406,6 +533,12 @@ public sealed class JourneyFacts
     public Autopilot.LadderTrial? Trial { get; set; }
 
     /// <summary>
+    /// The process's ordered hunt (<see cref="Autopilot.AutopilotOptions.Leases"/>), or null outside the level up job. The death handler's corpse run reads its <see cref="Autopilot.OrderLeases.Steering"/> as the trial's. The
+    /// autopilot sets it; nothing else does.
+    /// </summary>
+    public Autopilot.OrderLeases? Ordered { get; set; }
+
+    /// <summary>
     /// M6 sprint (the owner's decision of 2026-11-18: the vitae burnt first, the corpse after; <see cref="Autopilot.VitaeBurn"/>): asked once by the death handler before the corpse trip's route, after the re-arm and the re-buff: the reason the corpse is owed instead of
     /// fetched now (the vitae is burnt on the rung below first), or null to fetch it now. The autopilot of the ladder sets it; nothing else does.
     /// </summary>
@@ -435,20 +568,115 @@ public sealed class JourneyFacts
     /// </summary>
     public Func<IGameSessionView, double, (Vitals.LosingRaceInput Input, Vitals.LosingRaceAnswer Answer)?>? Race { get; set; }
 
-    private readonly Dictionary<string, string> _approachAbandoned = new(StringComparer.Ordinal);
+    /// <summary>
+    /// M6 fight as they come (the owner's ruling of 2026-11-22; docs/session.md section 196): the vitals guard's read of one creature that will catch her anyway on a travel leg (its derived incoming, its largest hit, its known health and
+    /// her seconds to kill it), asked by a travel leg's walk for the race with it (<see cref="Vitals.AsTheyCome"/>) with the session, the clock, its guid, its distance, whether its name is heard attacking her, and its chase in words; null
+    /// when not read (no guard is built yet, the state is not one a travel leg runs in). The autopilot sets it beside <see cref="Race"/>; a plain journey keeps it off, and the leg then runs past as before.
+    /// </summary>
+    public Func<IGameSessionView, double, uint, double, bool, string, Vitals.ComingCreature?>? ComingRead { get; set; }
 
     /// <summary>
-    /// M6 14 approach cost (rule 2; the owner, 2026-11-14: she should recall and go back to the previous ground): why a rung change's run leg gave the crossing to a ground up this run (<see cref="Vitals.ApproachCost.Measured"/>), or null.
-    /// The autopilot's way out reads it (<c>approach-abandoned:&lt;rung&gt;</c>), so the same crossing is never tried again in the same run; the trial and the corpse trip read the same verdict.
+    /// The vitals guard's own race for the wake rule (<c>WakeReachWalk</c>), as <see cref="Race"/> reads it, in every state a walk the rule reads can run: a travel leg's
+    /// (the travel and death states) and a quest step's (the trip state). Null when not read; the rule then reads <see cref="Race"/>. Its own seam so the dance gate's <see cref="Race"/> keeps its states.
+    /// </summary>
+    public Func<IGameSessionView, double, (Vitals.LosingRaceInput Input, Vitals.LosingRaceAnswer Answer)?>? WakeRace { get; set; }
+
+    /// <summary>The vitals guard's read of one creature for the wake rule, as <see cref="ComingRead"/> reads it, in the states of <see cref="WakeRace"/>; null when not read (the rule then reads <see cref="ComingRead"/>).</summary>
+    public Func<IGameSessionView, double, uint, double, bool, string, Vitals.ComingCreature?>? WakeRead { get; set; }
+
+    private readonly Dictionary<string, (string Why, double Until)> _approachAbandoned = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// M6 14 approach cost (rule 2; the owner, 2026-11-14: she should recall and go back to the previous ground): why a rung change's run leg gave the crossing to a ground up (<see cref="Vitals.ApproachCost.Measured"/>), or null.
+    /// The autopilot's way out reads it (<c>approach-abandoned:&lt;rung&gt;</c>), so the same crossing is not tried again while it stands; the trial and the corpse trip read the same verdict. It stands for one buff cycle
+    /// (<see cref="SetAsides.CycleSeconds"/>, docs/session.md section 213.4), then the crossing is weighed again.
     /// </summary>
     /// <param name="groundKey">The ground's key.</param>
-    public string? ApproachAbandonedOf(string groundKey) => _approachAbandoned.TryGetValue(groundKey, out var why) ? why : null;
+    public string? ApproachAbandonedOf(string groundKey) => _approachAbandoned.TryGetValue(groundKey, out var a) && Clock() < a.Until ? a.Why : null;
 
-    /// <summary>M6 14 approach cost (rule 2): the run leg gives the crossing to <paramref name="groundKey"/> up for the rest of the run, with <paramref name="why"/>; the first reason stands.</summary>
+    /// <summary>The session clock from which the crossing to <paramref name="groundKey"/> is weighed again; it means something only while <see cref="ApproachAbandonedOf"/> is not null.</summary>
+    /// <param name="groundKey">The ground's key.</param>
+    public double ApproachAbandonedUntil(string groundKey) => _approachAbandoned.TryGetValue(groundKey, out var a) ? a.Until : 0;
+
+    /// <summary>M6 14 approach cost (rule 2): the run leg gives the crossing to <paramref name="groundKey"/> up for one buff cycle, with <paramref name="why"/>; while it stands the first reason stands.</summary>
     /// <param name="groundKey">The ground's key.</param>
     /// <param name="why">The measured numbers in words.</param>
-    public void AbandonApproach(string groundKey, string why) => _approachAbandoned.TryAdd(groundKey, why);
+    public void AbandonApproach(string groundKey, string why)
+    {
+        if (ApproachAbandonedOf(groundKey) is null)
+        {
+            _approachAbandoned[groundKey] = (why, Clock() + SetAsides.CycleSeconds);
+        }
+    }
+
+    /// <summary>
+    /// A trip out to <paramref name="groundKey"/> retreated and she is home alive: its crossing is set aside for one buff cycle, over report-only (<paramref name="reportOnly"/>) as a lost race's is
+    /// (<see cref="AbandonApproachOverReport"/>), so the ladder's next way out picks another ground.
+    /// </summary>
+    /// <param name="groundKey">The ground's key.</param>
+    /// <param name="why">The retreat in words.</param>
+    /// <param name="reportOnly">True under <c>--autopilot-rung-holds=report</c>.</param>
+    public void SetAsideAfterRetreat(string groundKey, string why, bool reportOnly)
+    {
+        if (reportOnly)
+        {
+            AbandonApproachOverReport(groundKey, why);
+        }
+        else
+        {
+            AbandonApproach(groundKey, why);
+        }
+    }
+
+    private readonly Dictionary<string, string> _abandonedOverReport = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// m6-race-lost-route (the owner's ruling of 2026-11-22): why the crossing to <paramref name="groundKey"/> was given up under <c>--autopilot-rung-holds=report</c> by a race lost on every admitted route
+    /// (<see cref="AbandonApproachOverReport"/>), the named exception to report-only; null otherwise, and once the give-up has passed. The way out's report-only read lets this one hold stand.
+    /// </summary>
+    /// <param name="groundKey">The ground's key.</param>
+    public string? AbandonedOverReportOf(string groundKey) => ApproachAbandonedOf(groundKey) is not null && _abandonedOverReport.TryGetValue(groundKey, out var why) ? why : null;
+
+    /// <summary>
+    /// m6-race-lost-route (the owner's ruling of 2026-11-22): gives the crossing to <paramref name="groundKey"/> up as <see cref="AbandonApproach"/> does, under <c>--autopilot-rung-holds=report</c>, and names it as the
+    /// exception to report-only (<see cref="AbandonedOverReportOf"/>).
+    /// </summary>
+    /// <param name="groundKey">The ground's key.</param>
+    /// <param name="why">The races lost, in words.</param>
+    public void AbandonApproachOverReport(string groundKey, string why)
+    {
+        if (ApproachAbandonedOf(groundKey) is null)
+        {
+            _abandonedOverReport.Remove(groundKey);
+        }
+
+        AbandonApproach(groundKey, why);
+        _abandonedOverReport.TryAdd(groundKey, why);
+    }
+
+    /// <summary>
+    /// The crossing to <paramref name="groundKey"/> is weighed again (its buff cycle passed): the give-up is forgotten, and so are the routes that lost their race on it, which are planned again.
+    /// </summary>
+    /// <param name="groundKey">The ground's key.</param>
+    public void ApproachWeighedAgain(string groundKey)
+    {
+        ArgumentNullException.ThrowIfNull(groundKey);
+        _approachAbandoned.Remove(groundKey);
+        _abandonedOverReport.Remove(groundKey);
+        if (_raceLost.Remove(groundKey, out var lost) && _failedRoutes.TryGetValue(groundKey, out var failed))
+        {
+            failed.ExceptWith(lost.Keys);
+        }
+    }
 }
+
+/// <summary>A town stock ware set aside after its failed stops, or handed back after its buff cycle (<see cref="JourneyFacts.TownStockTakeBack"/>).</summary>
+/// <param name="Wcid">The ware's weenie class id.</param>
+/// <param name="Name">The ware's name, when a station gave it.</param>
+/// <param name="Why">The first failure's name and words.</param>
+/// <param name="Stops">The stops that failed for it.</param>
+/// <param name="Minutes">The minutes until it is weighed again; 0 when handed back.</param>
+public sealed record TownStockAside(uint Wcid, string? Name, string Why, int Stops, int Minutes);
 
 /// <summary>
 /// What every station of a journey shares (M4 P5b 3.4): the character, the log, the travel seam, the vitals keeper, the
@@ -503,10 +731,12 @@ public sealed class JourneyContext
             Spells = Spells,
             Keeper = Keeper,
             Dats = Dats,
+            Paces = Paces, // M7 S5 B7: the M6 copy dropped the run's paces, so a sub-run read the dats' own
             AttackTimes = AttackTimes,
             Runners = Runners,
             Observer = Observer,
             Facts = Facts,
+            OrderQuests = OrderQuests,
             Dungeon = ground,
             Routes = Routes,
             WindowFrames = WindowFrames,
@@ -542,6 +772,12 @@ public sealed class JourneyContext
     public JourneyFacts Facts { get; init; } = new();
 
     /// <summary>
+    /// M7 S5 (docs/instructions.md section 3): the run's compiled order errands (<see cref="Quest.Compiled"/>), by key; the scenario puts one at an errand order's take and the quest station finds it there before the catalog.
+    /// Shared by reference with every <see cref="WithDungeon"/> copy, as <see cref="Facts"/> is, so a rung change keeps the book.
+    /// </summary>
+    public OrderQuestBook OrderQuests { get; init; } = new();
+
+    /// <summary>
     /// The dungeon ground the journey's den stations run in (<c>--fight-ground</c>, the host passes <see cref="FightOptions.GroundProfile"/>; the default is the option's default ground): <see cref="StationWhere.Den"/> is this ground, its arrival is the budgeted place,
     /// its landblocks are where the player must stand, and the den-travel station reads its portal (M5 item 2 k2, D46: no den fact lives in the journey's code).
     /// </summary>
@@ -564,6 +800,8 @@ public sealed class JourneyContext
     /// <summary>
     /// M6 5 Q2 (closes <c>m6-pathwarden-timers-save</c>): records a quest's completion: <see cref="QuestTimers.Complete"/>, then <see cref="QuestTimers.Save"/> through <see cref="QuestStore"/>, then logs <see cref="QuestTimers.Line"/> (the check after: the line reads the recorded entry).
     /// With no store it logs <c>TODO(m6-quest-timers-no-store)</c> once per run and keeps the timers in memory. A write that fails is logged by name and thrown (the station stops; the entry stays in memory).
+    /// <para>M7 S5 (docs/instructions.md section 3, "Compiled"): an order's compiled errand (<see cref="Quest.Compiled"/>) carries no timer: it is answered with an entry that is never recorded (one completion, never due again
+    /// by its own record, which no one keeps), before the timers are read: nothing is written or saved and the no-store note is not spent on it. Its key is unique to its order, so no later run asks for it.</para>
     /// </summary>
     /// <param name="quest">The quest.</param>
     /// <param name="at">When the completion was seen (UTC).</param>
@@ -571,6 +809,12 @@ public sealed class JourneyContext
     public QuestTimerEntry CompleteQuest(Quest quest, DateTimeOffset at, string how)
     {
         ArgumentNullException.ThrowIfNull(quest);
+        if (quest.Compiled)
+        {
+            Log.Info("quests", $"quest {quest.Key}: compiled order errand: no timer");
+            return new QuestTimerEntry(quest.Key, at, null, 1, how);
+        }
+
         var timers = QuestTimersInUse;
         var entry = timers.Complete(quest, at, how);
         if (QuestStore is { } store)

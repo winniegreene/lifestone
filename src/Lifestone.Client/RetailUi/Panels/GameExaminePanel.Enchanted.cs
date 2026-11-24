@@ -73,9 +73,14 @@ public sealed partial class GameExaminePanel
     /// <summary><see cref="EnchantmentColor"/> of the resist mask (<see cref="AppraisalMaskKind.Resist"/>).</summary>
     internal static int ResistColor(Appraisal a, uint bit) => a.EnchantmentMask(AppraisalMaskKind.Resist) is { } m ? EnchantmentColor(m.Highlights, m.Colors, bit) : ExamineColor.Normal;
 
-    /// <summary>Adds <paramref name="text"/> and, when it is not <see cref="ExamineColor.Normal"/>, its colour.</summary>
-    private static void AddColored(List<string> lines, Dictionary<int, int> colors, string text, int color)
+    /// <summary>Adds <paramref name="text"/> and, when it is not <see cref="ExamineColor.Normal"/>, its colour; <paramref name="spaced"/> as <see cref="AddSpaced"/>.</summary>
+    private static void AddColored(List<string> lines, Dictionary<int, int> colors, string text, int color, bool spaced = false)
     {
+        if (spaced && lines.Count > 0)
+        {
+            lines.Add(string.Empty);
+        }
+
         if (color != ExamineColor.Normal)
         {
             colors[lines.Count] = color;

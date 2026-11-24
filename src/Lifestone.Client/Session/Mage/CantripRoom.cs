@@ -60,6 +60,116 @@ public readonly record struct RoomDrop(CarriedLoot Loot, uint ForGuid, string Fo
 public readonly record struct RoomShort(uint Guid, string Name, long Burden, MageLootVerdict Verdict, string Why, bool Want = false);
 
 /// <summary>
+/// M6 sprint (<c>m6-cantrip-over-line</c>): a great-cantrip piece the plan takes over the load line because no drop of sell loot could bring her under it (what she may not drop already passes it with the piece).
+/// </summary>
+/// <param name="Guid">The piece's guid.</param>
+/// <param name="Name">The piece's name.</param>
+/// <param name="Burden">The piece's burden.</param>
+/// <param name="LineWhy">Why no drop could meet the load line (the make-room rule's own words and numbers).</param>
+/// <param name="OverPercent">The line it is taken under instead, in percent of the capacity (<see cref="CantripOverLine"/>).</param>
+/// <param name="OverWhy">What that line is.</param>
+/// <param name="Want">M6 sprint (<c>m6-want-over-line</c>, section 157): a quest's wanted item taken over the line (<see cref="CantripOverLine.ForWant"/>), not a great cantrip.</param>
+public readonly record struct RoomOver(uint Guid, string Name, long Burden, string LineWhy, int OverPercent, string OverWhy, bool Want = false);
+
+/// <summary>
+/// M6 sprint (<c>m6-cantrip-over-line</c>): how far past the load line a great-cantrip piece may be taken when no drop can meet the line: the lowest of three limits, each read live, never a hand-set number.
+/// </summary>
+/// <param name="Percent">The limit, in percent of the capacity now.</param>
+/// <param name="Why">The three limits read and the one that sets it, for the log.</param>
+/// <param name="SetBy">The limit that sets it: 'a' the hour load's top, 'b' the jump's cap, 'c' strictly under 200% of her unbuffed capacity.</param>
+public readonly record struct CantripOverLine(int Percent, string Why, char SetBy)
+{
+    /// <summary>
+    /// The load at which ACE's load modifier reaches 0 (<c>EncumbranceSystem.GetBurdenMod</c>: 1 under 100%, 2 - burden from 100% to 200%, 0 from 200%; Physics/Common/EncumbranceSystem.cs 32-40 @95ef426d). It scales her run skill in
+    /// <c>MovementSystem.GetRunRate</c> and her jump in <c>GetJumpHeight</c> (Physics/Animation/MovementSystem.cs 12 and 22): at 200% her Run skill counts for nothing and her jump falls to its floor. A take never reaches it.
+    /// </summary>
+    public const int BurdenModZeroPercent = 200;
+
+    /// <summary>
+    /// The limit now, the lowest of:
+    /// <list type="bullet">
+    /// <item>(a) the highest load line the owner allows on this job and ground now: the hour load's top (<see cref="CycleLoad.TopPercent"/>: 150% on the level-up job in a known dungeon, m6/safe-load), or the line itself where no hour
+    /// load applies (null here: then nothing goes over the line);</item>
+    /// <item>(b) on a ground with jumps, the highest load her flight clears the longest jump at (<see cref="JumpLoadCap"/>, read live by the comfort rule, <see cref="CycleLoad.JumpCapPercent"/>); not read, nothing goes over the line
+    /// (the pit-hold);</item>
+    /// <item>(c) strictly under <see cref="BurdenModZeroPercent"/> of the capacity her base Strength gives (<see cref="Fighter.LootContext.CapacityOf"/>): the margin is the share of the capacity her Strength lines give, which a lapse
+    /// takes away without a pick-up (ACE reads the current Strength, Player_Inventory.cs 46-51 @95ef426d), and one burden unit for the strict bound.</item>
+    /// </list>
+    /// </summary>
+    /// <param name="hourTopPercent">(a): the hour load's top, or null where no hour load applies.</param>
+    /// <param name="hasJumps">True when the ground's walk takes a running jump.</param>
+    /// <param name="jumpCapPercent">(b): the jump's cap read live, or null.</param>
+    /// <param name="capacity">The capacity now (Strength with the registry applied).</param>
+    /// <param name="baseCapacity">The capacity at her base Strength.</param>
+    public static CantripOverLine? For(int? hourTopPercent, bool hasJumps, int? jumpCapPercent, int capacity, int baseCapacity)
+    {
+        if (hourTopPercent is not { } top || capacity <= 0 || (hasJumps && jumpCapPercent is null))
+        {
+            return null;
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        var floor = Math.Min(capacity, baseCapacity > 0 ? baseCapacity : capacity);
+        var stop = (int)((((2L * floor) - 1) * 100) / capacity); // the largest whole percent of the capacity now whose burden stays at most 2 x the unbuffed capacity - 1
+        var (percent, setBy) = (top, 'a');
+        if (hasJumps && jumpCapPercent is { } jump && jump < percent)
+        {
+            (percent, setBy) = (jump, 'b');
+        }
+
+        if (stop < percent)
+        {
+            (percent, setBy) = (stop, 'c');
+        }
+
+        var jumps = hasJumps ? string.Create(c, $"(b) the jump's cap {jumpCapPercent}% (read live)") : "(b) no jump on this ground";
+        var why = string.Create(
+            c,
+            $"the lowest of (a) the hour load's top {top}% (the highest line the owner allows on this job and ground now), {jumps}, (c) {stop}%: strictly under {BurdenModZeroPercent}% of {floor}, the capacity her base Strength gives (2 x {floor} - 1 = {(2L * floor) - 1} burden; ACE's load modifier is 0 from {BurdenModZeroPercent}%, EncumbranceSystem.cs 32-40 @95ef426d): ({setBy}) sets it");
+        return new(percent, why, setBy);
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-want-over-line</c>, docs/session.md section 157; run 13, 2026-11-22 03:03:46 UTC: a Pyreal Mote of burden 1, the item the Atlan wand's hunt was for, was left "over the load line" at 29,140 of 22,800 while
+    /// what she may not drop already weighed 26,925 and she carried 53 burden of sell loot): how far past the load line a quest's wanted item may be taken when no drop can meet the line. The limits are <see cref="For"/>'s, with
+    /// one change: where no hour load runs (an errand's hunt), (a) is no limit, because the hunt exists for the item and a sale trip cannot take her under the line (it sells no kit, no worn piece and no kept-aside piece); (b)
+    /// and (c), the body's own limits, hold as they do for a great cantrip. With an hour load running, <see cref="For"/> answers.
+    /// </summary>
+    /// <param name="hourTopPercent">(a): the hour load's top, or null where no hour load applies.</param>
+    /// <param name="hasJumps">True when the ground's walk takes a running jump.</param>
+    /// <param name="jumpCapPercent">(b): the jump's cap read live, or null.</param>
+    /// <param name="capacity">The capacity now (Strength with the registry applied).</param>
+    /// <param name="baseCapacity">The capacity at her base Strength.</param>
+    public static CantripOverLine? ForWant(int? hourTopPercent, bool hasJumps, int? jumpCapPercent, int capacity, int baseCapacity)
+    {
+        if (hourTopPercent is not null)
+        {
+            return For(hourTopPercent, hasJumps, jumpCapPercent, capacity, baseCapacity);
+        }
+
+        if (capacity <= 0 || (hasJumps && jumpCapPercent is null))
+        {
+            return null;
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        var floor = Math.Min(capacity, baseCapacity > 0 ? baseCapacity : capacity);
+        var stop = (int)((((2L * floor) - 1) * 100) / capacity); // as For's (c)
+        var (percent, setBy) = (stop, 'c');
+        if (hasJumps && jumpCapPercent is { } jump && jump < percent)
+        {
+            (percent, setBy) = (jump, 'b');
+        }
+
+        var jumps = hasJumps ? string.Create(c, $"(b) the jump's cap {jumpCapPercent}% (read live)") : "(b) no jump on this ground";
+        var why = string.Create(
+            c,
+            $"a quest's wanted item with no hour load running: (a) no limit (the hunt is for the item; a sale trip sells no kit, worn or kept-aside piece), the lower of {jumps}, (c) {stop}%: strictly under {BurdenModZeroPercent}% of {floor}, the capacity her base Strength gives (2 x {floor} - 1 = {(2L * floor) - 1} burden; ACE's load modifier is 0 from {BurdenModZeroPercent}%, EncumbranceSystem.cs 32-40 @95ef426d): ({setBy}) sets it");
+        return new(percent, why, setBy);
+    }
+}
+
+/// <summary>
 /// M6 14 keep every great cantrip (the owner's ruling, 2026-11-15: asked whether she was looting and saving all major cantrips then a ruling that these must be kept; live ladder27-29: of 14 Major-cantrip pieces seen from 01:46 UTC she took 2, the other 12 were left on the
 /// corpse over the load line while her pack held 17,664 of 17,850 in ordinary sell loot). A great-cantrip piece (<see cref="MageLootItem.GreatCantrip"/>) outranks every piece of sell loot: when the load line or the slots would refuse it, she
 /// makes room by dropping, from her main pack, the sell loot with the lowest value per burden first, until the piece fits under the line and a slot is free (<see cref="MageLootRules.Plan"/> plans it; the fight's loot step drops, checks and
@@ -104,6 +214,13 @@ public static class CantripRoom
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(spellName);
         if (!state.Appraisals.TryGet(guid, out var appraisal))
+        {
+            return false;
+        }
+
+        // The owner, 2026-11-22: a piece that needs a defence skill is never picked up, so it is no keeper either: the sale reads it as loot (SaleVerdict's M6 safe load row) and the pack layout no longer holds it in the
+        // review pack (live, sprint 15: 23 such pieces there, 12,427 burden).
+        if (KeepAsideRule.DefenceSkillNeeded(appraisal) is not null)
         {
             return false;
         }

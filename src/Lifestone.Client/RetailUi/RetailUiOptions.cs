@@ -108,8 +108,20 @@ public sealed record RetailUiOptions
     /// <summary><c>--examine-set-details on|off</c> (default off, retail): under "Set: name", the pieces of the set worn and the set's spells by pieces, an addition to retail (M5 7 D137, the lead's decision; <see cref="UiServices.ExamineSetDetails"/>).</summary>
     public bool ExamineSetDetails { get; init; }
 
+    /// <summary><c>--wheel-zoom on|off</c> (default off, retail): the mouse wheel over the world zooms the camera, an addition to retail (<see cref="UiServices.WheelZoom"/>).</summary>
+    public bool WheelZoom { get; init; }
+
+    /// <summary><c>--retail-drag-ghost</c>, also set by <c>--retail-ui-glitches</c>: retail's waiting ghost on a drag that sends nothing, kept until the server next answers for the object (<see cref="UiServices.RetailDragGhost"/>).</summary>
+    public bool RetailDragGhost { get; init; }
+
+    /// <summary><c>--retail-book-unconfirmed</c> (default off, the fix): the books page keeps its copy after a page write the server refused, as retail (<see cref="UiServices.RetailBookUnconfirmed"/>).</summary>
+    public bool RetailBookUnconfirmed { get; init; }
+
     /// <summary><c>--layout-store auto|disk|memory</c> (default auto, M5 6 fix, 6-R2): where the window layout files live. The host resolves auto: memory for <c>--play-checks</c>, the review frames and the login checks other than keep, disk otherwise.</summary>
     public LayoutStoreKind LayoutStore { get; init; }
+
+    /// <summary><c>--bindings-store auto|disk|memory</c> (default auto, slice S03): where the key map files live; auto as <see cref="LayoutStore"/> (memory for the checks and frames, disk for live play).</summary>
+    public LayoutStoreKind KeymapStore { get; init; }
 
     /// <summary>The problems <see cref="Parse(IEnumerable{string})"/> found, one line each; the option keeps its default.</summary>
     public IReadOnlyList<string> Errors { get; init; } = [];
@@ -176,7 +188,7 @@ public sealed record RetailUiOptions
                     options = options with { UiOnly = true };
                     break;
                 case "--retail-ui-glitches":
-                    options = options with { Glitches = UiRetailGlitches.All };
+                    options = options with { Glitches = UiRetailGlitches.All, RetailDragGhost = true, RetailBookUnconfirmed = true }; // the drag ghost and the books page's unconfirmed write have flags of their own, no bit
                     break;
                 case "--retail-effects-stale-info":
                     options = options with { Glitches = options.Glitches | UiRetailGlitches.EffectsStaleInfo };
@@ -187,17 +199,185 @@ public sealed record RetailUiOptions
                 case "--retail-stack-count":
                     options = options with { Glitches = options.Glitches | UiRetailGlitches.StackCountClip };
                     break;
+                case "--retail-journal-double-click":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.JournalDoubleClick };
+                    break;
+                case "--retail-journal-timer-fields":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.JournalTimerFields };
+                    break;
+                case "--retail-contracts-stale-details":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.ContractsStaleDetails };
+                    break;
+                case "--retail-contracts-row-selection":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.ContractsRowSelection };
+                    break;
+                case "--retail-house-tab-text":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.HouseTabText };
+                    break;
+                case "--retail-target-use":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.TargetUse };
+                    break;
+                case "--wheel-zoom":
+                    options = options with { WheelZoom = OptionValues.Choice(argument, errors, options.WheelZoom, ("on", true), ("off", false)) };
+                    break;
+                case "--retail-spellbook-delete":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.SpellbookDelete };
+                    break;
+                case "--retail-buy-rate-parse":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.BuyRateParse };
+                    break;
+                case "--retail-hotbar-magic-ghost":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.HotbarMagicGhost };
+                    break;
+                case "--retail-stack-entry-octal":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.StackEntryOctal };
+                    break;
+                case "--retail-stale-coin-total":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.StaleCoinTotal };
+                    break;
+                case "--retail-drop-cross-list-no-move":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.DropCrossListNoMove };
+                    break;
+                case "--retail-vendor-window":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.VendorWindow };
+                    break;
+                case "--retail-object-plural":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.ObjectPlural };
+                    break;
+                case "--retail-examine-view-rebuild":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.ExamineViewRebuild };
+                    break;
+                case "--retail-examine-window":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.ExamineWindowLifecycle };
+                    break;
+                case "--retail-radar-coordinates":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.RadarCoordinatesCache };
+                    break;
+                case "--retail-radar-tooltip":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.RadarTooltipChurn };
+                    break;
+                case "--retail-radar-blank-pick":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.RadarBlankPick };
+                    break;
+                case "--retail-radar-lock-press":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.RadarLockPress };
+                    break;
+                case "--retail-power-bar":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.PowerBar };
+                    break;
+                case "--retail-credits-pictures":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.CreditsPictures };
+                    break;
+                case "--retail-interface-volume":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.InterfaceVolume };
+                    break;
+                case "--retail-ambient-volume":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.AmbientVolume };
+                    break;
+                case "--retail-mouse-turning-text":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.MouseTurningText };
+                    break;
+                case "--retail-option-slider-state":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.OptionSliderState };
+                    break;
+                case "--retail-option-stale-rows":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.OptionStaleRows };
+                    break;
+                case "--retail-chat-commands":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.ChatCommands };
+                    break;
+                case "--retail-fillcomps":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.FillComponents };
+                    break;
+                case "--retail-chat-message-tags":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.ChatMessageTags };
+                    break;
+                case "--retail-chat-floaty-opacity":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.ChatFloatyOpacityAtLogin };
+                    break;
+                case "--retail-allegiance-tab":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.AllegianceTab };
+                    break;
+                case "--retail-fellowship-tab":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.FellowshipTab };
+                    break;
+                case "--retail-friends-tab":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.FriendsTab };
+                    break;
+                case "--retail-book-stale-page":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.BookStalePage };
+                    break;
+                case "--retail-book-blank-jump":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.BookBlankJump };
+                    break;
+                case "--retail-book-wait":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.BookUnansweredWait };
+                    break;
+                case "--retail-book-unconfirmed":
+                    options = options with { RetailBookUnconfirmed = true };
+                    break;
+                case "--retail-salvage-list":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.SalvageList };
+                    break;
+                case "--retail-trade-close-stays-open":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.TradeCloseStaysOpen };
+                    break;
+                case "--retail-trade-hidden-while-open":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.TradeHiddenWhileOpen };
+                    break;
+                case "--retail-barber-preview":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.BarberPreviewSetup };
+                    break;
+                case "--retail-link-loss-units":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.LinkLossUnits };
+                    break;
+                case "--retail-number-carry":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.NumberCarry };
+                    break;
+                case "--retail-chess-rules":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.ChessRules };
+                    break;
+                case "--retail-chess-page":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.ChessPage };
+                    break;
+                case "--retail-language-filter-substrings":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.LanguageFilterSubstrings };
+                    break;
+                case "--retail-option-stale-text":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.OptionStaleText };
+                    break;
+                case "--retail-paperdoll-ready-line":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.PaperDollReadyLine };
+                    break;
+                case "--retail-option-bitfield-check":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.OptionBitfieldStaleCheck };
+                    break;
                 case "--examine-icon":
                     options = options with { ExamineIcon = OptionValues.Choice(argument, errors, options.ExamineIcon, ("on", true), ("off", false)) };
                     break;
                 case "--examine-set-details":
                     options = options with { ExamineSetDetails = OptionValues.Choice(argument, errors, options.ExamineSetDetails, ("on", true), ("off", false)) };
                     break;
+                case "--retail-binding-defaults":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.KeymapDefaults };
+                    break;
+                case "--retail-binding-refusal-release":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.KeymapRefusalRelease };
+                    break;
+                case "--retail-bindings-file-overwrite":
+                    options = options with { Glitches = options.Glitches | UiRetailGlitches.KeymapOverwriteRejected };
+                    break;
+                case "--bindings-store":
+                    options = options with { KeymapStore = OptionValues.Choice(argument, errors, options.KeymapStore, ("auto", LayoutStoreKind.Auto), ("disk", LayoutStoreKind.Disk), ("memory", LayoutStoreKind.Memory)) };
+                    break;
                 case "--layout-store":
                     options = options with { LayoutStore = OptionValues.Choice(argument, errors, options.LayoutStore, ("auto", LayoutStoreKind.Auto), ("disk", LayoutStoreKind.Disk), ("memory", LayoutStoreKind.Memory)) };
                     break;
                 case "--retail-disconnect":
                     options = options with { RetailDisconnect = true };
+                    break;
+                case "--retail-drag-ghost":
+                    options = options with { RetailDragGhost = true };
                     break;
             }
         }

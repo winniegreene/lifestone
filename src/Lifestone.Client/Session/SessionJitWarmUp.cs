@@ -168,6 +168,7 @@ public static class SessionJitWarmUp
         EnchantmentDesc Enchant(ushort spell, ushort layer) =>
             new(spell, layer, 3, 0, 10, 0.0, 600.0, player, 0f, 0f, 0.0, 0x2009001, 1, 5f, 0, EnchantmentBucket.Additive);
         reducer.OnMagicUpdateSpell(context, header, new MagicUpdateSpellEvent(1, 1));
+        reducer.OnMagicRemoveSpell(context, header, new MagicRemoveSpellEvent(0, 0)); // retail gap S09: spell 0 is in no book, so nothing changes
         reducer.OnMagicUpdateEnchantment(context, header, new MagicUpdateEnchantmentEvent(Enchant(2, 1)));
         reducer.OnMagicUpdateEnchantment(context, header, new MagicUpdateEnchantmentEvent(Enchant(2, 2)));
         reducer.OnMagicUpdateMultipleEnchantments(context, header, new MagicUpdateMultipleEnchantmentsEvent([Enchant(3, 1), Enchant(4, 1), Enchant(5, 1)]));

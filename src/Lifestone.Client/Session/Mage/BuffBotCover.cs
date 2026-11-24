@@ -81,6 +81,22 @@ public sealed class BuffBotCover
         return true;
     }
 
+    /// <summary>True while she casts every spell the bot does (<see cref="SelfBuffRule"/>, as the autopilot last read it): the bot is not visited, so its fee decides no buy (<see cref="TownStock.NeedOf"/>).</summary>
+    public bool SelfBuffs { get; private set; }
+
+    /// <summary>Sets <see cref="SelfBuffs"/>; true when it changed.</summary>
+    /// <param name="on">Whether she casts every spell the bot does.</param>
+    public bool SetSelfBuffs(bool on)
+    {
+        if (SelfBuffs == on)
+        {
+            return false;
+        }
+
+        SelfBuffs = on;
+        return true;
+    }
+
     /// <summary>True once the autopilot has set the cover (<see cref="Set"/>).</summary>
     public bool IsSet => _set;
 

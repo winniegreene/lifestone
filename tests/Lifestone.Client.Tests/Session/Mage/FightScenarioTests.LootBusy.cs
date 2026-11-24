@@ -45,7 +45,7 @@ public sealed partial class FightScenarioTests
         Assert.Equal(1, scenario.LootCorpsesLeft);
         Assert.Equal(1, LinesWith(r, "left: busy (0x001D \"You're too busy!\") 6 times in a row"));
         Assert.Contains("loot=on looted=0 ", scenario.LootFields(), StringComparison.Ordinal);
-        Assert.EndsWith(" corpses_opened=0 loot_left_aggro=0 loot_left_decayed=0 worth_a_look=0 stack_merges=0 loot_busy_waits=5 loot_left_busy=1", scenario.LootFields(), StringComparison.Ordinal);
+        Assert.EndsWith(" corpses_opened=0 loot_left_aggro=0 loot_left_decayed=0 worth_a_look=0 stack_merges=0 loot_busy_waits=5 loot_left_busy=1 loot_given_up=1 loot_left_queued=0 loot_left_unlooked=0", scenario.LootFields(), StringComparison.Ordinal); // M6 sprint (session.md section 145): the corpse left busy is given up
     }
 
     [Fact]

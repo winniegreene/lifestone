@@ -496,11 +496,36 @@ public sealed class GameCombatPanelTests(DatSetFixture fixture) : IClassFixture<
             }
 
             box.BroadcastElementMessage(UiMessageIds.ButtonClick);
-            Assert.Equal(before, box.Current); // this rig's stand-in has no world part (AnswerLocally), so it refuses the send and the box goes back; the answered path is StandInRetail6Tests and the play-check
+            Assert.Equal(before, box.Current); // this rig is not in the world, so the change is refused at once and the box goes back; the answered path is StandInRetail6Tests and the play-check
             Assert.Equal(before, s.Screen.Options.Get(box.Option!));
         }
 
-        Assert.Contains(s.Rig.Log.Lines, static l => l.Contains("SetCharacterOptions options1=", StringComparison.Ordinal)); // a click asked for both words
+        Assert.Contains(s.Rig.Log.Lines, static l => l.Contains("the options were not set: not in the world", StringComparison.Ordinal)); // a click asked GameOptions for the change
+    }
+
+    // gmCombatUI::PostInit (11.6096 0x004CCD90): each box's tooltip is its option's ID_PlayerOption_*_Help string of table enum 0x10000003 (docs/retail-ui.md, gmCombatUI).
+    [RequiresLocalDatsFact]
+    public void The_option_boxes_have_their_help_tooltips_and_a_hover_opens_one()
+    {
+        using var s = Enter();
+        s.ChangeMode(CombatMode.Melee);
+        var strings = s.Rig.Manager.Services.Strings!;
+        string[] help = ["ID_PlayerOption_AutoRepeatAttack_Help", "ID_PlayerOption_AutoTarget_Help", "ID_PlayerOption_ViewCombatTarget_Help"];
+        Assert.Equal(3, s.Combat.OptionCheckboxes.Count);
+        for (var i = 0; i < help.Length; i++)
+        {
+            Assert.True(strings.TryReference(GameCombatPanel.OptionTableEnum, help[i], out var tip), help[i]);
+            var box = s.Combat.OptionCheckboxes[i];
+            Assert.Equal(tip, box.TooltipText);
+            Assert.True(box.TooltipsOn); // the layout's 0x4B
+        }
+
+        var first = s.Combat.OptionCheckboxes[0].ScreenBox;
+        s.Rig.Manager.Input.MouseMove((first.X0 + first.X1) / 2, (first.Y0 + first.Y1) / 2);
+        s.Rig.Run(0.5);
+        Assert.NotNull(s.Rig.Manager.Input.TooltipElement);
+        Assert.Same(s.Combat.OptionCheckboxes[0], s.Rig.Manager.Input.TooltipOwner);
+        Assert.DoesNotContain(s.Rig.Log.Lines, static l => l.Contains("m3-combat-tooltips", StringComparison.Ordinal) || l.Contains("s18-combat-tooltip-string", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]

@@ -276,6 +276,8 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
 
         public CellFrame Position => host._body.Walker!.Position;
 
+        public uint TouchedObject => IJourneyLegBody.ObjectTouchedBy(host._body.Walker?.Controller); // M6 sprint (m6-quest-person-reach)
+
         public bool Placed => host._body.Placed;
 
         public int Moves => host._body.Teleports;

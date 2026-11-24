@@ -1,7 +1,9 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
@@ -16,18 +18,19 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// Guards at 239 of 362 mana; at the entry's front, mana 81 and stamina 210 of 252, the recharge stood still for a stamina share of 90% before its first press, a Tusker Guard hit her for 2 in its fourth second, and the whole rung
 /// change failed <c>enter-recharge:not-full</c>, its recoveries used, the run stopped). Three rules, each with its line:
 /// <list type="bullet">
-/// <item><b>The recharge goes by the vitals policy</b> (<see cref="RechargeRule"/>: the floor first, then the fewest seconds to the targets): the same presses (Stamina to Mana Self, the levels the book holds and the pack pays, priced by the
-/// ladder's measured cast seconds and ACE's transfer and cost), the same drinks (the pack's pick, under the ground's potion line) and, as the fight, no rest for a vital a fill can give sooner. Its targets are the ground's rule as
-/// the fight's pull reads it (<see cref="GroundPullRest.WithPotionsInUse"/>): the fullness bar (M6 7 AN), or, while Mana Potions are held on a ground that drinks for its rests, the potions' lines (the owner's M6 8: the bar does not stand then,
-/// it would rest her for the stamina a press spent). Every cast and drink is the Action API's, as automation, so the player's rules (the spell bar, the shortcut bar) hold for it as for the fight.</item>
+/// <item><b>The recharge goes by its rule</b> (<see cref="RechargeRule"/>): presses (Stamina to Mana Self, the levels the book holds and the pack pays, priced by the ladder's measured cast seconds and ACE's transfer and cost), the mana
+/// drinks (the pack's pick, under the floor or the ground's potion line), Revitalize Self and Stamina Potions; never a rest (the owner, 2026-11-23: she never sits or lies down to recharge), and a target none of them fills is gone on
+/// from. Its mana target is the ground's rule as the fight's pull reads it (<see cref="GroundPullRest.WithPotionsInUse"/>): the fullness bar (M6 7 AN), or, while Mana Potions are held on a ground that drinks for its rests, the potions'
+/// lines (the owner's M6 8). Its stamina target is the need of the fight behind the door (<c>Run.TargetsNow</c>). Every cast and drink is the Action API's, as automation, so the player's rules (the spell bar, the shortcut bar) hold for
+/// it as for the fight.</item>
 /// <item><b>An attack is fought back, then the recharge runs again</b> (M5 D88): a creature heard attacking in reach, or the health falling, stops it; she stands, fights back by the walk's own rule
 /// (<see cref="TravelLeg.FightBackStanding"/>: its retreat and its death check included), and recharges again, at most <see cref="MaxRechargeFightBacks"/> times; the next attack fails the entry by name,
 /// <c>enter-recharge:attacked</c>. The bar not met in <see cref="PullRestRule.CapSeconds"/> of recharging (the fight-backs and the survival layer's holds not counted) is <c>enter-recharge:not-full</c>.</item>
 /// <item><b>The top-up before a hostile drop</b>: before a hop whose drop is an outdoor cell of a ground's approach (the profile's facts, <see cref="HuntingGround.ApproachAt"/>), where she stands is the last place before it; with nothing
-/// attackable within <see cref="TravelLeg.FightBackReachMetres"/> of it (what the client sees) the same recharge runs there, lying down where nothing is awake. A top-up never fails the hop: one that falls short is said by name and the
+/// attackable within <see cref="TravelLeg.FightBackReachMetres"/> of it (what the client sees) the same recharge runs there. A top-up never fails the hop: one that falls short is said by name and the
 /// entry's recharge stays the door's guard; a creature in reach means no safe place, said by name.</item>
 /// <item><b>M6 14 walk dance</b> (the owner, 2026-11-15: at her level the stamina dance replaces the potions): the walk's dance in a lull on the run out (<see cref="TravelLeg.DanceOnTheWalk"/>) is this recharge in its walk-dance mode: the
-/// line is her full bars (M6 14 top-off: mana to her maximum, stamina within one Revitalize of its maximum, its last round for the stamina and not judged by its mana), the casts are the dance's (<see cref="StaminaDance.TopOff"/>: each round Revitalize Self at the level the dance reads, then
+/// line is her full bars (the owner, 2026-11-24: her health first, by Heal Self, <c>Run.HealCast</c>; M6 14 top-off: mana to her maximum, stamina within one Revitalize of its maximum, its last round for the stamina and not judged by its mana), the casts are the dance's (<see cref="StaminaDance.TopOff"/>: each round Revitalize Self at the level the dance reads, then
 /// the best-net press; no drink and no rest), each checked after it lands; an attack is fought back by the walk's own fight-back (its kills measured; a retreat it sets is the walk's), at most <see cref="MaxRechargeFightBacks"/> times.
 /// Its bounds, each named: <see cref="WalkDanceAttacked"/>, <see cref="WalkDanceNotLanding"/>, <see cref="WalkDanceNoNet"/>, <see cref="WalkDanceNotFull"/>, <see cref="WalkDanceCannot"/>; a stop never fails the walk: it tells the
 /// crossing's measure the dance cannot keep pace.</item>
@@ -38,13 +41,10 @@ public sealed partial class RungChangeStation
     /// <summary>The attacks one recharge answers by a fight-back before the next fails it by name (Lifestone's own bound: a wave and two stragglers; a fourth attack says the place is not quiet enough to fill at).</summary>
     public const int MaxRechargeFightBacks = 3;
 
-    /// <summary>How often a resting recharge decides again, in seconds (Lifestone's own: a heartbeat is 5 s, so a second never misses a tick's change by much).</summary>
-    public const double RechargeLookSeconds = 1;
-
     /// <summary>The drinks in a row that leave the mana unchanged after which the drinks stand aside for the recharge (Lifestone's own, as the keeper's one miss with a margin for a busy answer).</summary>
     public const int RechargeDrinkMisses = 2;
 
-    /// <summary>The presses in a row that net no mana after which the presses stand aside for the recharge (Lifestone's own: three fizzles or refusals say the press does not land now).</summary>
+    /// <summary>The presses in a row that net no mana, or Revitalize Self casts that raise no stamina, after which that spell stands aside for the recharge (Lifestone's own: three fizzles or refusals say it does not land now).</summary>
     public const int RechargePressMisses = 3;
 
     /// <summary>The seconds a drink's mana is waited for after its send (the keeper's <see cref="VitalsKeeper.PotionVitalWaitSeconds"/> past the drink's own <see cref="RechargeRule.DrinkSeconds"/>).</summary>
@@ -71,12 +71,35 @@ public sealed partial class RungChangeStation
     /// <summary>M6 14 walk dance: the dance's stop when it does not cover her any more (her live state read again at its start).</summary>
     public const string WalkDanceCannot = "walk-dance:cannot";
 
+    /// <summary>The top-off's heals set aside when <see cref="RechargePressMisses"/> in a row raise no health (the dance goes on for her mana; the walk is not failed).</summary>
+    public const string WalkDanceHealNotLanding = "walk-dance:heal-not-landing";
+
     /// <summary>M6 14 walk dance: the rounds in a row that net no mana after which the dance stops by name (Lifestone's own: one round may lose to a fizzle; two say the dance does not pay here).</summary>
     public const int WalkDanceNoNetRounds = 2;
 
-    private sealed partial class Run : IStationWorking
+    private sealed partial class Run : IStationWorking, IStationSays
     {
+        /// <inheritdoc />
+        public (double At, string Text)? Said { get; private set; }
+
+        private void Say(string text) => Said = (S.Clock.Now, text);
+
         private readonly List<uint> _rechargeScratch = [];
+        private RestPose? _rechargePoseMade;
+
+        /// <summary>The seconds of one stretch of the door's rest before the rule decides again (Lifestone's own: a heartbeat's length, so an attack or a met target is read within it).</summary>
+        public const double RechargeRestStretchSeconds = 5;
+
+        private RestPose RechargePose => _rechargePoseMade ??= new RestPose(Context.Log, "journey", $"[live {StationName}] recharge:");
+
+        /// <summary>Stands her from the rest's posture, if she lies (<see cref="RestPose.StandFirst"/>), before the recharge's next action.</summary>
+        private IEnumerable<ActionHandle?> RechargeStand()
+        {
+            while (_rechargePoseMade is { } pose && pose.StandFirst(S.Actions, S.Clock.Now))
+            {
+                yield return null;
+            }
+        }
         private (uint Mana, uint Stamina) _workMark; // the bars' high marks this recharge: a rise is a sign of work
 
         /// <inheritdoc />
@@ -98,6 +121,9 @@ public sealed partial class RungChangeStation
         private uint _rechargeHealth; // the health the next fall is read against
         private bool _drinksAside;
         private bool _pressesAside;
+        private bool _revitalizesAside;
+        private bool _staminaDrinksAside;
+        private bool _healsAside;
         private bool _pressSecondsNoted;
         private CellFrame? _runFrom; // where the last run leg began (a door's retreat on foot walks back there)
 
@@ -141,7 +167,7 @@ public sealed partial class RungChangeStation
             _enterShort = null;
             _rechargeFail = null;
             _rechargeAttack = null;
-            (_drinksAside, _pressesAside) = (false, false); // a set-aside holds for one recharge
+            (_drinksAside, _pressesAside, _revitalizesAside, _staminaDrinksAside, _healsAside) = (false, false, false, false, false); // a set-aside holds for one recharge
             var check = dance is not null ? "walk_dance_check" : entry ? "enter_check" : "top_up_check";
             var act = dance is not null ? "walk_dance" : entry ? "enter_recharge" : "top_up";
             var goes = dance is not null ? "the walk goes on" : entry ? "she enters" : "she hops";
@@ -154,8 +180,10 @@ public sealed partial class RungChangeStation
 
             Bars(out var mana, out var manaMax, out var stamina, out var staminaMax);
             var (manaTarget, staminaTarget) = (targets.Mana, targets.Stamina);
-            var under = mana < manaTarget || stamina < staminaTarget;
-            Log(string.Create(c, $"{check}: {where}: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}, {targets.Why} (mana {manaTarget}, stamina {staminaTarget}): {(under ? dance is null ? "the recharge first, by the vitals policy" : "the dance first, a round at a time" : goes)}"));
+            var healFirst = dance is not null && !_healsAside && HealDue(out _) is { Move: not HealMove.Full } due ? due : (HealStep?)null; // the owner, 2026-11-24: she heals to full before she walks on
+            var under = mana < manaTarget || stamina < staminaTarget || healFirst is not null;
+            var healthWord = dance is null ? string.Empty : $", health {HealthWord()}{(healFirst is { } first ? $" (the heal first: {first.Why})" : string.Empty)}";
+            Log(string.Create(c, $"{check}: {where}: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}{healthWord}, {targets.Why} (mana {manaTarget}, stamina {staminaTarget}): {(under ? dance is null ? "the recharge first, by the vitals policy" : "the dance first, a round at a time" : goes)}"));
             if (!under)
             {
                 yield break;
@@ -185,9 +213,7 @@ public sealed partial class RungChangeStation
             var fightSeconds = 0.0;
             var mode = q.CombatMode;
             var (presses, drinks, fights, drinkMisses, pressMisses) = (0, 0, 0, 0, 0);
-            var down = false;
-            var stretchAt = double.NaN;
-            var (stretchMana, stretchStamina) = (0u, 0u);
+            var (revitalizes, staminaDrinks, revitalizeMisses, staminaDrinkMisses) = (0, 0, 0, 0);
             string? said = null;
             var targetsWhy = targets.Why;
             q.TryGetVitalLevels(MageTemplate.MaxHealth, out _rechargeHealth, out _);
@@ -195,7 +221,6 @@ public sealed partial class RungChangeStation
             var levels = EnterDanceLevels();
             var cast = new CastAttempt(S.Actions, S.State, Context.Log, Context.Spells);
             var proof = new CastChatProof(S.State, Context.Spells);
-            var rule = Context.Dungeon.PullRest; // the door's rule (null on a walk's dance, which reads none of it)
             _workMark = (mana, stamina);
             NoteWork(mana, stamina, always: true);
             for (; ;)
@@ -204,18 +229,6 @@ public sealed partial class RungChangeStation
                 if ((_rechargeAttack ?? AttackNow(dance is not null)) is { } attack)
                 {
                     _rechargeAttack = null;
-                    if (!double.IsNaN(stretchAt))
-                    {
-                        Log(StretchLine(act, down, stretchAt, stretchMana, stretchStamina));
-                        stretchAt = double.NaN;
-                    }
-
-                    if (down)
-                    {
-                        yield return S.Actions.Move.Command(MotionCommands.Ready, true, ActionSource.Automation);
-                        down = false;
-                    }
-
                     if (++fights > MaxRechargeFightBacks)
                     {
                         _enterShort = dance is null
@@ -226,6 +239,11 @@ public sealed partial class RungChangeStation
                     }
 
                     Log(string.Create(c, $"{act}: attack {fights} of at most {MaxRechargeFightBacks}: {attack}; health {HealthWord()}: she stands and fights back (M5 D88), then the {(dance is null ? "recharge" : "dance")} runs again"));
+                    foreach (var h in RechargeStand())
+                    {
+                        yield return h;
+                    }
+
                     var fightAt = S.Clock.Now;
                     if (dance is { } walk)
                     {
@@ -279,7 +297,9 @@ public sealed partial class RungChangeStation
                 Bars(out mana, out manaMax, out stamina, out staminaMax);
                 NoteWork(mana, stamina);
                 (manaTarget, staminaTarget) = (now.Mana, now.Stamina);
-                if (mana >= manaTarget && stamina >= staminaTarget)
+                var healLevels = Array.Empty<HealLevel>();
+                var heal = dance is null || _healsAside ? new HealStep(HealMove.Full, -1, string.Empty) : HealDue(out healLevels);
+                if (mana >= manaTarget && stamina >= staminaTarget && heal.Move == HealMove.Full)
                 {
                     break;
                 }
@@ -294,6 +314,23 @@ public sealed partial class RungChangeStation
 
                 if (dance is not null)
                 {
+                    // the owner, 2026-11-24: she heals to full before she walks on; the heal comes before the dance's next cast, and only above the way out's reserve (else the mana first)
+                    if (heal.Move == HealMove.Heal && !tally.AfterRevitalize)
+                    {
+                        if (!string.Equals(said, heal.Why, StringComparison.Ordinal))
+                        {
+                            said = heal.Why;
+                            Log($"{act}: heal: {heal.Why}");
+                        }
+
+                        foreach (var h in HealCast(act, healLevels[heal.Level], cast, proof, tally))
+                        {
+                            yield return h;
+                        }
+
+                        continue;
+                    }
+
                     // M6 14 walk dance: the dance's next cast (Revitalize Self, then the best-net press), checked after it lands; its bounds by name
                     var step = StaminaDance.TopOff(in round, levels, mana, manaMax, stamina, staminaMax, tally.AfterRevitalize); // M6 14 top-off: to her full bars
                     if (!string.Equals(said, step.Why, StringComparison.Ordinal))
@@ -304,6 +341,11 @@ public sealed partial class RungChangeStation
 
                     if (step.Move == WalkDanceMove.Done)
                     {
+                        if (heal.Move == HealMove.ManaFirst)
+                        {
+                            Context.Log.Warn("journey", $"[live {StationName}] {act}: the heal is due but stays unpaid: {heal.Why}; the dance lifts her mana no further: {goes} at health {HealthWord()}");
+                        }
+
                         break;
                     }
 
@@ -327,8 +369,7 @@ public sealed partial class RungChangeStation
                     continue;
                 }
 
-                var lie = !S.Actions.KillSwitch && rule is not null && S.State.Self.Position is { } here && !S.State.Objects.NearestAttackableCreature(in here, (float)rule.AggroMetres, S.State.Self.Guid, out _, S.Live);
-                var facts = FactsNow(mana, manaMax, stamina, staminaMax, manaTarget, staminaTarget, now.Drink, lie || down, levels);
+                var facts = FactsNow(mana, manaMax, stamina, staminaMax, manaTarget, staminaTarget, now.Drink, levels);
                 var choice = RechargeRule.Decide(in facts);
                 if (choice.Move == RechargeMove.Done)
                 {
@@ -341,23 +382,53 @@ public sealed partial class RungChangeStation
                     Log(act + ": " + RechargeRule.Line(in facts, in choice));
                 }
 
-                if (choice.Move is RechargeMove.Press or RechargeMove.Drink)
+                if (choice.Move == RechargeMove.GoOn)
                 {
-                    if (!double.IsNaN(stretchAt))
-                    {
-                        Log(StretchLine(act, down, stretchAt, stretchMana, stretchStamina));
-                        stretchAt = double.NaN;
-                    }
+                    break; // the rest policy: from level 36, or with Mana Conversion trained, what no spell or drink fills she goes on without
+                }
 
-                    if (down)
+                if (choice.Move != RechargeMove.Rest)
+                {
+                    foreach (var h in RechargeStand())
                     {
-                        yield return S.Actions.Move.Command(MotionCommands.Ready, true, ActionSource.Automation);
-                        down = false;
+                        yield return h;
                     }
                 }
 
                 switch (choice.Move)
                 {
+                    case RechargeMove.Rest:
+                        {
+                            // The rest policy: under level 36 with no Mana Conversion she lies down for what nothing fills, a stretch at a time; the loop's head reads an attack, the targets and the cap again
+                            foreach (var h in PeaceNow())
+                            {
+                                yield return h;
+                            }
+
+                            if (_rechargePoseMade is null || !RechargePose.Down)
+                            {
+                                RechargePose.Begin();
+                            }
+
+                            var stretchEnd = S.Clock.Now + RechargeRestStretchSeconds;
+                            while (S.Clock.Now < stretchEnd)
+                            {
+                                if (AttackNow() is { } restAttack)
+                                {
+                                    _rechargeAttack = restAttack;
+                                    break;
+                                }
+
+                                var quiet = S.State.Self.Position is { } restHere && RestBlockerRule.Read(S.State.Objects, in restHere, S.State.Self.Guid, VitalsKeeper.QuietMetres, 0f, out _, S.Live) == RestBlock.None;
+                                RechargePose.Step(S.State, S.Actions, S.Clock.Now, quiet);
+                                yield return null;
+                            }
+
+                            Bars(out mana, out manaMax, out stamina, out staminaMax);
+                            said = null;
+                            break;
+                        }
+
                     case RechargeMove.Press:
                         {
                             foreach (var h in MagicNow())
@@ -377,11 +448,11 @@ public sealed partial class RungChangeStation
                             presses++;
                             Bars(out mana, out manaMax, out stamina, out staminaMax);
                             pressMisses = mana > manaBefore ? 0 : pressMisses + 1;
-                            Log(string.Create(c, $"{act}: press {presses}: Stamina to Mana level {EnterDanceIndex(level.SpellId) + 1} ({end.Name()}): mana {manaBefore} -> {mana} of {manaMax}, stamina {staminaBefore} -> {stamina} of {staminaMax}; the policy's net {choice.Give:0.#}, {Seconds(choice.Seconds)} s to the targets against {Seconds(choice.RestSeconds)} s by rest alone; {S.Clock.Now - started:0} s so far"));
+                            Log(string.Create(c, $"{act}: press {presses}: Stamina to Mana level {EnterDanceIndex(level.SpellId) + 1} ({end.Name()}): mana {manaBefore} -> {mana} of {manaMax}, stamina {staminaBefore} -> {stamina} of {staminaMax}; the rule's net {choice.Give:0.#}; {S.Clock.Now - started:0} s so far"));
                             if (pressMisses >= RechargePressMisses && !_pressesAside)
                             {
                                 _pressesAside = true;
-                                Context.Log.Warn("journey", string.Create(c, $"[live {StationName}] {act}: {pressMisses} presses in a row netted no mana: the presses stand aside for this recharge, which goes on by drinks and rest"));
+                                Context.Log.Warn("journey", string.Create(c, $"[live {StationName}] {act}: {pressMisses} presses in a row netted no mana: the presses stand aside for this recharge, which goes on by drinks, or she goes on"));
                             }
 
                             said = null;
@@ -408,11 +479,71 @@ public sealed partial class RungChangeStation
                             drinks++;
                             Bars(out mana, out manaMax, out stamina, out staminaMax);
                             drinkMisses = mana > manaBefore ? 0 : drinkMisses + 1;
-                            Log(string.Create(c, $"{act}: drink {drinks}: {drink.Name} 0x{guid:X8} ({held} mana drinks held; {Describe(sent)}): mana {manaBefore} -> {mana} of {manaMax}; {Seconds(choice.Seconds)} s to the targets against {Seconds(choice.RestSeconds)} s by rest alone"));
+                            Log(string.Create(c, $"{act}: drink {drinks}: {drink.Name} 0x{guid:X8} ({held} mana drinks held; {Describe(sent)}): mana {manaBefore} -> {mana} of {manaMax}"));
                             if (drinkMisses >= RechargeDrinkMisses)
                             {
                                 _drinksAside = true;
-                                Context.Log.Warn("journey", string.Create(c, $"[live {StationName}] {act}: {drinkMisses} drinks in a row left the mana unchanged: the drinks stand aside for this recharge, which goes on by presses and rest"));
+                                Context.Log.Warn("journey", string.Create(c, $"[live {StationName}] {act}: {drinkMisses} drinks in a row left the mana unchanged: the drinks stand aside for this recharge, which goes on by presses, or she goes on"));
+                            }
+
+                            said = null;
+                            break;
+                        }
+
+                    case RechargeMove.Revitalize:
+                        {
+                            foreach (var h in MagicNow())
+                            {
+                                yield return h;
+                            }
+
+                            var (manaBefore, staminaBefore) = (mana, stamina);
+                            cast.Start(new CastRequest { Levels = VitalsMeans.RevitalizeSelf, Index = choice.Index, Rules = CastRules.Utility(3), Purpose = act + " revitalize", Proof = proof }, S.Clock.Now);
+                            var end = CastEnd.Running;
+                            while ((end = cast.Step(S.Clock.Now)) == CastEnd.Running)
+                            {
+                                yield return null;
+                            }
+
+                            revitalizes++;
+                            Bars(out mana, out manaMax, out stamina, out staminaMax);
+                            revitalizeMisses = stamina > staminaBefore ? 0 : revitalizeMisses + 1;
+                            Log(string.Create(c, $"{act}: revitalize {revitalizes}: Revitalize Self level {choice.Index + 1} ({end.Name()}): stamina {staminaBefore} -> {stamina} of {staminaMax}, mana {manaBefore} -> {mana} of {manaMax}; the rule's mean {choice.Give:0.#}; {S.Clock.Now - started:0} s so far"));
+                            if (revitalizeMisses >= RechargePressMisses && !_revitalizesAside)
+                            {
+                                _revitalizesAside = true;
+                                Context.Log.Warn("journey", string.Create(c, $"[live {StationName}] {act}: {revitalizeMisses} Revitalize Self casts in a row raised no stamina: they stand aside for this recharge, which goes on by presses and drinks, or she goes on"));
+                            }
+
+                            said = null;
+                            break;
+                        }
+
+                    case RechargeMove.StaminaDrink:
+                        {
+                            if (!VitalsMeans.FindStaminaPotions(S.State, _rechargeScratch, out var guid, out var held))
+                            {
+                                said = null;
+                                yield return null; // the stack went under the decision: decide again next frame
+                                break;
+                            }
+
+                            var staminaBefore = stamina;
+                            var sent = S.Actions.Drink(guid, ActionSource.Automation);
+                            var sentAt = S.Clock.Now;
+                            foreach (var h in Until(() => (S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var s, out _) && s > staminaBefore) || (sent.IsCompleted && S.Clock.Now - sentAt > RechargeDrinkWaitSeconds), RechargeDrinkWaitSeconds * 2))
+                            {
+                                yield return h;
+                            }
+
+                            staminaDrinks++;
+                            Bars(out mana, out manaMax, out stamina, out staminaMax);
+                            staminaDrinkMisses = stamina > staminaBefore ? 0 : staminaDrinkMisses + 1;
+                            Log(string.Create(c, $"{act}: stamina drink {staminaDrinks}: Stamina Potion 0x{guid:X8} ({held} held; {Describe(sent)}): stamina {staminaBefore} -> {stamina} of {staminaMax}"));
+                            if (staminaDrinkMisses >= RechargeDrinkMisses)
+                            {
+                                _staminaDrinksAside = true;
+                                Context.Log.Warn("journey", string.Create(c, $"[live {StationName}] {act}: {staminaDrinkMisses} Stamina Potions in a row left the stamina unchanged: they stand aside for this recharge"));
                             }
 
                             said = null;
@@ -420,51 +551,19 @@ public sealed partial class RungChangeStation
                         }
 
                     default:
-                        {
-                            if (!down && lie)
-                            {
-                                foreach (var h in PeaceNow())
-                                {
-                                    yield return h;
-                                }
+                        Context.Log.Warn("journey", $"[live {StationName}] TODO(m6-recharge-move): {act}: the move {choice.Move} has no step: she goes on");
+                        break;
+                }
 
-                                yield return S.Actions.Move.Command(CombatStances.NonCombat, true, ActionSource.Automation);
-                                yield return S.Actions.Move.Command(VitalsKeeper.LieCommand, true, ActionSource.Automation);
-                                yield return S.Actions.Move.Command(VitalsKeeper.LieCommand, false, ActionSource.Automation);
-                                down = true;
-                            }
-                            else if (!down && q.CombatMode != CombatModes.NonCombat)
-                            {
-                                foreach (var h in PeaceNow())
-                                {
-                                    yield return h;
-                                }
-                            }
-
-                            if (double.IsNaN(stretchAt))
-                            {
-                                Bars(out stretchMana, out _, out stretchStamina, out _);
-                                stretchAt = S.Clock.Now;
-                            }
-
-                            foreach (var h in Until(() => (_rechargeAttack ??= AttackNow()) is not null, RechargeLookSeconds))
-                            {
-                                yield return h;
-                            }
-
-                            break;
-                        }
+                if (choice.Move is not (RechargeMove.Press or RechargeMove.Drink or RechargeMove.Revitalize or RechargeMove.StaminaDrink or RechargeMove.Rest))
+                {
+                    break; // the default's move: no step, so no loop on it
                 }
             }
 
-            if (!double.IsNaN(stretchAt))
+            foreach (var h in RechargeStand())
             {
-                Log(StretchLine(act, down, stretchAt, stretchMana, stretchStamina));
-            }
-
-            if (down)
-            {
-                yield return S.Actions.Move.Command(MotionCommands.Ready, true, ActionSource.Automation);
+                yield return h;
             }
 
             if (q.CombatMode != mode && mode != 0)
@@ -476,13 +575,13 @@ public sealed partial class RungChangeStation
             if (dance is not null)
             {
                 var ending = RetreatIsDue ? "the walk's retreat follows" : _enterShort is { } stop ? $"stopped ({_rechargeFail}): {stop}; the crossing's measure reads it" : goes;
-                Log(string.Create(c, $"{check}: after: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}, the dance took {S.Clock.Now - started:0} s ({fightSeconds:0} s of fight-backs), {tally.Rounds} rounds ({tally.Revitalizes} Revitalize Self, {tally.Presses} presses) netting {tally.Netted:0}, {fights} attacks: {ending}"));
+                Log(string.Create(c, $"{check}: after: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}, health {HealthWord()}, the dance took {S.Clock.Now - started:0} s ({fightSeconds:0} s of fight-backs), {tally.Rounds} rounds ({tally.Revitalizes} Revitalize Self, {tally.Presses} presses) netting {tally.Netted:0}, {tally.Heals} heals, {fights} attacks: {ending}"));
                 CrossingDanceEnded(RetreatIsDue || _rechargeFail is null ? null : $"{_rechargeFail}: {_enterShort}");
                 (_enterShort, _rechargeFail) = (null, null); // a dance's stop never fails the walk: the crossing's measure decides
                 yield break;
             }
 
-            Log(string.Create(c, $"{check}: after: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}, the recharge took {S.Clock.Now - started:0} s ({fightSeconds:0} s of fight-backs), {presses} presses, {drinks} drinks, {fights} attacks: {(_enterShort ?? goes)}"));
+            Log(string.Create(c, $"{check}: after: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}, the recharge took {S.Clock.Now - started:0} s ({fightSeconds:0} s of fight-backs), {presses} presses, {drinks} drinks, {revitalizes} Revitalize Self, {staminaDrinks} Stamina Potions, {fights} attacks: {(_enterShort ?? goes)}"));
         }
 
         /// <summary>
@@ -499,7 +598,34 @@ public sealed partial class RungChangeStation
                 return (manaMax, staminaMax, 0u, string.Create(CultureInfo.InvariantCulture, $"the top-off: mana to her maximum {manaMax}, stamina near her maximum {staminaMax} (within one Revitalize){crossing}"));
             }
 
-            return RechargeTargets() is { } t ? (Share(manaMax, t.Mana), Share(staminaMax, t.Stamina), Share(manaMax, t.Drink), t.Why) : null;
+            if (RechargeTargets() is not { } t)
+            {
+                return null;
+            }
+
+            if (StaminaNeedless(out var needless))
+            {
+                return (Share(manaMax, t.Mana), 0u, Share(manaMax, t.Drink), $"{t.Why}; stamina: {needless}");
+            }
+
+            return (Share(manaMax, t.Mana), Share(staminaMax, t.Stamina), Share(manaMax, t.Drink), t.Why);
+        }
+
+        /// <summary>
+        /// True when the fight behind the door needs no stamina of her before its first pull, so the recharge fills none (<paramref name="why"/> says why). Under the vitals policy (the ladder's <c>vitals_policy.on</c> and her
+        /// <see cref="CharacterPolicy.ManaBySum"/>), the fight's pull reads no stamina line and no fullness bar (<c>FightScenario.PolicyPullRule</c>); her stamina is spent only by her presses, jumps and the hits taken in a combat mode
+        /// (ACE: <c>WorldObject_Magic.cs</c> 778, <c>Player.cs</c> 877-898, <c>Player_Combat.cs</c> 331-334 and 518), and the fight's refill casts Revitalize Self when a press needs it. Any other character keeps the ground's stamina share.
+        /// </summary>
+        private bool StaminaNeedless(out string why)
+        {
+            if (LadderLoader.WarMage.VitalsPolicy.On && CharacterPolicy.For(S.State.Self.Name).ManaBySum)
+            {
+                why = "none needed: the fight's pull holds her to no stamina line under the vitals policy, and her presses refill it by Revitalize Self";
+                return true;
+            }
+
+            why = string.Empty;
+            return false;
         }
 
         /// <summary>M6 14 walk dance: whether <paramref name="spell"/> is on one of her spell bars, in words (the player rules: the autopilot casts from the spell bar; report-only here, <c>TODO(m6-dance-spell-bar)</c> when it is not).</summary>
@@ -529,6 +655,10 @@ public sealed partial class RungChangeStation
             public int Revitalizes { get; set; }
 
             public int Presses { get; set; }
+
+            public int Heals { get; set; }
+
+            public int HealMisses { get; set; }
 
             public double Netted { get; set; }
 
@@ -604,7 +734,43 @@ public sealed partial class RungChangeStation
             }
         }
 
-        private static string Seconds(double s) => double.IsInfinity(s) ? "never" : s.ToString("0", CultureInfo.InvariantCulture);
+        /// <summary>
+        /// The top-off's heal (the owner, 2026-11-24: she heals to full before she walks on): Heal Self at <paramref name="level"/> through the cast policy as automation, in the magic mode, checked after it lands (her health rises). Its
+        /// mana is not counted out of the fights' fall: the heal pays for the fights' hits, as a fight-back's heals do. <see cref="RechargePressMisses"/> heals in a row that raise no health set the heals aside for this dance, by name, and
+        /// the dance goes on for her mana; the walk goes on at the health she has.
+        /// </summary>
+        private IEnumerable<ActionHandle?> HealCast(string act, HealLevel level, CastAttempt cast, CastChatProof proof, DanceTally tally)
+        {
+            var c = CultureInfo.InvariantCulture;
+            foreach (var h in MagicNow())
+            {
+                yield return h;
+            }
+
+            var q = S.State.Self.Qualities;
+            q.TryGetVitalLevels(MageTemplate.MaxHealth, out var before, out var healthMax);
+            Bars(out var mana, out var manaMax, out var stamina, out _);
+            cast.Start(new CastRequest { Levels = VitalsMeans.HealSelf, Index = level.Index, Rules = CastRules.Utility(3), Purpose = act + " heal", Proof = proof }, S.Clock.Now);
+            var end = CastEnd.Running;
+            while ((end = cast.Step(S.Clock.Now)) == CastEnd.Running)
+            {
+                yield return null;
+            }
+
+            q.TryGetVitalLevels(MageTemplate.MaxHealth, out var after, out _);
+            Bars(out var manaAfter, out _, out var staminaAfter, out _);
+            NoteWork(manaAfter, staminaAfter, always: after > before);
+            _rechargeHealth = Math.Max(_rechargeHealth, after); // a heal is no fall to read against
+            tally.Heals++;
+            var landed = after > before;
+            tally.HealMisses = landed ? 0 : tally.HealMisses + 1;
+            Log(string.Create(c, $"{act}: heal {tally.Heals}: {level.Name} ({end.Name()}): health {before} -> {after} of {healthMax}, mana {mana} -> {manaAfter} of {manaMax}, stamina {stamina}{(landed ? string.Empty : "; check after: the health did not rise")}"));
+            if (tally.HealMisses >= RechargePressMisses)
+            {
+                _healsAside = true;
+                Context.Log.Warn("journey", string.Create(c, $"[live {StationName}] {act}: {tally.HealMisses} heals in a row raised no health (the last {end.Name()}): the heals stand aside for this dance ({WalkDanceHealNotLanding}), which goes on for her mana; the walk goes on at health {after} of {healthMax}"));
+            }
+        }
 
         /// <summary>
         /// An attack now, in words: an attacker heard in reach (the walk's rule), or the health fallen since the last read (a hit from out of reach is still a hit); null when neither. M6 the dance before running on (rule c, the owner,
@@ -677,21 +843,9 @@ public sealed partial class RungChangeStation
             Log($"walk_dance: under fire, the dance goes on (the dance before running on: a dance is not a fight, D137): {words}; health {HealthWord()}");
         }
 
-        /// <summary>A rest stretch's line: the posture (lying only when the server's motion shows it, M6 7 AO), the seconds and the rates reached.</summary>
-        private string StretchLine(string act, bool down, double at, uint manaFrom, uint staminaFrom)
+        /// <summary>The rule's facts now: the bars and targets, the presses she may cast, the floor, the mana drink, the Revitalize Self level and the Stamina Potions.</summary>
+        private RechargeFacts FactsNow(uint mana, uint manaMax, uint stamina, uint staminaMax, uint manaTarget, uint staminaTarget, uint drinkLine, DanceLevel[] levels)
         {
-            Bars(out var mana, out _, out var stamina, out _);
-            var seconds = S.Clock.Now - at;
-            var lay = down && RestEcho.Shows(S.State, VitalsKeeper.LieCommand);
-            var echo = down && !lay ? string.Create(CultureInfo.InvariantCulture, $"; check after: failed=no-echo: she was asked to lie down, but the server's motion shows {RestEcho.Read(S.State)} (TODO(m6-rest-lie-echo))") : string.Empty;
-            return string.Create(CultureInfo.InvariantCulture, $"{act}: stretch: posture {(lay ? "lie" : "stand")}, {seconds:0.#} s, stamina {staminaFrom} -> {stamina} ({(seconds > 0 ? ((double)stamina - staminaFrom) / seconds : 0):0.##} a second), mana {manaFrom} -> {mana} ({(seconds > 0 ? ((double)mana - manaFrom) / seconds : 0):0.##} a second){echo}");
-        }
-
-        /// <summary>The policy's facts now: the bars and targets, her regeneration (her enchantments on ACE's human rows; the posture's stance on stamina), the presses she may cast, the floor, the drink.</summary>
-        private RechargeFacts FactsNow(uint mana, uint manaMax, uint stamina, uint staminaMax, uint manaTarget, uint staminaTarget, uint drinkLine, bool lie, DanceLevel[] levels)
-        {
-            var q = S.State.Self.Qualities;
-            var (_, staminaMul, manaMul) = VitalsPolicy.RegenMultipliers(q);
             var conversion = EnterConversion();
             var rules = LadderLoader.WarMage.VitalsPolicy;
             var count = 0;
@@ -708,7 +862,7 @@ public sealed partial class RungChangeStation
                     if (!_pressSecondsNoted)
                     {
                         _pressSecondsNoted = true;
-                        Context.Log.Warn("journey", $"[live {StationName}] TODO(m6-recharge-press-seconds): the ladder's vitals_policy.cast_seconds_self is empty, so a press cannot be priced: the recharge goes by drinks and rest");
+                        Context.Log.Warn("journey", $"[live {StationName}] TODO(m6-recharge-press-seconds): the ladder's vitals_policy.cast_seconds_self is empty, so a press cannot be priced: the recharge goes by drinks and Revitalize Self, or she goes on");
                     }
 
                     break;
@@ -730,6 +884,14 @@ public sealed partial class RungChangeStation
             }
 
             var drink = !_drinksAside && ManaDrinks.Find(S.State, _rechargeScratch, out _, out var pick, out var fits, out _) && fits ? pick.Boost : 0u;
+            var revitalizeIndex = -1;
+            var revitalize = _revitalizesAside ? null : StaminaDance.RevitalizeLevel(S.State, Context.Spells, out revitalizeIndex);
+            if (revitalize is null || StaminaDance.RevitalizeMean(revitalize.Id) <= 0)
+            {
+                (revitalize, revitalizeIndex) = (null, -1);
+            }
+
+            var staminaDrink = !_staminaDrinksAside && VitalsMeans.FindStaminaPotions(S.State, _rechargeScratch, out _, out _) ? (uint)FighterKit.VitalPotionBoost : 0u;
             return new RechargeFacts
             {
                 Mana = mana,
@@ -739,13 +901,17 @@ public sealed partial class RungChangeStation
                 ManaTarget = manaTarget,
                 StaminaTarget = staminaTarget,
                 ManaFloor = RechargeRule.FloorOf(FightBackBoltMana(out _), heal, presses.Span),
-                ManaRegen = VitalsPolicy.Regen(VitalsPolicy.ManaAtOne, 1.0, manaMul),
-                StaminaRegen = VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, PullRestRule.HealthStance(lie ? RestPosture.Lie : RestPosture.Stand), staminaMul),
                 ManaConversion = conversion,
                 Presses = presses,
                 DrinkBoost = drink,
                 DrinkSeconds = RechargeRule.DrinkSeconds,
                 DrinkLine = drinkLine,
+                RevitalizeIndex = revitalizeIndex,
+                RevitalizeBoost = revitalize is null ? 0 : StaminaDance.RevitalizeMean(revitalize.Id),
+                RevitalizeMana = revitalize is null ? 0 : GearCasts.ManaCeiling(revitalize, 0),
+                RevitalizeCost = revitalize is null ? 0 : ManaConversionModel.ExpectedCost(GearCasts.ManaCeiling(revitalize, 0), revitalize.Power, conversion),
+                StaminaDrinkBoost = staminaDrink,
+                MayRest = RestPolicy.Applies(S.State) && RestPolicy.MayLieDown(S.State),
             };
         }
 

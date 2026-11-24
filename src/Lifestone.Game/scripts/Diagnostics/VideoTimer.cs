@@ -1,6 +1,7 @@
 using System.Globalization;
 using Godot;
 using Lifestone.Client.Options;
+using Lifestone.Client.RetailUi.LifestonePanels;
 using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Game.Core;
 using Lifestone.Game.RetailUi;
@@ -103,6 +104,34 @@ public sealed partial class VideoTimer : CanvasLayer
     }
 
     public override void _Process(double delta)
+    {
+        Step();
+        Publish();
+    }
+
+    public override void _ExitTree()
+    {
+        AutopilotHudPlace.TimerBottom = null;
+        AutopilotHudPlace.TimerWidth = 0;
+    }
+
+    /// <summary>Tells the autopilot HUD where the clock ends, in UI pixels, so the HUD starts under it.</summary>
+    private void Publish()
+    {
+        if (_label.Visible && RetailUiLayer.Current is { Scale: > 0 } ui)
+        {
+            var size = _label.GetCombinedMinimumSize();
+            AutopilotHudPlace.TimerBottom = (int)Math.Ceiling((_label.Position.Y + size.Y) / ui.Scale);
+            AutopilotHudPlace.TimerWidth = (int)Math.Ceiling((_label.Position.X + size.X) / ui.Scale);
+        }
+        else
+        {
+            AutopilotHudPlace.TimerBottom = null;
+            AutopilotHudPlace.TimerWidth = 0;
+        }
+    }
+
+    private void Step()
     {
         if (RetailUiLayer.Current is not { } ui || ui.Screens?.Flow.CurrentScreen is not GamePlayScreen { Indicators: { } indicators }
             || SessionHost.Instance?.Session is not { } session)

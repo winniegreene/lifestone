@@ -11,7 +11,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <param name="Why">Why it failed (<c>ok=false why=</c>), or null.</param>
 /// <param name="Skipped">The precondition that skipped it (<c>precondition:&lt;x&gt;</c>), or null when it ran.</param>
 /// <param name="CausedBy">The earlier failed station a skip follows (it does not count against <c>ok=</c>), or null.</param>
-public sealed record JourneyStationResult(string Name, bool Ok, double Seconds, string Fields, string? Why = null, string? Skipped = null, string? CausedBy = null);
+/// <param name="WentOn">A failure its plan lets the journey go on from (<see cref="StationSpec.GoesOn"/>): <c>went_on=</c>, not <c>failed=</c>, and it does not count against <c>ok=</c>.</param>
+public sealed record JourneyStationResult(string Name, bool Ok, double Seconds, string Fields, string? Why = null, string? Skipped = null, string? CausedBy = null, bool WentOn = false);
 
 /// <summary>
 /// A journey's verdict (M4 P5b 3.4, 3.5): one <c>journey station=&lt;name&gt; ok= s= &lt;fields&gt;</c> line per station and the
@@ -63,7 +64,7 @@ public sealed class JourneyVerdict
     public string Recovery { get; set; } = "none";
 
     /// <summary>The first failed station's name, or null.</summary>
-    public string? FirstFailed => _stations.FirstOrDefault(r => r.Skipped is null && !r.Ok)?.Name;
+    public string? FirstFailed => _stations.FirstOrDefault(r => r.Skipped is null && !r.Ok && !r.WentOn)?.Name;
 
     /// <summary>Records a result and returns its line.</summary>
     /// <param name="result">The station's result.</param>
@@ -101,16 +102,21 @@ public sealed class JourneyVerdict
             b.Append(" caused_by=").Append(cause);
         }
 
+        if (r.WentOn)
+        {
+            b.Append(" went_on=yes");
+        }
+
         return b.ToString();
     }
 
-    /// <summary>True when every planned station has a result, each is ok or a skip an earlier failure caused, and the teleports stayed in the budget.</summary>
+    /// <summary>True when every planned station has a result, each is ok, a failure its plan goes on from, or a skip an earlier failure caused, and the teleports stayed in the budget.</summary>
     /// <param name="facts">The journey's facts.</param>
     public bool Ok(JourneyFacts facts)
     {
         ArgumentNullException.ThrowIfNull(facts);
         return _stations.Count == Planned
-            && _stations.All(r => r.Ok || (r.Skipped is not null && r.CausedBy is not null))
+            && _stations.All(r => r.Ok || r.WentOn || (r.Skipped is not null && r.CausedBy is not null))
             && facts.Teleports <= facts.TeleportBudget;
     }
 
@@ -129,10 +135,11 @@ public sealed class JourneyVerdict
     public string DoneLine(string name, JourneyFacts facts, double routeMetres, double runSeconds, int rungs = 0, int blocked = 0, int sightless = 0)
     {
         ArgumentNullException.ThrowIfNull(facts);
-        var failed = _stations.Where(r => r.Skipped is null && !r.Ok).Select(r => r.Name).ToList();
+        var failed = _stations.Where(r => r.Skipped is null && !r.Ok && !r.WentOn).Select(r => r.Name).ToList();
+        var wentOn = _stations.Where(r => r.WentOn).Select(r => r.Name).ToList();
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"journey done ok={Bool(Ok(facts))} name={name} stations={_stations.Count(r => r.Ok)}/{Planned}{(Inserted > 0 ? string.Create(CultureInfo.InvariantCulture, $" inserted={Inserted}") : string.Empty)} failed={(failed.Count == 0 ? "none" : string.Join(',', failed))} teleports={facts.Teleports} recalls={facts.Recalls} budget={facts.TeleportBudget} route_m={routeMetres:0.0} run_s={runSeconds:0.0} rungs={rungs} blocked={blocked} sightless={sightless} vitals_passes={VitalsPasses} recovery_places={RecoveryPlaces} granted={facts.Verbs.Granted} places={facts.Verbs.Place} recovery_place={RecoveryPlace} recovery={Recovery}");
+            $"journey done ok={Bool(Ok(facts))} name={name} stations={_stations.Count(r => r.Ok)}/{Planned}{(Inserted > 0 ? string.Create(CultureInfo.InvariantCulture, $" inserted={Inserted}") : string.Empty)} failed={(failed.Count == 0 ? "none" : string.Join(',', failed))}{(wentOn.Count == 0 ? string.Empty : " went_on=" + string.Join(',', wentOn))} teleports={facts.Teleports} recalls={facts.Recalls} budget={facts.TeleportBudget} route_m={routeMetres:0.0} run_s={runSeconds:0.0} rungs={rungs} blocked={blocked} sightless={sightless} vitals_passes={VitalsPasses} recovery_places={RecoveryPlaces} granted={facts.Verbs.Granted} places={facts.Verbs.Place} recovery_place={RecoveryPlace} recovery={Recovery}");
     }
 
     /// <summary>A sentence as one line token: whitespace to underscores, at most <see cref="MaxWhyLength"/> characters.</summary>

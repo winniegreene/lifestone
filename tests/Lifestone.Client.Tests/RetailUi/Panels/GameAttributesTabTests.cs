@@ -128,23 +128,23 @@ public sealed class GameAttributesTabTests(DatSetFixture fixture) : IClassFixtur
     }
 
     [RequiresLocalDatsFact]
-    public void The_character_titles_tab_shows_its_art_and_logs_its_TODO_once()
+    public void The_character_titles_tab_is_its_own_controller_and_logs_no_TODO()
     {
+        // Retail-gap S15: gmCharacterTitleUI is built (GameCharacterTitlesTab; its own tests are GameCharacterTitlesTabTests), so TODO(m3-character-titles) is closed.
         var (rig, screen, tab, _) = Enter();
         using var _ = rig;
         OpenPage(rig, screen);
         var panel = Assert.IsType<UiPanel>(screen.PanelHost!.ElementFor(11));
-        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(m3-character-titles)", StringComparison.Ordinal));
         Assert.True(panel.OpenTab(GameAttributesTab.TitlesTabId));
         rig.Frame();
         rig.Frame();
         Assert.True(panel.GetChildRecursive(GameAttributesTab.TitlesPageId)!.Visible);
         Assert.False(tab.IsTabShown);
-        Assert.Single(rig.Log.Lines, static l => l.Contains("TODO(m3-character-titles)", StringComparison.Ordinal));
+        Assert.Single(screen.PanelControllers!.ControllersOf(11).OfType<GameCharacterTitlesTab>());
         Assert.True(panel.OpenTab(GameAttributesTab.TabId)); // back to the attributes
         rig.Frame();
         Assert.True(tab.IsTabShown);
-        Assert.Single(rig.Log.Lines, static l => l.Contains("TODO(m3-character-titles)", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(m3-character-titles)", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]

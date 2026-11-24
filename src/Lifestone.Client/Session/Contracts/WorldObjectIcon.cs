@@ -15,7 +15,10 @@ namespace Lifestone.Client.Session.Contracts;
 /// <param name="ContainersCapacity">The number of containers it can hold, or 0.</param>
 /// <param name="Structure">The remaining structure (uses or durability), or 0.</param>
 /// <param name="MaxStructure">The full structure, or 0 for an object without one.</param>
-public readonly record struct ItemIconFields(uint IconId, uint UnderlayId, uint OverlayId, uint UiEffects, int StackSize, uint ValidLocations, string? PluralName, int ItemsCapacity = 0, int ContainersCapacity = 0, int Structure = 0, int MaxStructure = 0);
+/// <param name="MaterialType">The material (PropertyInt 131 MaterialType), or 0 for none.</param>
+/// <param name="HasItemsCapacity">The description sent an ItemsCapacity (an absent one reads as 0, as retail's cleared description holds).</param>
+/// <param name="HasContainersCapacity">The description sent a ContainersCapacity.</param>
+public readonly record struct ItemIconFields(uint IconId, uint UnderlayId, uint OverlayId, uint UiEffects, int StackSize, uint ValidLocations, string? PluralName, int ItemsCapacity = 0, int ContainersCapacity = 0, int Structure = 0, int MaxStructure = 0, uint MaterialType = 0, bool HasItemsCapacity = false, bool HasContainersCapacity = false);
 
 /// <summary>The item fields of a <see cref="WorldObject"/> for the retail UI's item cells (additive; <see cref="WorldObject"/> itself is unchanged).</summary>
 public static class WorldObjectIcon
@@ -36,7 +39,10 @@ public static class WorldObjectIcon
             weenie.ItemsCapacity ?? 0,
             weenie.ContainersCapacity ?? 0,
             weenie.Structure ?? 0,
-            weenie.MaxStructure ?? 0);
+            weenie.MaxStructure ?? 0,
+            weenie.MaterialType ?? 0,
+            weenie.ItemsCapacity is not null,
+            weenie.ContainersCapacity is not null);
     }
 
     private static uint Did(uint? id) => id is { } value && (value & 0x00FFFFFFu) != 0 ? value : 0;

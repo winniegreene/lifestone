@@ -299,15 +299,37 @@ public partial class UiElement : IUiRegionView
         return null;
     }
 
+    /// <summary>True when this element is <paramref name="ancestor"/> or below it (<c>UIElement::IsAncestorOfMe</c>, 11.4186 0x0045FAD0, 11.6096 0x0045FBB0).</summary>
+    public bool IsSelfOrDescendantOf(UiElement ancestor)
+    {
+        for (var e = this; e is not null; e = e.Parent)
+        {
+            if (ReferenceEquals(e, ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
-    /// <c>UIElement::SetParent</c> (11.4186 0x00462A50, 11.6096 0x00462B30): leaves the old parent, joins the new one in
-    /// draw order, and re-anchors to it (<see cref="UiRuntimeLayout.UpdateForParentSizeChange"/>).
+    /// <c>UIElement::SetParent</c> (11.4186 0x00462A50, 11.6096 0x00462B30): gives up the focus its window holds for it or
+    /// a descendant, leaves the old parent, joins the new one in draw order, and re-anchors to it
+    /// (<see cref="UiRuntimeLayout.UpdateForParentSizeChange"/>).
     /// </summary>
     public void SetParent(UiElement? parent)
     {
         if (ReferenceEquals(Parent, parent))
         {
             return;
+        }
+
+        // Retail relinquishes the old window's focus element when it is this element or below it, before the move: an
+        // element out of the tree has no window, so its own RelinquishFocus could never clear it later.
+        if (GetWindowRoot()?.PendingFocusElement is { } pending && pending.IsSelfOrDescendantOf(this))
+        {
+            pending.RelinquishFocus();
         }
 
         // UIRegion::SetParent: the old area is dirty, the region moves, the new area is dirty.
@@ -413,6 +435,26 @@ public partial class UiElement : IUiRegionView
             Manager.OnChildrenChanged(this);
             child.MakeRootDirtyHere();
         }
+    }
+
+    /// <summary>
+    /// Moves <paramref name="child"/> to just after <paramref name="anchor"/> in the child list, so it draws in front of the anchor and behind every sibling that followed it.
+    /// A Lifestone helper with no retail counterpart; false when either is not a child.
+    /// </summary>
+    public bool MoveChildAfter(UiElement child, UiElement anchor)
+    {
+        ArgumentNullException.ThrowIfNull(child);
+        ArgumentNullException.ThrowIfNull(anchor);
+        if (ReferenceEquals(child, anchor) || !_children.Contains(anchor) || !_children.Remove(child))
+        {
+            return false;
+        }
+
+        _children.Insert(_children.IndexOf(anchor) + 1, child);
+        RebuildChildViews();
+        Manager.OnChildrenChanged(this);
+        child.MakeRootDirtyHere();
+        return true;
     }
 
     /// <summary>

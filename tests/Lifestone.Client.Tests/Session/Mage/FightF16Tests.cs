@@ -184,6 +184,25 @@ public sealed class FightF16Tests
     }
 
     [Fact]
+    public void M6_drain_fits_the_emergency_still_heals_under_its_line_with_a_drain_whose_whole_give_is_over_her_missing_health()
+    {
+        // docs/session.md section 126: the picker's drain as an attack waits for its whole give to fit; the emergency's heal under its line is its own pick (HealPick) and is unchanged.
+        var r = Rig(healthPercent: 55, tuskers: 1, out var t);
+        var max = MaxHealth(r);
+        Assert.Equal(170u, max); // the rig's mage: 93 of 170 at 55%, 77 missing
+        var scenario = r.Scenario();
+        r.Run(scenario, 30, 0.1, () => r.Caster.Answered.Any());
+
+        // Drain Health Other II at the full Slave (400): ACE takes round(400 x 0.25) = 100, cut to the cap 80, and gives round(80 x 1.6) = 128, cut to the cap: 80, over the 77 she is missing. The emergency casts it all the same.
+        Assert.Equal(1238u, r.Caster.Answered[0].Spell);
+        BuffStatMods.Transfer(DrainPicker.RowOf(1238)!.Value, 400, uint.MaxValue, out _, out var whole);
+        Assert.Equal(80u, whole);
+        Assert.Single(r.Log.Lines, l => l.Contains($"emergency: Drain Health Other II on Tusker Slave 0x{t[0]:X8} at health 93/170 (line 102, target health 100 % = 400, ", StringComparison.Ordinal) && l.Contains("expected 77,", StringComparison.Ordinal));
+        Assert.True(scenario.EmergencyDrains >= 1);
+        Assert.DoesNotContain(r.Log.Lines, l => l.Contains("health: drain as an attack", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void After_each_cast_the_fullest_tusker_in_reach_is_chosen_again()
     {
         var r = Rig(healthPercent: 30, tuskers: 2, out var t);

@@ -14,7 +14,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item><b>When</b>: on a run leg whose crossing is measured (<see cref="BeginCrossing"/>), after a fight-back has ended by its own end test, in a lull (M6 14 caught on the run: no creature heard attacking her within
 /// <see cref="FightBackHeardSeconds"/> stands alive within <see cref="FightBackReachMetres"/> where the client draws it, whatever list it is on, <see cref="AttackerOnHer"/>; read again before the dance starts, the line naming the
 /// last attack heard), when the crossing's measure says the dance is due (the dance covers her, she can still dance, and her mana is under its line,
-/// <see cref="Vitals.ApproachCost.Measured"/>), or (M6 14 top-off) on any leg that dances when she is not full (<see cref="TopOffDue"/>): the dance tops her off, mana to her maximum and stamina near full.</item>
+/// <see cref="Vitals.ApproachCost.Measured"/>), or (M6 14 top-off) on any leg that dances when she is not full (<see cref="TopOffDue"/>): the dance tops her off, mana to her maximum and stamina near full, and her health to full first (<see cref="HealTopOff"/>, the owner, 2026-11-24).</item>
 /// <item><b>The dance</b>: the leg's own machinery (<see cref="DanceOnTheWalk"/>; the rung change's recharge, its walk-dance mode): each round Revitalize Self at the level the dance reads (<see cref="StaminaDance.Round"/>) and then the
 /// best-net Stamina to Mana Self press, every cast checked after it lands; an attacker interrupts it and is fought back first (<see cref="FightBackInDance"/>: the walk's own fight-back, its kills measured, the retreat left to the walk), then
 /// the dance resumes toward the line the crossing measures then, or the walk goes on.</item>
@@ -85,10 +85,33 @@ internal abstract partial class TravelLeg
             return null;
         }
 
+        var c = CultureInfo.InvariantCulture;
+        var heal = HealDue(out _);
+        if (heal.Move != HealMove.Full)
+        {
+            return (manaMax, string.Create(c, $"the top-off before the walk goes on: health first (the owner, 2026-11-24: she heals to full before she walks on): {heal.Why}; mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}"));
+        }
+
         var step = StaminaDance.TopOff(in round, StaminaPress.Levels(S.State, Context.Spells), mana, manaMax, stamina, staminaMax, afterRevitalize: false);
         return step.Move is WalkDanceMove.Revitalize or WalkDanceMove.Press
-            ? (manaMax, string.Create(CultureInfo.InvariantCulture, $"the top-off before the walk goes on: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}: {step.Move.ToString().ToLowerInvariant()} first: {step.Why}"))
+            ? (manaMax, string.Create(c, $"the top-off before the walk goes on: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}: {step.Move.ToString().ToLowerInvariant()} first: {step.Why}"))
             : null;
+    }
+
+    /// <summary>
+    /// The top-off's next heal on her live state (<see cref="HealTopOff.Next"/>): her health, her mana, the way out's reserve (<see cref="ReserveLine"/>; none: 0) and the levels she may cast (<paramref name="levels"/>). Full when her health
+    /// is not read.
+    /// </summary>
+    protected HealStep HealDue(out HealLevel[] levels)
+    {
+        levels = HealTopOff.Levels(S.State, Context.Spells, out _);
+        var q = S.State.Self.Qualities;
+        if (!q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) || healthMax == 0 || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _))
+        {
+            return new HealStep(HealMove.Full, -1, "her health or mana is not read: no heal judged");
+        }
+
+        return HealTopOff.Next(health, healthMax, mana, ReserveLine(out _)?.Line ?? 0u, levels);
     }
 
     /// <summary>

@@ -103,7 +103,7 @@ public sealed class M3InboundDispatcherTests
     {
         var handler = new RecordingHandler();
 
-        var result = InboundDispatcher.Dispatch(Context, AceWireWriters.GameEvent(Player, 1, 0x0314, [0, 0, 0, 0]), handler);
+        var result = InboundDispatcher.Dispatch(Context, AceWireWriters.GameEvent(Player, 1, 0x7F00, [0, 0, 0, 0]), handler); // an id ACE's GameEventType does not define (0x0020 is decoded since retail-gap S07)
 
         Assert.Equal(DispatchOutcome.Unknown, result.Outcome);
         Assert.Equal(nameof(IInboundMessageHandler.OnGameEvent), Assert.Single(handler.Calls).Name);

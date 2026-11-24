@@ -133,6 +133,15 @@ internal static class Blows
     private const double Heartbeat = 5.0;
 
     /// <summary>
+    /// How many spawns of a creature its attacks are sampled over. ACE rolls a spawn's wielded treasure as it builds it (an Augmented Tumerok holds a Yumi or nothing), so one spawn stood for the whole kind before; twenty hold
+    /// its rolls to a twentieth (docs/fight-sim.md, "The samples").
+    /// </summary>
+    public const int Spawns = 20;
+
+    /// <summary>How many physical attacks of a sample carry ACE's working (<see cref="Blow.Working"/>): the explain view shows these, and a sample of thousands keeps no more.</summary>
+    public const int ExplainedBlows = 6;
+
+    /// <summary>
     /// The creature attacks her in <paramref name="fights"/> separate fights of <paramref name="fightSeconds"/>, with her in reach from the first second. Each fight starts with the creature fresh (full vitals: a caster's
     /// mana is spent on its opening) and with nothing of its laid on her. The schedule is the monster loop's: after each attack the next kind is rolled (GetNextAttackType: each spell of its book by its probability,
     /// else its missile or melee attack); a spell waits for the last attack's start plus AiUseMagicDelay, a physical attack for NextAttackTime, and either for the running animation's end (AttackReady). A melee swing
@@ -147,6 +156,44 @@ internal static class Blows
     {
         var notes = new List<string>();
         var blows = new List<Blow>();
+        var spawns = Math.Clamp(fights, 1, Spawns);
+        var wields = new List<string>();
+        var (dropped, explained) = (0, 0);
+        for (var s = 0; s < spawns; s++)
+        {
+            var first = fights * s / spawns;
+            var spawn = s == 0 ? monster : World.BuildCreature(monster.WeenieClassId, s);
+            try
+            {
+                dropped += SampleSpawn(spawn, her, first, (fights * (s + 1) / spawns) - first, fightSeconds, applyDebuffs, blows, notes, ref explained);
+                wields.Add(spawn.GetEquippedWeapon()?.Name ?? "nothing");
+            }
+            finally
+            {
+                if (s > 0)
+                {
+                    spawn.Destroy(false);
+                }
+            }
+        }
+
+        if (dropped > 0)
+        {
+            notes.Add(string.Create(CultureInfo.InvariantCulture, $"{dropped} spell attacks over the {fights} fights were dropped for want of mana (the creature's own pool and regeneration, Monster_Magic.cs UseMana): its spells come mostly at a fight's start"));
+        }
+
+        if (wields.Distinct(StringComparer.Ordinal).Count() > 1)
+        {
+            var held = string.Join(", ", wields.GroupBy(w => w, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => string.Create(CultureInfo.InvariantCulture, $"{g.Key} x{g.Count()}")));
+            notes.Add(string.Create(CultureInfo.InvariantCulture, $"its attacks are sampled over {spawns} spawns, each wielding what ACE rolled for it ({held}); her bolts, its health and its defences are the first spawn's (it wields {wields[0]})"));
+        }
+
+        return new BlowReport(fightSeconds, fights, blows, [.. notes.Distinct(StringComparer.Ordinal)]);
+    }
+
+    /// <summary>Fights <paramref name="first"/> to <paramref name="first"/> + <paramref name="fights"/> of the sample, on one spawn; returns the spell attacks dropped for want of mana.</summary>
+    private static int SampleSpawn(Creature monster, Player her, int first, int fights, double fightSeconds, bool applyDebuffs, List<Blow> blows, List<string> notes, ref int explained)
+    {
         if (monster.CombatTable == null)
         {
             monster.GetCombatTable();
@@ -165,7 +212,7 @@ internal static class Blows
         var dropped = 0;
         var broken = false;
 
-        for (var fight = 0; fight < fights && !broken; fight++)
+        for (var fight = first; fight < first + fights && !broken; fight++)
         {
             monster.SetMaxVitals();
             RemoveLaid(her, enchantmentsBefore);
@@ -237,7 +284,7 @@ internal static class Blows
                     missile.Destroy(false);
                     if (ready + launch <= fightSeconds)
                     {
-                        blows.Add(Physical(fight, ready + launch, BlowKind.Missile, strike));
+                        blows.Add(Physical(fight, ready + launch, BlowKind.Missile, strike, explained++ < ExplainedBlows));
                     }
 
                     prevAttack = ready;
@@ -267,7 +314,7 @@ internal static class Blows
                         var strike = DamageEvent.CalculateDamage(monster, her, weapon, motion, hook);
                         if (ready + (frame * length) <= fightSeconds)
                         {
-                            blows.Add(Physical(fight, ready + (frame * length), BlowKind.Melee, strike));
+                            blows.Add(Physical(fight, ready + (frame * length), BlowKind.Melee, strike, explained++ < ExplainedBlows));
                         }
                     }
 
@@ -290,12 +337,7 @@ internal static class Blows
         RemoveLaid(her, enchantmentsBefore);
         RestoreVitals(her, health, stamina, mana);
         monster.SetMaxVitals();
-        if (dropped > 0)
-        {
-            notes.Add(string.Create(CultureInfo.InvariantCulture, $"{dropped} spell attacks over the {fights} fights were dropped for want of mana (the creature's own pool and regeneration, Monster_Magic.cs UseMana): its spells come mostly at a fight's start"));
-        }
-
-        return new BlowReport(fightSeconds, fights, blows, notes);
+        return dropped;
     }
 
     /// <summary>
@@ -322,17 +364,20 @@ internal static class Blows
         }
     }
 
-    /// <summary>One physical attack as DamageEvent resolved it; the health she loses is rounded as Player_Combat.cs TakeDamage rounds it.</summary>
-    private static Blow Physical(int fight, double at, BlowKind kind, DamageEvent strike)
+    /// <summary>
+    /// One physical attack as DamageEvent resolved it; the health she loses is rounded as Player_Combat.cs TakeDamage rounds it. Its names are interned, as a sample holds tens of thousands of attacks and every one names
+    /// the same few damage types and body parts.
+    /// </summary>
+    private static Blow Physical(int fight, double at, BlowKind kind, DamageEvent strike, bool explain)
     {
         var landed = strike.HasDamage && !strike.GeneralFailure;
-        var working = string.Create(
+        var working = !explain ? string.Empty : string.Create(
             CultureInfo.InvariantCulture,
             $"attack skill {strike.EffectiveAttackSkill} vs her defence {strike.EffectiveDefenseSkill}: evade chance {strike.EvasionChance:0.000}; base {strike.BaseDamageMod?.MinDamage:0.#}-{strike.BaseDamageMod?.MaxDamage:0.#} (rolled {strike.BaseDamage:0.#}) x attribute {strike.AttributeMod:0.###} x power {strike.PowerMod:0.###} x rating {strike.DamageRatingMod:0.###}{(strike.IsCritical ? string.Create(CultureInfo.InvariantCulture, $" CRITICAL x{strike.CriticalDamageMod:0.###} on the maximum") : string.Empty)} = {strike.DamageBeforeMitigation:0.##}; x armour {strike.ArmorMod:0.####} ({strike.BodyPart}: {string.Join("+", strike.Armor?.Select(a => a.Name) ?? [])}) x shield {strike.ShieldMod:0.###} x resistance {strike.ResistanceMod:0.###} x resist rating {strike.DamageResistanceRatingMod:0.###} = {strike.Damage:0.###}; critical chance {strike.CriticalChance:0.###}");
-        return new Blow(fight, at, kind, strike.GeneralFailure ? "a swing ACE finds no body part for (it does nothing)" : strike.DamageType.ToString(), landed, landed ? (int)Math.Round(strike.Damage) : 0)
+        return new Blow(fight, at, kind, strike.GeneralFailure ? "a swing ACE finds no body part for (it does nothing)" : string.Intern(strike.DamageType.ToString()), landed, landed ? (int)Math.Round(strike.Damage) : 0)
         {
             Critical = strike.IsCritical,
-            Part = landed ? strike.BodyPart.ToString() : string.Empty,
+            Part = landed ? string.Intern(strike.BodyPart.ToString()) : string.Empty,
             Working = working,
         };
     }

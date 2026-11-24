@@ -24,7 +24,11 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// <para>
 /// <b>The bars</b> (<c>SpellCastSubMenu::UpdateFromPlayerModule</c>, 11.6096 0x004C7160): the window holds eight tabs (<c>PostInit</c>, 11.6096 0x004C68F0, pairs page 0x100000AA to 0x100000B0 and 0x100005C3 with tab 0x100000A3 to 0x100000A9
 /// and 0x100005C2), one <see cref="Spellbook.SpellBars"/> bar each; the tab's item list 0x100000B6 shows the bar's spells in slot order from its first cell (<c>UIElement_ItemList::ItemList_AddSpellShortcut</c>, 0x004E4D30), each with its icon and its name from the SpellTable and the tooltip "name, new line,
-/// Double-click to cast this spell". Retail first drops the favourites the character no longer knows from its player module; Lifestone only leaves them out of the list (it writes nothing, <c>TODO(m3-spellcast-unknown-favourite)</c>).
+/// Double-click to cast this spell". Retail first drops the favourites the character no longer knows from its player module and tells the server (<c>RemoveSpellFromPlayerModule</c> 0x004C7000: RemoveSpellFavorite), for all eight
+/// bars at every description (<c>RecvNotice_PlayerDescReceived</c> 0x004C7590) and after a spell is removed (<c>RecvNotice_SpellRemoved</c> 0x004C75F0); Lifestone does the same, whether or not the window shows
+/// (<see cref="CleanUnknownFavourites"/>; retail gap S09 closes <c>m3-spellcast-unknown-favourite</c>). A spell the book knows but the SpellTable lacks is not removed (retail tests <c>IsSpellKnown</c>). The first nine cells of
+/// a bar show the digits 1 to 9 of the quickslot keys (<c>UpdateShortcutOverlays</c> 0x004C67D0, the spell list template's number child), the rest none. A double click on a spell in the spellbook adds it at the end of the
+/// open tab (<see cref="AddSpellToOpenTab"/>, <c>RecvNotice_AddSpellShortcut</c> 0x004C8660).
 /// Only the shown tab is built; a tab is built again when its bar (or how many of its spells the character knows) changed since it was built, when its page opens, or when the SpellTable arrives (the list waits for it, never a guess). A build
 /// writes in place (a cell already showing the right spell is left alone) and nothing here runs per frame except the one-shot poll while the SpellTable is missing. Readiness is the table's own
 /// (<see cref="IGameSessionView.SpellTableReady"/>), never a favourite's: a known favourite a loaded table lacks (a custom server's spell, the stand-in's probe id) is left out and named once, and the tab builds with the rest
@@ -94,6 +98,9 @@ public sealed class GameSpellcastingPanel : UiElement, IUiDragSourceOwner
 
     /// <summary>The number of tabs (and of favourite bars).</summary>
     public const int TabCount = 8;
+
+    /// <summary>How many of a bar's first cells show a quickslot digit: <c>SpellCastSubMenu::UpdateShortcutOverlays</c> (11.6096 0x004C67D0) numbers cells 0 to 8 and hides the rest (retail's code constant; the keymap binds the same nine, keys 1 to 9 of <see cref="SpellBarKeys"/>).</summary>
+    public const int NumberedCells = 9;
 
     /// <summary>The page element of each tab, in tab order.</summary>
     public static ImmutableArray<uint> PageIds { get; } = [0x100000AA, 0x100000AB, 0x100000AC, 0x100000AD, 0x100000AE, 0x100000AF, 0x100000B0, 0x100005C3];
@@ -308,10 +315,17 @@ public sealed class GameSpellcastingPanel : UiElement, IUiDragSourceOwner
             }
         }
 
-        context.Manager.Services.Log.Warn("retailui", "gmSpellcastingUI: TODO(m3-cast-untargeted) TODO(m3-cast-components) TODO(m3-cast-compat) TODO(m3-spellcast-selection-notice) TODO(m3-spellcast-endowment) TODO(m3-spellcast-unknown-favourite) TODO(m5-spellbar-drag-begin) TODO(m5-spellbar-refusal-line)");
+        context.Manager.Services.Log.Warn("retailui", "gmSpellcastingUI: TODO(m3-cast-untargeted) TODO(m3-cast-components) TODO(m3-cast-compat) TODO(m3-spellcast-selection-notice) TODO(m3-spellcast-endowment) TODO(m5-spellbar-drag-begin) TODO(m5-spellbar-refusal-line)");
         _keys = new SpellBarKeys(context.Manager, this);
         AttachDrag(context);
         SetCombatMode(context.Session.State.Self.Qualities.CombatMode);
+
+        // ACE sends the login description before PlayerCreate (Player.SendSelf, Player_Networking.cs), so it is applied before the gameplay screen builds this window; retail's sub-menus exist before
+        // RecvNotice_PlayerDescReceived (0x004C7590) and always clean at it. The cleanup the description would have run runs here once.
+        if (context.Session.State.Self.Spellbook.IsKnown)
+        {
+            CleanUnknownFavourites();
+        }
     }
 
     /// <summary>
@@ -512,6 +526,17 @@ public sealed class GameSpellcastingPanel : UiElement, IUiDragSourceOwner
         }
 
         BarEdits = [context.Session.Actions.RemoveSpellFavorite(drag.SpellId, from, ActionSource.Ui)];
+        RemovedFromMenu(from, drag.SpellId);
+    }
+
+    // SpellCastSubMenu::RemoveSpellFromMenu (11.6096 0x004C74E0): a spell taken off a bar by the player stops being that bar's selection (SetSelected(0)), whatever --retail-spellbook-delete says; only the
+    // UpdateFromPlayerModule path (a description or a removal from the book) keeps a stale id in retail.
+    private void RemovedFromMenu(int bar, uint spellId)
+    {
+        if (bar is >= 0 and < TabCount && _selected[bar] == spellId)
+        {
+            _selected[bar] = 0;
+        }
     }
 
     /// <summary>The window's messages (<c>ListenToElementMessage</c>, 11.6096 0x004C86A0): the cast button casts the selected spell; a tab change brings the new tab up to date.</summary>
@@ -661,6 +686,7 @@ public sealed class GameSpellcastingPanel : UiElement, IUiDragSourceOwner
         if (from >= 0 && from != bar && book.Bar(from).Contains(spell))
         {
             edits.Add(actions.RemoveSpellFavorite(spell, from, ActionSource.Ui));
+            RemovedFromMenu(from, spell);
         }
 
         var old = target.IndexOf(spell);
@@ -682,6 +708,7 @@ public sealed class GameSpellcastingPanel : UiElement, IUiDragSourceOwner
 
         edits.Add(actions.AddSpellFavorite(spell, index, bar, ActionSource.Ui));
         BarEdits = edits;
+        _selected[bar] = spell; // AddFavorite (0x004C7C50) selects the spell it added (SetSelected)
     }
 
     private int BarOf(UiItemList? list)
@@ -752,11 +779,92 @@ public sealed class GameSpellcastingPanel : UiElement, IUiDragSourceOwner
 
     private void OnSpellbookChanged(in SpellbookChanged change)
     {
+        if (change.Change is SpellbookChange.Description or SpellbookChange.Removed)
+        {
+            // RecvNotice_PlayerDescReceived (0x004C7590) and RecvNotice_SpellRemoved (0x004C75F0): UpdateFromPlayerModule for all eight bars, which drops the favourites the book does not know and tells the server.
+            CleanUnknownFavourites();
+        }
+
         // A description replaces the bars and the known spells; a learned spell changes the bars only when a favourite was waiting for it (a build compares the bar and how many of its spells are known, so the open tab is checked, the others when they open).
         if (Visible)
         {
             Refresh();
         }
+    }
+
+    /// <summary>The handles of the last <see cref="CleanUnknownFavourites"/> (retail gap S09; tests and play checks).</summary>
+    public IReadOnlyList<ActionHandle> FavouriteCleanups { get; private set; } = [];
+
+    /// <summary>
+    /// <c>SpellCastSubMenu::UpdateFromPlayerModule</c> (11.6096 0x004C7160), its first part, for all eight bars: every favourite the book does not know (<c>CACQualities::IsSpellKnown</c>) is taken off its bar and the server is told
+    /// (<c>RemoveSpellFromPlayerModule</c> 0x004C7000: GameAction 0x01E4 RemoveSpellFavorite {spell, bar}). Runs at every description and after a removal, whether or not the window shows; a spell the SpellTable lacks but the book
+    /// knows stays. Returns the sends.
+    /// </summary>
+    public IReadOnlyList<ActionHandle> CleanUnknownFavourites()
+    {
+        if (_context is not { } context)
+        {
+            return [];
+        }
+
+        var book = context.Session.State.Self.Spellbook;
+        if (!book.IsKnown)
+        {
+            return [];
+        }
+
+        List<ActionHandle>? sends = null;
+        for (var bar = 0; bar < TabCount; bar++)
+        {
+            foreach (var id in book.Bar(bar))
+            {
+                if (id != 0 && !book.Knows(id))
+                {
+                    (sends ??= []).Add(context.Session.Actions.RemoveSpellFavorite(id, bar, ActionSource.Ui));
+                }
+            }
+        }
+
+        FavouriteCleanups = sends ?? (IReadOnlyList<ActionHandle>)[];
+        return FavouriteCleanups;
+    }
+
+    /// <summary>
+    /// <c>gmSpellcastingUI::RecvNotice_AddSpellShortcut</c> (11.6096 0x004C8660), the spellbook's double click: <c>SpellCastSubMenu::AddFavorite(spell, -1, allowReplace 0)</c> (0x004C7C50) on the open tab. A spell the open bar
+    /// already holds is left where it is and nothing is sent (the empty list); otherwise one AddSpellFavorite goes out at the bar's count after the add (retail's <c>m_numSpells</c>; ACE clamps it to the end), and the spell is
+    /// selected (<c>SetSelected</c>). A spell the character does not know is refused before sending (ACE ignores it). Works while the window is hidden, as retail's sub-menus always exist.
+    /// </summary>
+    public IReadOnlyList<ActionHandle> AddSpellToOpenTab(uint spellId)
+    {
+        if (_context is not { } context || spellId == 0)
+        {
+            return [];
+        }
+
+        var tab = OpenTab;
+        var book = context.Session.State.Self.Spellbook;
+        var bar = book.Bar(tab);
+        if (bar.Contains(spellId))
+        {
+            return []; // AddFavorite with allowReplace 0: the bar already holds it, nothing moves
+        }
+
+        if (!book.Knows(spellId))
+        {
+            context.Manager.Services.Log.Info(UiElementManager.Category, "gmSpellcastingUI: spell " + spellId + " is not known; not added (" + UnknownSpellRefusal + ")");
+            return [];
+        }
+
+        var handle = context.Session.Actions.AddSpellFavorite(spellId, bar.Length + 1, tab, ActionSource.Ui);
+        BarEdits = [handle];
+        _selected[tab] = spellId;
+        if (Visible)
+        {
+            ApplySelection(tab);
+            UpdateCastButton();
+        }
+
+        return BarEdits;
     }
 
     private void OnCellSelected(int tab, UiItem cell)
@@ -786,8 +894,29 @@ public sealed class GameSpellcastingPanel : UiElement, IUiDragSourceOwner
 
         var tab = OpenTab;
         BuildTab(tab);
+        UpdateShortcutOverlays(tab);
         ApplySelection(tab);
         UpdateCastButton();
+    }
+
+    /// <summary>
+    /// <c>SpellCastSubMenu::UpdateShortcutOverlays</c> (11.6096 0x004C67D0): cells 0 to <see cref="NumberedCells"/> - 1 of the tab's list show their quickslot digit (never ghosted), every other cell none. Retail runs it after a bar
+    /// is rebuilt or added to and when the open tab changes (message 44); here at each refresh of the open tab. A template with no number child shows nothing, as retail's.
+    /// </summary>
+    private void UpdateShortcutOverlays(int tab)
+    {
+        if (_lists[tab] is not { } list)
+        {
+            return;
+        }
+
+        for (var i = 0; i < list.CellCount; i++)
+        {
+            if (list.CellAt(i) is { } cell)
+            {
+                cell.SetShortcutNumber(i < NumberedCells ? i : -1, false); // the image follows the cell's state (an empty slot box has its own array)
+            }
+        }
     }
 
     // SpellCastSubMenu::UpdateFromPlayerModule (11.6096 0x004C7160) for one tab: the bar's known spells in slot order, written in place.
@@ -909,7 +1038,8 @@ public sealed class GameSpellcastingPanel : UiElement, IUiDragSourceOwner
             return;
         }
 
-        if (_selected[tab] != 0 && !ShowsSpell(tab, _selected[tab]))
+        // Retail's UpdateFromPlayerModule ends with SetSelected(m_selectedSpellID) (0x004C66F0), which keeps an id no cell shows, so Cast sends a removed spell; Lifestone lets it go (--retail-spellbook-delete keeps it).
+        if (_selected[tab] != 0 && !ShowsSpell(tab, _selected[tab]) && (Manager.Services.RetailGlitches & UiRetailGlitches.SpellbookDelete) == 0)
         {
             _selected[tab] = 0;
         }

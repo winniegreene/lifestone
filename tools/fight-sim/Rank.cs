@@ -36,6 +36,15 @@ internal sealed record Verdict(
     /// <summary>Her chance of a fight against its own pack that is not won with her heals: a death or out of mana (NaN: not played).</summary>
     public double NotWonHealed => DiesPackHealed + OutOfManaPack;
 
+    /// <summary>dungeon-fit (kills --healed): the share of fights with her heals not won (dead, out of mana or stalled: <see cref="PackVerdict.NotWon"/>) with one to six on her at once; index 0 is one on her (null: not played).</summary>
+    public double[]? HealedNotWon { get; init; }
+
+    /// <summary>dungeon-fit (kills --healed): the share of those fights she died in, one to six on her (null: not played).</summary>
+    public double[]? HealedDies { get; init; }
+
+    /// <summary>dungeon-fit (kills --healed): the share of those fights she stood out of mana with some alive, one to six on her (null: not played).</summary>
+    public double[]? HealedOutOfMana { get; init; }
+
     /// <summary>Her chance of dying with one on her.</summary>
     public double Death1 => Death[0];
 
@@ -61,21 +70,27 @@ internal static partial class Ranking
     /// <summary>The fights of each pack size with her heals in rank (<c>--healed-fights</c>).</summary>
     public const int DefaultHealedFights = 300;
 
+    /// <summary>Her bolt against <paramref name="monster"/>: every bolt screened with a few casts, the best two sampled in full, the faster kill kept; null when she has none.</summary>
+    public static (Strike Strike, KillStats Kill)? Choose(Player her, Creature monster, IReadOnlyList<ACE.Server.Entity.Spell> bolts, Options options) => Bolts(her, monster, bolts, options, priced: false).Best;
+
+    /// <summary>Her bolt against <paramref name="monster"/> twice: the faster kill (<c>Best</c>, as <see cref="Choose"/>) and the client's war pick (<c>Pick</c>, what the fights with her heals cast); null when she has none.</summary>
+    public static ((Strike Strike, KillStats Kill)? Best, (Strike Strike, KillStats Kill)? Pick) ChooseBoth(Player her, Creature monster, IReadOnlyList<ACE.Server.Entity.Spell> bolts, Options options) => Bolts(her, monster, bolts, options, priced: true);
+
     /// <summary>
-    /// Her against <paramref name="monster"/>: her bolts screened with a few casts, the best two sampled in full; its attacks over the simulated stretch; with <paramref name="herFight"/>, the fights with her heals at
-    /// <paramref name="company"/> on her (the census's mean pack: the two whole sizes around it, taken in proportion, at most <see cref="MaxHealedPack"/>).
+    /// The bolts sampled in full: the faster kill of the screen's best two (<c>Best</c>), and the client's war pick (<c>Pick</c>, the lowest <see cref="InFightRules.KillPrice"/>); with <paramref name="priced"/> the screen's best by its price a
+    /// cast is sampled in full too when it is not one of the two.
     /// </summary>
-    public static Verdict Evaluate(Player her, Creature monster, IReadOnlyList<ACE.Server.Entity.Spell> bolts, Options options, double xpModifier, HerFight? herFight = null, double company = 0)
+    private static ((Strike Strike, KillStats Kill)? Best, (Strike Strike, KillStats Kill)? Pick) Bolts(Player her, Creature monster, IReadOnlyList<ACE.Server.Entity.Spell> bolts, Options options, bool priced)
     {
         var health = (int)monster.Health.MaxValue;
         var regen = Commands.RegenPerTick(monster);
         var screening = bolts.Select(b => Strikes.Of(her, monster, b, 200)).ToList();
         var screened = screening.OrderByDescending(s => s.DamagePerSecond).Take(2).ToList();
         // With her heals the fight bolts with the client's war pick (InFightRules.KillPrice): the screen's best by its price a cast is sampled in full too when it is not one of the two.
-        var priced = herFight is null ? null : screening.OrderByDescending(s => s.MeanPerCast * s.CastChance / Math.Max(1e-9, InFightRules.KillPrice(s.CastSeconds + options.CastOverhead, 1, s.ManaPerAttempt))).First();
+        var cheapest = !priced || screening.Count == 0 ? null : screening.OrderByDescending(s => s.MeanPerCast * s.CastChance / Math.Max(1e-9, InFightRules.KillPrice(s.CastSeconds + options.CastOverhead, 1, s.ManaPerAttempt))).First();
         (Strike Strike, KillStats Kill)? best = null;
         (Strike Strike, KillStats Kill)? pick = null;
-        foreach (var candidate in priced is null || screened.Any(s => s.Spell.Id == priced.Spell.Id) ? screened : [.. screened, priced])
+        foreach (var candidate in cheapest is null || screened.Any(s => s.Spell.Id == cheapest.Spell.Id) ? screened : [.. screened, cheapest])
         {
             var strike = Strikes.Of(her, monster, candidate.Spell, options.Casts);
             var kill = Commands.Kills(strike, health, regen, options.CastOverhead, 1500);
@@ -89,6 +104,20 @@ internal static partial class Ranking
                 pick = (strike, kill);
             }
         }
+
+        return (best, pick);
+    }
+
+    /// <summary>
+    /// Her against <paramref name="monster"/>: her bolts screened with a few casts, the best two sampled in full; its attacks over the simulated stretch; with <paramref name="herFight"/>, the fights with her heals at
+    /// <paramref name="company"/> on her (the census's mean pack: the two whole sizes around it, taken in proportion, at most <see cref="MaxHealedPack"/>).
+    /// </summary>
+    /// <param name="healedSizes">dungeon-fit (kills --healed): with <paramref name="herFight"/>, the fights with her heals at one to this many on her too (<see cref="Verdict.HealedNotWon"/>; 0: none).</param>
+    public static Verdict Evaluate(Player her, Creature monster, IReadOnlyList<ACE.Server.Entity.Spell> bolts, Options options, double xpModifier, HerFight? herFight = null, double company = 0, int healedSizes = 0)
+    {
+        var health = (int)monster.Health.MaxValue;
+        var regen = Commands.RegenPerTick(monster);
+        var (best, pick) = Bolts(her, monster, bolts, options, priced: herFight is not null);
 
         var blows = Blows.Sample(monster, her, options.Fights, options.FightSeconds, applyDebuffs: true);
         var herHealth = (int)her.Health.MaxValue;
@@ -118,16 +147,37 @@ internal static partial class Ranking
             (diesHealed, outOfMana) = PackVerdict.Between(atLow, atHigh, size);
         }
 
+        double[]? healedNotWon = null, healedDies = null, healedDry = null;
+        if (herFight is not null && healedSizes > 0)
+        {
+            // dungeon-fit: one to healedSizes on her with her heals, the client's war pick and the same sampled attacks (one she cannot bolt is a fight never won).
+            healedNotWon = new double[healedSizes];
+            healedDies = new double[healedSizes];
+            healedDry = new double[healedSizes];
+            var foe = pick is null ? null : FoeFight.Of(herFight, monster, pick.Value.Strike, blows);
+            var fights = options.HealedFights ?? DefaultHealedFights;
+            for (var n = 1; n <= healedSizes; n++)
+            {
+                var verdict = foe is null ? null : InFight.Run(herFight, Enumerable.Repeat(foe, n).ToList(), FightMode.Heals, fights, 20261119 + n);
+                (healedNotWon[n - 1], healedDies[n - 1], healedDry[n - 1]) = verdict is null ? (1.0, 1.0, 0.0) : (verdict.NotWon, verdict.Dies, verdict.OutOfMana);
+            }
+        }
+
         return new Verdict(
             monster.WeenieClassId, monster.Name, monster.Level ?? 0, health, monster.GetEffectiveMagicDefense(), (monster.XpOverride ?? 0) * xpModifier, best?.Strike.Spell.Name ?? "none",
             best?.Strike.LandChance ?? 0, best?.Kill.MeanCasts ?? double.PositiveInfinity, best?.Kill.MeanSeconds ?? double.PositiveInfinity, best?.Kill.MeanMana ?? double.PositiveInfinity, blows.DamagePerSecond, loss1,
-            blows.Blows.Select(b => b.Damage).DefaultIfEmpty(0).Max(), monster.Biota.PropertiesSpellBook is { Count: > 0 }, death, blows.Notes, diesHealed, outOfMana);
+            blows.Blows.Select(b => b.Damage).DefaultIfEmpty(0).Max(), monster.Biota.PropertiesSpellBook is { Count: > 0 }, death, blows.Notes, diesHealed, outOfMana)
+        {
+            HealedNotWon = healedNotWon,
+            HealedDies = healedDies,
+            HealedOutOfMana = healedDry,
+        };
     }
 
     /// <summary>The rank command.</summary>
     public static int Run(Options options)
     {
-        var her = World.RestoreHer(options.Her, options.Wield, options.Bars);
+        var her = World.RestoreHer(options);
         var bolts = Strikes.BoltsOf(her);
         if (bolts.Count == 0)
         {
@@ -380,7 +430,7 @@ internal static partial class Ranking
     private static string Clip(string text, int width) => text.Length <= width ? text : text[..(width - 1)] + "~";
 
     /// <summary>What a creature's fights must leave of her as they found it: her three maximums and how many enchantments she holds.</summary>
-    private static (uint Health, uint Stamina, uint Mana, int Enchantments) HerState(Player her) =>
+    internal static (uint Health, uint Stamina, uint Mana, int Enchantments) HerState(Player her) =>
         (her.Health.MaxValue, her.Stamina.MaxValue, her.Mana.MaxValue, her.Biota.PropertiesEnchantmentRegistry?.Count ?? 0);
 
     /// <summary>A share in percent, or "-" when it was not played.</summary>

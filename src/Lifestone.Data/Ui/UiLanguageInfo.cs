@@ -29,6 +29,34 @@ public sealed record UiLanguageInfo(
     /// <summary>The LanguageInfo's DID.</summary>
     public const uint DataId = 0x41000000u;
 
+    /// <summary>Whether 0 is singular (LanguageInfo's <c>isZeroSingular</c>; retail-gap S15, the meta-language's <c>1</c> flag).</summary>
+    public bool IsZeroSingular { get; init; }
+
+    /// <summary>Whether 1 is singular (<c>isOneSingular</c>).</summary>
+    public bool IsOneSingular { get; init; } = true;
+
+    /// <summary>Whether -1 is singular (<c>isNegativeOneSingular</c>).</summary>
+    public bool IsNegativeOneSingular { get; init; }
+
+    /// <summary>Whether a number above 1 is singular (<c>isTwoOrMoreSingular</c>).</summary>
+    public bool IsTwoOrMoreSingular { get; init; }
+
+    /// <summary>Whether a number below -1 is singular (<c>isNegativeTwoOrLessSingular</c>).</summary>
+    public bool IsNegativeTwoOrLessSingular { get; init; }
+
+    /// <summary>
+    /// <c>CLanguageInfoInterface::IsNumberSingular</c> (11.6096 0x00422160): 0, 1 and -1 by their own flags, a number above 1 by <see cref="IsTwoOrMoreSingular"/>, one below -1 by
+    /// <see cref="IsNegativeTwoOrLessSingular"/>. The meta-language's <c>StringTableMetaLanguage::IsNumberSingular</c> (0x0067C7C0) asks it when a LanguageInfo is loaded.
+    /// </summary>
+    public bool IsNumberSingular(int number) => number switch
+    {
+        0 => IsZeroSingular,
+        1 => IsOneSingular,
+        -1 => IsNegativeOneSingular,
+        > 1 => IsTwoOrMoreSingular,
+        _ => IsNegativeTwoOrLessSingular,
+    };
+
     /// <summary>Reads LanguageInfo 0x41000000.</summary>
     /// <exception cref="InvalidDataException">The language dat does not hold it.</exception>
     public static UiLanguageInfo Load(DatSet dats)
@@ -42,7 +70,14 @@ public sealed record UiLanguageInfo(
 
         return new UiLanguageInfo(
             info.Base, info.NumDecimalDigits, info.LeadingZero, info.GroupingSize, info.Numerals.Value, info.DecimalSeperator.Value,
-            info.GroupingSeperator.Value, info.NegativeNumberFormat.Value);
+            info.GroupingSeperator.Value, info.NegativeNumberFormat.Value)
+        {
+            IsZeroSingular = info.IsZeroSingular,
+            IsOneSingular = info.IsOneSingular,
+            IsNegativeOneSingular = info.IsNegativeOneSingular,
+            IsTwoOrMoreSingular = info.IsTwoOrMoreSingular,
+            IsNegativeTwoOrLessSingular = info.IsNegativeTwoOrLessSingular,
+        };
     }
 
     /// <summary>
@@ -53,25 +88,65 @@ public sealed record UiLanguageInfo(
     /// <c>0x</c>, and a negative number goes through <see cref="NegativeNumberFormat"/>.
     /// </summary>
     /// <exception cref="InvalidDataException">The base is not above 1 or has no numerals (retail returns an empty string; a loud stub here).</exception>
-    public string FormatInteger(long value)
+    public string FormatInteger(long value) => Format((double)value, 0, value < 0, retailCarry: true);
+
+    /// <summary>
+    /// <c>StringInfoDataHelper::NumToString</c> (11.6096 0x0042F4A0) for a number with <paramref name="precision"/> decimals, as
+    /// <c>Double_StringInfoData::ToString</c> (11.6096 0x0042F9D0) calls it: grouping on, the language's base, the decimal
+    /// separator before the units digit's lower neighbour (docs/retail-ui.md section 23.23).
+    /// </summary>
+    /// <param name="value">The number.</param>
+    /// <param name="precision">The decimals shown (0 to 20).</param>
+    /// <param name="retailCarry">
+    /// Retail's digits: each digit is rounded on its own, so a value that rounds up into a new top digit loses that digit (9.6 at
+    /// precision 0 reads "0"). Off (the default), the value is first rounded to <paramref name="precision"/>, so 9.6 reads "10".
+    /// An integer reads the same both ways.
+    /// </param>
+    /// <exception cref="InvalidDataException">
+    /// The base is not above 1, has no numerals, or the precision is outside 0 to 20; the number needs more than <see cref="MaxCharacters"/> characters
+    /// (retail returns an empty string for all of these; a loud stub here); or the value is not finite (retail's loop would never end).
+    /// </exception>
+    public string FormatNumber(double value, int precision, bool retailCarry = false) => Format(value, precision, value < 0.0, retailCarry);
+
+    /// <summary>
+    /// The most digits and separators <c>NumToString</c> (11.6096 0x0042F4A0) writes: its buffer holds 64 characters, it fills from index 62 down, and it
+    /// returns an empty string when index 0 is reached before the number ends.
+    /// </summary>
+    public const int MaxCharacters = 62;
+
+    private string Format(double value, int precision, bool negative, bool retailCarry)
     {
-        if (Base <= 1 || Numerals.Length < Base)
+        if (!double.IsFinite(value))
         {
-            throw new InvalidDataException(
-                $"TODO(retailui-data): LanguageInfo base {Base} with {Numerals.Length} numerals cannot format a number (NumToString returns an empty string).");
+            throw new InvalidDataException($"TODO(retailui-data): NumToString cannot format {value}: it is not a finite number.");
         }
 
-        var absVal = Math.Abs((double)value);
+        if (Base <= 1 || Numerals.Length < Base || precision is < 0 or > 20)
+        {
+            throw new InvalidDataException(
+                $"TODO(retailui-data): LanguageInfo base {Base} with {Numerals.Length} numerals cannot format a number at precision {precision} (NumToString returns an empty string).");
+        }
+
+        var absVal = Math.Abs(value);
+        if (!retailCarry)
+        {
+            // The fix for the dropped carry: round to the precision first, so every digit below is exact and none rounds up.
+            var scale = Math.Pow(Base, precision);
+            absVal = Math.Floor((absVal * scale) + 0.5) / scale;
+        }
+
         var limit = absVal < 1.0 ? 1.0 : absVal;
         var remaining = absVal;
-        var place = 1.0;
+        var exponent = -precision;
+        var place = Math.Pow(Base, exponent);
         var digits = new StringBuilder();
         var count = 0;
         while (true)
         {
-            var digit = (int)((ulong)((Math.Pow(Base, -(double)count) * remaining) + 0.5) % (ulong)Base);
+            var digit = (int)((ulong)((Math.Pow(Base, -(double)exponent) * remaining) + 0.5) % (ulong)Base);
             digits.Insert(0, Numerals[digit]);
             count++;
+            exponent++;
             remaining -= digit * place;
             place *= Base;
             if (place > limit && (!LeadingZero || count >= NumDecimalDigits))
@@ -79,14 +154,24 @@ public sealed record UiLanguageInfo(
                 break;
             }
 
-            if (GroupingSize > 0 && count % GroupingSize == 0)
+            if (digits.Length >= MaxCharacters)
+            {
+                throw new InvalidDataException(
+                    $"TODO(retailui-data): {value} at precision {precision} needs more than {MaxCharacters} characters (NumToString returns an empty string).");
+            }
+
+            if (exponent > 0 && GroupingSize > 0 && exponent % GroupingSize == 0)
             {
                 digits.Insert(0, GroupingSeparator);
+            }
+            else if (exponent == 0)
+            {
+                digits.Insert(0, DecimalSeparator);
             }
         }
 
         var text = digits.ToString();
-        if (value < 0)
+        if (negative)
         {
             var at = NegativeNumberFormat.IndexOf("%s", StringComparison.Ordinal);
             return at < 0

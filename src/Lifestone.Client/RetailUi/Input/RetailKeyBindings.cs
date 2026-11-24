@@ -11,10 +11,8 @@ namespace Lifestone.Client.RetailUi.Input;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Merging</b> re-expresses <c>CInputManager_WIN32::AddKeyMap</c> (11.4186 0x006864C0, 11.6096 0x00687510) over
-/// <c>CMasterInputMap::Merge</c> (11.4186 0x0068F6F0, 11.6096 0x00690640): the maps' bindings and meta keys are
-/// combined, a later map's binding replacing an earlier one with the same map, control, meta keys and activation. The
-/// two retail maps list the same devices in the same order (keyboard 0, mouse 1).
+/// <b>Merging</b> is the live key map's (<see cref="RetailMasterInputMap"/>, retail's <c>CMasterInputMap::Merge</c>, 11.6096 0x00690640); this table only searches it. Built
+/// from bindings of any source, a later binding replaces an earlier one with the same map, control, meta keys and activation (Lifestone's own maps are added that way, <see cref="With"/>).
 /// </para>
 /// <para>
 /// <b>Matching</b> re-expresses <c>CInputMap::ActionBindingList::FindBestMatch</c> (11.4186 0x0068D460, 11.6096
@@ -80,7 +78,9 @@ public sealed class RetailKeyBindings
     public IReadOnlyList<RetailBinding> Bindings { get; }
 
     /// <summary>
-    /// Retail's bindings from <paramref name="dats"/>: the engine map (KEYMAP 1) then the game map (KEYMAP 0x10000001),
+    /// Retail's bindings from <paramref name="dats"/> with no key map file: the live map <c>gmClient::InitKeymap</c> (11.6096 0x00402FE0) builds, the game map (KEYMAP 0x10000001)
+    /// then the engine map (KEYMAP 1) merged in with retail's refusal rule (<see cref="RetailMasterInputMap.Defaults"/>; docs/retail-ui.md section 21.8.2: a control
+    /// bound in two conflicting input maps keeps the first, so Alt+1 to Alt+4 toggle the floating chat windows of map 0x10000009 and not quickslots 10 to 13 of map 0x1000000C),
     /// and the action map's toggle types.
     /// </summary>
     public static RetailKeyBindings Load(DatSet dats)
@@ -89,11 +89,32 @@ public sealed class RetailKeyBindings
         var engine = RetailKeyMap.Load(dats, EngineKeyMapEnum);
         var game = RetailKeyMap.Load(dats);
         var actions = RetailActionMap.Load(dats);
-        return new RetailKeyBindings(engine.Bindings.Concat(game.Bindings), engine.MetaKeys.Concat(game.MetaKeys), Toggle);
-
-        RetailToggleType Toggle(uint map, uint action) =>
-            actions.TryGetAction(map, action, out var a) ? a.Toggle : RetailToggleType.Invalid;
+        return FromMap(RetailMasterInputMap.Defaults(game, engine, ConflictsOf(actions)), ToggleFunction(actions));
     }
+
+    /// <summary>The search table of a live key map (<paramref name="map"/>'s bindings and meta keys in its order).</summary>
+    public static RetailKeyBindings FromMap(RetailMasterInputMap map, Func<uint, uint, RetailToggleType>? toggles)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        return new RetailKeyBindings(map.ToBindings(), map.MetaKeys, toggles);
+    }
+
+    /// <summary>The action map's toggle type of (map, action), <see cref="RetailToggleType.Invalid"/> for an action it lacks.</summary>
+    public static Func<uint, uint, RetailToggleType> ToggleFunction(RetailActionMap actions)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        return (map, action) => actions.TryGetAction(map, action, out var a) ? a.Toggle : RetailToggleType.Invalid;
+    }
+
+    /// <summary>The action map's conflict lists (<c>ActionMap::GetConflictingInputMaps</c>, 11.6096 0x00685F30) as a function; a map it does not list conflicts with nothing.</summary>
+    public static Func<uint, IReadOnlyList<uint>> ConflictsOf(RetailActionMap actions)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        return map => actions.ConflictingInputMaps.TryGetValue(map, out var list) ? list : [];
+    }
+
+    /// <summary>The toggle function these bindings were made with (null for none).</summary>
+    public Func<uint, uint, RetailToggleType> Toggles => _toggles;
 
     /// <summary>
     /// These bindings plus <paramref name="extra"/> (Lifestone's own maps, for example <c>LifestoneHotkeys.Bindings</c>), as a new set: a later binding replaces an earlier one with the same map,

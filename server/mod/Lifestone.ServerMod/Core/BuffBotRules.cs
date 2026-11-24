@@ -56,12 +56,31 @@ internal readonly record struct BuffBotWaypoint(uint Cell, float X, float Y, flo
 /// time (a fizzle every 270 casts), costs about 18 mana after Mana Conversion (a round of 28 about 500, which 900 covers once with room and ACE regenerates in about 20 minutes), and burns about 0.47 Prismatic
 /// Tapers (four slots at 0.15 x 1.0 x 300/380) and 0.0036 Platinum Scarabs: about 13 tapers a round.</para>
 /// </remarks>
+/// <summary>M6 item 17 R6: what the keeper does with the stand-in at a look (<see cref="BuffBotRules.KeepNow"/>).</summary>
+internal enum BuffBotKeep
+{
+    /// <summary>Nothing changes.</summary>
+    Nothing,
+
+    /// <summary>Place the stand-in.</summary>
+    Place,
+
+    /// <summary>Take the stand-in off: the real bot is online.</summary>
+    TakeOff,
+}
+
 internal static class BuffBotRules
 {
-    /// <summary>The environment variable that keeps the bot out of the world, read once when the world opens.</summary>
+    /// <summary>
+    /// The environment variable that places the stand-in, read once when the world opens. M6 item 17 (the owner's ruling of 2026-11-22: retire the stand-in): the stand-in is out unless it says <see cref="On"/>; the buff bot is the real
+    /// Koji, a player on the buffbot account whose own client runs his day (<c>--scenario=bot-run</c>).
+    /// </summary>
     public const string EnvironmentVariable = "LIFESTONE_BUFF_BOT";
 
-    /// <summary>The value that keeps the bot out.</summary>
+    /// <summary>The value that places the stand-in again (the old default, as a flag restores retail's way).</summary>
+    public const string On = "on";
+
+    /// <summary>The value that kept the stand-in out when it was placed by default (still read as out, as every value but <see cref="On"/>).</summary>
     public const string Off = "off";
 
     /// <summary>
@@ -74,7 +93,7 @@ internal static class BuffBotRules
     /// What the bot wears (D126: a Sho in Koujia armour): the Koujia Breastplate 6003, Sleeves 6005 and Leggings 6004, with the body's own Kasa 5901 and Gloves 121. His feet are bare until slice S4
     /// settles the look.
     /// </summary>
-    public static IReadOnlyList<uint> Worn { get; } = [6003, 6005, 6004, 5901, 121];
+    public static IReadOnlyList<uint> Worn => BuffBotWire.Worn;
 
     /// <summary>The seconds between two looks at whether the bot stands in the world.</summary>
     public const double LookSeconds = 2.0;
@@ -96,34 +115,34 @@ internal static class BuffBotRules
     public const double ManaRate = 1.0;
 
     /// <summary>The Prismatic Taper's weenie (the foci formula's taper, component 188).</summary>
-    public const uint TaperWcid = 20631;
+    public const uint TaperWcid = BuffBotWire.TaperWcid;
 
     /// <summary>The taper's plural name, for the out-of line.</summary>
-    public const string TaperName = "Prismatic Tapers";
+    public const string TaperName = BuffBotWire.TaperName;
 
     /// <summary>The Platinum Scarab's plural name.</summary>
-    public const string ScarabName = "Platinum Scarabs";
+    public const string ScarabName = BuffBotWire.ScarabName;
 
     /// <summary>The owner's restock line (2026-11-14): under this many tapers, with no round in hand, the bot goes to the shop.</summary>
-    public const int RestockUnder = 100;
+    public const int RestockUnder = BuffBotWire.RestockUnder;
 
     /// <summary>The tapers a trip buys up to: one stack (the climber's own keep).</summary>
-    public const int RestockTo = 1000;
+    public const int RestockTo = BuffBotWire.RestockTo;
 
     /// <summary>The Platinum Scarabs the bot keeps for its own casting (about 0.1 a round: a hundred rounds); it sells those over this at the shop.</summary>
-    public const int ScarabKeep = 10;
+    public const int ScarabKeep = BuffBotWire.ScarabKeep;
 
     /// <summary>The seconds after a round before it leaves (the owner, 2026-11-14: they give the customer time to finish).</summary>
-    public const double LeaveDelaySeconds = 10;
+    public const double LeaveDelaySeconds = BuffBotWire.LeaveDelaySeconds;
 
     /// <summary>The seconds after a failed trip before another is tried.</summary>
-    public const double RetryTripSeconds = 600;
+    public const double RetryTripSeconds = BuffBotWire.RetryTripSeconds;
 
     /// <summary>Archmage Cindrue's object id in Holtburg (weenie 2304, cell 0xA9B4011B: the profiles' vendor row; she sells the Prismatic Taper and buys spell components).</summary>
-    public const uint CindrueGuid = 0x7A9B4033;
+    public const uint CindrueGuid = BuffBotWire.CindrueGuid;
 
     /// <summary>Her weenie.</summary>
-    public const uint CindrueWcid = 2304;
+    public const uint CindrueWcid = BuffBotWire.CindrueWcid;
 
     /// <summary>The metres within which a walk's point counts as reached.</summary>
     public const float ArriveMetres = 1.0f;
@@ -142,7 +161,7 @@ internal static class BuffBotRules
         new(0xA9B40036, 148.19f, 131.28f, 66.0f),
         new(0xA9B40118, 148.65f, 131.74f, 66.0f),
         new(0xA9B40117, 149.25f, 132.34f, 66.0f),
-        new(0xA9B40117, 152.3f, 132.5f, 66.0f),
+        new(BuffBotWire.ShopCell, BuffBotWire.ShopX, BuffBotWire.ShopY, BuffBotWire.ShopZ), // the shared stop point (M6 item 17: the real bot walks to it too)
     ];
 
     /// <summary>The key a hook stamps: the prefix of every key.</summary>
@@ -158,9 +177,9 @@ internal static class BuffBotRules
     /// <summary>The key of a give's hook.</summary>
     public const string GiveKey = HookPrefix + "give";
 
-    /// <summary>True unless the variable says <see cref="Off"/> (ignoring case and the spaces at its ends).</summary>
+    /// <summary>M6 item 17 (the owner's ruling of 2026-11-22: retired): true only when the variable says <see cref="On"/> (ignoring case and the spaces at its ends); not set, the stand-in is not placed.</summary>
     /// <param name="value">The variable's value, or null when it is not set.</param>
-    public static bool IsOn(string? value) => !string.Equals(value?.Trim(), Off, StringComparison.OrdinalIgnoreCase);
+    public static bool IsOn(string? value) => string.Equals(value?.Trim(), On, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// True when the bot is to be placed now: it does not stand in the world (never placed, or destroyed with its landblock: ACE destroys an unsaved object when the block unloads, Entity/Landblock.cs
@@ -169,6 +188,18 @@ internal static class BuffBotRules
     /// <param name="stands">The bot stands in the world.</param>
     /// <param name="playerOnBlock">A player is on <see cref="BuffBotWire.Landblock"/>.</param>
     public static bool PlaceNow(bool stands, bool playerOnBlock) => !stands && playerOnBlock;
+
+    /// <summary>
+    /// M6 item 17 R6 (m6-plan.md section 3.3, D141): the stand-in yields to the real bot. While a player of the bot's name is online (the real Koji, on his own account: ACE's <c>PlayerManager.GetOnlinePlayer(string)</c>,
+    /// PlayerManager.cs 358-375 @95ef426d), the stand-in is not placed, and one that stands is taken off once its day is idle, so no round, credit or trip it has in hand is cut; when he is offline, the stand-in is
+    /// placed as before (<see cref="PlaceNow"/>). Two characters of one name never answer together.
+    /// </summary>
+    /// <param name="stands">The stand-in stands in the world (or is being placed).</param>
+    /// <param name="playerOnBlock">A player is on <see cref="BuffBotWire.Landblock"/>.</param>
+    /// <param name="realOnline">A player of <see cref="BuffBotWire.Name"/> is online.</param>
+    /// <param name="idle">The stand-in's day is idle (<c>BuffBotPhase.Idle</c>: no round, no trip).</param>
+    public static BuffBotKeep KeepNow(bool stands, bool playerOnBlock, bool realOnline, bool idle) =>
+        realOnline ? (stands && idle ? BuffBotKeep.TakeOff : BuffBotKeep.Nothing) : PlaceNow(stands, playerOnBlock) ? BuffBotKeep.Place : BuffBotKeep.Nothing;
 
     /// <summary>The bot's emote answers, in ACE's matching order: each profile's words, the credit word, the help word, the fallback for any other text, and the give of the fee's ware.</summary>
     public static IReadOnlyList<BuffBotAnswer> Answers()

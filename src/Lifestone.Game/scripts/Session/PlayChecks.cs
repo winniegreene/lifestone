@@ -72,7 +72,7 @@ public sealed partial class PlayChecks : Node
         HoldEntry = true, // g4 live-gate fix 3: the server answers as a live one does, EnterAfter seconds after the retail character list is on the screen (docs/session.md section 27)
         EnterAfter = 0.2, // M3 1.2 s5: the plan's rehearsal: Enter 0.2 s after the list, so the arrival lands while the shell is still warming (was 0.1)
         UnhideAfter = 20.0,
-        Stats = new StandInPlayerStats { Enchantments = StandInPlayerStats.LiveShapedEnchantments(), Level = 1, TotalExperience = 2_000_000, AvailableExperience = 2_000_000, Spells = StandInPlayerStats.ProbeSpells(), SpellbookFilters = StandInPlayerStats.ProbeSpellbookFilters, ExtraEnchantments = StandInPlayerStats.ProbeEnchantments() }, // M3 2.2 fix B: the probe spellbook (R5) and a harmful enchantment and a vitae (R6) on either path, synthetic or replayed; // level and experience: placeholders the raise check spends; // the live gate's PlayerDescription shape: 138 enchantments with layered duplicates (docs/session.md section 27)
+        Stats = new StandInPlayerStats { Enchantments = StandInPlayerStats.LiveShapedEnchantments(), Level = 1, TotalExperience = 2_000_000, AvailableExperience = 2_000_000, Spells = StandInPlayerStats.ProbeSpells(), SpellbookFilters = StandInPlayerStats.ProbeSpellbookFilters, ExtraEnchantments = StandInPlayerStats.ProbeEnchantments(), Gender = 1, HeritageGroup = 1, Age = 93_784 }, // retail-gap S15: male Aluvian, the human setup's, and 1 day 2 hours 3 minutes 4 seconds played (placeholders); M3 2.2 fix B: the probe spellbook (R5) and a harmful enchantment and a vitae (R6) on either path, synthetic or replayed; // level and experience: placeholders the raise check spends; // the live gate's PlayerDescription shape: 138 enchantments with layered duplicates (docs/session.md section 27)
         Recorded = FindRecorded(), // M3 1.2 s5: the live-shaped rehearsal: a recorded PlayerDescription from cache/sessions when one exists, else the synthetic one above
         Teleports = [new StandInTeleport(4.0, AcademyCell, AcademyOrigin)],
         Objects =
@@ -94,6 +94,8 @@ public sealed partial class PlayChecks : Node
         Sounds = [new StandInSound(1.2, 0, (uint)DatReaderWriter.Enums.Sound.EnchantUp, 0.75f)], // M3 1.3 s0: one F750 on the player (a type the human SoundTable maps), right behind it
         VitalUpdates = [new StandInVitalUpdate(2.0, 2, 41), .. ManaTopUps()], // g3a: the current health 52 of 75 becomes 41 (PrivateUpdateAttribute2ndLevel) two seconds after the unhide; M5 1 K2: the mana top-ups (below)
         Items = StandInServer.WithKey(), // M5 6 k1: Pyreal and the stand-in key (the chest row spawns it with the tools' item request)
+        Contracts = Lifestone.Client.Session.StandIn.StandInContract.Placeholders, // quest page e1: four placeholder trackers, so the offline shell's Contracts tab has rows (TODO(quest-standin-contracts))
+        Titles = Lifestone.Client.Session.StandIn.StandInTitles.Placeholders, // retail-gap S15: two placeholder titles, so the offline shell's titles tab has rows (TODO(s15-standin-titles))
         LogOffDelay = 6.0, // longer than retail's 3 s wait and the transition's collapse, so portal space's logoff tunnel is up before the character list returns
     };
 
@@ -1088,34 +1090,25 @@ public sealed partial class PlayChecks : Node
                 await Frames(2);
             }
 
-            // One press of the message's OK, no retry: a click that does not register fails the check that follows (review R2). okPresses is reported in that check's line.
-            var okPresses = 0;
-            async Task PressOk(Lifestone.Client.RetailUi.Core.UiElement? message)
-            {
-                if (message is not null && ReferenceEquals(Dialog(), message) && message.GetChildRecursive(Lifestone.Client.RetailUi.Dialogs.UiMessageDialog.OkButton) is { } ok)
-                {
-                    okPresses++;
-                    await Press(ok);
-                }
-            }
-
             Lifestone.Client.RetailUi.Core.UiElement? Dialog() => uiManager.Dialogs.OpenDialogs.FirstOrDefault();
             string DialogText(Lifestone.Client.RetailUi.Core.UiElement? dialog) => (dialog?.GetChildRecursive(Lifestone.Client.RetailUi.Dialogs.UiDialog.TextElement) as Lifestone.Client.RetailUi.Text.UiTextElement)?.Text ?? "";
 
             Check("the-panel-host-is-hidden-at-login-and-the-toolbar-is-built", !panelHost.IsOpen && shell.Placeholders.All(p => p is not ("toolbar" or "panels" or "indicators")), $"open={panelHost.IsOpen} placeholders=[{string.Join(", ", shell.Placeholders)}]");
 
-            // One press of a panel button whose page no slice builds (the map; the inventory is b1's) opens the retail message ("Not in Lifestone M3"); its OK closes it.
-            if (shell.Root!.GetChildRecursive(0x1000019A) is { } mapButton)
+            // One press of the social button opens the social page (12: the squelch, allegiance, fellowship and friends tabs, docs/retail-ui.md sections 23.17 and 23.18), with no message; a second press closes it.
+            // Every page is built, so no toolbar button opens the NotInM3 message any more (GamePanelsTests pins the empty list). The page is closed by the host's toggle, the path its button takes, as the
+            // options rows below do: an open page may lie over the toolbar's buttons.
+            if (shell.Root!.GetChildRecursive(0x10000197) is { } socialButton)
             {
-                await Press(mapButton);
-                var message = Dialog();
-                var text = DialogText(message);
-                Check("the-map-button-opens-the-not-in-m3-message", text == Lifestone.Client.RetailUi.Dialogs.NotInM3.Prefix + "Map" && !panelHost.IsOpen, $"dialog='{text}' host_open={panelHost.IsOpen}");
+                await Press(socialButton);
+                await Frames(4);
+                var socialShown = panelHost.IsOpen && panelHost.CurrentPanel == 12 && panelHost.ElementFor(12)?.Visible == true;
+                Check("the-social-button-opens-the-social-page", socialShown && Dialog() is null, $"host_open={panelHost.IsOpen} panel={panelHost.CurrentPanel} page_visible={panelHost.ElementFor(12)?.Visible} dialog='{DialogText(Dialog())}'");
                 await Frames(40);
-                SaveReviewFrame("04-shell-toolbar-and-message");
-                await PressOk(message);
+                SaveReviewFrame("04-shell-toolbar-and-message"); // the frame's name is ShellFramesPlan's; it now shows the social page over the shell
+                await ClosePanelAsync(shell, 12);
 
-                Check("the-message-closes-with-ok", Dialog() is null && okPresses == 1, $"open_dialogs={uiManager.Dialogs.OpenDialogs.Count()} ok_presses={okPresses}");
+                Check("the-social-page-closes-with-its-toggle", !panelHost.IsOpen && Dialog() is null, $"host_open={panelHost.IsOpen} panel={panelHost.CurrentPanel} open_dialogs={uiManager.Dialogs.OpenDialogs.Count()}");
             }
 
             // The combat buttons change the combat mode since M3 3.2 (PlayChecks.PanelC1.cs judges them); a press here would leave the stand-in in melee mode for the checks after.
@@ -1166,7 +1159,8 @@ public sealed partial class PlayChecks : Node
                 await Frames(4);
                 SaveReviewFrame("07-options-side-by-side-vitals");
                 Check("the-side-by-side-option-swaps-the-vitals-window", optionsShown && !sideBeforePress && options.SideBySideVitals && shell.SideBySideVitals!.Visible && !shell.StackedVitals!.Visible, $"options_shown={optionsShown} before={sideBeforePress} now={options.SideBySideVitals} side_visible={shell.SideBySideVitals?.Visible} stacked_visible={shell.StackedVitals?.Visible}");
-                // M5 6 u1 (D32) ended the ghosting: an option Lifestone builds no effect for is still settable, Apply sends both words, and the stand-in (M5 6 k1) stores them and answers nothing, as ACE does.
+                // An option Lifestone builds no effect for is still settable: its change waits for the next 0x01A1 save (CPlayerModule::SaveToServer 11.6096 0x0059B670), and the stand-in stores the
+                // block's words and answers nothing, as ACE does.
                 // The first option with no client effect that the open (Character) tab shows after scrolling to it.
                 Lifestone.Client.RetailUi.Options.UiOptionCheckbox? plainBox = null;
                 foreach (var candidate in optionsPanel.Boxes.Where(static b => b.Option is { Honoured: false }))
@@ -1190,10 +1184,25 @@ public sealed partial class PlayChecks : Node
                 }
 
                 await Frames(4);
-                var storedWords = _host.StandIn?.StoredOptions;
+                // This Apply's block carries the side-by-side change that waited; the plain option is the player's at once and waits for the next save, as
+                // PlayerOptionPage::SaveCurrentValues (11.6096 0x004F3370) calls CPlayerModule::SaveToServer (0x0059B670) before the page's own sets.
+                var plainOption = plainBox.Option!;
                 var heldWords = (session.State.Self.Qualities.CharacterOptions1, session.State.Self.Qualities.CharacterOptions2);
+                // The Apply's block holds the plain option at its value before the press: the held words with its bit flipped back.
+                var heldBeforePlain = plainOption.Word == 1 ? (heldWords.Item1 ^ plainOption.Mask, heldWords.Item2) : (heldWords.Item1, heldWords.Item2 ^ plainOption.Mask);
+                var storedAtApply = _host.StandIn?.StoredOptions;
+                var sendsAtApply = options.SendCount;
+                var waitingAtApply = options.Unsaved;
+                options.SaveToServer(force: false);
+                var storedHeld = await WaitFor(() => _host.StandIn?.StoredOptions == heldWords, 5.0); // the stand-in stores the 0x01A1 block's words
+                var storedWords = _host.StandIn?.StoredOptions;
                 _r6OptionsApplied = storedWords;
-                Check("an-option-with-no-client-effect-is-settable-and-both-words-reach-the-stand-in", plainChanged && plainBox.Saved == plainBox.Current && options.ChangeCount == 2 && options.SendCount == 2 && storedWords == heldWords, $"option={plainBox.Option?.Name} before={plainBefore} now={plainBox.Current} saved={plainBox.Saved} changes={options.ChangeCount} sends={options.SendCount} stored={(storedWords is { } sw ? $"{sw.One:X8}/{sw.Two:X8}" : "none")} held={heldWords.Item1:X8}/{heldWords.Item2:X8}");
+                Check(
+                    "an-option-with-no-client-effect-is-settable-and-both-words-reach-the-stand-in",
+                    plainChanged && plainBox.Saved == plainBox.Current && options.ChangeCount == 2
+                        && sendsAtApply == 1 && storedAtApply == heldBeforePlain && waitingAtApply
+                        && storedHeld && options.SendCount == 2 && storedWords == heldWords && !options.Unsaved,
+                    $"option={plainOption.Name} before={plainBefore} now={plainBox.Current} saved={plainBox.Saved} changes={options.ChangeCount} apply: sends={sendsAtApply} stored={(storedAtApply is { } sa ? $"{sa.One:X8}/{sa.Two:X8}" : "none")} want={heldBeforePlain.Item1:X8}/{heldBeforePlain.Item2:X8} waiting={waitingAtApply} save: sends={options.SendCount} stored={(storedWords is { } sw ? $"{sw.One:X8}/{sw.Two:X8}" : "none")} waiting={options.Unsaved} held={heldWords.Item1:X8}/{heldWords.Item2:X8}");
 
                 // The logout: the options panel's first tab has the button. It asks; No stays.
                 optionsPage?.OpenTab(0x1000020D);
@@ -1215,7 +1224,7 @@ public sealed partial class PlayChecks : Node
                     // Yes sends Actions.LogOff, the same call as retail's key (the visit has one log off, the key's below; GameShellG6Tests.Yes_logs_off covers Yes).
                 }
 
-                // M5 6 k1: the page's own 'Report Abuse' button (the Gameplay Options tab) lies over the toolbar's options button once the page is open, so a press there reaches it (and its modal M2 message blocks every row after); the host closes the page.
+                // M5 6 k1: the page's own 'Report Abuse' button (the Gameplay Options tab) lies over the toolbar's options button once the page is open, so a press there reaches it (and opens the abuse report page in place of the options); the host closes the page.
                 await ClosePanelAsync(shell, 10);
             }
         }
@@ -1265,6 +1274,22 @@ public sealed partial class PlayChecks : Node
         // --- M3 2.2: the panel pages (PlayChecks.Panels.cs: one hook per slice, then the panel frames). They run here, in the world after the tools teleport: before the server teleport
         // they outlasted the stand-in's fixed teleport time, so its tunnel showed during them (missed by the teleport check) and the panel frames showed portal space. ---
         await PanelChecksAsync(shell);
+
+        // The checks below need the player as the panel checks found her: the body on the server's spot (the stand-in does not follow movement) and mouse turning off (a mouse look orbits the
+        // camera). A panel check that leaves either behind names itself here. Nothing is put back here: each check that moves the body puts it back itself.
+        {
+            const string asFoundName = "the-panel-checks-leave-the-player-on-the-servers-spot";
+            var serverSpot = session.State.Self.Position;
+            double? bodyMetres = serverSpot is { } asFoundSpot && asFoundSpot.CellId != 0 && !rig.Controller.Placing ? Lifestone.Client.Session.Tools.PositionAgreement.DistanceMetres(asFoundSpot, rig.Controller.Position) : null;
+            var turningPreference = shell?.PanelControllers?.ControllersOf(Lifestone.Client.RetailUi.Options.GameOptionsPanel.PanelId).OfType<Lifestone.Client.RetailUi.Options.GameConfigTab>().FirstOrDefault()
+                ?.Preferences.GetBool(Lifestone.Client.RetailUi.Options.ConfigPageRules.UseMouseTurningPreference);
+            var turningCamera = PlayerController.Current?.CameraModel.MouseTurning;
+            var asFound = bodyMetres is <= OnTheServersSpotMetres && turningPreference == false && turningCamera != true;
+            var asFoundDetail = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"body_m={(bodyMetres is { } asFoundMetres ? asFoundMetres.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) : "unknown")} limit_m={OnTheServersSpotMetres} use_mouse_turning={turningPreference?.ToString() ?? "unknown"} camera_mouse_turning={turningCamera?.ToString() ?? "unknown"}");
+            ReportOnly(asFoundName, asFound, asFoundDetail);
+        }
+
         await ToolsPanelWhereAndXpAsync(session, ui); // G7 lane A: Where am I and Add XP through the panel, and its review frame
         await ThrowawayToolOpsAsync(session, ui); // p2: the throwaway leg's driver presses the same buttons (PlayChecks.Throwaway.cs)
         await AutopilotDialAsync(session, ui); // M5 4 h3, after the where-am-i checks (a movement key moves the body, the stand-in server does not follow): the autopilot's dial (D145: /auto and /stop in the chat, the key lock, Num Lock's hint, the panel's button, the inspector's line, the keypad)
@@ -1294,17 +1319,60 @@ public sealed partial class PlayChecks : Node
             await Frames(2);
         }
 
+        // The click point: the click's own pick (TryPick) must name the portal there. The player is picked as in retail, so her figure may cover the portal's projected centre; the centre (clamped into the
+        // window: the portal's bounds may reach past its edge) is tried first, then a 6 px grid over the portal's rectangle inside the window. Null when no point picks the portal.
+        (int X, int Y) Centre(ScreenRect rect) =>
+            ((int)Math.Clamp(MathF.Round(rect.X + (rect.Width / 2f)), 0f, window.X - 1f), (int)Math.Clamp(MathF.Round(rect.Y + (rect.Height / 2f)), 0f, window.Y - 1f));
+
+        (int X, int Y)? PortalSpot(ScreenRect rect)
+        {
+            var (cx, cy) = Centre(rect);
+            if (picking.TryPick(cx, cy, out var atCentre) && atCentre == PortalGuid)
+            {
+                return (cx, cy);
+            }
+
+            var x0 = (int)Math.Clamp(MathF.Ceiling(rect.X), 0f, window.X - 1f);
+            var x1 = (int)Math.Clamp(MathF.Floor(rect.X + rect.Width), 0f, window.X - 1f);
+            var y0 = (int)Math.Clamp(MathF.Ceiling(rect.Y), 0f, window.Y - 1f);
+            var y1 = (int)Math.Clamp(MathF.Floor(rect.Y + rect.Height), 0f, window.Y - 1f);
+            for (var y = y0; y <= y1; y += 6)
+            {
+                for (var x = x0; x <= x1; x += 6)
+                {
+                    if (picking.TryPick(x, y, out var under) && under == PortalGuid)
+                    {
+                        return (x, y);
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        static string SpotText((int X, int Y)? at) => at is { } p ? $"({p.X}, {p.Y})" : "none";
+
+        // What the clamped centre picks, kept in the detail so a centre the player covers stays visible.
+        string CentrePick(ScreenRect rect)
+        {
+            var (cx, cy) = Centre(rect);
+            return picking.TryPick(cx, cy, out var under) ? $"0x{under:X8} at ({cx}, {cy})" : $"nothing at ({cx}, {cy})";
+        }
+
         await LookAtThePortal();
         await Frames(10);
         var projected = picking.TryProject(PortalGuid, out var portalRect, out var portalOnScreen);
         Check("the-stand-in-portal-projects-onto-the-screen", portalDrawn && projected && portalOnScreen, $"drawn={_mode.Layer?.IsDrawn(PortalGuid)} projected={projected} on_screen={portalOnScreen} look_steps={lookSteps} rect={portalRect}");
-        // The point of the view nearest the projected centre: the portal's bounds may reach past the window's edge, and a click is always inside the window.
         var viewSize = window;
-        var clickX = (int)Math.Clamp(MathF.Round(portalRect.X + (portalRect.Width / 2f)), 0f, viewSize.X - 1f);
-        var clickY = (int)Math.Clamp(MathF.Round(portalRect.Y + (portalRect.Height / 2f)), 0f, viewSize.Y - 1f);
-        rig.Controller.OnWorldPointer(clickX, clickY, UiMouseButton.Left, true, false);
-        rig.Controller.OnWorldPointer(clickX, clickY, UiMouseButton.Left, false, false);
-        Check("a-click-on-the-portal-selects-it", selection.Selected == PortalGuid, $"selected=0x{selection.Selected:X8} at=({clickX}, {clickY}) view={viewSize.X}x{viewSize.Y} rect={portalRect}");
+        var spot = PortalSpot(portalRect);
+        Check("a-point-of-the-portal-picks-it", spot is not null, $"at={SpotText(spot)} centre_pick={CentrePick(portalRect)} rect={portalRect} view={viewSize.X}x{viewSize.Y}");
+        if (spot is { } click)
+        {
+            rig.Controller.OnWorldPointer(click.X, click.Y, UiMouseButton.Left, true, false);
+            rig.Controller.OnWorldPointer(click.X, click.Y, UiMouseButton.Left, false, false);
+        }
+
+        Check("a-click-on-the-portal-selects-it", spot is not null && selection.Selected == PortalGuid, $"selected=0x{selection.Selected:X8} at={SpotText(spot)} view={viewSize.X}x{viewSize.Y} rect={portalRect}");
         rig.Controller.OnWorldPointer(1, 1, UiMouseButton.Left, true, false);
         rig.Controller.OnWorldPointer(1, 1, UiMouseButton.Left, false, false);
         Check("a-click-on-empty-space-clears-the-selection", !selection.HasSelection, $"selected=0x{selection.Selected:X8}");
@@ -1314,13 +1382,17 @@ public sealed partial class PlayChecks : Node
         var completesBeforePortal = _portal?.Director.LoginCompletesSent ?? 0; // M3 3.2 dd: the death checks before this section add LoginCompletes of their own (one each); this check counts the portal's
         await LookAtThePortal();
         picking.TryProject(PortalGuid, out portalRect, out _);
-        clickX = (int)Math.Clamp(MathF.Round(portalRect.X + (portalRect.Width / 2f)), 0f, viewSize.X - 1f);
-        clickY = (int)Math.Clamp(MathF.Round(portalRect.Y + (portalRect.Height / 2f)), 0f, viewSize.Y - 1f);
-        rig.Controller.OnWorldPointer(clickX, clickY, UiMouseButton.Left, true, false);
-        rig.Controller.OnWorldPointer(clickX, clickY, UiMouseButton.Left, false, false);
-        rig.Controller.OnWorldPointer(clickX, clickY, UiMouseButton.Left, true, true);
-        rig.Controller.OnWorldPointer(clickX, clickY, UiMouseButton.Left, false, false);
-        var use = rig.Controller.LastUse;
+        spot = PortalSpot(portalRect);
+        Check("a-point-of-the-portal-picks-it-before-its-use", spot is not null, $"at={SpotText(spot)} centre_pick={CentrePick(portalRect)} rect={portalRect} view={viewSize.X}x{viewSize.Y}");
+        if (spot is { } at)
+        {
+            rig.Controller.OnWorldPointer(at.X, at.Y, UiMouseButton.Left, true, false);
+            rig.Controller.OnWorldPointer(at.X, at.Y, UiMouseButton.Left, false, false);
+            rig.Controller.OnWorldPointer(at.X, at.Y, UiMouseButton.Left, true, true);
+            rig.Controller.OnWorldPointer(at.X, at.Y, UiMouseButton.Left, false, false);
+        }
+
+        var use = spot is null ? null : rig.Controller.LastUse;
         Check("a-double-click-on-the-portal-uses-it", selection.Selected == PortalGuid && use is not null, $"selected=0x{selection.Selected:X8} use={(use is null ? "none" : "sent")}");
         var useDone = use is not null && await WaitFor(() => use.IsCompleted, 10.0);
         Check("use-of-a-portal-is-confirmed-by-the-server", useDone && use!.Outcome?.Kind == ActionOutcomeKind.Confirmed, $"outcome={use?.Outcome?.Kind} detail={use?.Outcome?.Detail}");
@@ -1402,7 +1474,7 @@ public sealed partial class PlayChecks : Node
         var input = ui?.Manager.Input;
         tunnelsBefore = _tunnelShowings;
         _watchLogOffTunnel = true;
-        var requestsBefore = key?.Requests ?? 0;
+        var sentBefore = key?.Sent ?? 0; // Requests also counts a press refused in mid-air or held by the logout question
         if (input is not null)
         {
             input.KeyDown(DikScanCodes.LShift);
@@ -1411,7 +1483,7 @@ public sealed partial class PlayChecks : Node
             input.KeyUp(DikScanCodes.LShift);
         }
 
-        Check("shift-escape-asks-for-a-log-off", key is { Last: not null } && key.Requests == requestsBefore + 1, $"requests={key?.Requests} before={requestsBefore}");
+        Check("shift-escape-asks-for-a-log-off", key is { Last: not null } && key.Sent == sentBefore + 1, $"sent={key?.Sent} before={sentBefore} presses={key?.Requests} refused_in_mid_air={key?.Refused} held_by_the_logout_question={key?.HeldByQuestion}");
         var logOff = key?.Last;
         Check("the-log-off-starts-portal-space-s-logoff-transition", await WaitFor(() => _portal is { Director.Machine.LogOffStarted: true } && _tunnelShowings > tunnelsBefore, 10.0), $"log_off_started={_portal?.Director.Machine.LogOffStarted} tunnel_showings={_tunnelShowings - tunnelsBefore}");
         var gone = await WaitFor(() => _mode.Rig is null, 60.0);
@@ -1694,6 +1766,121 @@ public sealed partial class PlayChecks : Node
         }
 
         return true;
+    }
+
+    // A bounded wait that names itself in the log when it runs out.
+    private async Task<bool> NamedWaitAsync(string name, Func<bool> condition, double seconds)
+    {
+        var met = await WaitFor(condition, seconds);
+        if (!met)
+        {
+            Log.Warn(LogCategory, $"play-check: the wait '{name}' ran out after {seconds.ToString(System.Globalization.CultureInfo.InvariantCulture)} s");
+        }
+
+        return met;
+    }
+
+    // The six mouse turning preferences that gmConfigUI::SetMouseTurningDefaults (11.6096 0x0049EB70) sets, as they are now. The action returned puts them back without the user's request, then
+    // the Config tab reloads and saves them.
+    private static Action KeepTheMouseTurningPreferences(Lifestone.Client.RetailUi.Options.GameConfigTab tab)
+    {
+        var names = Lifestone.Client.RetailUi.Options.ConfigPageRules.MouseTurning.Select(static r => r.Preference).ToArray();
+        var olds = names.Select(tab.Preferences.Get).ToArray();
+        return () =>
+        {
+            for (var i = 0; i < names.Length; i++)
+            {
+                tab.Preferences.Set(names[i], olds[i], userRequested: false);
+            }
+
+            tab.Page.ReloadOptions();
+            tab.Page.SaveCurrentValues();
+        };
+    }
+
+    // A row in its first gate: logged as pass or FAIL, not counted.
+    private static void ReportOnly(string name, bool pass, string detail)
+    {
+        if (pass)
+        {
+            Log.Info(LogCategory, $"{name} (report-only): pass: {detail}");
+        }
+        else
+        {
+            Log.Warn(LogCategory, $"{name} (report-only): FAIL: {detail}");
+        }
+    }
+
+    // The body on the server's spot: within this many metres of it, a tenth of the human Setup's 0.48 m sphere radius (OfflineWalker.HumanSetupId).
+    private const double OnTheServersSpotMetres = 0.05;
+
+    // The body at rest: its position unchanged for this long, six of retail's 30 Hz physics steps (PhysicsWorld.UseTime's gate).
+    private const ulong AtRestMilliseconds = 200;
+
+    // Waits, bounded and named, until the body is at rest: no animation left in its motion queue (a queued link's root motion still moves it) and its position unchanged for AtRestMilliseconds.
+    private async Task<bool> WaitForTheBodyAtRestAsync(PlayerController body, string name, double seconds)
+    {
+        var last = body.Position;
+        var since = Time.GetTicksMsec();
+        return await NamedWaitAsync(name, () =>
+        {
+            var now = body.Position;
+            var queued = body.Walker.Physics.MotionPlayer?.PendingAnimationCount ?? 0;
+            if (body.Placing || queued != 0 || now.CellId != last.CellId || System.Numerics.Vector3.DistanceSquared(now.Origin, last.Origin) > 1e-8f)
+            {
+                last = now;
+                since = Time.GetTicksMsec();
+                return false;
+            }
+
+            return Time.GetTicksMsec() - since >= AtRestMilliseconds;
+        }, seconds);
+    }
+
+    // The body's motion for the log: the interpreted forward command and the animations still queued.
+    private static string MotionNote(PlayerController body)
+    {
+        var motion = body.Walker.Physics.MotionPlayer;
+        var anims = motion is null ? "none" : string.Join(",", motion.Sequence.Nodes.Select(static n => $"0x{n.AnimId:X8}"));
+        return $"forward=0x{body.Walker.Motion.Interpreted.ForwardCommand:X8} queued={motion?.PendingAnimationCount.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"} anims=[{anims}]";
+    }
+
+    // A check that moves the body leaves it where the stand-in does not follow, and the checks after it would see it off the server's spot. Once the body is at rest, a body off the spot
+    // is placed back with the tools' Place, as PlaceAndOpenVendorAsync places her at a vendor; then the body must be at rest on the spot. key names the check, in the waits and the log.
+    private async Task PutTheBodyBackOnTheServersSpotAsync(IGameSessionView session, Lifestone.Data.World.CellFrame? spot, string key)
+    {
+        var rowName = $"the-body-is-on-the-servers-spot-after-{key}";
+        if (spot is not { } home || home.CellId == 0 || _mode.Rig?.Controller is not { } body)
+        {
+            ReportOnly(rowName, false, $"server_spot={(spot is null ? "none" : "known")} rig={_mode.Rig is not null}");
+            return;
+        }
+
+        string Where() => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"metres={Lifestone.Client.Session.Tools.PositionAgreement.DistanceMetres(home, body.Position):0.000} body={body.Position.Origin} server={home.Origin} {MotionNote(body)}");
+        var rested = await WaitForTheBodyAtRestAsync(body, $"the-body-rests-after-{key}", 5.0);
+        Log.Info(LogCategory, $"play-check: the body after {key}: rested={rested} {Where()}");
+        if (!rested || Lifestone.Client.Session.Tools.PositionAgreement.DistanceMetres(home, body.Position) <= OnTheServersSpotMetres)
+        {
+            ReportOnly(rowName, rested, $"placed_back=False rested={rested} {Where()}");
+            return;
+        }
+
+        var label = "the server's spot";
+        var destination = new Lifestone.Client.Navigation.TeleportDestination(label, [],
+            new Lifestone.Client.World.WorldLocation(label, new Lifestone.Client.World.CellPosition(home.CellId, home.Origin), HasHeight: true, Lifestone.Client.Camera.AvatarFacing.HeadingDegrees(home.Orientation)),
+            $"play-check: {key} moved the body where the stand-in does not follow");
+        // Landed: the body took the server's teleport (PlayerMovementController.Apply counts it). The flow's count rises before PlayMode.PlayerTeleported's posted placement moves the body.
+        var teleportsBefore = body.Walker.Controller.Stats.Teleports;
+        var place = session.Tools.Place(destination, ActionSource.Host);
+        var landed = await NamedWaitAsync($"the-place-back-after-{key}-lands", () => place.IsCompleted && body.Walker.Controller.Stats.Teleports > teleportsBefore && !body.Placing, 30.0);
+        Log.Info(LogCategory, $"play-check: the place-back after {key} landed: landed={landed} outcome={place.Outcome?.Kind} {Where()}");
+        var tunnelEnded = await NamedWaitAsync($"the-place-back-after-{key}-leaves-the-tunnel", () => _portal is { Director.Machine: { TunnelVisible: false, WorldVisible: true } }, 15.0);
+        var inWorld = await NamedWaitAsync($"the-place-back-after-{key}-is-in-the-world", () => _mode.Flow.Stage == PlayStage.InWorld, 30.0);
+        var restedAgain = await WaitForTheBodyAtRestAsync(body, $"the-body-rests-after-the-place-back-after-{key}", 5.0);
+        var onTheSpot = Lifestone.Client.Session.Tools.PositionAgreement.DistanceMetres(home, body.Position) <= OnTheServersSpotMetres;
+        ReportOnly(rowName, landed && tunnelEnded && inWorld && restedAgain && onTheSpot,
+            $"placed_back=True outcome={place.Outcome?.Kind} landed={landed} tunnel_ended={tunnelEnded} in_world={inWorld} rested={restedAgain} limit_m={OnTheServersSpotMetres} {Where()}");
     }
 
     private async Task Frames(int count)

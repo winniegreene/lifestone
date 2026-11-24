@@ -2,6 +2,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -62,4 +63,68 @@ public sealed partial class AutopilotScenario
     /// decides yet).
     /// </summary>
     internal LogisticsCounters TripReader => _trips?.Reading(_ground) ?? _counters;
+
+    /// <summary>M6 sprint (<c>m6-trip-before-way-out</c>): the clock when the last logistics trip ended, or negative infinity before one.</summary>
+    private double _tripEndedAt = double.NegativeInfinity;
+
+    /// <summary>M6 sprint (<c>m6-trip-before-way-out</c>): the clock when the last fight began, or negative infinity before one.</summary>
+    private double _fightBeganAt = double.NegativeInfinity;
+
+    /// <summary>The trigger's read of the deciding counters: the check, and the check again without the sale's triggers while the sale's floor holds them (M6 safe load). The fight's trigger and the way out read it.</summary>
+    private LogisticsVerdict CountersVerdict(IGameSessionView session)
+    {
+        _counters.KeptPotionAside = _keptPotionAsideCycle == _cycle; // the way out's potion, set aside for this cycle after a trip that did not bring it
+        var verdict = _counters.Check(session.State, BuffCycles);
+        if (SaleFloorHolds(verdict))
+        {
+            verdict = _counters.Check(session.State, BuffCycles, skipSale: true); // M6 safe load: the other reasons are not held to the sale's floor
+        }
+
+        return verdict;
+    }
+
+    /// <summary>
+    /// What holds a trip the counters call on <paramref name="verdict"/>, in the trigger's order, or null when none does: the trip loop's hold, the minimum stint, the buff bot's hour, and in the fight the lull (a trip never
+    /// leaves a fight with attackers on her). Each names itself once, as before. The fight's trigger and the way out ask it, so the two never differ.
+    /// </summary>
+    private string? TripHeldBy(IGameSessionView session, LogisticsVerdict verdict, int kills, bool inFight) =>
+        _tripLoop.Holding(_tally.Kills + kills) ? "the trip loop's hold"
+        : StintHolds(verdict) ? "the minimum stint"
+        : BotHourHolds(session, verdict) ? "the buff bot's hour"
+        : inFight && TripWaitsForLull(verdict.Reason) ? "the lull"
+        : null;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-trip-before-way-out</c>, docs/session.md section 149): the way out from home asks the trigger's counters once a stay at home, when a fight began since the last trip ended (the trip just made had its
+    /// chance, and its check after names what it left; the run's start is the audit's). A trip they call now, and no hold of the trigger's holds (<see cref="TripHeldBy"/>, the lull aside: none stands at home), is made from
+    /// here, so the arrival in the ground calls none. A line under its stop line that a home vendor sells is restocked, as in the fight. Run 9 (2026-11-21 UTC): the start audit's taper trip was deferred at 04:52:23 ("a
+    /// hostile is on it"), the fight never had its lull, she was recalled home at 04:56:45, the way out at 04:58:35 asked nothing, and 65 ms after her arrival in the ground the counters called the trip (Prismatic Taper 43
+    /// under 300) at 05:01:23: 217 s. Null when no trip is made here.
+    /// </summary>
+    private ScenarioStatus? TripBeforeWayOut(string why)
+    {
+        if (_session is not { } session || !(_fightBeganAt > _tripEndedAt))
+        {
+            return null;
+        }
+
+        var verdict = CountersVerdict(session);
+        var restockable = (verdict.IsStop || verdict.IsUnderStop) && !verdict.Carried && _counters.FirstCarriedShort() < 0;
+        if (verdict.Kind == LogisticsKind.Unread || !(verdict.IsTrip || restockable))
+        {
+            _log.Info(LogCategory, $"autopilot way out: check before: the counters say {verdict.Kind}: {verdict.Reason}: no trip is owed before the way out (m6-trip-before-way-out)");
+            return null;
+        }
+
+        if (!restockable && TripHeldBy(session, verdict, 0, inFight: false) is { } held)
+        {
+            _log.Info(LogCategory, $"autopilot way out: check before: the counters call a trip ({verdict.Reason}) and {held} holds it, as it would in the fight: the way out goes on (m6-trip-before-way-out)");
+            return null;
+        }
+
+        _log.Info(LogCategory, $"autopilot way out: check before: the counters call a trip: {verdict.Reason} (trigger={verdict.Trigger}); a fight began since the last trip ended and she stands at home: the trip is made from here, before the way out, so her arrival calls none (m6-trip-before-way-out)");
+        _tripCadence = false;
+        CallTrip(session, verdict); // M6 16 E5d: the verdict the trip carries
+        return BeginRun(AutopilotState.Trip, TripSpec(forced: false), $"{why}: the counters' trip before the way out ({verdict.Reason})");
+    }
 }

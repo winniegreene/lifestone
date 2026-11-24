@@ -1,5 +1,11 @@
+using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Data.Animation;
+using Lifestone.Data.World;
+using Lifestone.Net.Messages;
+using Lifestone.Net.Types;
 using static Lifestone.Client.Tests.Session.Grounds.TwoStoreyGround;
 
 namespace Lifestone.Client.Tests.Session.Grounds;
@@ -101,7 +107,7 @@ public sealed class RespawnScheduleTests
 
         Assert.Equal((1, 2, 0, -1, -1, -1, 3), (s.SlotOfGuid(100), s.SlotOfGuid(101), s.SlotOfGuid(102), s.SlotOfGuid(103), s.SlotOfGuid(104), s.SlotOfGuid(105), s.SlotOfGuid(106)));
         Assert.Equal(4, s.Seeded);
-        Assert.Contains(log.Lines, l => l.Contains("seeded from the creatures already known: 7 of a slot's wcid, 4 standing in a slot's cell", StringComparison.Ordinal));
+        Assert.Contains(log.Lines, l => l.Contains("7 of a slot's wcid, 0 remembered for their slots already, 4 created in a slot's cell", StringComparison.Ordinal));
         Assert.Equal(6, s.StandingHunted); // a seed kills nothing
 
         // A seeded creature's kill pairs by its spawn wherever it dies, and its slot gets its due time.
@@ -179,18 +185,133 @@ public sealed class RespawnScheduleTests
     }
 
     [Fact]
-    public void A_slot_long_past_its_due_with_no_create_seen_is_taken_as_standing_named()
+    public void A_dead_slot_is_back_by_ACEs_rule_at_its_due_time_whether_or_not_its_create_was_seen()
     {
+        // m6-respawn-ace-rule: ACE's generator creates every available slot at its tick, and sends the create only to a player whose view holds the cell; the schedule waited 60 s more (TODO(ground-respawn-unseen)).
         var log = new RecordingLogSink();
         var s = new RespawnSchedule(Build(), log);
-        s.Killed(Slave, T(1), 100); // due 760 (phase unknown)
+        s.Killed(Slave, T(1), 100); // due 760 (phase unknown: the latest tick)
+        var back = new List<uint>();
 
-        Assert.Equal(0, s.Expire(760 + RespawnSchedule.UnseenGraceSeconds));
+        Assert.Equal(0, s.Expire(760 + RespawnSchedule.CreateEarlySlackSeconds - 0.01, back)); // a create sent at the tick reaches her first when her view holds the cell
         Assert.False(s.IsStanding(0));
-        Assert.Equal(1, s.Expire(760 + RespawnSchedule.UnseenGraceSeconds + 0.5));
+        Assert.Equal(1, s.Expire(760 + RespawnSchedule.CreateEarlySlackSeconds, back));
         Assert.True(s.IsStanding(0));
         Assert.Equal(1, s.Expired);
-        Assert.Contains(log.Lines, l => l.Contains("TODO(ground-respawn-unseen)", StringComparison.Ordinal) && l.Contains("slot 0", StringComparison.Ordinal));
+        Assert.Equal([T(1)], back);
+        Assert.Contains(log.Lines, l => l.Contains("slot 0", StringComparison.Ordinal) && l.Contains("is back by ACE's rule", StringComparison.Ordinal) && l.Contains("m6-respawn-ace-rule", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Lines, l => l.Contains("ground-respawn-unseen", StringComparison.Ordinal));
+
+        // With the phase known, the due time is the tick itself: a kill at 1000 is ready at 1600 and back at the tick of 1615 (phase 55 of 60).
+        Assert.Equal(1, s.Killed(Slave, T(2), 100));
+        Assert.Equal(1, s.Created(Slave, T(2), 715)); // phase 55
+        Assert.Equal(1, s.Killed(Slave, T(2), 1000));
+        Assert.Equal(0, s.Expire(1615.5));
+        Assert.Equal(1, s.Expire(1616));
+        Assert.True(s.IsStanding(1));
+    }
+
+    [Fact]
+    public void A_slot_whose_creature_lies_dead_in_the_table_is_not_seen_empty_so_its_kill_notice_pairs_by_its_spawn()
+    {
+        // m6-respawn-kill-race (run 11, 14:49:34.194-.199 UTC): the look took slot 44 as seen empty in the frame its creature 0x80003FFC died, and the kill notice 5 ms later paired with no slot (56 of the run's 66 unpaired kills).
+        var log = new RecordingLogSink();
+        var s = new RespawnSchedule(Build(), log);
+        Assert.Equal(-1, s.Created(Slave, T(1), 0, 0x80003FFC)); // slot 0's creature
+        var dying = GroundTourPurposeTests.Creature(0x80003FFC, Slave, T(4)); // it chased her three rooms off
+        var table = GroundTourPurposeTests.Table(dying);
+        HashSet<uint> view = [T(1)];
+        Assert.Equal(0, s.Look(view, table, 10));
+        Assert.Equal(0, s.Look(view, table, 12.5)); // alive elsewhere: its own creature
+        dying.Health = 0f; // the blow lands; the kill notice is on its way
+        Assert.Equal(0, s.Look(view, table, 13));
+        Assert.False(s.IsSeenEmpty(0));
+        Assert.True(s.IsStanding(0));
+
+        Assert.Equal(0, s.Killed(Slave, T(4), 13, 0x80003FFC));
+        Assert.Equal((1, 1, 0), (s.Paired, s.PairedBySpawn, s.Unpaired));
+        Assert.DoesNotContain(log.Lines, l => l.Contains("pairs with no standing slot", StringComparison.Ordinal));
+
+        // Destroyed with no kill told (a neighbour's notice), it leaves the table: the slot in view is then seen empty, as before.
+        var other = new RespawnSchedule(Build(), NullLogSink.Instance);
+        other.Created(Slave, T(1), 0, 0x80000E10);
+        other.Look(view, new WorldObjectTable(), 20);
+        Assert.Equal(1, other.Look(view, new WorldObjectTable(), 23));
+        Assert.True(other.IsSeenEmpty(0));
+    }
+
+    [Fact]
+    public void The_seed_and_a_kill_read_a_creatures_own_create_cell_not_the_cell_it_stands_in_now()
+    {
+        // m6-respawn-create-cell: run 11's seeds after a buff pass in the ground read "7 of a slot's wcid, 0 standing in a slot's cell": the creatures had chased her out of their cells. Their creates were in them.
+        var log = new RecordingLogSink();
+        var s = new RespawnSchedule(Build(), log);
+        var chaser = CreatedIn(0x80000E20, Slave, T(1), standsIn: L(5), createdAt: 40);
+        Assert.Equal(T(1), RespawnSchedule.CreateCellOf(chaser));
+
+        Assert.Equal(1, s.Seed(GroundTourPurposeTests.Table(chaser), 100));
+        Assert.Equal(0, s.SlotOfGuid(0x80000E20));
+        Assert.Equal(0, s.Killed(Slave, L(5), 120, 0x80000E20)); // dies where it chased her: paired by its spawn
+        Assert.Equal((1, 0), (s.PairedBySpawn, s.Unpaired));
+
+        // A creature whose create no fight heard: its kill reads the create from the object table first (the tour's own table, from its looks).
+        var tour = new GroundTour(Build(), Metres, log);
+        var unheard = CreatedIn(0x80000E21, Slave, T(2), standsIn: L(4), createdAt: 50);
+        tour.Look(L(4), GroundTourPurposeTests.Table(unheard), 60);
+        tour.Killed(Slave, L(4), 61, 0x80000E21);
+        Assert.Equal((1, 1, 0), (tour.Schedule.PairedBySpawn, tour.Schedule.LateCreates, tour.Schedule.Unpaired));
+        Assert.False(tour.Schedule.IsStanding(1)); // T(2)'s first slot
+        Assert.Contains(log.Lines, l => l.Contains("0x80000E21's create in 0x0A0A0102", StringComparison.Ordinal) && l.Contains("m6-respawn-create-cell", StringComparison.Ordinal));
+    }
+
+    /// <summary>A creature whose CreateObject placed it in <paramref name="created"/> and that stands in <paramref name="standsIn"/> now.</summary>
+    internal static WorldObject CreatedIn(uint guid, uint wcid, uint created, uint standsIn, double createdAt)
+    {
+        var weenie = new WeenieDesc { Header = WeenieHeaderFlags.None, Name = "creature", WeenieClassId = wcid, IconId = 0x06000001, ItemType = 0x10, ObjectDescriptionFlags = 0x10 };
+        var physics = new PhysicsDesc { Flags = PhysicsDescFlags.Position, State = PhysicsState.None, Position = new AcPosition(created, Vector3.Zero, Quaternion.Identity), Timestamps = new PhysicsTimestamps(1, 1, 1, 1, 1, 1, 1, 1, 1) };
+        return new WorldObject(new CreateObjectMsg(guid, ModelData.Empty, physics, weenie), isSelf: false, createdAt: createdAt)
+        {
+            Position = new CellFrame(standsIn, new AcFrame(Vector3.Zero, Quaternion.Identity)),
+        };
+    }
+
+    [Fact]
+    public void A_feed_gap_longer_than_ACEs_unload_with_none_of_its_creatures_left_is_a_reload_every_slot_stands_and_the_phase_is_unknown()
+    {
+        // m6-respawn-reload (run 11): the trips home took 9.2-10.4 min; on the return the 15 Tusker Guards had new guids, and the creates fell at 21.4 s of the minute against 16.4-16.7 s before.
+        var log = new RecordingLogSink();
+        var tour = new GroundTour(Build(), Metres, log);
+        var first = GroundTourPurposeTests.Creature(0x80000E30, Slave, T(1));
+        tour.Seed(GroundTourPurposeTests.Table(first), 0);
+        Assert.Equal(0, tour.Schedule.SlotOfGuid(0x80000E30));
+        tour.Killed(Slave, T(2), 10);
+        tour.Created(Slave, T(2), 10 + 600 + 15); // phase 25 of 60 (inside the slot's window)
+        Assert.Equal(25, tour.Schedule.PhaseOf(Top), 6);
+        tour.Killed(Guard, L(1), 700);
+        Assert.False(tour.Schedule.IsStanding(4));
+
+        // Away for a trip: the look comes back after more than 305 s, and none of the remembered creatures is in the table.
+        tour.Look(Arrival, new WorldObjectTable(), 700 + RespawnSchedule.UnloadSeconds + 1);
+        Assert.Equal(1, tour.Schedule.Reloads);
+        Assert.True(tour.Schedule.IsStanding(4));
+        Assert.Equal(-1, tour.Schedule.SlotOfGuid(0x80000E30));
+        Assert.True(double.IsNaN(tour.Schedule.PhaseOf(Top)));
+        Assert.Contains(log.Lines, l => l.Contains("taken as reloaded", StringComparison.Ordinal) && l.Contains("m6-respawn-reload", StringComparison.Ordinal));
+
+        // A gap as long with a remembered creature still in the table is no reload (she stayed in the ground); nor is a shorter gap.
+        var stayed = new GroundTour(Build(), Metres, NullLogSink.Instance);
+        var near = GroundTourPurposeTests.Creature(0x80000E31, Slave, T(1));
+        stayed.Seed(GroundTourPurposeTests.Table(near), 0);
+        stayed.Killed(Guard, L(1), 1);
+        stayed.Look(Arrival, GroundTourPurposeTests.Table(near), 400);
+        Assert.Equal(0, stayed.Schedule.Reloads);
+        Assert.Equal(0, stayed.Schedule.SlotOfGuid(0x80000E31));
+        var brief = new GroundTour(Build(), Metres, NullLogSink.Instance);
+        brief.Seed(new WorldObjectTable(), 0);
+        brief.Killed(Guard, L(1), 1);
+        brief.Seed(new WorldObjectTable(), RespawnSchedule.UnloadSeconds - 1);
+        Assert.Equal(0, brief.Schedule.Reloads);
+        Assert.False(brief.Schedule.IsStanding(4));
     }
 
     [Fact]
@@ -254,7 +375,7 @@ public sealed class RespawnScheduleTests
         // F5 (D47): TODO(ground-slot-dead-at-start) narrowed: a slot whose creature died before the schedule began is learned from what the player sees.
         var log = new RecordingLogSink();
         var s = new RespawnSchedule(Build(), log);
-        var empty = new Lifestone.Client.Session.Contracts.WorldObjectTable();
+        var empty = new WorldObjectTable();
         HashSet<uint> view = [T(1), T(2)];
 
         Assert.Equal(0, s.Look(view, empty, 10)); // in view from 10
@@ -276,8 +397,8 @@ public sealed class RespawnScheduleTests
         Assert.False(s.IsSeenEmpty(0));
         Assert.True(double.IsNaN(s.PhaseOf(Top)));
 
-        // Unseen, the seen-empty slot is taken as standing after its latest due time and the grace, as a dead one is (TODO(ground-respawn-unseen)).
-        Assert.Equal(2, s.Expire(14 + 600 + 60 + RespawnSchedule.UnseenGraceSeconds + 1));
+        // Unseen, the seen-empty slot is back by ACE's rule at its latest due time, as a dead one is (m6-respawn-ace-rule).
+        Assert.Equal(2, s.Expire(14 + 600 + 60 + RespawnSchedule.CreateEarlySlackSeconds));
         Assert.False(s.IsSeenEmpty(1));
     }
 
@@ -308,8 +429,8 @@ public sealed class RespawnScheduleTests
         other.Killed(Slave, T(1), 0);
         other.Created(Slave, T(1), 630); // phase 30 of 60
         Assert.Equal(30, other.PhaseOf(Top), 6);
-        other.Look(new HashSet<uint> { T(2) }, new Lifestone.Client.Session.Contracts.WorldObjectTable(), 98);
-        other.Look(new HashSet<uint> { T(2) }, new Lifestone.Client.Session.Contracts.WorldObjectTable(), 100);
+        other.Look(new HashSet<uint> { T(2) }, new WorldObjectTable(), 98);
+        other.Look(new HashSet<uint> { T(2) }, new WorldObjectTable(), 100);
         Assert.True(other.IsSeenEmpty(1));
         Assert.Equal(750, other.DueAt(1), 6); // 100 + 600 = 700, up to the tick at 30 + 12 x 60 = 750 (at most one tick past it)
     }

@@ -96,17 +96,17 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
-    public void A_carried_line_a_core_spell_burns_still_stops_the_fight_by_name_and_the_failed_end_is_named_in_the_fights_own_stream()
+    public void A_carried_line_a_core_spell_burns_is_named_loudly_at_the_fights_start_and_stops_nothing()
     {
+        // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): before it, this failed the fight by the stop's name.
         var (r, walk) = MoteRig(diamonds: 0, platinum: 0); // the Platinum Scarab: a carried line no war option alone burns (here no spell of the rig's table burns it), so it is no floor-only line
         var scenario = r.Scenario(walk);
 
-        var status = r.Run(scenario, 120);
+        r.Run(scenario, 120);
 
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.StartsWith("fight: m5-carried-stock: the Platinum Scarab stack is 0, under its stop line 3", scenario.Failure, StringComparison.Ordinal);
-        Assert.Equal(1, LinesWith(r, "fight end: failed: fight: m5-carried-stock: the Platinum Scarab stack is 0"));
-        Assert.EndsWith(" until=not-met", scenario.VerdictFields(), StringComparison.Ordinal);
+        Assert.Null(scenario.Failure);
+        Assert.Equal(1, LinesWith(r, "m5-carried-stock: the Platinum Scarab stack is 0, under its stop line 3"));
+        Assert.Equal(1, LinesWith(r, "the fight begins: "));
     }
 
     [RequiresDatsFact]

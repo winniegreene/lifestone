@@ -48,7 +48,7 @@ public sealed class XpSpendRuleTests
         private readonly Dictionary<(MageStatKind Kind, uint Id), (uint Ranks, uint Spent, uint Class)> _stats = [];
         private int _seen;
 
-        public Server(ActionHarness h, ulong total, long available, Func<StatTarget, (int Ranks, bool Untrained)>? start = null, uint strengthStart = 100, IReadOnlyDictionary<uint, int>? ints = null, XpTableData? table = null, Func<StatTarget, uint?>? classOf = null, Func<uint, uint>? attributeStart = null, IReadOnlyList<uint>? untrainedSkills = null)
+        public Server(ActionHarness h, ulong total, long available, Func<StatTarget, (int Ranks, bool Untrained)>? start = null, uint strengthStart = 100, IReadOnlyDictionary<uint, int>? ints = null, XpTableData? table = null, Func<StatTarget, uint?>? classOf = null, Func<uint, uint>? attributeStart = null, IReadOnlyList<uint>? untrainedSkills = null, IReadOnlyList<uint>? trainedSkills = null)
         {
             _h = h;
             _table = table ?? Table;
@@ -88,6 +88,13 @@ public sealed class XpSpendRuleTests
             {
                 skills.Add(new SkillDesc(id, 0, 1, 1, 0, 0, 0, 0.0));
                 _stats[(MageStatKind.Skill, id)] = (0, 0, 1);
+            }
+
+            // M6 roll push: skills the plan does not raise, held trained with no rank (Alchemy once a job's need trained it).
+            foreach (var id in trainedSkills ?? [])
+            {
+                skills.Add(new SkillDesc(id, 0, 1, 2, 0, 0, 0, 0.0));
+                _stats[(MageStatKind.Skill, id)] = (0, 0, 2);
             }
 
             h.R.Reducer.OnPlayerDescription(

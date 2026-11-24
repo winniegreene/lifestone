@@ -265,7 +265,7 @@ namespace Lifestone.Client.Tests.Session.Casting
             Assert.Equal(RecallStatus.Done, lands.RunRecall());
             Assert.Equal((6, 5), (lands.Casts, lands.Recall.Fizzles)); // five retried, the sixth cast landed
             Assert.Matches(@"^recalls=1 recall_s=\d+\.\d recall_fizzles=5$", lands.Recall.Fields);
-            Assert.Contains(lands.R.H.Log.Lines, l => l.Contains("fizzled (fizzle 5 of at most 5); casting again", StringComparison.Ordinal));
+            Assert.Contains(lands.R.H.Log.Lines, l => l.Contains("fizzled (fizzle 5 of at most 5, ", StringComparison.Ordinal) && l.Contains("; mana ", StringComparison.Ordinal) && l.EndsWith("; casting again", StringComparison.Ordinal)); // each try logged with her mana (the owner's pound rule, ManaWayOut)
 
             var fails = new C1cRecallRig(null) { Fizzle = true };
             Assert.Equal(RecallStatus.Failed, fails.RunRecall());
@@ -305,12 +305,12 @@ namespace Lifestone.Client.Tests.Session.Casting
         {
             var rig = new C1cRecallRig(null);
             rig.R.Api.KillSwitch = true;
-            var sends = rig.R.H.Net.Sends.Count;
+            var sends = rig.R.H.Net.SendsBesidesTheSetupQuery;
             Assert.True(rig.Recall.Begin(rig.Now));
             rig.Frame();
 
             Assert.Equal((RecallStatus.Failed, "recall:kill-switch", 0), (rig.Recall.Status, rig.Recall.Failure, rig.Casts));
-            Assert.Equal(sends, rig.R.H.Net.Sends.Count);
+            Assert.Equal(sends, rig.R.H.Net.SendsBesidesTheSetupQuery);
         }
 
         // ------------------------------------------------------------------------------------------------ the journey's script legs

@@ -9,8 +9,9 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <summary>
 /// M6 sprint (the owner's rule of 2026-11-19: a scroll that drops is picked up and read when she does not know it): between fights (nobody in reach, no corpse waiting), a scroll in her packs whose spell the book lacks and ACE lets her
 /// read now (<c>ResupplyRun.CanRead</c>, ACE's <c>CanReadScroll</c>) is read on the spot, as a player reads a find, not carried to the next trip. The loot keeps
-/// such a scroll (<see cref="ScrollKeepRule"/> with the SpellTable). Check before (unknown, readable, not refused in this fight), act (the Use), check after (the book holds the spell; else ACE's answer names the refusal, which is not
-/// tried again in this fight; "You're too busy!" is lag: re-sent after a short pause, as the trip's read does). The trip's own read stays the backstop (<c>ResupplyStation.PlanHeldScrolls</c>).
+/// such a scroll (<see cref="ScrollKeepRule"/> with the SpellTable). Check before (unknown, readable, not refused in this fight), act (the Use), check after (the book holds the spell, and then the Use's own answer, ACE's end of the
+/// read's chain, before the fight goes on: <c>m6-walk-after-action</c>; else ACE's answer names the refusal, which is not tried again in this fight; "You're too busy!" is lag: re-sent after a short pause, as the trip's read does). The
+/// trip's own read stays the backstop (<c>ResupplyStation.PlanHeldScrolls</c>).
 /// </summary>
 public sealed partial class FightScenario
 {
@@ -27,6 +28,7 @@ public sealed partial class FightScenario
     private uint _readSpell;
     private string _readName = string.Empty;
     private double _readSince = double.NaN;
+    private double _readLearnedAt = double.NaN; // M6 sprint (m6-walk-after-action): the learn seen, the Use's answer not yet
     private double _readRetryAt = double.NaN;
     private long _readMark;
     private int _readBusyResends;
@@ -96,14 +98,35 @@ public sealed partial class FightScenario
 
     private ScenarioStatus? ReadPending(IGameSessionView session, double clock, ActionHandle use)
     {
+        if (!double.IsNaN(_readLearnedAt))
+        {
+            // M6 sprint (m6-walk-after-action): the check after the read is the Use's own answer, ACE's end of the read's chain: it learns inside the chain, before the Ready motion and before IsBusy clears
+            // (Scroll.ActOnUse, Scroll.cs 64-124), and sends the UseDone at the chain's length (Player.TryUseItem, Player_Use.cs 223-241 @95ef426d). Bounded by the Use's own answer timeout.
+            if (!use.IsCompleted)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"read: check after: the server's end of the read came ({use.Outcome?.Kind.ToString() ?? "no outcome"}, the Use's answer) {clock - _readLearnedAt:0.00} s after the learn and {clock - _readSince:0.0} s after the use; the fight goes on (m6-walk-after-action)"));
+            (_readUse, _readLearnedAt) = (null, double.NaN);
+            return null;
+        }
+
         if (session.State.Self.Spellbook.Knows(_readSpell))
         {
             session.Actions.PlaceOnBar(_readSpell, "on its learning (m6-learn-to-bar)"); // M6 sprint: a spell she learns goes on her bar at once, as a player puts it there
             AskMagicStance(session, clock, "the read put her in peace: ACE's Scroll.ActOnUse sets NonCombat before the read"); // M6 sprint (run 6): the fight's stance back at once
             ScrollsRead++;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"read: learned {_readName} ({_readSpell}): the spellbook holds it ({clock - _readSince:0.0} s after the use); scrolls read on the spot in this fight {ScrollsRead} (m6-read-looted-scroll)"));
-            _readUse = null;
-            return null;
+            var ended = use.IsCompleted;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"read: learned {_readName} ({_readSpell}): the spellbook holds it ({clock - _readSince:0.0} s after the use); scrolls read on the spot in this fight {ScrollsRead}{(ended ? string.Empty : "; the fight waits for the Use's answer, ACE's end of the read (m6-walk-after-action)")} (m6-read-looted-scroll)"));
+            if (ended)
+            {
+                _readUse = null;
+                return null;
+            }
+
+            _readLearnedAt = clock;
+            return ScenarioStatus.Running;
         }
 
         var answer = ReadAnswer(session.State.Chat, out var busy);

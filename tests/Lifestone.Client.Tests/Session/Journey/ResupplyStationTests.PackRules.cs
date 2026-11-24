@@ -20,8 +20,11 @@ public sealed partial class ResupplyStationTests
         var kit = home.Vendor.NextGuid();
         home.Vendor.Arrive(kit, "Adept Healing Kit", 629, MiscType, 50);
         home.Vendor.Put(kit, side);
-        var oil = home.Own("Oil of Rendering", 12711, MiscType, 0);
+        var oil = home.Own("Oil of Rendering", 12711, MiscType, 0); // M6 sprint (m6-drop-refused): kept aside for a Training Wand, never dropped (ACE refuses it: Attuned 1)
+        var junk = home.Own("Broken Trinket", 9_032, MiscType, 0);
         var ust = home.Own("Ust", 20646, 0x20000000, 10);
+        Appraise(home, junk); // appraised, not attuned: the drop is offered
+        Appraise(home, ust);
         var run = home.Start(new ResupplyOptions(true));
 
         Assert.Equal(ScenarioStatus.Succeeded, home.Run(run, 4000));
@@ -29,12 +32,15 @@ public sealed partial class ResupplyStationTests
         var sent = home.Vendor.H.Net.Of(FakeSendKind.Sell).SelectMany(s => s.Items ?? []).Select(i => i.item).ToList();
         Assert.Contains(kit, sent);
         Assert.DoesNotContain(ust, sent); // no buyer's mask takes it: never offered, so never named outside a mask
-        Assert.False(home.Vendor.State.Self.Inventory.Contains(oil));
+        Assert.True(home.Vendor.State.Self.Inventory.Contains(oil));
+        Assert.False(home.Vendor.State.Self.Inventory.Contains(junk));
         Assert.False(home.Vendor.State.Self.Inventory.Contains(ust));
         Assert.Equal(2, run.JunkDropped);
         Assert.Equal(0, run.DroppedItems); // the sale's own drop (a full pack) did not run
         Assert.Equal(1, home.Lines.Count(l => l.Contains("pack rule healing-kits (HealingKits): sell 'Adept Healing Kit'", StringComparison.Ordinal)));
-        Assert.True(home.Logged("pack rule value-zero-drop: drop 'Oil of Rendering'"));
+        Assert.True(home.Logged("pack rule value-zero-drop: drop 'Broken Trinket'"));
+        Assert.False(home.Logged("drop 'Oil of Rendering'"));
+        Assert.Equal(1, home.Lines.Count(l => l.Contains("pack rule academy-oil (ValueZero): keep 'Oil of Rendering'", StringComparison.Ordinal)));
         Assert.True(home.Logged("pack rule tinkering-tool: drop 'Ust'"));
         Assert.True(home.Logged("check after: gone from the pack"));
         Assert.False(home.Logged("Ust (ItemType 0x20000000) is outside"));

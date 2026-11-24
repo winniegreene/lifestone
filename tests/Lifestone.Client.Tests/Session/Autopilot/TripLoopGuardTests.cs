@@ -38,8 +38,11 @@ public sealed class TripLoopGuardTests
     public void The_scenario_wires_the_guard_to_the_counters_trip_and_the_trip_end_with_a_named_log_line()
     {
         var src = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Lifestone.Client", "Session", "Autopilot", "AutopilotScenario.cs"));
+        var trips = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Lifestone.Client", "Session", "Autopilot", "AutopilotScenario.Trips.cs"));
 
-        Assert.Contains("verdict.IsTrip && !_tripLoop.Holding(", src, StringComparison.Ordinal);
+        // M6 sprint (m6-trip-before-way-out): the trigger's holds are one method the fight and the way out both ask; the loop's hold is its first
+        Assert.Contains("verdict.IsTrip && TripHeldBy(session, verdict, kills, inFight: true) is null", src, StringComparison.Ordinal);
+        Assert.Contains("_tripLoop.Holding(_tally.Kills + kills) ? \"the trip loop's hold\"", trips, StringComparison.Ordinal);
         Assert.Contains("_tripLoop.TripEnded(", src, StringComparison.Ordinal);
         Assert.Contains("autopilot trip-loop:", src, StringComparison.Ordinal);
     }

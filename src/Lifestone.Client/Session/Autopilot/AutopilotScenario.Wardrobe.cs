@@ -33,7 +33,7 @@ public sealed partial class AutopilotScenario
         return options.Job == AutopilotJob.LevelUp ? (LadderLoader.WarMage.PlanCastChance, "the level up job: the ladder's plan_cast_chance, the chance its fight casts at (D41)") : null;
     }
 
-    /// <summary>States the job's ground and the chance its fight casts at to the session's wardrobe, once a session's read model (a reconnect's new model is stated again).</summary>
+    /// <summary>States the job's ground and the chance its fight casts at to the session's wardrobe, once a session's read model. A reconnect keeps the model: <c>GameSession</c> makes one in its constructor.</summary>
     /// <param name="session">The session.</param>
     private void BindWardrobe(IGameSessionView session)
     {

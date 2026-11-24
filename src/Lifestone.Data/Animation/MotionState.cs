@@ -28,6 +28,18 @@ public sealed class MotionState
         _actions.AddRange(other._actions);
     }
 
+    /// <summary>Makes this state equal to <paramref name="source"/> (the physics ghost's copy).</summary>
+    internal void CopyStateFrom(MotionState source)
+    {
+        Style = source.Style;
+        Substate = source.Substate;
+        SubstateMod = source.SubstateMod;
+        _modifiers.Clear();
+        _modifiers.AddRange(source._modifiers);
+        _actions.Clear();
+        _actions.AddRange(source._actions);
+    }
+
     public uint Style { get; set; }
 
     public uint Substate { get; set; }

@@ -49,6 +49,64 @@ public static class SpellPageData
         return 0;
     }
 
+    /// <summary>
+    /// The spell components the player carries, Lifestone's stand-in for retail's <c>ComponentTracker</c> (read by <c>gmSpellComponentUI</c> and <c>gmVendorUI::FillComponentList</c>): every item whose ItemType
+    /// is a spell component (<see cref="IsSpellComponent"/>) in the main pack, then in each side pack the model knows, in pack order. A stack counts its stack size (at least one).
+    /// </summary>
+    public static IEnumerable<(WorldObject Item, int Count)> CarriedComponents(this GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var inventory = state.Self.Inventory;
+        var objects = state.Objects;
+        foreach (var obj in Components(inventory.Pack, objects))
+        {
+            yield return obj;
+        }
+
+        var sides = inventory.SidePacks;
+        for (var s = 0; s < sides.Count; s++)
+        {
+            foreach (var obj in Components(inventory.ItemsIn(sides[s].Guid), objects))
+            {
+                yield return obj;
+            }
+        }
+    }
+
+    /// <summary>How many of the component with weenie class id <paramref name="wcid"/> the player carries (<c>ComponentTracker::GetNumComponent</c>, 11.6096 0x00586E10): the sum over <see cref="CarriedComponents"/>.</summary>
+    public static int CarriedComponentCount(this GameState state, uint wcid)
+    {
+        var count = 0;
+        foreach (var (item, n) in state.CarriedComponents())
+        {
+            if (item.WeenieClassOf() == wcid)
+            {
+                count += n;
+            }
+        }
+
+        return count;
+    }
+
+    private static IEnumerable<(WorldObject Item, int Count)> Components(IReadOnlyList<InventoryEntry> entries, WorldObjectTable objects)
+    {
+        for (var i = 0; i < entries.Count; i++)
+        {
+            if (objects.TryGet(entries[i].Guid, out var obj) && obj.IsSpellComponent())
+            {
+                yield return (obj, Math.Max(obj.ItemFields().StackSize, 1));
+            }
+        }
+    }
+
+    /// <summary>The desired component at <paramref name="index"/> in the description's order (below <see cref="DesiredComponentCount"/>): its weenie class id and amount.</summary>
+    public static (uint Wcid, int Amount) DesiredComponentAt(this Spellbook book, int index)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        var desired = book.DesiredComponents[index];
+        return (desired.ComponentId, desired.Amount);
+    }
+
     /// <summary>How many desired-component entries the book holds (a test and the play check read it).</summary>
     public static int DesiredComponentCount(this Spellbook book)
     {

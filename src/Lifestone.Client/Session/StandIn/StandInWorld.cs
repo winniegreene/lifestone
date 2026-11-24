@@ -51,7 +51,24 @@ internal sealed partial class StandInWorld(GameStateReducer reducer, StandInVisi
             or Contracts.ActionKind.RespondToConfirmation or Contracts.ActionKind.SetCharacterOptions or Contracts.ActionKind.RecallLifestone or Contracts.ActionKind.RecallMarketplace
             or Contracts.ActionKind.Emote or Contracts.ActionKind.SetAfk or Contracts.ActionKind.Tell // M5 6 k1: the retail tranche (StandInWorld.Retail6.cs)
             or Contracts.ActionKind.UseRecipe // M6 8 A: the recipe's UseWithTarget, as a kit's
-            or Contracts.ActionKind.SetInscription; // M5 7 D137: the inscription (StandInWorld.Appraise.cs)
+            or Contracts.ActionKind.UseOnTarget // the UI's tool on a target (StandInWorld.TargetUse.cs)
+            or Contracts.ActionKind.SetInscription // M5 7 D137: the inscription (StandInWorld.Appraise.cs)
+            or Contracts.ActionKind.AbandonContract // quest page e1: the abandon (StandInWorld.Contracts.cs)
+            or Contracts.ActionKind.QueryHouse // the map page's house tab: ACE's no-house answer (StandInWorld.House.cs)
+            or Contracts.ActionKind.RemoveSpell or Contracts.ActionKind.SetSpellbookFilters or Contracts.ActionKind.SetDesiredComponentLevel // retail gap S09 (StandInWorld.Spellbook.cs)
+            or Contracts.ActionKind.SetDisplayTitle // ACE's AddTitle (StandInWorld.Titles.cs)
+            or Contracts.ActionKind.CommandAction or Contracts.ActionKind.ChatChannel or Contracts.ActionKind.TurbineChat or Contracts.ActionKind.SetCharacterOption or Contracts.ActionKind.FriendsOld // the chat commands (StandInWorld.Chat.cs)
+            or Contracts.ActionKind.RequestAllegianceUpdate or Contracts.ActionKind.SwearAllegiance or Contracts.ActionKind.BreakAllegiance // the allegiance tab (StandInWorld.Allegiance.cs)
+            or Contracts.ActionKind.CreateFellowship or Contracts.ActionKind.QuitFellowship or Contracts.ActionKind.DismissFellow or Contracts.ActionKind.RecruitFellow
+            or Contracts.ActionKind.FellowshipUpdateRequest or Contracts.ActionKind.AssignFellowshipLeader or Contracts.ActionKind.SetFellowshipOpenness
+            or Contracts.ActionKind.AddFriend or Contracts.ActionKind.RemoveFriend or Contracts.ActionKind.RemoveAllFriends // the fellowship and friends tabs (StandInWorld.Social.cs)
+            or Contracts.ActionKind.ReadBook or Contracts.ActionKind.ReadBookPage or Contracts.ActionKind.AddBookPage or Contracts.ActionKind.ModifyBookPage or Contracts.ActionKind.DeleteBookPage // the books (StandInWorld.Books.cs)
+            or Contracts.ActionKind.Salvage // ACE's HandleSalvaging (StandInWorld.Salvage.cs)
+            or Contracts.ActionKind.OpenTrade or Contracts.ActionKind.AddToTrade or Contracts.ActionKind.AcceptTrade or Contracts.ActionKind.DeclineTrade
+            or Contracts.ActionKind.ResetTrade or Contracts.ActionKind.CloseTrade // The secure trade with the stand-in trader (StandInWorld.Trade.cs)
+            or Contracts.ActionKind.FinishBarber // the barber window: ACE's checks and its F625 (StandInWorld.Barber.cs)
+            or Contracts.ActionKind.RequestPing or Contracts.ActionKind.ReportAbuse // the support pages: ACE's ping answer and its silence (StandInWorld.Support.cs)
+            or Contracts.ActionKind.ChessJoin or Contracts.ActionKind.ChessMove or Contracts.ActionKind.ChessMovePass or Contracts.ActionKind.ChessQuit or Contracts.ActionKind.ChessStalemate; // the mini-game page (StandInWorld.Chess.cs)
 
     private OutboundTicket Ticket() => new(0, _reducer.Clock.Time.GetTimestamp());
 
@@ -59,7 +76,8 @@ internal sealed partial class StandInWorld(GameStateReducer reducer, StandInVisi
 
     /// <summary>
     /// A Talk line. Plain speech is heard back as the player's own (a HearSpeech from the player, as ACE echoes it: the line the Talk completes on); a server-mod
-    /// request (<c>@lifestone ...</c>): <c>place</c>, <c>where</c>, <c>xp</c>, <c>char purge</c>, <c>spell learn</c>, <c>item</c> and <c>status</c> answer, every other verb gets an error reply (the stand-in does not do that); any other '@' command is refused.
+    /// request (<c>@lifestone ...</c>): <c>place</c>, <c>where</c>, <c>xp</c>, <c>char purge</c>, <c>spell learn</c>, <c>item</c> and <c>status</c> answer, every other verb gets an error reply (the stand-in does not do that); any other '@' command is looked up in ACE's
+    /// handler table as ACE looks it up for a Player account (<see cref="ServerCommand"/>).
     /// </summary>
     internal OutboundTicket Talk(ReadOnlySpan<char> text)
     {
@@ -69,7 +87,8 @@ internal sealed partial class StandInWorld(GameStateReducer reducer, StandInVisi
         {
             if (said.StartsWith('@'))
             {
-                throw new NotSupportedException("the offline stand-in has no server commands; only the server mod's requests are answered");
+                ServerCommand(said[1..]);
+                return Ticket();
             }
 
             var self = _reducer.State.Self;
@@ -77,10 +96,16 @@ internal sealed partial class StandInWorld(GameStateReducer reducer, StandInVisi
             return Ticket();
         }
 
-        if (!ToolsWire.TryParseRequest(said[prefix.Length..], out var request, out var error))
+        ModRequest(said[prefix.Length..]);
+        return Ticket();
+    }
+
+    private void ModRequest(string tail)
+    {
+        if (!ToolsWire.TryParseRequest(tail, out var request, out var error))
         {
             Later(sink => Say(sink, ToolsWire.Reply(ToolReply.Failure(null, ToolVerbs.Status, error), error.Message)));
-            return Ticket();
+            return;
         }
 
         switch (request)
@@ -125,8 +150,64 @@ internal sealed partial class StandInWorld(GameStateReducer reducer, StandInVisi
                 Refuse(request, "failed: the stand-in only answers place, where, xp, char purge, spell learn, item and status");
                 break;
         }
+    }
 
-        return Ticket();
+    // ACE's ChatMessageType.Help: the type of GameActionTalk's "Unknown command" line.
+    private const int ChatHelp = 0x0F;
+
+    // GameActionTalk.Handle for a command line that is not "@lifestone ...": CommandManager.ParseCommand's first word (split on blanks, a leading '/' or '@' dropped), looked up in ACE's case-blind
+    // handler table (StandInAceCommands) as GetCommandHandler looks it up for a Player account:
+    // - an empty line is ParseCommand's null command, and a word missing from the table is InvalidCommand: "Unknown command: {command}", type Help (GameActionTalk.cs 86);
+    // - a blank line throws in ParseCommand, which ACE logs and answers nothing to;
+    // - the server mod's word, in any case or alone, is the mod's request;
+    // - a staff word is NotAuthorized, which GameActionTalk's switch answers with nothing;
+    // - a Player word runs ACE's handler, which the stand-in does not have: refused as not built.
+    // "sudo WORD" looks WORD up instead: a word missing from the table is "Unknown command: sudo" (the line names the typed word), a Player word runs as SudoOk, and a staff word is NotAuthorized.
+    private void ServerCommand(string commandLine)
+    {
+        if (commandLine is "" or "/")
+        {
+            UnknownCommand(string.Empty);
+            return;
+        }
+
+        var words = commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0)
+        {
+            return;
+        }
+
+        var command = words[0].StartsWith('/') || words[0].StartsWith('@') ? words[0][1..] : words[0];
+        var handler = command;
+        if (string.Equals(command, "sudo", StringComparison.OrdinalIgnoreCase))
+        {
+            handler = words.Length > 1 ? words[1] : string.Empty;
+        }
+        else if (string.Equals(command, ToolsWire.Command, StringComparison.OrdinalIgnoreCase))
+        {
+            ModRequest(commandLine.TrimStart(' ')[words[0].Length..].TrimStart(' '));
+            return;
+        }
+
+        if (string.Equals(handler, ToolsWire.Command, StringComparison.OrdinalIgnoreCase) || StandInAceCommands.Player.Contains(handler))
+        {
+            throw new NotSupportedException($"TODO(stand-in-ace-commands): ACE runs its @{handler} handler for a Player account; the offline stand-in does not have it");
+        }
+
+        if (!StandInAceCommands.Staff.Contains(handler))
+        {
+            UnknownCommand(command);
+        }
+    }
+
+    private void UnknownCommand(string command)
+    {
+        var line = "Unknown command: " + command;
+        Later(sink =>
+        {
+            AnswerLog.Add("F7E0");
+            sink.OnServerMessage(Context(sink), new ServerMessageMsg(line, ChatHelp));
+        });
     }
 
     /// <summary>The status the stand-in reports: a Player account on a mod that answers (the stand-in's own placeholder values).</summary>
@@ -188,7 +269,7 @@ internal sealed partial class StandInWorld(GameStateReducer reducer, StandInVisi
                 entries.Add(new CharacterListEntry(slot.Guid, slot.Name, slot.DeleteTimeout));
             }
 
-            sink.OnCharacterList(Context(sink), new CharacterListMsg(0, entries.MoveToImmutable(), 0, _reducer.State.Characters.SlotCount, "stand-in", 0, 1));
+            sink.OnCharacterList(Context(sink), new CharacterListMsg(0, entries.MoveToImmutable(), 0, _reducer.State.Characters.SlotCount, "stand-in", 1, 1)); // S05: UseTurbineChat 1 (ACE's default)
         });
     }
 
@@ -219,6 +300,11 @@ internal sealed partial class StandInWorld(GameStateReducer reducer, StandInVisi
         if (TryContainer(guid, out var container))
         {
             return UseContainer(container); // M4 2.1 s3: a corpse or a chest opens and closes (StandInWorld.Containers.cs)
+        }
+
+        if (TryBook(guid, out var book))
+        {
+            return OpenBook(book); // retail-gap S12: a Use of a pack book opens it (StandInWorld.Books.cs)
         }
 
         if (TryVendor(guid, out var vendor))

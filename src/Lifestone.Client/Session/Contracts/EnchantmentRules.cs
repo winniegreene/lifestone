@@ -17,23 +17,23 @@ namespace Lifestone.Client.Session.Contracts;
 /// floor) or at the floor (attribute 10, secondary attribute 5), then rounded half up.</para>
 /// <para>The quality filter (M3 2.2 a1; <c>TODO(g4-quality-filter)</c> is closed). <c>EnchantAttribute2nd</c> first asks the portal's quality filter (<c>DBObj::GetByEnum</c> of the enum 0x10000002 in enum group 3 for the
 /// object type 0x1000000C, a portal file 0x0E01xxxx; <c>ACQualityFilter::QueryAttribute2nd</c>, 11.6096 0x005CCBC0) whether the secondary attribute may be enchanted: when it may not, the value is left as it is.
-/// <see cref="Attribute2ndFilter"/> holds the table read from the dat (<c>QualityFilterData.LoadEnchantable</c>; the file keeps the secondary attributes 1, 3 and 5, the three maximums); until a session that
+/// <see cref="EnchantableFilter"/> holds the table read from the dat (<c>QualityFilterData.LoadEnchantable</c>; the file keeps the secondary attributes 1, 3 and 5, the three maximums); until a session that
 /// has the dats loads it (<c>GameSession.UseStatTablesFrom</c>, M3 2.2 a3: <c>TODO(g4-quality-filter-install)</c> is closed), every secondary attribute is taken as enchantable, which gives the same answers for the maximums.
 /// The cull's two extra clauses (attack and defence skill groups, <c>Enchantment::AffectsAttackSkills</c> and <c>AffectsDefenseSkills</c>; M3 2.2 a2, <see cref="AffectsKey"/>) name skill keys
 /// only, so they never hold for an attribute's or a vital's key.</para>
 /// </remarks>
 public static class EnchantmentRules
 {
-    private static volatile QualityFilterData? _attribute2ndFilter;
+    private static volatile QualityFilterData? _enchantableFilter;
 
     /// <summary>
-    /// The portal's quality filter for the secondary attributes (<c>QualityFilterData.LoadEnchantable</c>), or null until a session with the dats loads it (<c>GameSession.UseStatTablesFrom</c>; every secondary attribute then counts as enchantable,
-    /// until then). Set once at start-up; the vitals' maximums read it.
+    /// The portal's enchantable quality filter (<c>QualityFilterData.LoadEnchantable</c>), or null until a session with the dats loads it (<c>GameSession.UseStatTablesFrom</c>). Until then every secondary
+    /// attribute counts as enchantable and every int is left raw (<see cref="EnchantInt"/>). Set once at start-up; the vitals' maximums and the enchanted ints read it.
     /// </summary>
-    public static QualityFilterData? Attribute2ndFilter
+    public static QualityFilterData? EnchantableFilter
     {
-        get => _attribute2ndFilter;
-        set => _attribute2ndFilter = value;
+        get => _enchantableFilter;
+        set => _enchantableFilter = value;
     }
 
     /// <summary>Type bit: the enchantment changes a primary attribute.</summary>
@@ -41,6 +41,9 @@ public static class EnchantmentRules
 
     /// <summary>Type bit: the enchantment changes a secondary attribute (a vital's maximum or current value).</summary>
     public const uint SecondaryAttributeKind = 0x2;
+
+    /// <summary>Type bit: the enchantment changes an int quality (ACE's <c>EnchantmentTypeFlags.Int</c>; the 4 <c>CEnchantmentRegistry::EnchantInt</c> culls with).</summary>
+    public const uint IntKind = 0x4;
 
     /// <summary>Type bit: the enchantment names several stats, so its key is not compared (the second byte's 0x20 in the cull).</summary>
     public const uint MultipleStats = 0x2000;
@@ -98,7 +101,7 @@ public static class EnchantmentRules
     /// maximum health, 3 maximum stamina, 5 maximum mana), <paramref name="raw"/> the value before enchantments. The vitae applies first, whatever its key.
     /// </summary>
     public static uint EnchantSecondaryAttribute(ImmutableArray<EnchantmentDesc> enchantments, uint id, uint raw) =>
-        EnchantSecondaryAttributeFiltered(enchantments, id, raw, Attribute2ndFilter);
+        EnchantSecondaryAttributeFiltered(enchantments, id, raw, EnchantableFilter);
 
     /// <summary>
     /// <see cref="EnchantSecondaryAttribute"/> with the quality filter given: when <paramref name="filter"/> does not keep the secondary attribute <paramref name="id"/>
@@ -130,6 +133,36 @@ public static class EnchantmentRules
 
         var floor = raw < 5 ? 1.0f : 5.0f; // retail keeps a secondary attribute at 1 (base below 5) or at 5
         return (uint)((double)Math.Max(value, floor) + 0.5);
+    }
+
+    /// <summary>
+    /// An int quality with the registry applied, as <c>CBaseQualities::InqInt</c> (11.6096 0x00590C20) reads it with <c>raw</c> and <c>allow_negative</c> both 0: <c>CACQualities::EnchantInt</c> (0x0058FF00) and
+    /// <c>CEnchantmentRegistry::EnchantInt</c> (0x00595710). When <paramref name="filter"/> keeps the int (<c>QualityFilter::QueryInt</c>), the multiplicative and then the additive int enchantments keyed to
+    /// <paramref name="id"/> apply to <paramref name="raw"/> in a float; the result is 0 at or below 0.5 (a kept int below 1 reads 0 even with no enchantment), else rounded half up. An int the filter does not
+    /// keep is <paramref name="raw"/> as it is, and so is every int with no filter: retail's <c>DBObj::GetByEnum</c> that fails leaves the value untouched.
+    /// </summary>
+    public static int EnchantInt(ImmutableArray<EnchantmentDesc> enchantments, uint id, int raw, QualityFilterData? filter)
+    {
+        if (filter is null || !filter.QueryInt(id))
+        {
+            return raw;
+        }
+
+        var value = (float)raw;
+        var affecting = new List<EnchantmentDesc>(4);
+        if (!enchantments.IsDefaultOrEmpty)
+        {
+            Cull(enchantments, EnchantmentBucket.Multiplicative, IntKind, id, affecting);
+            Cull(enchantments, EnchantmentBucket.Additive, IntKind, id, affecting);
+        }
+
+        foreach (var enchantment in affecting)
+        {
+            value = Enchant(enchantment, value);
+        }
+
+        var rounded = value <= 0.5f ? 0.5 : (double)value + 0.5;
+        return (int)(ulong)rounded;
     }
 
     /// <summary><c>Enchantment::Enchant</c>: adds when the type says additive, else multiplies when it says multiplicative, else leaves the value.</summary>

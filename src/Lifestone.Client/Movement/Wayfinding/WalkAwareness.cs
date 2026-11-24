@@ -3,6 +3,19 @@ using Lifestone.Client.Diagnostics;
 
 namespace Lifestone.Client.Movement.Wayfinding;
 
+/// <summary>What a travel leg does with each creature's wake disc on its route (<c>--travel-aggro</c>, <see cref="WalkAwareness.TravelAggro"/>; docs/session.md section 200).</summary>
+public enum TravelAggroMode
+{
+    /// <summary>Nothing: the run past and the as-they-come rule as before, no plan read.</summary>
+    Off,
+
+    /// <summary>The plan is read and logged (bypasses, groups, the judgement of each, the spot), and decides nothing.</summary>
+    Report,
+
+    /// <summary>The default: the plan is read and logged, a group she can take is pulled on purpose from its spot, and a group she cannot is walked round when the walker finds another way.</summary>
+    Pull,
+}
+
 /// <summary>Which awareness range a walk keeps off a hostile creature (<c>--walk-awareness</c>, <see cref="WalkAwareness"/>).</summary>
 public enum WalkAwarenessMode
 {
@@ -51,6 +64,101 @@ public sealed class WalkAwareness
 
     /// <summary>Which range the walks keep (<c>--walk-awareness</c>; the session's bootstrap sets it). <see cref="WalkAwarenessMode.Own"/> by default (M6 16 Q3).</summary>
     public WalkAwarenessMode Mode { get; set; } = WalkAwarenessMode.Own;
+
+    /// <summary>
+    /// Whether the session's walks are piloted by the ghost of her body and her physics steps on the steady step (<c>--pilot</c>; the session's bootstrap sets it;
+    /// docs/wayfinding.md, "The ghost pilot"). On by default; off restores retail's stepping by the frames' own times and the steerings before the pilot.
+    /// </summary>
+    public bool GhostPilot { get; set; } = true;
+
+    /// <summary>The travel legs' use of the wake discs (<c>--travel-aggro</c>; the session's bootstrap sets it). <see cref="TravelAggroMode.Pull"/> by default.</summary>
+    public TravelAggroMode TravelAggro { get; set; } = TravelAggroMode.Pull;
+
+    /// <summary>
+    /// How much more a metre inside the wake disc of a creature of a group she cannot take costs the walker (<see cref="WeightOf"/>), so a plan takes another way where one is: a crossing through a disc's centre
+    /// costs its chord plus three times its chord at weight 1 (<see cref="NavCreatures.CostPerMetre"/>'s mean along it), so at this weight a detour up to about 31 chords is the cheaper. Never a wall: a plan never fails for it. Not
+    /// retail: Lifestone's own.
+    /// </summary>
+    public const float AvoidWeight = 10f;
+
+    private readonly HashSet<uint> _harder = [];
+    private object? _routeOwner;
+
+    /// <summary>The walk's route as its runner plans it now (the runner's own path, never a copy kept apart), or null when no walk publishes one.</summary>
+    public NavPath? Route { get; private set; }
+
+    /// <summary>Counts every change of <see cref="Route"/> (a new plan, a new walk, the end of one).</summary>
+    public int RouteVersion { get; private set; }
+
+    /// <summary>
+    /// The walk <paramref name="owner"/> runs now plans <paramref name="path"/> (null: it ended; a route of another walk is left alone). The travel leg reads it while its walk runs (<c>TravelLegWakeReach.cs</c>).
+    /// </summary>
+    /// <param name="owner">The walk (its leg on foot).</param>
+    /// <param name="path">Its runner's path, or null at its end.</param>
+    public void PublishRoute(object owner, NavPath? path)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (path is null)
+        {
+            if (ReferenceEquals(_routeOwner, owner))
+            {
+                (_routeOwner, Route) = (null, null);
+                RouteVersion++;
+            }
+
+            return;
+        }
+
+        if (!ReferenceEquals(Route, path) || !ReferenceEquals(_routeOwner, owner))
+        {
+            (_routeOwner, Route) = (owner, path);
+            RouteVersion++;
+        }
+    }
+
+    /// <summary>The creatures the walks avoid harder now (<see cref="AvoidHarder"/>).</summary>
+    public int Harder => _harder.Count;
+
+    /// <summary>The weight of <paramref name="guid"/>'s disc on the walker's cost: <see cref="AvoidWeight"/> for a creature of a group she cannot take, else 1. Allocates nothing.</summary>
+    /// <param name="guid">The creature.</param>
+    public float WeightOf(uint guid) => _harder.Count > 0 && _harder.Contains(guid) ? AvoidWeight : 1f;
+
+    /// <summary>The walks avoid <paramref name="guids"/> harder (a group she cannot take) until <see cref="ClearHarder"/>.</summary>
+    /// <param name="guids">The creatures.</param>
+    public void AvoidHarder(IEnumerable<uint> guids)
+    {
+        ArgumentNullException.ThrowIfNull(guids);
+        foreach (var guid in guids)
+        {
+            _harder.Add(guid);
+        }
+    }
+
+    /// <summary>No creature is avoided harder (a travel leg's guarded walk ends, or begins).</summary>
+    public void ClearHarder() => _harder.Clear();
+
+    private readonly HashSet<uint> _keptClear = [];
+
+    /// <summary>The hostile creatures the walks keep clear of as bodies now (<see cref="KeepClearOf"/>).</summary>
+    public int KeptClear => _keptClear.Count;
+
+    /// <summary>True when the walks keep clear of <paramref name="guid"/>'s body (<see cref="NpcBodyFeed"/>). Allocates nothing.</summary>
+    /// <param name="guid">The creature.</param>
+    public bool IsKeptClear(uint guid) => _keptClear.Count > 0 && _keptClear.Contains(guid);
+
+    /// <summary>
+    /// The creatures still standing when a fight-back ends: until the next fight-back ends (or <see cref="ClearKeptClear"/>), each is a body the walk's plans keep clear of, as an NPC's is, not only a disc they price. Replaces the last set.
+    /// </summary>
+    /// <param name="guids">The creatures.</param>
+    public void KeepClearOf(IEnumerable<uint> guids)
+    {
+        ArgumentNullException.ThrowIfNull(guids);
+        _keptClear.Clear();
+        _keptClear.UnionWith(guids);
+    }
+
+    /// <summary>No hostile creature is a body on the walks' plans.</summary>
+    public void ClearKeptClear() => _keptClear.Clear();
 
     /// <summary>The option's word for <see cref="Mode"/>: <c>pinned</c> or <c>own</c>.</summary>
     public string ModeWord => Mode == WalkAwarenessMode.Own ? "own" : "pinned";

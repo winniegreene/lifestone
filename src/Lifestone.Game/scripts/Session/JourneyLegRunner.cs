@@ -5,6 +5,7 @@ using Lifestone.Client.Options;
 using Lifestone.Client.Play;
 using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.RetailUi.Screens;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Data.Checkout;
@@ -162,11 +163,12 @@ public sealed partial class JourneyLegRunner : Node
     /// <summary>The spell table and (for a plan with a den station) the den.s room graph, read on workers so the game thread does not load them in the first frames (the autopilot check calls this too).</summary>
     internal static (Task<IReadOnlyDictionary<uint, SpellInfo>> Spells, Task<RoomGraph>? Den) StartLoads(DatSet dats, JourneyPlan? plan, HuntingGround ground)
     {
-        var spells = Task.Factory.StartNew<IReadOnlyDictionary<uint, SpellInfo>>(() => SpellTableData.Load(dats).Spells, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        // The thinking thread's change (docs/thinking-thread.md): each load on a thread of its own as before, now under the game's threads (LowPriorityWork).
+        var spells = LowPriorityWork.Run<IReadOnlyDictionary<uint, SpellInfo>>("spell-table", () => SpellTableData.Load(dats).Spells);
         Task<RoomGraph>? den = null;
         if (plan is not null && plan.Ground == StationWhere.Den)
         {
-            den = Task.Factory.StartNew(() => GroundRooms.Load(dats, ground), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            den = LowPriorityWork.Run("den-rooms", () => GroundRooms.Load(dats, ground));
         }
 
         return (spells, den);
@@ -312,14 +314,14 @@ public sealed partial class JourneyLegRunner : Node
     /// <summary>
     /// The journey's parts for a plan in a session: the vitals keeper, the station factory, the Godot runner host (the player's own body is the walker) and the one context (M5 4 h1: the autopilot check calls this too, so the two checks build one way).
     /// </summary>
-    internal static (IStationFactory Factory, JourneyContext Context, GodotJourneyRunnerHost Runners) BuildParts(JourneyPlan plan, IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, IReadOnlyList<string> arguments, DatSet dats, string? account, PlayMode mode, GameServices services, Task<RoomGraph>? den, HuntingGround ground, IJourneyObserver? observer, IJourneyWindowFrames? windows)
+    internal static (IStationFactory Factory, JourneyContext Context, GodotJourneyRunnerHost Runners) BuildParts(JourneyPlan plan, IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, IReadOnlyList<string> arguments, DatSet dats, string? account, PlayMode mode, GameServices services, Task<RoomGraph>? den, HuntingGround ground, IJourneyObserver? observer, IJourneyWindowFrames? windows, ThinkingThread? thinking = null)
     {
         var log = GodotLogSink.Instance;
         JourneyScenario.BindPitLog(log); // M6 4 R2: TODO(m6-abode-pits) reaches the run's log file
         var login = LoginName(account); // hashed by the kit and the floors, never stored, logged or printed
         var keeper = JourneyStations.CreateKeeper(plan, session, spells, arguments, log, login); // M6 1 w: the keeper's floors read the login name, not the key
         var factory = JourneyStations.Create(plan, arguments, dats, login, ground); // M6 0 F8: the stations read the run's ground (the rung's), not the command line's default
-        var runners = new GodotJourneyRunnerHost(mode, services, dats, den, ground, log);
+        var runners = new GodotJourneyRunnerHost(mode, services, dats, den, ground, log, thinking); // the thinking thread: the autopilot's alone (it holds its decisions while the thread computes); the journey check and the climber's start plan as before
         // M6 5 Q2: the quest timers' file, user://quests/<character>.json (QuestTimers.FileName), shared by the Godot journeys and the autopilot (AutopilotHost builds its legs here); IsolateUserData isolates it.
         var questStore = new UserDataCheckpointStore(ProjectSettings.GlobalizePath("user://" + Lifestone.Client.Session.Quests.QuestTimers.FileName(plan.Character)));
         var context = JourneyScenario.NewContext(plan, log, spells, keeper, dats, runners, observer, windowFrames: windows, dungeon: ground, questStore: questStore);

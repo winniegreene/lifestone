@@ -75,6 +75,7 @@ internal sealed partial class Skirmish
 
         if (!lifeCast)
         {
+            _lineShots.NoteDisagreement(guid, name, "the bolt came to nothing"); // the shot check called this line clear (Skirmish.Line.cs)
             var n = _noLineRun[guid] = _noLineRun.GetValueOrDefault(guid) + 1;
             if (n >= FightScenario.WallHitsBeforeBlock && _boltBlocked.Add(guid))
             {

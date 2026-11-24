@@ -91,15 +91,27 @@ public sealed partial class AutopilotHostTests
         var rig = new Rig(output, Den, new AutopilotOptions());
         var runner = Runner(rig);
 
-        var trip = runner.Submit("trip", "chat", person: true); // the dial is off
-        Assert.Equal((CommandEntryState.Refused, "not-running"), (trip.State, trip.Name));
+        var trip = runner.Submit("trip", "chat", person: true); // the dial is off: M7 slice S3 holds it in the queue (it was refused not-running, drained)
+        Assert.Equal((CommandEntryState.Queued, "held:not-running"), (trip.State, trip.Name));
+        Assert.True(trip.IsHeld);
+        Assert.Equal([trip], runner.Queued);
+        Assert.Null(runner.Active);
 
         var quest = runner.Submit("/quest no-such-quest", "desk");
         Assert.Equal((CommandEntryState.Refused, "unknown-quest"), (quest.State, quest.Name));
 
-        var stub = runner.Submit("/buy scarab 3", "chat", person: true);
+        var villa = runner.Submit("/villa", "chat", person: true); // built: a person's villa line waits for the run as the trip does
+        Assert.Equal((CommandEntryState.Queued, "held:not-running"), (villa.State, villa.Name));
+        Assert.Equal([trip, villa], runner.Queued);
+        Assert.Equal("bad-args", runner.Submit("/villa sometimes", "chat", person: true).Name); // the row's line check: step or owned
+        Assert.Equal("bad-args", runner.Submit("/villa step owned", "chat", person: true).Name); // one word at most
+
+        var stub = runner.Submit("/heal", "chat", person: true);
         Assert.Equal((CommandEntryState.Refused, "not-built"), (stub.State, stub.Name));
-        Assert.StartsWith("TODO(m6-cmd-buy)", stub.Detail, StringComparison.Ordinal);
+        Assert.StartsWith("TODO(" + CommandRegistry.Default.Find("heal")!.Todo + ")", stub.Detail, StringComparison.Ordinal); // a stub's own TODO
+
+        var ground = runner.Submit("/hunt " + Den, "chat", person: true); // a ground alone: the row's line check answers, not the usage
+        Assert.Equal((CommandEntryState.Refused, "until-required"), (ground.State, ground.Name));
 
         var spell = runner.Submit("/learn Focus", "chat", person: true);
         Assert.Equal((CommandEntryState.Refused, "not-built"), (spell.State, spell.Name));
@@ -134,9 +146,9 @@ public sealed partial class AutopilotHostTests
         Assert.Contains("queued 2", status.Detail, StringComparison.Ordinal);
         Assert.Contains(trip.Label, runner.Submit("/queue", "chat").Detail, StringComparison.Ordinal);
 
-        Assert.Contains("is cancelled", runner.Submit("/cancel", "chat").Detail, StringComparison.Ordinal); // the last queued: /home
+        Assert.Contains("is cancelled", runner.Submit("/cancel", "chat", person: true).Detail, StringComparison.Ordinal); // the last queued: /home (a person's /cancel and /clear take any entry; a model's only its own, M7 slice S3)
         Assert.Equal(CommandEntryState.Cancelled, home.State);
-        Assert.Contains("1 queued order(s) taken off", runner.Submit("/clear", "chat").Detail, StringComparison.Ordinal);
+        Assert.Contains("1 queued order(s) taken off", runner.Submit("/clear", "chat", person: true).Detail, StringComparison.Ordinal);
         Assert.Equal(CommandEntryState.Cancelled, rebuff.State);
         Assert.Empty(runner.Queued);
 
@@ -175,7 +187,9 @@ public sealed partial class AutopilotHostTests
         Assert.Null(rig.Host.Scenario!.Order);
         Assert.Equal((AutopilotMode.Interrupted, true), (rig.Host.Mode, rig.Host.PersonHold));
         Assert.Equal("person-stopped", runner.Submit("/resume", "desk").Name); // a person's stop is given back only by a person
-        Assert.Equal("not-running", runner.Submit("/trip", "desk").Name);
+        var desk = runner.Submit("/trip", "desk"); // M7 slice S3: a person wins, so a model's order after their stop is refused by name (it was not-running), never held for their /auto
+        Assert.Equal((CommandEntryState.Refused, "person-stopped"), (desk.State, desk.Name));
+        Assert.Empty(runner.Queued);
         rig.Host.Dispose();
     }
 

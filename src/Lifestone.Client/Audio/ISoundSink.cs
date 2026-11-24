@@ -126,4 +126,11 @@ public interface ISoundSink
     /// obj)</c>, 11.4186 0x00550B70, 11.6096 0x00551780). The default forwards to the overload with volume 1.
     /// </summary>
     void PlayFromTable(uint tableId, uint soundType, SoundOrigin origin) => PlayFromTable(tableId, soundType, origin, 1f);
+
+    /// <summary>
+    /// An ambient sound: one entry of <paramref name="soundType"/> in the region's table <paramref name="tableId"/> from <paramref name="origin"/> (the centre for a constant sound) at
+    /// <paramref name="volume"/> (retail <c>SoundManager::PlayAmbientSound</c>, 11.6096 0x00551430, and <c>PlayAmbientSoundFromCenter</c>, 0x005514C0: gated on the ambient enable flag and scaled by the
+    /// ambient slider). The default forwards to <see cref="PlayFromTable(uint, uint, SoundOrigin, float)"/>.
+    /// </summary>
+    void PlayAmbientFromTable(uint tableId, uint soundType, SoundOrigin origin, float volume) => PlayFromTable(tableId, soundType, origin, volume);
 }

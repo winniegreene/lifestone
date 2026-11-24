@@ -13,20 +13,19 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <summary>
 /// M6 7 AB: the rest before the next pull (r3d, level 10 in the Burrow: a kill cost 3 casts, she walked 62 m to the next tusker at 57 of 133 mana, the heals ran it dry and she died with the tusker at 91%).
 /// At a <c>Choose</c> point with no attacker, after the emergency and the buff refresh and before the pick and any walk, a vital under the ground's floor (<see cref="GroundPullRest"/>, the profile's data; a ground without it has no rule) starts a rest where she
-/// stands: peace, the posture, the wait, the stop key, the magic mode.
-/// <para><b>The dance</b> (M6 7 AD: it needs no Mana Conversion, ACE only discounts the cost with it, <c>Creature_Magic.cs:41-44</c> @95ef426d). A character who knows Stamina to Mana Self rests by it: she sits until the stamina is near full
-/// (<see cref="PullRestRule.PressStaminaShare"/>; sitting is 2.5 times standing, stamina takes the stance factor and mana does not), stands, takes the magic mode, presses once (<see cref="PullRestRule.PressLevel"/>: never a press that nets nothing), takes peace, sits again, on to
-/// the rest's top. Each press is checked before (the vitals read again, nothing cut the rest) and after (the mana read back, one line with its net; a fizzle is the cast's own count on that line, and a dance that did not land is set aside as in the fight). An attacker cuts it at any step but
-/// the 3 s of a cast already sent, and she stands in the magic mode then. The rest's seconds and its bound are unchanged; a rate is measured only from a rest with no press, so the bound stays the regeneration's.</para>
-/// <para>The fight rests itself and not through <see cref="VitalsKeeper"/>: the keeper runs between the autopilot's stations, heals with mana, and stops only at its cap, where this rest answers the first hit. The keys and their settling are the keeper's
-/// (<see cref="VitalsKeeper.SitCommand"/>, the emote key pressed and released; the stop key to stand).</para>
+/// stands: peace, a wait, the magic mode. The wait lies her down only where the rest policy says so (<see cref="RestPolicy"/>, <see cref="RestPose"/>) and stands her before its next action. Standing in peace ACE gives her 0.06 health, 0.6 stamina and
+/// 0.2 mana a second before her enchantments, twice a combat mode's health and stamina (<see cref="PullRestRule"/> holds the sources).
+/// <para><b>The dance</b> (M6 7 AD: it needs no Mana Conversion, ACE only discounts the cost with it, <c>Creature_Magic.cs:41-44</c> @95ef426d). A character who knows Stamina to Mana Self rests by it: she waits until the stamina is near full
+/// (<see cref="PullRestRule.PressStaminaShare"/>), takes the magic mode, presses once (<see cref="PullRestRule.PressLevel"/>: never a press that nets nothing), takes peace, waits again, on to the rest's top. Each press is checked before (the vitals
+/// read again, nothing cut the rest) and after (the mana read back, one line with its net; a fizzle is the cast's own count on that line, and a dance that did not land is set aside as in the fight). An attacker cuts it at any step but the 3 s of a
+/// cast already sent, and she is in the magic mode then. A rate is measured only from a rest with no press, so the bound stays the regeneration's.</para>
+/// <para>The fight rests itself and not through <see cref="VitalsKeeper"/>: the keeper runs between the autopilot's stations, heals with mana, and stops only at its cap, where this rest answers the first hit.</para>
 /// <para><b>Check, act, check.</b> Before: no living target of the ground within <see cref="GroundPullRest.AggroMetres"/> with a clear line, the fight's own target not hurt and in range. During: a hit taken, a health fall, or such a creature ends the rest (M5 D88: she
-/// stands and fights back), the vitals at their targets end it, and <see cref="PullRestPlan.BoundSeconds"/> bounds it. After: the magic mode is read back; a refused magic mode is the fight's named failure, as after the rest for stamina. No loop: a refused rest, or one
-/// that ran out its bound, stays aside for <see cref="RestAsideSeconds"/>; one cut by a creature stays aside for <see cref="PullRestCutAsideSeconds"/> or until the next kill; the fight goes on meanwhile. Every rest logs one line with its before, its after and its seconds.</para>
-/// <para><c>rest_s=</c> and <c>rests_pull=</c> (<see cref="PullRestFields"/>, report-only, D27) reach the cycle line and the <c>[ladder]</c> line.</para>
-/// <para><b>The standard recharge</b> (M6 7 AN, the owner, 2026-11-06): lie down until the stamina is back, press Stamina to Mana I, repeat. ACE <c>GetStanceMod</c> (<c>Creature_Vitals.cs:210-236</c> @95ef426d): sleeping x3, sitting x2.5, crouch x2, standing x1, a combat mode or running x0.5, on health and
-/// stamina; mana x1. The walker's stance is made non-combat first: retail's <c>CMotionInterp::DoMotion</c> (11.6096 0x00529930) refuses Sleeping outside it (<c>CantLieDownInCombat</c>), as <see cref="DeathScenario"/> found. Each stretch down logs its posture, the server's echo and the rates reached (<c>rest: stretch:</c>), each cycle its real seconds with the
-/// mode changes and its mana a second overall (<c>rest: cycle:</c>), so ACE's multipliers are read against live numbers. A ground's fullness bar (<see cref="GroundPullRest.FullPercent"/>) is a hard line: a creature in sight turns the lying rest into a standing one, never into a pull; a hold logs itself once; only an attacker is fought (M5 D88). <c>rest_s_per_kill=</c> is the recharge's cost in the verdict.</para>
+/// fights back), the vitals at their targets end it, and <see cref="PullRestPlan.BoundSeconds"/> bounds it. After: the magic mode is read back; a refused magic mode is the fight's named failure, as after the rest for stamina. No loop: a refused rest, or one
+/// that ran out its bound, stays aside for <see cref="RestAsideSeconds"/>; one cut by a creature stays aside for <see cref="PullRestCutAsideSeconds"/> or until the next kill; the fight goes on meanwhile. Every rest logs one line with its before, its after and its
+/// seconds; each stretch of the wait logs <c>rest: waiting</c> when it begins and <c>rest: stretch:</c> with the rates reached when it ends.</para>
+/// <para><c>rest_s=</c> and <c>rests_pull=</c> (<see cref="PullRestFields"/>, report-only, D27) reach the cycle line and the <c>[ladder]</c> line. A ground's fullness bar (<see cref="GroundPullRest.FullPercent"/>) is a hard line: a creature in sight keeps the
+/// wait going, never a pull; a hold logs itself once; only an attacker is fought (M5 D88). <c>rest_s_per_kill=</c> is the recharge's cost in the verdict.</para>
 /// </summary>
 public sealed partial class FightScenario
 {
@@ -42,8 +41,6 @@ public sealed partial class FightScenario
     private PullRestStage _pullRestStage;
     private PullRestPlan _pullRestPlan;
     private ActionHandle? _pullRestPending;
-    private ActionHandle? _pullRestPress;
-    private bool _pullRestPostureDown;
     private bool _pullRestRefusedLogged;
     private string? _pullRestCut;
     private double _pullRestStart = double.NaN;
@@ -63,8 +60,8 @@ public sealed partial class FightScenario
     private int _pullRestPresses;
     private int _pullRestNet;
     private bool _pullRestStanding;
+    private RestPose? _pullRestPoseMade;
     private bool _pullBarHoldNoted;
-    private ActionHandle? _pullRestStance;
     private double _stretchAt = double.NaN;
     private uint _stretchMana;
     private uint _stretchStamina;
@@ -88,17 +85,17 @@ public sealed partial class FightScenario
     {
         None,
         ToPeace,
-        Down,
-        Stance,
-        Settling,
+        Wait,
         Resting,
-        Standing,
         ToMagic,
         Pressing,
         Drinking, // M6 8: a Mana Potion instead of the rest (m6-potion-before-rest)
         DrinkVital,
         DrinkBusy,
     }
+
+    /// <summary>True while the rest before a pull waits in peace (after peace, before a press or the magic mode).</summary>
+    public bool PullRestWaiting => _phase == Phase.PullRest && _pullRestStage == PullRestStage.Resting;
 
     /// <summary>The rests before a pull that started (M6 7 AB).</summary>
     public int PullRests { get; private set; }
@@ -150,7 +147,13 @@ public sealed partial class FightScenario
 
         if (rule.ToFloors && PullPressBegins(session, clock, mana, manaMax, stamina, staminaMax))
         {
+            SayHealShort(acting: true);
             return true; // M6 8 (the owner): Stamina to Mana first; the next Choose asks again
+        }
+
+        if (PullSpellsBegin(session, clock, rule, in plan, mana, manaMax, stamina, staminaMax))
+        {
+            return true; // M6 rest dance (docs/session.md section 211): the mana short by spells where they beat the rest in seconds, no wait for the press share; the next Choose asks again (the heal, the pull)
         }
 
         if (!plan.Wanted)
@@ -169,8 +172,8 @@ public sealed partial class FightScenario
         {
             if (rule.FullPercent > 0 && !hurtTarget)
             {
-                standing = true; // M6 7 AN (the owner): under the bar a creature in sight is no reason to pull: she rests on her feet, ready to answer it
-                _log.Info(LogCategory, $"rest: {what}: she does not lie down with it awake, and under the bar she does not pull: a standing rest");
+                standing = true; // M6 7 AN (the owner): under the bar a creature in sight is no reason to pull: she waits, ready to answer it
+                _log.Info(LogCategory, $"rest: {what}: under the bar she does not pull: she waits on her feet, and only an attack ends the wait");
             }
             else
             {
@@ -197,16 +200,16 @@ public sealed partial class FightScenario
             LogCategory,
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"rest: begins before the next pull: {plan.Why}; on to mana {plan.ManaTarget}, stamina {plan.StaminaTarget}, health {plan.HealthTarget} (until {rule.UntilPercent}%, bar {rule.FullPercent}%), posture {(standing ? "stand" : rule.Posture.ToString().ToLowerInvariant())}, at {_pullRestManaRate:0.##} mana a second at most {plan.BoundSeconds:0} s; no attacker{(standing ? ", a creature in sight" : $", nothing in sight within {rule.AggroMetres:0.#} m")}"));
+                $"rest: begins before the next pull: {plan.Why}; on to mana {plan.ManaTarget}, stamina {plan.StaminaTarget}, health {plan.HealthTarget} (until {rule.UntilPercent}%, bar {rule.FullPercent}%), standing in peace, at {_pullRestManaRate:0.##} mana a second at most {plan.BoundSeconds:0} s; no attacker{(standing ? ", a creature in sight" : $", nothing in sight within {rule.AggroMetres:0.#} m")}"));
         _phase = Phase.PullRest;
         if (PullRestPressDue(session, clock) is >= 0 and var first)
         {
-            _pullRestPressIndex = first; // the stamina is already near full: the press first, then the sit
+            _pullRestPressIndex = first; // the stamina is already near full: the press first, then the wait
             PullRestToMagic(session, q);
         }
         else if (q.CombatMode == CombatModes.NonCombat)
         {
-            _pullRestStage = PullRestStage.Down;
+            _pullRestStage = PullRestStage.Wait;
         }
         else
         {
@@ -241,72 +244,24 @@ public sealed partial class FightScenario
                     return PullRestToMagic(session, q);
                 }
 
-                _pullRestStage = PullRestStage.Down;
+                _pullRestStage = PullRestStage.Wait;
                 return ScenarioStatus.Running;
 
-            case PullRestStage.Down:
+            case PullRestStage.Wait:
                 if (PullRestCutBy(session, clock, rule) is { } cutEarly)
                 {
                     return PullRestCutNow(session, clock, q, cutEarly);
                 }
 
-                if (rule.Posture == RestPosture.Stand || _pullRestStanding || session.Actions.KillSwitch)
-                {
-                    PullRestStretchBegins(q, clock);
-                    _pullRestStage = PullRestStage.Resting;
-                    return ScenarioStatus.Running;
-                }
-
-                // M6 7 AN: the walker's stance first (retail refuses Sleeping outside non-combat, CMotionInterp::DoMotion 11.6096 0x00529930; DeathScenario's finding): a cast's TurnTo leaves it in the Magic stance
-                _pullRestStance = session.Actions.Move.Command(CombatStances.NonCombat, true, ActionSource.Automation);
-                _pullRestStage = PullRestStage.Stance;
-                return ScenarioStatus.Running;
-
-            case PullRestStage.Stance:
-                if (_pullRestStance is not { Outcome: { } synced })
-                {
-                    return ScenarioStatus.Running;
-                }
-
-                _pullRestStance = null;
-                if (synced.Kind is not (ActionOutcomeKind.Local or ActionOutcomeKind.Confirmed or ActionOutcomeKind.Sent))
-                {
-                    _log.Warn(LogCategory, $"rest: the posture {rule.Posture.ToString().ToLowerInvariant()} was not taken (the walker's stance was not synced to non-combat: {Describe(synced)}); resting standing in peace");
-                    PullRestStretchBegins(q, clock);
-                    _pullRestStage = PullRestStage.Resting;
-                    return ScenarioStatus.Running;
-                }
-
-                var command = rule.Posture == RestPosture.Sit ? VitalsKeeper.SitCommand : VitalsKeeper.LieCommand;
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: {(rule.Posture == RestPosture.Sit ? "sitting" : "lying")} down (0x{command:X8}, the emote key pressed and released)"));
-                _pullRestPress = session.Actions.Move.Command(command, true, ActionSource.Automation);
-                _pullRestPending = session.Actions.Move.Command(command, false, ActionSource.Automation);
-                _pullRestStage = PullRestStage.Settling;
-                return ScenarioStatus.Running;
-
-            case PullRestStage.Settling:
-                if (_pullRestPending is not { Outcome: { } release })
-                {
-                    return ScenarioStatus.Running;
-                }
-
-                _pullRestPending = null;
-                var press = _pullRestPress?.Outcome;
-                _pullRestPress = null;
-                _pullRestPostureDown = release.Kind == ActionOutcomeKind.Local && press is { Kind: ActionOutcomeKind.Local };
-                if (!_pullRestPostureDown)
-                {
-                    _log.Warn(LogCategory, $"rest: the posture {rule.Posture.ToString().ToLowerInvariant()} was not taken ({Describe(press ?? release)}); resting standing in peace (mana takes no stance factor, the health stands at 1)");
-                }
-
-                PullRestStretchBegins(q, clock);
+                PullRestStretchBegins(session, clock);
                 _pullRestStage = PullRestStage.Resting;
                 return ScenarioStatus.Running;
 
             case PullRestStage.Resting:
+                // Every way out of the wait stands her first where she lies (RestPose, the rest policy's posture)
                 if (PullRestCutBy(session, clock, rule) is { } cut)
                 {
-                    return PullRestCutNow(session, clock, q, cut);
+                    return PullRestPose.StandFirst(session.Actions, clock) ? ScenarioStatus.Running : PullRestCutNow(session, clock, q, cut);
                 }
 
                 q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMaxNow);
@@ -314,36 +269,22 @@ public sealed partial class FightScenario
                 q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
                 if (mana >= _pullRestPlan.ManaTargetNow(manaMaxNow) && health >= _pullRestPlan.HealthTarget && stamina >= _pullRestPlan.StaminaTarget)
                 {
-                    return PullRestStand(session, q);
+                    return PullRestPose.StandFirst(session.Actions, clock) ? ScenarioStatus.Running : PullRestStand(session, q);
                 }
 
                 if (clock - _pullRestStart >= _pullRestPlan.BoundSeconds)
                 {
-                    return PullRestBoundUp(session, q, clock, mana, health);
+                    return PullRestPose.StandFirst(session.Actions, clock) ? ScenarioStatus.Running : PullRestBoundUp(session, q, clock, mana, health);
                 }
 
                 if (PullRestPressDue(session, clock) is >= 0 and var due)
                 {
                     _pullRestPressIndex = due;
-                    return PullRestStand(session, q); // stand, the magic mode, the press (PullRestToMagic)
+                    return PullRestPose.StandFirst(session.Actions, clock) ? ScenarioStatus.Running : PullRestStand(session, q); // the magic mode, then the press (PullRestToMagic)
                 }
 
+                PullRestPose.Step(session.State, session.Actions, clock, quiet: !_pullRestStanding);
                 return ScenarioStatus.Running;
-
-            case PullRestStage.Standing:
-                if (_pullRestPending is not { Outcome: { } stood })
-                {
-                    return ScenarioStatus.Running;
-                }
-
-                _pullRestPending = null;
-                _pullRestPostureDown = false;
-                if (stood.Kind != ActionOutcomeKind.Local)
-                {
-                    _log.Warn(LogCategory, $"rest: the stand-up key was not taken ({Describe(stood)}); the magic mode stands her up");
-                }
-
-                return PullRestToMagic(session, q);
 
             case PullRestStage.ToMagic:
                 if (_pullRestPending is not { Outcome: { } magic })
@@ -467,6 +408,7 @@ public sealed partial class FightScenario
     /// </summary>
     private bool PullHealBegins(IGameSessionView session, double clock, GroundPullRest rule, uint mana, uint manaMax, uint health, uint healthMax)
     {
+        _pullHealPrice = 0; // M6 rest dance: set below while the mana does not pay the heal over the pull's reserve
         if (rule.HealthPercent <= 0 || healthMax == 0 || !_drain.HasHeal)
         {
             _pullHealUp = false;
@@ -494,10 +436,22 @@ public sealed partial class FightScenario
         var unpaid = mana < keep + _drain.HealCeiling;
         if (unpaid || _pullHealCasts >= MaxPullHeals)
         {
+            if (unpaid)
+            {
+                _pullHealPrice = keep + _drain.HealCeiling; // M6 rest dance (docs/session.md section 211): the rest point's need: a press pays the heal before any rest (FightScenario.RestDance.cs)
+            }
+
             if (!_pullHealShortNoted)
             {
                 _pullHealShortNoted = true;
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: no {_drain.HealName} before it: {(unpaid ? $"mana {mana} of {manaMax} does not pay it ({_drain.HealCeiling}) over the pull's {keep}" : $"{_pullHealCasts} casts left the health at {health} of {healthMax} (the bound {MaxPullHeals})")}: the rest as before (m6-pull-heal)"));
+                if (unpaid)
+                {
+                    _pullHealShortWhy = string.Create(CultureInfo.InvariantCulture, $"mana {mana} of {manaMax} does not pay it ({_drain.HealCeiling}) over the pull's {keep}"); // said by the rest point with what follows it (SayHealShort)
+                }
+                else
+                {
+                    _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: no {_drain.HealName} before it: {_pullHealCasts} casts left the health at {health} of {healthMax} (the bound {MaxPullHeals}): the rest as before (m6-pull-heal)"));
+                }
             }
 
             _pullHealUp = false;
@@ -633,17 +587,17 @@ public sealed partial class FightScenario
         _pullRestAsideUntil = clock + PullRestCutAsideSeconds;
         _pullRestCutKills = _tally.Kills;
         _pullRestPressIndex = -1;
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: cut after {clock - _pullRestStart:0.#} s: {why}; she stands and fights back (M5 D88)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: cut after {clock - _pullRestStart:0.#} s: {why}; she takes the magic mode and fights back (M5 D88)"));
         return PullRestStand(session, q);
     }
 
-    /// <summary>The bound is up: she rises, the rest stays aside <see cref="RestAsideSeconds"/>.</summary>
+    /// <summary>The bound is up: the wait ends, the rest stays aside <see cref="RestAsideSeconds"/>.</summary>
     private ScenarioStatus PullRestBoundUp(IGameSessionView session, PlayerQualities q, double clock, uint mana, uint health)
     {
         _pullRestCut = string.Create(CultureInfo.InvariantCulture, $"the bound of {_pullRestPlan.BoundSeconds:0} s");
         _pullRestAsideUntil = clock + RestAsideSeconds;
         _pullRestCutKills = -1;
-        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: the bound of {_pullRestPlan.BoundSeconds:0} s is up at mana {mana} of {_pullRestPlan.ManaTarget}, health {health} of {_pullRestPlan.HealthTarget}; she rises, no rest for {RestAsideSeconds:0} s"));
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: the bound of {_pullRestPlan.BoundSeconds:0} s is up at mana {mana} of {_pullRestPlan.ManaTarget}, health {health} of {_pullRestPlan.HealthTarget}; the wait ends, no rest for {RestAsideSeconds:0} s"));
         return PullRestStand(session, q);
     }
 
@@ -660,7 +614,7 @@ public sealed partial class FightScenario
         return PullRestRule.PressLevel(_danceLevels.AsSpan(0, _danceCount), in input, out _);
     }
 
-    /// <summary>M6 7 AD: in the magic mode, the check before the press: nothing cut the rest, the press still pays at the vitals now (they moved in the seconds of standing up). Then the press; if it no longer pays she sits again, named.</summary>
+    /// <summary>M6 7 AD: in the magic mode, the check before the press: nothing cut the rest, the press still pays at the vitals now (they moved in the seconds of the mode change). Then the press; if it no longer pays she waits again, named.</summary>
     private ScenarioStatus PullRestPress(IGameSessionView session, PlayerQualities q, double clock)
     {
         _pullRestPressIndex = -1;
@@ -701,7 +655,7 @@ public sealed partial class FightScenario
             // M6 7 AN: the real time of a cycle, the mode changes in it: the owner's estimate is about 0.8 mana a second overall
             var cycle = clock - _cycleAt;
             var gained = (int)mana - (int)_cycleMana;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: cycle {_pullRestPresses}: {cycle:0.#} s in all, {_cycleDownSeconds:0.#} s down, {clock - _pullRestPressAt:0.#} s pressing, {Math.Max(0, cycle - _cycleDownSeconds - (clock - _pullRestPressAt)):0.#} s changing modes; mana {_cycleMana} -> {mana}, {(cycle > 0 ? gained / cycle : 0):0.##} a second overall"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: cycle {_pullRestPresses}: {cycle:0.#} s in all, {_cycleDownSeconds:0.#} s waiting, {clock - _pullRestPressAt:0.#} s pressing, {Math.Max(0, cycle - _cycleDownSeconds - (clock - _pullRestPressAt)):0.#} s changing modes; mana {_cycleMana} -> {mana}, {(cycle > 0 ? gained / cycle : 0):0.##} a second overall"));
             (_cycleAt, _cycleMana, _cycleDownSeconds) = (clock, mana, 0);
         }
 
@@ -718,7 +672,7 @@ public sealed partial class FightScenario
         return PullRestAgain(session, q, clock);
     }
 
-    /// <summary>M6 7 AD: in the magic mode, after a press or its refusal: a cut stands her, the vitals at the top or the bound end the rest, else peace and the posture again.</summary>
+    /// <summary>M6 7 AD: in the magic mode, after a press or its refusal: a cut, the vitals at the top or the bound end the rest, else peace and the wait again.</summary>
     private ScenarioStatus PullRestAgain(IGameSessionView session, PlayerQualities q, double clock)
     {
         if (PullRestCutBy(session, clock, _ground.PullRest!) is { } cut)
@@ -744,30 +698,28 @@ public sealed partial class FightScenario
         return ScenarioStatus.Running;
     }
 
-    /// <summary>The stop key when a posture is held, then the magic mode.</summary>
+    /// <summary>The wait's stretch ends, then the magic mode; she stood before it (<see cref="RestPose.StandFirst"/>).</summary>
     private ScenarioStatus PullRestStand(IGameSessionView session, PlayerQualities q)
     {
         PullRestStretchEnds(session, session.Clock.Now);
-        if (!_pullRestPostureDown || session.Actions.KillSwitch)
-        {
-            return PullRestToMagic(session, q);
-        }
-
-        _log.Info(LogCategory, "rest: standing up (the stop key, Ready 0x41000003)");
-        _pullRestPending = session.Actions.Move.Command(MotionCommands.Ready, true, ActionSource.Automation);
-        _pullRestStage = PullRestStage.Standing;
-        return ScenarioStatus.Running;
+        return PullRestToMagic(session, q);
     }
 
-    /// <summary>M6 7 AN: a stretch at rest begins: its start is kept for the rates.</summary>
-    private void PullRestStretchBegins(PlayerQualities q, double clock)
+    private RestPose PullRestPose => _pullRestPoseMade ??= new RestPose(_log, LogCategory, "rest:");
+
+    /// <summary>A stretch of the wait begins: one line, and its start is kept for the rates.</summary>
+    private void PullRestStretchBegins(IGameSessionView session, double clock)
     {
-        q.TryGetVitalLevels(MageTemplate.MaxMana, out _stretchMana, out _);
-        q.TryGetVitalLevels(MageTemplate.MaxStamina, out _stretchStamina, out _);
+        PullRestPose.Begin();
+        var q = session.State.Self.Qualities;
+        q.TryGetVitalLevels(MageTemplate.MaxMana, out _stretchMana, out var manaMax);
+        q.TryGetVitalLevels(MageTemplate.MaxStamina, out _stretchStamina, out var staminaMax);
+        q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax);
         _stretchAt = clock;
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: waiting {(RestPolicy.PostureOf(session.State, RestPosture.Stand) == RestPosture.Lie ? "lying down where nothing is in sight" : "on her feet")} in peace: mana {_stretchMana} of {manaMax}, stamina {_stretchStamina} of {staminaMax}, health {health} of {healthMax}; the rest policy's posture; ACE standing in peace: {PullRestRule.StaminaPerSecondAtOne:0.##} stamina and {PullRestRule.HealthPerSecondAtOne:0.##} health a second before her enchantments"));
     }
 
-    /// <summary>M6 7 AN: a stretch at rest ends: one line with the posture asked, what the server's motion shows, the seconds and the rates reached, set against ACE's multiplier.</summary>
+    /// <summary>A stretch of the wait ends: one line with the seconds and the rates reached, set against ACE's standing rate.</summary>
     private void PullRestStretchEnds(IGameSessionView session, double clock)
     {
         if (double.IsNaN(_stretchAt))
@@ -780,15 +732,9 @@ public sealed partial class FightScenario
         _cycleDownSeconds += seconds;
         var q = session.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
-        q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
-        var asked = _pullRestStanding || !_pullRestPostureDown ? RestPosture.Stand : _ground.PullRest!.Posture;
-        var echo = session.State.Objects.TryGet(session.State.Self.Guid, out var self) && self.Motion is { } motion ? (motion.Forward is { } forward ? "0x" + forward.ToString("X4", CultureInfo.InvariantCulture) : "default") : "unread";
-        if (asked == RestPosture.Lie && echo != "0x" + DeathScenario.LieDownWire.ToString("X4", CultureInfo.InvariantCulture))
-        {
-            _log.Warn(LogCategory, $"rest: check: she was asked to lie down, but the server's motion shows {echo}, not Sleeping (TODO(m6-rest-lie-echo)); the rate below tells which multiplier she really had");
-        }
-
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: stretch: posture {asked.ToString().ToLowerInvariant()} (the server's motion {echo}), {seconds:0.#} s, stamina {_stretchStamina} -> {stamina} ({(seconds > 0 ? ((double)stamina - _stretchStamina) / seconds : 0):0.##} a second, ACE {PullRestRule.StaminaPerSecondAtOne * PullRestRule.HealthStance(asked):0.##} before Rejuvenation), mana {_stretchMana} -> {mana} ({(seconds > 0 ? ((double)mana - _stretchMana) / seconds : 0):0.##} a second)"));
+        q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
+        NoteRestStaminaRate(seconds, _stretchStamina, stamina, staminaMax); // M6 rest dance: the measured standing rate, against which the rest point weighs Revitalize Self
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: stretch: standing in peace, {seconds:0.#} s, stamina {_stretchStamina} -> {stamina} ({(seconds > 0 ? ((double)stamina - _stretchStamina) / seconds : 0):0.##} a second, ACE {PullRestRule.StaminaPerSecondAtOne:0.##} before Rejuvenation), mana {_stretchMana} -> {mana} ({(seconds > 0 ? ((double)mana - _stretchMana) / seconds : 0):0.##} a second)"));
     }
 
     /// <summary>
@@ -877,7 +823,7 @@ public sealed partial class FightScenario
                 $"rest: mana {_pullRestManaFrom}/{manaMax} -> {mana}/{manaMax}, health {_pullRestHealthFrom}/{healthMax} -> {health}/{healthMax}, stamina now {stamina}/{staminaMax} in {seconds:0} s, {_pullRestPlan.Why}; ended: {_pullRestCut ?? "the vitals are back"}; dance presses={_pullRestPresses} net={_pullRestNet}; {_pullRestManaRate:0.##} mana a second regenerated; rest_s total {_pullRestDoneSeconds:0}"));
     }
 
-    /// <summary>The fight ends while a rest runs (a stop, the minutes, a failure): the rest's line is written, and a held posture stands up (the next station's mode is its own).</summary>
+    /// <summary>The fight ends while a rest runs (a stop, the minutes, a failure): the rest's line is written (the next station's mode is its own).</summary>
     private void PullRestAbandon(IGameSessionView session, double clock, string why)
     {
         if (_pullRestStage is PullRestStage.Drinking or PullRestStage.DrinkVital or PullRestStage.DrinkBusy)
@@ -891,11 +837,6 @@ public sealed partial class FightScenario
         }
 
         _pullRestCut = why;
-        if (_pullRestPostureDown && !session.Actions.KillSwitch)
-        {
-            _log.Info(LogCategory, "rest: standing up (the stop key) as the fight ends");
-            session.Actions.Move.Command(MotionCommands.Ready, true, ActionSource.Automation);
-        }
 
         if (_pullRestStage == PullRestStage.Pressing && _manaCast is { IsRunning: true })
         {
@@ -903,7 +844,6 @@ public sealed partial class FightScenario
         }
 
         PullRestStretchEnds(session, clock);
-        _pullRestPostureDown = false;
         _pullRestPending = null;
         _pullRestPressIndex = -1;
         PullRestClose(clock, session);

@@ -116,7 +116,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// </summary>
     public const double HitWaitMaxSeconds = 10.0;
 
-    /// <summary>A projectile velocity under this, in m/s, is not a speed to divide by (a CreateObject with a zero or placeholder velocity): the hit wait is then <see cref="HitWaitMaxSeconds"/>, and the log says so.</summary>
+    /// <summary>
+    /// A projectile velocity under this, in m/s, is not a speed to divide by. M6 sprint (m6-bolt-struck, FightScenario.BoltStruck.cs): a bolt whose create carried a speed and reads under this at its confirmation has struck
+    /// (ACE's impact zeroes it), and its wait is <see cref="HitWaitMarginSeconds"/>; one whose create was not seen with a speed takes its spell's, named; only with no speed at all is the hit wait
+    /// <see cref="HitWaitMaxSeconds"/>, and the log says so.
+    /// </summary>
     public const float MinProjectileSpeed = 1f;
 
     /// <summary>The seconds after a target's death (its Dead motion or its deletion) the kill notice may take before the target is left.</summary>
@@ -476,6 +480,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         if (walk?.Tour is GroundTour tour)
         {
             tour.StoreysMin = fight.StoreysMin; // --fight-storeys-min (g6)
+            tour.HoldSpot = fight.HoldSpot; // --fight-hold-spot (M6 hold where they come)
+            tour.WalkWorth = fight.WalkWorth; // --fight-walk-worth (m6-walk-worth)
             tour.BodyStoreysVisited = 0; // M5 7 P7v: a journey's tour is the ground's one (JourneyGroundTours), kept from an earlier fight; this fight's body has stood on no storey yet
         }
         _targets = FightTargets.Of(_ground); // M6 0 a5: a dungeon's profile targets as before; an outdoor ground's outdoor.creatures within its band
@@ -814,8 +820,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// <summary>
     /// The tour's fields (M5 item 2 g6, D44, report-only): <c>storeys_visited= basement_entries= returns= slots_standing= legs_recovered= kills_unpaired= slots_expired=</c>; <c>returns=</c> are the walk's tour's timed returns
     /// (from another storey only), <c>slots_standing=</c> its schedule's hunted slots standing at the end (<see cref="GroundTour"/>); 2-R4: <c>legs_recovered=</c> the failed legs the walk abandoned and went on from
-    /// (<c>m5-fight-walk-recover</c>), <c>kills_unpaired=</c> the target kills the schedule paired to no slot and <c>slots_expired=</c> the dead slots it took as standing with no create seen
-    /// (<c>TODO(ground-respawn-unseen)</c>), so a recovery or a schedule that does not work shows on the line. F5 (D47, report-only) adds <c>walks_by_purpose=seen:n,presumed:n,due:n,return:n holds= hold_s= slots_seen_empty= walk_loops=</c>
+    /// (<c>m5-fight-walk-recover</c>), <c>kills_unpaired=</c> the target kills the schedule paired to no slot and <c>slots_expired=</c> the dead slots back by ACE's rule at their due time with no create seen
+    /// (<c>m6-respawn-ace-rule</c>), so a recovery or a schedule that does not work shows on the line. F5 (D47, report-only) adds <c>walks_by_purpose=seen:n,presumed:n,due:n,return:n holds= hold_s= slots_seen_empty= walk_loops=</c>
     /// (<see cref="GroundTour.PurposeFields"/>). <c>n/a</c> when the walk has no such tour or count (the arena run, a scripted walk, the headless journey host's walk).
     /// After <see cref="ManaFields"/> on the verdict line, the <c>bsd-fight done</c> line and the journey's den-fight station, where a test pins their place.
     /// </summary>
@@ -946,6 +952,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _hookSession = session;
         _lastClock = session.Clock.Now;
         PackPeakSample(session, _lastClock); // M6 7 finish: report-only
+        LivePackSampleOnce(session, _lastClock); // M6 live packs: the maps' two rules as she plays, report-only
         LivePositionWatch(session, _lastClock); // M6 14 (m6-live-position): report-only
         ThreatShadowStep(session, _lastClock); // M6 16 E2b: the self-defence list beside the threat board, report-only
         IdleWatch(session, _lastClock); // M6 8: report-only
@@ -1450,11 +1457,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return string.Create(CultureInfo.InvariantCulture, $"m5-mage-foci: {unsettled} held items have no world object yet, so the stock cannot be counted before the first cast");
         }
 
-        return GearKit.FightStartStop(_ground, _kit, held, text => _log.Info(LogCategory, text), _floorOnlyLines, _cappedLines); // M6 14 motes: a floor-only line (the ring's Diamond Scarab) leaves its options out, it stops nothing (D148)
+        return GearKit.FightStartStop(_ground, _kit, held, text => _log.Info(LogCategory, text), _floorOnlyLines, _cappedLines, text => _log.Warn(LogCategory, text)); // M6 14 motes: a floor-only line (the ring's Diamond Scarab) leaves its options out, it stops nothing (D148)
     }
 
     private ScenarioStatus FightStep(IGameSessionView session, double now, double clock)
     {
+        _fightSteps++; // M6 sprint (m6-sight-one-read): the sight's read is the pick's for the step right after it
         if (_died)
         {
             return Fail(session, "fight: the player died (" + _deathText + ")");
@@ -1669,9 +1677,16 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             case Phase.Walk:
                 if (EmergencyDropsWalk(session, clock) || DefenceDropsWalk(session, clock) || RefreshDropsWalk(session, clock) || SightDropsWalk(session, clock))
                 {
+                    LegAskDropped(clock); // M6 sprint (m6-walk-after-action): a leg still waiting for ACE's end is not begun
                     return ScenarioStatus.Running; // M5 7 F4: an attacker is in range with a clear line now; D126 (a): a line under the hard floor is recast before the walk goes on; M6 7 Y: a target came into range and line
                 }
 
+                if (_legAsk != LegAsk.None)
+                {
+                    return LegAskStep(session, clock); // M6 sprint (m6-walk-after-action): no leg yet; it begins at ACE's end of her action
+                }
+
+                WalkCheckAfter(session, clock); // M6 sprint (m6-walk-after-action): the check after a leg's start
                 NoteBreadcrumb(session); // M5 7 P7i: the way in, for a walk out of a stuck spot
                 if (WalkStuckGivesUp(session, clock) || EscapeStep(session, walkStatus) || WalkBackStep(session, clock, walkStatus))
                 {
@@ -1904,19 +1919,38 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         var leaving = !_options.ArenaHere && _walk?.Tour is GroundTour tour && tour.WantsToLeave(here.CellId, clock, out _pickNextStorey);
         _pickLeaving = leaving;
         _pickHereStorey = _ground.StoreyOf(here.CellId);
+        var sightSaw = TakeSightRead(found || leaving); // M6 sprint (m6-sight-one-read): the sight's read of the frame before decides this pick's lines (FightScenario.SightRead.cs)
         for (var tier = 0; tier < (leaving ? 2 : 1) && !found; tier++)
         {
             var filter = leaving ? (tier == 0 ? _nextStoreyFilter : _otherStoreyFilter) : _huntFilter;
             for (var tries = 0; tries < MaxLinePicks; tries++)
             {
                 found = _killFirstPick.Nearest(session.State.Objects, PickWcids(session, in here), in here, _range, filter, _pickExcluded, out guid, session.Live); // M6 0 a5: the character's band on an outdoor ground; M6 3 a2: a kill-first creature in reach first
-                if (!found || _options.IgnoreLine || LineIsClear(session, in here, guid))
+                if (!found || _options.IgnoreLine)
                 {
                     break;
                 }
 
-                // TODO(m3-fight-los-approximation): the line is a sphere sweep through the collision, not the bolt's own transition. The pick is the loop's judgement: retail checks no line (CastSpell 0x00568DE0).
-                NoteBlocked(guid, tries + 1, clock);
+                if (SightReadSays(sightSaw, guid, out var sightClear))
+                {
+                    if (sightClear)
+                    {
+                        NoteSightPick(guid);
+                        break; // M6 sprint (m6-sight-one-read): the creature the sight dropped the walk for, on the sight's own read of its line
+                    }
+
+                    // the sight read this one's line blocked in the frame before: not read again (one read decides both)
+                }
+                else if (LineIsClear(session, in here, guid))
+                {
+                    break;
+                }
+                else
+                {
+                    // TODO(m3-fight-los-approximation): the line is a sphere sweep through the collision, not the bolt's own transition. The pick is the loop's judgement: retail checks no line (CastSpell 0x00568DE0).
+                    NoteBlocked(guid, tries + 1, clock);
+                }
+
                 _pickExcluded.Add(guid);
                 found = false;
             }
@@ -2103,6 +2137,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _pickExcluded.AddRange(_killed);
         ExcludeWallBlocked(session, clock); // M6 7 AM
         ExcludeDoomed(session, clock);
+        if (KillInGrace())
+        {
+            _pickExcluded.Add(_killPendingGuid); // M6 sprint (m6-sight-one-read): the pick's own exclusion, so the sight drops no walk for a creature the pick would leave out
+        }
+
+        _sightBlocked.Clear();
         for (var tries = 0; tries < MaxLinePicks; tries++)
         {
             if (!_killFirstPick.Nearest(session.State.Objects, PickWcids(session, in here), in here, _range, _huntFilter, _pickExcluded, out var guid, session.Live))
@@ -2113,12 +2153,14 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             if (_options.IgnoreLine || LineIsClear(session, in here, guid))
             {
                 _walk?.Abandon();
+                (_sightSaw, _sightSawStep) = (guid, _fightSteps); // M6 sprint (m6-sight-one-read): this read decides the pick right after the drop (FightScenario.SightRead.cs)
                 _log.Info(LogCategory, $"sight: the walk is dropped; 0x{guid:X8} is in range with a clear line");
                 _phase = Phase.Choose;
                 return true;
             }
 
             _pickExcluded.Add(guid);
+            _sightBlocked.Add(guid);
         }
 
         return false;
@@ -2659,9 +2701,15 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     }
 
     /// <summary>Sends the dance (D27): the level <paramref name="index"/> of the dance levels pressed until it lands, at most <see cref="ManaOrderOptions.DancePresses"/> presses, every press counted.</summary>
-    private void StartDance(IGameSessionView session, int index, uint mana, uint manaMax, uint stamina, uint staminaMax, double clock)
+    private void StartDance(IGameSessionView session, int index, uint mana, uint manaMax, uint stamina, uint staminaMax, double clock, int maxFizzles = -1)
     {
         var level = _danceLevels[index];
+        var rules = (_manaConversion == 0 ? _pressRules : _danceRules)!;
+        if (maxFizzles >= 0 && maxFizzles < rules.MaxFizzles)
+        {
+            rules = rules with { Name = string.Create(CultureInfo.InvariantCulture, $"{rules.Name}+fizzles({maxFizzles})"), MaxFizzles = maxFizzles }; // M6 sprint (m6-press-before-retreat): the way out's press retries no fizzle the recall cannot pay
+        }
+
         _manaCast ??= new CastAttempt(session.Actions, session.State, _log, _spells);
         _dances++;
         _manaPhase = ManaPhase.Dancing;
@@ -2670,11 +2718,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             LogCategory,
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"mana: the dance: {(_spells.TryGetValue(level.SpellId, out var info) ? info.Name : "spell")} ({level.SpellId}) pressed until it lands ({(_manaConversion == 0 ? _pressRules : _danceRules)!.Name}), mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}, net {ManaOrder.NetYield(in level, stamina, _manaConversion, mana):0.#}{(_preempting ? " (pre-emptive)" : string.Empty)}"));
+                $"mana: the dance: {(_spells.TryGetValue(level.SpellId, out var info) ? info.Name : "spell")} ({level.SpellId}) pressed until it lands ({rules.Name}), mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}, net {ManaOrder.NetYield(in level, stamina, _manaConversion, mana):0.#}{(_preempting ? " (pre-emptive)" : string.Empty)}"));
         // M5 1 fix A: the press carries the chat proof, so a landed Stamina to Mana Self ends Landed (proved by ACE's own line, "You cast <spell> on yourself and lose N points of stamina and also gain M points of mana", WorldObject_Magic.cs 835
         // @95ef426d, chat type Magic) and counts in mana_landed= and proved= as well as dances_landed=. The pre-emptive transfer starts here too.
         _danceProof ??= new CastChatProof(session.State, _spells);
-        _manaCast.Start(new CastRequest { Levels = VitalsMeans.StaminaToManaSelf, Index = _danceIndex[index], Rules = (_manaConversion == 0 ? _pressRules : _danceRules)!, Purpose = "fight mana dance", Proof = _danceProof }, clock); // M6 7 AD: with no Mana Conversion every press costs the base, and one refused says the mana is short: no 40 presses
+        _manaCast.Start(new CastRequest { Levels = VitalsMeans.StaminaToManaSelf, Index = _danceIndex[index], Rules = rules, Purpose = "fight mana dance", Proof = _danceProof }, clock); // M6 7 AD: with no Mana Conversion every press costs the base, and one refused says the mana is short: no 40 presses
     }
 
     /// <summary>
@@ -2707,12 +2755,29 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return Fail(session, "fight: the Revitalize Self cast was not carried out: " + (cast.LastOutcome is { } stopped ? Describe(stopped) : end + ": " + report.Why));
         }
 
+        if (StanceRefused(session, clock, end, cast.LastOutcome, "the refill's Revitalize Self"))
+        {
+            _manaPhase = ManaPhase.Decide; // M6 sprint (m6-stance-every-cast): the refill is not set aside for it
+            if (PullSpellAfter(session, landed: false, "the stance was refused"))
+            {
+                _phase = Phase.Choose; // M6 rest dance: the rest point's round goes back to the rest point, which decides again
+            }
+
+            return ScenarioStatus.Running;
+        }
+
         var q = session.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
         _refill.Ended(end, stamina, staminaMax, report.Why ?? string.Empty, clock);
         NoteRefill(clock, ended: true);
+        NoteRestDanceSeconds(press: false, in report); // M6 rest dance: a first-try landing is the fight's own measure of Revitalize Self's seconds
         ReadRefill(session);
         _manaPhase = ManaPhase.Decide;
+        if (PullSpellAfter(session, end.Succeeded()))
+        {
+            _phase = Phase.Choose; // M6 rest dance: the rest point's round: back to the rest point, whose next press comes from the fuller bar
+        }
+
         return ScenarioStatus.Running;
     }
 
@@ -2732,6 +2797,16 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         {
             return Fail(session, "fight: the dance was not carried out: " + (_manaCast.LastOutcome is { } stopped ? Describe(stopped) : end + ": " + report.Why));
         }
+
+        if (StanceRefused(session, clock, end, _manaCast.LastOutcome, "the dance's Stamina to Mana Self"))
+        {
+            WayOutPressEnded(session, landed: false); // M6 sprint (m6-stance-every-cast): no set-aside; the stance first, then the order decides again
+            PullSpellAfter(session, landed: false, "the stance was refused"); // M6 rest dance: the rest point's press, if it was one
+            (_preempting, _manaPhase) = (false, ManaPhase.Decide);
+            return ScenarioStatus.Running;
+        }
+
+        NoteRestDanceSeconds(press: true, in report); // M6 rest dance: a first-try landing is the fight's own measure of a press's seconds
 
         session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
         if (end.Succeeded())
@@ -2756,6 +2831,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
 
         NoteManaLoopAfter(session, "press", end.Succeeded()); // M6 8 H: the check after the act: what it really moved
+        PullSpellAfter(session, end.Succeeded()); // M6 rest dance: the rest point's own check after its press
+        WayOutPressEnded(session, end.Succeeded()); // M6 sprint (m6-press-before-retreat): the way out's own check after its press
         ReadRefill(session); // M5 7 F5: the scarabs the press used are gone from the pack: the payable levels read again
         _manaPhase = ManaPhase.Decide;
         if (_preempting)
@@ -3073,8 +3150,13 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             // The projectile exists. A hit shows as a damage line, a kill as the 0x01AD notice, within the hit wait: the bolt's flight to the target at its CreateObject velocity plus a margin (the marks were taken when the
             // cast was sent: a close target can be hit in the frame the outcome arrives).
             _awaitSince = clock;
-            _hitWait = HitWaitFor(session, in confirmedOutcome);
+            _hitWait = HitWaitFor(session, in confirmedOutcome, report.SpellId);
             _boltResistMark = _boltResists; // M6 7 AA: taken here, not at the send: a resist of an earlier bolt during this one's wind-up says nothing of this one
+            if (TakeEarlyResist(clock - report.Seconds, clock))
+            {
+                _boltResistMark--; // M6 sprint (m6-bolt-struck): the bolt struck before it was confirmed, and the resist that came first was its own (FightScenario.BoltStruck.cs)
+            }
+
             _finishHoldNoted = false;
             _refusalRun = default;
             _phase = Phase.Hit;
@@ -3086,11 +3168,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return ComponentRefusal(session, in report); // M6 7 K: dropped for the fight, the next castable, or the fight's named end; no miss, no walk
         }
 
-        if (last is { Reason: ActionReason.NotInMagicStance })
+        if (StanceRefused(session, clock, end, last, "the bolt"))
         {
-            // M6 sprint (run 6, 21:14:58 UTC): the stance guard refused the cast before it was sent: no miss, no walk; the magic stance is asked and the casts wait for it (FightScenario.Stance.cs)
-            AskMagicStance(session, clock, "a cast was refused for the stance");
-            _phase = Phase.Choose;
+            // M6 sprint (run 6, 21:14:58 UTC): the stance guard refused the cast before it was sent: no miss, no walk; the magic stance is asked and the casts wait for it (FightScenario.Stance.cs, every cast path's one rule)
             return ScenarioStatus.Running;
         }
 
@@ -3281,12 +3361,13 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// The hit wait of the cast just confirmed, once per cast: the projectile the tracker took (its guid is the outcome's detail, <see cref="CastTracker.TryReadProjectile"/>), its velocity and position from the object table
     /// and the target's position give <see cref="HitWaitFor(double, float)"/>; the floor applies, logged, when the projectile or a position is not in the table. Allocates the one log line.
     /// </summary>
-    private double HitWaitFor(IGameSessionView session, in ActionOutcome outcome)
+    private double HitWaitFor(IGameSessionView session, in ActionOutcome outcome, uint spellId)
     {
         var objects = session.State.Objects;
         _boltGuid = 0;
         _boltSpeed = double.NaN;
         _boltStopAt = double.NaN;
+        _boltStruck = false;
         if (!CastTracker.TryReadProjectile(in outcome, out var guid) || !objects.TryGet(guid, out var bolt))
         {
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"hit wait: the confirmed cast names no projectile in the object table ({outcome.Detail}); the floor of {HitWaitSeconds:0.#} s applies"));
@@ -3302,6 +3383,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         var speed = bolt.Velocity.Length();
         var distance = PositionAgreement.DistanceMetres(in origin, in at);
+        if (speed < MinProjectileSpeed && StruckWait(guid, spellId, speed, distance) is { } struck)
+        {
+            return struck; // M6 sprint (m6-bolt-struck): struck already, or the spell's own speed as the named fallback (FightScenario.BoltStruck.cs); the cap below only with no speed known at all
+        }
+
         var wait = HitWaitFor(distance, speed);
         if (speed >= MinProjectileSpeed && !double.IsNaN(distance))
         {
@@ -3406,6 +3492,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         if (_walk is null)
         {
             return Fail(session, "fight: the loop must walk (" + why + ") but has no walker; TODO(m3-fight-no-walker)");
+        }
+
+        if (WalkWaitsForAction(session, clock, LegAsk.Tour, "tour's next leg", detail: why, why: why))
+        {
+            return ScenarioStatus.Running; // M6 sprint (m6-walk-after-action): ACE still holds her in an action; the leg begins at its end (FightScenario.WalkAfterAction.cs)
         }
 
         if (!_walk.BeginLeg(session, clock, out var leg))
@@ -3616,6 +3707,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
 
         _projectiles++;
+        NoteCreatedSpeed(e.Guid, o.Velocity.Length()); // M6 sprint (m6-bolt-struck): the launch speed, before an impact's VectorUpdate zeroes it
         _log.Info(
             LogCategory,
             "projectile created",
@@ -3763,11 +3855,15 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// M5 7 loot retry (report-only, the last fields): <c>corpses_opened</c> the corpses opened, <c>loot_left_aggro</c> the times a corpse was put off by the aggro rule (an attacker, or a living target creature within <c>--fight-loot-aggro-m</c>; one corpse can count more than once;
     /// <c>loot_skipped_hostile</c> counts each corpse once) and <c>loot_left_decayed</c> the corpses given up after their retry window (<see cref="FightOptions.LootRetryWindowSeconds"/>) or gone from the world.
     /// M5 7 D123 (report-only, after <c>stack_merges</c>): <c>loot_busy_waits</c> the opens answered "You're too busy!" (0x001D) and sent again, <c>loot_left_busy</c> the corpses left with every open answered busy.
+    /// M6 sprint (session.md section 145, report-only, each group only when it has something): <c>loot_taken_dropped</c> and <c>loot_taken_dropped_s</c> the sell loot taken this fight and later dropped for room, and the seconds from take to
+    /// drop; <c>loot_next_drop_left</c> the finds the plans left as the swap's next drop and <c>loot_next_drop_missed</c> the drops the rule did not see coming (<c>m6-loot-next-drop</c>); <c>loot_given_up</c> the corpses of her kills
+    /// not looted (<see cref="LootStep.GivenUp"/>: left, but her own, the kills never looked at, and the ones still queued), <c>loot_left_queued</c> the queued part and <c>loot_left_unlooked</c> the kills the fight's end or the loot's hold
+    /// left unlooked (the autopilot sums <c>loot_given_up</c> into the <c>[ladder]</c> line's <c>corpses_given_up=</c>).
     /// </summary>
     public string LootFields() =>
         _loot is null
             ? "loot=off looted=0 kept=0 loot_value=0"
-            : string.Create(CultureInfo.InvariantCulture, $"loot=on looted={_loot.Looted} kept={_loot.Kept} loot_value={_loot.Value} loot_opened={_loot.Opened} loot_skipped_unreached={_loot.SkippedUnreached} loot_skipped_hostile={_loot.SkippedHostile} loot_walk_s={_loot.WalkedSeconds:0.#} loot_plan_kept={_loot.PlanKept} loot_plan_left={_loot.PlanLeft} loot_plan_value={_loot.PlanValue} corpses_opened={_loot.Opened} loot_left_aggro={_loot.AggroLeft} loot_left_decayed={_loot.DecayedLeft} worth_a_look={_loot.WorthALook} stack_merges={_loot.StackMerges} loot_busy_waits={_loot.BusyWaits} loot_left_busy={_loot.BusyLeft}{(_loot.GreatTaken + _loot.GreatLeft + _loot.RoomDrops > 0 ? $" great_cantrips_taken={_loot.GreatTaken} great_cantrips_left={_loot.GreatLeft} loot_room_drops={_loot.RoomDrops} loot_room_dropped_value={_loot.RoomDroppedValue}" : string.Empty)}{(_loot.SwapsMade + _loot.SwapsShort > 0 ? $" loot_swaps={_loot.SwapsMade} loot_swaps_short={_loot.SwapsShort}" : string.Empty)}");
+            : string.Create(CultureInfo.InvariantCulture, $"loot=on looted={_loot.Looted} kept={_loot.Kept} loot_value={_loot.Value} loot_opened={_loot.Opened} loot_skipped_unreached={_loot.SkippedUnreached} loot_skipped_hostile={_loot.SkippedHostile} loot_walk_s={_loot.WalkedSeconds:0.#} loot_plan_kept={_loot.PlanKept} loot_plan_left={_loot.PlanLeft} loot_plan_value={_loot.PlanValue} corpses_opened={_loot.Opened} loot_left_aggro={_loot.AggroLeft} loot_left_decayed={_loot.DecayedLeft} worth_a_look={_loot.WorthALook} stack_merges={_loot.StackMerges} loot_busy_waits={_loot.BusyWaits} loot_left_busy={_loot.BusyLeft}{(_loot.GreatTaken + _loot.GreatLeft + _loot.RoomDrops > 0 ? $" great_cantrips_taken={_loot.GreatTaken} great_cantrips_left={_loot.GreatLeft} loot_room_drops={_loot.RoomDrops} loot_room_dropped_value={_loot.RoomDroppedValue}" : string.Empty)}{(_loot.SwapsMade + _loot.SwapsShort > 0 ? $" loot_swaps={_loot.SwapsMade} loot_swaps_short={_loot.SwapsShort}" : string.Empty)}{(_loot.TakenThenDropped + _loot.NextDropLeft > 0 ? $" loot_taken_dropped={_loot.TakenThenDropped} loot_taken_dropped_s={_loot.TakenThenDroppedSeconds:0} loot_next_drop_left={_loot.NextDropLeft} loot_next_drop_missed={_loot.NextDropMissed}" : string.Empty)}{(_loot.GivenUp > 0 ? $" loot_given_up={_loot.GivenUp} loot_left_queued={_loot.Queued} loot_left_unlooked={_loot.UnlookedLeft}" : string.Empty)}");
 
     /// <summary>
     /// The guids the loot step picked up and saw held (M5 item 3 c2a, closes <c>TODO(m5-resupply-kept-list)</c>): the list the logistics station hands the resupply to sell. Read-only, in the order the items were kept; empty with looting off.
@@ -3965,6 +4061,24 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             /// <summary>M5 7 P7b (D139 j): true once the aggro rule's hold of the walk back was logged (once per loss).</summary>
             public bool WalkBackHeldLogged { get; set; }
+
+            /// <summary>M6 sprint (<c>m6-cantrip-fetch</c>): the great-cantrip piece the corpse still holds, left for want of room, or null; the corpse is fetched once the plan's own rule finds room for it.</summary>
+            public MageLootItem? RoomFor { get; set; }
+
+            /// <summary>M6 sprint (<c>m6-cantrip-fetch</c>): why the piece was left (the plan's words).</summary>
+            public string RoomWhy { get; set; } = string.Empty;
+
+            /// <summary>M6 sprint (<c>m6-cantrip-fetch</c>): the burden, the main pack's free slots and the load line the room was last read at; it is read again only when one of them changes.</summary>
+            public (int Burden, int Slots, int Line) RoomRead { get; set; }
+
+            /// <summary>M6 sprint (<c>m6-cantrip-fetch</c>): the verdict of the last room read (<see cref="RoomRead"/>): true when the piece fitted.</summary>
+            public bool RoomFits { get; set; }
+
+            /// <summary>M6 sprint (<c>m6-cantrip-fetch</c>): the session clock the piece was left at.</summary>
+            public double RoomLeftAt { get; set; } = double.NaN;
+
+            /// <summary>M6 sprint (<c>m6-cantrip-fetch</c>): the corpse's name as the world names it.</summary>
+            public string CorpseName { get; set; } = string.Empty;
         }
 
         private readonly Queue<LootKill> _kills = new();
@@ -4036,6 +4150,54 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         /// <summary>M5 7 loot retry (report-only): the corpses given up after their retry window or gone from the world.</summary>
         public int DecayedLeft { get; private set; }
+
+        /// <summary>M6 sprint (report-only, session.md section 145): the corpses left because they were the player's own (the death handler's): the one kind of <see cref="Left"/> that is not loot given up.</summary>
+        public int OwnCorpseLeft { get; private set; }
+
+        /// <summary>
+        /// M6 sprint (report-only, session.md section 145): the kills whose corpse is not looted yet: the kills waiting for the step (their corpse found or not), the put-off ones and the one in hand. Read at the fight's end they are given
+        /// up too: the queue does not outlive the fight (only a stopped run's checkpoint carries it, M6 6 F3).
+        /// </summary>
+        public int Queued
+        {
+            get
+            {
+                var n = _retry.Count;
+                foreach (var k in _kills)
+                {
+                    if (k.Corpse == 0 || !_handled.Contains(k.Corpse))
+                    {
+                        n++;
+                    }
+                }
+
+                return _stage != Stage.Idle && (_kill.Corpse == 0 || !_handled.Contains(_kill.Corpse)) ? n + 1 : n;
+            }
+        }
+
+        /// <summary>
+        /// M6 sprint (report-only, session.md section 145; the fight's <c>loot_given_up=</c>, the <c>[ladder]</c> line's <c>corpses_given_up=</c>): the corpses of her kills the fight does not loot: every corpse left (<see cref="Left"/>: never
+        /// appeared, out of reach or sight, unreached, busy, gone from the world, past its retry window) but her own, and the ones still queued (<see cref="Queued"/>). Run 9's 73 corpses past their window and run 11's 137 kills under
+        /// the keeper's hold were these, while the ladder line's <c>corpses_lost=</c> (the death's corpse trips) read 0.
+        /// </summary>
+        public int GivenUp => Left - OwnCorpseLeft + UnlookedLeft + Queued;
+
+        /// <summary>M6 sprint (report-only, session.md section 145): the kills never looked at that <see cref="Abandon"/> left (at the fight's end or under the loot's hold); before this count they were logged and counted nowhere.</summary>
+        public int UnlookedLeft { get; private set; }
+
+        /// <summary>M6 sprint (<c>m6-loot-next-drop</c>, report-only): the sell loot taken this fight and later dropped by a room drop, and the seconds from each take to its drop, summed.</summary>
+        public int TakenThenDropped { get; private set; }
+
+        /// <inheritdoc cref="TakenThenDropped"/>
+        public double TakenThenDroppedSeconds { get; private set; }
+
+        /// <summary>M6 sprint (<c>m6-loot-next-drop</c>): the finds the plans left as the swap's next drop (<see cref="MageLootVerdict.NextDrop"/>).</summary>
+        public int NextDropLeft { get; private set; }
+
+        /// <summary>M6 sprint (<c>m6-loot-next-drop</c>, the check after): the sell loot a swap dropped first after its own take, no other drop between: what the plan's next-drop rule did not see coming (each a WARN).</summary>
+        public int NextDropMissed { get; private set; }
+
+        private readonly Dictionary<uint, (double At, int DropsBefore)> _takenAt = []; // M6 sprint (m6-loot-next-drop): the sell loot taken this fight, when, and the room drops made before it
 
         /// <summary>M5 7 D123 (report-only): the opens answered "You're too busy!" (0x001D) and sent again after <see cref="BusyWaitSeconds"/>.</summary>
         public int BusyWaits { get; private set; }
@@ -4139,7 +4301,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         {
             if (DrainStep(session, clock))
             {
-                return true; // the last corpse stays open until its pick-up in flight lands: no other corpse is opened over it
+                // the last corpse stays open until its pick-up in flight lands: no other corpse is opened over it. M6 sprint (m6-loot-close-after-pickup): a put-off corpse's drain does not hold the frame: the fight goes first (D88)
+                return !_drainPutOff;
             }
 
             if (_stage == Stage.Idle)
@@ -4198,7 +4361,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 case Stage.WantWalk:
                     return WantWalk(session, clock);
                 default:
-                    return Closing(clock);
+                    return Closing(session, clock);
             }
         }
 
@@ -4208,13 +4371,19 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         /// </summary>
         public void Abandon(IGameSessionView session, string when = "at the fight's end")
         {
+            var open = session.State.Containers.ViewedGuid;
             if (_stage != Stage.Idle)
             {
                 log.Info(LogCategory, $"loot: abandoned {when} (stage {_stage.ToString().ToLowerInvariant()}, corpse 0x{_corpse:X8})");
                 CutWalk(session, session.Clock.Now, "the fight ends", wait: false); // M6 14: what comes after the fight (a recall, a heal) does not wait behind the corpse's walk
                 Finish(session, true);
             }
-            else if (session.State.Containers.ViewedGuid is var open and not 0 && (open == _corpse || _retry.Exists(k => k.Corpse == open)))
+            else if (open != 0 && Draining && open == _drainCorpse)
+            {
+                // M6 sprint (m6-loot-close-after-pickup): the put-off corpse's pick-up is still in flight: no close now (the drain closes it once it lands; a later closer waits on PickUpGate the same way)
+                log.Info(LogCategory, $"loot: the open view of the put-off corpse 0x{open:X8} is not closed {when}: its pick-up in flight lands first (m6-loot-close-after-pickup)");
+            }
+            else if (open != 0 && (open == _corpse || _retry.Exists(k => k.Corpse == open)))
             {
                 _ = session.Actions.CloseContainer(open, ActionSource.Automation);
                 log.Info(LogCategory, $"loot: the open view of the put-off corpse 0x{open:X8} is closed {when} (the close is sent; the way out's own check reads the view again, m6-loot-hold)");
@@ -4222,7 +4391,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             if (_kills.Count > 0)
             {
-                log.Info(LogCategory, $"loot: {_kills.Count} kill(s) not yet looked at are left {when}");
+                UnlookedLeft += _kills.Count; // M6 sprint (session.md section 145): given up, counted (run 11's keeper hold left 137 kills this way, none counted)
+                log.Info(LogCategory, $"loot: {_kills.Count} kill(s) not yet looked at are left {when} (counted given up: {UnlookedLeft} this fight)");
                 _kills.Clear();
             }
 
@@ -4230,6 +4400,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             {
                 Left += _retry.Count;
                 log.Info(LogCategory, $"loot: {_retry.Count} corpse(s) still put off {when} are left ({string.Join(", ", _retry.ConvertAll(k => "0x" + k.Corpse.ToString("X8", CultureInfo.InvariantCulture) + (k.OutOfView ? " (lost from view)" : string.Empty)))})");
+                foreach (var k in _retry)
+                {
+                    HandOn(session, session.Clock.Now, k, when); // M6 sprint (m6-cantrip-fetch): a corpse remembered for a great cantrip goes on to the next fight
+                }
+
                 _retry.Clear();
             }
         }
@@ -4245,6 +4420,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         public void Sweep(IGameSessionView session, double clock)
         {
             CloseChecked(session, clock);
+            TakeHandedOver(session, clock); // M6 sprint (m6-cantrip-fetch): the corpses the last fight remembered for a great cantrip, once
             for (var i = _retry.Count - 1; i >= 0; i--)
             {
                 var k = _retry[i];
@@ -4321,7 +4497,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         public bool TryWalkBack(IGameSessionView session, double clock, out uint corpse, out CellFrame spot, out string note)
         {
             (corpse, spot, note) = (0, default, string.Empty);
-            if (_stage != Stage.Idle || _kills.Count > 0 || _retry.Count == 0 || session.State.Self.Position is not { } own)
+            if (_stage != Stage.Idle || _kills.Count > 0 || _retry.Count == 0 || Draining || session.State.Self.Position is not { } own)
             {
                 return false;
             }
@@ -4362,6 +4538,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     }
 
                     continue;
+                }
+
+                if (!RoomNow(session, clock, k))
+                {
+                    continue; // M6 sprint (m6-cantrip-fetch): no walk back to a corpse remembered for a great cantrip that still finds no room
                 }
 
                 (corpse, spot) = (k.Corpse, lies);
@@ -4412,7 +4593,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         /// </summary>
         public bool TryRetry(IGameSessionView session, double clock)
         {
-            if (_stage != Stage.Idle || _kills.Count > 0 || _retry.Count == 0 || session.State.Self.Position is not { } own)
+            if (_stage != Stage.Idle || _kills.Count > 0 || _retry.Count == 0 || Draining || session.State.Self.Position is not { } own) // M6 sprint (m6-loot-close-after-pickup): no corpse is opened over one whose pick-up is still in flight
             {
                 return false;
             }
@@ -4420,7 +4601,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             foreach (var k in _retry)
             {
                 if (!session.State.Objects.TryGet(k.Corpse, out var corpse) || corpse.Position is not { } lies || Blocked(session, clock, lies.ToGlobal(), k.Guid, out _)
-                    || WalkHeld(session, clock, in own, own.ToGlobal().DistanceTo(lies.ToGlobal()), k.Guid, out _)) // M6 14 (m6-loot-walk-waits): the same check the retry's own look would make
+                    || WalkHeld(session, clock, in own, own.ToGlobal().DistanceTo(lies.ToGlobal()), k.Guid, out _) // M6 14 (m6-loot-walk-waits): the same check the retry's own look would make
+                    || !RoomNow(session, clock, k)) // M6 sprint (m6-cantrip-fetch): a corpse remembered for a great cantrip is fetched only once the plan's own rule finds room for it
                 {
                     continue;
                 }
@@ -4472,6 +4654,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         /// <summary>A kill's corpse is given up to decay: counted as left and as decayed, one log line.</summary>
         private void Decay(LootKill k, double clock, string why)
         {
+            if (k.RoomFor is { } piece)
+            {
+                CantripsGivenUp++; // M6 sprint (m6-cantrip-fetch)
+                why += string.Create(CultureInfo.InvariantCulture, $"; it held the great cantrip '{piece.Name}' 0x{piece.Guid:X8} ({piece.KeepAside}), left for room {clock - k.RoomLeftAt:0} s ago ({k.RoomWhy}), and no room was found for it in time (m6-cantrip-fetch)");
+            }
+
             Left++;
             DecayedLeft++;
             LootTally.AddLeftDecayed();
@@ -4500,10 +4688,15 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             }
 
             StackMerges += _looter?.StackMerges ?? 0;
+            var looter = _looter;
             _looter?.Abandon("fight-moved-on");
             _looter = null;
             _identifies.Clear();
-            CloseFirst(session, clock);
+            if (!CloseAfterPickUp(session, looter, putOff: true))
+            {
+                CloseFirst(session, clock); // M6 sprint (m6-loot-close-after-pickup, run 12 20:06:15.982): only with no pick-up in flight; else the drain closes it once the pick-up lands
+            }
+
             _pending = null;
             _stage = Stage.Idle;
             _corpse = 0;
@@ -4659,6 +4852,10 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     kept++;
                     value += _plan.ValueOf(guid);
                     KeptGuids.Add(guid);
+                    if (_plan.VerdictOf(guid) == MageLootVerdict.Keep)
+                    {
+                        _takenAt.TryAdd(guid, (session.Clock.Now, RoomDrops)); // M6 sprint (m6-loot-next-drop): the check after reads it at the drop
+                    }
                 }
                 else if (looter.WasMergedAway(guid))
                 {
@@ -4709,6 +4906,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             if (MageLootRules.IsOwnCorpse(corpse.Name, session.State.Self.Name))
             {
                 Left++;
+                OwnCorpseLeft++; // M6 sprint: not loot given up (the death handler's)
                 log.Warn(LogCategory, $"loot: '{corpse.Name}' 0x{corpse.Guid:X8} is the player's own corpse; it is the death handler's, not looted here");
                 Finish(session, false);
                 return true;
@@ -5152,6 +5350,34 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return Appraise(session, clock);
         }
 
+        /// <summary>The ground's loot-table floor for this corpse (<see cref="CycleLoad.TableFloor"/>), logged when its reading changes; a ground with no table names <see cref="LootTableStore.MissingTodo"/> once.</summary>
+        private LootTableFloor? TableFloorNow(IGameSessionView session, CycleLoad cycle, LootContext context)
+        {
+            if (LootTableStore.For(owner._ground.Key, out var read) is not { } table)
+            {
+                if (!_tableMissingNamed)
+                {
+                    _tableMissingNamed = true;
+                    log.Warn(LogCategory, $"loot: table: {read}; the loot rule runs without a table floor");
+                }
+
+                return null;
+            }
+
+            var floor = cycle.TableFloor(table, session.Clock.Now, context.Burden, context.Capacity, Quartermaster.PackView.MainPackFree(session.State), rules.Thresholds.LoadLinePercent, owner._ground.Jumps.Count > 0, out var why);
+            var reading = floor?.Price ?? why;
+            if (reading != _tableReading)
+            {
+                _tableReading = reading;
+                log.Info(LogCategory, $"loot: table: {why} ({read})");
+            }
+
+            return floor;
+        }
+
+        private bool _tableMissingNamed;
+        private string? _tableReading;
+
         private bool Appraise(IGameSessionView session, double clock)
         {
             if (clock - _stageStart <= AppraiseSeconds && _identifies.Exists(h => h.Outcome is null))
@@ -5195,8 +5421,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             var sellLoot = RoomCandidates(state, items); // M6 14 keep every great cantrip and the hour load's swap: the sell loot she may drop to make room, read for a corpse with a find that may need it
             var baseLine = rules.Thresholds.LoadLinePercent;
             var cycle = CycleLoad.For(state);
+            cycle.NoteCorpse();
+            var planRules = rules.WithTableFloor(TableFloorNow(session, cycle, context)); // the ground's loot table: sell loot that better loot would displace before the trip is not picked up (docs/loot-table.md)
             var loadLine = cycle.LineFor(baseLine, owner._ground.Jumps.Count > 0, session.Clock.Now); // M6 14 hour load: the cycle's rising line on a comfortable ground, else the base line
-            _plan = rules.Plan(_corpseName, state.Self.Name, items, context.Burden, context.Capacity, Quartermaster.PackView.MainPackFree(state), layout, _packRules, ItemManaKeeper.StonesWanted(state), sellLoot, loadLine); // M5 7 S2b: the kit's stones are kept under the floors
+            var drinksDitched = DrinksDitchedNow(state); // M6 sprint (m6-loot-drinks-ditched, section 191): check before: the stamina dance's one read (DrinkDitch.Now), logged at each change
+            _plan = planRules.Plan(_corpseName, state.Self.Name, items, context.Burden, context.Capacity, Quartermaster.PackView.MainPackFree(state), layout, _packRules, ItemManaKeeper.StonesWanted(state), sellLoot, loadLine, CantripOverLineNow(state, cycle), WantOverLineNow(state, cycle), drinksDitched); // M6 sprint (m6-want-over-line, section 157): a wanted item over the line too; M5 7 S2b: the kit's stones are kept under the floors; M6 sprint (m6-cantrip-over-line); M6 sprint (m6-loot-drinks-ditched): no drink while the dance covers her mana
+            DrinksBeforeTake(state); // M6 sprint (m6-loot-drinks-ditched): the drinks held before the take, for the check after
             foreach (var line in _plan.DecisionLines())
             {
                 log.Info(LogCategory, line);
@@ -5216,6 +5446,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             LootTally.Add(_plan.KeptCount, _plan.LeftCount); // M5 7 F29 (D96): the soak line's loot_kept= and loot_left=
             PackRoomMemory.For(state).NoteLoot(_plan); // M6 14 pack room (m6-pack-room): the items left over the load line call the full-pack trip; with the kept burden they are the loot's room at the next visit
             PlanValue += _plan.KeptValue;
+            NextDropLeft += _plan.Count(MageLootVerdict.NextDrop); // M6 sprint (m6-loot-next-drop)
             log.Info(LogCategory, $"loot: plan for 0x{_corpse:X8} ({rules.Thresholds}; burden {context.Burden} of {context.Capacity}, {_plan.FreeSlots} free slot(s); {layout.SlotsLine()}{(cycle.Begun ? "; " + cycle.LineWhy(baseLine, loadLine, session.Clock.Now) : string.Empty)}): {_plan.Summary()}{_plan.RouteSummary()}");
             LogRoom(state, sellLoot);
             if (_plan.Count(MageLootVerdict.ValueUnknown) > 0 && !_unknownNamed)
@@ -5227,6 +5458,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             if (_plan.Kept.Count == 0)
             {
                 Looted++;
+                DrinksCheckAfter(state); // M6 sprint (m6-loot-drinks-ditched): nothing taken: the check after reads the drinks held now
                 Close(session);
                 return true;
             }
@@ -5276,6 +5508,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             var (kept, value) = TallyKept(session, looter);
             StackMerges += looter.StackMerges;
             CheckGreatTaken(session, looter); // M6 14 keep every great cantrip: each piece looked for in her pack
+            DrinksCheckAfter(session.State); // M6 sprint (m6-loot-drinks-ditched): check after: no drink rose while the dance covers her mana
 
             Looted++;
             Kept += kept;
@@ -5369,6 +5602,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                         continue;
                     }
 
+                    if (UnlitBefore(choice))
+                    {
+                        continue; // M6 sprint (m6-gear-lore): the field's own wield of it left its spells off this run and was undone
+                    }
+
                     if (BeginSwap(session, clock, choice, displaced!, relight: false, out var waits))
                     {
                         _stageStart = clock;
@@ -5420,7 +5658,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _stageStart = session.Clock.Now;
         }
 
-        private bool Closing(double clock)
+        private bool Closing(IGameSessionView session, double clock)
         {
             if (_pending is { Outcome: { } closed })
             {
@@ -5432,7 +5670,14 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             }
 
             _pending = null;
+            var corpse = _corpse;
+            var left = FetchCheck(session, clock); // M6 sprint (m6-cantrip-fetch): the check after a fetch, and a great cantrip left for room remembered
             Done();
+            if (left is { } piece)
+            {
+                Remember(session, clock, corpse, piece);
+            }
+
             return false;
         }
 
@@ -5452,56 +5697,105 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _looter?.Abandon("fight-moved-on");
             _looter = null;
             _identifies.Clear();
-            if (close && _corpse != 0 && session.State.Containers.Viewed is { } view && view.Guid == _corpse)
+            if (close && _corpse != 0 && session.State.Containers.Viewed is { } view && view.Guid == _corpse && !CloseAfterPickUp(session, looter, putOff: false))
             {
-                if (looter is { IsDraining: true })
-                {
-                    // M6 sprint (run 4, 04:02:22 UTC: "Source item not found!" and a 4,000-value essence lost): the close went while ACE still ran the pick-up's motion (about 1.35 s from its send, CorpseLooter's capture), so
-                    // ACE no longer found the item in a closed corpse (Player_Inventory.cs HandleActionPutItemInContainer, "Source item not found!"). The close now waits for the pick-up's answer, as long as the server takes.
-                    (_drainLooter, _drainCorpse, _drainSince) = (looter, _corpse, session.Clock.Now);
-                    log.Info(LogCategory, $"loot: the close of 0x{_corpse:X8} waits for the pick-up in flight to land (m6-loot-close-after-pickup)");
-                }
-                else
-                {
-                    _ = session.Actions.CloseContainer(_corpse, ActionSource.Automation);
-                }
+                _ = session.Actions.CloseContainer(_corpse, ActionSource.Automation);
             }
 
             _pending = null;
             Done();
         }
 
+        private bool _drainHeld;
         private CorpseLooter? _drainLooter;
         private uint _drainCorpse;
         private double _drainSince;
+        private bool _drainPutOff;
 
         /// <summary>True while a left corpse's pick-up in flight is awaited before its close (<see cref="DrainStep"/>).</summary>
-        public bool Draining => _drainLooter is not null;
+        public bool Draining => _drainHeld;
+
+        /// <summary>M6 sprint (<c>m6-loot-close-after-pickup</c>): the corpses whose close waited for a pick-up in flight to land (a trip's stop, a corpse left, the fight's end, or a put-off: run 12 20:06:15.982).</summary>
+        public int ClosesAfterPickUp { get; private set; }
 
         /// <summary>
-        /// Steps the left corpse's looter until its pick-up in flight settles (or <see cref="CorpseLooter.DrainSeconds"/> pass), then closes the corpse if it is still the open one. True while it waits.
+        /// M6 sprint (<c>m6-loot-close-after-pickup</c>): the one rule of the loot step's close of the corpse in hand against its pick-up in flight. Check before: the corpse's view is open and the looter just abandoned still has a pick-up
+        /// with no answer (<see cref="CorpseLooter.PickUpUnanswered"/>), or the Action API holds one of its items' pick-ups unanswered (<see cref="PickUpGate"/>). Act, on a put-off: a pick-up still waiting its turn in the Inventory lane is
+        /// withdrawn (<see cref="CorpseLooter.WithdrawQueued"/>: nothing reaches ACE) and the caller closes at once. Otherwise no close is sent now; the looter is handed to <see cref="DrainStep"/>, which closes the corpse once the pick-up
+        /// lands (bounded by <see cref="CorpseLooter.DrainSeconds"/>) and checks the close after. True when the close was handed on; false when the caller closes as before. A corpse left or a fight's end (<see cref="Finish"/>) keeps the
+        /// run 4 rule: a pick-up still queued goes out and lands before the close, so the item is taken.
         /// </summary>
-        public bool DrainStep(IGameSessionView session, double clock)
+        /// <remarks>
+        /// Run 4 (2026-11-19 04:02:22 UTC): a trip's stop closed the corpse while ACE still ran the pick-up's motion and a 4,000-value essence was lost (<see cref="Finish"/>'s path, fixed then). Run 12 (2026-11-21 20:06:15.333 to 16.814
+        /// UTC): an Armored Tusker's swing put the corpse off (<see cref="Requeue"/>), whose close went at once, and ACE answered pick-up #5358 "Source item not found!" on screen. ACE looks the item up in the container she views when the
+        /// pick-up's chain runs (<c>FindObject</c>, <c>SearchLocations.LastUsedContainer</c>, Player_Inventory.cs 558-575, 806-828 @95ef426d). With <paramref name="putOff"/> the fight goes first while the drain waits
+        /// (<see cref="Step"/> does not hold the frame): ACE holds her busy for the chain, so the cast meets ACE's own busy answer as it did before (D88).
+        /// </remarks>
+        private bool CloseAfterPickUp(IGameSessionView session, CorpseLooter? looter, bool putOff)
         {
-            if (_drainLooter is not { } looter)
+            if (_corpse == 0 || session.State.Containers.Viewed is not { } view || view.Guid != _corpse)
             {
                 return false;
             }
 
-            looter.Step(session, clock);
-            if (looter.IsDraining && clock - _drainSince < CorpseLooter.DrainSeconds)
+            var item = PickUpGate.From(session.Actions, session.State, _corpse);
+            if (looter is not { PickUpUnanswered: true } && item == 0)
+            {
+                return false;
+            }
+
+            if (putOff && looter is { PickUpUnanswered: true } && looter.WithdrawQueued(session.Actions, "the corpse is put off and closed") && PickUpGate.From(session.Actions, session.State, _corpse) == 0)
+            {
+                return false; // the pick-up never left the lane: nothing reached ACE, so the close goes now (run 12's #5358 went out after the close)
+            }
+
+            if (_drainHeld)
+            {
+                log.Warn(LogCategory, $"loot: the close of 0x{_corpse:X8} would wait for a pick-up in flight, but the drain of 0x{_drainCorpse:X8} is still held: it is closed now (m6-loot-close-after-pickup)");
+                return false;
+            }
+
+            (_drainHeld, _drainLooter, _drainCorpse, _drainSince, _drainPutOff) = (true, looter is { PickUpUnanswered: true } ? looter : null, _corpse, session.Clock.Now, putOff);
+            ClosesAfterPickUp++;
+            var what = item != 0 ? string.Create(CultureInfo.InvariantCulture, $"the pick-up of 0x{item:X8}") : "the looter's pick-up";
+            log.Info(LogCategory, $"loot: the close of 0x{_corpse:X8} waits for the pick-up in flight to land (m6-loot-close-after-pickup){(putOff ? "; the corpse is put off and the fight goes first meanwhile (check before: " + what + " is not answered yet)" : string.Empty)}");
+            return true;
+        }
+
+        /// <summary>
+        /// Steps the left corpse's looter until its pick-up in flight settles (or <see cref="CorpseLooter.DrainSeconds"/> pass), then closes the corpse if it is still the open one, and reads the view again after (<see cref="CloseChecked"/>).
+        /// True while it waits.
+        /// </summary>
+        public bool DrainStep(IGameSessionView session, double clock)
+        {
+            if (!_drainHeld)
+            {
+                return false;
+            }
+
+            var looter = _drainLooter;
+            looter?.Step(session, clock);
+            var unanswered = PickUpGate.From(session.Actions, session.State, _drainCorpse);
+            if ((looter is { PickUpUnanswered: true } || unanswered != 0) && clock - _drainSince < CorpseLooter.DrainSeconds)
             {
                 return true;
             }
 
+            var settled = looter is { PickUpUnanswered: true } || unanswered != 0
+                ? string.Create(CultureInfo.InvariantCulture, $"is still not answered {clock - _drainSince:0.0} s after the corpse was left (the bound, CorpseLooter.DrainSeconds)")
+                : string.Create(CultureInfo.InvariantCulture, $"settled {clock - _drainSince:0.0} s after the corpse was left");
             if (session.State.Containers.Viewed is { } view && view.Guid == _drainCorpse)
             {
                 _ = session.Actions.CloseContainer(_drainCorpse, ActionSource.Automation);
+                (_closeSent, _closeSentAt) = (_drainCorpse, clock); // the check after: CloseChecked reads the view on the next frames
+                log.Info(LogCategory, $"loot: the pick-up in flight from 0x{_drainCorpse:X8} {settled} ({looter?.Summary ?? "the Action API's pick-up"}); the corpse is closed (m6-loot-close-after-pickup)");
+            }
+            else
+            {
+                log.Info(LogCategory, $"loot: the pick-up in flight from 0x{_drainCorpse:X8} {settled} ({looter?.Summary ?? "the Action API's pick-up"}); its view is no longer open, so no close is sent (m6-loot-close-after-pickup)");
             }
 
-            log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: the pick-up in flight from 0x{_drainCorpse:X8} settled {clock - _drainSince:0.0} s after the corpse was left ({looter.Summary}); the corpse is closed (m6-loot-close-after-pickup)"));
-            _drainLooter = null;
-            _drainCorpse = 0;
+            (_drainHeld, _drainLooter, _drainCorpse, _drainPutOff) = (false, null, 0, false);
             return false;
         }
 

@@ -270,18 +270,11 @@ public sealed class DenRoomGraphTests(DatSetFixture fixture, ITestOutputHelper o
         var ground = GroundCatalog.Get(key);
         var world = PinnedWorldSql.Draft(Assert.Single(ground.Landblocks), key == "crater-caves" ? 0x019A02CAu : ground.Arrival.Cell); // M6 8 B1: the portal row names the stale 0x019A02CA; the profile names the room its point stands in // shared with GroundDraftTownTests: two streaming passes over the dump a run
         output.WriteLine(string.Join("\n", world.Notes));
-        // M6 5 q6b, TODO(ground-draft-link-generator): the draft drops a link child that is a generator of its own, and the Cave of Alabree's placed Blood Shreths (4110) and Hunter Shreth (4111) are such children of the
-        // Linkable Newbie Monster Generator 0x70162016, so the profile adds that generator, their 18 slots and the two targets by hand; the draft equals the profile without them.
-        var byHand = key == "cave-of-alabree";
-        const uint placedGenerator = 0x70162016;
-        Assert.Equal(ground.Respawn.Generators.Where(g => !byHand || g.Guid != placedGenerator), world.Generators.Select(g => new GeneratorModel(g.Guid, g.Cell, g.DelaySeconds!.Value, g.TickSeconds!.Value)));
-        Assert.Equal(ground.Respawn.Slots.Where(s => !byHand || s.Generator != placedGenerator), world.Slots.Select(s => new RespawnSlot(s.Generator, s.Cell, s.Wcid)));
-        if (byHand)
-        {
-            Assert.Equal(18, ground.Respawn.Slots.Count(s => s.Generator == placedGenerator));
-        }
-
-        Assert.Equal(ground.Targets.Where(t => !byHand || t.Wcid is not (4110 or 4111)).Select(t => (t.Wcid, t.Name, (int?)t.Level)).Order(), world.Creatures.Select(c => (c.Wcid, c.Name, c.Level)).Order());
+        // M7 maps closed TODO(ground-draft-link-generator): a link child that is a creature and a generator of its own (the Cave of Alabree's placed Blood Shreths 4110 and Hunter Shreth 4111, children of the Linkable Newbie
+        // Monster Generator 0x70162016) is a slot of the draft, so the draft equals the profile the hand finished (in the order of the guids: the hand listed that generator where it wrote it).
+        Assert.Equal(ground.Respawn.Generators.OrderBy(g => g.Guid), world.Generators.Select(g => new GeneratorModel(g.Guid, g.Cell, g.DelaySeconds!.Value, g.TickSeconds!.Value)).OrderBy(g => g.Guid));
+        Assert.Equal(ground.Respawn.Slots.Select(s => (s.Generator, s.Cell, s.Wcid)).Order(), world.Slots.Select(s => (s.Generator, s.Cell, s.Wcid)).Order());
+        Assert.Equal(ground.Targets.Select(t => (t.Wcid, t.Name, (int?)t.Level)).Order(), world.Creatures.Select(c => (c.Wcid, c.Name, c.Level)).Order());
         Assert.All(world.ExitCells, c => Assert.True(ground.IsNoGo(c), $"{key}: the exit 0x{c:X8} is no-go"));
         if (key == DenKey)
         {

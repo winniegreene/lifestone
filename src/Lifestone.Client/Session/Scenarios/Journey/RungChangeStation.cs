@@ -230,6 +230,7 @@ public sealed partial class RungChangeStation : IStation
                 _plan = onFoot;
             }
 
+            Context.Facts.RouteOut = direction == RungDirection.Out && _plan.RouteKey != RungRoute.NoRoute ? (ground.Key, RouteOf(_plan)) : null; // m6-race-lost-route: the route a lost race on this way out is a fact of
             _tied = _plan.Tied;
             _gem = _gem == "used" ? _gem : _plan.Gem;
             _gate = _plan.Gate;

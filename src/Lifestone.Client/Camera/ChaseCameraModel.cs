@@ -29,7 +29,7 @@ public enum CameraTargets
     /// <summary>Along the camera's direction in the pivot object's frame (<c>LOOK_IN_DIRECTION</c>).</summary>
     LookInDirection = 1,
 
-    /// <summary>At a target object (<c>LOOK_AT_OBJECT</c>); not built.</summary>
+    /// <summary>At a target object (<c>LOOK_AT_OBJECT</c>): the camera is laid out on the line from the target through the pivot (<see cref="ChaseCameraModel.TrackTarget"/>).</summary>
     LookAtObject = 2,
 
     /// <summary>At the pivot (<c>LOOK_AT_PIVOT</c>).</summary>
@@ -60,14 +60,19 @@ public enum CameraTargets
 /// pi / (180 / 8)); <c>CAMERA_MOUSELOOK_LIMIT</c> is 0.8 at 0x0079CC08. The camera adjustment speed (41) and the stiffness (0.35) are the
 /// <c>CameraManager</c> constructor's.</para>
 /// <para><b>Not built</b> (each is reported once through <see cref="Unbuilt"/>): the overhead view (<c>LookDown</c>, key 0x3B), the map view
-/// (<c>SetMapMode</c>, 0x3C), tracking a target, the camera's alignment to the slope of the ground (<c>ALIGN_WITH_PLANE</c> in
+/// (<c>SetMapMode</c>, 0x3C), the camera's alignment to the slope of the ground (<c>ALIGN_WITH_PLANE</c> in
 /// <c>CameraManager::UpdateCamera</c>: the camera looks level along the player's heading), and the offset debug movements. The preferences of the
-/// mouse look (sensitivity, smoothing, inversion, mouse turning) are Lifestone's placeholders (<see cref="MouseLookSensitivity"/>), reported once at the first mouse
-/// look (<c>TODO(g5-mouselook-prefs)</c>), as is the first-person turn with the turn commands at the first turn request (<c>TODO(g5-first-person-turn)</c>).</para>
+/// mouse look (sensitivity, inversion, mouse turning), the stiffness, the adjustment speed and the slope flag are the client's (the options page's Config tab, <see cref="Preferences.CameraPreferences"/>;
+/// smoothing has no control and keeps retail's 0). In first person the keys turn the player to a heading 8 degrees on (<see cref="HeadingRequested"/>), as retail's <c>CameraSet::Rotate</c> does.</para>
 /// <para>Main thread only; <see cref="Update"/> allocates nothing.</para>
 /// </remarks>
 public sealed class ChaseCameraModel
 {
+    /// <summary>The point of a tracked target the camera aims past, in the target's frame (the literal (0, 0, 0.5) of <c>CameraSet::TrackTarget</c> 11.6096 0x004583A0).</summary>
+    public const float TargetOffsetZ = 0.5f;
+
+    /// <summary>Where a tracked target is (its physics body's position); false when it is not known or not drawn.</summary>
+    public delegate bool TargetFrameSource(uint guid, out CellFrame frame);
     /// <summary><c>CAMERA_DEFAULT_PIVOT_Z</c> (11.6096 0x0079CC2C): the pivot is 1.5 m above the player's origin.</summary>
     public const float DefaultPivotZ = 1.5f;
 
@@ -134,8 +139,7 @@ public sealed class ChaseCameraModel
     private bool _steering;
     private bool _reportedLookDown;
     private bool _reportedMapMode;
-    private bool _reportedFirstPersonTurn;
-    private bool _reportedMouseLookPrefs;
+    private float _playerHeading;
     private bool _reportedSlope;
 
     /// <summary>A camera at the default offsets, as <c>CameraSet</c>'s constructor leaves it.</summary>
@@ -155,6 +159,27 @@ public sealed class ChaseCameraModel
 
     /// <summary>Where the camera looks (<c>CameraManager::target_status</c>).</summary>
     public CameraTargets Targets { get; private set; } = CameraTargets.LookInDirection;
+
+    /// <summary>Where a tracked target is (set once by the host); null: a tracked target adds nothing.</summary>
+    public TargetFrameSource? TargetFrame { get; set; }
+
+    /// <summary>The object the camera tracks (<c>CameraSet::targeting</c> and <c>CameraManager::target_object_id</c>), 0 for none.</summary>
+    public uint TrackedTarget { get; private set; }
+
+    /// <summary>
+    /// <c>CameraSet::TrackTarget</c> (11.6096 0x004583A0): tracks <paramref name="guid"/> (0 stops), the ViewCombatTarget option's camera. Out of the head the camera then looks at the pivot and is laid
+    /// out on the line from the target's point (<see cref="TargetOffsetZ"/> above its origin) through the pivot (<c>SetTargetForOffset</c>, <c>CameraManager::UpdateCamera</c> 0x00456780).
+    /// </summary>
+    public void TrackTarget(uint guid)
+    {
+        if (guid == TrackedTarget)
+        {
+            return;
+        }
+
+        TrackedTarget = guid;
+        SetTargetForOffset(ViewerOffset);
+    }
 
     /// <summary>The zoom scale (<c>CameraManager::scale</c>, 1).</summary>
     public float Scale { get; set; } = 1f;
@@ -181,15 +206,60 @@ public sealed class ChaseCameraModel
     public bool MouseTurning { get; set; }
 
     /// <summary>
-    /// <c>m_MouseLookSensitivity</c>. TODO(g5-mouselook-prefs): retail's default is not read; 1.
+    /// A notch of the mouse wheel over the world zooms the camera 10 percent (true, <c>--wheel-zoom on</c>, an addition to retail). False is retail's, the retail UI's default: only a focused
+    /// scrollable's map 0xA binds the wheel (<c>CInputManager_WIN32::GenerateMouseWheelEvent</c>, 11.6096 0x0068A5A0) and the world view answers no wheel (<c>UIElement_SmartBoxWrapper::MouseDown</c>
+    /// 0x004E6390), so the camera zooms by its held keys alone.
     /// </summary>
-    public float MouseLookSensitivity { get; set; } = 1f;
+    public bool WheelZoom { get; set; }
 
-    /// <summary><c>m_MouseLookSmoothingAmount</c>, 0 to 1 (0: none). TODO(g5-mouselook-prefs): retail's default is not read.</summary>
+    /// <summary><c>m_MouseLookSensitivity</c> (<c>Input.MouseLookSensitivity</c>, the Config tab's slider; retail's start 0.25, <c>CInputManager::CInputManager</c> 11.6096 0x00432430).</summary>
+    public float MouseLookSensitivity { get; set; } = 0.25f;
+
+    /// <summary><c>m_MouseLookSmoothingAmount</c>, 0 to 1 (0: none; <c>Input.MouseLookSmoothingAmount</c>, no control on the page, retail's start 0).</summary>
     public float MouseLookSmoothing { get; set; }
 
-    /// <summary><c>m_InvertMouseLookYAxis</c>. TODO(g5-mouselook-prefs): retail's default is not read.</summary>
+    /// <summary><c>m_InvertMouseLookYAxis</c> (<c>Input.InvertMouseLookYAxis</c>, the Config tab's box; retail's start false).</summary>
     public bool InvertMouseLookY { get; set; }
+
+    /// <summary>
+    /// <c>m_rCameraAdjustmentSpeed</c> (<c>Camera.AdjustmentSpeed</c>, the Config tab's slider): how fast the held camera keys move the camera; starts at <see cref="AdjustmentSpeed"/>, the 11.6096 constructor's.
+    /// </summary>
+    public float CameraAdjustmentSpeed { get; set; } = AdjustmentSpeed;
+
+    /// <summary>
+    /// <c>Camera.AlignToSlope</c> (the Config tab's box; <c>CameraManager::UpdateCamera</c>'s ALIGN_WITH_PLANE, 11.6096 0x00456780). Not built: the camera stays level (<c>TODO(g5-camera-slope)</c>, reported once
+    /// through <see cref="Unbuilt"/> when it is set true).
+    /// </summary>
+    public bool AlignToSlope
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value && !_reportedSlope)
+            {
+                _reportedSlope = true;
+                Unbuilt?.Invoke("TODO(g5-camera-slope): the camera's alignment to the slope of the ground (Camera.AlignToSlope; CameraManager::UpdateCamera ALIGN_WITH_PLANE, 11.4186 0x00456660, 11.6096 0x00456780) is not built; the camera looks level along the player's heading");
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>CameraSet::SetStiffness</c> (11.6096 0x00457910; from <c>CameraManager::OnStiffnessChanged</c> 0x004565B0, the Config tab's <c>Camera.Stiffness</c>): the current stiffness; in first person only
+    /// the rotational one follows it (the viewer stays on the head), otherwise both.
+    /// </summary>
+    public void SetStiffness(float stiffness)
+    {
+        CurrentStiffness = stiffness;
+        if (InHead)
+        {
+            RotationalStiffness = stiffness;
+        }
+        else
+        {
+            SetCameraStiffness(stiffness);
+        }
+    }
 
     /// <summary>True for <c>--retail-camera-still</c>: retail's fixed stall step per frame (CameraManager::UpdateCamera, 11.6096 0x00456780), whose dead zone grows with the frame rate. Default false: the step is scaled by the frame time.</summary>
     public bool RetailStillStep { get; set; }
@@ -209,6 +279,15 @@ public sealed class ChaseCameraModel
     /// frame, and stops it when they do not (<see cref="SteeringRequested"/> is false after <see cref="EndFrame"/>).
     /// </summary>
     public event Action<bool, float>? SteerRequested;
+
+    /// <summary>
+    /// The camera's first-person turn asks the player to turn to a compass heading (<c>CameraSet::Rotate</c> in the head: <c>CommandInterpreter::TurnToHeading</c>), the keys' path and the mouse look's
+    /// without mouse turning. The host hands it to the movement controller's <c>TurnToHeading</c>. The flag is the key's direction: true for Rotate Left (<c>clockwise_dir</c>).
+    /// </summary>
+    public event Action<float, bool>? HeadingRequested;
+
+    /// <summary>The first-person turn's step in degrees: the literal 8.0 of <c>CameraSet::Rotate</c> (11.6096 0x00458430).</summary>
+    public const float FirstPersonTurnDegrees = 8f;
 
     /// <summary>A named, logged TODO: something the camera does not do yet (told once).</summary>
     public event Action<string>? Unbuilt;
@@ -417,7 +496,7 @@ public sealed class ChaseCameraModel
             return;
         }
 
-        var mod = (float)(dt * AdjustmentSpeed);
+        var mod = (float)(dt * CameraAdjustmentSpeed);
         if (modOverride != 1f)
         {
             mod = 1f / modOverride;
@@ -467,7 +546,7 @@ public sealed class ChaseCameraModel
         }
         else
         {
-            var mod = (float)(dt * AdjustmentSpeed);
+            var mod = (float)(dt * CameraAdjustmentSpeed);
             if (modOverride != 1f)
             {
                 mod = modOverride;
@@ -495,7 +574,7 @@ public sealed class ChaseCameraModel
     /// <summary>
     /// <c>CameraSet::Rotate</c>: orbits the camera about the pivot by <c>41 * dt * 8 degrees</c> (<paramref name="modOverride"/> replaces
     /// <c>41 * dt</c> unless it is 1), to the left when <paramref name="left"/> (the offset turns clockwise seen from above). In first person it turns
-    /// the player instead (<see cref="SteerRequested"/>).
+    /// the player instead: to its heading plus or minus 8 degrees (<see cref="HeadingRequested"/>), or with the mouse-turning mouse by the turn commands (<see cref="SteerRequested"/>).
     /// </summary>
     /// <param name="left">Retail's <c>clockwise_dir</c>: the "Rotate Camera Left" key.</param>
     /// <param name="now">The host's clock.</param>
@@ -516,13 +595,33 @@ public sealed class ChaseCameraModel
         }
 
         var offset = ViewerOffset;
-        var mod = (float)(dt * AdjustmentSpeed);
+        var mod = (float)(dt * CameraAdjustmentSpeed);
         if (modOverride != 1f)
         {
             mod = modOverride;
         }
 
-        if (!InHead && !(MouseTurning && !cameraKeys))
+        if ((!MouseTurning || cameraKeys) && InHead)
+        {
+            // In the head (and not the mouse-turning mouse): the player's heading plus 8 degrees for Rotate Left (clockwise_dir), minus 8 for Right, wrapped to [0, 360), goes to
+            // CommandInterpreter::TurnToHeading (11.6096 0x006B54B0, the slot 49 call of CameraSet::Rotate 0x00458430). A held key repeats it every frame, so the body turns at its own rate.
+            _lastRotate = now;
+            if (left)
+            {
+                _rotLeft = keepGoing;
+                _rotRight = false;
+            }
+            else
+            {
+                _rotRight = keepGoing;
+                _rotLeft = false;
+            }
+
+            var heading = _playerHeading + (left ? FirstPersonTurnDegrees : -FirstPersonTurnDegrees);
+            heading = heading >= 360f ? heading - 360f : heading < 0f ? heading + 360f : heading;
+            HeadingRequested?.Invoke(heading, left);
+        }
+        else if (!InHead && !(MouseTurning && !cameraKeys))
         {
             var a = mod * AngleRadians;
             var s = MathF.Sin(a);
@@ -551,9 +650,7 @@ public sealed class ChaseCameraModel
         }
         else
         {
-            // Rotate turns the player here. With the keys retail sets the heading 8 degrees on each frame, through a command-interpreter slot that is
-            // not identified (11.4186 CameraSet.c Rotate); with the mouse turning it sends the turn commands at 2 * mod up to 1.5. Lifestone turns with
-            // the turn commands for both: TODO(g5-first-person-turn).
+            // The mouse with mouse turning on: retail sends the turn commands at 2 * mod up to 1.5, and a step under 0.02 stops the drift (CameraSet::Rotate's mouse-turning branch).
             if (!cameraKeys && MathF.Abs(mod) < MouseTurnDeadZone)
             {
                 return;
@@ -572,12 +669,6 @@ public sealed class ChaseCameraModel
 
             _lastRotate = now;
             _steering = true;
-            if (!_reportedFirstPersonTurn)
-            {
-                _reportedFirstPersonTurn = true;
-                Unbuilt?.Invoke("TODO(g5-first-person-turn): in first person retail sets the heading in 8-degree steps for the keys (a command-interpreter slot that is not identified, CameraSet::Rotate 11.4186); Lifestone turns the player with the turn commands instead");
-            }
-
             SteerRequested?.Invoke(left, cameraKeys ? 1f : MathF.Min(2f * mod, MouseTurnSpeedCap));
         }
 
@@ -608,12 +699,6 @@ public sealed class ChaseCameraModel
     /// </summary>
     public void MouseLook(float dx, float dy, double now)
     {
-        if (!_reportedMouseLookPrefs)
-        {
-            _reportedMouseLookPrefs = true;
-            Unbuilt?.Invoke("TODO(g5-mouselook-prefs): retail's mouse-look preferences (m_MouseLookSensitivity, m_MouseLookSmoothingAmount, m_InvertMouseLookYAxis, m_UseMouseTurning) are not read; Lifestone uses sensitivity 1, no smoothing, no inversion, and orbits the camera out of first person");
-        }
-
         float averageX = dx;
         float averageY = dy;
         if (now - _lastFilter <= MouseFilterSeconds)
@@ -670,6 +755,8 @@ public sealed class ChaseCameraModel
     /// <param name="sweep">The camera sweep through collision, or null for none.</param>
     public CameraPose Update(double now, in CellFrame player, ViewerSweep? sweep)
     {
+        _playerHeading = (float)player.HeadingDegrees; // CPhysicsObj::get_heading, the first-person turn's base
+
         if (_rotLeft)
         {
             Rotate(true, now, true, 1f, true);
@@ -727,6 +814,16 @@ public sealed class ChaseCameraModel
         }
 
         var lookDirection = (Targets & CameraTargets.LookInDirection) != 0 ? direction : Vector3.Zero;
+        if ((Targets & CameraTargets.LookAtObject) != 0 && TargetFrame is { } source && source(TrackedTarget, out var targetFrame))
+        {
+            var target = DrawInterpolation.InSpaceOf(targetFrame, cell);
+            var toTarget = target.Origin + Vector3.Transform(new Vector3(0f, 0f, TargetOffsetZ), target.Orientation) - pivot;
+            if (!IsSmall(toTarget))
+            {
+                lookDirection += Vector3.Normalize(toTarget); // the unit vector from the pivot to the target point; a target that is not known adds nothing
+            }
+        }
+
         var pivotDirection = IsSmall(lookDirection) ? direction : Vector3.Normalize(lookDirection);
         var pivotRotation = DrawFrameRules.SetVectorHeading(Quaternion.Identity, pivotDirection);
         var wantedOrigin = pivot + Vector3.Transform(ViewerOffset, pivotRotation);
@@ -817,7 +914,7 @@ public sealed class ChaseCameraModel
             return;
         }
 
-        var mod = (float)(AdjustmentSpeed * (now - _lastRaiseOrLower));
+        var mod = (float)(CameraAdjustmentSpeed * (now - _lastRaiseOrLower));
         if (modOverride != 1f)
         {
             mod = modOverride;
@@ -896,6 +993,12 @@ public sealed class ChaseCameraModel
         if (offset.X == 0f && offset.Y == InHeadY && offset.Z == 0f)
         {
             Targets = CameraTargets.AlignWithPlane | CameraTargets.LookInDirection;
+            return;
+        }
+
+        if (TrackedTarget != 0)
+        {
+            Targets = CameraTargets.LookAtPivot | CameraTargets.LookAtObject;
             return;
         }
 

@@ -169,6 +169,34 @@ public sealed class SkyDirector
     /// <summary>Forces the next update to refresh light and fog (retail <c>LScape::SetDay</c>).</summary>
     public void RefreshNow() => _refresh = true;
 
+    /// <summary>The day fraction the landscape is lit for while <see cref="AlwaysDaylight"/> holds (the literal 0.5 of <c>LScape::set_landscape_lighting</c>, 11.6096 0x00505F30).</summary>
+    public const float DaylightDayFraction = 0.5f;
+
+    private bool _alwaysDaylight;
+
+    /// <summary>
+    /// The PersistentAtDay option (<c>LScape::SetDay</c> 0x00505D40): the lighting is the day group's at day fraction <see cref="DaylightDayFraction"/>, the time of day, the fog and the sky objects keep
+    /// the real time. A change refreshes light and fog at once, as <c>SetDay</c> zeroes both deadlines.
+    /// </summary>
+    public bool AlwaysDaylight
+    {
+        get => _alwaysDaylight;
+        set
+        {
+            if (_alwaysDaylight != value)
+            {
+                _alwaysDaylight = value;
+                RefreshNow();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The DisableDistanceFog option (<c>LScape::UseTime</c> 0x005062E0, <c>RenderDeviceD3D::SetFFFogUserDisabled</c> 0x005A4010): from the next fog tick the fog reads disabled (its colour and range
+    /// kept), so no fogged pass is fogged, the sky objects' included. No refresh is forced: retail applies it at its next fog tick.
+    /// </summary>
+    public bool FogUserDisabled { get; set; }
+
     /// <summary>The day group used at <paramref name="gameTime"/>: the forced one or retail's.</summary>
     public int DayGroupAt(double gameTime) => _forcedDayGroup ?? RetailDayGroup(gameTime);
 
@@ -214,7 +242,7 @@ public sealed class SkyDirector
         var fogChanged = false;
         if ((updates & SkyUpdates.Lighting) != 0)
         {
-            lighting = SkyEvaluator.GetLighting(group, timeOfDay);
+            lighting = SkyEvaluator.GetLighting(group, _alwaysDaylight ? DaylightDayFraction : timeOfDay);
             lightingChanged = true;
         }
 
@@ -224,6 +252,12 @@ public sealed class SkyDirector
             if (reading.Enabled || !_started)
             {
                 fog = reading;
+                fogChanged = true;
+            }
+
+            if (FogUserDisabled && fog.Enabled)
+            {
+                fog = fog with { Enabled = false };
                 fogChanged = true;
             }
         }

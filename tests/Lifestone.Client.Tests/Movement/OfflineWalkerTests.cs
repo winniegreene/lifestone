@@ -181,6 +181,79 @@ public sealed class OfflineWalkerTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.True(at.GetOffset(walker.Position).Length() > 1f);
     }
 
+    /// <summary>
+    /// An autorun tap (on, then off three frames later, as the play checks press Q twice) moves the body by the root motion of the Ready-to-run link and the
+    /// run-to-Ready link: the substate change keeps the link already queued (<c>CMotionTable::GetObjectSequence</c>, 11.6096 0x00523400, removes only the
+    /// cyclic animations). Then the body rests with nothing queued, and a server teleport back leaves it on the spot, at rest.
+    /// </summary>
+    [RequiresDatsFact]
+    public void An_autorun_tap_moves_the_body_by_its_two_links_then_it_rests_and_a_teleport_back_holds()
+    {
+        var (walker, _) = HoltburgWalker();
+        var controller = walker.Controller;
+        var now = Settle(walker, At(96f, 20f, 95f), 0.0);
+        var start = walker.Position;
+
+        var animations = new DatAnimationSource(Dats);
+        var table = animations.GetMotionTable(OfflineWalker.HumanMotionTableId)!;
+        var toRun = table.Links[MotionTableData.Key(MotionCommands.NonCombat, MotionCommands.Ready)][MotionCommands.RunForward];
+        var toReady = table.Links[MotionTableData.Key(MotionCommands.NonCombat, MotionCommands.RunForward)][MotionCommands.Ready];
+        var links = RootMotion(animations, toRun) + RootMotion(animations, toReady);
+
+        controller.ToggleAutoRun();
+        Assert.True(controller.AutoRun);
+        now = TickController(controller, now, 3, 300.0);
+        controller.ToggleAutoRun();
+        Assert.False(controller.AutoRun);
+        Assert.Equal(MotionCommands.Ready, walker.Motion.Interpreted.ForwardCommand);
+
+        now = TickController(controller, now, 300, 300.0);
+        var queued = walker.Physics.MotionPlayer!.PendingAnimationCount;
+        var rest = walker.Position;
+        now = TickController(controller, now, 300, 300.0);
+        var moved = start.GetOffset(rest).Length();
+        output.WriteLine($"moved {moved:F3} m; the two links' root motion {links:F3} m; queued after 1 s: {queued}");
+        Assert.Equal(0, queued);
+        Assert.Equal(rest, walker.Position);
+
+        // Both links played (either alone is under 0.9 m). The small rest is the sequence's frame stepping: measured 1.658 m against the links' 1.644 m.
+        Assert.InRange(moved, links - 0.05f, links + 0.05f);
+
+        controller.Apply(new Lifestone.Client.Session.Contracts.ObjectMoved(walker.Physics.Id, start, Lifestone.Client.Session.Contracts.PositionVerdict.SelfTeleport, true, true, null, null), now);
+        TickController(controller, now, 600, 300.0);
+        Assert.Equal(0, walker.Physics.MotionPlayer.PendingAnimationCount);
+        Assert.True(start.GetOffset(walker.Position).Length() < 1e-3f, $"teleported back to {start}, rests at {walker.Position}");
+    }
+
+    /// <summary>The length of a motion's root motion: the pos frames of its animations over their frame ranges.</summary>
+    private static float RootMotion(DatAnimationSource animations, MotionData motion)
+    {
+        var sum = Vector3.Zero;
+        foreach (var anim in motion.Anims)
+        {
+            var frames = animations.GetAnimation(anim.AnimId)?.PosFrames ?? [];
+            var high = anim.HighFrame < 0 ? frames.Count - 1 : Math.Min(anim.HighFrame, frames.Count - 1);
+            for (var f = anim.LowFrame; f <= high; f++)
+            {
+                sum += frames[f].Origin;
+            }
+        }
+
+        return sum.Length();
+    }
+
+    /// <summary>Ticks the walker's controller <paramref name="frames"/> times at <paramref name="fps"/>; answers the clock.</summary>
+    private static double TickController(PlayerMovementController controller, double now, int frames, double fps)
+    {
+        for (var i = 0; i < frames; i++)
+        {
+            now += 1.0 / fps;
+            controller.Tick(now);
+        }
+
+        return now;
+    }
+
     /// <summary>A walker in a world of Holtburg and its eight neighbours, with what it logged.</summary>
     private (OfflineWalker Walker, RecordingLogSink Log) HoltburgWalker()
     {

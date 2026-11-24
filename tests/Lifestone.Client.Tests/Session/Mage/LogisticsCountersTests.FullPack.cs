@@ -73,19 +73,25 @@ public sealed partial class LogisticsCountersTests
         Assert.Equal(LogisticsKind.None, counters.Check(pack.State).Kind); // not again at once: the next trip waits for the next item the loot leaves
     }
 
-    /// <summary>M6 14 (the owner, 2026-11-14: the potions go once the stamina dance covers her mana): a drink's stock line is suspended while the session's reading says so: no stop, no trip, no buy with none held.</summary>
+    /// <summary>
+    /// M6 14 (the owner, 2026-11-14: the potions go once the stamina dance covers her mana): a drink's stock line is suspended while the dance covers her: no stop, no trip, no buy with none held. M6 sprint (<c>m6-drinks-ditched</c>):
+    /// the counters read the dance on her live state with the session's SpellTable (<see cref="Lifestone.Client.Session.Quartermaster.SaleDesk"/>), not the resupply's memory of it.
+    /// </summary>
     [Fact]
     public void M6_14_a_drink_line_calls_no_trip_once_the_stamina_dance_covers_her_mana()
     {
         var barracks = Ground("tusker-barracks");
         var counters = new LogisticsCounters(barracks, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
-        var none = new Pack(With(barracks, FighterKit.ManaPotionWcid, 0), burden: 100);
+        var table = Journey.DrinksDitchedShape.Table();
+        var none = new Pack([.. With(barracks, FighterKit.ManaPotionWcid, 0), .. Journey.DrinksDitchedShape.PackOf(table).Select(p => (p.Key, (uint)p.Value))], burden: 100);
         var verdict = counters.Check(none.State);
         Assert.Equal((LogisticsKind.Trip, LogisticsCause.StockLow, FighterKit.ManaPotionWcid), (verdict.Kind, verdict.Cause, verdict.Line?.Wcid ?? 0)); // the profile's line: under its trip line, a trip
 
-        PackRoomMemory.For(none.State).DrinksDitched = "the stamina dance pays (the test)";
+        Journey.DrinksDitchedShape.Qualities(none.State);
+        Lifestone.Client.Session.Quartermaster.SaleDesk.For(none.State).StateJob(null, table, new Lifestone.Client.Session.Scenarios.Journey.JourneyFacts());
         Assert.NotEqual(LogisticsCause.StockLow, counters.Check(none.State).Cause); // suspended: the dance covers the mana
         var index = Enumerable.Range(0, counters.LineCount).Single(i => counters.LineAt(i).Wcid == FighterKit.ManaPotionWcid);
         Assert.True(counters.IsSuspended(index));
+        Assert.Null(PackRoomMemory.For(none.State).DrinksDitched); // read live: no resupply ran
     }
 }

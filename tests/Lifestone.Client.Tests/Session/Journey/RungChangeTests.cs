@@ -28,7 +28,6 @@ namespace Lifestone.Client.Tests.Session.Journey;
 public sealed partial class RungChangeTests
 {
     private static readonly TravelRoutes Routes = TravelRoutes.Default;
-    private const int WalkStopsCount = Lifestone.Client.Session.Vitals.WalkStops.StallStops;
 
     private static HuntingGround Temple40 => GroundCatalog.Get("tusker-temple-fort-tethana");
 
@@ -1442,68 +1441,48 @@ public sealed partial class RungChangeTests
     }
 
     /// <summary>
-    /// D137 (the safety lines stand): on the run, with an attacker on her and her mana at the way out's reserve (100 against Lifestone Recall's 50 and Heal Self VI's 70), she leaves by recall before any fight-back (<c>why=mana-line</c>).
+    /// D137 (the safety lines stand) and the owner's ruling of 2026-11-24 (no mana reserve): on the run, with an attacker on her at mana 100 (under the old reserve of 120, Lifestone Recall 50 and Heal Self VI 70; over the rig's
+    /// highest bolt's 70), she does not leave for mana: the run past stops her, she fights back, and the run goes on.
     /// </summary>
     [Fact]
-    public void On_the_run_past_the_mana_line_recalls_her_before_any_fight_back()
+    public void On_the_run_past_under_the_old_mana_line_she_fights_back_and_does_not_leave_for_mana()
     {
         var (t, ground) = RetreatRig(recall: true, line: 0);
-        var recall = Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell;
-        t.Caster.Table[recall] = WorldActionRig.Spell(recall, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Lifestone Recall", BaseMana = 50 };
-        t.Caster.Table[1161] = WorldActionRig.Spell(1161, DatReaderWriter.Enums.SpellType.Boost) with { Name = "Heal Self VI", BaseMana = 70, School = DatReaderWriter.Enums.MagicSchool.LifeMagic };
-        t.R.Server((p, seq) => AceM3Writers.MagicUpdateSpell(p, seq, 1161));
+        var recall = WayOutRows(t);
         t.Caster.ManaRegenPerSecond = 0;
         FirstRunAttacked(t, () =>
         {
             t.Attacker(0x80001944, "Tusker Slave", 3f);
             t.Caster.SetVitals(100, 275);
         });
-        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Contains(" fail=retreat:run:recall ", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.Contains(t.Lines("retreat due on the walk: why=mana-line:"), l => l.Contains("mana 100 is at the way out's reserve line=120 (Lifestone Recall 50 + Heal Self 70) with attackers on her on the run past", StringComparison.Ordinal));
-        Assert.Empty(t.Lines("fight-back 1 on the run leg"));
-        Assert.DoesNotContain(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) && e.Contains('@', StringComparison.Ordinal));
-        Assert.Contains(t.Events, e => e == "cast:" + recall);
+        t.CastAt = (spell, target) => t.Kill(target);
+        t.RunStation(new RungChangeStation(), t.Context(ground));
+        var trace = string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("fight-back", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal) || l.Contains("run past", StringComparison.Ordinal)).Take(20));
+        Assert.Empty(t.Lines("why=mana-line"));
+        Assert.True(t.Events.Any(e => e.StartsWith("cast:", StringComparison.Ordinal) && e.EndsWith("@80001944", StringComparison.Ordinal)), string.Join(" ", t.Events) + " || " + trace);
+        Assert.DoesNotContain(t.Events, e => e == "cast:" + recall);
     }
 
-    /// <summary>
-    /// M6 audit (finding 8, the owner's decision of 2026-11-19): the way out's reserve pays for the heal she would cast, not the dearest Heal Self in the book. Live 2026-11-19 00:58:08 and 03:45:13 UTC
-    /// (run 2 and run 4, level 10): "reserve line=110 (Lifestone Recall 50 + Heal Self 60)", Heal Self V at a cast chance of 0.05, and the errand's skirmish refused bolts at 119 and 123 of 168 mana.
-    /// Here the book holds Heal Self III (cast at any skill: power 1) and Heal Self VI (power 1,000, never cast): the line is the recall and III, 80, not 120.
-    /// </summary>
-    [Fact]
-    public void The_way_outs_reserve_pays_for_the_heal_she_casts_not_the_dearest_in_the_book()
+    /// <summary>Lifestone Recall at 50 and Drain Health Other I at 10 in the scripted table (the base mana of both, <c>fight-sim matchup</c>'s "her means"): the way out's line is 60. Returns the recall's id.</summary>
+    private static uint WayOutRows(RungRig t)
     {
-        var (t, ground) = RetreatRig(recall: true, line: 0);
         var recall = Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell;
         t.Caster.Table[recall] = WorldActionRig.Spell(recall, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Lifestone Recall", BaseMana = 50 };
-        t.Caster.Table[1158] = WorldActionRig.Spell(1158, DatReaderWriter.Enums.SpellType.Boost) with { Name = "Heal Self III", BaseMana = 30, School = DatReaderWriter.Enums.MagicSchool.LifeMagic };
-        t.Caster.Table[1161] = WorldActionRig.Spell(1161, DatReaderWriter.Enums.SpellType.Boost) with { Name = "Heal Self VI", BaseMana = 70, Power = 1000, School = DatReaderWriter.Enums.MagicSchool.LifeMagic };
-        t.R.Server((p, seq) => AceM3Writers.MagicUpdateSpell(p, seq, 1158));
-        t.R.Server((p, seq) => AceM3Writers.MagicUpdateSpell(p, seq, 1161));
-        t.Caster.ManaRegenPerSecond = 0;
-        FirstRunAttacked(t, () =>
-        {
-            t.Attacker(0x80001944, "Tusker Slave", 3f);
-            t.Caster.SetVitals(70, 275);
-        });
-        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Contains(" fail=retreat:run:recall ", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.Contains(t.Lines("retreat due on the walk: why=mana-line:"), l => l.Contains("reserve line=80 (Lifestone Recall 50 + Heal Self 30)", StringComparison.Ordinal));
+        t.Caster.Table[FightScenario.EmergencySpellId] = WorldActionRig.Spell(FightScenario.EmergencySpellId, DatReaderWriter.Enums.SpellType.Transfer) with { Name = "Drain Health Other I", BaseMana = 10, School = DatReaderWriter.Enums.MagicSchool.LifeMagic };
+        return recall;
     }
 
     // ------------------------------------------------------------------------------------------------ M6 6 E: the run leg's retreat
 
     /// <summary>
     /// A rig for the retreat: level 10, the Flame Bolt line in the book (and Lifestone Recall when <paramref name="recall"/>, ACE answering it with the teleport to the ground's home lifestone unless <paramref name="recallLands"/> is false),
-    /// the hops to the Refuge and the Burrow's entry; the ground's retreat line is <paramref name="line"/> (the profile's <c>fight.retreat_health_percent</c>).
+    /// the hops to the Refuge and the Burrow's entry; the ground's retreat line is <paramref name="line"/> (the profile's <c>fight.retreat_health_percent</c>). <paramref name="book"/>, when given, is the book in the line's place; <paramref name="level"/> her level and
+    /// <paramref name="manaPotions"/> and <paramref name="manaTinctures"/> the mana drinks she holds.
     /// </summary>
-    private static (RungRig Rig, HuntingGround Ground) RetreatRig(bool recall, int line, bool recallLands = true, IReadOnlyList<GroundTarget>? targets = null)
+    private static (RungRig Rig, HuntingGround Ground) RetreatRig(bool recall, int line, bool recallLands = true, IReadOnlyList<GroundTarget>? targets = null, IReadOnlyList<ushort>? book = null, int level = 10, uint manaPotions = 0, uint manaTinctures = 0)
     {
-        var bolts = ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id);
-        var t = new RungRig(level: 10, spells: [.. bolts, .. (recall ? new[] { (ushort)Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell } : [])]);
+        var bolts = book ?? [.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)];
+        var t = new RungRig(level: level, spells: [.. bolts, .. (recall ? new[] { (ushort)Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell } : [])], manaPotions: manaPotions, manaTinctures: manaTinctures);
         var ground = Burrow with { FightRetreatHealthPercent = line, Targets = targets ?? Burrow.Targets };
         t.Portals(Routes, "holtburg-to-network", "network-to-refuge");
         t.Entry(BurrowEntry, ground);
@@ -1537,7 +1516,7 @@ public sealed partial class RungChangeTests
 
     /// <summary>
     /// M6 6 E: the cap: the leg retreats by Lifestone Recall (the book holds it), arrives home and fails <c>retreat:run:recall</c>, not <c>fight-back:run:cap</c>. M6 14 the crowded passage: the cap judges progress, not a count
-    /// (<see cref="Lifestone.Client.Session.Vitals.WalkStops"/>): here the walk never moves her, so the fourth stop, with no ground gained over three, is the cap (each fight-back a kill).
+    /// (<see cref="Lifestone.Client.Session.Vitals.WalkStops"/>): here the walk never moves her and every fight-back kills, so the seventh stop, with no ground gained over six, is the cap.
     /// </summary>
     [Fact]
     public void The_fight_back_cap_retreats_by_lifestone_recall_and_names_the_retreat()
@@ -1558,8 +1537,8 @@ public sealed partial class RungChangeTests
         var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.Contains(" fail=retreat:run:recall ", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.Equal(WalkStopsCount + 1, t.Travel.Requests.Count(r => r.Destination.Name == "entry-front")); // three fight-backs, then the stall on the fourth stop
-        Assert.Single(t.Lines("walk stops: the walk to "), l => l.Contains("stalled: 0 m gained on the goal over the last 3 stops", StringComparison.Ordinal));
+        Assert.Equal(Lifestone.Client.Session.Vitals.WalkStops.LongStallStops + 1, t.Travel.Requests.Count(r => r.Destination.Name == "entry-front")); // six fight-backs that kill, then the stall on the seventh stop
+        Assert.Single(t.Lines("walk stops: the walk to "), l => l.Contains("stalled: 0 m gained on the goal over the last 6 stops", StringComparison.Ordinal));
         Assert.Contains(t.Events, e => e == "cast:" + Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell);
         Assert.Equal(ground.Home.LifestoneCell >> 16, t.Landblock);
         Assert.Single(t.Lines("retreat on run: why=cap way=recall from=0x"));
@@ -1695,57 +1674,51 @@ public sealed partial class RungChangeTests
     }
 
     /// <summary>
-    /// M6 14 retreat attackers (rule 4; live 2026-11-14 10:59:16 UTC: the retreat came at mana 49, under Lifestone Recall's 50): a fight-back keeps the way out's reserve, Lifestone Recall's 50 plus a heal's 70 (Heal Self VI). At mana 100,
-    /// under the reserve and over the recall, she leaves by recall before any bolt (<c>why=mana-line</c>), the reserve is named on the fight-back's line, and it is published for the vitals guard only while the fight-back lasts.
+    /// The owner's ruling of 2026-11-24 (no mana reserve): a fight-back keeps none. At mana 100 (under the old reserve of 120) the fight-back's line names none, it publishes none for the vitals guard's heals, and she bolts the
+    /// attacker; nothing leaves for mana.
     /// </summary>
     [Fact]
-    public void A_fight_back_keeps_the_recall_and_a_heal_in_reserve_and_leaves_while_it_can_pay_them()
+    public void A_fight_back_keeps_no_mana_reserve_and_bolts_at_mana_100()
     {
         var (t, ground) = RetreatRig(recall: true, line: 0);
-        var recall = Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell;
-        t.Caster.Table[recall] = WorldActionRig.Spell(recall, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Lifestone Recall", BaseMana = 50 };
-        t.Caster.Table[1161] = WorldActionRig.Spell(1161, DatReaderWriter.Enums.SpellType.Boost) with { Name = "Heal Self VI", BaseMana = 70, School = DatReaderWriter.Enums.MagicSchool.LifeMagic };
-        t.R.Server((p, seq) => AceM3Writers.MagicUpdateSpell(p, seq, 1161));
+        var recall = WayOutRows(t);
         t.Caster.ManaRegenPerSecond = 0;
         var context = t.Context(ground);
         FirstRunAttacked(t, () => t.Attacker(0x80001944, "Tusker Slave", 3f));
-        var drained = false;
-        var (run, status) = t.RunStation(new RungChangeStation(), context, each: () =>
+        var (drained, published) = (false, false);
+        t.CastAt = (spell, target) => t.Kill(target);
+        t.RunStation(new RungChangeStation(), context, each: () =>
         {
-            // M6 14 run past (D137): the run reads the mana line before it stops, so the mana falls once the fight-back (the attacker blocks her) has begun
+            published |= context.Facts.FightBackReserve is not null;
             if (!drained && t.Lines("fight-back 1 on the run leg: the walk is stopped;").Count > 0)
             {
                 drained = true;
                 t.Caster.SetVitals(100, 275);
             }
         });
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Contains(" fail=retreat:run:recall ", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.Single(t.Lines("retreat on run: why=mana-line way=recall from=0x"));
-        Assert.Contains(t.Lines("fight-back 1 on the run leg: the walk is stopped;"), l => l.Contains("the way out's reserve line=120 (Lifestone Recall 50 + Heal Self 70)", StringComparison.Ordinal));
-        Assert.Contains(t.Lines("retreat due on the walk: why=mana-line:"), l => l.Contains("mana 100 is at the way out's reserve line=120", StringComparison.Ordinal));
-        Assert.DoesNotContain(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) && e.Contains('@', StringComparison.Ordinal)); // no bolt spent the recall's mana
-        Assert.Contains(t.Events, e => e == "cast:" + recall);
-        Assert.Null(context.Facts.FightBackReserve); // published only while the fight-back lasts
+        var trace = string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("fight-back", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal) || l.Contains("run past", StringComparison.Ordinal)).Take(20));
+        Assert.True(t.Lines("fight-back 1 on the run leg: the walk is stopped;").Any(l => l.Contains("the way out's reserve none: no mana reserve", StringComparison.Ordinal)), trace);
+        Assert.False(published);
+        Assert.Empty(t.Lines("why=mana-line"));
+        Assert.Contains(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) && e.EndsWith("@80001944", StringComparison.Ordinal));
+        Assert.DoesNotContain(t.Events, e => e == "cast:" + recall);
     }
 
     /// <summary>
     /// M6 14 approach cost (rule 2; live 2026-11-14, the Holding's approach: 3, 6, 20 and 28 casts for 1, 2, 4 and 3 kills, then the mana line at 111): a rung change's run out to a ground with an approach measures its crossing. Each walk
-    /// gains 10 m of the 85 m toward the entry and meets an attacker that takes five bolts of 15 mana; after the seed's three kills (15 casts, mana 426 to 201, over the reserve 120) the rest of the run at that rate would take far more than the 81 over
-    /// the reserve: she recalls then (<c>why=approach-abandoned</c>), before the mana line forces it, and the crossing is given up for the run by name (the next way out reads it as <c>approach-abandoned:&lt;rung&gt;</c>).
+    /// gains 10 m of the 85 m toward the entry and meets an attacker that takes five bolts of 15 mana; after the seed's three kills (15 casts, mana 306 to 81; no mana reserve, the owner's ruling of 2026-11-24) the rest of the run at that rate would take far more than her 81
+    /// mana: she recalls then (<c>why=approach-abandoned</c>), before the mana line forces it, and the crossing is given up for the run by name (the next way out reads it as <c>approach-abandoned:&lt;rung&gt;</c>).
     /// </summary>
     [Fact]
     public void A_crossing_at_five_casts_a_kill_with_the_mana_falling_recalls_before_the_mana_line_and_is_given_up_for_the_run()
     {
         var (t, ground) = RetreatRig(recall: true, line: 0);
-        var recall = Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell;
-        t.Caster.Table[recall] = WorldActionRig.Spell(recall, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Lifestone Recall", BaseMana = 50 };
-        t.Caster.Table[1161] = WorldActionRig.Spell(1161, DatReaderWriter.Enums.SpellType.Boost) with { Name = "Heal Self VI", BaseMana = 70, School = DatReaderWriter.Enums.MagicSchool.LifeMagic };
-        t.R.Server((p, seq) => AceM3Writers.MagicUpdateSpell(p, seq, 1161));
+        var recall = WayOutRows(t);
         t.Caster.ManaRegenPerSecond = 0;
         var approached = ground with { Approach = GroundCatalog.Get("tusker-holding").Approach }; // a ground with an approach: its crossing is measured
         var context = t.Context(approached);
-        var (mana, casts, next) = (426u, 0, 0x80003000u);
+        var (mana, casts, next) = (306u, 0, 0x80003000u);
+        t.Caster.SetVitals(mana, 275);
         t.Travel.WalkingOn = r =>
         {
             if (r.Destination.Name != "entry-front")
@@ -1774,15 +1747,16 @@ public sealed partial class RungChangeTests
             }
         };
         var (run, status) = t.RunStation(new RungChangeStation(), context);
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Contains(" fail=retreat:run:recall ", run.VerdictFields(), StringComparison.Ordinal);
+        var trace = run.VerdictFields() + " || " + string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("crossing", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal)).Take(16));
+        Assert.True(status == ScenarioStatus.Failed, trace);
+        Assert.True(run.VerdictFields().Contains(" fail=retreat:run:recall ", StringComparison.Ordinal), trace);
         Assert.Single(t.Lines("retreat on run: why=approach-abandoned way=recall from=0x"));
-        Assert.Equal((15, 201u), (casts, mana)); // three kills at five casts each, then the recall, the mana still over the reserve
+        Assert.Equal((15, 81u), (casts, mana)); // three kills at five casts each, then the recall, her mana not yet spent
         Assert.Empty(t.Lines("why=mana-line"));
-        Assert.Single(t.Lines("crossing: tusker-burrow's approach is measured from here: mana 426,"));
+        Assert.Single(t.Lines("crossing: tusker-burrow's approach is measured from here: mana 306,"));
         Assert.Contains(t.Lines("crossing: tusker-burrow: not judged yet: 2 of the 3 seed kills"), l => l.Contains("M6 14 approach cost, rule 2", StringComparison.Ordinal));
-        var gaveUp = Assert.Single(t.Lines("retreat due on the walk: why=approach-abandoned: she will not reach the portal above the reserve: 3 kills in 15 casts (5 a kill), mana 426 -> 201 (75 a kill"));
-        Assert.Contains("the reserve is line=120 (Lifestone Recall 50 + Heal Self 70)", gaveUp, StringComparison.Ordinal);
+        var gaveUp = Assert.Single(t.Lines("retreat due on the walk: why=approach-abandoned: she will not reach the portal above the reserve: 3 kills in 15 casts (5 a kill), mana 306 -> 81 (75 a kill"));
+        Assert.True(gaveUp.Contains("the reserve is none: no mana reserve", StringComparison.Ordinal), gaveUp);
         Assert.StartsWith("she will not reach the portal above the reserve: 3 kills in 15 casts", context.Facts.ApproachAbandonedOf(approached.Key), StringComparison.Ordinal);
         Assert.Contains(t.Events, e => e == "cast:" + recall);
     }
@@ -1851,6 +1825,7 @@ public sealed partial class RungChangeTests
     public void Without_the_dance_covering_her_the_run_out_gives_the_crossing_up_as_before_and_says_why()
     {
         var (t, ground) = DanceRig(manaConversion: false);
+        t.Caster.SetVitals(306, 40); // the old reserve of 120 under the rig's 426: the same crossing with no mana reserve
         var context = t.Context(ground);
         var next = 0x80003000u;
         t.Travel.WalkingOn = r =>
@@ -1875,19 +1850,19 @@ public sealed partial class RungChangeTests
     }
 
     /// <summary>
-    /// M6 14 fire dance (live ladder23 02:51:52 UTC: the Ravagers gave her no lull and she recalled on the mana line at 151 with the line at 120): a fight-back that never lets up, its attacker taking four bolts of 20 mana, her mana 139
-    /// (one under the line and the bolt) and her stamina 40 at its start. The first bolt is refused for the line; she dances under fire instead of leaving (a cast at a time, each checked after it lands), bolts on, kills it, and the run
-    /// goes on: nothing retreats.
+    /// M6 14 fire dance (live ladder23 02:51:52 UTC: the Ravagers gave her no lull and she recalled on the mana line at 151 with the line at 120) and the owner's ruling of 2026-11-24 (no mana reserve): a fight-back that never
+    /// lets up, its attacker taking four bolts of 20 mana, her mana 160 and her stamina 40 at its start (before, 139 with the line at 120 called the dance). No line refuses a bolt, so no dance is called under fire: she bolts
+    /// on, kills it, and the run goes on.
     /// </summary>
     [Fact]
-    public void Under_fire_with_no_lull_she_dances_and_bolts_on_instead_of_leaving_on_the_mana_line()
+    public void Under_fire_with_no_lull_she_bolts_on_to_the_kill_with_no_reserve_and_no_dance()
     {
         var (t, ground) = DanceRig();
         var context = t.Context(ground);
         FirstRunAttacked(t, () =>
         {
             t.Attacker(0x80001944, "Tusker Slave", 3f);
-            t.Caster.SetVitals(139, 40);
+            t.Caster.SetVitals(160, 40);
         });
         var bolts = 0;
         t.CastAt = (spell, target) =>
@@ -1903,15 +1878,12 @@ public sealed partial class RungChangeTests
             }
         };
         var (_, status) = t.RunStation(new RungChangeStation(), context, maxSeconds: 1200);
-        var lines = t.R.H.Log.Lines.ToList();
-        var trace = string.Join(" || ", lines.Where(l => l.Contains("fire dance", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal) || l.Contains("fight-back", StringComparison.Ordinal) || l.Contains("walk_dance", StringComparison.Ordinal) || l.Contains("mana: decide", StringComparison.Ordinal)).Take(40));
+        var trace = string.Join(" || ", t.R.H.Log.Lines.Where(l => l.Contains("fire dance", StringComparison.Ordinal) || l.Contains("retreat", StringComparison.Ordinal) || l.Contains("fight-back", StringComparison.Ordinal)).Take(30));
         Assert.True(status == ScenarioStatus.Succeeded, trace);
         Assert.Empty(t.Lines("retreat due"));
-        var refused = lines.FindIndex(l => l.Contains("fire dance: ", StringComparison.Ordinal) && l.Contains("would take the mana 139 under the way out's reserve line=120", StringComparison.Ordinal) && l.Contains("she dances instead of leaving", StringComparison.Ordinal));
-        var cast = lines.FindIndex(l => l.Contains("fire dance: revitalize: ", StringComparison.Ordinal) || l.Contains("fire dance: press: ", StringComparison.Ordinal));
-        var kill = lines.FindIndex(l => l.Contains("fight-back: 'Tusker Slave' 0x80001944 is dead", StringComparison.Ordinal));
-        Assert.True(refused >= 0 && refused < cast && cast < kill, $"{refused} {cast} {kill}: {trace}");
-        Assert.Equal(4, bolts); // she bolted on after the dance
+        Assert.Empty(t.Lines("fire dance: "));
+        Assert.Equal(4, bolts);
+        Assert.Single(t.Lines("fight-back: 'Tusker Slave' 0x80001944 is dead"));
     }
 
     /// <summary>
@@ -1958,15 +1930,14 @@ public sealed partial class RungChangeTests
     }
 
     /// <summary>
-    /// M6 14 walk dance rig: the retreat rig (level 10, the Flame Bolt line, Lifestone Recall at 50 and Heal Self VI at 70: the way out's reserve 120) with Revitalize Self VI and Stamina to Mana Self VI in the book, the scripted caster
+    /// M6 14 walk dance rig: the retreat rig (level 10, the Flame Bolt line, the way out's rows: its reserve 60) with Heal Self VI at 70, Revitalize Self VI and Stamina to Mana Self VI in the book, the scripted caster
     /// answering both at herself, no regeneration, her stamina at 40 of 275 (a round starts with Revitalize Self), Mana Conversion trained unless <paramref name="manaConversion"/> is false; the Burrow with the Armory's approach (its crossing
     /// is measured).
     /// </summary>
     private static (RungRig Rig, HuntingGround Ground) DanceRig(bool manaConversion = true)
     {
         var (t, ground) = RetreatRig(recall: true, line: 0);
-        var recall = Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell;
-        t.Caster.Table[recall] = WorldActionRig.Spell(recall, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Lifestone Recall", BaseMana = 50 };
+        WayOutRows(t);
         t.Caster.Table[1161] = WorldActionRig.Spell(1161, DatReaderWriter.Enums.SpellType.Boost) with { Name = "Heal Self VI", BaseMana = 70, School = DatReaderWriter.Enums.MagicSchool.LifeMagic };
         foreach (var spell in new ushort[] { 1161, 1182, 1681 })
         {
@@ -2522,10 +2493,10 @@ internal sealed class RungRig
     private ushort _positionStamp = 2;
     private ushort _stateStamp = 2;
 
-    public RungRig(int level, bool gem = false, ushort[]? spells = null, (uint Cell, Vector3 At)? at = null, uint mana = 426, uint stamina = 275, uint manaTinctures = 0, bool withHeal = false)
+    public RungRig(int level, bool gem = false, ushort[]? spells = null, (uint Cell, Vector3 At)? at = null, uint mana = 426, uint stamina = 275, uint manaTinctures = 0, bool withHeal = false, uint manaPotions = 0)
     {
         R = new WorldActionRig();
-        Caster = new ScriptedCaster(R, mana, stamina, known: [], manaTinctures: manaTinctures, withDrain: withHeal); // the book is what the rig's spells teach below, nothing else (M6 15: the scripted caster's own default is the build's whole book)
+        Caster = new ScriptedCaster(R, mana, stamina, known: [], manaTinctures: manaTinctures, withDrain: withHeal, manaPotions: manaPotions); // the book is what the rig's spells teach below, nothing else (M6 15: the scripted caster's own default is the build's whole book)
         foreach (var spell in spells ?? [])
         {
             R.Server((p, seq) => AceM3Writers.MagicUpdateSpell(p, seq, spell));
@@ -2553,6 +2524,12 @@ internal sealed class RungRig
 
     /// <summary>The portal guids whose Use the server leaves unanswered (no teleport).</summary>
     public HashSet<uint> Silent { get; } = [];
+
+    /// <summary>m6-hop-iteleported: the portal guids whose Use the server answers with ITeleported (WeenieError 0x003C) 1 s after it, and with the teleport that many seconds later (live run 8, 2026-11-20 18:35:55: 16 ms).</summary>
+    public Dictionary<uint, double> NoticeFirst { get; } = [];
+
+    /// <summary>m6-hop-iteleported: the portal guids whose next Use is refused 0x04A7 (teleported too recently) and then taken by her walk's touch 0.3 s after it (live run 8, 2026-11-20 18:59:08).</summary>
+    public HashSet<uint> TooRecentThenTouch { get; } = [];
 
     /// <summary>
     /// M6 14 entry recharge: the scripted caster answers her own vitals (<see cref="ScriptedCaster.Pump"/>: Stamina to Mana Self cast at herself, the mana drinks, the regeneration); every other cast and use stays this rig's. Set once, before
@@ -2838,6 +2815,16 @@ internal sealed class RungRig
                     if (send.Guid == GemGuid)
                     {
                         After(2.0, () => Teleport(0xF6820033, new Vector3(145.7f, 49.9f, 58f)));
+                    }
+                    else if (_drops.TryGetValue(send.Guid, out var touchDrop) && TooRecentThenTouch.Remove(send.Guid))
+                    {
+                        After(0.03, () => R.WeenieError(0x04A7)); // ACE's refusal within 3.5 s of the last portal (Portal.CheckUseRequirements)
+                        After(0.3, () => Teleport(touchDrop.Cell, touchDrop.At)); // her walk's own touch, a moment later (live run 8: 101 ms)
+                    }
+                    else if (_drops.TryGetValue(send.Guid, out var noticeDrop) && NoticeFirst.TryGetValue(send.Guid, out var lag))
+                    {
+                        After(1.0, () => R.WeenieError(0x003C)); // ITeleported, ACE's success notice (Portal.ActOnUse), before the teleport message
+                        After(1.0 + lag, () => Teleport(noticeDrop.Cell, noticeDrop.At));
                     }
                     else if (_drops.TryGetValue(send.Guid, out var drop) && !Silent.Contains(send.Guid))
                     {

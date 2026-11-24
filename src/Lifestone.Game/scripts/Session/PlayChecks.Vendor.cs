@@ -65,11 +65,12 @@ public sealed partial class PlayChecks
         var coinsBefore = session.State.Self.Qualities.CoinValue;
         var kitRow = stock?.Entries.FirstOrDefault(static e => e.WeenieClassId == VendorKitWcid);
         var predicted = kitRow is null || stock is null ? 0u : stock.PriceToBuy(kitRow, 1);
+        var category = stock is null ? [] : CategoryRows(stock, window); // retail-gap S11: the shop lists the selected category's rows (VendorItemsUI::UpdateItemsList)
         Check(
             opens,
-            arrived && vendorHere && openConfirmed && drawn && stock is not null && window.Title == "Thelnoth Cort the Healer (stand-in placeholder)" && window.ShopRow!.OccupiedCount == stock.Entries.Length && kitRow is not null && predicted > 0
-                && window.OpenTabId == GameVendorPanel.ItemsTabId && window.Parent?.Visible == true && window.ShopRow.SelectedItemId == stock.Entries[0].Guid,
-            $"arrived={arrived} (place {place.Outcome?.Kind}; cell 0x{session.State.Self.Position?.CellId ?? 0:X8} travel {session.State.Self.Travel}; tunnel_gone={tunnelGone}) vendor_object={vendorHere} open_outcome={open.Outcome?.Kind.ToString() ?? "pending"} ({open.Outcome?.Detail}) drawn={drawn} title='{window.Title}' rows={window.ShopRow?.OccupiedCount}/{stock?.Entries.Length} empty_cells={window.ShopRow?.EmptyCount} kit_price={predicted} coins={coinsBefore} tab=0x{window.OpenTabId:X8} cost_line='{window.ItemCostText}'");
+            arrived && vendorHere && openConfirmed && drawn && stock is not null && window.Title == "Thelnoth Cort the Healer (stand-in placeholder)" && window.ShopRow!.OccupiedCount == category.Length && category.Length > 0 && kitRow is not null && predicted > 0
+                && window.OpenTabId == GameVendorPanel.ItemsTabId && window.Parent?.Visible == true && window.ShopRow.SelectedItemId == category[0],
+            $"arrived={arrived} (place {place.Outcome?.Kind}; cell 0x{session.State.Self.Position?.CellId ?? 0:X8} travel {session.State.Self.Travel}; tunnel_gone={tunnelGone}) vendor_object={vendorHere} open_outcome={open.Outcome?.Kind.ToString() ?? "pending"} ({open.Outcome?.Detail}) drawn={drawn} title='{window.Title}' category='{window.TypeFilterLabel}' rows={window.ShopRow?.OccupiedCount}/{category.Length} of {stock?.Entries.Length} empty_cells={window.ShopRow?.EmptyCount} kit_price={predicted} coins={coinsBefore} tab=0x{window.OpenTabId:X8} cost_line='{window.ItemCostText}'");
         if (!(drawn && kitRow is not null && stock is not null))
         {
             return;
@@ -125,6 +126,9 @@ public sealed partial class PlayChecks
 
         // --- M5 7 S6 (D136): a right click on a shop row examines it, as every retail item list does (no vendor exception): the window names the row from the vendor's list and the answer fills it; no not-built dialog ---
         await VendorRowExamineAsync(session, manager, shell, window);
+
+        // --- retail-gap S11: the type filter, the split buy and sale, the quantity overlay and the alternate currency (PlayChecks.PanelS11.cs); Thelnoth is open again after them ---
+        await VendorGapChecksAsync(session, manager, shell, window);
 
         // The close button (both lists empty): the window and the floaty go.
         var close = window.GetChildRecursive(GameVendorPanel.CloseButtonId);

@@ -45,6 +45,7 @@ public static partial class OptionCatalog
         Session(),
         Headless(),
         WorldWalk(), // the world walk's options (OptionCatalog.WorldWalk.cs)
+        Mcp(), // the Lifestone MCP server's options (M7 S1; OptionCatalog.Mcp.cs)
         PortalSpace(),
         Audio(),
         RetailUi(),
@@ -143,7 +144,7 @@ public static partial class OptionCatalog
         new("--start", "LOC", "Start: a name (holtburg, arwic, mines-of-despair), a landblock (A9B4), a cell (A9B40019), optionally @x,y,z. Default holtburg."),
         new("--walk", null, "Start in walk mode at the start location, facing its heading."),
         new("--fly-path", "FROM:TO:SPEED", "Automated flight (m/s) that reports frame times and hitches, then quits (exit 2 when a frame took over 50 ms).", OptionRole.EndsRun),
-        new("--load-radius", "N", "Landblock rings to stream (default 8, retail's mid_radius)."),
+        new("--load-radius", "N", "Landblock rings to stream (default 8, retail's mid_radius); given, it pins the Config tab's landscape draw distance for the run."),
         new("--placeholder-terrain", null, "The vertex-coloured placeholder terrain instead of the TexMerge terrain."),
         new("--objects", "all|off|statics,buildings,scenery", "Landscape objects to create (default all; docs/objects.md)."),
         new("--object-radius", "N", "Landblock rings around the viewer's that have objects (default 1, the retail 3x3)."),
@@ -161,7 +162,7 @@ public static partial class OptionCatalog
     public static OptionGroup Rendering() => new("Rendering", "main scene and spell viewer",
     [
         new("--blend-space", "byte|linear", "Blend in retail's byte space (default) or Godot's linear light (render-contract.md §2.3)."),
-        new("--detail", "on|off", "Retail's building and environment detail textures (default on; render-contract.md §2.4)."),
+        new("--detail", "on|off", "Retail's building and environment detail textures (default on; render-contract.md §2.4); off loads none and pins the Config tab's switch off."),
         new("--fov", "DEG", "The world camera's vertical field of view, 1 to 179 (default 60 in explore mode; in play mode retail's: the preference's 90 degrees divided by the window's aspect less 0.1, SmartBox::RenderNormalMode, 73 degrees at 800x600, so --fov=60 gives the old play view; the spell viewer's 55; the terrain preview's, default 60). The portal zoom is a frustum and ignores it.", AlsoIn: OptionScenes.TerrainPreview),
         new("--retail-normals", null, "Retail's per-block terrain normals, with the light step at landblock edges (default: seamless normals; also the terrain preview's).", AlsoIn: OptionScenes.TerrainPreview),
         new("--seamless-normals", null, "Seamless terrain normals, now the default (kept for old command lines; also the terrain preview's).", AlsoIn: OptionScenes.TerrainPreview),

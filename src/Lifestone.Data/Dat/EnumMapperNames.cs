@@ -90,6 +90,70 @@ public sealed class EnumMapperNames
         return false;
     }
 
+    /// <summary>
+    /// The value the map <paramref name="mapId"/> names <paramref name="name"/> (ordinal), its own table first, then its base map's; false when none does. A Lifestone convenience for
+    /// the key map file's reader, as <c>FileNodeUtils</c>' enum reads use the mapper's reverse table.
+    /// </summary>
+    public bool TryFindValue(uint mapId, string name, out uint value)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        value = 0;
+        if (_resolve(mapId) is not { } did || did is < EnumMapperFirst or > EnumMapperLast)
+        {
+            return false;
+        }
+
+        return TryFindIn(did, name, StringComparison.Ordinal, out value);
+    }
+
+    /// <summary>
+    /// <c>EnumMapper::InqEnum</c> (11.6096 0x0041BA30): the value whose name in the map <paramref name="mapId"/> (or its base maps) is <paramref name="name"/>, compared case-blind (retail passes a
+    /// <c>CaseInsensitiveStringBase</c>); false when the map or the name is absent. The text tags' type and format names (map 0x18) are read this way.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The map's DID is not an EnumMapper (retail's EnumIDMap branches are not built).</exception>
+    public bool TryGetEnum(uint mapId, string name, out uint value)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        value = 0;
+        if (_resolve(mapId) is not { } did)
+        {
+            return false;
+        }
+
+        if (did is < EnumMapperFirst or > EnumMapperLast)
+        {
+            throw new InvalidDataException($"TODO(m5-enum-mapper-idmap): map 0x{mapId:X8} resolves to 0x{did:X8}, not an EnumMapper; retail's EnumIDMap and DualEnumIDMap lookups are not built.");
+        }
+
+        return TryFindIn(did, name, StringComparison.OrdinalIgnoreCase, out value);
+    }
+
+    private bool TryFindIn(uint did, string name, StringComparison comparison, out uint value)
+    {
+        value = 0;
+        var seen = new HashSet<uint>();
+        for (var current = did; current != 0 && seen.Add(current);)
+        {
+            if (Mapper(current) is not { } mapper)
+            {
+                return false;
+            }
+
+            foreach (var (key, text) in mapper.IdToStringMap)
+            {
+                if (string.Equals(text.Value, name, comparison))
+                {
+                    value = key;
+                    return true;
+                }
+            }
+
+            current = mapper.BaseEnumMap;
+        }
+
+        return false;
+    }
+
     /// <summary>The name, or null; see <see cref="TryGetString"/>.</summary>
     public string? GetString(uint mapId, uint value) => TryGetString(mapId, value, out var name) ? name : null;
 

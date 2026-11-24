@@ -311,6 +311,23 @@
         "0xDD34"
       ],
       "source": "0xDB33: weenie_properties_position object_Id 13139 position_Type 2 (mayoi-to-west-villas): destination 0xDB330021; 0xDD34: landblock_instance guid 0x7DD34002 (weenie 6318, the stone in the cave): cell 0xDD340100; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
+    },
+    {
+      "key": "sawato",
+      "name": "the Sawato drop and the walk north-east to the Mire Hill Portal",
+      "landblocks": [
+        "0xC95B",
+        "0xCA5D"
+      ],
+      "source": "0xC95B: weenie_properties_position object_Id 42849 position_Type 2 (network-to-sawato): destination 0xC95B0001; 0xCA5D: landblock_instance guid 0x7CA5D008 (weenie 14273, sawato-to-mire-hill): cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
+    },
+    {
+      "key": "mire-hill",
+      "name": "the Mire Hill drop and the walk to villa 1423's guardian",
+      "landblocks": [
+        "0xCB64"
+      ],
+      "source": "0xCB64: weenie_properties_position object_Id 14273 position_Type 2 (sawato-to-mire-hill): destination 0xCB640024; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
     }
   ],
   "edges": [
@@ -2196,6 +2213,68 @@
       "bitmask": 1,
       "source": "landblock_instance guid 0x7E333004 (weenie_Class_Id 13139, West Mayoi Mountain Villas Portal): cell and origin; weenie_properties_position object_Id 13139 position_Type 2: destination; weenie_properties_int object_Id 13139 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)",
       "note": "M6 villa: the second hop of the Minor Sparking Stone's way (cache/m6/villa/writ-caves.md)"
+    },
+    {
+      "key": "network-to-sawato",
+      "name": "Town Network: Sawato Portal",
+      "from": "town-network",
+      "to": "sawato",
+      "wcid": 42849,
+      "guid": "0x700070AD",
+      "cell": "0x00070184",
+      "origin": {
+        "x": 139.937,
+        "y": -86.358,
+        "z": -0.063
+      },
+      "facing": {
+        "w": 0,
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      "dest_cell": "0xC95B0001",
+      "dest_origin": {
+        "x": 14.8,
+        "y": 0.3,
+        "z": 12
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "landblock_instance guid 0x700070AD (weenie_Class_Id 42849, Sawato Portal): cell and origin; weenie_properties_position object_Id 42849 position_Type 2: destination; weenie_properties_int object_Id 42849 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)",
+      "note": "M6 villa: the second hop of the purchase trip to villa 1423 at Mire Hill, after holtburg-to-network"
+    },
+    {
+      "key": "sawato-to-mire-hill",
+      "name": "Mire Hill Portal",
+      "from": "sawato",
+      "to": "mire-hill",
+      "wcid": 14273,
+      "guid": "0x7CA5D008",
+      "cell": "0xCA5D0000",
+      "origin": {
+        "x": 77.5032,
+        "y": 66.1104,
+        "z": 12.005
+      },
+      "facing": {
+        "w": 0.287162,
+        "x": 0,
+        "y": 0,
+        "z": -0.957882
+      },
+      "dest_cell": "0xCB640024",
+      "dest_origin": {
+        "x": 99.768,
+        "y": 77.145,
+        "z": 14.434
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "landblock_instance guid 0x7CA5D008 (weenie_Class_Id 14273, Mire Hill Portal): cell and origin; weenie_properties_position object_Id 14273 position_Type 2: destination; weenie_properties_int object_Id 14273 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)",
+      "note": "M6 villa: the third hop of the purchase trip to villa 1423 at Mire Hill"
     }
   ],
   "grounds": {

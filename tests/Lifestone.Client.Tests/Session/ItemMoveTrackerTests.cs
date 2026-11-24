@@ -231,6 +231,100 @@ public sealed class ItemMoveTrackerTests
         Assert.Equal(Staff, Assert.Single(r.R.H.Net.Of(FakeSendKind.DropItem)).Guid);
     }
 
+    // ---- retail-gap S10: wield and split straight from a corpse ------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Wielding_a_corpse_item_sends_0x001A_and_is_Confirmed_on_its_0023_and_refused_by_ACEs_not_at_peace_line()
+    {
+        // gmPaperDollUI::AcceptDragObject (11.6096 0x004A3E80) tests no ownership; ACE's GetAndWieldItem walks to the item and picks it up (Player_Inventory.cs 1568-1645 @95ef426d).
+        var r = new Rig();
+        r.OpenCorpse();
+        var wield = r.Api.Wield(CorpseItem, EquipMask.ChestWear, ActionSource.Ui);
+        r.R.Tick();
+        Assert.Equal(1, r.Sent(FakeSendKind.GetAndWieldItem));
+        Assert.False(wield.IsCompleted);
+        r.Wield(CorpseItem, (uint)EquipMask.ChestWear);
+        r.R.Tick();
+        Assert.Equal(ActionOutcomeKind.Confirmed, wield.Outcome?.Kind);
+
+        var r2 = new Rig();
+        r2.OpenCorpse();
+        var refused = r2.Api.Wield(CorpseItem, EquipMask.ChestWear, ActionSource.Ui);
+        r2.R.Tick();
+        r2.Transient("Cannot pick that up and wield it while not at peace!");
+        r2.Failed(CorpseItem);
+        r2.R.Tick();
+        Assert.Equal(ActionOutcomeKind.ServerError, refused.Outcome?.Kind);
+        Assert.Contains("not at peace", refused.Outcome?.Detail ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_wield_of_an_item_neither_held_nor_in_sight_is_refused_at_once_as_before()
+    {
+        var r = new Rig();
+        var wield = r.Api.Wield(0x7FFFFFF0, EquipMask.ChestWear, ActionSource.Ui);
+        r.R.Tick();
+        Assert.Equal(0, r.Sent(FakeSendKind.GetAndWieldItem));
+        Assert.True(wield.IsCompleted);
+    }
+
+    [Fact]
+    public void A_split_of_a_corpse_stack_to_the_pack_is_sent_and_a_split_of_an_unseen_stack_is_refused()
+    {
+        // ACE's StackableSplitToContainer and StackableSplitToWield search LocationsICanMove (Player_Inventory.cs 2243-2438, 2608).
+        var r = new Rig();
+        r.OpenCorpse();
+        r.Api.SplitToContainer(CorpseItem, 0, 0, 2, ActionSource.Ui);
+        r.R.Tick();
+        Assert.Equal(1, r.Sent(FakeSendKind.SplitToContainer));
+        var r2 = new Rig();
+        var unseen = r2.Api.SplitToWield(0x7FFFFFF1, (EquipMask)Ammo, 2, ActionSource.Ui);
+        r2.R.Tick();
+        Assert.Equal(0, r2.Sent(FakeSendKind.SplitToWield));
+        Assert.True(unseen.IsCompleted); // refused at once: neither held nor in the open container
+    }
+
+    [Fact]
+    public void A_split_from_the_open_container_waits_as_a_pick_up_does_and_a_held_one_as_a_move()
+    {
+        // ACE walks to a stack it does not hold and plays the pickup motion before it answers (CreateMoveToChain, AddPickupChainToMoveToChain, Player_Inventory.cs 2350-2433 and 2693-2725 @95ef426d).
+        var r = new Rig();
+        r.OpenCorpse();
+        var split = r.Api.SplitToContainer(CorpseItem, 0, 0, 2, ActionSource.Ui);
+        r.R.Tick();
+        r.R.Tick(ActionPolicy.ItemMoveSeconds + 0.1);
+        Assert.False(split.IsCompleted); // not the 5 s of a held stack
+        r.R.Tick(ActionPolicy.PickUpSeconds - ActionPolicy.ItemMoveSeconds);
+        Assert.Equal(ActionOutcomeKind.TimedOut, split.Outcome!.Value.Kind);
+
+        var r2 = new Rig();
+        r2.OpenCorpse();
+        var wield = r2.Api.SplitToWield(CorpseItem, (EquipMask)Ammo, 2, ActionSource.Ui);
+        r2.R.Tick();
+        r2.R.Tick(ActionPolicy.ItemMoveSeconds + 0.1);
+        Assert.False(wield.IsCompleted);
+        r2.R.Tick(ActionPolicy.PickUpSeconds - ActionPolicy.ItemMoveSeconds);
+        Assert.Equal(ActionOutcomeKind.TimedOut, wield.Outcome!.Value.Kind);
+    }
+
+    [Fact]
+    public void A_wield_of_a_creature_or_an_item_someone_else_wields_is_refused_at_once()
+    {
+        const uint creature = 0x7FFFFFE0;
+        const uint theirs = 0x7FFFFFE1;
+        var r = new Rig();
+        var basis = ReducerHarness.Create(creature, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD, 2f, 20f), name: "Drudge");
+        r.R.H.R.Reducer.OnCreateObject(r.R.H.R.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10 } }, isUpdate: false);
+        var worn = ReducerHarness.Create(theirs, ReducerHarness.Stamps(), null, name: "Sword");
+        r.R.H.R.Reducer.OnCreateObject(r.R.H.R.Context, worn with { Weenie = worn.Weenie with { WielderId = creature } }, isUpdate: false);
+        r.R.Tick();
+        var a = r.Api.Wield(creature, EquipMask.MeleeWeapon, ActionSource.Ui);
+        var b = r.Api.Wield(theirs, EquipMask.MeleeWeapon, ActionSource.Ui);
+        r.R.Tick();
+        Assert.Equal(0, r.Sent(FakeSendKind.GetAndWieldItem));
+        Assert.True(a.IsCompleted && b.IsCompleted); // the world branch takes only the open container's items and unwielded ground items
+    }
+
     [Fact]
     public void After_a_pick_up_from_a_corpse_the_wait_is_1_35_seconds()
     {

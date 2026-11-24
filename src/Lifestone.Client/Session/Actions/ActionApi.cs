@@ -33,7 +33,7 @@ namespace Lifestone.Client.Session.Actions;
 /// otherwise). Summaries and details never hold a secret or the text the player typed.</para>
 /// <para>Game thread only.</para>
 /// </remarks>
-internal sealed class ActionApi : IActionApi, IDisposable
+internal sealed partial class ActionApi : IActionApi, IDisposable
 {
     /// <summary>The refusal every server action gets in an offline session.</summary>
     internal const string OfflineRefusal = "offline session: there is no server (stand-in data only)";
@@ -82,6 +82,8 @@ internal sealed class ActionApi : IActionApi, IDisposable
     // unless an action sent after the debt began claims it (M6 14 recall unblock: ClaimsUseDone), or it is a busy refusal.
     private readonly List<OwedUseDone> _owedUseDones = [];
     private readonly Action<ActionHandle, Exception> _onHandlerError;
+    private readonly List<Action> _logOffSaves = [];
+    private readonly List<ActionTracker> _quitSaves = [];
     private readonly MovementChannel _movement;
     private readonly bool _serverIsLoopback;
     private List<(ActionTracker Tracker, ActionOutcome Outcome)> _completing = [];
@@ -94,6 +96,10 @@ internal sealed class ActionApi : IActionApi, IDisposable
     private bool _quitting;
     private bool _disposed;
     private int _arrival;
+
+    // Retail's house query at the player's setup (docs/retail-ui.md section 23.15.1): owed when this world entry's PlayerDescription arrives, sent once the player is in the world.
+    private bool _houseQueryOwed;
+    private bool _houseQueried;
     private int _loginCompleteArrival;
     private double _teleportQuietUntil = double.NegativeInfinity;
     private double _teleportArrivedAt = double.NegativeInfinity;
@@ -146,6 +152,8 @@ internal sealed class ActionApi : IActionApi, IDisposable
         bus.Subscribe<InventoryFailed>(OnInventoryFailed);
         bus.Subscribe<CombatModeChanged>(OnCombatMode);
         bus.Subscribe<EnchantmentChanged>(OnEnchantment);
+        bus.Subscribe<FellowshipChanged>(OnFellowship);
+        bus.Subscribe<FriendsChanged>(OnFriends);
         bus.Subscribe<ObjectCreated>(OnObjectCreated);
         bus.Subscribe<ToolsUnavailable>(OnToolsUnavailable);
         bus.Subscribe<ObjectMotionChanged>(OnMotion);
@@ -168,11 +176,14 @@ internal sealed class ActionApi : IActionApi, IDisposable
     internal PlayerTools Tools { get; }
 
     /// <inheritdoc/>
-    public string? BusyReason
+    public string? BusyReason => ActionBusyReason ?? TeleportWait();
+
+    /// <inheritdoc/>
+    public string? ActionBusyReason
     {
         get
         {
-            // Index loops and constant strings: callers ask every frame (RecallHome's busy wait), and this must not allocate.
+            // Index loops and constant strings: callers ask every frame (RecallHome's busy wait, the fight's walk gate), and this must not allocate.
             for (var i = 0; i < _inFlight.Count; i++)
             {
                 if (_inFlight[i].State == TrackerState.InFlight && BusyLaneText(_inFlight[i].Lane, held: false) is { } inFlight)
@@ -189,7 +200,33 @@ internal sealed class ActionApi : IActionApi, IDisposable
                 }
             }
 
-            return TeleportWait();
+            return null;
+        }
+    }
+
+    /// <inheritdoc/>
+    public uint PickUpUnanswered
+    {
+        get
+        {
+            // Index loops: closers ask every frame while they wait (the preempt, the fight's loot step), and this must not allocate.
+            for (var i = 0; i < _inFlight.Count; i++)
+            {
+                if (_inFlight[i] is PickUpTracker { State: TrackerState.InFlight } sent)
+                {
+                    return sent.MovedItem;
+                }
+            }
+
+            for (var i = 0; i < _queued.Count; i++)
+            {
+                if (_queued[i] is PickUpTracker { State: TrackerState.Queued } waiting)
+                {
+                    return waiting.MovedItem;
+                }
+            }
+
+            return 0;
         }
     }
 
@@ -341,9 +378,142 @@ internal sealed class ActionApi : IActionApi, IDisposable
     /// <summary>M6 8 L: the check both fights ask before a bolt is paid for, or null on a host with no physics (the wasted-cast count is then the only guard).</summary>
     public Lifestone.Client.Session.Casting.IShotCheck? Shots { get; private set; }
 
+    /// <inheritdoc/>
+    public Lifestone.Client.Session.Casting.CastAnswerMeasure CastAnswers { get; } = new();
+
     /// <summary>M6 8 L: gives the fights their shot check (the host that owns the player's physics world).</summary>
     /// <param name="shots">The check.</param>
     public void UseShots(Lifestone.Client.Session.Casting.IShotCheck shots) => Shots = shots;
+
+    /// <summary>
+    /// The player's motion tables, by id, for her mirrored sequence (<see cref="Avatars.SelfMotionMirror"/>, <see cref="HandsBusySeconds"/>); the host sets it and
+    /// <see cref="Animations"/> from the dats. Null: an automation cast does not wait for her hands (<c>TODO(m6-cast-hands-no-dats)</c>, logged once).
+    /// </summary>
+    internal Func<uint, Lifestone.Data.Animation.MotionTableData?>? MotionTableLookup { get; set; }
+
+    /// <summary>The animations <see cref="MotionTableLookup"/>'s tables play.</summary>
+    internal Lifestone.Data.Animation.IAnimationSource? Animations { get; set; }
+
+    private Avatars.SelfMotionMirror? _hands;
+    private Lifestone.Data.Motion.WireMotionItem[] _handsActions = new Lifestone.Data.Motion.WireMotionItem[Lifestone.Data.Motion.MotionInterpreter.MaxActions];
+    private bool _handsNoDataTold;
+    private Task<(Lifestone.Data.Animation.MotionTableData? Table, string? Error)>? _handsLoad;
+    private uint _handsLoadId;
+    private bool _handsLoadTold;
+
+    /// <summary>
+    /// The decode of her motion table and its animations for the mirror, on a worker (45 ms cold for the human table in one measurement over the dats:
+    /// too long for the game's thread); null before her table is known. Tests await it.
+    /// </summary>
+    internal Task? HandsLoading => _handsLoad;
+
+    /// <summary>
+    /// Seconds of gesture, return to Ready or stance change her own sequence still has to play before it is back on its cyclic animation (<see cref="Avatars.SelfMotionMirror.LinksLeftSeconds"/>), at this tick.
+    /// 0 when she is at rest, and when the motion data or her motion table is not known (<see cref="MotionTableLookup"/>).
+    /// </summary>
+    internal double HandsBusySeconds()
+    {
+        if (_hands is not { } hands)
+        {
+            if (MotionTableLookup is null && !_handsNoDataTold)
+            {
+                _handsNoDataTold = true;
+                Log.Warn(SessionLog.Category, "TODO(m6-cast-hands-no-dats): no motion tables were given to the Action API, so an automation cast does not wait for her hands to come back to Ready");
+            }
+
+            return 0.0;
+        }
+
+        hands.AdvanceTo(Clock.Now);
+        return hands.LinksLeftSeconds;
+    }
+
+    // Keeps her mirrored sequence on her current motion table: when the table is first known or changes, it is decoded on a worker with every animation it plays
+    // (HandsLoading), and the mirror is made, settled in her last known motion, at the first tick after; it is stepped to now each tick. Until then no cast waits.
+    private void UpdateHands(double now)
+    {
+        if (MotionTableLookup is not { } lookup || Animations is not { } animations || !State.Objects.TryGet(State.Self.Guid, out var self) || self.Physics.MotionTableId is not (> 0 and var tableId))
+        {
+            return;
+        }
+
+        if (_hands is null || _hands.TableId != tableId)
+        {
+            if (_handsLoad is null || _handsLoadId != tableId)
+            {
+                _handsLoadId = tableId;
+                _handsLoad = StartHandsLoad(lookup, animations, tableId); // its own method: a lambda here would allocate its closure on every tick
+                return;
+            }
+
+            if (!_handsLoad.IsCompleted)
+            {
+                return;
+            }
+
+            if (_handsLoad.Result is not { Table: { } table })
+            {
+                if (!_handsLoadTold)
+                {
+                    _handsLoadTold = true;
+                    Log.Warn(SessionLog.Category, string.Create(CultureInfo.InvariantCulture, $"TODO(m6-cast-hands-no-dats): motion table 0x{tableId:X8} did not load ({_handsLoad.Result.Error ?? "absent"}), so an automation cast does not wait for her hands"));
+                }
+
+                return;
+            }
+
+            _hands = new Avatars.SelfMotionMirror(table, animations, now);
+            if (self.Motion is { } motion)
+            {
+                ApplyHands(motion, autonomous: false);
+                _hands.Settle();
+            }
+        }
+
+        _hands.AdvanceTo(now);
+    }
+
+    private static Task<(Lifestone.Data.Animation.MotionTableData? Table, string? Error)> StartHandsLoad(Func<uint, Lifestone.Data.Animation.MotionTableData?> lookup, Lifestone.Data.Animation.IAnimationSource animations, uint tableId) =>
+        Task.Run(() => LoadHands(lookup, animations, tableId));
+
+    // The worker's part: the table and every animation its cycles, links and modifiers play, into the source's thread-safe cache. It catches every exception (the dats
+    // closed under it, a bad record): nothing could observe one escaping the worker, so the game's thread logs it instead.
+    private static (Lifestone.Data.Animation.MotionTableData? Table, string? Error) LoadHands(Func<uint, Lifestone.Data.Animation.MotionTableData?> lookup, Lifestone.Data.Animation.IAnimationSource animations, uint tableId)
+    {
+        try
+        {
+            if (lookup(tableId) is not { } table)
+            {
+                return (null, null);
+            }
+
+            foreach (var data in table.Cycles.Values.Concat(table.Modifiers.Values).Concat(table.Links.Values.SelectMany(l => l.Values)))
+            {
+                foreach (var anim in data.Anims)
+                {
+                    animations.GetAnimation(anim.AnimId);
+                }
+            }
+
+            return (table, null);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return (null, e.GetType().Name + ": " + e.Message);
+        }
+    }
+
+    private void ApplyHands(Lifestone.Net.Types.ServerMotionState motion, bool autonomous)
+    {
+        var count = Avatars.AvatarWire.CopyActions(motion, _handsActions);
+        if (count > _handsActions.Length)
+        {
+            _handsActions = new Lifestone.Data.Motion.WireMotionItem[count];
+            Avatars.AvatarWire.CopyActions(motion, _handsActions);
+        }
+
+        _hands!.Apply(Avatars.AvatarWire.ToMovement(motion), _handsActions.AsSpan(0, count), autonomous);
+    }
 
     /// <summary>The spell <paramref name="id"/> as the host's table holds it, or null (no table, or no such spell).</summary>
     internal Lifestone.Data.Magic.SpellInfo? FindSpell(uint id) =>
@@ -443,8 +613,13 @@ internal sealed class ActionApi : IActionApi, IDisposable
     public ActionHandle Use(uint guid, ActionSource source)
     {
         CheckThread("IActionApi.Use");
+        if (SalvageRules.IsSalvageToolUse(State, guid))
+        {
+            return OpenSalvagePanel(guid, source); // DetermineUseResult 6 sends nothing and opens the salvage window
+        }
+
         var handle = NewHandle(ActionKind.Use, source, "Use guid=" + ActionText.Hex(guid));
-        return Accept(new UseTracker(handle, guid), guid == 0 ? Refused("no object to use") : null);
+        return Accept(new UseTracker(handle, guid), guid == 0 ? Refused("no object to use") : SalvageRules.UseSkipsTradeTest(State, guid) ? null : TradeLock(guid, TradeLockText.UseFormat));
     }
 
     /// <inheritdoc/>
@@ -453,7 +628,7 @@ internal sealed class ActionApi : IActionApi, IDisposable
         CheckThread("IActionApi.UseWithTarget");
         var handle = new HealHandle(NextId(), ActionKind.UseWithTarget, source, "UseWithTarget item=" + ActionText.Hex(item) + " target=" + ActionText.Hex(target), Clock.Now);
         var problem = item == 0 ? "no item to use" : target == 0 ? "no target to use the item on" : null;
-        return (HealHandle)Accept(new HealTracker(handle, item, target), problem is null ? null : Refused(problem));
+        return (HealHandle)Accept(new HealTracker(handle, item, target), problem is null ? TargetedTradeLock(item, target) : Refused(problem));
     }
 
     /// <inheritdoc/>
@@ -471,7 +646,7 @@ internal sealed class ActionApi : IActionApi, IDisposable
         CheckThread("IActionApi.UseManaStone");
         var handle = NewHandle(ActionKind.UseManaStone, source, "UseManaStone stone=" + ActionText.Hex(stone) + " target=" + ActionText.Hex(target));
         var problem = stone == 0 ? "no stone to use" : target == 0 ? "no target to use the stone on" : null;
-        return Accept(new ManaStoneTracker(handle, stone, target), problem is null ? null : Refused(problem));
+        return Accept(new ManaStoneTracker(handle, stone, target), problem is null ? TargetedTradeLock(stone, target) : Refused(problem));
     }
 
     /// <inheritdoc/>
@@ -480,7 +655,16 @@ internal sealed class ActionApi : IActionApi, IDisposable
         CheckThread("IActionApi.UseRecipe");
         var handle = NewHandle(ActionKind.UseRecipe, source, "UseRecipe source=" + ActionText.Hex(sourceItem) + " target=" + ActionText.Hex(targetItem));
         var problem = sourceItem == 0 ? "no source item" : targetItem == 0 ? "no target item" : sourceItem == targetItem ? "the item cannot be used on itself" : null;
-        return Accept(new RecipeTracker(handle, sourceItem, targetItem), problem is null ? null : Refused(problem));
+        return Accept(new RecipeTracker(handle, sourceItem, targetItem), problem is null ? TargetedTradeLock(sourceItem, targetItem) : Refused(problem));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle UseOnTarget(uint item, uint target, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.UseOnTarget");
+        var handle = NewHandle(ActionKind.UseOnTarget, source, "UseOnTarget item=" + ActionText.Hex(item) + " target=" + ActionText.Hex(target));
+        var problem = item == 0 ? "no item to use" : target == 0 ? "no target to use the item on" : null;
+        return Accept(new UseOnTargetTracker(handle, item, target), problem is null ? TargetedTradeLock(item, target) : Refused(problem));
     }
 
     /// <inheritdoc/>
@@ -514,6 +698,35 @@ internal sealed class ActionApi : IActionApi, IDisposable
         var handle = NewHandle(ActionKind.TalkDirect, source, "TalkDirect target=" + ActionText.Hex(target) + " chars=" + ActionText.Count(text?.Length ?? 0));
         var problem = target == 0 ? "no one to tell" : string.IsNullOrEmpty(text) ? "nothing to tell" : null;
         return Accept(new TalkDirectTracker(handle, target, text ?? string.Empty), problem is null ? null : Refused(problem));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle CommandAction(CommandMessage message, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.CommandAction");
+        ArgumentNullException.ThrowIfNull(message);
+        var action = new Lifestone.Net.Messages.CommandAction(message.Opcode, [.. message.Fields.Select(static f => f.IsText ? Lifestone.Net.Messages.CommandArg.Str(f.Text!) : Lifestone.Net.Messages.CommandArg.U32(f.Number))]);
+        var handle = NewHandle(ActionKind.CommandAction, source, "CommandAction " + action.Name + " " + action.Shape);
+        var problem = Lifestone.Net.Messages.CommandActions.Problem(action);
+        return Accept(new CommandActionTracker(handle, action), problem is null ? null : Refused(problem));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle ChatChannel(uint channel, string text, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.ChatChannel");
+        var handle = NewHandle(ActionKind.ChatChannel, source, "ChatChannel channel=" + ActionText.Hex(channel) + " chars=" + ActionText.Count(text?.Length ?? 0));
+        var problem = channel == 0 ? "no channel" : string.IsNullOrEmpty(text) ? "nothing to say" : null;
+        return Accept(new ChatChannelTracker(handle, channel, text ?? string.Empty), problem is null ? null : Refused(problem));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle TurbineChat(uint room, uint chatType, string text, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.TurbineChat");
+        var handle = NewHandle(ActionKind.TurbineChat, source, "TurbineChat room=" + room + " type=" + chatType + " chars=" + ActionText.Count(text?.Length ?? 0));
+        var problem = room == 0 ? "no room" : string.IsNullOrEmpty(text) ? "nothing to say" : text.Length > Lifestone.Net.Messages.TurbineChatCodec.MaxTextLength ? "the line is too long" : null;
+        return Accept(new TurbineChatTracker(handle, room, chatType, text ?? string.Empty), problem is null ? null : Refused(problem));
     }
 
     /// <inheritdoc/>
@@ -654,6 +867,12 @@ internal sealed class ActionApi : IActionApi, IDisposable
         CheckThread("IActionApi.Wield");
         var handle = NewHandle(ActionKind.Wield, source, "Wield item=" + ActionText.Hex(item) + " location=" + ActionText.Hex((uint)location));
         var problem = item == 0 ? "no item to wield" : location == EquipMask.None ? "no location to wield it at" : null;
+        if (problem is null && !State.Self.Inventory.Find(item).Held && ItemMoveVisibility.InSight(this, item))
+        {
+            // Retail-gap S10 (closes TODO(m4-drag-wield-from-container)): an item the player sees but does not hold is picked up and wielded by ACE (GetAndWieldItem's world branch), as retail's paperdoll asks.
+            return Accept(new WieldFromWorldTracker(handle, item, location));
+        }
+
         return Accept(new WieldTracker(handle, item, location), problem is null ? null : Refused(problem));
     }
 
@@ -676,10 +895,10 @@ internal sealed class ActionApi : IActionApi, IDisposable
         if (item != 0 && !State.Self.Inventory.Find(item).Held)
         {
             // M4 2.1 s2 closes TODO(m3-pickup): an item the player does not hold is picked up (the same GameAction 0x0019; the pick-up tracker, with its walk, its 0022 and its busy chain).
-            return Accept(new PickUpTracker(handle, item, container, (int)Math.Min(placement, int.MaxValue)));
+            return Accept(new PickUpTracker(handle, item, container, (int)Math.Min(placement, int.MaxValue)), ContainerTradeLock(container));
         }
 
-        return Accept(new MoveToTracker(handle, item, container, placement), item == 0 ? Refused("no item to move") : null);
+        return Accept(new MoveToTracker(handle, item, container, placement), item == 0 ? Refused("no item to move") : ContainerTradeLock(container));
     }
 
     /// <inheritdoc/>
@@ -712,7 +931,7 @@ internal sealed class ActionApi : IActionApi, IDisposable
     {
         CheckThread("IActionApi.Drop");
         var handle = NewHandle(ActionKind.Drop, source, "Drop item=" + ActionText.Hex(item));
-        return Accept(new DropTracker(handle, item), item == 0 ? Refused("no item to drop") : null);
+        return Accept(new DropTracker(handle, item), item == 0 ? Refused("no item to drop") : TradeLock(item, TradeLockText.DropFormat, anyState: true));
     }
 
     /// <inheritdoc/>
@@ -724,7 +943,7 @@ internal sealed class ActionApi : IActionApi, IDisposable
             source,
             "SplitToContainer stack=" + ActionText.Hex(stack) + " container=" + ActionText.Hex(container) + " placement=" + placement + " amount=" + amount);
         var problem = stack == 0 ? "no stack to split" : placement < 0 ? "the placement must be 0 or more" : amount <= 0 ? "the amount must be at least 1 (ACE refuses 0 or less)" : null;
-        return Accept(new SplitToContainerTracker(handle, stack, container, placement, amount), problem is null ? null : Refused(problem));
+        return Accept(new SplitToContainerTracker(handle, stack, container, placement, amount, SplitSeconds(stack)), problem is null ? ContainerTradeLock(container) : Refused(problem));
     }
 
     /// <inheritdoc/>
@@ -733,7 +952,7 @@ internal sealed class ActionApi : IActionApi, IDisposable
         CheckThread("IActionApi.SplitTo3D");
         var handle = NewHandle(ActionKind.SplitTo3D, source, "SplitTo3D stack=" + ActionText.Hex(stack) + " amount=" + amount);
         var problem = stack == 0 ? "no stack to split" : amount <= 0 ? "the amount must be at least 1 (ACE refuses 0 or less)" : null;
-        return Accept(new SplitTo3DTracker(handle, stack, amount), problem is null ? null : Refused(problem));
+        return Accept(new SplitTo3DTracker(handle, stack, amount), problem is null ? TradeLock(stack, TradeLockText.DropFormat, anyState: true) : Refused(problem));
     }
 
     /// <inheritdoc/>
@@ -745,8 +964,11 @@ internal sealed class ActionApi : IActionApi, IDisposable
             source,
             "SplitToWield stack=" + ActionText.Hex(stack) + " location=" + ActionText.Hex((uint)location) + " amount=" + amount);
         var problem = stack == 0 ? "no stack to split" : location == EquipMask.None ? "no location to wield it at" : amount <= 0 ? "the amount must be at least 1 (ACE refuses 0 or less)" : null;
-        return Accept(new SplitToWieldTracker(handle, stack, location, amount), problem is null ? null : Refused(problem));
+        return Accept(new SplitToWieldTracker(handle, stack, location, amount, SplitSeconds(stack)), problem is null ? null : Refused(problem));
     }
+
+    // A held stack splits at once (ActionPolicy.ItemMoveSeconds); one in the open container is walked to and picked up first, so it waits as a pick-up does.
+    private double SplitSeconds(uint stack) => State.Self.Inventory.Find(stack).Held ? ActionPolicy.ItemMoveSeconds : ActionPolicy.PickUpSeconds;
 
     /// <inheritdoc/>
     public ActionHandle Give(uint target, uint item, int amount, ActionSource source = ActionSource.Host)
@@ -754,7 +976,7 @@ internal sealed class ActionApi : IActionApi, IDisposable
         CheckThread("IActionApi.Give");
         var handle = NewHandle(ActionKind.Give, source, "Give target=" + ActionText.Hex(target) + " item=" + ActionText.Hex(item) + " amount=" + amount);
         var problem = target == 0 ? "no one to give to" : item == 0 ? "no item to give" : amount <= 0 ? "the amount must be at least 1 (ACE refuses 0 or less)" : null;
-        return Accept(new GiveTracker(handle, target, item, amount), problem is null ? null : Refused(problem));
+        return Accept(new GiveTracker(handle, target, item, amount), problem is null ? TradeLock(item, TradeLockText.DropFormat, anyState: true) : Refused(problem));
     }
 
     /// <summary>
@@ -796,7 +1018,7 @@ internal sealed class ActionApi : IActionApi, IDisposable
             source,
             "MergeStack from=" + ActionText.Hex(from) + " to=" + ActionText.Hex(to) + " amount=" + amount);
         var problem = from == 0 || to == 0 ? "no stack to merge" : amount <= 0 ? "the amount must be at least 1 (ACE refuses 0 or less)" : null;
-        return Accept(new MergeStackTracker(handle, from, to, amount), problem is null ? null : Refused(problem));
+        return Accept(new MergeStackTracker(handle, from, to, amount), problem is null ? TradeLock(from, TradeLockText.Merge) ?? TradeLock(to, TradeLockText.Merge) : Refused(problem));
     }
 
     /// <inheritdoc/>
@@ -825,6 +1047,32 @@ internal sealed class ActionApi : IActionApi, IDisposable
     }
 
     /// <inheritdoc/>
+    public ActionHandle RemoveSpell(uint spellId, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.RemoveSpell");
+        var handle = NewHandle(ActionKind.RemoveSpell, source, "RemoveSpell spell=" + spellId);
+        return Accept(new RemoveSpellTracker(handle, spellId), spellId == 0 ? Refused("no spell to remove") : null);
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle SetSpellbookFilters(uint filters, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.SetSpellbookFilters");
+        var handle = NewHandle(ActionKind.SetSpellbookFilters, source, "SetSpellbookFilters filters=0x" + filters.ToString("X", System.Globalization.CultureInfo.InvariantCulture));
+        return Accept(new SpellbookFiltersTracker(handle, filters), null);
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle SetDesiredComponentLevel(uint wcid, int amount, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.SetDesiredComponentLevel");
+        var handle = NewHandle(ActionKind.SetDesiredComponentLevel, source, "SetDesiredComponentLevel wcid=" + wcid + " amount=" + amount);
+        var clear = wcid == 0 && amount == Spellbook.ClearDesiredComponentsAmount; // retail's /fillcomps clear
+        var problem = clear ? null : wcid == 0 ? "no component" : amount < 0 || amount > Spellbook.MaxDesiredComponentLevel ? "the amount must be 0 to " + Spellbook.MaxDesiredComponentLevel : null;
+        return Accept(new DesiredComponentLevelTracker(handle, wcid, amount), problem is null ? null : Refused(problem));
+    }
+
+    /// <inheritdoc/>
     public void PlaceOnBar(uint spellId, string when, ActionSource source = ActionSource.Automation)
     {
         CheckThread("IActionApi.PlaceOnBar");
@@ -844,7 +1092,26 @@ internal sealed class ActionApi : IActionApi, IDisposable
     public ActionHandle LogOff(ActionSource source)
     {
         CheckThread("IActionApi.LogOff");
+        foreach (var save in _logOffSaves.ToArray())
+        {
+            save(); // CPlayerSystem::LogOffCharacter (0x005642C0) saves the player module before the log off
+        }
+
         return Accept(new LogOffTracker(NewHandle(ActionKind.LogOff, source, "LogOff")));
+    }
+
+    /// <inheritdoc/>
+    public IDisposable BeforeLogOff(Action save)
+    {
+        CheckThread("IActionApi.BeforeLogOff");
+        ArgumentNullException.ThrowIfNull(save);
+        _logOffSaves.Add(save);
+        return new LogOffSave(_logOffSaves, save);
+    }
+
+    private sealed class LogOffSave(List<Action> saves, Action save) : IDisposable
+    {
+        public void Dispose() => saves.Remove(save);
     }
 
     /// <inheritdoc/>
@@ -873,6 +1140,15 @@ internal sealed class ActionApi : IActionApi, IDisposable
         CheckThread("IActionApi.SetCharacterOptions");
         var handle = NewHandle(ActionKind.SetCharacterOptions, source, "SetCharacterOptions options1=" + ActionText.Hex(options1) + " options2=" + ActionText.Hex(options2));
         return Accept(new SetCharacterOptionsTracker(handle, options1, options2));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle SetCharacterOption(uint option, bool value, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.SetCharacterOption");
+        var handle = NewHandle(ActionKind.SetCharacterOption, source, "SetCharacterOption option=" + ActionText.Hex(option) + " value=" + (value ? "1" : "0"));
+        var problem = Lifestone.Client.RetailUi.Options.PlayerOptionTable.ById(option) is null ? "unknown option id " + ActionText.Hex(option) : null;
+        return Accept(new SetSingleOptionTracker(handle, option, value), problem is null ? null : Refused(problem));
     }
 
     /// <inheritdoc/>
@@ -914,6 +1190,269 @@ internal sealed class ActionApi : IActionApi, IDisposable
         return Accept(new HouseQueryTracker(NewHandle(ActionKind.QueryHouse, source, "QueryHouse")));
     }
 
+    // Retail-gap S07 (allegiance).
+
+    /// <inheritdoc/>
+    public ActionHandle RequestAllegianceUpdate(bool on, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.RequestAllegianceUpdate");
+        return Accept(new AllegianceUpdateRequestTracker(NewHandle(ActionKind.RequestAllegianceUpdate, source, on ? "RequestAllegianceUpdate on" : "RequestAllegianceUpdate off"), on));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle SwearAllegiance(uint target, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.SwearAllegiance");
+        return Accept(new SwearAllegianceTracker(NewHandle(ActionKind.SwearAllegiance, source, $"SwearAllegiance 0x{target:X8}"), target));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle BreakAllegiance(uint target, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.BreakAllegiance");
+        return Accept(new BreakAllegianceTracker(NewHandle(ActionKind.BreakAllegiance, source, $"BreakAllegiance 0x{target:X8}"), target));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle RequestPing(ActionSource source = ActionSource.Client)
+    {
+        CheckThread("IActionApi.RequestPing");
+        return Accept(new PingTracker(NewHandle(ActionKind.RequestPing, source, "RequestPing")));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle ReportAbuse(string name, string complaint, ActionSource source = ActionSource.Ui)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(complaint);
+        CheckThread("IActionApi.ReportAbuse");
+        return Accept(new AbuseReportTracker(NewHandle(ActionKind.ReportAbuse, source, "ReportAbuse"), name, complaint));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle AbandonContract(uint contractId, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.AbandonContract");
+        return Accept(new AbandonContractTracker(NewHandle(ActionKind.AbandonContract, source, "AbandonContract contract=" + contractId), contractId));
+    }
+
+    // Retail-gap S12: the books page's requests (BookTrackers.cs).
+
+    /// <inheritdoc/>
+    public ActionHandle ReadBook(uint book, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.ReadBook");
+        var handle = NewHandle(ActionKind.ReadBook, source, "ReadBook book=" + ActionText.Hex(book));
+        return Accept(new BookTracker(handle, BookRequest.Data, book, 0, null), book == 0 ? Refused("no book to read") : null);
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle ReadBookPage(uint book, int page, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.ReadBookPage");
+        var handle = NewHandle(ActionKind.ReadBookPage, source, "ReadBookPage book=" + ActionText.Hex(book) + " page=" + page);
+        var problem = book == 0 ? "no book to read" : page < 0 ? "the page must be 0 or more" : null;
+        return Accept(new BookTracker(handle, BookRequest.PageData, book, page, null), problem is null ? null : Refused(problem));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle AddBookPage(uint book, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.AddBookPage");
+        var handle = NewHandle(ActionKind.AddBookPage, source, "AddBookPage book=" + ActionText.Hex(book));
+        return Accept(new BookTracker(handle, BookRequest.AddPage, book, 0, null), book == 0 ? Refused("no book to add a page to") : null);
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle ModifyBookPage(uint book, int page, string text, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.ModifyBookPage");
+        var body = text ?? string.Empty;
+        var handle = NewHandle(ActionKind.ModifyBookPage, source, "ModifyBookPage book=" + ActionText.Hex(book) + " page=" + page + " chars=" + ActionText.Count(body.Length));
+        var problem = book == 0 ? "no book to write" : page < 0 ? "the page must be 0 or more" : null;
+        return Accept(new BookTracker(handle, BookRequest.ModifyPage, book, page, body), problem is null ? null : Refused(problem));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle DeleteBookPage(uint book, int page, ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.DeleteBookPage");
+        var handle = NewHandle(ActionKind.DeleteBookPage, source, "DeleteBookPage book=" + ActionText.Hex(book) + " page=" + page);
+        var problem = book == 0 ? "no book to delete a page of" : page < 0 ? "the page must be 0 or more" : null;
+        return Accept(new BookTracker(handle, BookRequest.DeletePage, book, page, null), problem is null ? null : Refused(problem));
+    }
+
+
+    /// <inheritdoc/>
+    public ActionHandle SetDisplayTitle(uint titleId, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.SetDisplayTitle");
+        return Accept(new SetDisplayTitleTracker(NewHandle(ActionKind.SetDisplayTitle, source, "SetDisplayTitle title=" + titleId), titleId));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle CreateFellowship(string name, bool shareXp, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.CreateFellowship");
+        return Accept(new CreateFellowshipTracker(NewHandle(ActionKind.CreateFellowship, source, "CreateFellowship name=" + name), name, shareXp));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle QuitFellowship(bool disband, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.QuitFellowship");
+        return Accept(new QuitFellowshipTracker(NewHandle(ActionKind.QuitFellowship, source, "QuitFellowship disband=" + (disband ? 1 : 0)), disband));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle DismissFellow(uint guid, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.DismissFellow");
+        return Accept(new DismissFellowTracker(NewHandle(ActionKind.DismissFellow, source, "DismissFellow guid=" + ActionText.Hex(guid)), guid));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle RecruitFellow(uint guid, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.RecruitFellow");
+        return Accept(new RecruitFellowTracker(NewHandle(ActionKind.RecruitFellow, source, "RecruitFellow guid=" + ActionText.Hex(guid)), guid));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle FellowshipUpdateRequest(bool panelOpen, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.FellowshipUpdateRequest");
+        return Accept(new FellowshipUpdateRequestTracker(NewHandle(ActionKind.FellowshipUpdateRequest, source, "FellowshipUpdateRequest open=" + (panelOpen ? 1 : 0)), panelOpen));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle AssignFellowshipLeader(uint guid, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.AssignFellowshipLeader");
+        return Accept(new AssignFellowshipLeaderTracker(NewHandle(ActionKind.AssignFellowshipLeader, source, "AssignFellowshipLeader guid=" + ActionText.Hex(guid)), guid));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle SetFellowshipOpenness(bool open, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.SetFellowshipOpenness");
+        return Accept(new SetFellowshipOpennessTracker(NewHandle(ActionKind.SetFellowshipOpenness, source, "SetFellowshipOpenness open=" + (open ? 1 : 0)), open));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle AddFriend(string name, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.AddFriend");
+        return Accept(new AddFriendTracker(NewHandle(ActionKind.AddFriend, source, "AddFriend name=" + name), name));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle RemoveFriend(uint friendId, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.RemoveFriend");
+        return Accept(new RemoveFriendTracker(NewHandle(ActionKind.RemoveFriend, source, "RemoveFriend id=" + ActionText.Hex(friendId)), friendId));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle RemoveAllFriends(ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.RemoveAllFriends");
+        return Accept(new RemoveAllFriendsTracker(NewHandle(ActionKind.RemoveAllFriends, source, "RemoveAllFriends")));
+    }
+
+    // Secure trade (Trackers/TradeTrackers.cs).
+
+    /// <inheritdoc/>
+    public ActionHandle OpenTrade(uint partner, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.OpenTrade");
+        return Accept(new OpenTradeTracker(NewHandle(ActionKind.OpenTrade, source, "OpenTrade partner=" + ActionText.Hex(partner)), partner));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle AddToTrade(uint item, uint slot = 0, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.AddToTrade");
+        return Accept(new AddToTradeTracker(NewHandle(ActionKind.AddToTrade, source, "AddToTrade item=" + ActionText.Hex(item) + " slot=" + slot), item, slot));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle AcceptTrade(ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.AcceptTrade");
+        return Accept(new AcceptTradeTracker(NewHandle(ActionKind.AcceptTrade, source, "AcceptTrade")));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle DeclineTrade(ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.DeclineTrade");
+        return Accept(new TradeStepTracker(NewHandle(ActionKind.DeclineTrade, source, "DeclineTrade"), ActionKind.DeclineTrade));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle ResetTrade(ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.ResetTrade");
+        return Accept(new TradeStepTracker(NewHandle(ActionKind.ResetTrade, source, "ResetTrade"), ActionKind.ResetTrade));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle CloseTrade(ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.CloseTrade");
+        return Accept(new TradeStepTracker(NewHandle(ActionKind.CloseTrade, source, "CloseTrade"), ActionKind.CloseTrade));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle FinishBarber(in BarberIds appearance, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.FinishBarber");
+        return Accept(new FinishBarberTracker(NewHandle(ActionKind.FinishBarber, source, $"FinishBarber setup=0x{appearance.SetupId:X8}"), appearance));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle ChessJoin(uint board, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.ChessJoin");
+        return Accept(new ChessJoinTracker(NewHandle(ActionKind.ChessJoin, source, "ChessJoin board=" + ActionText.Hex(board)), board));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle ChessMove(int x0, int y0, int x1, int y1, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.ChessMove");
+        return Accept(new ChessMoveTracker(NewHandle(ActionKind.ChessMove, source, $"ChessMove from={x0},{y0} to={x1},{y1}"), x0, y0, x1, y1));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle ChessMovePass(ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.ChessMovePass");
+        return Accept(new ChessSignalTracker(NewHandle(ActionKind.ChessMovePass, source, "ChessMovePass"), Lifestone.Net.Messages.GameActionTypes.ChessMovePass, false));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle ChessQuit(ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.ChessQuit");
+        return Accept(new ChessSignalTracker(NewHandle(ActionKind.ChessQuit, source, "ChessQuit"), Lifestone.Net.Messages.GameActionTypes.ChessQuit, false));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle ChessStalemate(bool on, ActionSource source = ActionSource.Host)
+    {
+        CheckThread("IActionApi.ChessStalemate");
+        return Accept(new ChessSignalTracker(NewHandle(ActionKind.ChessStalemate, source, "ChessStalemate on=" + (on ? 1 : 0)), Lifestone.Net.Messages.GameActionTypes.ChessStalemate, on));
+    }
+
+    /// <inheritdoc/>
+    public ActionHandle FriendsOld(ActionSource source = ActionSource.Ui)
+    {
+        CheckThread("IActionApi.FriendsOld");
+        return Accept(new FriendsOldTracker(NewHandle(ActionKind.FriendsOld, source, "FriendsOld command=0")));
+    }
+
     /// <inheritdoc/>
     public ActionHandle RecallMarketplace(ActionSource source = ActionSource.Host)
     {
@@ -941,6 +1480,22 @@ internal sealed class ActionApi : IActionApi, IDisposable
     public ActionHandle Quit(ActionSource source)
     {
         CheckThread("IActionApi.Quit");
+        if (State.Phase == SessionPhase.InWorld && !_quitting)
+        {
+            // The epilogue's gmEpilogueUI calls CPlayerSystem::LogOffCharacter(1) (11.6096 0x005642C0), which saves the player module before it ends the session: what the saves queue
+            // goes out ahead of the quit instead of being cancelled with the rest (DispatchQuit).
+            var before = _queued.Count;
+            foreach (var save in _logOffSaves.ToArray())
+            {
+                save();
+            }
+
+            for (var i = before; i < _queued.Count; i++)
+            {
+                _quitSaves.Add(_queued[i]);
+            }
+        }
+
         return Accept(new QuitTracker(NewHandle(ActionKind.Quit, source, "Quit")));
     }
 
@@ -974,7 +1529,9 @@ internal sealed class ActionApi : IActionApi, IDisposable
             ResolveObserved();
             ExpireTimeouts(now);
             Tools.Update(); // the gear spawn's next merge, queued here so this tick's dispatch sends it
+            QueryHouseAtSetup(); // the player's setup's HouseQuery, queued here so this tick's dispatch sends it
             _shortcutEvictions.Flush(this); // a row whose item left goes first: an add for its slot queued in the same update must find the slot already freed on the server (3.2-R2)
+            UpdateHands(now);
             Dispatch(now);
             PlayerRules.Update(); // M6 15: the adds asked before this dispatch are out; the held drinks with no shortcut get one
             ResolveObserved();
@@ -1230,6 +1787,9 @@ internal sealed class ActionApi : IActionApi, IDisposable
     /// <summary>M6 15: publishes <see cref="SpellBarCast"/>: the automation's cast went out from this bar and position (the spellcasting panel shows the tab and selects the spell).</summary>
     internal void PublishSpellBarCast(uint spellId, int bar, int index) => _bus.Publish(new SpellBarCast(spellId, bar, index));
 
+    /// <summary>The bound controller's jump bar began or ended (<see cref="JumpBarChanged"/>; <see cref="MoveIntents"/>).</summary>
+    internal void PublishJumpBar(bool charging, bool rebound) => _bus.Publish(new JumpBarChanged(charging, rebound, FrameTime));
+
     /// <summary>M6 15: publishes <see cref="ShortcutUsed"/>: the automation's drink went out as the use of this slot's item (the toolbar shows the slot busy until the action completes).</summary>
     internal void PublishShortcutUsed(int slot, uint item, ActionHandle action) => _bus.Publish(new ShortcutUsed(slot, item, action));
 
@@ -1383,6 +1943,11 @@ internal sealed class ActionApi : IActionApi, IDisposable
 
         var now = Clock.Now;
         _actionLog.Add(new ActionLogEntry(handle.Id, handle.Kind, handle.Source, handle.Summary, outcome, handle.QueuedAt, now, tracker.RateLimited));
+        if (tracker is CastTracker cast && handle.SentAt is { } sent && CastRanToItsAnswer(in outcome))
+        {
+            CastAnswers.Note(cast.SpellId, now - sent); // M6 sprint (m6-cast-wait): the spell's own answer time, sent to answered
+        }
+
         var line = "action #" + ActionText.Count(handle.Id) + " " + handle.Kind + " (" + handle.Source + ") " + outcome.Kind + ": " + handle.Summary +
             (outcome.Detail is null ? string.Empty : ": " + outcome.Detail) +
             (outcome.Reason == ActionReason.None ? string.Empty : " [reason=" + outcome.Reason + "]"); // M5 7 D141: the typed reason, for the log's grep
@@ -1402,6 +1967,17 @@ internal sealed class ActionApi : IActionApi, IDisposable
 
         tracker.CompleteHandle(outcome, now, _onHandlerError);
     }
+
+    /// <summary>
+    /// M6 sprint (m6-cast-wait): an outcome that ends a cast ACE ran through (its effect, its UseDone, a fizzle at the release, the effect missing at the end), not one refused before the wind-up (mana, components, busy, the
+    /// target gone) or never answered.
+    /// </summary>
+    private static bool CastRanToItsAnswer(in ActionOutcome outcome) => outcome.Kind switch
+    {
+        ActionOutcomeKind.Confirmed or ActionOutcomeKind.Sent => true,
+        ActionOutcomeKind.ServerError => outcome.Code is 0 or CastTracker.FizzleCode,
+        _ => false,
+    };
 
     private void OnHandlerError(ActionHandle handle, Exception e) =>
         Log.Error(SessionLog.Category, $"a Completed handler of action #{handle.Id} threw {e.GetType().Name}: {e.Message}");
@@ -1545,9 +2121,9 @@ internal sealed class ActionApi : IActionApi, IDisposable
 
             if (tracker.WaitReason(this) is not null)
             {
-                if (tracker.Lane == ActionLane.Inventory)
+                if (tracker.Lane is ActionLane.Inventory or ActionLane.Magic)
                 {
-                    _laneWaiting[lane] = true; // moves leave in call order: a later one does not pass the one that waits
+                    _laneWaiting[lane] = true; // moves, and casts and stance changes, leave in call order: a later one does not pass the one that waits
                 }
 
                 continue;
@@ -1583,6 +2159,24 @@ internal sealed class ActionApi : IActionApi, IDisposable
         }
 
         _quitting = true;
+        foreach (var save in _quitSaves)
+        {
+            if (save.State != TrackerState.Queued)
+            {
+                continue;
+            }
+
+            if (save.CheckRefusal(this) is { } saveRefusal)
+            {
+                save.State = TrackerState.Done;
+                _completing.Add((save, Refused(saveRefusal, save.RefusalReason)));
+                continue;
+            }
+
+            Send(save, now); // the log off's save goes first, past the lane's rate as the quit itself does
+        }
+
+        _quitSaves.Clear();
         var cancelled = new ActionOutcome(ActionOutcomeKind.Cancelled, 0, "the session is quitting");
         foreach (var tracker in _queued)
         {
@@ -1865,7 +2459,32 @@ internal sealed class ActionApi : IActionApi, IDisposable
         else if (e.Travel == SelfTravel.NotInWorld)
         {
             Tools.OnLeftWorld();
+            _houseQueryOwed = false; // the next entry's setup asks again
+            _houseQueried = false;
         }
+    }
+
+    /// <summary>
+    /// Retail's house query at the player's setup: <c>CPlayerSystem::Handle_PlayerDescription</c> runs <c>CPlayerSystem::InitializePlayer</c> (11.6096 0x00564310) once per world entry, which ends with
+    /// <c>CM_House::Event_QueryHouse</c> (0x006AB960), so the server says at once whether the player owns a house (HouseData 0x0225 or HouseStatus 0x0226) and the map page's house tab and marker have it. ACE sends
+    /// the PlayerDescription with the player's PlayerCreate and CreateObject (<c>Player_Networking.SendSelf</c>), so the query waits for the world (<see cref="WorldTrackers.NotInWorld"/>) before it is asked.
+    /// An offline stand-in that answers no world actions has no server to ask.
+    /// </summary>
+    private void QueryHouseAtSetup()
+    {
+        if (!_houseQueryOwed || WorldTrackers.NotInWorld(this) is not null)
+        {
+            return;
+        }
+
+        _houseQueryOwed = false;
+        _houseQueried = true;
+        if (IsOffline && !StandInAnswersWorld)
+        {
+            return;
+        }
+
+        QueryHouse(ActionSource.Client);
     }
 
     private void OnTeleport(in PlayerTeleportAnnounced e)
@@ -2024,6 +2643,11 @@ internal sealed class ActionApi : IActionApi, IDisposable
 
     private void OnQualities(in QualitiesChanged e)
     {
+        if (e.Change == QualityChange.Description && !_houseQueried)
+        {
+            _houseQueryOwed = true; // CPlayerSystem::Handle_PlayerDescription: the setup, once per world entry
+        }
+
         for (var i = 0; i < _inFlight.Count; i++)
         {
             if (_inFlight[i].State == TrackerState.InFlight)
@@ -2078,6 +2702,28 @@ internal sealed class ActionApi : IActionApi, IDisposable
         }
     }
 
+    private void OnFellowship(in FellowshipChanged e)
+    {
+        for (var i = 0; i < _inFlight.Count; i++)
+        {
+            if (_inFlight[i].State == TrackerState.InFlight)
+            {
+                _inFlight[i].OnFellowship(in e, this);
+            }
+        }
+    }
+
+    private void OnFriends(in FriendsChanged e)
+    {
+        for (var i = 0; i < _inFlight.Count; i++)
+        {
+            if (_inFlight[i].State == TrackerState.InFlight)
+            {
+                _inFlight[i].OnFriends(in e, this);
+            }
+        }
+    }
+
     private void OnObjectCreated(in ObjectCreated e)
     {
         for (var i = 0; i < _inFlight.Count; i++)
@@ -2114,6 +2760,11 @@ internal sealed class ActionApi : IActionApi, IDisposable
 
     private void OnMotion(in ObjectMotionChanged e)
     {
+        if (e.IsSelf && _hands is not null)
+        {
+            ApplyHands(e.Motion, e.Autonomous);
+        }
+
         // A move that is complete but whose chain still runs (the Inventory lane's hold) waits for the own return-stance F74C (M4 2.1 s2), and a heal that is complete for the own Ready F74C (the Heal lane's hold, M4 3.1 s1).
         for (var i = 0; i < _laneHolds.Count; i++)
         {
@@ -2237,9 +2888,7 @@ internal sealed class ActionApi : IActionApi, IDisposable
         if (problem is not null || row.IsSpell)
         {
             var refused = NewHandle(ActionKind.UseShortcut, source, "UseShortcut slot=" + slot);
-            var outcome = problem is not null
-                ? Refused(problem)
-                : new ActionOutcome(ActionOutcomeKind.NotImplemented, 0, "TODO(m4-shortcut-spell): a spell shortcut (spell " + row.Spell + ") is not built; the toolbar's cast is a later pass");
+            var outcome = Refused(problem ?? "a spell-only shortcut row (spell " + row.Spell + "): retail's toolbar uses a row's object only (gmToolbarUI::UseShortcut 0x004BDFE0; UpdateFromPlayerDesc 0x004C04A0 adds no cell for it), so nothing is used");
             return Accept(new UseShortcutTracker(refused), outcome);
         }
 

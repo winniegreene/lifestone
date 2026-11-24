@@ -227,9 +227,10 @@ public sealed class StandInActionsTests
         var peace = rig.Session.Actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Host);
         rig.Finish(peace, 1.5);
         Assert.Equal((ActionOutcomeKind.Confirmed, CombatModes.NonCombat), (peace.Outcome!.Value.Kind, rig.Q.CombatMode));
-        Assert.Equal(["F74C", "02CD", "F74C", "02CD"], rig.World.AnswerLog); // M4 4.1 v3: ACE's SetCombatMode plays the stance motion (F74C) before the private update (02CD)
+        // The setup's HouseQuery is answered first (0226, docs/retail-ui.md section 23.15.1); M4 4.1 v3: ACE's SetCombatMode plays the stance motion (F74C) before the private update (02CD)
+        Assert.Equal(["0226", "F74C", "02CD", "F74C", "02CD"], rig.World.AnswerLog);
         Assert.Equal(ActionOutcomeKind.Local, rig.Finish(rig.Session.Actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Host), 0.5).Outcome!.Value.Kind);
-        Assert.Equal(4, rig.World.AnswerLog.Count);
+        Assert.Equal(5, rig.World.AnswerLog.Count);
     }
 
     [Fact]
@@ -252,6 +253,29 @@ public sealed class StandInActionsTests
         rig.Finish(rig.Session.Actions.Wield(coat, Lifestone.Client.Session.Mage.GearKit.Armour.Single(a => a.Name == "Greater Amuli Shadow Coat").ValidLocations, ActionSource.Host));
 
         Assert.Equal(["02DA", "02CE", "0023"], rig.World.AnswerLog);
+    }
+
+    [Fact]
+    public void An_item_the_visits_table_lacks_is_refused_and_granted_once_the_table_gains_it_mid_visit()
+    {
+        // The trade play checks add their wand's kind to the visit's table just before the grant: the stand-in reads the table when it answers the item request.
+        const uint wandWcid = 1_000_001;
+        var visit = Visit();
+        using var rig = new Rig(visit);
+        var refused = rig.Session.Tools.SpawnItem(wandWcid, null, ActionSource.Host);
+        rig.Finish(refused, 1.5);
+        Assert.NotEqual(ActionOutcomeKind.Confirmed, refused.Outcome!.Value.Kind);
+        Assert.Contains("no weenie has class id 1000001", refused.Outcome.Value.Detail, StringComparison.Ordinal);
+        Assert.Empty(rig.Session.State.Self.Inventory.Pack);
+
+        visit.Items = new Dictionary<uint, StandInItemKind>(visit.Items!) { [wandWcid] = new("Placeholder wand (stand-in)", null) };
+        var granted = rig.Session.Tools.SpawnItem(wandWcid, null, ActionSource.Host);
+        rig.Finish(granted, 1.5);
+
+        Assert.Equal(ActionOutcomeKind.Confirmed, granted.Outcome!.Value.Kind);
+        var wand = granted.Result!.Guid;
+        Assert.True(rig.Session.State.Objects.TryGet(wand, out var made) && made.Weenie.WeenieClassId == wandWcid);
+        Assert.Equal([wand], rig.Session.State.Self.Inventory.Pack.Select(static e => e.Guid));
     }
 
     [Fact]
@@ -330,7 +354,7 @@ public sealed class StandInActionsTests
 
         Assert.All([ActionKind.CastSpell, ActionKind.SetCombatMode, ActionKind.Wield, ActionKind.Unwield, ActionKind.MoveToPack], k => Assert.True(rig.Responder.Handles(k), k.ToString()));
         Assert.Equal(
-            [GameActionTypes.ChangeCombatMode, GameActionTypes.CastUntargetedSpell, GameActionTypes.GetAndWieldItem, GameActionTypes.PutItemInContainer],
+            [GameActionTypes.HouseQuery, GameActionTypes.ChangeCombatMode, GameActionTypes.CastUntargetedSpell, GameActionTypes.GetAndWieldItem, GameActionTypes.PutItemInContainer], // the setup's HouseQuery first (docs/retail-ui.md section 23.15.1)
             rig.Responder.ActionSends.Select(s => s.Type));
     }
 

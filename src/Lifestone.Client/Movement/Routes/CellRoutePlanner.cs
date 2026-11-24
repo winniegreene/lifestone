@@ -1047,6 +1047,36 @@ public sealed class CellRoutePlanner
         return high > low ? (doorway.Centre, along, low, high) : null;
     }
 
+    /// <summary>
+    /// The width of a portal's opening in metres: the narrowest of its widths at the body's feet, middle and head (<see cref="CrossingSpan"/>'s heights above the sill), across the walk; null for a portal with no
+    /// doorway shape (<see cref="DoorwayOf"/>) or one a height misses (M7 head start, the dungeon maps: how many bodies can come through it side by side).
+    /// </summary>
+    /// <param name="cell">The cell the portal is in.</param>
+    /// <param name="portal">The portal.</param>
+    public float? OpeningWidth(EnvCellData cell, CellPortalData portal)
+    {
+        ArgumentNullException.ThrowIfNull(cell);
+        if (DoorwayOf(cell, portal) is not { } doorway || _cells.GetStructure(cell).GetPortal(portal.PolygonId) is not { } polygon)
+        {
+            return null;
+        }
+
+        var along = AlongOf(doorway);
+        var corners = polygon.Vertices.Select(v => cell.Frame.LocalToParent(v)).ToArray();
+        var narrowest = float.MaxValue;
+        foreach (var height in (ReadOnlySpan<float>)[0.2f, 1f, HumanHeight - HeadSlack])
+        {
+            if (WidthAt(corners, along, doorway.Centre, doorway.Sill + height) is not { } width)
+            {
+                return null;
+            }
+
+            narrowest = MathF.Min(narrowest, width.High - width.Low);
+        }
+
+        return narrowest;
+    }
+
     /// <summary>Where the polygon's sides cross the height <paramref name="z"/>, along <paramref name="along"/> from <paramref name="centre"/>: the outermost crossings either way, or null when the height misses it.</summary>
     private static (float Low, float High)? WidthAt(Vector3[] corners, Vector3 along, Vector3 centre, float z)
     {

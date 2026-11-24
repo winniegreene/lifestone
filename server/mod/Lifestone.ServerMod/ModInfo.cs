@@ -54,6 +54,9 @@ internal static class ModLog
     /// <summary>Starts the arrival guard's lines (<see cref="ArrivalGuard"/>).</summary>
     public const string ArrivalGuard = "Lifestone arrival guard: ";
 
+    /// <summary>Starts the chess end guard's lines (<see cref="ChessEndGuard"/>).</summary>
+    public const string ChessEnd = "Lifestone chess end: ";
+
     /// <summary>Starts the coin rule's line (<see cref="CorpseCoin"/>).</summary>
     public const string CorpseCoin = "Lifestone corpse coin: ";
 

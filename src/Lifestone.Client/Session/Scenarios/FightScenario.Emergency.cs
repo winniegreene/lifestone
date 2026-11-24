@@ -106,7 +106,7 @@ public sealed partial class FightScenario
     /// </summary>
     private bool EmergencyPreempts(IGameSessionView session, double clock)
     {
-        _emergencyPreempt ??= new OpenContainerPreempt(session.Actions, session.State, _log, LogCategory, "emergency");
+        _emergencyPreempt ??= new OpenContainerPreempt(session.Actions, session.State, _log, LogCategory, "emergency", RecallHome.BusyWaitSeconds); // M6 sprint (m6-loot-close-after-pickup): a pick-up of the open corpse's item is waited out within a way out's busy bound
         return _emergencyPreempt.Step("the emergency's drink or heal", clock);
     }
 

@@ -90,7 +90,30 @@ public static class Bestiary
     public static float OwnAwarenessMetres(uint wcid) => AwarenessOf(wcid, own: true);
 
     /// <summary>The facade's one read of the awareness source for both ranges: the pinned range, or with <paramref name="own"/> the record's own range through the same scale.</summary>
-    private static float AwarenessOf(uint wcid, bool own) => CreatureAwareness.OwnMetresOf(wcid, own ? Find(wcid)?.Awareness.TableVisualMetres : null);
+    private static float AwarenessOf(uint wcid, bool own) => Scaled(wcid, own ? Find(wcid)?.Awareness.TableVisualMetres : null);
+
+    /// <summary>A range of the record through the awareness source's own scale (the server's mob_awareness_range), or, for none, the kind's pin or ACE's default.</summary>
+    private static float Scaled(uint wcid, double? metres) => CreatureAwareness.OwnMetresOf(wcid, metres);
+
+    /// <summary>
+    /// M7 maps (docs/dungeon-maps.md): what ACE's waking and alerting read of weenie class <paramref name="wcid"/>: its own sight range (<see cref="OwnAwarenessMetres"/>), its own hearing range (its AuralAwarenessRange, else its
+    /// sight range, through the same scale: <c>AlertFriendly</c>, Monster_Awareness.cs:441-495 @95ef426d), its CreatureType and FriendType, its Tolerance bits and its body's Setup and scale. A kind the tables do not hold
+    /// answers its pin or ACE's default range, no type, no tolerance and no Setup.
+    /// </summary>
+    /// <param name="wcid">The weenie class id.</param>
+    public static CreatureAlerting Alerting(uint wcid)
+    {
+        var kind = Find(wcid);
+        var sight = kind?.Awareness.TableVisualMetres;
+        return new CreatureAlerting(
+            Scaled(wcid, sight),
+            Scaled(wcid, kind?.Awareness.TableAuralMetres ?? sight),
+            kind?.Body.CreatureType,
+            kind?.Awareness.FriendType,
+            kind?.Awareness.Tolerance ?? 0,
+            kind?.Body.Setup ?? 0,
+            (float)(kind?.Body.Scale ?? 1.0));
+    }
 
     /// <summary>The resistance of weenie class <paramref name="wcid"/> to war element <paramref name="element"/> (fire, cold, acid, electric, pierce, bludgeon, slash): the world database's, or ACE's 1 when it records none.</summary>
     /// <param name="wcid">The weenie class id.</param>

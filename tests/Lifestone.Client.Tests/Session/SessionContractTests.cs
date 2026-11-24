@@ -41,7 +41,20 @@ public sealed class SessionContractTests
         nameof(VendorOpened), nameof(VendorStockChanged), nameof(VendorClosed), nameof(CoinValueChanged), // M4 3.2 lane s1 (VendorEvents.cs)
         nameof(ConfirmationRequested), nameof(ConfirmationClosed), nameof(ObjectPropertyChanged), // M5 6 w2 (WorldEvents.cs)
         nameof(GuardianOpened), nameof(GuardianProfileChanged), nameof(GuardianClosed), nameof(HouseInfoChanged), nameof(HouseRestrictionsChanged), nameof(AvailableHousesReceived), // M6 villa (HouseState.cs)
+        nameof(ChatRoomsChanged), nameof(SquelchesChanged), nameof(TurbineChatAnswered), // S05 chat-commands (ChatEvents.cs)
+        nameof(FellowshipChanged), nameof(FriendsChanged), // the fellowship and friends tabs (FellowshipState.cs)
         nameof(SpellBarCast), nameof(ShortcutUsed), // M6 15: the automation's cast, by the spell bar it is cast from (MagicEvents.cs), and its drink, by the shortcut slot (ShortcutBar.cs)
+        nameof(ContractsChanged), // quest page e1: the player's contract table (ContractTrackers.cs)
+        nameof(CharacterTitlesChanged), // retail-gap S15: the player's character titles (CharacterTitles.cs)
+        nameof(JumpBarChanged), // retail-gap S22: the bound controller's jump bar (JumpBarChanged.cs)
+        nameof(AllegianceChanged), nameof(AllegianceUpdateAborted), nameof(AllegianceLoginNoticed), // the allegiance tab (AllegianceState.cs)
+        nameof(BookDataArrived), nameof(BookPageArrived), nameof(BookPageAdded), nameof(BookPageDeleted), nameof(BookPageModified), // the books page (BookState.cs)
+        nameof(SalvagePanelOpened), nameof(SalvageResultsReceived), nameof(ItemRefusalLine), // the salvage window's open and its result, and retail's ItemHolder refusal lines (SalvageState.cs)
+        nameof(TradeRegistered), nameof(TradeOpenRequested), nameof(TradeItemAdded), nameof(TradeItemRemoved), nameof(TradeAccepted), nameof(TradeDeclined), nameof(TradeReset), nameof(TradeAcceptanceCleared),
+        nameof(TradeFailed), nameof(TradeClosed), nameof(TradeStateChanged), // The secure trade (TradeEvents.cs)
+        nameof(BarberStarted), // the barber window (BarberState.cs)
+        nameof(PingReturned), nameof(PortalStormChanged), // the support pages (SupportEvents.cs)
+        nameof(ChessJoinAnswered), nameof(ChessGameStarted), nameof(ChessMoveAnswered), nameof(ChessOpponentMoved), nameof(ChessOpponentStalemate), nameof(ChessGameOver), // chess: the mini-game page (MiniGameState.cs)
     ];
 
     private static Type[] ClientTypes => typeof(IGameSessionView).Assembly.GetTypes();

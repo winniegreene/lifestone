@@ -142,7 +142,7 @@ public sealed class GamePowerBarTests
     }
 
     [Fact]
-    public void A_long_press_stops_at_one_and_the_click_sends_the_held_power_at_once()
+    public void A_long_press_stops_at_one_and_the_click_sends_the_held_power_at_once_then_the_slider_power_once_the_first_is_confirmed()
     {
         using var r = new Rig(slider: 0.6f);
         r.Driver.PressHeight(AttackHeight.High);
@@ -151,9 +151,32 @@ public sealed class GamePowerBarTests
         Assert.Equal(0, r.Melee);
         r.Driver.ReleaseHeight(AttackHeight.High);
         r.Advance(0);
-        var sent = Assert.Single(r.Attack.Net.Of(FakeSendKind.MeleeAttack));
+        var sent = Assert.Single(r.Attack.Net.Of(FakeSendKind.MeleeAttack)); // the second waits on the attack lane behind the first
         Assert.Equal(1u, sent.Amount); // the height
         Assert.Equal(1f, sent.Extent); // the held power, above the slider's
+        Assert.Equal(2, r.Driver.Sends); // EndAttackRequest made both
+
+        r.Attack.OwnMotion(AttackRig.SlashMed, AttackRig.Reedshark); // the swing confirms the first
+        r.Advance(0);
+        var both = r.Attack.Net.Of(FakeSendKind.MeleeAttack);
+        Assert.Equal(2, both.Count);
+        Assert.Equal(1u, both[1].Amount);
+        Assert.Equal(0.6f, both[1].Extent); // the slider's power: ACE's queue gives it to the repeats
+        Assert.Equal(PowerBarMode.Combat, r.Driver.Mode); // the run's bar stays
+        Assert.True(r.Driver.ResponsePending);
+    }
+
+    [Fact]
+    public void A_click_at_or_below_the_slider_and_any_advanced_click_send_once()
+    {
+        using var r = new Rig(slider: 0.6f, advanced: true);
+        r.Driver.PressHeight(AttackHeight.Medium);
+        r.Advance(2.0);
+        r.Driver.ReleaseHeight(AttackHeight.Medium);
+        r.Attack.OwnMotion(AttackRig.SlashMed, AttackRig.Reedshark);
+        r.Advance(0);
+        Assert.Equal(1f, Assert.Single(r.Attack.Net.Of(FakeSendKind.MeleeAttack)).Extent); // the advanced UI: the bar's level, once
+        Assert.Equal(1, r.Driver.Sends);
     }
 
     [Fact]
@@ -359,4 +382,102 @@ public sealed class GamePowerBarTests
         Assert.Equal(2, r.Melee);
         Assert.Equal(1u, r.Attack.Net.Of(FakeSendKind.MeleeAttack)[1].Amount);
     }
+
+    [Fact]
+    public void Repeat_in_progress_needs_the_auto_repeat_option_and_the_abort_cancels_only_what_is_under_way()
+    {
+        // ClientCombatSystem::RepeatAttackInProgress (11.6096 0x0056B5A0) and AbortAutomaticAttack (0x0056BBD0), a world Escape's reads (docs/retail-ui.md section 10.1).
+        using var r = new Rig(slider: 0.5f);
+        Assert.False(r.Driver.RepeatInProgress(autoRepeatOption: true));
+        Assert.False(r.Driver.AbortAutomaticAttack()); // nothing under way: no CancelAttack
+        r.Advance(0.05);
+        Assert.Empty(r.Attack.Net.Of(FakeSendKind.CancelAttack));
+
+        r.Driver.PressHeight(AttackHeight.Medium); // the combat window's bar (mode 1) is up
+        Assert.True(r.Driver.RepeatInProgress(autoRepeatOption: true));
+        Assert.False(r.Driver.RepeatInProgress(autoRepeatOption: false));
+        Assert.True(r.Driver.AbortAutomaticAttack());
+        r.Advance(0.05);
+        Assert.Single(r.Attack.Net.Of(FakeSendKind.CancelAttack));
+    }
+
+    [Fact]
+    public void An_attack_is_in_progress_from_the_swings_start_to_its_answer_not_from_the_send()
+    {
+        // ClientCombatSystem::HandleCommenceAttackEvent (11.6096 0x0056BA60) sets attackInProgress, HandleAttackDoneEvent (0x0056D250) clears it; ExecuteAttack sets only the response pending.
+        // The advanced bar (mode 2) leaves the attack in progress as RepeatAttackInProgress's only reason.
+        using var r = new Rig(slider: 0.5f, advanced: true);
+        r.Driver.PressHeight(AttackHeight.Medium);
+        r.Driver.ReleaseHeight(AttackHeight.Medium);
+        r.Advance(0.5);
+        Assert.Equal(1, r.Driver.Sends);
+        Assert.True(r.Driver.ResponsePending);
+        Assert.False(r.Driver.AttackInProgress);
+        Assert.False(r.Driver.RepeatInProgress(autoRepeatOption: true));
+
+        r.Attack.Commence();
+        Assert.True(r.Driver.AttackInProgress);
+        Assert.True(r.Driver.RepeatInProgress(autoRepeatOption: true));
+        Assert.False(r.Driver.RepeatInProgress(autoRepeatOption: false));
+
+        r.Attack.Done(0);
+        Assert.False(r.Driver.AttackInProgress);
+        Assert.False(r.Driver.ResponsePending);
+    }
+
+    [Fact]
+    public void A_click_kept_while_a_reply_is_pending_and_held_past_the_slider_is_made_with_its_second_send_at_the_slider()
+    {
+        // HandleAttackDoneEvent (0x0056D250): the slider re-send, then the kept click through StartAttackRequest and EndAttackRequest with its power, whose basic-UI rule sends again at the slider (0x0056CE30).
+        using var r = new Rig(slider: 0.5f);
+        r.Driver.PressHeight(AttackHeight.Medium);
+        r.Driver.ReleaseHeight(AttackHeight.Medium);
+        r.Advance(0.5);
+        Assert.Equal(1, r.Driver.Sends);
+        r.Attack.OwnMotion(AttackRig.SlashMed, AttackRig.Reedshark);
+        r.Driver.PressHeight(AttackHeight.High);
+        r.Advance(1.0); // held past the slider: the level is 1
+        r.Driver.ReleaseHeight(AttackHeight.High); // kept at 1.0
+        Assert.Equal(1, r.Driver.Sends);
+        r.Attack.Done(0);
+        Assert.Equal(4, r.Driver.Sends); // the re-send at 0.5, the kept click at 1.0, its second at 0.5
+        Assert.Equal(0.5f, r.Driver.RequestedPower, 3); // ACE's queue gives the slider's power to the repeats
+        Assert.Equal(AttackHeight.High, r.Driver.RequestedHeight);
+    }
+
+    [Fact]
+    public void A_bar_in_use_keeps_the_combat_UI_it_began_with_when_the_option_changes()
+    {
+        using var r = new Rig(slider: 0.6f);
+        r.Driver.PressHeight(AttackHeight.Medium);
+        r.Advance(0.2);
+        r.Driver.ReleaseHeight(AttackHeight.Medium); // below the slider: the build goes on toward 0.6
+        r.Advanced = true; // the option flips while the click waits
+        r.Advance(0.2);
+        Assert.Equal(0, r.Melee);
+        r.Advance(0.2); // the basic bar's rule still sends at the slider and stops the build
+        Assert.Equal(0.6f, Assert.Single(r.Attack.Net.Of(FakeSendKind.MeleeAttack)).Extent, 3);
+        Assert.False(r.Driver.Building);
+        Assert.Equal(PowerBarMode.Combat, r.Driver.Mode);
+
+        r.Attack.OwnMotion(AttackRig.SlashMed, AttackRig.Reedshark);
+        r.Attack.Done(AttackRig.Over); // the run ends: the next bar takes the option as it is now
+        r.Advance(0);
+        r.Driver.PressHeight(AttackHeight.Medium);
+        Assert.Equal(PowerBarMode.Advanced, r.Driver.Mode);
+    }
+
+    [Fact]
+    public void An_attack_sent_at_power_0_shows_0_at_its_swing_not_the_sliders_power()
+    {
+        using var r = new Rig(slider: 0.5f, advanced: true);
+        r.Driver.PressHeight(AttackHeight.Medium);
+        r.Driver.ReleaseHeight(AttackHeight.Medium); // the advanced UI: the bar's level, 0
+        r.Advance(0);
+        Assert.Equal(0f, Assert.Single(r.Attack.Net.Of(FakeSendKind.MeleeAttack)).Extent);
+        r.Attack.Commence();
+        Assert.Equal(0f, r.Driver.RequestedPower);
+        Assert.Equal(0f, r.Notices.Level);
+    }
 }
+

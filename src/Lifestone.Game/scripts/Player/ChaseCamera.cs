@@ -26,9 +26,9 @@ namespace Lifestone.Game.Player;
 /// (<see cref="InteriorController.SetViewer"/>). With no collision attached around the player the camera is not swept.</para>
 /// <para><b>The pose</b> follows the player as drawn (<c>PlayerController.DrawPosition</c>, interpolated between physics steps, D26), so the character
 /// does not shake against the view. While the player waits for its landblock the camera stays where it was.</para>
-/// <para><b>First person</b> hides the body (<see cref="FirstPersonView"/>); the first-person turn (the mouse look and the camera keys turn the player,
-/// not the camera) is carried out with the turn commands. TODO(g5-first-person-turn): retail sets the heading in 8-degree steps for the keys; Lifestone
-/// holds the turn command at its first speed while the requests last.</para>
+/// <para><b>First person</b> hides the body (<see cref="FirstPersonView"/>); the camera keys and the mouse look turn the player, not the camera: to a heading
+/// 8 degrees on through the movement controller's TurnToHeading (<see cref="ChaseCameraModel.HeadingRequested"/>), or, for the mouse with mouse turning on,
+/// with the turn commands (docs/retail-ui.md section 10.1).</para>
 /// </remarks>
 public sealed partial class ChaseCamera : Node
 {
@@ -69,6 +69,7 @@ public sealed partial class ChaseCamera : Node
         Name = "ChaseCamera";
         ProcessPriority = -5;
         model.SteerRequested += OnSteer;
+        model.HeadingRequested += OnHeading;
         model.Unbuilt += message => Log.Warn("camera", message);
     }
 
@@ -118,8 +119,8 @@ public sealed partial class ChaseCamera : Node
     }
 
     /// <summary>
-    /// The mouse wheel zooms when nothing else took it (the retail UI's controls and the panels see it first). TODO(g5-wheel-zoom): retail's route from the
-    /// wheel to <c>CameraSet::Closer</c> and <c>Farther</c> is not read (the camera map binds no wheel); a notch zooms by 10 percent.
+    /// The mouse wheel over the world: retail's does nothing there (no map but a focused scrollable's binds it), so the camera zooms only with <see cref="ChaseCameraModel.WheelZoom"/>
+    /// (<c>--wheel-zoom on</c>, an addition to retail), by 10 percent a notch when nothing else took it (the retail UI's controls and the panels see it first; docs/retail-ui.md section 10.1).
     /// </summary>
     public override void _UnhandledInput(InputEvent @event)
     {
@@ -128,10 +129,15 @@ public sealed partial class ChaseCamera : Node
             return;
         }
 
+        if (!Model.WheelZoom)
+        {
+            return; // retail's world view answers no wheel (--wheel-zoom off, the default)
+        }
+
         if (!_wheelLogged)
         {
             _wheelLogged = true;
-            Log.Warn("camera", "TODO(g5-wheel-zoom): retail's route from the mouse wheel to the camera zoom is not read; a notch zooms by 10 percent");
+            Log.Info("camera", "the mouse wheel over the world zooms the camera 10 percent a notch (--wheel-zoom on, an addition to retail: retail's world answers no wheel)");
         }
 
         var now = PlayerController.Clock();
@@ -199,6 +205,18 @@ public sealed partial class ChaseCamera : Node
         }
 
         Model.EndFrame();
+    }
+
+    // CameraSet::Rotate in the head: CommandInterpreter::TurnToHeading on the player's movement. The autopilot's lock (D145) holds the body's turn as it holds the movement keys.
+    private void OnHeading(float heading, bool left)
+    {
+        if (_player.KeyLock is { Locked: true } gate)
+        {
+            gate.Swallow(left ? CameraBindings.RotateLeft : CameraBindings.RotateRight, "first-person turn", true, PlayerController.Clock());
+            return;
+        }
+
+        _player.Controller.TurnToHeading(heading);
     }
 
     private void OnSteer(bool clockwise, float speed)

@@ -257,10 +257,13 @@ public sealed partial class FightScenario
         return true;
     }
 
-    private WarOption? WarOptionOf(SpellInfo info, string family, WarSpellRow row)
+    private WarOption? WarOptionOf(SpellInfo info, string family, WarSpellRow row) => WarOptionOf(info, family, row, _initPlusRanks);
+
+    /// <summary>The war option of <paramref name="info"/> and its projectile row, its reach at War Magic's <paramref name="initPlusRanks"/> (a ring's: its range constant).</summary>
+    internal static WarOption WarOptionOf(SpellInfo info, string family, WarSpellRow row, uint initPlusRanks)
     {
         var kind = row.Kind;
-        return new WarOption(family, info.Name, row, info.Power, info.BaseMana, (info.Flags & SpellFlags.IgnoresManaConversion) != 0, kind == WarKind.Ring ? info.BaseRangeConstant : CastRange(info, _initPlusRanks), WarSpellData.EffectSeconds(kind));
+        return new WarOption(family, info.Name, row, info.Power, info.BaseMana, (info.Flags & SpellFlags.IgnoresManaConversion) != 0, kind == WarKind.Ring ? info.BaseRangeConstant : CastRange(info, initPlusRanks), WarSpellData.EffectSeconds(kind));
     }
 
     /// <summary>Builds the options (option 0 the bolt in hand) when the level, the War Magic skill, the cap or Mana Conversion changed since they were built. Allocates only then.</summary>

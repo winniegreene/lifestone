@@ -150,6 +150,7 @@ public sealed partial class PlayerMovementController
         }
 
         var refusal = _motion.ChargeJump();
+        BodyCommands?.Invoke(new BodyCommand(BodyCommandKind.ChargeJump, Result: refusal));
         if (refusal != WeenieError.None)
         {
             Raise(MovementNoticeKind.JumpRefused, ChargeRefusal(refusal));
@@ -157,6 +158,7 @@ public sealed partial class PlayerMovementController
         }
 
         Jump.Start(_now);
+        RaiseJumpBar(true); // retail begins the bar (BeginPowerbar(3)) before the command interpreter's call
         SendMovementEvent();
     }
 
@@ -181,6 +183,7 @@ public sealed partial class PlayerMovementController
         var extent = JumpCharge.ToExtent(Jump.GetPowerBarLevel(_now, _motion.Interpreted.CurrentStyle));
         FinishJump();
         var result = _player.Jump(extent, out _);
+        BodyCommands?.Invoke(new BodyCommand(BodyCommandKind.Jump, Extent: extent, Result: result));
         var velocity = _player.GetLocalPhysicsVelocity();
         switch (result)
         {
@@ -212,7 +215,9 @@ public sealed partial class PlayerMovementController
         ControlledByServer = false;
         _player.LastMoveWasAutonomous = true;
         _player.StopCompletely();
+        BodyCommands?.Invoke(new BodyCommand(BodyCommandKind.StopCompletely));
         _player.StopInterpolating();
+        BodyCommands?.Invoke(new BodyCommand(BodyCommandKind.StopInterpolating));
         SetHoldRunCore(HoldRun);
         ApplyCurrentMovement();
     }
@@ -240,7 +245,36 @@ public sealed partial class PlayerMovementController
         ClearAllCommands();
         SetAutoRun(false, applyMovement: false);
         _player.StopCompletely();
+        BodyCommands?.Invoke(new BodyCommand(BodyCommandKind.StopCompletely));
         SendMovementEvent();
+    }
+
+    /// <inheritdoc/>
+    public bool IsStandingStill => _motion.IsStandingStill();
+
+    /// <summary>The jump bar is charging: <c>ClientCombatSystem::GetJumpPowerLevel</c> (11.6096 0x0056BD90) is above 0 exactly while a jump is pending (the level is at least <c>MIN_JUMP_EXTENT</c> then).</summary>
+    public bool JumpCharging => Jump.Pending;
+
+    /// <inheritdoc/>
+    public void AbortJumpCharge() => FinishJump();
+
+    /// <summary>
+    /// Retail <c>CommandInterpreter::TurnToHeading</c> (11.6096 0x006B54B0), the first-person key turn's call: only while the interpreter is active, the body turns to
+    /// <paramref name="headingDegrees"/> through its MoveTo manager with default movement parameters, speed 1 and the StopCompletely flag cleared (the hold key stays the default: retail applies Run only when its caller asks, which the key turn never does). A player the server controls is
+    /// taken back first, as a movement key takes it (<see cref="TakeControlFromServer"/>), so the server's MoveTo does not replace the turn. The position events of the turn go out as for any move.
+    /// </summary>
+    public bool TurnToHeading(float headingDegrees)
+    {
+        if (!IsActive || PlayerIsDead)
+        {
+            return false;
+        }
+
+        TakeControlFromServer();
+        var parameters = new MovementParameters { DesiredHeading = headingDegrees, Speed = 1f }.WithFlag(MovementParameterFlags.StopCompletely, false);
+        _player.GetMinterp();
+        _player.Movement!.TurnToHeading(parameters);
+        return true;
     }
 
     /// <summary>
@@ -336,7 +370,8 @@ public sealed partial class PlayerMovementController
 
         if (!start)
         {
-            _player.StopMotion(command, parameters);
+            var stopped = _player.StopMotion(command, parameters);
+            BodyCommands?.Invoke(new BodyCommand(BodyCommandKind.StopMotion, command, parameters, Result: stopped));
             return;
         }
 
@@ -352,6 +387,7 @@ public sealed partial class PlayerMovementController
         }
 
         var result = _player.DoMotion(command, parameters);
+        BodyCommands?.Invoke(new BodyCommand(BodyCommandKind.DoMotion, command, parameters, Result: result));
         switch (result)
         {
             case WeenieError.None:
@@ -460,7 +496,9 @@ public sealed partial class PlayerMovementController
     private void SetHoldRunCore(bool on)
     {
         HoldRun = on;
-        _motion.SetHoldRun(HoldRun != Options.RunByDefault, cancelMoveTo: true);
+        var run = HoldRun != Options.RunByDefault;
+        _motion.SetHoldRun(run, cancelMoveTo: true);
+        BodyCommands?.Invoke(new BodyCommand(BodyCommandKind.SetHoldRun, Run: run));
     }
 
     /// <summary>
@@ -639,8 +677,13 @@ public sealed partial class PlayerMovementController
     /// </summary>
     private void FinishJump()
     {
+        var pending = Jump.Pending;
         Jump.Finish();
         _motion.StandingLongJump = false;
+        if (pending)
+        {
+            RaiseJumpBar(false);
+        }
     }
 
     /// <summary>

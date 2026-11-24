@@ -1,7 +1,7 @@
 // Ported from ACEmulator/ACE@95ef426d Source/ACE.Server.Tests/Physics/SphereTests.cs (AGPL-3.0)
 // with changes: MSTest to xUnit; Lifestone's PhysSphere, Ray and transition state; exact expected values instead of
 // ACE's one-sided ones; where ACE departs from retail the retail result is expected and the difference is named (the
-// sign of find_time_of_collision, the last branch of slide_sphere); retail-only cases added for collide_with_point and
+// sign of find_time_of_collision, the last branch of slide_sphere, a touching pair intersecting); retail-only cases added for collide_with_point and
 // find_time_of_collision.
 
 using System.Numerics;
@@ -25,7 +25,10 @@ public sealed class SphereTests
         var sphere = new PhysSphere(Vector3.Zero, 5.0f);
         Assert.True(sphere.Intersects(new PhysSphere(new Vector3(5, 5, 5), 5.0f)));
         Assert.False(sphere.Intersects(new PhysSphere(new Vector3(6, 6, 6), 5.0f)));
-        Assert.False(sphere.Intersects(new PhysSphere(new Vector3(10, 0, 0), 5.0f)));   // touching is not intersecting
+        // Touching intersects: retail tests the squared distance less the squared radius sum against F_EPSILON (CSphere::intersects, 11.6096
+        // 0x005351E0, read from its machine code by the retail oracle); ACE's strict test says no (docs/third-party/physics.md, ACE deviation 31).
+        Assert.True(sphere.Intersects(new PhysSphere(new Vector3(10, 0, 0), 5.0f)));
+        Assert.False(sphere.Intersects(new PhysSphere(new Vector3(10.001f, 0, 0), 5.0f)));   // 0.02 beyond, past the epsilon
         Assert.False(sphere.Intersects(new PhysSphere(new Vector3(10, 10, 10), 3.0f)));
         Assert.True(sphere.Intersects(new PhysSphere(new Vector3(1, 1, 1), 1.0f)));
     }

@@ -110,8 +110,23 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
     /// <summary>The player's motion interpreter.</summary>
     public MotionInterpreter Motion => _motion;
 
-    /// <summary>The options the controller runs with.</summary>
-    public MovementOptions Options { get; }
+    /// <summary>The options the controller runs with (<see cref="SetRunByDefault"/> changes the run option).</summary>
+    public MovementOptions Options { get; private set; }
+
+    /// <summary>
+    /// The character's ToggleRun option changed: <c>ACCmdInterp::RecvNotice_PlayerOptionChanged</c> (11.6096 0x0058C100) gives the motion interpreter the run key XOR the new option at once
+    /// (<c>CMotionInterp::set_hold_run</c> 0x00529780, cancelling a MoveTo), so a held or released run key keeps its meaning.
+    /// </summary>
+    public void SetRunByDefault(bool on)
+    {
+        if (Options.RunByDefault == on)
+        {
+            return;
+        }
+
+        Options = Options with { RunByDefault = on };
+        SetHoldRunCore(HoldRun);
+    }
 
     /// <inheritdoc/>
     public bool RunByDefault => Options.RunByDefault;
@@ -137,6 +152,12 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
     /// <summary>Retail <c>hold_run</c>: the run key is down.</summary>
     public bool HoldRun { get; private set; }
 
+    /// <summary>
+    /// Each call the controller makes into the player's body (<see cref="BodyCommand"/>), reported as it makes it; null (the default) reports
+    /// none. The retail oracle's lockstep hands each to the client's own body.
+    /// </summary>
+    public Action<BodyCommand>? BodyCommands { get; set; }
+
     /// <summary>Retail <c>hold_sidestep</c>: the sidestep modifier is down.</summary>
     public bool HoldSidestep { get; private set; }
 
@@ -155,6 +176,18 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
     /// <inheritdoc/>
     /// <remarks>Placed in a cell (not waiting on a placement) and not <see cref="OnGround"/>; an unplaced body is nowhere, not in the air.</remarks>
     public bool InTheAir => _player.Cell is not null && !_player.PlacementPending && !OnGround;
+
+    /// <inheritdoc/>
+    public bool Placed => _player.Cell is not null && !_player.PlacementPending;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The transient state's Contact alone, as <c>gmGamePlayUI::EndSession</c> (11.6096 0x004EAE40) reads the player object's. Retail's player does not leave the world in portal space:
+    /// <c>SmartBox::HandlePlayerTeleport</c> (11.6096 0x00452190) only marks the teleport pending, and a destination whose cells are not loaded puts the player in the lost cell, which keeps its transient
+    /// state, so a body waiting there answers the Contact it had when it teleported. Only a placement's transition sets Contact, so a body not yet placed in this entry, or waiting for its first
+    /// landblock, answers false and its log off is refused, as retail's is.
+    /// </remarks>
+    public bool InContact => _player.HasContact;
 
     /// <summary>
     /// What the movement stack believes right now, in one line: the held keys, the interpreter's forward command and speed, the player's velocity and transient
@@ -188,8 +221,57 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
     /// <summary>When the step before the last one ran (the world's time, seconds); NaN before two steps.</summary>
     public double PreviousStepTime { get; private set; } = double.NaN;
 
+    /// <summary>How many physics steps this controller has run (a reader tells a frame that stepped from one that did not).</summary>
+    public long PhysicsSteps { get; private set; }
+
+    /// <summary>The longest stall a steady step's player catches up a step at a time, in steps (0.34 s): past it the physics clock jumps to the frame's.</summary>
+    public const int SteadyCatchUpSteps = 10;
+
     /// <summary>When the last physics step ran (the world's time, seconds); NaN before the first.</summary>
     public double LastStepTime { get; private set; } = double.NaN;
+
+    /// <summary>
+    /// Makes this controller's own state equal to <paramref name="source"/>'s: the held keys and modifiers, autorun, who is in
+    /// control, the jump bar, the clocks and the position cadence's memory (the ghost body, docs/physics.md section 17). The
+    /// player's physics object is copied by its own <see cref="PhysicsObj.CopyStateFrom"/>. Nothing moves and nothing is sent;
+    /// <see cref="Stats"/> and the once-only warnings stay this controller's own.
+    /// </summary>
+    public void CopyStateFrom(PlayerMovementController source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _now = source._now;
+        _lastSentPositionTime = source._lastSentPositionTime;
+        _lastSentPosition = source._lastSentPosition;
+        _lastSentContactPlane = source._lastSentContactPlane;
+        _previousTickPosition = source._previousTickPosition;
+        _hasPreviousTick = source._hasPreviousTick;
+        _wasOnGround = source._wasOnGround;
+        _hasBeenOnGround = source._hasBeenOnGround;
+        ControlledByServer = source.ControlledByServer;
+        Enabled = source.Enabled;
+        AutoRun = source.AutoRun;
+        HoldRun = source.HoldRun;
+        HoldSidestep = source.HoldSidestep;
+        PreviousPosition = source.PreviousPosition;
+        PreviousStepTime = source.PreviousStepTime;
+        LastStepTime = source.LastStepTime;
+        _serverMoveToSince = source._serverMoveToSince;
+        _serverMoveToBest = source._serverMoveToBest;
+        _serverMoveToProgressAt = source._serverMoveToProgressAt;
+        _serverMoveToCancels = source._serverMoveToCancels;
+        _serverMoveToFrom = source._serverMoveToFrom;
+        ServerMoveToStuckEnds = source.ServerMoveToStuckEnds;
+        LastServerMoveToEnd = source.LastServerMoveToEnd;
+        _substates.CopyStateFrom(source._substates);
+        _turns.CopyStateFrom(source._turns);
+        _sidesteps.CopyStateFrom(source._sidesteps);
+        _transientState = source._transientState;
+        _autoRunSpeed = source._autoRunSpeed;
+        _actionStamp = source._actionStamp;
+        Jump.CopyStateFrom(source.Jump);
+        PhysicsSteps = source.PhysicsSteps;
+        CopyEchoesFrom(source);
+    }
 
     /// <summary>
     /// One frame at <paramref name="now"/> (the host's monotonic seconds): <see cref="StepPhysics"/>, then
@@ -211,15 +293,34 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
     public bool StepPhysics(double now)
     {
         Advance(now);
+        var host = now;
+        if (Options.SteadyStepSeconds > 0.0)
+        {
+            now = Math.Floor(now / Options.SteadyStepSeconds) * Options.SteadyStepSeconds; // physics on the steady step's own clock (MovementOptions.SteadyStepSeconds)
+
+            // After a long frame the clock is more than one step on. Physics still takes one step of the steady length now and catches the rest up on the
+            // frames that follow (they come faster than the step), so no step is ever longer than the one a plan was made with. A stall of more than
+            // SteadyCatchUpSteps is not caught up: the clock jumps, as it did before.
+            var world = _player.World;
+            var behind = (now - world.CurrentTime) / Options.SteadyStepSeconds;
+            if (world.ClockState.Started && behind > 1.5 && behind <= SteadyCatchUpSteps)
+            {
+                now = (Math.Round(world.CurrentTime / Options.SteadyStepSeconds) + 1.0) * Options.SteadyStepSeconds;
+            }
+        }
+
         if (!_player.World.UseTime(now))
         {
             return false;
         }
 
+        PhysicsSteps++;
+        ApplyDueEchoes();
+
         PreviousPosition = _player.Position;
         var cellBefore = _player.Cell;
         PreviousStepTime = LastStepTime;
-        LastStepTime = _player.World.CurrentTime;
+        LastStepTime = Options.SteadyStepSeconds > 0.0 ? host : _player.World.CurrentTime; // the drawn position runs between the frames the steps ran on, whatever the steps' own clock
         _player.UpdateObject();
         ReportLanding();
         ReportThinDoorway(cellBefore, PreviousPosition);
@@ -355,6 +456,7 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
             new LogField("at", $"0x{_player.Position.CellId:X8} {_player.Position.Frame.Origin}"));
         ServerMoveToStuckEnds++;
         _player.CancelMoveTo();
+        BodyCommands?.Invoke(new BodyCommand(BodyCommandKind.CancelMoveTo));
         SendMovementEvent(); // M6 sprint: as a key press would: ACE's GameActionMoveToState stops the walk-to-use chain (StopExistingMoveToChains), so the Use ends now, not at its own timeout
         LastServerMoveToEnd = "stuck";
         _serverMoveToSince = double.NaN;
@@ -403,13 +505,19 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
         }
 
         var position = _player.Position;
-        if (_timeBetweenPositionEvents + _lastSentPositionTime < _now)
+        if (_timeBetweenPositionEvents + _lastSentPositionTime < ReportNow)
         {
             return _lastSentPosition.CellId != position.CellId || !RetailFrames.FrameIsEqual(_lastSentPosition.Frame, position.Frame);
         }
 
         return _lastSentPosition.CellId != position.CellId || !RetailFrames.PlaneEquals(_lastSentContactPlane, _player.ContactPlane);
     }
+
+    /// <summary>
+    /// The clock the position reports are timed on: the frame's time, or with a steady step the physics clock, so that a report goes out after the same
+    /// physics step whatever the frames between the steps were (the ghost of her body then reports where she will).
+    /// </summary>
+    private double ReportNow => Options.SteadyStepSeconds > 0.0 ? _player.World.CurrentTime : _now;
 
     /// <summary>Retail <c>CommandInterpreter::IsActive</c> (11.4186 0x006B3CE0, 11.6096 0x006B4C20): enabled, with a player.</summary>
     private bool IsActive => Enabled;
@@ -444,7 +552,8 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
         }
 
         _sink.AutonomousPosition(position, contact: true);
-        _lastSentPositionTime = _now;
+        ExpectEcho(position);
+        _lastSentPositionTime = ReportNow;
         _lastSentPosition = position;
         _lastSentContactPlane = _player.ContactPlane;
         Stats.AutonomousPositionSent++;
@@ -459,7 +568,8 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
     private void SendMovementEvent()
     {
         _sink.MoveToState(_motion.Raw, _player.Position, _player.HasContact && _player.OnWalkable, _motion.StandingLongJump);
-        _lastSentPositionTime = _now;
+        ExpectEcho(_player.Position);
+        _lastSentPositionTime = ReportNow;
         Stats.MoveToStateSent++;
         Stats.LastMoveToStateTime = _now;
     }

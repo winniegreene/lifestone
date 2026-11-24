@@ -11,7 +11,8 @@ namespace Lifestone.Client.Session.Grounds;
 /// delays and ticks are the profile's; the rule is Lifestone's own.
 /// </summary>
 /// <remarks>
-/// <para><b>The purposes</b> (F5, D47: the character always moves with purpose). Every offer of <see cref="Next"/> carries a <see cref="TourPurpose"/>, in this order: <see cref="TourPurpose.Return"/> (the timed return),
+/// <para><b>The purposes</b> (F5, D47: the character always moves with purpose). Every offer of <see cref="Next"/> carries a <see cref="TourPurpose"/>, in this order: the wanted trophy's carrier while the item is not held
+/// (<see cref="Prefer"/>; <c>m6-carrier-walk</c>: before the timed return, and dropped by name when its walks stop getting nearer), <see cref="TourPurpose.Return"/> (the timed return),
 /// <see cref="TourPurpose.Seen"/> (the nearest living target the object table holds, <see cref="Look"/>; before any presumed slot), <see cref="TourPurpose.Presumed"/> (a slot standing by the schedule, not yet seen: walk to look),
 /// <see cref="TourPurpose.Due"/> (a dead slot due within the walk plus <see cref="ReturnMarginSeconds"/>). With none of these the tour holds (<see cref="TourPurpose.Hold"/>, the offer is the player's own cell): where the
 /// earliest due slot's cell is in view, or after one walk (purpose <see cref="TourPurpose.Due"/>) to that cell; the hold is logged once with its slot and due time. There is no walk without a purpose. M6 14 pit-hold: that slot is
@@ -54,6 +55,12 @@ public sealed class GroundTour : IGroundTour
     /// <summary>F5: the longest a hold after a walk loop lasts with no kill, no create and no slot due (Lifestone's own: one tick).</summary>
     public const double LoopHoldSeconds = 60;
 
+    /// <summary>
+    /// <c>m6-carrier-walk</c>: the walks to the wanted trophy's carrier that may begin in a row no nearer to it than the nearest one before (by the room graph's walk), kills between them allowed, before the walk is dropped by name
+    /// (Lifestone's own: the loop guard's window, twice <see cref="MaxLoopPeriod"/>). Run 11's carrier walks, cut by a fight and begun again, began no nearer at most 3 times in a row while nothing pulled her back.
+    /// </summary>
+    public const int CarrierStallWalks = 2 * MaxLoopPeriod;
+
     private const string LogCategory = "fight";
 
     private readonly HuntingGround _ground;
@@ -66,6 +73,7 @@ public sealed class GroundTour : IGroundTour
     private readonly int _waypoints;
     private readonly List<uint> _roundOffered = [];
     private readonly Dictionary<uint, double> _failedAt = [];
+    private readonly HashSet<uint> _worthAside = []; // m6-walk-worth: the cells this asking's walk worth set aside, so the next offers are weighed in their order
     private readonly Dictionary<uint, double> _avoidedAt = []; // M5 7 P7b (D139 g): creatures a stuck walk toward was given up
     private uint _purposeGuid;
     private CellSet _keepOut = CellSet.Empty;
@@ -95,6 +103,15 @@ public sealed class GroundTour : IGroundTour
     private double _loopHoldUntil = double.NaN;
     private readonly HashSet<uint> _prefer = []; // M6 audit: the wanted trophy's carriers (Prefer)
     private string _preferWhy = string.Empty;
+    private readonly List<uint> _backCells = []; // m6-respawn-ace-rule: the cells of the slots Expire took as back
+    private double _lastFed = double.NaN; // m6-respawn-reload: the last time a fight fed the tour a look or a seed (every fight frame looks)
+    private double _carrierBest = double.PositiveInfinity; // m6-carrier-walk: the nearest a walk to the carrier began from, in this errand
+    private int _carrierWalks; // the walks of this errand
+    private int _carrierStalls; // the walks in a row that began no nearer than _carrierBest
+    private double _carrierRestUntil = double.NaN; // a dropped errand's carriers wait until then
+    private bool _carrierCounted; // the last offer was a carrier walk, counted (a same-leg re-ask undoes it)
+    private double _carrierBestBefore = double.PositiveInfinity;
+    private int _carrierStallsBefore;
 
     /// <summary>A tour of <paramref name="ground"/>.</summary>
     /// <param name="ground">The ground (a dungeon with storeys; its slots may be none, then the tour holds).</param>
@@ -139,8 +156,35 @@ public sealed class GroundTour : IGroundTour
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(rooms);
         return ground.Kind == GroundKind.Dungeon && ground.Storeys.Count > 0 && ground.Respawn.Slots.Count > 0
-            ? new GroundTour(ground, RoomMetres(rooms), log, known, now, cell => rooms.Cells.GetCell(cell)?.VisibleCellIds)
+            ? new GroundTour(ground, RoomMetres(rooms), log, known, now, cell => rooms.Cells.GetCell(cell)?.VisibleCellIds) { HoldReach = RoomReach(rooms) }
             : new ProfileTour(ground);
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-walk-worth</c>, <see cref="HoldReach"/>): the respawns she takes from where she stands without a walk: her own room's, and those of a room one way of the room graph joins to hers (<see cref="RoomGraph.Edges"/>).
+    /// A visible-cell list reaches farther than a clear line: the Redoubt's bench (docs/session.md section 195) walks 66% of the fight with the tour of master when only these are shot, as run 5 did live (65%), and 18% when every slot of the
+    /// view within the cast range is. Each room's ways are read once and kept.
+    /// </summary>
+    /// <param name="rooms">The ground's room graph.</param>
+    public static Func<uint, uint, bool> RoomReach(RoomGraph rooms)
+    {
+        ArgumentNullException.ThrowIfNull(rooms);
+        var joined = new Dictionary<uint, HashSet<uint>>();
+        return (from, cell) =>
+        {
+            if (from == cell)
+            {
+                return true;
+            }
+
+            if (!joined.TryGetValue(from, out var set))
+            {
+                set = [.. rooms.Edges(from).Select(e => e.ToCell)];
+                joined[from] = set;
+            }
+
+            return set.Contains(cell);
+        };
     }
 
     /// <summary>
@@ -289,6 +333,30 @@ public sealed class GroundTour : IGroundTour
     /// <param name="now">The session clock (a hold still open counts to it).</param>
     public double HoldSeconds(double now) => _holdTotal + (double.IsNaN(_holdSince) ? 0 : Math.Max(0, now - _holdSince));
 
+    /// <summary>
+    /// M6 hold where they come (<c>--fight-hold-spot</c>, set by the fight; default <see cref="HoldSpotMode.Off"/>): with <see cref="HoldSpotMode.On"/> and a hold spot in the profile, the tour walks to the spot's cell
+    /// (purpose <see cref="TourPurpose.Spot"/>) and holds there, so the respawns come to her a tick at a time (the dungeon maps' tick rule, <see cref="Maps.PackTick"/>) instead of her walking into the groups that build up out of her
+    /// sight (docs/session.md section 155: runs 9 to 12, 5 or 6 on her within 2 to 9 s of a fight walk's first clear line). <see cref="HoldSpotMode.Report"/> logs each walk the hold would not make.
+    /// </summary>
+    public HoldSpotMode HoldSpot { get; set; }
+
+    /// <summary>M6 hold where they come: the walks to the hold spot offered (on).</summary>
+    public int SpotWalks { get; private set; }
+
+    /// <summary>M6 hold where they come: the walks the tour offered that the hold would not have made (report).</summary>
+    public int SpotPassed { get; private set; }
+
+    /// <summary>M6 hold where they come: the walks to a wanted trophy's carrier made before the hold (on; <see cref="Prefer"/>).</summary>
+    public int SpotCarrierWalks { get; private set; }
+
+    /// <summary>M6 hold where they come: the offers on which the spot could not be walked to, so the tour's own walk went (on).</summary>
+    public int SpotUnreached { get; private set; }
+
+    /// <summary>M6 hold where they come: the hold spot's line for the fight's end, or null when the mode is off or the ground has no hold spot.</summary>
+    public string? SpotFields => HoldSpot == HoldSpotMode.Off || _ground.HoldSpots.Count == 0
+        ? null
+        : string.Create(CultureInfo.InvariantCulture, $"hold spot: mode={HoldSpot.ToString().ToLowerInvariant()} spot=0x{_ground.HoldSpots[0].Cell:X8} walks_to_spot={SpotWalks} walks_the_hold_would_not_make={SpotPassed} carrier_walks={SpotCarrierWalks} spot_unreached={SpotUnreached} (m6-hold-spot)");
+
     /// <summary>The walks offered with <paramref name="purpose"/> (a same-leg offer that had no walk is not counted).</summary>
     /// <param name="purpose">The purpose.</param>
     public int WalksBy(TourPurpose purpose) => _walksByPurpose[(int)purpose];
@@ -307,6 +375,20 @@ public sealed class GroundTour : IGroundTour
             if (_lastOffer is { } previous)
             {
                 _roundOffered.Add(previous); // the same leg asks again: its last offer had no walk
+                if (_carrierCounted)
+                {
+                    (_carrierWalks, _carrierBest, _carrierStalls) = (_carrierWalks - 1, _carrierBestBefore, _carrierStallsBefore); // m6-carrier-walk: nor did its carrier walk
+                }
+
+                if (_worthCounted == 1)
+                {
+                    WorthWalks--; // m6-walk-worth: nor was its weighed walk made
+                }
+                else if (_worthCounted == 2)
+                {
+                    WorthHolds--;
+                }
+
                 if (_purpose != TourPurpose.Hold)
                 {
                     _walksByPurpose[(int)_purpose]--;
@@ -323,7 +405,15 @@ public sealed class GroundTour : IGroundTour
             (_roundFrom, _roundAt) = (from, now);
         }
 
-        Schedule.Expire(now);
+        _backCells.Clear();
+        if (Schedule.Expire(now, _backCells) > 0)
+        {
+            foreach (var cell in _backCells)
+            {
+                _lookedAt.Remove(cell); // m6-respawn-ace-rule: a slot back by ACE's rule stands in its cell again, so a cell arrived at before is worth a look
+            }
+        }
+
         var storey = _ground.StoreyOf(from);
         if (storey >= 0)
         {
@@ -331,6 +421,8 @@ public sealed class GroundTour : IGroundTour
         }
 
         _purposeGuid = 0;
+        _carrierCounted = false;
+        _worthCounted = 0;
         var offer = Choose(from, now);
         if (_purpose != TourPurpose.Hold)
         {
@@ -401,8 +493,14 @@ public sealed class GroundTour : IGroundTour
     }
 
     /// <inheritdoc/>
+    /// <remarks><c>m6-respawn-create-cell</c>: a creature the schedule never heard created (no fight fed the tour at its create) is offered first with its own create's cell from the object table (<see cref="RespawnSchedule.LateCreate"/>).</remarks>
     public void Killed(uint wcid, uint cell, double now, uint guid = 0)
     {
+        if (guid != 0 && Schedule.SlotOfGuid(guid) < 0 && _objects is { } table && table.TryGet(guid, out var o) && o.Weenie.WeenieClassId == wcid)
+        {
+            Schedule.LateCreate(o, now);
+        }
+
         Schedule.Killed(wcid, cell, now, guid);
         Progress(now);
         var storey = _ground.StoreyOf(cell);
@@ -428,7 +526,40 @@ public sealed class GroundTour : IGroundTour
     }
 
     /// <inheritdoc/>
-    public void Seed(WorldObjectTable objects, double now) => Schedule.Seed(objects, now);
+    /// <remarks><c>m6-respawn-reload</c>: a seed after a gap longer than ACE's unload, with none of the remembered creatures in the table, first takes the ground as reloaded (<see cref="Reload"/>).</remarks>
+    public void Seed(WorldObjectTable objects, double now)
+    {
+        ArgumentNullException.ThrowIfNull(objects);
+        _objects = objects;
+        Reload(objects, now);
+        Schedule.Seed(objects, now);
+    }
+
+    /// <summary>
+    /// <c>m6-respawn-reload</c>: when the fight feeds the tour again (a seed or a look) after more than <see cref="RespawnSchedule.UnloadSeconds"/> of nothing, and the object table holds none of the creatures the schedule remembers
+    /// (a reload gives each a new guid; had she stayed in the ground, the ones near her would still be in it), ACE has unloaded the ground's landblock and loaded it again: every slot stands, no creature is remembered, the phases are
+    /// unknown, and no cell is looked at (<see cref="RespawnSchedule.Reloaded"/>). The first feed only starts the clock.
+    /// </summary>
+    private void Reload(WorldObjectTable objects, double now)
+    {
+        var gap = now - _lastFed;
+        _lastFed = now;
+        if (!double.IsFinite(gap) || gap <= RespawnSchedule.UnloadSeconds)
+        {
+            return;
+        }
+
+        if (Schedule.RemembersAnyIn(objects))
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"tour: nothing was heard of the ground for {gap:0} s, but a creature the schedule remembers is still in the object table: the ground was not reloaded (m6-respawn-reload)"));
+            return;
+        }
+
+        Schedule.Reloaded(now, gap);
+        _lookedAt.Clear();
+        _history.Clear();
+        _loopHoldUntil = double.NaN;
+    }
 
     /// <inheritdoc/>
     /// <remarks>Looks at once in a new cell, else at most every <see cref="LookIntervalSeconds"/>; allocates only the first time it sees a cell (its view set).</remarks>
@@ -436,6 +567,7 @@ public sealed class GroundTour : IGroundTour
     {
         ArgumentNullException.ThrowIfNull(objects);
         _objects = objects;
+        Reload(objects, now);
         if (_view is null || cell != _viewCell)
         {
             _view = ViewOf(cell);
@@ -558,10 +690,221 @@ public sealed class GroundTour : IGroundTour
 
     private uint Hold(uint from, string note) => Offer(from, TourPurpose.Hold, note);
 
+    /// <summary>The offer: the hold spot's (<see cref="HoldSpot"/> on), else the tour's own walk (<see cref="ChooseWalk"/>), each walk the hold would not make logged (report).</summary>
     private uint Choose(uint from, double now)
     {
+        if (HoldSpot == HoldSpotMode.Off || _ground.HoldSpots.Count == 0)
+        {
+            return ChooseWalk(from, now);
+        }
+
+        var spot = _ground.HoldSpots[0];
+        if (HoldSpot == HoldSpotMode.On && _prefer.Count > 0 && Carrier(from, now) is { } carrier)
+        {
+            // A wanted trophy's carrier is walked to before the hold: none of the four tusker spots has a carrier's kind in line (cache/dungeons/tusk69: their hits are 1628, 11540, 1629 and 10810 only;
+            // the carriers are 22605, 22611, 22593 and 22599), so the hold alone would never kill one. The next offer takes her back to the spot.
+            SpotCarrierWalks++;
+            if (SpotCarrierWalks == 1)
+            {
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"tour: hold spot: the wanted trophy's carrier is walked to before the hold ({_preferWhy}); the hold takes her back to 0x{spot.Cell:X8} after it (m6-hold-trophy)"));
+            }
+
+            return carrier;
+        }
+
+        if (HoldSpot == HoldSpotMode.On && SpotOffer(spot, from, now) is { } held)
+        {
+            return held;
+        }
+
+        var offer = ChooseWalk(from, now);
+        if (HoldSpot == HoldSpotMode.Report && _purpose != TourPurpose.Hold && offer != spot.Cell)
+        {
+            SpotPassed++;
+            var instead = spot.Cell == from ? "hold here" : string.Create(CultureInfo.InvariantCulture, $"walk to its spot 0x{spot.Cell:X8} ({_metres(from, spot.Cell):0} m on the room graph) and hold");
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"tour: hold spot (report-only): the hold would {instead} instead of this walk to 0x{offer:X8} (purpose {_purpose.ToString().ToLowerInvariant()}: {_note}) (m6-hold-spot)"));
+        }
+
+        return offer;
+    }
+
+    /// <summary>
+    /// The hold's offer (<see cref="HoldSpotMode.On"/>): the hold where she stands in the spot's cell; else the walk to it when a walk reaches it now (the room graph's, over the jumps she can make) and it does not rest after a
+    /// failed leg; else null, the tour's own walk (logged with the cause).
+    /// </summary>
+    private uint? SpotOffer(HoldSpot spot, uint from, double now)
+    {
+        if (spot.Cell == from)
+        {
+            var due = Schedule.EarliestDueOn(-1);
+            return Hold(from, string.Create(CultureInfo.InvariantCulture, $"at the hold spot 0x{spot.Cell:X8}: the respawns come to her, a tick at a time (m6-hold-spot){(due >= 0 ? "; " + DueNote(due, now) : string.Empty)}"));
+        }
+
+        var metres = _metres(from, spot.Cell);
+        if (double.IsFinite(metres) && Offerable(spot.Cell, from, now, looked: false))
+        {
+            SpotWalks++;
+            return Offer(spot.Cell, TourPurpose.Spot, string.Create(CultureInfo.InvariantCulture, $"the hold spot 0x{spot.Cell:X8}, {metres:0} m on the room graph: she holds there and the respawns come to her (m6-hold-spot)"));
+        }
+
+        SpotUnreached++;
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"tour: hold spot: 0x{spot.Cell:X8} cannot be walked to now from 0x{from:X8} ({(double.IsFinite(metres) ? "it rests after a failed leg, or this leg's asking offered it already" : "no walk on the room graph joins them over the jumps she can make now")}): the tour's own walk goes (m6-hold-spot; spot_unreached={SpotUnreached})"));
+        return null;
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-walk-worth</c>, <c>--fight-walk-worth</c>, set by the fight): whether each of the tour's own walks is weighed against the hold where she stands (<see cref="WalkWorthMode"/>).
+    /// </summary>
+    public WalkWorthMode WalkWorth { get; set; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-walk-worth</c>): whether a slot's respawn in <c>cell</c> is a kill she takes from <c>from</c> without a walk, the hold's measure. <see cref="For"/> gives the room graph's: her own room, or a room one of its ways
+    /// joins to hers (a doorway, a stair, a floor crossing: <see cref="RoomGraph.Edges"/>), and in her view. Null: her view alone (the cell or its visible-cell list).
+    /// </summary>
+    public Func<uint, uint, bool>? HoldReach { get; set; }
+
+    /// <summary>M6 sprint (<c>m6-walk-worth</c>): the walks the rule replaced with a hold (on).</summary>
+    public int WorthHolds { get; private set; }
+
+    /// <summary>M6 sprint (<c>m6-walk-worth</c>): the walks the rule would have replaced with a hold (report).</summary>
+    public int WorthPassed { get; private set; }
+
+    /// <summary>M6 sprint (<c>m6-walk-worth</c>): the walks the rule weighed and let go (their kill came sooner than the hold's).</summary>
+    public int WorthWalks { get; private set; }
+
+    /// <summary>The walk worth's line for the fight's end, or null when the mode is off.</summary>
+    public string? WorthFields => WalkWorth == WalkWorthMode.Off
+        ? null
+        : string.Create(CultureInfo.InvariantCulture, $"walk worth: mode={WalkWorth.ToString().ToLowerInvariant()} walks_weighed_and_made={WorthWalks} held_instead={WorthHolds} would_hold={WorthPassed} run_mps={RunMetresPerSecond:0.0} (m6-walk-worth)");
+
+    /// <summary>
+    /// The tour's own walk (F5, D47), weighed against the hold (<see cref="Worth"/>): the timed return, the trophy's carrier, a seen target, a presumed slot, a due slot, else the hold where the earliest due slot is in view.
+    /// </summary>
+    /// <remarks>
+    /// On, a walk the rule sets aside does not end the asking: the tour's next offers (a seen target, a presumed slot, a due slot) are weighed in their order, the carrier and the timed return not asked again, and the first whose
+    /// kill comes sooner than the hold's is made, its note naming the walks set aside. She holds only when none does, and the hold's note names every walk weighed.
+    /// </remarks>
+    private uint ChooseWalk(uint from, double now)
+    {
+        var offer = TourWalk(from, now, again: false);
+        if (WalkWorth == WalkWorthMode.Off || Worth(from, now, offer, out var holdNote, out var walkNote))
+        {
+            return offer;
+        }
+
+        if (WalkWorth == WalkWorthMode.Report)
+        {
+            WorthPassed++;
+            _log.Info(LogCategory, $"tour: walk worth (report-only): the hold would wait here in 0x{from:X8} instead: {walkNote}; {holdNote} (m6-walk-worth)");
+            return offer;
+        }
+
+        var aside = new List<string> { walkNote };
+        try
+        {
+            while (true)
+            {
+                _worthAside.Add(offer);
+                _purposeGuid = 0;
+                offer = TourWalk(from, now, again: true);
+                if (_purpose == TourPurpose.Hold || offer == from || _worthAside.Contains(offer))
+                {
+                    break;
+                }
+
+                if (Worth(from, now, offer, out _, out var next))
+                {
+                    _note += $"; weighed first and set aside, its kill no sooner than the hold's ({holdNote}): {string.Join("; ", aside)} (m6-walk-worth)";
+                    return offer;
+                }
+
+                aside.Add(next);
+            }
+        }
+        finally
+        {
+            _worthAside.Clear();
+        }
+
+        WorthHolds++;
+        _worthCounted = 2;
+        _purposeGuid = 0;
+        return Hold(from, aside.Count == 1
+            ? $"{holdNote}, no later than {walkNote}: the walk is not worth its seconds, she holds where the next respawn is due (m6-walk-worth)"
+            : $"{holdNote}, no later than every walk weighed in turn, {string.Join("; ", aside)}: no walk is worth its seconds, she holds where the next respawn is due (m6-walk-worth)");
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-walk-worth</c>; the fault review's "the Redoubt is mostly walking": run 5, 2026-11-19 14:29:56 to 15:09:45 UTC, the fight's verdict <c>walk_s=1545 fight_s=2381 kills=109</c>, 44 timed returns of 629 s and 67
+    /// walks to a seen target of 856 s, <c>cache/m6/sprint/run5/step3-levelup.log</c>): a walk is worth its seconds only when it brings a kill sooner than the hold where she stands. Check before: the walk's kill comes after its walk at the
+    /// tour's own measured run speed (<see cref="RunMetresPerSecond"/>, the room graph's metres) and, for a due slot or a timed return, after the slot's own due time by ACE's rule (<see cref="RespawnSchedule.DueAt"/>); the hold's next kill
+    /// comes at the due time of the dead hunted slot in her view (her cell or its visible-cell list, the creates ACE sends her) due first. When the hold's kill comes no later, the walk is set aside (<see cref="ChooseWalk"/> weighs the next offers, else
+    /// holds; report names what the hold would do). With no dead slot in view the walk goes: holding would wait for nothing she can see. The trophy's carrier, the loop guard's hold and the hold spot are not weighed. The walk
+    /// a fight makes itself (self-defence, loot, a pull) is the fight's, not the tour's.
+    /// </summary>
+    /// <returns>True when the walk goes (it is not weighed, or its kill comes sooner); false with the two notes when the hold's kill comes no later.</returns>
+    private bool Worth(uint from, double now, uint offer, out string holdNote, out string walkNote)
+    {
+        (holdNote, walkNote) = (string.Empty, string.Empty);
+        if (offer == from || _purpose is not (TourPurpose.Return or TourPurpose.Seen or TourPurpose.Presumed or TourPurpose.Due))
+        {
+            return true;
+        }
+
+        var held = -1;
+        var heldDue = double.PositiveInfinity;
+        for (var i = 0; i < Schedule.Count; i++)
+        {
+            if (!Schedule.IsHunted(i) || Schedule.IsStanding(i))
+            {
+                continue;
+            }
+
+            var cell = Schedule.Slot(i).Cell;
+            if ((cell == from || InView(from, cell)) && (HoldReach is not { } reach || reach(from, cell)) && Schedule.DueAt(i) is var due && due < heldDue)
+            {
+                (held, heldDue) = (i, due);
+            }
+        }
+
+        var metres = _metres(from, offer);
+        if (held < 0 || !double.IsFinite(metres))
+        {
+            return true; // nothing she can see comes back: no hold to weigh the walk against
+        }
+
+        var walk = metres / RunMetresPerSecond;
+        var target = _purpose is TourPurpose.Due or TourPurpose.Return ? SlotDueIn(offer) : -1;
+        var standing = target < 0 || Schedule.IsStanding(target);
+        var wait = standing ? 0 : Math.Max(0, Schedule.DueAt(target) - now - walk);
+        var walkKill = walk + wait;
+        var holdKill = Math.Max(0, heldDue - now);
+        if (holdKill > walkKill)
+        {
+            WorthWalks++;
+            _worthCounted = 1;
+            return true; // the walk's kill comes sooner: it is worth its seconds
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        walkNote = string.Create(c, $"the walk to 0x{offer:X8} (purpose {_purpose.ToString().ToLowerInvariant()}: {_note}) brings its kill in {walkKill:0} s ({metres:0} m at {RunMetresPerSecond:0.0} m/s{(wait > 0 ? string.Create(c, $", then {wait:0} s for its due time") : string.Empty)})");
+        holdNote = string.Create(c, $"slot {held} in 0x{Schedule.Slot(held).Cell:X8}, in her view, is due in {holdKill:0} s{(Schedule.PhaseKnown(held) ? string.Empty : " (phase unknown: the latest tick)")}");
+        return false;
+    }
+
+    /// <summary>
+    /// The tour's own walk (F5, D47): the timed return, the trophy's carrier, a seen target, a presumed slot, a due slot, else the hold where the earliest due slot is in view. <paramref name="again"/>: the walk worth's next asking
+    /// after a walk set aside, which asks neither the carrier nor the timed return again.
+    /// </summary>
+    private uint TourWalk(uint from, double now, bool again)
+    {
         var here = _storey;
-        if (_arrival >= 0 && here != _arrival && Returned(from, now) is { } back)
+        if (!again && _prefer.Count > 0 && !(now < _loopHoldUntil) && CarrierWalk(from, now) is { } carrier)
+        {
+            return carrier; // M6 audit: the wanted trophy's carrier before any other target or slot (Prefer); m6-carrier-walk: the timed return too
+        }
+
+        if (!again && _arrival >= 0 && here != _arrival && Returned(from, now) is { } back)
         {
             return Offer(back, TourPurpose.Return, _note);
         }
@@ -569,11 +912,6 @@ public sealed class GroundTour : IGroundTour
         if (now < _loopHoldUntil)
         {
             return Hold(from, LoopNote(now));
-        }
-
-        if (_prefer.Count > 0 && Carrier(from, now) is { } carrier)
-        {
-            return carrier; // M6 audit: the wanted trophy's carrier before any other target or slot (Prefer)
         }
 
         var leaveForMin = VisitedForMin < StoreysMin && _killsHere >= 1 && NextStorey(here, _dir, from, now, out _) >= 0;
@@ -667,6 +1005,62 @@ public sealed class GroundTour : IGroundTour
         return best;
     }
 
+    private int _worthCounted; // m6-walk-worth: the last offer's count (1 a weighed walk made, 2 a hold instead), undone when the same leg asks again
+    private int _returnWorthSlot = -1; // the slot whose return the rule last weighed and set aside (logged once a slot and due time)
+    private double _returnWorthDue = double.NaN;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-walk-worth</c>, on and report): the timed return is worth its seconds only when it goes where more of the creatures come back. Check before: the window is the return's own (the walk back plus
+    /// <see cref="ReturnMarginSeconds"/>); the arrival's storey's hunted slots standing or due within it, against her own storey's. When her storey's count is no smaller, no return is begun (on; she hunts and holds where she is,
+    /// the next offer weighs it again) or the line names it (report). Run 5's Redoubt: 44 timed returns of 629 s went up to the arrival's storey, which holds 2 of its 17 hunted slots (the profile's respawn slots).
+    /// </summary>
+    private bool ReturnNotWorth(int first, double walk, double now)
+    {
+        if (WalkWorth == WalkWorthMode.Off)
+        {
+            return false;
+        }
+
+        var until = now + walk + ReturnMarginSeconds;
+        var there = ComingOn(_arrival, until);
+        var here = ComingOn(_storey, until);
+        if (there > here)
+        {
+            return false;
+        }
+
+        if (_returnWorthSlot != first || _returnWorthDue != Schedule.DueAt(first))
+        {
+            (_returnWorthSlot, _returnWorthDue) = (first, Schedule.DueAt(first)); // one line and one count a slot and due time, however often the offers ask
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"tour: walk worth{(WalkWorth == WalkWorthMode.Report ? " (report-only)" : string.Empty)}: the timed return for slot {first} in 0x{Schedule.Slot(first).Cell:X8} (due in {Schedule.DueAt(first) - now:0} s, the walk back {walk:0} s) {(WalkWorth == WalkWorthMode.Report ? "would not be begun" : "is not begun")}: within its window of {until - now:0} s {there} hunted slot(s) of '{StoreyName(_arrival)}' stand or come back, against {here} of '{StoreyName(_storey)}', where she stands (m6-walk-worth)"));
+            if (WalkWorth == WalkWorthMode.Report)
+            {
+                WorthPassed++;
+            }
+            else
+            {
+                WorthHolds++;
+            }
+        }
+
+        return WalkWorth == WalkWorthMode.On;
+    }
+
+    /// <summary>The hunted slots of storey <paramref name="storey"/> standing now or due back by <paramref name="until"/> (by ACE's rule, <see cref="RespawnSchedule.DueAt"/>). Allocates nothing.</summary>
+    private int ComingOn(int storey, double until)
+    {
+        var n = 0;
+        for (var i = 0; i < Schedule.Count; i++)
+        {
+            if (Schedule.IsHunted(i) && Schedule.StoreyOf(i) == storey && (Schedule.IsStanding(i) || Schedule.DueAt(i) <= until))
+            {
+                n++;
+            }
+        }
+
+        return n;
+    }
+
     /// <summary>The timed return: the cell to head for when the arrival's storey's earliest due slot comes due within the walk back plus the margin, or null. Sets the note.</summary>
     private uint? Returned(uint from, double now)
     {
@@ -685,7 +1079,7 @@ public sealed class GroundTour : IGroundTour
         var cell = Schedule.Slot(first).Cell;
         var walk = _metres(from, cell) / RunMetresPerSecond;
         var due = Schedule.DueAt(first);
-        if (!Returning && _storey != _arrival && double.IsFinite(walk) && due - now <= walk + ReturnMarginSeconds) // 2-R3: a return is from another storey, never a wait on the arrival's
+        if (!Returning && _storey != _arrival && double.IsFinite(walk) && due - now <= walk + ReturnMarginSeconds && !ReturnNotWorth(first, walk, now)) // 2-R3: a return is from another storey, never a wait on the arrival's
         {
             Returning = true;
             Returns++;
@@ -714,10 +1108,72 @@ public sealed class GroundTour : IGroundTour
     public void Prefer(IReadOnlyCollection<uint> wcids, string why)
     {
         ArgumentNullException.ThrowIfNull(wcids);
+        if (!_prefer.SetEquals(wcids))
+        {
+            EndCarrierErrand(); // m6-carrier-walk: another want (or none) is another errand
+            _carrierRestUntil = double.NaN;
+        }
+
         _prefer.Clear();
         _prefer.UnionWith(wcids);
         _preferWhy = why ?? string.Empty;
     }
+
+    /// <summary>The walks to the wanted trophy's carrier in the errand under way (<c>m6-carrier-walk</c>), 0 when none is.</summary>
+    public int CarrierWalks => _carrierWalks;
+
+    /// <summary>The carrier errands dropped by name because their walks stopped getting nearer (<c>m6-carrier-walk</c>).</summary>
+    public int CarrierDrops { get; private set; }
+
+    /// <summary>
+    /// <c>m6-carrier-walk</c> (run 11, 2026-11-21 14:48:17 to 18:24:33 UTC, the Tusker Barracks: 105 walks to the Guard Tusk carrier's slot 0x5A48011D, 619 s, none arrived). The carrier comes before every other offer, the timed
+    /// return included: the audit's rule is "before anything else while the tusk is not held" (cache/m6/sprint/leveling-audit.md 5.1), and the code had put the timed return first, so 27 of the run's 36 runs of carrier walks ended in a
+    /// timed return to the arrival's storey (z 0), from as near as 62 m, and the next run began again from z 0 (221 m). A fight on the way cuts a walk (66 by a target in reach, 3 by self-defence); the next walk goes on from where she
+    /// stands, numbered in the note, while it begins nearer than the nearest one before. <see cref="CarrierStallWalks"/> walks in a row that begin no nearer drop the errand by name: the carriers wait <see cref="FailedCellRestSeconds"/>
+    /// and the tour goes by its own order. A timed return under way gives way, named. Null when no carrier is offered (none known, or resting).
+    /// </summary>
+    private uint? CarrierWalk(uint from, double now)
+    {
+        if (now < _carrierRestUntil)
+        {
+            return null;
+        }
+
+        if (Carrier(from, now) is not { } cell)
+        {
+            EndCarrierErrand();
+            return null;
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        var metres = _metres(from, cell);
+        (_carrierBestBefore, _carrierStallsBefore) = (_carrierBest, _carrierStalls);
+        if (metres < _carrierBest - 1)
+        {
+            (_carrierBest, _carrierStalls) = (metres, 0);
+        }
+        else if (++_carrierStalls >= CarrierStallWalks)
+        {
+            CarrierDrops++;
+            _carrierRestUntil = now + FailedCellRestSeconds;
+            _log.Warn(LogCategory, string.Create(c, $"tour: the walk to the wanted trophy's carrier is dropped: {_carrierStalls} walks in a row began no nearer than {_carrierBest:0} m (this one {metres:0} m, to 0x{cell:X8}; {_carrierWalks} walks in this errand); the carriers wait {FailedCellRestSeconds:0} s and the tour goes by its own order (m6-carrier-walk)"));
+            EndCarrierErrand();
+            return null;
+        }
+
+        _carrierWalks++;
+        _carrierCounted = true;
+        if (Returning)
+        {
+            Returning = false;
+            _log.Info(LogCategory, $"tour: the timed return {Returns} gives way to the wanted trophy's carrier (m6-carrier-walk: the carrier before anything else while the item is not held)");
+        }
+
+        _note += string.Create(c, $"; carrier walk {_carrierWalks} of this errand, the nearest begun from {_carrierBest:0} m{(_carrierStalls > 0 ? $", {_carrierStalls} in a row no nearer" : string.Empty)} (m6-carrier-walk)");
+        return cell;
+    }
+
+    private void EndCarrierErrand() => (_carrierBest, _carrierWalks, _carrierStalls) = (double.PositiveInfinity, 0, 0);
 
     /// <summary>
     /// M6 audit: the wanted trophy's carrier (<see cref="Prefer"/>): the nearest living one the object table holds on an offerable cell, else the nearest standing hunted slot of one whose cell is offerable; null when none (the
@@ -974,7 +1430,7 @@ public sealed class GroundTour : IGroundTour
     /// (F5: a cell a leg arrived at is offered again only once one of its slots is due or a create is seen in it).
     /// </summary>
     private bool Offerable(uint cell, uint from, double now, bool allowHere = false, bool looked = true) =>
-        (allowHere || cell != from) && !_roundOffered.Contains(cell) && !(_failedAt.TryGetValue(cell, out var failed) && now - failed < FailedCellRestSeconds) && !(looked && LookedAt(cell, now));
+        (allowHere || cell != from) && !_roundOffered.Contains(cell) && !_worthAside.Contains(cell) &&!(_failedAt.TryGetValue(cell, out var failed) && now - failed < FailedCellRestSeconds) && !(looked && LookedAt(cell, now));
 
     private bool LookedAt(uint cell, double now)
     {

@@ -137,7 +137,7 @@ public enum UiDialogType : uint
     /// <summary>3: a message with OK (element 0x24, MessageDialog).</summary>
     Message = 3,
 
-    /// <summary>4: a text to type (element 0x28, TextInputDialog; the end-of-retail dats have no element 0x28, so none opens).</summary>
+    /// <summary>4: a text to type (element 0x28, TextInputDialog). Dead in retail: no caller sets property 0x8E to 4 and the end-of-retail layout has no element 0x28, so none opens (docs/retail-ui.md section 11).</summary>
     TextInput = 4,
 
     /// <summary>5: a text to type, with Cancel (element 0x2C, ConfirmationTextInputDialog).</summary>

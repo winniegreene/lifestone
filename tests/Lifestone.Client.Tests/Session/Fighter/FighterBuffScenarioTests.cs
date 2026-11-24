@@ -243,11 +243,11 @@ public sealed class FighterBuffScenarioTests
     {
         var t = new Rig(FighterTemplate.Melee);
         t.Swap.R.H.State.Self.Name = FighterTemplate.ArcherName;
-        var sends = t.Swap.R.H.Net.Sends.Count;
+        var sends = t.Swap.R.H.Net.SendsBesidesTheSetupQuery;
         var scenario = t.Scenario(endSession: true);
         Assert.Equal(ScenarioStatus.Failed, t.Run(scenario, maxSeconds: 30));
         Assert.Contains("not " + FighterTemplate.BrawlerName, scenario.Failure, StringComparison.Ordinal);
-        Assert.Equal(sends, t.Swap.R.H.Net.Sends.Count);
+        Assert.Equal(sends, t.Swap.R.H.Net.SendsBesidesTheSetupQuery);
 
         Assert.Throws<ArgumentException>(() => new BuffScenario(FighterTemplate.Hunter, t.Swap.Caster.Table, new BuffOptions(), t.Swap.R.H.Log));
     }

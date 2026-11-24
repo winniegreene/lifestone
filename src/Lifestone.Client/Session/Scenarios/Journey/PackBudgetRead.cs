@@ -137,7 +137,7 @@ internal static class PackBudgetRead
         }
 
         lines = Lines(state, ground, counters, suspended);
-        return PackBudgetRule.Plan(load.Capacity, MageLootThresholds.LoadLineOf(ground), load.Burden, saleBurden, lines, measure, ditch);
+        return PackBudgetRule.Plan(load.Capacity, MageLootThresholds.LoadLineOf(ground), load.Burden, saleBurden, lines, measure, ditch, counters?.KeptPotionAside == true ? 0 : Vitals.ManaWayOut.KeptManaPotions(state));
     }
 
     /// <summary>The drinks of a cut still over its cut keep when <paramref name="held"/> are held: the cut's count to sell, never more than what is held over the keep.</summary>
@@ -197,11 +197,12 @@ internal static class PackBudgetRead
     public static HashSet<uint> SurplusNow(GameState state, HuntingGround ground, IReadOnlyDictionary<uint, SpellInfo> spells, LogisticsCounters? counters, bool allFociHeld, long saleBurden, Func<uint, WorldObject, bool> offerable)
     {
         var surplus = new HashSet<uint>();
-        var ditch = StaminaDance.Covers(state, spells, out _);
+        var ditch = DrinkDitch.Now(state, spells, out _); // M6 sprint (m6-drinks-ditched): the rule's one read
         var memory = PackRoomMemory.For(state);
         var scratch = new List<uint>();
         var measure = memory.Measure(memory.VisitedAt, Wcids(ground), w => GearInventory.CountOf(state, scratch, w)); // the minutes are only the log's: no clock is asked here
-        bool Suspended(int i) => LineAt(ground, counters, i).Wcid is var wcid && ((allFociHeld && FociComponents.IsAccountOnly(wcid)) || (ditch && PackBudgetRule.DrinkBurdens.ContainsKey(wcid))); // LogisticsCounters.IsSuspended, from the facts
+        var kept = Vitals.ManaWayOut.KeptManaPotions(state) > 0 && counters?.KeptPotionAside != true;
+        bool Suspended(int i) => LineAt(ground, counters, i).Wcid is var wcid && ((allFociHeld && FociComponents.IsAccountOnly(wcid)) || (ditch && PackBudgetRule.DrinkBurdens.ContainsKey(wcid) && !(kept && wcid == FighterKit.ManaPotionWcid))); // LogisticsCounters.IsSuspended, from the facts
         if (Plan(state, ground, counters, Suspended, saleBurden, measure, ditch, out _) is not { } budget)
         {
             return surplus;

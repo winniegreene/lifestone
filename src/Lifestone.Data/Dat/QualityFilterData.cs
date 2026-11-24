@@ -4,9 +4,9 @@ using System.Collections.Frozen;
 namespace Lifestone.Data.Dat;
 
 /// <summary>
-/// The portal's quality filter that says which qualities a client keeps (<c>ACQualityFilter</c>, a portal file 0x0E01xxxx), of which the client asks one question here: may this secondary attribute (a vital) be
-/// enchanted (<c>ACQualityFilter::QueryAttribute2nd</c>, 11.6096 0x005CCBC0; <c>CEnchantmentRegistry::EnchantAttribute2nd</c> reaches it with <c>DBObj::GetByEnum</c> of the enum 0x10000002 of enum group 3 and the object type 0x1000000C).
-/// Immutable and safe from any thread.
+/// The portal's quality filter that says which qualities a client keeps (<c>ACQualityFilter</c>, a portal file 0x0E01xxxx), of which the client asks whether a quality may be enchanted: a secondary
+/// attribute (a vital; <c>ACQualityFilter::QueryAttribute2nd</c>, 11.6096 0x005CCBC0, from <c>CEnchantmentRegistry::EnchantAttribute2nd</c>) or an int (<c>QualityFilter::QueryInt</c>, from
+/// <c>CEnchantmentRegistry::EnchantInt</c> 0x00595710). Both reach it with <c>DBObj::GetByEnum</c> of the enum 0x10000002 of enum group 3 and the object type 0x1000000C. Immutable and safe from any thread.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,13 +23,16 @@ public sealed class QualityFilterData
     /// <summary>The enum group of the quality filters in the master map (the 3 retail passes to <c>DBObj::GetByEnum</c>).</summary>
     public static readonly EnumGroup QualityFilterGroup = new(3);
 
+    private readonly FrozenSet<uint> _ints;
     private readonly FrozenSet<uint> _attributes;
     private readonly FrozenSet<uint> _attribute2nds;
     private readonly FrozenSet<uint> _skills;
 
-    private QualityFilterData(uint dataId, uint[] attributes, uint[] attribute2nds, uint[] skills)
+    private QualityFilterData(uint dataId, uint[] ints, uint[] attributes, uint[] attribute2nds, uint[] skills)
     {
         DataId = dataId;
+        _ints = ints.ToFrozenSet();
+        IntIds = ints;
         _attributes = attributes.ToFrozenSet();
         _attribute2nds = attribute2nds.ToFrozenSet();
         _skills = skills.ToFrozenSet();
@@ -40,6 +43,9 @@ public sealed class QualityFilterData
 
     /// <summary>The file's id.</summary>
     public uint DataId { get; }
+
+    /// <summary>The int stat ids the filter keeps (the base filter's first list), in file order.</summary>
+    public IReadOnlyList<uint> IntIds { get; }
 
     /// <summary>The secondary attribute ids the filter keeps, in file order.</summary>
     public IReadOnlyList<uint> Attribute2ndIds { get; }
@@ -52,6 +58,9 @@ public sealed class QualityFilterData
 
     /// <summary><c>ACQualityFilter::QueryAttribute2nd</c>: true when the filter keeps the secondary attribute <paramref name="id"/> (a vital's id), false otherwise.</summary>
     public bool QueryAttribute2nd(uint id) => _attribute2nds.Contains(id);
+
+    /// <summary><c>QualityFilter::QueryInt</c>: true when the filter keeps the int stat <paramref name="id"/>.</summary>
+    public bool QueryInt(uint id) => _ints.Contains(id);
 
     /// <summary><c>ACQualityFilter::QueryAttribute</c>: true when the filter keeps the primary attribute <paramref name="id"/>.</summary>
     public bool QueryAttribute(uint id) => _attributes.Contains(id);
@@ -81,15 +90,17 @@ public sealed class QualityFilterData
             throw new InvalidDataException($"TODO(g4-quality-filter): the file id is 0x{id:X8}, not 0x{expectedId:X8}.");
         }
 
-        long baseIds = 0;
-        for (var i = 0; i < 8; i++)
+        var intCount = U32(raw, ref at);
+        long otherIds = 0;
+        for (var i = 1; i < 8; i++)
         {
-            baseIds += U32(raw, ref at);
+            otherIds += U32(raw, ref at);
         }
 
-        for (long i = 0; i < baseIds; i++)
+        var ints = List(raw, ref at, intCount);
+        for (long i = 0; i < otherIds; i++)
         {
-            U32(raw, ref at); // the base filter's int, bool, float, ... stat ids: not needed
+            U32(raw, ref at); // the base filter's int64, bool, float, DID, IID, string and position stat ids: not needed
         }
 
         var attributeCount = U32(raw, ref at);
@@ -99,7 +110,7 @@ public sealed class QualityFilterData
         var attribute2nds = List(raw, ref at, attribute2ndCount);
         var skills = List(raw, ref at, skillCount);
         return at == raw.Length
-            ? new QualityFilterData(id, attributes, attribute2nds, skills)
+            ? new QualityFilterData(id, ints, attributes, attribute2nds, skills)
             : throw new InvalidDataException($"TODO(g4-quality-filter): {raw.Length - at} bytes follow the filter's lists.");
     }
 

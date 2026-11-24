@@ -706,6 +706,10 @@ public static class AceWireWriters
             w.Write(health);
         });
 
+    /// <summary>GameEvent 0x0226 HouseStatus (<c>GameEventHouseStatus</c>): ACE's answer to a HouseQuery when no house is owned, with its default notice, WeenieError BadParam (0x0002).</summary>
+    public static byte[] HouseStatus(uint playerGuid, uint sequence, uint notice = 0x0002) =>
+        Event(playerGuid, sequence, 0x0226, w => w.Write(notice));
+
     // ---- The player's own state (N10) ----
 
     /// <summary>

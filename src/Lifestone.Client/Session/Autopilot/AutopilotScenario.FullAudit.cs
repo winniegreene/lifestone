@@ -27,6 +27,10 @@ public sealed partial class AutopilotScenario
     private RecoveryFixRun? _auditFix; // the caster's wield of the audit in progress (the recovery table's fix)
     private ActionHandle? _auditAction; // the close of a corpse or the magic mode the audit asked, in flight
     private uint _auditCloseGuid;
+    private ActionHandle? _auditTradeClose; // the close of an open secure trade the audit asked, in flight
+    private uint _auditTradePartner;
+    private bool _auditTradeChecked;
+    private double _auditPickWaitSince = double.NaN; // M6 sprint (m6-loot-close-after-pickup): the close of an open corpse waits for a pick-up of its item to be answered
     private int _auditModeBefore;
     private StartupAudit? _finished; // the audit that finished this frame, for the known state's arrow and the chat summary
 
@@ -156,37 +160,54 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// 4a (D145): an open vendor is closed (the client's own close: ACE has no close message), an open corpse or chest is closed (GameAction 0x0195), each checked closed after (D141); trade is named. Lines <c>vendor</c>,
-    /// <c>container</c>, <c>trade</c>.
+    /// 4a (D145): an open vendor is closed (the client's own close: ACE has no close message), an open corpse or chest is closed (GameAction 0x0195), an open secure trade is closed (CloseTradeNegotiations), each checked
+    /// closed after (D141). Lines <c>vendor</c>, <c>trade</c>, <c>container</c>.
     /// </summary>
     private ScenarioStatus? WindowsStep(IGameSessionView session, StartupAudit audit)
     {
         var state = session.State;
-        if (_auditAction is null)
+        if (_auditAction is null && state.Containers.Viewed is { IsGround: true } held && Fighter.PickUpGate.From(session.Actions, state, held.Guid) is var picking and not 0
+            && (double.IsNaN(_auditPickWaitSince) || _clock - _auditPickWaitSince < Fighter.CorpseLooter.DrainSeconds))
         {
-            audit.Windows = "none";
-            if (state.Vendor is { } vendor)
+            // M6 sprint (m6-loot-close-after-pickup): check before the close: a pick-up of its item is not answered yet; ACE would answer it "Source item not found!" after a close (run 12 2026-11-21 20:06:16.814 UTC)
+            if (double.IsNaN(_auditPickWaitSince))
             {
-                var who = state.Objects.TryGet(vendor.Vendor, out var v) && v.Name is { Length: > 0 } name ? $"'{name}' 0x{vendor.Vendor:X8}" : $"0x{vendor.Vendor:X8}";
-                session.CloseVendorWindow();
-                if (state.Vendor is null)
-                {
-                    audit.Windows = "vendor-closed";
-                    audit.Note("vendor window closed");
-                    _log.Info(LogCategory, StartupAudit.Line("vendor", $"{who} open", "closed (the client's own close: ACE has no close message, gmVendorUI::RecvNotice_CloseVendor 0x004C0F40); after: no vendor open"));
-                }
-                else
-                {
-                    audit.Windows = "gap";
-                    _log.Warn(LogCategory, StartupAudit.Line("vendor", $"{who} open", "close asked; after: still open: gap: the next vendor's stock replaces it (another vendor's 0062 closes it) and walking away closes it"));
-                }
-            }
-            else
-            {
-                _log.Info(LogCategory, StartupAudit.Line("vendor", "none open", "none"));
+                _auditPickWaitSince = _clock;
+                _log.Info(LogCategory, StartupAudit.Line("container", string.Create(CultureInfo.InvariantCulture, $"0x{held.Guid:X8} open with the pick-up of 0x{picking:X8} not answered yet"), string.Create(CultureInfo.InvariantCulture, $"the close waits for its answer (up to {Fighter.CorpseLooter.DrainSeconds:0} s; m6-loot-close-after-pickup)")));
             }
 
-            _log.Info(LogCategory, StartupAudit.Line("trade", "the client keeps no trade window (single-player: no other player to trade with)", "none: TODO(m6-trade-window)"));
+            return ScenarioStatus.Running;
+        }
+
+        _auditPickWaitSince = double.NaN;
+        if (_auditAction is null && !_auditTradeChecked && _auditTradeClose is not null)
+        {
+            return TradeCloseChecked(state, audit);
+        }
+
+        if (_auditAction is null)
+        {
+            if (!_auditTradeChecked)
+            {
+                audit.Windows = "none";
+                VendorClosed(session, audit);
+                if (state.Trade.IsOpen)
+                {
+                    // The secure trade (GameState.Trade): an open trade is closed before the fight and checked closed after (D141).
+                    _auditTradePartner = state.Trade.Partner;
+                    _auditTradeClose = session.Actions.CloseTrade(ActionSource.Automation);
+                    if (audit.BeginWait(StartupAudit.WaitWindows, _clock))
+                    {
+                        _log.Info(LogCategory, StartupAudit.WaitLine(StartupAudit.WaitWindows, string.Create(CultureInfo.InvariantCulture, $"the close of the trade with 0x{_auditTradePartner:X8} is in flight: {_auditTradeClose.Summary}")));
+                    }
+
+                    return ScenarioStatus.Running;
+                }
+
+                _log.Info(LogCategory, StartupAudit.Line("trade", "none open", "none"));
+                _auditTradeChecked = true;
+            }
+
             if (state.Containers.Viewed is { IsGround: true } open)
             {
                 _auditCloseGuid = open.Guid;
@@ -200,7 +221,7 @@ public sealed partial class AutopilotScenario
             }
 
             _log.Info(LogCategory, StartupAudit.Line("container", "no corpse or chest open", "none"));
-            audit.WindowsDone = true;
+            WindowsChecked(audit);
             return null;
         }
 
@@ -226,8 +247,74 @@ public sealed partial class AutopilotScenario
 
         _auditAction = null;
         audit.EndWait();
-        audit.WindowsDone = true;
+        WindowsChecked(audit);
         return null;
+    }
+
+    /// <summary>The audit's windows are done: the trade check starts afresh at the next audit.</summary>
+    private void WindowsChecked(StartupAudit audit)
+    {
+        audit.WindowsDone = true;
+        _auditTradeChecked = false;
+        _auditTradeClose = null;
+    }
+
+    /// <summary>An open vendor is closed (the client's own close) and checked closed after. Line <c>vendor</c>.</summary>
+    private void VendorClosed(IGameSessionView session, StartupAudit audit)
+    {
+        var state = session.State;
+        if (state.Vendor is { } vendor)
+        {
+            var who = state.Objects.TryGet(vendor.Vendor, out var v) && v.Name is { Length: > 0 } name ? $"'{name}' 0x{vendor.Vendor:X8}" : $"0x{vendor.Vendor:X8}";
+            session.CloseVendorWindow();
+            if (state.Vendor is null)
+            {
+                audit.Windows = "vendor-closed";
+                audit.Note("vendor window closed");
+                _log.Info(LogCategory, StartupAudit.Line("vendor", $"{who} open", "closed (the client's own close: ACE has no close message, gmVendorUI::RecvNotice_CloseVendor 0x004C0F40); after: no vendor open"));
+            }
+            else
+            {
+                audit.Windows = "gap";
+                _log.Warn(LogCategory, StartupAudit.Line("vendor", $"{who} open", "close asked; after: still open: gap: the next vendor's stock replaces it (another vendor's 0062 closes it) and walking away closes it"));
+            }
+        }
+        else
+        {
+            _log.Info(LogCategory, StartupAudit.Line("vendor", "none open", "none"));
+        }
+    }
+
+    /// <summary>
+    /// The close of an open trade, checked after (D141): ACE answers a CloseTradeNegotiations with CloseTrade, except during its 0.5 s finalize (<c>HandleActionCloseTradeNegotiations</c> returns while
+    /// <c>TradeTransferInProgress</c>, Player_Trade.cs 104) and with the partner offline (<c>GameActionCloseTradeNegotiations</c> sends nothing), so the trade can stay open: a named gap. Line <c>trade</c>.
+    /// </summary>
+    private ScenarioStatus? TradeCloseChecked(GameState state, StartupAudit audit)
+    {
+        var close = _auditTradeClose!;
+        if (close.Outcome is null && _clock - audit.WaitStartedAt <= StartupAudit.FixActionSeconds)
+        {
+            return ScenarioStatus.Running;
+        }
+
+        var answer = close.Outcome is { } o ? o.Kind + (o.Detail is null ? string.Empty : " (" + o.Detail + ")") : string.Create(CultureInfo.InvariantCulture, $"no answer within {StartupAudit.FixActionSeconds:0} s");
+        var what = string.Create(CultureInfo.InvariantCulture, $"a trade with 0x{_auditTradePartner:X8} open");
+        if (!state.Trade.IsOpen)
+        {
+            audit.Windows = audit.Windows == "none" ? "trade-closed" : audit.Windows + "+trade-closed";
+            audit.Note("open trade closed");
+            _log.Info(LogCategory, StartupAudit.Line("trade", what, $"closed (CloseTradeNegotiations): {answer}; after: no trade open"));
+        }
+        else
+        {
+            audit.Windows = "gap";
+            _log.Warn(LogCategory, StartupAudit.Line("trade", what, $"close asked: {answer}; after: still open: gap: ACE ignores a close during its 0.5 s finalize and answers nothing with the partner offline"));
+        }
+
+        _auditTradeClose = null;
+        _auditTradeChecked = true;
+        audit.EndWait();
+        return ScenarioStatus.Running;
     }
 
     /// <summary>
@@ -394,9 +481,8 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// M6 14 (<c>m6-lore-spend</c>; the owner, 2026-11-14: her experience spend raises Arcane Lore when gear she holds needs it): what the experience spends read for the Arcane Lore rule (the level-up spend's, the trip's through
-    /// <c>JourneyFacts.LoreSpend</c>): every armour, clothing and jewellery piece in her packs judged by the resupply's last wear pick (<c>JourneyFacts.WearJudge</c>, the terms of her at that visit) on her numbers now, those her Arcane Lore alone
-    /// keeps dark with the pick's verdict at their ItemDifficulty; her standing lore (<see cref="StandingLore"/>: what ACE reads at the wield, the bot's lines counted while its stop applies); her rate. Null while no session is held.
+    /// What the experience spends read for the Arcane Lore rule (the level-up spend's, the trip's through <c>JourneyFacts.LoreSpend</c>): <see cref="LoreSpend.Facts"/> over her packs, her worn pieces, the trip's last wear pick
+    /// (<c>JourneyFacts.WearJudge</c>) or the loot step's judge on this ground, and her rate. Null while no session is held.
     /// </summary>
     private LoreSpendFacts? LadderLoreFacts()
     {
@@ -406,19 +492,30 @@ public sealed partial class AutopilotScenario
         }
 
         var state = session.State;
-        var q = state.Self.Qualities;
-        var standing = StandingLore.OwnOf(q, state.Self.Spellbook.Knows, out var loreWhy); // M6 14 own lore (the owner, 2026-11-17): her gear's lore is read on her own buffs; the bot's lines lapse
         var (rate, rateWhy) = MeasuredXpPerHour();
-        if (_context.Facts.WearJudge is not { Wear: { } terms } judge)
+        var ground = _ground;
+        return LoreSpend.Facts(state.Self.Qualities, state.Self.Spellbook.Knows, WearPick(), () => Quartermaster.Wardrobe.For(state).JudgeWithTerms(ground, _context.Spells, out _), LoreSpend.HeldPieces(state), SelfEquipJudge.Worn(state), rate, rateWhy);
+    }
+
+    /// <summary>
+    /// What the experience spends read for the run-speed rule (the level-up spend's, the trip's through <c>JourneyFacts.RunSpend</c>): her walking share from the <c>[ladder]</c> lines' clock (<see cref="RunSpend.MeasuredWalk"/>), her rate,
+    /// the resupply's last wear pick's terms on her numbers now (as the Arcane Lore rule weighs the magic skills), the bot's stop and her book. Null while no session is held.
+    /// </summary>
+    private RunSpendFacts? LadderRunFacts()
+    {
+        if (_session is not { } session)
         {
-            return new LoreSpendFacts([], standing, loreWhy + "; no wear pick is held yet this run (a visit's gear phase makes it): no piece is read", null, null, rate, rateWhy);
+            return null;
         }
 
-        var skills = new QualitiesSkills(q);
-        var worn = SelfEquipJudge.Worn(state);
-        var wants = LoreSpend.Wants(judge, LoreSpend.HeldPieces(state), worn, skills).Concat(LoreSpend.WornWants(judge, worn, skills)).ToList(); // M6 14 own lore: the worn pieces whose spells are off too
-        return new LoreSpendFacts(wants, standing, loreWhy, judge.Context(skills), terms, rate, rateWhy);
+        var state = session.State;
+        var walk = RunSpend.MeasuredWalk(_walkTotalSeconds, _walkRatedTotal, _walkWindowSeconds, _walkCycleSeconds, _walkRatedCycle, _cyclePriorSeconds + Math.Max(0, _clock - _cycleStart), out var walkWhy);
+        var (rate, rateWhy) = MeasuredXpPerHour();
+        return new RunSpendFacts(walk, walkWhy, rate, rateWhy, WearPick(), BuffBotApplies(), state.Self.Spellbook.Knows);
     }
+
+    /// <summary>The resupply's last wear pick, with the terms of her at that visit (<c>JourneyFacts.WearJudge</c>), or null before a visit's gear phase: what the spend's rules weigh her magic skills and her held pieces by.</summary>
+    private SelfEquipJudge? WearPick() => _context.Facts.WearJudge;
 
     /// <summary>
     /// M6 14 (<c>m6-caster-spend</c>): her measured experience an hour: the run's experience counted by the fights (the cycles closed, a resumed run's checkpoint totals among them, and the open cycle) over the run's seconds; null with none
@@ -427,7 +524,7 @@ public sealed partial class AutopilotScenario
     private (double? Rate, string Why) MeasuredXpPerHour()
     {
         var xp = _total.Xp + _tally.Xp;
-        var seconds = _total.Seconds + Math.Max(0, _clock - _cycleStart);
+        var seconds = _total.Seconds + _cyclePriorSeconds + Math.Max(0, _clock - _cycleStart); // m6-ladder-clocks
         return xp > 0 && seconds > 0
             ? (xp * 3600.0 / seconds, string.Create(CultureInfo.InvariantCulture, $"her rate this run: {xp:N0} experience in {seconds / 3600.0:0.00} h"))
             : (null, string.Create(CultureInfo.InvariantCulture, $"no rate is measured yet ({xp:N0} experience counted in {seconds / 3600.0:0.00} h this run)"));

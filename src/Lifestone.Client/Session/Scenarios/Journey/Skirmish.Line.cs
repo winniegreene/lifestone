@@ -1,0 +1,231 @@
+using System.Globalization;
+using System.Numerics;
+using Lifestone.Client.Navigation;
+using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.World;
+using Lifestone.Data.Magic;
+using Lifestone.Data.World;
+
+namespace Lifestone.Client.Session.Scenarios.Journey;
+
+/// <summary>
+/// The line before a bolt (docs/session.md section 215). Before each War Magic bolt the skirmish asks the session's shot check (<see cref="IShotCheck"/>). Clear, or no answer: the bolt is cast, and the bolts that come to nothing
+/// stay the backstop (<c>Skirmish.LifeStrike.cs</c>). Blocked: once a target in a fight-back she steps to a spot with a line (<see cref="LineSpot"/>) and the loop reads everything again; blocked again, or no step possible, the bolt
+/// is given up before it is paid for and Life Magic takes that one cast. The verdict is the line's, read from where both stood: it is read again before the next cast at the target.
+/// </summary>
+internal sealed partial class Skirmish
+{
+    /// <summary>The rings round her the step for a line probes, nearest first, in metres (Lifestone's own).</summary>
+    internal static readonly float[] LineStepRadii = [3f, 6f, 10f];
+
+    /// <summary>The directions probed on each ring (Lifestone's own: every 45 degrees, as the hunting fight's sidestep).</summary>
+    internal const int LineStepDirections = 8;
+
+    /// <summary>The bound of one step for a line, in seconds (Lifestone's own).</summary>
+    internal const double LineStepSeconds = 15;
+
+    private readonly ShotLedger _lineShots = new(text => host.Log(text));
+    private readonly HashSet<uint> _lineStepped = [];
+    private readonly HashSet<uint> _serverNoLine = [];
+    private uint _lineGaveUp;
+    private double _lineSeconds;
+    private string _lineWhy = string.Empty;
+
+    /// <summary>The bolts the shot check kept her from paying for, and the checks that called a line clear that a bolt then did not cross (the ledger's fields).</summary>
+    internal string LineFields => _lineShots.Fields;
+
+    /// <summary>The steps for a line this skirmish walked (report-only).</summary>
+    internal int LineSteps { get; private set; }
+
+    /// <summary>The seconds of the dance under fire and of the steps for a line: neither counts against an attacker's timers.</summary>
+    private double ExcusedSeconds => _fireSeconds + _lineSeconds;
+
+    /// <summary>
+    /// True when a bolt of <paramref name="spell"/> at <paramref name="guid"/> has no line: the server let no bolt fly at it from where she stands (<see cref="ServerStoppedBolt"/>), or the shot check finds it blocked. The reason
+    /// is kept for the line that follows. Indoors as outdoors: every host of the skirmish asks it before every War Magic bolt.
+    /// </summary>
+    private bool LineBlocked(uint guid, string name, SpellInfo spell)
+    {
+        if (_serverNoLine.Contains(guid))
+        {
+            _lineWhy = "the server let her last bolt at it from here fly nowhere (no projectile)";
+            return true;
+        }
+
+        var verdict = _lineShots.Before(S.Actions.Shots, S, spell.Id, guid, name);
+        _lineWhy = verdict.Why;
+        return verdict.Answer == ShotAnswer.Blocked;
+    }
+
+    /// <summary>
+    /// True when the shot check called the bolt at <paramref name="target"/> clear and the server ended it with its no-effect (UseDone 0 with no projectile) while it lives and no line of hers named it since <paramref name="chatMark"/>:
+    /// ACE's launch test met the world, so there is no line from where she stands. Only over a check's Clear: with no check, or none run (at arm's length), the old backstop stands (the bolts that come to nothing). The quest steps' own
+    /// fight reads the same end the same way (<c>QuestStepLeg.cs</c>).
+    /// </summary>
+    private bool ServerStoppedBolt(ActionHandle? cast, uint target, long chatMark) =>
+        _lineShots.CalledClear(target) && cast?.Outcome is { Kind: ActionOutcomeKind.ServerError, Reason: ActionReason.NoEffect } && Alive(target) && BoltLine(chatMark, out _) is null;
+
+    /// <summary>A bolt at <paramref name="guid"/> has no line: the step for one, once a target in a fight-back, else its bolts given up for Life Magic.</summary>
+    private IEnumerable<ActionHandle?> AnswerNoLine(uint guid, string name, uint wcid, SpellInfo spell, bool retreating)
+    {
+        var c = CultureInfo.InvariantCulture;
+        string giveUp;
+        if (retreating)
+        {
+            giveUp = "she does not step aside for a line on the walk back";
+        }
+        else if (!_lineStepped.Add(guid))
+        {
+            giveUp = "she has already stepped once for a line to it in this fight-back";
+        }
+        else
+        {
+            var reach = SpellReach(spell);
+            if (FindLineSpot(guid, wcid, reach - JourneyTravel.ToleranceMetres, out var spotWhy) is { } spot)
+            {
+                Log(string.Create(c, $"fight-back: no clear line to '{name}' 0x{guid:X8} ({_lineWhy}): she steps to 0x{spot.CellId:X8} [{spot.Frame.Origin.X:0.#} {spot.Frame.Origin.Y:0.#} {spot.Frame.Origin.Z:0.#}], {spotWhy}, within {spell.Name}'s range {reach:0.#} m less the walk's tolerance {JourneyTravel.ToleranceMetres:0.#} m"));
+                var result = new LineStepResult();
+                var at = S.Clock.Now;
+                foreach (var h in host.StepForLine(spot, $"a clear line to '{name}'", LineStepSeconds, result))
+                {
+                    yield return h;
+                }
+
+                var took = S.Clock.Now - at;
+                _lineSeconds += took;
+                LineSteps++;
+                if (result.Failure is null)
+                {
+                    _serverNoLine.Remove(guid); // a new place: the check is asked again from it
+                }
+
+                Log(result.Failure is null
+                    ? string.Create(c, $"fight-back: the step for a line to '{name}' 0x{guid:X8} arrived in {took:0.0} s; the line is checked again before the bolt")
+                    : string.Create(c, $"fight-back: the step for a line to '{name}' 0x{guid:X8} did not arrive in {took:0.0} s ({result.Failure}); the line is checked again from where she stands"));
+                yield break;
+            }
+
+            giveUp = "no spot round her has one: " + spotWhy;
+        }
+
+        _lineGaveUp = guid;
+        Log(string.Create(c, $"fight-back: no clear line to '{name}' 0x{guid:X8} ({_lineWhy}) and {giveUp}: the bolt is given up before it is paid for, and Life Magic takes this cast; the line is read again before the next cast at it"));
+    }
+
+    /// <summary>True when the line just read at <paramref name="guid"/> gave its bolt up (<see cref="AnswerNoLine"/>); the verdict is spent by this read, whatever the target (docs/session.md section 215, "The verdict is the line's").</summary>
+    private bool TakeLineGaveUp(uint guid)
+    {
+        var gaveUp = _lineGaveUp == guid;
+        _lineGaveUp = 0;
+        return gaveUp;
+    }
+
+    /// <summary>
+    /// The hosts' step for a line (<see cref="ISkirmishHost.StepForLine"/>): a point walk through the journey's travel seam, stepped each frame, stopped at <paramref name="maxSeconds"/>; a failure is written to
+    /// <paramref name="result"/>, never thrown.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="travel">The journey's travel seam.</param>
+    /// <param name="log">The host's log.</param>
+    /// <param name="to">The spot as a destination.</param>
+    /// <param name="why">The walk in words.</param>
+    /// <param name="maxSeconds">The bound.</param>
+    /// <param name="result">Why the walk did not arrive.</param>
+    internal static IEnumerable<ActionHandle?> WalkForLine(IGameSessionView session, IJourneyTravel travel, Action<string> log, TeleportDestination to, string why, double maxSeconds, LineStepResult result)
+    {
+        result.Failure = null;
+        var until = session.Clock.Now + maxSeconds;
+        using var leg = travel.GoTo(session, new TravelRequest(to, TravelPurpose.Cell), session.Clock.Now);
+        log($"step for a line: {why}: a walk to {to.Name}");
+        TravelStatus status;
+        while ((status = leg.Step(session, session.Clock.Now)) == TravelStatus.Running)
+        {
+            if (session.Clock.Now > until)
+            {
+                result.Failure = string.Create(CultureInfo.InvariantCulture, $"not there within the step's bound {maxSeconds:0} s");
+                yield break;
+            }
+
+            yield return null;
+        }
+
+        if (status != TravelStatus.Arrived)
+        {
+            result.Failure = leg.Failure ?? "the walk failed with no reason given";
+        }
+    }
+
+    /// <summary>The spot for the step (<see cref="LineSpot"/>) on the live world, or null with why none.</summary>
+    private CellFrame? FindLineSpot(uint guid, uint wcid, double range, out string why)
+    {
+        var shots = S.Actions.Shots;
+        if (shots?.ReachWorld(S) is not { } world)
+        {
+            why = "no physics world to test a spot's line";
+            return null;
+        }
+
+        // the target where the shot check aims (PhysicsShotCheck: the server's last report of it, as ACE's own launch test aims at its body there), not where its body is drawn: a hovering creature's drawn place jumps
+        if (host.WhereSheStands() is not { } here || !S.State.Objects.TryGet(guid, out var o) || o.Position is not { } it)
+        {
+            why = "her position or its is not known";
+            return null;
+        }
+
+        if (!LandDefs.IsOutdoorCell(here.CellId))
+        {
+            why = string.Create(CultureInfo.InvariantCulture, $"TODO(m6-line-step-indoor): she stands indoors (0x{here.CellId:X8}) and the spot search reads the outdoor ground only");
+            return null;
+        }
+
+        return LineSpot(here, it, range, (from, step) => shots.GroundAt(in from, step), (spot, target) => world.Clear(in spot, in target, wcid), out why);
+    }
+
+    /// <summary>
+    /// The nearest spot round <paramref name="here"/> with a clear line to <paramref name="target"/>: the points on <see cref="LineStepRadii"/>, <see cref="LineStepDirections"/> to a ring, nearest ring first, each placed on the ground
+    /// by <paramref name="ground"/> (null: no ground there), within <paramref name="range"/> metres of the target (planar, as ACE measures a spell's range) and clear by <paramref name="clear"/>. Null with why none.
+    /// </summary>
+    /// <param name="here">Her feet.</param>
+    /// <param name="target">The target's feet.</param>
+    /// <param name="range">The farthest a spot may stand from the target, in metres.</param>
+    /// <param name="ground">The ground at an offset from a point, or null.</param>
+    /// <param name="clear">Whether a bolt from the first point flies clear to a body at the second.</param>
+    /// <param name="why">The chosen spot, or why none, in words.</param>
+    internal static CellFrame? LineSpot(CellFrame here, CellFrame target, double range, Func<CellFrame, Vector2, CellFrame?> ground, Func<CellFrame, CellFrame, bool> clear, out string why)
+    {
+        var goal = target.ToGlobal();
+        var (probed, onGround, swept) = (0, 0, 0);
+        foreach (var radius in LineStepRadii)
+        {
+            for (var k = 0; k < LineStepDirections; k++)
+            {
+                var angle = k * 2 * Math.PI / LineStepDirections;
+                probed++;
+                if (ground(here, new Vector2((float)(Math.Cos(angle) * radius), (float)(Math.Sin(angle) * radius))) is not { } spot)
+                {
+                    continue;
+                }
+
+                onGround++;
+                var g = spot.ToGlobal();
+                var (dx, dy) = (g.X - goal.X, g.Y - goal.Y);
+                var planar = Math.Sqrt((dx * dx) + (dy * dy));
+                if (planar > range)
+                {
+                    continue;
+                }
+
+                swept++;
+                if (clear(spot, target))
+                {
+                    why = string.Create(CultureInfo.InvariantCulture, $"{radius:0.#} m from her and {planar:0.0} m from it, with a clear line ({swept} line(s) swept)");
+                    return spot;
+                }
+            }
+        }
+
+        why = string.Create(CultureInfo.InvariantCulture, $"none of the {probed} point(s) within {LineStepRadii[^1]:0.#} m of her has a clear line within {range:0.#} m of it ({onGround} on the ground, {swept} line(s) swept)");
+        return null;
+    }
+}

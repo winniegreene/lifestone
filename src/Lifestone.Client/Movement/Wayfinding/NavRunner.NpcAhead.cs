@@ -42,11 +42,12 @@ public sealed partial class NavRunner
 
         _nextNpcAheadCheck = now + CreatureRefreshSeconds;
         _npcAhead.Refresh(feed, here.Global, CreatureLookAheadMetres + NpcBodies.RouteMetres, goal.Guid ?? 0, goal.Point.Global, _paths.Map);
-        var seen = _npcAhead.Seen;
-        for (var i = 0; i < seen.Count; i++)
+        for (var i = 0; i < _npcAhead.Seen.Count + _npcAhead.SeenIndoor.Count; i++)
         {
-            var body = seen[i];
-            if (_npcs.IsStamped(body.Guid) || _npcReplannedFor.Contains(body.Guid) || !RouteMeetsBody(route, s, body))
+            // M6 sprint (solid objects): a body in a room the last plan did not keep off is one too, met at its storey
+            var indoor = i >= _npcAhead.Seen.Count;
+            var body = indoor ? _npcAhead.SeenIndoor[i - _npcAhead.Seen.Count] : _npcAhead.Seen[i];
+            if ((indoor ? _npcs.IsKeptIndoor(body.Guid) : _npcs.IsStamped(body.Guid)) || _npcReplannedFor.Contains(body.Guid) || !RouteMeetsBody(route, s, body, indoor))
             {
                 continue;
             }
@@ -69,7 +70,7 @@ public sealed partial class NavRunner
     }
 
     /// <summary>Whether the route's next <see cref="CreatureLookAheadMetres"/> from <paramref name="s"/> passes within <paramref name="body"/>'s disc, less the graze <see cref="NpcBodies.MeetSlackMetres"/> the plan allows.</summary>
-    private static bool RouteMeetsBody(NavRoute route, float s, in NavBody body)
+    private static bool RouteMeetsBody(NavRoute route, float s, in NavBody body, bool atStorey = false)
     {
         var reach = NpcBodies.DiscRadius(body.Radius) - NpcBodies.MeetSlackMetres;
         var end = s + CreatureLookAheadMetres;
@@ -82,7 +83,8 @@ public sealed partial class NavRunner
             }
 
             var to = route.ArcLengthAt(i) > end ? route.PointAt(end) : route.Vertices[i];
-            if (NpcBodies.SegmentDistance(body.Centre, from.Global, to.Global) <= reach)
+            var storey = !atStorey || NpcBodies.SharesHeight(body.Centre, body.Z, body.Height, reach, from.Global, from.Z, to.Global, to.Z); // a room's body under or over this leg is not met
+            if (storey && NpcBodies.SegmentDistance(body.Centre, from.Global, to.Global) <= reach)
             {
                 return true;
             }

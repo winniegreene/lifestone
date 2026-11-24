@@ -387,6 +387,47 @@ public sealed class UiWidgetTests
         Assert.Contains(scene.Messages, m => m.ElementId == 0x50 && m.MessageId == UiMessageIds.MenuSelection && ReferenceEquals(m.Item, control.GetItem(1)));
     }
 
+    [Fact]
+    public void A_menu_row_replaced_keeps_its_selection_with_one_broadcast_and_a_flush_empties_the_menu()
+    {
+        // UIElement_Menu::ReplaceTextItem (11.6096 0x0046D420) and Flush (0x0046CE20), retail-gap S12 (the books page's page menu).
+        var popup = UiDescs.Element(0x60, F, 0, 0, 100, 60, layout: 0x21000003, children:
+        [
+            UiDescs.Element(0x61, UiClassIds.ListBox, 0, 0, 100, 60, layout: 0x21000003),
+        ]);
+        var item = UiDescs.Element(0x62, UiClassIds.Text, 0, 0, 100, 20, layout: 0x21000003);
+        var menu = UiDescs.Element(0x50, UiClassIds.Menu, 10, 10, 100, 20, properties:
+        [
+            new UiDataIdProperty(UiPropertyIds.MenuPopupLayout, 0x21000003),
+            new UiDataIdProperty(UiPropertyIds.MenuTextItemLayout, 0x21000003),
+            new UiEnumProperty(UiPropertyIds.MenuPopup, 0x60),
+            new UiEnumProperty(UiPropertyIds.MenuListbox, 0x61),
+            new UiEnumProperty(UiPropertyIds.MenuTextItem, 0x62),
+            new UiEnumProperty(UiPropertyIds.MenuSelectionDisplay, 0x63),
+        ], children: [UiDescs.Element(0x63, UiClassIds.Text, 0, 0, 100, 20)]);
+        var scene = new UiScene([menu], extraLayouts: [UiDescs.Layout(0x21000003, 800, 600, popup, item)]);
+        var control = scene.Get<UiMenu>(0x50);
+        control.InsertTextItem(UiStringRef.FromLiteral("One"), 0);
+        control.InsertTextItem(UiStringRef.FromLiteral("Two"), 1);
+        control.SetSelectedItem(control.GetItem(1), broadcast: false);
+        var before = scene.Count(0x50, UiMessageIds.MenuSelection);
+
+        var unselected = control.ReplaceTextItem(UiStringRef.FromLiteral("Uno"), 0);
+        Assert.Equal("Uno", unselected!.Text);
+        Assert.Equal(before, scene.Count(0x50, UiMessageIds.MenuSelection)); // not the selected row: no broadcast
+
+        var selected = control.ReplaceTextItem(UiStringRef.FromLiteral("Dos"), 1);
+        Assert.Equal(2, control.ItemCount);
+        Assert.Same(selected, control.GetItem(1));
+        Assert.Equal(1, control.SelectedIndex);
+        Assert.Equal(before + 1, scene.Count(0x50, UiMessageIds.MenuSelection)); // one MenuSelection, through the list box's select
+        Assert.Equal("Dos", scene.Get<UiTextElement>(0x63).Text);
+
+        control.Flush();
+        Assert.Equal(0, control.ItemCount);
+        Assert.Equal(-1, control.SelectedIndex);
+    }
+
     // ---------------------------------------------------------------- Group box, drag bar, viewport, browser
 
     [Fact]

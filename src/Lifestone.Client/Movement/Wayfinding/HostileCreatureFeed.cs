@@ -5,6 +5,8 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Models;
+using Lifestone.Data.Physics.Geometry;
+using Lifestone.Data.Physics.Objects;
 
 namespace Lifestone.Client.Movement.Wayfinding;
 
@@ -80,7 +82,7 @@ public sealed class HostileCreatureFeed(WorldObjectTable objects, uint self, ILo
             var walk = _objects.WalkAwareness;
             var kept = walk.Kept(wcid, o.Name, pinned, own, log);
             walk.Seen(o.Guid, wcid, o.Name, Vector2.Distance(centre, from), NavCreatures.AggroRadius(pinned, body), NavCreatures.AggroRadius(own, body));
-            into.Add(new NavCreature(o.Guid, centre, NavCreatures.AggroRadius(kept, body), o.Position!.Value.Origin.Z)); // its height too, for a room route's storey band (M5 2 fix F2)
+            into.Add(new NavCreature(o.Guid, centre, NavCreatures.AggroRadius(kept, body), o.Position!.Value.Origin.Z, walk.WeightOf(o.Guid))); // its height too, for a room route's storey band (M5 2 fix F2); its weight on the walker's cost
         }
     }
 
@@ -133,7 +135,76 @@ public sealed class SetupShapes(DatSet dats)
     public const float WalkingHeightMetres = 2f;
 
     private readonly DatSet _dats = dats ?? throw new ArgumentNullException(nameof(dats));
-    private readonly Dictionary<uint, (float? Radius, float? Shape)> _cache = [];
+    private readonly Dictionary<uint, (float? Radius, float? Shape, float? Height)> _cache = [];
+    private readonly Dictionary<uint, float?> _objectCache = [];
+    private PhysicsGeometryLibrary? _geometry;
+
+    /// <summary>
+    /// M6 sprint (solid objects, 2026-11-21): the radius of what the player's physics meets of an object (no creature) at walking height, unscaled, or null when it meets nothing there. Retail tests an object's physics
+    /// BSP when its Setup has one and its cylinders and spheres only when it has none (<c>CPhysicsObj::FindObjCollisions</c>, 11.6096 0x0050FB20; ACE @95ef426d PhysicsObj.cs:412-416), so: the farthest reach from the
+    /// Setup's axis of its parts' physics polygons that span the walking band (above <see cref="Lifestone.Client.Movement.Wayfinding.NavBuildOptions.DecalHeight"/>, below <see cref="WalkingHeightMetres"/>), each part at
+    /// its rest frame, for a Setup with a physics BSP; else <see cref="ShapeRadius"/>. A signpost (Setup 0x020006E7, two cylinders) is its posts' reach, the well 0x02000180 its cylinder's (0.625 m).
+    /// </summary>
+    /// <param name="id">The Setup id.</param>
+    public float? ObjectShapeRadius(uint id)
+    {
+        if (_objectCache.TryGetValue(id, out var cached))
+        {
+            return cached;
+        }
+
+        PhysicsSetup? setup;
+        try
+        {
+            setup = PhysicsSetup.Load(_dats, id, _geometry ??= new PhysicsGeometryLibrary(_dats));
+        }
+        catch (InvalidDataException)
+        {
+            setup = null; // a malformed Setup: the player's physics gets no object from it either (ServerObjectPhysicsHost.GetSetup)
+        }
+
+        return _objectCache[id] = setup is null ? null : setup.HasPhysicsBsp ? BspReachOf(setup) : ShapeRadius(id);
+    }
+
+    /// <summary>The farthest reach from the Setup's axis of its parts' physics polygons that span the walking band, or null when none does.</summary>
+    /// <param name="setup">The Setup's physics.</param>
+    public static float? BspReachOf(PhysicsSetup setup)
+    {
+        ArgumentNullException.ThrowIfNull(setup);
+        var low = NavBuildOptions.Default.DecalHeight;
+        float? reach = null;
+        foreach (var part in setup.Parts)
+        {
+            if (part.Shape.Physics is not { } physics)
+            {
+                continue;
+            }
+
+            foreach (var polygon in physics.Polygons)
+            {
+                float zLow = float.MaxValue, zHigh = float.MinValue;
+                foreach (var v in polygon.Vertices)
+                {
+                    var z = part.RestFrame.LocalToGlobal(v * part.DefaultScale).Z;
+                    zLow = MathF.Min(zLow, z);
+                    zHigh = MathF.Max(zHigh, z);
+                }
+
+                if (zHigh <= low || zLow >= WalkingHeightMetres)
+                {
+                    continue; // wholly under the walking band (a floor plate) or over it (a lintel)
+                }
+
+                foreach (var v in polygon.Vertices)
+                {
+                    var w = part.RestFrame.LocalToGlobal(v * part.DefaultScale);
+                    reach = MathF.Max(reach ?? 0f, new Vector2(w.X, w.Y).Length());
+                }
+            }
+        }
+
+        return reach is > 0f ? reach : null;
+    }
 
     /// <summary>The Setup's radius (<c>CSetup::radius</c>), or null for a Setup not in the dats.</summary>
     /// <param name="id">The Setup id.</param>
@@ -147,11 +218,15 @@ public sealed class SetupShapes(DatSet dats)
     /// <param name="id">The Setup id.</param>
     public float? ShapeRadius(uint id) => Read(id).Shape;
 
+    /// <summary>The Setup's height (retail <c>CSetup::height</c>, <see cref="ModelAssembly.Height"/>), unscaled, or null when the Setup is not in the dats or gives none: how tall a body stands over its feet.</summary>
+    /// <param name="id">The Setup id.</param>
+    public float? Height(uint id) => Read(id).Height;
+
     /// <summary>The shapes behind a radius lookup that <see cref="HostileCreatureFeed.SetupRadii"/> made, or null for any other lookup (a test's lambda, no lookup).</summary>
     /// <param name="setupRadius">The lookup.</param>
     public static SetupShapes? Of(Func<uint, float?>? setupRadius) => setupRadius?.Target as SetupShapes;
 
-    private (float? Radius, float? Shape) Read(uint id)
+    private (float? Radius, float? Shape, float? Height) Read(uint id)
     {
         if (_cache.TryGetValue(id, out var read))
         {
@@ -160,11 +235,11 @@ public sealed class SetupShapes(DatSet dats)
 
         if (!_dats.TryGetPortal<Setup>(id, out var setup))
         {
-            return _cache[id] = (null, null);
+            return _cache[id] = (null, null, null);
         }
 
         var model = ModelAssembly.FromSetup(id, setup);
-        return _cache[id] = (model.Radius, ShapeRadiusOf(model.CylSpheres, model.Spheres));
+        return _cache[id] = (model.Radius, ShapeRadiusOf(model.CylSpheres, model.Spheres), model.Height > 0f ? model.Height : null);
     }
 
     /// <summary>The farthest reach from the axis of the cylinders and spheres that stand in the walking height, or null when none does.</summary>

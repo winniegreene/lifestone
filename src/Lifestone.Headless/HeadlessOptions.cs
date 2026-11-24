@@ -53,6 +53,18 @@ internal enum HeadlessScenario
     /// <summary>Create the climber Winnie on the account test (M6 item 0 a3a, D5-D7): the fresh-character re-create with the climber's template, no grants (<c>ClimberCreateScenario</c>); changes the account's character list.</summary>
     ClimberCreate,
 
+    /// <summary>
+    /// M6 item 17 R2 (D142, D143): find or create the real buff bot, Koji the Enchanter, on the account buffbot, and give it its kit (the experience its raises cost, the raises, its spells, its gear, its materials in its side pack, gives
+    /// allowed: <c>BotKitScenario</c>); a whole kit is only verified. Changes the account's character list once.
+    /// </summary>
+    BotCreate,
+
+    /// <summary>
+    /// M6 item 17 R3c and R4b: the real buff bot's day on the account buffbot (<c>BotBrainScenario</c>): it logs Koji in, takes its post, answers tells (the profiles' rounds, the credits, the bank's words) and gives (credits,
+    /// deposits), and hands back what it banked, until <c>--quit-after</c> (none: it runs until it is stopped). Its ledger and its bank's notebook are files in the backend's runtime folder (<c>buffbot</c>).
+    /// </summary>
+    BotRun,
+
     /// <summary>The villa track's live proof on Lifestone Throwaway (account test-tools only; M6 villa): grants by the mod's verbs, then buys apartment 4051 through the guardian window, pays its rent, recalls home and moves an item through the storage chest (<c>VillaProofScenario</c>); changes the character.</summary>
     VillaProof,
 }
@@ -201,6 +213,8 @@ internal sealed record HeadlessOptions
                             ("journey", HeadlessScenario.Journey),
                             ("autopilot", HeadlessScenario.Autopilot),
                             ("climber-create", HeadlessScenario.ClimberCreate),
+                            ("bot-create", HeadlessScenario.BotCreate),
+                            ("bot-run", HeadlessScenario.BotRun),
                             ("villa-proof", HeadlessScenario.VillaProof)),
                     };
                     break;
@@ -314,6 +328,21 @@ internal sealed record HeadlessOptions
             // M4 P4 (D31): the fighter-build and hunt scenarios also run on the account of a fighter template (test-melee, test-archer); every other scenario stays on test.
             // M4 P5a C4: so does the buff scenario, on the account of a fighter with a caster (the Brawler's and the Archer's; the Hunter has none and buffs nobody).
             errors.Add($"--account: --scenario={(o.Scenario switch { HeadlessScenario.Gear => "gear", HeadlessScenario.Buff => "buff", HeadlessScenario.Fight => "fight", HeadlessScenario.DeathAndRegear => "death-and-regear", HeadlessScenario.Hunt => "hunt", HeadlessScenario.Wayfind => "wayfind", HeadlessScenario.FighterBuild => "fighter-build", HeadlessScenario.ClimberCreate => "climber-create", _ => "mage-build" })} runs on {(fighterScenario ? "the account of a fighter template (" + string.Join(", ", FighterTemplate.All.Select(t => t.AccountKey)) + ")" : buffScenario ? "the default test account '" + Program.DefaultAccount + "' or the account of a fighter with a caster (" + string.Join(", ", FighterTemplate.All.Where(t => t.Kit.HasCaster).Select(t => t.AccountKey)) + ")" : "the default test account '" + Program.DefaultAccount + "'")} only; the value is not shown");
+        }
+
+        if (o.Scenario is HeadlessScenario.BotCreate or HeadlessScenario.BotRun)
+        {
+            // M6 D142: the bot lives on its own account, and its name is fixed.
+            var token = o.Scenario == HeadlessScenario.BotCreate ? "bot-create" : "bot-run";
+            if (!string.Equals(session.Account, Lifestone.Client.Session.Credentials.TestAccounts.BuffBot, StringComparison.Ordinal))
+            {
+                errors.Add("--account: --scenario=" + token + " runs on the buff bot's account '" + Lifestone.Client.Session.Credentials.TestAccounts.BuffBot + "' only; the value is not shown");
+            }
+
+            if (session.Character is not null || o.CreateCharacter is not null)
+            {
+                errors.Add("--character and --create-character: --scenario=" + token + (o.Scenario == HeadlessScenario.BotCreate ? " creates the bot only" : " runs the bot only") + " (the name is fixed); the option is refused");
+            }
         }
 
         if (o.Scenario == HeadlessScenario.VillaProof && !string.Equals(session.Account, VillaProofAccount, StringComparison.OrdinalIgnoreCase))

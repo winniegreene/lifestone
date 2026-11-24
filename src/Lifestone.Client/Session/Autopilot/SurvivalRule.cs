@@ -46,7 +46,10 @@ public enum SurvivalReason
     /// <summary>Health and mana under their lines, attacked, and no heal payable.</summary>
     NoMana,
 
-    /// <summary>M6 14 the losing race: the heal she can sustain is under the incoming, and one more heal would leave too little health for the way out (the vitals guard's <see cref="AutopilotVitalsGuard.RaceLost"/>).</summary>
+    /// <summary>
+    /// M6 14 the losing race: the heal she can sustain is under the incoming, and she cannot kill what is on her before her health reaches the way out's need, not even at the net loss (M6 the race against the kills, docs/session.md
+    /// section 140), or one more heal would leave too little health for the way out (the vitals guard's <see cref="AutopilotVitalsGuard.RaceLost"/>).
+    /// </summary>
     LosingRace,
 }
 
@@ -55,7 +58,10 @@ public enum SurvivalReason
 /// <param name="Name">Its name.</param>
 /// <param name="Metres">How far from her it stands (a drain needs it within the spell's range).</param>
 /// <param name="HealthShare">Its health as the server last gave it, 0 to 1, or null when it never did (never read as full, D92).</param>
-/// <param name="Stamina">Its stamina from its appraisal, or null when no appraisal told it (<c>TODO(m6-target-stamina-unread)</c>).</param>
+/// <param name="Stamina">
+/// Its stamina for a stamina drain, or null when nothing tells it (<c>TODO(m6-target-stamina-unread)</c>). In the fight it is the fight's one read (its appraisal, else its kind's full stamina less her drains:
+/// <c>FightScenario.StaminaOf</c>, docs/session.md section 190); the autopilot's own list outside a fight passes its appraisal's alone.
+/// </param>
 public readonly record struct SurvivalAttacker(uint Guid, string Name, double Metres, float? HealthShare, uint? Stamina)
 {
     /// <summary>M6 16 E3.0: its health in points as the session's one health picture has it, or null when no source holds its maximum (the fight's ask fills it; the mana that finishes it is counted from it).</summary>
@@ -78,6 +84,9 @@ public readonly record struct SurvivalInput
 
     /// <summary>Her stamina, in percent of the maximum.</summary>
     public double StaminaPercent { get; init; }
+
+    /// <summary>The stamina line both to wait under and to go back to, in percent (<c>Vitals.RestPolicy.HoldPercent</c>: the next leg's need, or 0 when nothing can fill it), or null for the ladder's lines.</summary>
+    public double? StaminaLinePercent { get; init; }
 
     /// <summary>A hostile is on her or in reach (<see cref="HostileWatch.InReach"/>): no wait starts or goes on: the activity's own fight-back answers.</summary>
     public bool HostileNear { get; init; }
@@ -174,7 +183,14 @@ public static partial class SurvivalRule
             return new SurvivalDecision(SurvivalVerdict.Wait, SurvivalReason.Heal, string.Create(CultureInfo.InvariantCulture, $"{numbers}; health {word} {health}%, on to {lines.BackHealth}%"));
         }
 
-        if (input.StaminaPercent < stamina)
+        if (input.StaminaLinePercent is { } need)
+        {
+            if (input.StaminaPercent < need)
+            {
+                return new SurvivalDecision(SurvivalVerdict.Wait, SurvivalReason.Stamina, string.Create(CultureInfo.InvariantCulture, $"{numbers}; stamina {word} the next leg's need, {need:0.#}%"));
+            }
+        }
+        else if (input.StaminaPercent < stamina)
         {
             return new SurvivalDecision(SurvivalVerdict.Wait, SurvivalReason.Stamina, string.Create(CultureInfo.InvariantCulture, $"{numbers}; stamina {word} {stamina}%, on to {lines.BackStamina}%"));
         }

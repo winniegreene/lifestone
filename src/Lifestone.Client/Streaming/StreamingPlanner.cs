@@ -105,7 +105,23 @@ public sealed class StreamingPlanner
         Settings.Validate();
     }
 
-    public StreamingSettings Settings { get; }
+    public StreamingSettings Settings { get; private set; }
+
+    /// <summary>
+    /// Changes the outdoor load radius (the Config tab's landscape draw distance; <c>SmartBox::set_mid_radius</c>, 11.6096 0x004531C0, rebuilds the landscape grid at once): the next <see cref="Update"/> loads the
+    /// new rings, or unloads and cancels what now lies past the new radius plus the hysteresis. Returns false when the radius was already that.
+    /// </summary>
+    public bool SetLoadRadius(int radius)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(radius);
+        if (radius == Settings.LoadRadius)
+        {
+            return false;
+        }
+
+        Settings = Settings with { LoadRadius = radius };
+        return true;
+    }
 
     /// <summary>The focus of the last <see cref="Update"/>, if any.</summary>
     public StreamingFocus? Focus { get; private set; }

@@ -22,6 +22,9 @@ internal sealed class SpherePath
     /// <summary>A path follows at most two spheres (retail <c>init_sphere</c> caps the count at 2).</summary>
     public const int MaxSpheres = 2;
 
+    /// <summary>The behaviour switches of the owning transition (<see cref="Transition.Compat"/>); not cleared by <see cref="Init"/>.</summary>
+    public PhysicsCompat Compat = PhysicsCompat.Retail;
+
     /// <summary>How many spheres the object has (0 to 2).</summary>
     public int NumSphere;
 
@@ -347,6 +350,7 @@ internal sealed class SpherePath
     /// </summary>
     public void SetCollide(Vector3 collisionNormal)
     {
+        TransitionTrace.Sink?.Invoke("  SPHEREPATH::set_collide");
         Collide = true;
         BackupCell = CheckCell;
         BackupCheckPos = CheckPos;
@@ -372,6 +376,7 @@ internal sealed class SpherePath
     /// </summary>
     public void SetWalkable(in PhysSphere sphere, PhysPolygon polygon, Vector3 zAxis, in CellFrame localPos, float scale)
     {
+        TransitionTrace.Sink?.Invoke("  SPHEREPATH::set_walkable");
         WalkableCheckPos = sphere;
         Walkable = polygon;
         WalkableUp = zAxis;
@@ -385,7 +390,7 @@ internal sealed class SpherePath
     /// <summary>
     /// Retail <c>SPHEREPATH::check_walkables</c> (11.4186 0x0050C3E0, 11.6096 0x0050CEB0): true when there is no walkable
     /// polygon, or when the stored walkable sphere, its radius halved, still stands over it
-    /// (<see cref="PhysPolygon.CheckWalkable(in PhysSphere, Vector3)"/>). Retail halves the stored sphere's radius in place,
+    /// (<see cref="PhysPolygon.CheckWalkable(in PhysSphere, Vector3, bool)"/>). Retail halves the stored sphere's radius in place,
     /// so each call halves it again until <see cref="SetWalkable"/> or <see cref="SetWalkableCheckPos"/> replaces it; ACE
     /// halves a copy.
     /// </summary>
@@ -396,8 +401,13 @@ internal sealed class SpherePath
             return true;
         }
 
+        if (Compat.CheckWalkablesHalvesCopy)
+        {
+            return Walkable.CheckWalkable(new PhysSphere(WalkableCheckPos.Center, WalkableCheckPos.Radius * 0.5f), WalkableUp, Compat.CheckWalkableStopsAtFirstOutsideEdge);
+        }
+
         WalkableCheckPos.Radius *= 0.5f;
-        return Walkable.CheckWalkable(WalkableCheckPos, WalkableUp);
+        return Walkable.CheckWalkable(WalkableCheckPos, WalkableUp, Compat.CheckWalkableStopsAtFirstOutsideEdge);
     }
 
     /// <summary>
@@ -407,6 +417,7 @@ internal sealed class SpherePath
     /// </summary>
     public TransitionState PrecipiceSlide(Transition transition)
     {
+        TransitionTrace.Sink?.Invoke("  SPHEREPATH::precipice_slide");
         if (!Walkable!.FindCrossedEdge(WalkableCheckPos, WalkableUp, out var normal))
         {
             Walkable = null;
@@ -416,8 +427,15 @@ internal sealed class SpherePath
         Walkable = null;
         StepUp = false;
         normal = WalkablePos.Frame.LocalToGlobalVec(normal);
-        var offset = LandDefs.GetBlockOffset(CurPos.CellId, CheckPos.CellId) + (GlobalSphere[0].Center - GlobalCurrCenter[0]);
-        if (Vector3.Dot(normal, offset) > 0.0f)
+
+        // The move as the client sums it against the normal (11.6096 0x0050D750): its x stored as a float and its y not, the dot summed z, y, x.
+        var blockOffset = LandDefs.GetBlockOffset(CurPos.CellId, CheckPos.CellId);
+        ref readonly var sphere = ref GlobalSphere[0];
+        var center = GlobalCurrCenter[0];
+        double mx = (float)(blockOffset.X + ((double)sphere.Center.X - center.X));
+        var my = blockOffset.Y + ((double)sphere.Center.Y - center.Y);
+        var mz = blockOffset.Z + (double)(float)((double)sphere.Center.Z - center.Z);
+        if ((((normal.Z * mz) + (my * normal.Y)) + (mx * normal.X)) > 0.0)
         {
             normal = -normal;
         }
@@ -443,10 +461,15 @@ internal sealed class SpherePath
     /// </summary>
     public TransitionState StepUpSlide(Transition transition)
     {
+        TransitionTrace.Sink?.Invoke("  SPHEREPATH::step_up_slide");
         var collisions = transition.CollisionInfo;
         collisions.ContactPlaneValid = false;
         collisions.ContactPlaneIsWater = false;
-        StepUp = false;
+        if (!Compat.StepUpSlideKeepsStepUp)
+        {
+            StepUp = false;
+        }
+
         return GlobalSphere[0].SlideSphere(transition, ref StepUpNormal, GlobalCurrCenter[0]);
     }
 }

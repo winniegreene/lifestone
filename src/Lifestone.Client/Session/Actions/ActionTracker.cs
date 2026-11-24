@@ -304,6 +304,16 @@ internal abstract class ActionTracker
     {
     }
 
+    /// <summary>The player's fellowship changed (the fellowship events). Called for every tracker in flight.</summary>
+    internal virtual void OnFellowship(in FellowshipChanged e, ActionApi api)
+    {
+    }
+
+    /// <summary>The player's friends list changed (GameEvent 0x0021, or a local clear). Called for every tracker in flight.</summary>
+    internal virtual void OnFriends(in FriendsChanged e, ActionApi api)
+    {
+    }
+
     /// <summary>An object was created (CreateObject). Called for every tracker in flight, after the object is in the table.</summary>
     internal virtual void OnObjectCreated(in ObjectCreated e, ActionApi api)
     {

@@ -17,8 +17,8 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// (table enum 0x10000001): "This will exit your character from the game world. Are you sure?". The dialog is a type 1 confirmation (property 0x8E = 1) in the immediate queue (property 0xC3 = 1) with the
 /// text in property 0xC5; it refuses to open a second one while one is open. Yes is <c>RecvNotice_CloseDialog</c> (0x004EB180) setting "confirmed", and the next <c>gmGamePlayUI::UseTime</c> (0x004EB030) ends
 /// the session (<c>CPlayerSystem::LogOffCharacter</c>, 0x005642C0). Here Yes calls <c>Actions.LogOff</c>; No does nothing. Retail's own log-off key (Shift+Escape, <c>EndSessionKey</c>) skips the dialog
-/// (<c>gmGamePlayUI::HandleKeyPress</c>, 0x004EAA80, sets the request, the confirmation and the end together). The in-the-air refusal ("Cannot log off while in mid-air.") belongs to the end step and is
-/// NOT built: Yes logs off whatever the body is doing (<c>TODO(g6-logoff-midair)</c>, logged once with the first Yes).
+/// (<c>gmGamePlayUI::HandleKeyPress</c>, 0x004EAA80, sets the request, the confirmation and the end together). Yes ends in <see cref="EndSessionRules"/>, the end step: refused with "Cannot log off while
+/// in mid-air." while the body has no ground contact, and nothing while a log off is under way.
 /// </summary>
 public sealed class GameLogout
 {
@@ -38,33 +38,34 @@ public sealed class GameLogout
     /// <summary>True while the confirmation is open (<c>m_logoutContext</c> is not 0).</summary>
     public bool IsOpen => _dialog != 0;
 
-    /// <summary>How many log offs Yes asked for.</summary>
+    /// <summary>How many times the log-off question was answered Yes.</summary>
     public int Confirmed { get; private set; }
+
+    /// <summary>How many Yes answers were refused because the body had no ground contact.</summary>
+    public int Refused { get; private set; }
 
     /// <summary>The handle of the last log off Yes asked for, or null.</summary>
     public ActionHandle? Last { get; private set; }
 
-    /// <summary>How many times Yes asked to leave the game (<see cref="RequestExitGame"/>).</summary>
+    /// <summary>How many times the game was left (<see cref="ExitGameNow"/>).</summary>
     public int ExitConfirmed { get; private set; }
 
     /// <summary><c>RecvNotice_EndCharacterSession</c>: opens the confirmation. False when one is open already.</summary>
-    public bool RequestEndCharacterSession() => Ask(exitGame: false);
+    public bool RequestEndCharacterSession() => Ask();
 
     /// <summary>
-    /// The options panel's "Exit Game": the same confirmation, and Yes queues the epilogue (<c>UiModes.Epilogue</c>), which ends the live session (Quit)
-    /// and closes the application, where "Exit to Character Selection" logs off. Retail's own confirmation for this button is not read
-    /// (<c>TODO(g6-exit-game-confirm)</c>, logged once): the text is the log-off question's, as the plan (dod-3-4-7) asks. False when a confirmation is open already.
+    /// The options panel's "Exit Game" as retail does it (slice S03, D-S03-4; closes <c>TODO(g6-exit-game-confirm)</c>): <c>gmGameplayOptionsUI::ListenToElementMessage</c> (11.6096 0x0049E390)
+    /// broadcasts action 0x10000027 and <c>gmGamePlayUI::HandleKeyPress</c> (0x004EAA80) sets quit-on-logout, the confirmation and the end at once, so nothing is asked; the epilogue is queued,
+    /// which ends the session and closes the application. The quit path never reaches the mid-air check (<c>gmGamePlayUI::EndSession</c> 0x004EAE40), so none is made.
     /// </summary>
-    public bool RequestExitGame()
+    public void ExitGameNow()
     {
-        _context.Manager.LogOnce(
-            "logout:exit-game-confirm",
-            LogSeverity.Warning,
-            "TODO(g6-exit-game-confirm): Exit Game asks the log-off confirmation (ID_Client_EndCharacterSessionConfirm) and then queues the epilogue; retail's own handler for the button (gmGameplayOptionsUI::ListenToElementMessage, 0x0049E390) is not read for its confirmation");
-        return Ask(exitGame: true);
+        ExitConfirmed++;
+        _context.Manager.Services.Log.Info("retailui", "Exit Game: the epilogue closes the application (retail asks nothing)");
+        _context.Flow.QueueUIMode(UiModes.Epilogue);
     }
 
-    private bool Ask(bool exitGame)
+    private bool Ask()
     {
         var log = _context.Manager.Services.Log;
         var strings = _context.Manager.Services.Strings;
@@ -85,21 +86,20 @@ public sealed class GameLogout
         _dialog = _context.Manager.Dialogs.MakeCallbackDialog(data, answer =>
         {
             _dialog = 0;
-            if (answer.ConfirmationResponse == true && exitGame)
-            {
-                ExitConfirmed++;
-                log.Info("retailui", "the exit-game confirmation was answered Yes: the epilogue closes the application");
-                _context.Flow.QueueUIMode(UiModes.Epilogue);
-            }
-            else if (answer.ConfirmationResponse == true)
+            if (answer.ConfirmationResponse == true)
             {
                 Confirmed++;
-                _context.Manager.LogOnce(
-                    "logoff:midair",
-                    LogSeverity.Warning,
-                    "TODO(g6-logoff-midair): retail refuses to log off in the air (\"Cannot log off while in mid-air.\"); Lifestone logs off whatever the body is doing, as the UI cannot read the airborne state yet");
-                Last = _context.Session.Actions.LogOff(ActionSource.Client);
-                log.Info("retailui", "the logout confirmation was answered Yes: logging off");
+                var sent = EndSessionRules.EndSession(_context.Session, _context.Notices, log, ActionSource.Client, "the logout confirmation", out var refused);
+                if (refused)
+                {
+                    Refused++;
+                }
+
+                if (sent is not null)
+                {
+                    Last = sent;
+                    log.Info("retailui", "the logout confirmation was answered Yes: logging off");
+                }
             }
         });
         return _dialog != 0;

@@ -38,7 +38,7 @@ namespace Lifestone.Client.RetailUi.Screens;
 /// <para>It returns to character management when the server sends the character list again (a logoff: <c>LogOffRequested</c> through portal space's
 /// logoff sequence, then F658); a lost connection is the screen host's (the disconnected screen).</para>
 /// </remarks>
-public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
+public sealed partial class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
 {
     /// <summary>The root's id in <c>classic_gameplay</c> (<see cref="UiLayoutEnums.GameplayRoot"/>).</summary>
     public const uint RootElementId = 0x10000495;
@@ -342,11 +342,12 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         manager.LogOnce(
             "gameplay:window-layout",
             LogSeverity.Warning,
-            "TODO(g6-window-locks): the windows' places and sizes are kept per character and window size (M5 6 u1, D33; closes TODO(g4-window-layout-save)), but Lifestone has no window lock (retail's UI lock button 0x10000619 on the radar is not built) and writes no <SBOX> line (TODO(g6-layout-smartbox): the SmartBox is the whole window)");
+            "the windows' places and sizes are kept per character and window size (M5 6 u1, D33), but Lifestone writes no <SBOX> line (TODO(g6-layout-smartbox): the SmartBox is the whole window)");
         yield return true;
 
         // g2: the spew box and the chat windows, registered on the router the game's text notices go to (a notice held for them is shown now).
         Chat = new GameChat(context, SpewBox, MainChat, FloatingChats);
+        Chat.MasksApplied += () => SaveLayout("the chat options"); // S06: the Chat tab's Apply writes the masks at once, as retail's Apply writes the options (PlayerOptionPage::SaveCurrentValues, 11.6096 0x004F3370)
         if (Chat.Spew is not null)
         {
             MarkWindowBuilt("spew box");
@@ -359,7 +360,7 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
 
         yield return true;
 
-        Options = new GameOptions(context.Session, manager.Services.Log); // g6: the options go to the server (D32); the model and GameOptions' own overlay keep every reader current, so no subscription order matters
+        Options = new GameOptions(context.Session, manager.Services.Log); // the options go to the server (M5 D32); the model and GameOptions' own overlay keep every reader current, so no subscription order matters
         Vitals = new GameVitals(context, StackedVitals, SideBySideVitals);
         Options.Changed += _ => Vitals.Refresh(chooseWindow: true); // PlayerModule's option notice: the vitals window follows SideBySideVitals at once
         if (Vitals.Stacked is not null || Vitals.SideBySide is not null)
@@ -390,6 +391,7 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         // g6: character information, the options panel and the logout confirmation fill the host's two hooks (docs/retail-ui.md section 21.8).
         Logout = new GameLogout(context);
         Confirmations = new ServerConfirmation(manager, context.Session); // M5 6 u1: the server's Yes/No questions (GameEvent 0x0274) as dialogs
+        Popups = new ServerPopup(manager, context.Session); // GameEvent 0x0004 as retail's message box
         CharacterInfo = new GameCharacterInfo(context, PanelHost);
         OptionsPanel = new GameOptionsPanel(context, PanelHost, Options, Logout);
         yield return true;
@@ -416,6 +418,7 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         yield return true;
 
         IndicatorsUi = new GameIndicators(manager, context.Session, Indicators);
+        IndicatorsUi.EndCharacterSession = () => Logout?.RequestEndCharacterSession() == true; // the log-off indicator 0x100000FA (gmFloatyIndicatorsUI::ListenToElementMessage 0x004D3BF0)
         if (IndicatorsUi.Link is not null)
         {
             MarkWindowBuilt("indicators");
@@ -438,7 +441,9 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         // M6 6 MC: the automation menu beside it (L1: no key; the tools panel's button opens it, and the play host wires its source and delegates). Made on its first open, as a child of the shell's root like the tools panel
         // (M6 6 FXU: as a root of its own the shell's root took the clicks over its rows).
         Menu = new AutomationMenu(manager, Root);
-        Hotkeys = new LifestoneHotkeys(manager.Services.Log) { OpenTools = ToolsUi.Toggle, OpenInspector = Inspector.Toggle };
+        // The autopilot HUD down the left of the screen (docs/session.md section 212): made on the first frame an autopilot is wired; the Apps key hides and shows it.
+        AutopilotHud = new AutopilotHud(manager, new GamePlayScreenParts(() => Root, () => Indicators, () => MainChat));
+        Hotkeys = new LifestoneHotkeys(manager.Services.Log) { OpenTools = ToolsUi.Toggle, OpenInspector = Inspector.Toggle, ToggleHud = AutopilotHud.Toggle };
         Hotkeys.Attach(manager.Input);
     }
 
@@ -621,6 +626,9 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
     /// <summary>The automation inspector (G7 lane B): the action log, the counters and the safety switches, read-only; closed until <see cref="AutomationInspector.Open"/>. Null when the layout has no root.</summary>
     public AutomationInspector? Inspector { get; private set; }
 
+    /// <summary>The autopilot HUD, made with the shell; null before.</summary>
+    public AutopilotHud? AutopilotHud { get; private set; }
+
     /// <summary>The automation menu (M6 6 MC, L1): the jobs the autopilot can run now, a placeholder window; closed until <see cref="AutomationMenu.Open"/>. Null when the layout has no root.</summary>
     public AutomationMenu? Menu { get; private set; }
 
@@ -704,6 +712,7 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         RadarUi?.Update();
         SelectionUi?.Update();
         ToolsUi?.Update();
+        Options?.UseTime(); // CPlayerModule::UseTime: a waiting option change goes 480 s after the first
         PanelControllers?.Step(_context.Manager.Now);
     }
 
@@ -724,6 +733,9 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
 
     /// <summary>The server's questions as dialogs (M5 6 u1); null when the layout has no root.</summary>
     public ServerConfirmation? Confirmations { get; private set; }
+
+    /// <summary>The server's pop-ups as message boxes (docs/retail-ui.md section 21.11).</summary>
+    public ServerPopup? Popups { get; private set; }
 
     /// <summary>The window layout's save and restore (M5 6 u1, D33); null until the shell is wired.</summary>
     public ScreenLayoutKeeper? Layout { get; private set; }
@@ -787,6 +799,7 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         SaveLayout("the world exit"); // before anything is taken down: the windows are where the player left them
         _context.Manager.DisplayChanging -= OnDisplayChanging;
         Confirmations?.Dispose();
+        Popups?.Dispose();
         Options?.Dispose();
         Chat?.Dispose();
         Vitals?.Dispose();
@@ -796,6 +809,7 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
         Hotkeys?.Detach(_context.Manager.Input);
         ToolsUi?.Dispose();
         Inspector?.Dispose();
+        AutopilotHud?.Dispose();
         Menu?.Dispose();
         PanelControllers?.Dispose(); // the panels unsubscribe from the session, which outlives the screen (review 2.2-R2)
         IndicatorsUi?.Dispose();
@@ -909,7 +923,7 @@ public sealed class GamePlayScreen : IUiScreen, IUiPlaceholderScreen
     }
 
     private List<ChatMaskBinding> ChatMasks() =>
-        Chat is null ? [] : [.. Chat.Windows.Select(static w => new ChatMaskBinding(w.Window.ElementId, () => w.TextTypeMask, mask => w.TextTypeMask = mask))];
+        Chat is null ? [] : [.. Chat.Windows.Select(static w => new ChatMaskBinding(w.Window.ElementId, () => w.KeptTextTypeMask, mask => w.TextTypeMask = mask))];
 
     private void OnLogOffRequested(in LogOffRequested e) => SaveLayout("log off");
 

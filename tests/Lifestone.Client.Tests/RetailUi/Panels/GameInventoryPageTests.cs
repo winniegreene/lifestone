@@ -741,6 +741,59 @@ public sealed class GameInventoryPageTests(DatSetFixture fixture, ITestOutputHel
         Assert.Equal(main, Packed(page));
     }
 
+    [RequiresLocalDatsFact]
+    public void The_pack_lists_bottom_arrow_brings_the_first_empty_cell_below_the_view_under_the_mouse_a_row_a_click_and_the_top_arrow_takes_it_back()
+    {
+        // A backpack of more items than the view's rows hold: the first empty cell lies below the view. UIElement_Scrollbar::HandleMoveSteps (11.6096 0x004711F0) moves the view a line a click, and UiListBox.InqScrollDelta makes a line
+        // the paper over the row count. The play checks' split rows reach their empty cell this way.
+        using var g = Enter(populate: false);
+        var main = Enumerable.Range(0, 20).Select(static i => 0x80000200u + (uint)i).ToArray();
+        g.Describe([.. main.Select(static m => new ContentDesc(m, 0))]);
+        foreach (var m in main)
+        {
+            g.Create(Item(m, "Apple", 0x06001049, 0x20));
+        }
+
+        g.Open();
+        var list = g.Page.PackList;
+        g.Frames(14);
+        Assert.Equal(main, Packed(g.Page));
+        var empty = Assert.IsType<UiItem>(list.CellAt(main.Length));
+        Assert.True(empty.IsEmpty);
+        Assert.Null(list.Items.OfType<UiItem>().Take(main.Length).FirstOrDefault(static c => c.IsEmpty));
+        Assert.False(GameDrops.LandsOn(g.Rig.Manager, list, empty));
+        var bar = Assert.IsType<UiScrollbar>(list.GetScrollbar(horizontal: false));
+        var bottom = Assert.IsAssignableFrom<UiElement>(bar.GetChildRecursive(bar.DecrementButtonId));
+        var top = Assert.IsAssignableFrom<UiElement>(bar.GetChildRecursive(bar.IncrementButtonId));
+        Assert.True(bottom.ScreenBox.Y0 > top.ScreenBox.Y0); // the decrement button is the bottom arrow
+        var line = list.PaperHeight / list.Rows;
+
+        var clicks = 0;
+        while (!GameDrops.LandsOn(g.Rig.Manager, list, empty) && clicks < list.Rows)
+        {
+            var before = list.ScrollY;
+            Assert.True(g.Rig.Click(bottom));
+            g.Frames(2);
+            Assert.Equal(before + line, list.ScrollY); // a row a click
+            clicks++;
+        }
+
+        Assert.True(GameDrops.LandsOn(g.Rig.Manager, list, empty));
+        Assert.InRange(clicks, 1, list.Rows - 1);
+
+        while (list.ScrollY > 0 && clicks > 0)
+        {
+            Assert.True(g.Rig.Click(top));
+            g.Frames(2);
+            clicks--;
+        }
+
+        Assert.Equal(0, list.ScrollY);
+        Assert.Equal(0, clicks);
+        Assert.False(GameDrops.LandsOn(g.Rig.Manager, list, empty));
+    }
+
+
     private void SaveFrame(Game g, string name)
     {
         if (UiReviewFrames.Save(g.Rig, fixture, name) is { } frame)

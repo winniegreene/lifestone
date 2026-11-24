@@ -219,6 +219,7 @@ public sealed partial class PlayMode : Node, IPlayWorld
         ArgumentNullException.ThrowIfNull(camera);
         var session = host.Session ?? throw new InvalidOperationException("play mode needs the live session");
         session.RetailCastAnyMode = services.Options.Play.RetailCastAnyMode; // D40: the cast guard's retail switch, per session (M3 4.2 fix A, R1)
+        session.RetailContractDeleteAdds = services.Options.Play.RetailContractDeleteAdds; // quest page e1: retail's add on a delete of a contract the table lacks (docs/retail-ui.md section 23.14.1)
         var mode = new PlayMode
         {
             Name = "PlayMode",
@@ -275,9 +276,10 @@ public sealed partial class PlayMode : Node, IPlayWorld
         Log.Info(LogCategory, "play mode: M1's panels and keys are off (F1 and F3 stay); the world waits for the player", ("character", host.Options.Character is null ? "none" : "named"));
         if (ui is not null)
         {
-            // Retail's log-off key (Shift+Escape, End Character Session): Actions.LogOff only. The panel for it is the shell's (G4) and the tools panel's (G7).
-            mode._endKey = new EndSessionKey(session, GodotLogSink.Instance);
+            // Retail's log-off key (Shift+Escape, End Character Session): Actions.LogOff through EndSessionRules (refused in mid-air on the shell's spew box; nothing while the logout question is open).
+            mode._endKey = new EndSessionKey(session, GodotLogSink.Instance, () => ui.Screens?.Notices, () => ui.Screens?.Flow.CurrentScreen is Lifestone.Client.RetailUi.Screens.GamePlayScreen { Logout.IsOpen: true });
             ui.Manager.Input.RegisterInputMap(EndSessionKey.InputMap, mode._endKey, EndKeyPriority);
+            ui.Manager.Input.AddActionHandler(mode._endKey); // the shell's world keys (GameWorldKeys) register the same map at 1000 and pass Shift+Escape on to the handlers
             Log.Info(LogCategory, "the log-off key is Shift+Escape (retail's End Character Session, gmDefaultMap)");
         }
 
@@ -408,6 +410,16 @@ public sealed partial class PlayMode : Node, IPlayWorld
 
         Log.Info(LogCategory, "the sound hooks are played: the avatars' hooks and the server's sounds, and the living statics' hooks, go to the audio service's sound player");
         Log.Info(LogCategory, "the sound listener is the camera (retail: SmartBox::set_viewer 0x00452C80 -> SoundManager::SetPlayerPosition): the avatars' sounds are positioned and panned from it, as the living statics' and the ambient sound are (M3 4.2 x2; closes TODO(avatars-listener-camera))");
+    }
+
+    /// <summary>The sky's clock, for the map page's date and time (docs/retail-ui.md section 23.15): the page shows the date the sky is lit for. Null until the main scene attaches it.</summary>
+    private Lifestone.Game.World.Sky.SkyController? _sky;
+
+    /// <summary>Gives play mode the sky (made by the main scene before play mode): the map page reads its date.</summary>
+    public void AttachSky(Lifestone.Game.World.Sky.SkyController? sky)
+    {
+        _sky = sky;
+        ApplySkyOptions(); // the character's PersistentAtDay, DisableDistanceFog and DisableMostWeatherEffects (PlayMode.OptionEffects.cs)
     }
 
     /// <summary>
@@ -638,6 +650,7 @@ public sealed partial class PlayMode : Node, IPlayWorld
         if (_endKey is not null)
         {
             _ui?.Manager.Input.UnregisterCallback(_endKey);
+            _ui?.Manager.Input.RemoveActionHandler(_endKey);
         }
 
         _bridge?.Dispose();
@@ -809,6 +822,19 @@ public sealed partial class PlayMode : Node, IPlayWorld
             radar.PlayerProvider = () => _rig is { } live && !live.Controller.Placing && live.Controller.Position.CellId != 0 ? live.Controller.Position : _host.Session!.State.Self.Position;
         }
 
+        // The map page (panel 16) shows the date the sky is lit for: its date provider is the sky's clock, set once per shell (docs/retail-ui.md section 23.15).
+        if (_ui?.Screens?.Flow.CurrentScreen is Lifestone.Client.RetailUi.Screens.GamePlayScreen { PanelControllers: { } panels } && _sky is { } sky)
+        {
+            var controllers = panels.ControllersOf(Lifestone.Client.RetailUi.Panels.GameMapPage.Page);
+            for (var i = 0; i < controllers.Count; i++)
+            {
+                if (controllers[i] is Lifestone.Client.RetailUi.Panels.GameMapPage { DateProvider: null } map)
+                {
+                    map.DateProvider = () => sky.Time.Date;
+                }
+            }
+        }
+
         // g7: the tools panel's Where am I compares the server's position with the walker body's (not the session state's, which is the server's own); null until the body is placed.
         if (_ui?.Screens?.Flow.CurrentScreen is Lifestone.Client.RetailUi.Screens.GamePlayScreen { ToolsUi: { Model.ClientPosition: null } tools })
         {
@@ -820,8 +846,52 @@ public sealed partial class PlayMode : Node, IPlayWorld
         {
             shellSelection.SelectedProvider ??= () => Selection.Selected;
             shellSelection.SelectRequester ??= guid => Selection.Select(guid); // M5 7 D122: the paperdoll figure's left click
+            shellSelection.PreviousProvider ??= () => Selection.Previous; // the keyboard selection keys (GameWorldKeys)
             shellSelection.ProjectorProvider ??= () => _ui?.SelectionProjector;
             shellSelection.Indicator.Enabled = _portal?.Presenter.SelectionIndicatorEnabled ?? true;
+        }
+
+        // The world keys' host parts (docs/retail-ui.md section 10.1): numpad * saves a screenshot, F1 opens the About panel in place of retail's external KeyStone help (D41).
+        if (_ui?.Screens?.Flow.CurrentScreen is Lifestone.Client.RetailUi.Screens.GamePlayScreen { PanelControllers.WorldKeys: { } worldKeys })
+        {
+            worldKeys.Screenshot ??= SaveScreenshot;
+            worldKeys.SelectionWillinglyLost ??= () => AutoTargets?.NoteWillinglyLost(); // Escape's deselect is not the AutoTarget option's lost target
+            worldKeys.OpenHelp ??= () =>
+            {
+                if (FindAboutPanel() is { } about)
+                {
+                    about.Toggle(!about.Visible); // F1 opens and closes it, as before the world keys took F1 (D41)
+                }
+            };
+            worldKeys.CloseHostPanel ??= () =>
+            {
+                if (FindAboutPanel() is not { Visible: true } about)
+                {
+                    return false;
+                }
+
+                about.Toggle(false); // Escape closes the About panel before the world's own chain
+                return true;
+            };
+        }
+
+        // The world drop picks the object under the release point (UIElement_SmartBoxWrapper::FindObject, 11.6096 0x004E60C0) and refuses in mid air (AttemptPlaceIn3D); S14 sets the same ObjectAt (??=: one wins).
+        if (_ui?.Screens?.Flow.CurrentScreen is Lifestone.Client.RetailUi.Screens.GamePlayScreen { PanelControllers.WorldDrop: { } worldDrop })
+        {
+            worldDrop.ObjectAt ??= (x, y) => _picking is { } picking && picking.TryPick(x, y, out var guid) ? guid : 0u; // the pick includes her own body: a release over it goes into the pack
+            worldDrop.OnGround ??= () => _rig is not { } live || live.Controller.Walker.OnGround;
+        }
+
+        // The barber's Apply acts on the player's avatar before it sends (gmBarberUI::ListenToElementMessage 11.6096 0x004DFEF0): the motion table, the particles and the Setup's script.
+        if (_ui?.Screens?.Flow.CurrentScreen is Lifestone.Client.RetailUi.Screens.GamePlayScreen { PanelControllers.Barber: { } barber })
+        {
+            barber.LocalEffects ??= apply =>
+            {
+                if (_rig is { } live)
+                {
+                    live.Avatars.BarberLocalEffects(live.Avatars.PlayerGuid, apply.MotionTableId, apply.DestroyParticles, apply.ScriptId);
+                }
+            };
         }
 
         // The shell's spew box and chat replace the status line; in the offline stand-in session a short note stays (its vitals, radar objects and chat are placeholder values, review R15). Never in a live session.
@@ -865,14 +935,13 @@ public sealed partial class PlayMode : Node, IPlayWorld
         _noticeTally.Add(_frameNotices, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
     }
 
-    /// <summary>The character option "run by default" (<c>ToggleRun</c>, word 1 bit 0x400; <c>PlayerModule::ToggleRun</c>) from the PlayerDescription's options; true until the description is known (a new character's default has it on).</summary>
-    internal static bool RunByDefaultOf(Lifestone.Client.Session.Contracts.PlayerQualities qualities) => !qualities.IsKnown || (qualities.CharacterOptions1 & RunByDefaultOptionMask) != 0;
-
-    private const uint RunByDefaultOptionMask = 0x400;
+    /// <summary>The character option "run by default" (<c>ToggleRun</c>; <c>PlayerModule::ToggleRun</c>) from the PlayerDescription's options; until the description is known, retail's default word's.</summary>
+    internal static bool RunByDefaultOf(Lifestone.Client.Session.Contracts.PlayerQualities qualities) =>
+        ((qualities.IsKnown ? qualities.CharacterOptions1 : Lifestone.Client.RetailUi.Options.PlayerOptionTable.DefaultWord1) & Lifestone.Client.RetailUi.Options.PlayerOptionTable.ToggleRun.Mask) != 0;
 
     /// <summary>
-    /// The character's run-by-default option (M2 wave 3 lanes B and C): <c>PlayerRigRequest.RunByDefault</c> carries it to <c>PlayerRig.Build</c>. The option is read when the rig is
-    /// built, so a toggle in the options panel later in the session does not reach it.
+    /// The character's run-by-default option: <c>PlayerRigRequest.RunByDefault</c> carries it to <c>PlayerRig.Build</c>, and a later change reaches the rig through
+    /// <see cref="ApplyRunByDefault"/> (<c>PlayMode.OptionEffects.cs</c>).
     /// </summary>
     private static PlayerRigRequest WithRunByDefault(PlayerRigRequest request, bool runByDefault) => request with { RunByDefault = runByDefault };
 
@@ -883,6 +952,39 @@ public sealed partial class PlayMode : Node, IPlayWorld
     private void Post(Action work) => _work.Enqueue((Engine.GetProcessFrames(), work));
 
     /// <summary>
+    /// <c>Device::SaveScreenshot</c> (11.6096 0x0043A780): the frame saved as JPEG under the first free name <c>ScreenShot%05d.jpg</c> (0 to 99999) in the folder of the client's preferences, which for
+    /// Lifestone is the user data folder that holds the window layouts. Returns the file's full name for the spew-box line, or null when every name is taken or the save failed.
+    /// </summary>
+    private Lifestone.Game.UI.AboutPanel? FindAboutPanel() => GetTree().Root.FindChild("AboutPanel", recursive: true, owned: false) as Lifestone.Game.UI.AboutPanel;
+
+    private string? SaveScreenshot()
+    {
+        for (var i = 0; i <= 99999; i++)
+        {
+            var path = "user://" + string.Create(System.Globalization.CultureInfo.InvariantCulture, $"ScreenShot{i:D5}.jpg");
+            if (Godot.FileAccess.FileExists(path))
+            {
+                continue;
+            }
+
+            var image = GetViewport().GetTexture().GetImage();
+            var error = image.SaveJpg(path);
+            var full = ProjectSettings.GlobalizePath(path);
+            if (error != Error.Ok)
+            {
+                Log.Warn(LogCategory, "the screenshot was not saved", ("file", full), ("error", error));
+                return null;
+            }
+
+            Log.Info(LogCategory, "screenshot saved", ("file", full));
+            return full;
+        }
+
+        Log.Warn(LogCategory, "the screenshot was not saved: ScreenShot00000.jpg to ScreenShot99999.jpg are all taken");
+        return null;
+    }
+
+    /// <summary>
     /// A new avatar set, adapter and (empty) layer content: at start-up and after every log off. The adapter subscribes at once, before the next login's first
     /// CreateObject.
     /// </summary>
@@ -891,7 +993,7 @@ public sealed partial class PlayMode : Node, IPlayWorld
         _adapter?.Dispose();
         _chatLog?.Dispose(); // one tap on the session's events, made again with the set (a log off must not leave two)
         _chatLog = new ChatLogTap(_host.Session!.Events, GodotLogSink.Instance);
-        Selection.Clear(); // a log off (and the start): the objects belong to the arrival that is over
+        Selection.Reset(); // a log off (and the start): the objects belong to the arrival that is over, and so does the previous selection
         _avatars = new AvatarSet(_sources!, GodotLogSink.Instance) { RetailUnhideFlash = _services.Options.Play.RetailUnhideFlash, RetailSpherelessMissile = _services.Options.Play.RetailSphereless, EffectEvents = _hookSounds, ScriptTableSeen = PrepareScriptTable, PlayerSoundTableSeen = PrefetchPlayerSounds }; // --retail-unhide-flash (docs/avatars.md section 17)
         _avatars.Listener = new Lifestone.Game.World.ServerObjects.FlyCameraListener(_camera); // the sound listener is the camera (M3 4.2 x2, TODO(avatars-listener-camera) closed)
         PlayerRig.WireDynamicLights(_avatars, _interiors); // --viewer-light and the cell glow's source, the one wiring every avatar set shares (M3 4.1 fix A, R1)
@@ -978,7 +1080,7 @@ public sealed partial class PlayMode : Node, IPlayWorld
         // M5 8 build: the player's build runs as three steps on three consecutive frames (avatar and first meshes, the drawn meshes, the body and camera), not in one frame of 15-25 ms.
         // Nothing of the player is drawn or stepped until the last step (the controller is made there), and _rig is set only then.
         _pendingBuild?.Cancel();
-        var pending = PlayerRig.BeginBuild(WithRunByDefault(request, RunByDefaultOf(_host.Session.State.Self.Qualities)));
+        var pending = PlayerRig.BeginBuild(WithRunByDefault(request, RunByDefaultOf(_host.Session.State.Self.Qualities)) with { SteadyPhysics = _host.Session.State.Objects.WalkAwareness.GhostPilot });
         _pendingBuild = pending;
         LastPlayerBuild = pending.Work;
         _playerBuildFrames.Clear();
@@ -1043,6 +1145,8 @@ public sealed partial class PlayMode : Node, IPlayWorld
         MovementGate = gate;
         rig.Controller.Picking = _picking;
         rig.Controller.Selection = Selection;
+        rig.Controller.NoticeShell = () => _ui?.Screens?.Notices; // AutoRun ON/OFF and the jump refusals go to the shell's spew box (text type 26)
+        rig.Controller.CameraModel.WheelZoom = _ui?.Manager.Services.WheelZoom ?? true; // --wheel-zoom (retail: off); the developer view without the retail UI keeps its zoom
         rig.Controller.Actions = _host.Session!.Actions;
         if (_services.Dats is { } shotDats)
         {
@@ -1050,7 +1154,13 @@ public sealed partial class PlayMode : Node, IPlayWorld
         }
 
         rig.Controller.TargetMode = _ui?.Manager.TargetMode; // M5 7 S6: the toolbar's Examine with nothing selected asks for the object the next click names
+        if (_ui?.Manager is { } uiManager && _picking is { } hoverPicking)
+        {
+            uiManager.CursorState.WorldHover = (x, y) => hoverPicking.TryPick(x, y, out var hovered) ? hovered : 0u; // the pointer's hover search: SmartBox::find_object, the click's polygon pick
+        }
+
         BindMoveIntents(rig, _host.Session.Actions.Move);
+        AttachOptionEffects(rig); // the character options' effects over this rig (PlayMode.OptionEffects.cs)
         if (_layer is not null)
         {
             _layer.Avatars = avatars;
@@ -1063,7 +1173,7 @@ public sealed partial class PlayMode : Node, IPlayWorld
         {
             if (ReferenceEquals(_rig, rig))
             {
-                rig.AttachKeys();
+                rig.AttachKeys(retailUiTakesOver: _ui is not null);
                 if (_ui is not null)
                 {
                     rig.Controller.Input?.UseRetailUi(_ui);
@@ -1143,6 +1253,7 @@ public sealed partial class PlayMode : Node, IPlayWorld
             _layer.PlayerSource = null;
         }
 
+        DetachOptionEffects();
         if (_rig is { } rig)
         {
             UnbindMoveIntents(rig);

@@ -25,13 +25,15 @@ public sealed class VillaFactsSqlTests
         var guids = things.Select(t => t.Guid).ToHashSet();
         var basements = VillaFacts.Block1401.Houses.Select(h => (long)h.House.Guid).ToHashSet();
         var houseIds = VillaFacts.Block1401.Houses.Select(h => (long)h.HouseId).ToHashSet();
+        var houseWcids = VillaFacts.Block1401.Houses.Select(h => (long)h.House.Wcid).ToHashSet();
+        var houseLandblocks = VillaFacts.Block1401.Houses.SelectMany(h => new[] { h.House.Cell >> 16, h.BasementArrival.Cell >> 16 }).ToHashSet();
         var stoneWcids = WritFacts.StoneWcids.Select(w => (long)w).ToHashSet();
         var agentSets = new HashSet<long>();
         using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
         var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
         {
-            ["landblock_instance"] = r => guids.Contains((uint)r.L("guid")) || (r.L("weenie_Class_Id") == 13049 || r.L("weenie_Class_Id") == 13050),
-            ["landblock_instance_link"] = r => ((r.L("parent_GUID") >> 12) & 0xFFFF) is 0x9DAF or 0x038B or 0x038C,
+            ["landblock_instance"] = r => guids.Contains((uint)r.L("guid")) || houseWcids.Contains(r.L("weenie_Class_Id")),
+            ["landblock_instance_link"] = r => houseLandblocks.Contains((uint)((r.L("parent_GUID") >> 12) & 0xFFFF)),
             ["house_portal"] = r => houseIds.Contains(r.L("house_Id")),
             ["weenie_properties_create_list"] = r => r.L("object_Id") is VillaFacts.VillaGuardianWcid or 1387,
             ["weenie_properties_int"] = r => (r.L("object_Id") == VillaFacts.VillaGuardianWcid && r.L("type") == MinLevel) || (r.L("object_Id") == VillaFacts.StorageWcid && r.L("type") is ItemsCapacity or ContainersCapacity) || (r.L("object_Id") == VillaFacts.LockpickWcid && r.L("type") == ValueInt),
@@ -95,5 +97,39 @@ public sealed class VillaFactsSqlTests
             Assert.Contains(actions[s.L("id")], a => a.L("type") == EmoteTell && a.S("message") == WritFacts.WritLine);
             Assert.Contains(actions[s.L("id")], a => a.L("type") == EmoteGive && a.L("weenie_Class_Id") == VillaFacts.WritWcid && a.L("stack_Size") == 1);
         });
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-villa-agent-class</c>, docs/session.md section 148): a placed thing is <see cref="PlacedThing.Generated"/> exactly when its landblock_instance_link parent is a generator (a weenie with
+    /// weenie_properties_generator rows, ACE's <c>IsGenerator</c>): the Agent (parent 0x7A9B4052, weenie 7923 <c>linkmonstergen3minutes</c>) and the four stones (weenie 5085 <c>linkitemgen25seconds</c>) are; the houses' guardians,
+    /// portals and chests (a house's links) and the Merchant (no link) are not.
+    /// </summary>
+    [RequiresPinnedWorldSqlFact]
+    public void A_placed_thing_is_generated_exactly_when_a_generator_links_it()
+    {
+        var things = VillaFacts.Block1401.Houses.SelectMany(h => new[] { h.House, h.Guardian, h.HousePortal }.Concat(h.Chests))
+            .Append(LockpickFacts.Merchant).Append(WritFacts.HoltburgAgent)
+            .Concat(WritFacts.Caves.Select(c => new PlacedThing(c.StoneGuid, c.StoneWcid, c.StoneName, c.StoneCell, c.StonePoint, Generated: true))) // found by class (QuestStepLeg.NearestFloor)
+            .ToList();
+        var guids = things.Select(t => t.Guid).ToHashSet();
+        var landblocks = things.Select(t => (t.Guid >> 12) & 0xFFFF).ToHashSet();
+        using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
+        var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
+        {
+            ["landblock_instance"] = r => landblocks.Contains(((uint)r.L("guid") >> 12) & 0xFFFF),
+            ["landblock_instance_link"] = r => guids.Contains((uint)r.L("child_GUID")),
+            ["weenie_properties_generator"] = _ => true,
+        });
+        var parentOf = tables["landblock_instance_link"].View().ToDictionary(r => (uint)r.L("child_GUID"), r => (uint)r.L("parent_GUID"));
+        var wcidOf = tables["landblock_instance"].View().ToDictionary(r => (uint)r.L("guid"), r => (uint)r.L("weenie_Class_Id"));
+        var generators = tables["weenie_properties_generator"].View().Select(r => (uint)r.L("object_Id")).ToHashSet();
+        foreach (var t in things)
+        {
+            var generated = parentOf.TryGetValue(t.Guid, out var parent) && generators.Contains(wcidOf[parent]);
+            Assert.True(t.Generated == generated, $"{t.Name} 0x{t.Guid:X8}: Generated={t.Generated}, but its parent is {(parentOf.TryGetValue(t.Guid, out var p) ? $"0x{p:X8} (weenie {wcidOf[p]})" : "none")}");
+        }
+
+        Assert.Equal((0x7A9B4052u, 7923u), (parentOf[WritFacts.HoltburgAgent.Guid], wcidOf[parentOf[WritFacts.HoltburgAgent.Guid]]));
+        Assert.All(WritFacts.Caves, c => Assert.Equal(5085u, wcidOf[parentOf[c.StoneGuid]]));
     }
 }

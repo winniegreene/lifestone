@@ -225,6 +225,12 @@ public sealed partial class FightScenario
             return Fail(session, "fight: the " + (_drain.IsHeal ? "Heal Self" : _drain.IsHarm ? "Harm Other" : "Drain Health Other") + " cast was not carried out: " + (cast.LastOutcome is { } stopped ? Describe(stopped) : end + ": " + report.Why));
         }
 
+        if (StanceRefused(session, clock, end, cast.LastOutcome, "the " + (_drain.IsHeal ? "Heal Self" : _drain.IsHarm ? "Harm Other" : "Drain Health Other") + (_emergencyCasting ? " of the emergency" : string.Empty)))
+        {
+            (_emergencyCasting, _lifeCasting) = (false, false); // M6 sprint (m6-stance-every-cast): no miss for the emergency, no set-aside of the drain rule
+            return ScenarioStatus.Running;
+        }
+
         var q = session.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax);
         var targetGone = !_drain.IsHeal && TargetGone(session.State.Objects, _drain.TargetGuid);

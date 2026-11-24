@@ -109,7 +109,7 @@ public sealed class SkyShaders
         if (v.Textured)
         {
             var repeat = v.Addressing == TextureAddressMode.Wrap ? "repeat_enable" : "repeat_disable";
-            sb.AppendLine($"uniform sampler2D {MaterialFactory.TextureParameter} : filter_linear_mipmap, {repeat};");
+            sb.AppendLine($"uniform sampler2D {MaterialFactory.TextureParameter} : filter_linear_mipmap_anisotropic, {repeat};");
         }
         else
         {
@@ -129,6 +129,11 @@ public sealed class SkyShaders
             sb.AppendLine(RenderGlobals.OutputFunctionCode); // render-fidelity fix: byte space in the main view too
         }
 
+        if (v.Textured)
+        {
+            sb.AppendLine(RenderGlobals.SurfaceSampleCode); // the sky's objects are surfaces too: the Config tab's texture detail and filter apply
+        }
+
         sb.AppendLine("void vertex() {");
         sb.AppendLine("\tfloat n_dot_l = 0.0;");
         sb.AppendLine("\tif (CUSTOM0.x < 0.5) {");
@@ -141,8 +146,7 @@ public sealed class SkyShaders
         if (v.Textured)
         {
             sb.AppendLine("\tvec2 uv = UV + uv_offset;");
-            sb.AppendLine($"\tfloat lod = clamp(textureQueryLod({MaterialFactory.TextureParameter}, uv).y, 0.0, ac_max_mip_level);");
-            sb.AppendLine($"\tvec4 texel = textureLod({MaterialFactory.TextureParameter}, uv, lod);");
+            sb.AppendLine($"\tvec4 texel = ac_surface_sample({MaterialFactory.TextureParameter}, uv, ac_tex_mip_bias);");
         }
         else
         {

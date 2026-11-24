@@ -62,8 +62,8 @@ public interface IAmbientTerrain
 /// is the camera; the host passes it. A cell the listener is in is "outdoors" only if it is an outdoor land cell:
 /// <c>TODO(ambient-seen-outside)</c> — retail also counts an EnvCell that <c>seen_outside</c> (a doorway), which Lifestone does not
 /// know. <c>ConstantSound</c> has no <c>PlayNow</c> or <c>GetSoundPos</c> of its own in the symbol table; the base class's are
-/// taken as "always" and "none" (<c>TODO(ambient-constant-defaults)</c>). The sink plays an ambient sound on the effects slider
-/// and bus, as retail's ambient slider and enable flag are not in <see cref="AudioLevels"/> (<c>TODO(ambient-slider)</c>), and it
+/// taken as "always" and "none" (<c>TODO(ambient-constant-defaults)</c>). The sink plays an ambient sound through its ambient entry point
+/// (<see cref="ISoundSink.PlayAmbientFromTable"/>: the ambient enable flag and slider of <see cref="AudioLevels"/>, set on the options page's Config tab) on the effects bus, and it
 /// uses its own probability roll. The dice are this player's own (seeded by the host), as <see cref="RetailSoundPlayer"/>'s are.</para>
 /// <para>Frame thread only.</para>
 /// </remarks>
@@ -530,13 +530,13 @@ public sealed class AmbientSoundPlayer
         {
             // ConstantSound: PlayNow is the base's (always), GetSoundPos the base's (none): played from the centre.
             Played++;
-            _sink.PlayFromTable(_tableIds[sound.Table], entry.SoundType, SoundOrigin.Center, sound.CurrentVolume);
+            _sink.PlayAmbientFromTable(_tableIds[sound.Table], entry.SoundType, SoundOrigin.Center, sound.CurrentVolume);
         }
         else if (_dice.RollDice(0f, 1f) <= sound.PlayChance)
         {
             Played++;
             var origin = SoundPosition(sound);
-            _sink.PlayFromTable(_tableIds[sound.Table], entry.SoundType, origin, entry.Volume);
+            _sink.PlayAmbientFromTable(_tableIds[sound.Table], entry.SoundType, origin, entry.Volume);
         }
         else
         {

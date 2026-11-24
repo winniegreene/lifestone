@@ -262,14 +262,13 @@ public sealed class ChatCommandsTests
 
     [Theory]
     [InlineData("/house")]
-    [InlineData("/house guest add Someone")]
-    public void M6_villa_the_other_house_subcommands_say_they_are_not_built_and_send_nothing(string line)
+    [InlineData("/house nonsense")]
+    public void S05_a_house_line_with_no_known_subcommand_gets_retails_usage_line_and_sends_nothing(string line)
     {
         var (commands, recorder) = Make();
         var result = commands.Run(line);
         Assert.Empty(recorder.Calls);
-        Assert.Equal("chat:cmd:house", result.TodoKey);
-        Assert.Contains("TODO(villa-house-subcommands)", result.TodoMessage, StringComparison.Ordinal);
+        Assert.Equal("Please see @help House for more information on how to use this command", Assert.Single(result.Lines).Text);
     }
 
     [Theory]
@@ -316,41 +315,6 @@ public sealed class ChatCommandsTests
 
     // ------------------------------------------------------------------ answered by name, and unknown
 
-    [Theory]
-    [InlineData("/general hello", "/general")]
-    [InlineData("/trade WTS sword", "/trade")]
-    [InlineData("/lfg", "/lfg")]
-    [InlineData("/a hello", "/a")]
-    [InlineData("/f hello", "/f")]
-    [InlineData("/p hello", "/p")]
-    [InlineData("/Monarch hello", "/monarch")]
-    public void A_channel_command_is_answered_by_name_as_M6s_and_sends_nothing(string line, string name)
-    {
-        var (commands, recorder) = Make();
-        var result = commands.Run(line);
-        Assert.Empty(recorder.Calls);
-        Assert.Null(result.Handle);
-        Assert.Equal("chat:channels", result.TodoKey);
-        Assert.Contains("TODO(g4-chat-channels)", result.TodoMessage, StringComparison.Ordinal);
-        var shown = Assert.Single(result.Lines);
-        Assert.Contains("chat to " + name, shown.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("hello", shown.Text, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("/help", "help")]
-    [InlineData("/Friends", "friends")]
-    [InlineData("/hslist", "hslist")]
-    public void A_retail_client_command_that_is_not_built_is_answered_by_name_with_a_todo_and_not_sent(string line, string name)
-    {
-        var (commands, recorder) = Make();
-        var result = commands.Run(line);
-        Assert.Empty(recorder.Calls);
-        Assert.Contains("/" + name, Assert.Single(result.Lines).Text, StringComparison.Ordinal);
-        Assert.Equal("chat:cmd:" + name, result.TodoKey);
-        Assert.Contains("TODO(g4-chat-commands-rest)", result.TodoMessage, StringComparison.Ordinal);
-    }
-
     [Fact]
     public void A_name_outside_retails_table_goes_to_the_server_as_Talk_with_an_at_sign_as_retail_sends_it()
     {
@@ -375,10 +339,10 @@ public sealed class ChatCommandsTests
     [Theory]
     [InlineData("/tell x, y", true)]
     [InlineData("   /tell", true)]
-    [InlineData("@help", false)]
+    [InlineData("@help", true)] // S05: OnChatCommand runs '@' lines through DoCommand too
     [InlineData("hello /there", false)]
     [InlineData("", false)]
-    public void Only_a_line_that_starts_with_a_slash_is_a_command(string line, bool expected) => Assert.Equal(expected, ChatCommands.IsCommand(line));
+    public void A_line_that_starts_with_a_slash_or_an_at_sign_is_a_command(string line, bool expected) => Assert.Equal(expected, ChatCommands.IsCommand(line));
 
     // ------------------------------------------------------------------ the talk focus
 
@@ -417,20 +381,6 @@ public sealed class ChatCommandsTests
         Assert.Empty(recorder.Calls);
         Assert.Null(result.Handle);
         Assert.Contains("select a creature", Assert.Single(result.Lines).Text, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(TalkFocus.Monarch)]
-    [InlineData(TalkFocus.Fellows)]
-    [InlineData(TalkFocus.General)]
-    [InlineData(TalkFocus.Allegiance)]
-    public void A_channel_focus_is_answered_by_name_as_M6s_and_sends_nothing(TalkFocus focus)
-    {
-        var (commands, recorder) = Make();
-        var result = commands.Say(focus, "hello", "Bob");
-        Assert.Empty(recorder.Calls);
-        Assert.Equal("chat:channels", result.TodoKey);
-        Assert.Contains(focus.ToString(), Assert.Single(result.Lines).Text, StringComparison.Ordinal);
     }
 
     // ------------------------------------------------------------------ the autopilot's controls (M5 7 D145)
@@ -584,7 +534,7 @@ public sealed class ChatCommandsTests
     public void M5_7_D145_neither_control_is_a_name_of_retails_client_table()
     {
         // InitializeCommands (11.6096 0x005827F0): the names the parser builds, the channels and the rest of the table. /stop and /auto are none of them, so Lifestone's two take no retail command's place.
-        var table = typeof(ChatCommands).GetFields(BindingFlags.NonPublic | BindingFlags.Static).Where(static f => f.FieldType == typeof(HashSet<string>)).SelectMany(static f => (HashSet<string>)f.GetValue(null)!).ToList();
+        var table = ChatCommands.RetailNames.Concat(ChatCommands.TurbineNames).ToList(); // S05: the table is data now
         Assert.True(table.Count > 50, "the table's sets were read: " + table.Count);
         Assert.DoesNotContain(table, static n => n.Equals(ChatCommands.StopCommand, StringComparison.OrdinalIgnoreCase) || n.Equals(ChatCommands.AutoCommand, StringComparison.OrdinalIgnoreCase));
         string[] built = ["tell", "t", "send", "whisper", "w", "reply", "r", "rp", "retell", "rt", "say", "s", "e", "em", "emote", "me", "afk", "lifestone", "lif", "ls", "marketplace", "mar", "mp"];
@@ -613,6 +563,9 @@ public sealed class ChatCommandsTests
 
         private static string Text(object? value) => value is null ? "<null>" : value.ToString()!;
 
+        /// <summary>S05: a command message as "0xOPCODE u:1 s:name ...".</summary>
+        public static string Describe(CommandMessage m) => "0x" + m.Opcode.ToString("X4", System.Globalization.CultureInfo.InvariantCulture) + string.Concat(m.Fields.Select(static f => f.IsText ? " s:" + f.Text : " u:" + f.Number));
+
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             var name = targetMethod!.Name;
@@ -626,6 +579,13 @@ public sealed class ChatCommandsTests
                 nameof(IActionApi.RecallLifestone) => (ActionKind.RecallLifestone, []),
                 nameof(IActionApi.RecallMarketplace) => (ActionKind.RecallMarketplace, []),
                 nameof(IActionApi.RecallHouse) => (ActionKind.RecallHouse, []), // M6 villa
+                nameof(IActionApi.CommandAction) => (ActionKind.CommandAction, [Describe((CommandMessage)arguments[0]!)]), // S05
+                nameof(IActionApi.ChatChannel) => (ActionKind.ChatChannel, [Text(arguments[0]), Text(arguments[1])]),
+                nameof(IActionApi.TurbineChat) => (ActionKind.TurbineChat, [Text(arguments[0]), Text(arguments[1]), Text(arguments[2])]),
+                nameof(IActionApi.SetCharacterOption) => (ActionKind.SetCharacterOption, [Text(arguments[0]), Text(arguments[1])]),
+                nameof(IActionApi.Suicide) => (ActionKind.Suicide, []),
+                nameof(IActionApi.SetDesiredComponentLevel) => (ActionKind.SetDesiredComponentLevel, [Text(arguments[0]), Text(arguments[1])]), // /fillcomps clear
+                nameof(IActionApi.FriendsOld) => (ActionKind.FriendsOld, []), // /friends old
                 _ => null,
             };
             if (recorded is not { } call)

@@ -54,10 +54,10 @@ public sealed class WalkAfterGiveUpTests(ITestOutputHelper output)
         // The new leg: the body freed, facing back the way it came (the way on lies behind it).
         rig.Body.Frozen = false;
         rig.Body.Heading = 180f;
-        var turns = rig.Runner.Turns;
-        var standTurns = rig.Runner.StandTurns;
         var calls = rig.Body.Calls.Count;
         Assert.True(legs.Begin(rig.Runner, rig.Indoor.Position, rig.Body.Now, rig.Body.Now, out _), legs.Failure);
+        var turns = rig.Runner.Turns; // the leg's own counts: its start began them again (session 128)
+        var standTurns = rig.Runner.StandTurns;
         var start = rig.Body.Xy;
         double? turnAt = null, forwardAt = null;
         var t0 = rig.Body.Now;

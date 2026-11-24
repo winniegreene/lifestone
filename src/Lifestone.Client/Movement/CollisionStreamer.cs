@@ -175,7 +175,8 @@ public sealed class CollisionStreamer : IDisposable
     /// <summary>
     /// The player is now in <paramref name="playerCellId"/>: requests the landblocks it needs (builds start on the
     /// workers) and releases the ones it no longer needs (cancelled, or detached on a later pump). Cheap when the cell
-    /// does not change.
+    /// does not change. A teleport (<see cref="IsTeleport"/>) ends the corridor and the landblocks kept behind it: they named a
+    /// route from where the player was (m6-holding-walk).
     /// </summary>
     public void SetFocus(uint playerCellId)
     {
@@ -185,10 +186,61 @@ public sealed class CollisionStreamer : IDisposable
             return;
         }
 
+        var from = _focusCellId;
+        var jumped = _hasFocus && IsTeleport(from, playerCellId);
         _hasFocus = true;
         _focusCellId = playerCellId;
         _focusOutsideKnown = false;
+        if (jumped && (_corridor.Count > 0 || _trail.Count > 0))
+        {
+            DropRoute(from, playerCellId);
+            return;
+        }
+
         UpdateNeeded();
+    }
+
+    /// <summary>
+    /// True when the focus moved from <paramref name="from"/> to <paramref name="to"/> by more than the retail object ring (<see cref="ObjectRings.RetailRadius"/>, one landblock, the Chebyshev distance between
+    /// their landblocks): no walk crosses two landblocks between two focus updates (the game's player and the headless body set the focus every frame, the headless streamer's route feed twice a second), so the server put the player there (a portal,
+    /// a recall, a login). Both must be valid cells on the map; an invalid one is no teleport. Not retail: Lifestone's own.
+    /// </summary>
+    /// <param name="from">The previous focus cell.</param>
+    /// <param name="to">The new focus cell.</param>
+    public static bool IsTeleport(uint from, uint to)
+    {
+        if (!LandDefs.IsValidCellId(from) || !LandDefs.IsValidCellId(to))
+        {
+            return false;
+        }
+
+        var (a, b) = (LandblockCoord.FromId(from), LandblockCoord.FromId(to));
+        return LandDefs.IsOnMap(a) && LandDefs.IsOnMap(b) && Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) > ObjectRings.RetailRadius;
+    }
+
+    /// <summary>
+    /// m6-holding-walk (sprint run 10, 2026-11-21 UTC, cache/m6/sprint/run10/step3-levelup.log): a walk's corridor outlived the walk. The losing race stopped the walk to the Holding at 09:02:21 with the corridor
+    /// naming the goal's landblock 0xEA7B; the recall (09:02:26) and three hops kept it, the town walk between named nothing and so kept 0xEA7B behind, and at the Barracks drop the planner found the goal's tile attached
+    /// alone beside the ring (<c>attached=10</c>, 09:05:16.597) and failed <c>no-path</c>: three times, the last the run's stop. Check before: the jump and what the old route named, one line. Act: the corridor and
+    /// the landblocks kept behind are dropped, so the new focus needs only its own ring (the next walk names its own corridor). Check after: what the focus now requests, one line.
+    /// </summary>
+    private void DropRoute(uint from, uint to)
+    {
+        var (a, b) = (LandblockCoord.FromId(from), LandblockCoord.FromId(to));
+        _log.Info(
+            LogCategory,
+            "check before: the focus jumped beyond the ring (a teleport): the corridor and the landblocks kept behind named a route from where the player was, and are dropped",
+            new LogField("from", $"0x{from:X8}"),
+            new LogField("to", $"0x{to:X8}"),
+            new LogField("landblocks", Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y))),
+            new LogField("corridor", Names(_corridor)),
+            new LogField("kept_behind", Names(_trail)));
+        _corridor.Clear();
+        _trail.Clear();
+        UpdateNeeded();
+        _log.Info(LogCategory, "check after: the focus requests its own landblocks only", new LogField("to", $"0x{to:X8}"), new LogField("requested", RequestedCount), new LogField("corridor", _corridor.Count), new LogField("kept_behind", _trail.Count));
+
+        static string Names(List<LandblockCoord> coords) => coords.Count == 0 ? "none" : string.Join(' ', coords);
     }
 
     /// <summary>

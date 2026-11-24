@@ -144,25 +144,34 @@ public sealed class LadderKillTaskTests
     private static RungAsk Ask(int level, LadderKillTask? task, string? run, bool leaving = false, Func<string, int>? active = null) =>
         new(level, null, Trained(), static (_, _) => true, new RungBuffRead(active ?? (static _ => 8), static _ => 4)) { RunGround = run, Leaving = leaving, KillTask = task };
 
+    private const string Armory = "tusker-armory";
+
     [Fact]
     public void An_armed_task_takes_the_Barracks_in_place_of_her_rungs_ground_with_her_own_rungs_plan()
     {
+        // M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks is her own rung from 40 to 49, so the task moves her only from the Armory's band (50 on)
         var task = Armed();
-        var moved = RungOwner.Decide(L, Ask(41, task, Abode));
-        Assert.Equal((LadderStepKind.Moved, "rung-moved:abode", true, "kill-task:tusker-guard-kill-task"), (moved.Decision.Kind, moved.Decision.Stop, moved.Decision.Ok, moved.Reason));
-        Assert.Equal(("abode", Barracks, (ushort?)0x5A48), (moved.Decision.Rung!.Key, moved.Decision.Rung.GroundKey, moved.Decision.Rung.Landblock));
-        Assert.Equal(L.Rungs.Single(r => r.Key == "abode").TargetMargin, moved.Decision.Rung.TargetMargin); // her own rung's plan: only the ground changes
-        Assert.True(moved.KillTask is { Steers: true, Refused: null, GateRung: "quarters", Gate: null });
-        Assert.Contains("the kill task tusker-guard-kill-task (counter 40/500, read from the talk) hunts tusker-barracks in place of her rung abode's ground tusker-abode at level 41", moved.Decision.Why, StringComparison.Ordinal);
+        var moved = RungOwner.Decide(L, Ask(55, task, Armory));
+        Assert.Equal((LadderStepKind.Moved, "rung-moved:armory", true, "kill-task:tusker-guard-kill-task"), (moved.Decision.Kind, moved.Decision.Stop, moved.Decision.Ok, moved.Reason));
+        Assert.Equal(("armory", Barracks, (ushort?)0x5A48), (moved.Decision.Rung!.Key, moved.Decision.Rung.GroundKey, moved.Decision.Rung.Landblock));
+        Assert.Equal(L.Rungs.Single(r => r.Key == "armory").TargetMargin, moved.Decision.Rung.TargetMargin); // her own rung's plan: only the ground changes
+        Assert.True(moved.KillTask is { Steers: true, Refused: null, GateRung: "barracks", Gate: null });
+        Assert.Contains("the kill task tusker-guard-kill-task (counter 40/500, read from the talk) hunts tusker-barracks in place of her rung armory's ground tusker-armory at level 55", moved.Decision.Why, StringComparison.Ordinal);
 
-        var hunt = RungOwner.Decide(L, Ask(41, task, Barracks));
+        var hunt = RungOwner.Decide(L, Ask(55, task, Barracks));
         Assert.Equal((LadderStepKind.Hunt, Barracks), (hunt.Decision.Kind, hunt.Ground?.Key));
-        var host = RungOwner.Decide(L, Ask(41, task, run: null)); // the dial's start and move-on (no run yet): the run is built on the Barracks
+        var host = RungOwner.Decide(L, Ask(55, task, run: null)); // the dial's start and move-on (no run yet): the run is built on the Barracks
         Assert.Equal((LadderStepKind.Hunt, Barracks), (host.Decision.Kind, host.Ground?.Key));
 
-        var own = RungOwner.Decide(L, Ask(41, new LadderKillTask(Guard), Abode)); // unread: the ladder's own
-        Assert.Equal((LadderStepKind.Hunt, Abode), (own.Decision.Kind, own.Decision.Rung!.GroundKey));
+        var own = RungOwner.Decide(L, Ask(55, new LadderKillTask(Guard), Armory)); // unread: the ladder's own
+        Assert.Equal((LadderStepKind.Hunt, Armory), (own.Decision.Kind, own.Decision.Rung!.GroundKey));
         Assert.Null(own.KillTask);
+
+        // on her own band the task's ground is her rung's: the hunt is there either way, with the reason named
+        var band = RungOwner.Decide(L, Ask(41, task, Barracks));
+        Assert.Equal((LadderStepKind.Hunt, Barracks, "barracks", "kill-task:tusker-guard-kill-task"), (band.Decision.Kind, band.Ground?.Key, band.Decision.Rung!.Key, band.Reason));
+        var fromAbode = RungOwner.Decide(L, Ask(41, task, Abode)); // a run still on the Abode at 41 moves to the Barracks
+        Assert.Equal((LadderStepKind.Moved, Barracks), (fromAbode.Decision.Kind, fromAbode.Decision.Rung!.GroundKey));
     }
 
     [Fact]
@@ -174,7 +183,7 @@ public sealed class LadderKillTaskTests
         Assert.StartsWith("portal: the entry portal 22661 of tusker-barracks admits levels 40 and up; level 35 is not admitted", young.KillTask!.Refused, StringComparison.Ordinal);
         Assert.False(young.KillTask.Steers);
 
-        Assert.Same(L.GateOf("quarters"), RungOwner.KillTaskGate(L, Barracks)); // an alternate of the Quarters: its gate (D135 gave every rung from the Burrow up one)
+        Assert.Same(L.GateOf("barracks"), RungOwner.KillTaskGate(L, Barracks)); // M6 barracks and armory: the Barracks' own rung, its own gate (the Quarters' before, whose alternate it was)
         Assert.Null(RungOwner.KillTaskGate(L, "black-spawn-den-sho"));
 
         var open = RungOwner.Decide(L, Ask(41, task, Barracks, leaving: true));
@@ -184,15 +193,16 @@ public sealed class LadderKillTaskTests
         var ownShut = RungOwner.Decide(L, Ask(41, null, Barracks, leaving: true, active: static name => name == "Impenetrability" ? 0 : 8));
         Assert.Equal((ownShut.Decision, ownShut.Reason), (shut.Decision, shut.Reason)); // she does not leave for the Barracks: the ladder's own choice, a gate holding her lower
         Assert.StartsWith("gate-held:", shut.Reason, StringComparison.Ordinal);
-        Assert.StartsWith("gate: the quarters gate's lines are read shut at the way out to tusker-barracks: Impenetrability up (level 0 of 3)", shut.KillTask!.Refused, StringComparison.Ordinal);
+        Assert.StartsWith("gate: the barracks gate's lines are read shut at the way out to tusker-barracks: Impenetrability up (level 0 of 3)", shut.KillTask!.Refused, StringComparison.Ordinal);
         Assert.False(shut.KillTask.Gate!.Open);
 
         var trial = RungOwner.Decide(L, Ask(41, task, Abode) with { Trial = new LadderTrial("tusker-quarters") });
-        Assert.Equal("trial:tusker-quarters", trial.Reason); // an explicit test of a later ground first: the task waits
+        Assert.Equal("trial:tusker-quarters", trial.Reason); // an explicit test of a later ground first (the Quarters, an alternate of the Armory): the task waits
         Assert.Null(trial.KillTask);
 
         var corpse = RungOwner.CorpseRun(L, Ask(41, task, null), Barracks);
-        Assert.Equal((true, "no-rung"), (corpse.Open, corpse.Reason)); // a corpse on the Barracks is walked back to: the task does not steer the corpse run
+        Assert.Equal((true, "barracks"), (corpse.Open, corpse.Rung)); // a corpse on the Barracks, her own rung's ground (M6 barracks and armory), is walked back to by its gate
+        Assert.False(corpse.Reason.StartsWith("kill-task:", StringComparison.Ordinal), corpse.Reason); // the task does not steer the corpse run
     }
 
     /// <summary>The live read of 2026-11-13 23:49:28 UTC: every line up but Bludgeon Bane, which ran out on her armour at 23:39:35.</summary>
@@ -203,38 +213,40 @@ public sealed class LadderKillTaskTests
     {
         var task = Armed();
 
-        // the live check: mid-run on the Barracks at level 54, her rung the Quarters (its gate guards the Barracks, an alternate of the Quarters)
+        // the live check: mid-run on the Barracks at level 54. M6 barracks and armory (the owner's decision, 2026-11-21): her rung is the Armory and the Barracks the rung under it, whose own gate guards the run's ground
         var mid = RungOwner.Decide(L, Ask(54, task, Barracks, active: BaneLapsed) with { MidRun = true });
-        Assert.Equal((LadderStepKind.Hunt, Barracks, "quarters", Barracks), (mid.Decision.Kind, mid.Ground?.Key, mid.Decision.Rung!.Key, mid.Decision.Rung.GroundKey));
-        Assert.Equal((54, "kill-task:tusker-guard-kill-task", "quarters"), (mid.HeldLevel, mid.Reason, mid.RunGuardUnread));
-        Assert.Empty(mid.Gates); // the Quarters' gate guards her ground and was read at the way out; the gates under it are not read either
+        Assert.Equal((LadderStepKind.Hunt, Barracks, Barracks), (mid.Decision.Kind, mid.Ground?.Key, mid.Decision.Rung!.GroundKey));
+        Assert.Equal((49, "kill-task:tusker-guard-kill-task", (string?)null), (mid.HeldLevel, mid.Reason, mid.RunGuardUnread)); // the level the gates left her at goes with her own rung's (RungOwner.KillTask): no move-on read in the Barracks' 50
+        Assert.DoesNotContain(mid.Gates, g => g.Gate.Rung is "barracks" or "abode" or "cave" or "lodge" or "burrow"); // the Barracks' gate guards her ground (she runs on its rung's own ground) and was read at the way out; the gates under it are not read either
+        Assert.All(mid.Gates, g => Assert.Equal("armory", g.Gate.Rung)); // the Armory's above it is read: shut by the bane, it holds her at the Barracks, never below the ground she runs on
+        Assert.Null(AutopilotScenario.MoveOnDue(L, L.Rungs.Single(r => r.Key == "barracks"), mid.HeldLevel, Barracks)); // the fight's read: nothing to move on to
 
-        // what the live check did: the gates read, each shut by the one line, five rungs down to the outskirts' plan on the same ground. The run's first check still reads them (a host built the run: a wrong ground is caught)
+        // the run's first check reads the gates (a host built the run: a wrong ground is caught), but not the gate of the rung whose own ground she runs on: the Armory's shut by the one line holds her at the Barracks, never below
+        // it. Before M6 barracks and armory the Barracks was only the Quarters' alternate, so this check read the five gates under it, each shut, down to the outskirts' plan on the same ground (the live check of 23:49:28)
         var first = RungOwner.Decide(L, Ask(54, task, Barracks, active: BaneLapsed));
-        Assert.Equal(("outskirts", Barracks), (first.Decision.Rung!.Key, first.Decision.Rung.GroundKey));
-        Assert.Equal(["quarters", "abode", "cave", "lodge", "burrow"], first.Gates.Select(g => g.Gate.Rung));
+        Assert.Equal(("barracks", Barracks), (first.Decision.Rung!.Key, first.Decision.Rung.GroundKey));
+        Assert.Equal(["armory"], first.Gates.Select(g => g.Gate.Rung));
         Assert.All(first.Gates, g => Assert.Contains(g.Conditions, c => c is { Name: "Bludgeon Bane up", Met: false, Read: "level 0 of 3" }));
         Assert.Null(first.RunGuardUnread);
 
         // the way out still reads the gate whole: she does not leave home for the Barracks with the bane down
         var leaving = RungOwner.Decide(L, Ask(54, task, Barracks, leaving: true, active: BaneLapsed) with { MidRun = true });
-        Assert.Equal("gate-held:quarters", leaving.Reason);
-        Assert.StartsWith("gate: the quarters gate's lines are read shut at the way out to tusker-barracks: Bludgeon Bane up (level 0 of 3)", leaving.KillTask!.Refused, StringComparison.Ordinal);
+        Assert.Equal("gate-held:armory", leaving.Reason);
+        Assert.StartsWith("gate: the barracks gate's lines are read shut at the way out to tusker-barracks: Bludgeon Bane up (level 0 of 3)", leaving.KillTask!.Refused, StringComparison.Ordinal);
     }
 
     [Fact]
     public void M6_14_gate_lapse_without_the_kill_task_her_own_rungs_gate_is_never_read_at_a_cycles_check_so_the_lapse_moves_nothing()
     {
-        const string Quarters = "tusker-quarters";
         foreach (var midRun in new[] { false, true })
         {
-            // her rung's own ground: its gate is not read at a cycle's check (it was read when she left for it, D93), first check or not
-            var own = RungOwner.Decide(L, Ask(54, null, Quarters, active: BaneLapsed) with { MidRun = midRun });
-            Assert.Equal((LadderStepKind.Hunt, Quarters, 54, "stands-on:" + Quarters), (own.Decision.Kind, own.Ground?.Key, own.HeldLevel, own.Reason));
+            // her rung's own ground (M6 barracks and armory: the Armory at 54): its gate is not read at a cycle's check (it was read when she left for it, D93), first check or not
+            var own = RungOwner.Decide(L, Ask(54, null, Armory, active: BaneLapsed) with { MidRun = midRun });
+            Assert.Equal((LadderStepKind.Hunt, Armory, 54, "stands-on:" + Armory), (own.Decision.Kind, own.Ground?.Key, own.HeldLevel, own.Reason));
             Assert.Empty(own.Gates);
         }
 
         // the way out reads it: a lapsed bane at home holds her before she leaves, by name
-        Assert.Equal("gate-held:quarters", RungOwner.Decide(L, Ask(54, null, Quarters, leaving: true, active: BaneLapsed)).Reason);
+        Assert.Equal("gate-held:armory", RungOwner.Decide(L, Ask(54, null, Armory, leaving: true, active: BaneLapsed)).Reason);
     }
 }

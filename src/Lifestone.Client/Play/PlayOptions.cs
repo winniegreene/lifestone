@@ -172,6 +172,9 @@ public sealed record PlayOptions
     /// <summary>True for <c>--retail-cast-any-mode</c>: a cast is sent outside the magic combat mode (<c>GameSession.RetailCastAnyMode</c>, per session). Default false: refused at once on the client.</summary>
     public bool RetailCastAnyMode { get; init; }
 
+    /// <summary>True for <c>--retail-contract-delete-adds</c>: a contract delete for a contract the table does not hold adds it, as retail (<c>GameSession.RetailContractDeleteAdds</c>, per session; quest page e1). Default false: ignored.</summary>
+    public bool RetailContractDeleteAdds { get; init; }
+
     /// <summary>True for <c>--retail-camera-still</c>: retail's fixed per-frame stall step of the chase camera (CameraManager::UpdateCamera, 11.6096 0x00456780). Default false: the step is scaled by the frame time.</summary>
     public bool RetailCameraStill { get; init; }
 
@@ -379,6 +382,12 @@ public sealed record PlayOptions
             if (argument.Name == "--retail-cast-any-mode")
             {
                 options = options with { RetailCastAnyMode = true };
+                continue;
+            }
+
+            if (argument.Name == "--retail-contract-delete-adds")
+            {
+                options = options with { RetailContractDeleteAdds = true };
                 continue;
             }
 

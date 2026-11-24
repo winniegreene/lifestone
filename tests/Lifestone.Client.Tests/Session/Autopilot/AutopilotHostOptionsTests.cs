@@ -96,6 +96,20 @@ public sealed class AutopilotHostOptionsTests
         Assert.Equal(file, AutopilotHostOptions.CheckpointFileName(character));
     }
 
+    [Theory]
+    [InlineData("BSD Mage", "bsd-mage.orders.json")]
+    [InlineData("  Lifestone  Smoke!", "lifestone-smoke.orders.json")]
+    [InlineData("", "character.orders.json")]
+    [InlineData("???", "character.orders.json")]
+    public void The_order_book_file_is_the_checkpoints_stem_with_orders_json(string character, string file)
+    {
+        // M7 slice S4: the book sits beside the checkpoint, and neither's temporary or set-aside name can be the other's.
+        Assert.Equal(file, AutopilotHostOptions.OrderBookFileName(character));
+        var checkpoint = AutopilotHostOptions.CheckpointFileName(character);
+        Assert.Equal(checkpoint[..^".json".Length], file[..^".orders.json".Length]);
+        Assert.NotEqual(checkpoint, file);
+    }
+
     [Fact]
     public void The_session_adapter_begins_a_login_per_try_and_names_a_step_before_the_first_try()
     {

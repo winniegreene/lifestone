@@ -27,6 +27,9 @@ internal abstract class ItemMoveTracker(ActionHandle handle, uint item, double t
     /// <summary>The item (the stack, for a split) the action moves.</summary>
     protected uint Item { get; } = item;
 
+    /// <summary>M6 sprint (<c>m6-loot-close-after-pickup</c>): <see cref="Item"/>, for the API's read of a pick-up not yet answered (<see cref="ActionApi.PickUpUnanswered"/>).</summary>
+    internal uint MovedItem => Item;
+
     /// <summary>The motion length that follows the confirmation before ACE accepts the next move; 0 for a move with no chain.</summary>
     protected double ChainSeconds { get; set; }
 
@@ -298,9 +301,10 @@ internal sealed class DropTracker(ActionHandle handle, uint item) : ItemMoveTrac
 
 /// <summary>
 /// <see cref="IActionApi.SplitToContainer"/>: GameAction 0x0055 {stack, container, placement, amount}. ACE answers GameEvent 0x0022 for the NEW guid into the container first, then 0197 for the old stack, then the new
-/// stack's F745 (capture C4; spec §5.5 corrected); no animation. The 0022 of a new guid into that container confirms. Refusals: <see cref="ItemMoveTracker"/>.
+/// stack's F745 (capture C4; spec §5.5 corrected); no animation. The 0022 of a new guid into that container confirms. Refusals: <see cref="ItemMoveTracker"/>. A stack the player does not hold (in the open container) waits
+/// <see cref="ActionPolicy.PickUpSeconds"/>: ACE walks to it and plays the pickup motion first (<c>CreateMoveToChain</c>, <c>AddPickupChainToMoveToChain</c>, <c>Player_Inventory.cs</c> 2350-2433); the caller picks the timeout.
 /// </summary>
-internal sealed class SplitToContainerTracker(ActionHandle handle, uint stack, uint container, int placement, int amount) : ItemMoveTracker(handle, stack, ActionPolicy.ItemMoveSeconds)
+internal sealed class SplitToContainerTracker(ActionHandle handle, uint stack, uint container, int placement, int amount, double timeoutSeconds) : ItemMoveTracker(handle, stack, timeoutSeconds)
 {
     private uint _target;
 
@@ -308,12 +312,18 @@ internal sealed class SplitToContainerTracker(ActionHandle handle, uint stack, u
     internal override string WouldSend => "GameAction 0x0055 StackableSplitToContainer " + ActionText.Hex(Item) + " into " + ActionText.Hex(container) + " slot " + placement + " x" + ActionText.Count(amount);
 
     /// <inheritdoc/>
-    protected override string? Precondition(ActionApi api) => PlaceOf(api).Held ? null : "the stack " + ActionText.Hex(Item) + " is not held by the player";
+    protected override string? Precondition(ActionApi api) =>
+        PlaceOf(api).Held || ItemMoveVisibility.InViewedContainer(api, Item) ? null : "the stack " + ActionText.Hex(Item) + " is not held by the player and not in the container she has open"; // retail-gap S10: ACE splits from LocationsICanMove (Player_Inventory.cs 2243-2438), a corpse's stack too
 
     /// <inheritdoc/>
     protected override void SendMessage(IAcSession session, ActionApi api)
     {
         _target = container == 0 ? SelfOf(api) : container;
+        if (!PlaceOf(api).Held)
+        {
+            ChainSeconds = ActionPolicy.BusyChainContainerSeconds; // from the open container ACE walks and picks the part up first (CreateMoveToChain, 2350-2433)
+        }
+
         session.SendSplitToContainer(Item, _target, placement, amount);
     }
 
@@ -394,21 +404,31 @@ internal sealed class SplitTo3DTracker(ActionHandle handle, uint stack, int amou
 /// <summary>
 /// <see cref="IActionApi.SplitToWield"/>: GameAction 0x019B {stack, equipMask, amount}. ACE sends 0197 for the old stack, 02DA, 02CE and GameEvent 0x0023 {new guid, mask}, F625, the sound, then the new stack's F745
 /// (capture C4); no 0022 and no animation. The 0023 of a new guid at the mask confirms. A slot that already holds ammunition is refused with 02EB "You must remove your ... to wield ..." and a 0x00A0 that names the NEW
-/// guid, the old stack's 0197 restored (capture C4 run 2), so any 0x00A0 refuses it.
+/// guid, the old stack's 0197 restored (capture C4 run 2), so any 0x00A0 refuses it. A stack the player does not hold (in the open container) waits <see cref="ActionPolicy.PickUpSeconds"/> and holds the busy chain: ACE walks to it
+/// and plays the pickup motion first (<c>HandleActionStackableSplitToWield</c>, <c>Player_Inventory.cs</c> 2596-2725); the caller picks the timeout.
 /// </summary>
-internal sealed class SplitToWieldTracker(ActionHandle handle, uint stack, EquipMask location, int amount) : ItemMoveTracker(handle, stack, ActionPolicy.ItemMoveSeconds)
+internal sealed class SplitToWieldTracker(ActionHandle handle, uint stack, EquipMask location, int amount, double timeoutSeconds) : ItemMoveTracker(handle, stack, timeoutSeconds)
 {
     /// <inheritdoc/>
     internal override string WouldSend => "GameAction 0x019B StackableSplitToWield " + ActionText.Hex(Item) + " at " + ActionText.Hex((uint)location) + " x" + ActionText.Count(amount);
 
     /// <inheritdoc/>
-    protected override string? Precondition(ActionApi api) => PlaceOf(api).Held ? null : "the stack " + ActionText.Hex(Item) + " is not held by the player";
+    protected override string? Precondition(ActionApi api) =>
+        PlaceOf(api).Held || ItemMoveVisibility.InViewedContainer(api, Item) ? null : "the stack " + ActionText.Hex(Item) + " is not held by the player and not in the container she has open"; // retail-gap S10: ACE's 0x019B searches LocationsICanMove (Player_Inventory.cs 2608)
 
     /// <inheritdoc/>
     protected override bool OwnsFailure(uint failedItem) => true; // the lane holds one action: the 0x00A0 names the new guid, which the client has not seen
 
     /// <inheritdoc/>
-    protected override void SendMessage(IAcSession session, ActionApi api) => session.SendSplitToWield(Item, (uint)location, amount);
+    protected override void SendMessage(IAcSession session, ActionApi api)
+    {
+        if (!PlaceOf(api).Held)
+        {
+            ChainSeconds = ActionPolicy.BusyChainContainerSeconds; // from the open container ACE walks and picks the part up first (2693-2725)
+        }
+
+        session.SendSplitToWield(Item, (uint)location, amount);
+    }
 
     /// <inheritdoc/>
     internal override void OnInventory(in InventoryChanged e, ActionApi api)

@@ -4,6 +4,7 @@
     <Project Path="src/Lifestone.Data/Lifestone.Data.csproj" />
     <Project Path="src/Lifestone.Game/Lifestone.Game.csproj" />
     <Project Path="src/Lifestone.Headless/Lifestone.Headless.csproj" />
+    <Project Path="src/Lifestone.Mcp/Lifestone.Mcp.csproj" />
     <Project Path="src/Lifestone.Net/Lifestone.Net.csproj" />
     <Project Path="src/Lifestone.WorldWalk/Lifestone.WorldWalk.csproj" />
   </Folder>
@@ -11,6 +12,7 @@
     <Project Path="tests/Lifestone.Client.Tests/Lifestone.Client.Tests.csproj" />
     <Project Path="tests/Lifestone.Data.Tests/Lifestone.Data.Tests.csproj" />
     <Project Path="tests/Lifestone.Loopback.Tests/Lifestone.Loopback.Tests.csproj" />
+    <Project Path="tests/Lifestone.Mcp.Tests/Lifestone.Mcp.Tests.csproj" />
     <Project Path="tests/Lifestone.Net.Tests/Lifestone.Net.Tests.csproj" />
     <Project Path="tests/Lifestone.ServerMod.Tests/Lifestone.ServerMod.Tests.csproj" />
   </Folder>

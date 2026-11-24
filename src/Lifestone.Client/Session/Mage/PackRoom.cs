@@ -62,13 +62,66 @@ public sealed class PackRoomMemory
     public int LoadLeftKeepers { get; private set; }
 
     /// <summary>
-    /// M6 14 (the owner, 2026-11-14: at her level the potions go, the stamina dance restores the mana): the station's last reading that the dance covers her mana (<c>StaminaDance.Covers</c>), or null when it does not or was not read.
-    /// While set, every stock line of a drink is suspended (<see cref="LogisticsCounters.IsSuspended"/>: no stop, no trip, no buy) and the budget sells the drinks held (<see cref="PackBudgetRule.Plan"/>).
+    /// M6 14 (the owner, 2026-11-14: at her level the potions go, the stamina dance restores the mana): the resupply's last reading that the dance covers her mana (<c>StaminaDance.Covers</c>), or null when it does not or was not read,
+    /// for the resupply's own log (a change is said again). M6 sprint (<c>m6-drinks-ditched</c>, docs/session.md section 143): no decision reads it. It is empty in a new session until a resupply runs, and the counters' reading of
+    /// it called a Mana Potion trip at a session's start with the dance covering her (run 8, 2026-11-20 18:34:30 UTC); every part reads the rule live (<c>DrinkDitch.Now</c>).
     /// </summary>
     public string? DrinksDitched { get; set; }
 
     /// <summary>The visits ended this session.</summary>
     public int Visits { get; private set; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-session-top-up</c>, docs/session.md section 191): her use as this session measured it on one ground (<see cref="NoteUse"/>: every measured visit's use and minutes on that ground, summed), or null before the
+    /// first such visit.
+    /// </summary>
+    public SupplyUse? Measured { get; private set; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-session-top-up</c>): her use as an earlier session measured it, carried by the autopilot's checkpoint (<see cref="Carry"/>; the bind's proof and the tie survive a relaunch the same way), or null. A new
+    /// session holds no measure of its own until its second visit; this is what the session's first audit reads (<see cref="SupplyTopUp"/>).
+    /// </summary>
+    public SupplyUse? Carried { get; private set; }
+
+    /// <summary>M6 sprint (<c>m6-session-top-up</c>): her measured use: this session's own when it has one, else the carried one, else null. The checkpoint writes it, so the next session carries it.</summary>
+    public SupplyUse? UseRecord => Measured ?? Carried;
+
+    /// <summary>M6 sprint (<c>m6-session-top-up</c>): true once the session's first audit read its supplies (<see cref="SupplyTopUp.Read"/>): a later audit of the session leaves them to the counters and the visit's budget.</summary>
+    public bool StartTopUpRead { get; set; }
+
+    /// <summary>The ground of the visit the departure was taken at (<see cref="Visited"/>), or null (none, or a caller that names none).</summary>
+    public string? DepartedGround { get; private set; }
+
+    /// <summary>M6 sprint (<c>m6-session-top-up</c>): the use an earlier session measured (the checkpoint's), kept beside this session's own; null carries nothing.</summary>
+    /// <param name="use">The carried use, or null.</param>
+    public void Carry(SupplyUse? use)
+    {
+        if (use is not null)
+        {
+            Carried = use;
+        }
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-session-top-up</c>): a visit's measure (<see cref="Measure"/>) is added to the session's measured use on <paramref name="ground"/>. Only a measure of a stretch on that ground counts: the departure was taken
+    /// at a visit over the same ground (a trip's second resupply over the next rung's ground, section 149's <c>m6-trip-next-rung</c>, measures seconds from the first one's end), and some minutes passed. A measure on another
+    /// ground starts the record again. Returns the line for the visit's log.
+    /// </summary>
+    /// <param name="ground">The visit's ground key.</param>
+    /// <param name="level">Her level now.</param>
+    /// <param name="measure">The visit's measure.</param>
+    public string NoteUse(string ground, int level, PackUseMeasure measure)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ground);
+        ArgumentNullException.ThrowIfNull(measure);
+        if (!string.Equals(DepartedGround, ground, StringComparison.Ordinal) || !(measure.Minutes > 0))
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"pack budget: her use is not added to the record (m6-session-top-up): the measure's departure was {(DepartedGround is null ? "taken at no visit with a ground" : "taken over " + DepartedGround)} and this visit is over {ground}, {measure.Minutes:0.0} min after it: not a stretch on this ground");
+        }
+
+        Measured = Measured is { } pool && string.Equals(pool.Ground, ground, StringComparison.Ordinal) ? pool.Add(level, measure) : SupplyUse.Of(ground, level, measure);
+        return "pack budget: her use on this ground, the record the checkpoint carries (m6-session-top-up): " + Measured.Line();
+    }
 
     /// <summary>Notes one corpse's plan: the items it left over the load line, the burden it kept, and the drinks and wares among the kept (their count, from the unit burden, so the next measure does not read a picked-up drink as unused).</summary>
     /// <param name="plan">The plan.</param>
@@ -142,10 +195,12 @@ public sealed class PackRoomMemory
     /// <param name="clock">The session clock, seconds.</param>
     /// <param name="held">The count held of every ware the budget weighs.</param>
     /// <param name="keeps">The keeps the visit's budget cut, by weenie class id.</param>
-    public void Visited(double clock, IReadOnlyDictionary<uint, int> held, IReadOnlyDictionary<uint, int> keeps)
+    /// <param name="ground">M6 sprint (<c>m6-session-top-up</c>): the visit's ground key, which the next measure must share to count toward her use (<see cref="NoteUse"/>); null: none.</param>
+    public void Visited(double clock, IReadOnlyDictionary<uint, int> held, IReadOnlyDictionary<uint, int> keeps, string? ground = null)
     {
         ArgumentNullException.ThrowIfNull(held);
         ArgumentNullException.ThrowIfNull(keeps);
+        DepartedGround = ground;
         (LoadLeftItems, LoadLeftValue, LoadLeftBurden, KeptBurden, Plans, LoadLeftKeepers) = (0, 0, 0, 0, 0, 0);
         _departed.Clear();
         _bought.Clear();
@@ -320,13 +375,23 @@ public sealed record PackBudget(PackBudgetVerdict Verdict, int Capacity, int Loa
     /// <summary>The room the plan leaves for the loot: the line less the fixed and the planned wares.</summary>
     public long RoomLeft => Line - Fixed - Planned;
 
-    /// <summary>The cut keep of <paramref name="wcid"/>, or null when it is not cut.</summary>
+    /// <summary>
+    /// M6 14 (the owner, 2026-11-14): true when the stamina dance covered her mana at this visit, so every drink's target is 0 and every one held is sold (<see cref="PackBudgetRule.Plan"/>'s <c>ditchDrinks</c>). M6 sprint
+    /// (<c>m6-drinks-ditched</c>): that 0 is the dance's, not a cut of the burden, so it is no keep (<see cref="KeepOf"/>, <see cref="Keeps"/>): a drink line is bought by no one while the dance covers her, and when it stops covering
+    /// her the lines come back at the profile's keeps, never at a 0 that would leave them on their trip lines.
+    /// </summary>
+    public bool DrinksDitched { get; init; }
+
+    /// <summary>True when <paramref name="cut"/> is a keep the buys go to: a stock or town line the budget cut, not a drink's 0 of the stamina dance (<see cref="DrinksDitched"/>).</summary>
+    private bool IsKeep(PackCut cut) => cut.Cuts && cut.Line.Kind is PackLineKind.Stock or PackLineKind.Town && !(DrinksDitched && cut.Line.Drink && cut.Target == 0);
+
+    /// <summary>The cut keep of <paramref name="wcid"/>, or null when it is not cut (or it is a drink the stamina dance ditched: <see cref="DrinksDitched"/>).</summary>
     /// <param name="wcid">The ware.</param>
     public int? KeepOf(uint wcid)
     {
         foreach (var cut in Cuts)
         {
-            if (cut.Line.Wcid == wcid && cut.Cuts && cut.Line.Kind is PackLineKind.Stock or PackLineKind.Town)
+            if (cut.Line.Wcid == wcid && IsKeep(cut))
             {
                 return cut.Target;
             }
@@ -350,8 +415,8 @@ public sealed record PackBudget(PackBudgetVerdict Verdict, int Capacity, int Loa
         return 0;
     }
 
-    /// <summary>The cut keeps of the lines, by weenie class id (for the memory: the town stock reads them on the way out).</summary>
-    public IReadOnlyDictionary<uint, int> Keeps => Cuts.Where(c => c.Cuts && c.Line.Kind is PackLineKind.Stock or PackLineKind.Town).ToDictionary(c => c.Line.Wcid, c => c.Target);
+    /// <summary>The cut keeps of the lines, by weenie class id (for the memory: the town stock reads them on the way out); a drink the stamina dance ditched is none (<see cref="DrinksDitched"/>).</summary>
+    public IReadOnlyDictionary<uint, int> Keeps => Cuts.Where(IsKeep).ToDictionary(c => c.Line.Wcid, c => c.Target);
 
     /// <summary>The budget in one line, every number named (the visit's log, once a visit).</summary>
     public string Summary()
@@ -364,7 +429,7 @@ public sealed record PackBudget(PackBudgetVerdict Verdict, int Capacity, int Loa
             PackBudgetVerdict.Within => head + string.Create(c, $"; the loot's room {Room} ({Minutes:0.0} min of it since the last visit); the budget {Budget}; at the keeps the supplies weigh {AtTop}: within it, no keep is cut (room left {RoomLeft})"),
             PackBudgetVerdict.KitFirst => head + string.Create(c, $"; the loot wanted {Wanted} ({Minutes:0.0} min of it since the last visit); at the keeps {AtTop}, at the needs ({PackBudgetRule.SupplyMinutes:0} min of her use) {AtLow}: the needs come first, so the loot's room is cut to {Room} and every cut ware stands at its need: planned {Planned}, room left {RoomLeft}"),
             PackBudgetVerdict.Scaled => head + string.Create(c, $"; the loot's room {Room} ({Minutes:0.0} min of it since the last visit); the budget {Budget}; at the keeps {AtTop}, at the needs {AtLow}: over by {AtTop - Budget}, so the keeps stand {Scale:0.00} of the way from the needs to the keeps: planned {Planned}, room left {RoomLeft}"),
-            _ => head + string.Create(c, $"; the loot wanted {Wanted} ({Minutes:0.0} min of it since the last visit); the line less the fixed {Budget}; at the keeps {AtTop}, at the needs ({PackBudgetRule.SupplyMinutes:0} min of her use) {AtLow}: over even with no room for the loot by {AtLow - Budget}, so every cut ware stands {Scale:0.00} of the way from one interval's use to its need: planned {Planned}, room left {RoomLeft} (the full-pack line calls the trip when it fills)"),
+            _ => head + string.Create(c, $"; the loot wanted {Wanted} ({Minutes:0.0} min of it since the last visit); the line less the fixed {Budget}; at the keeps {AtTop}, at the needs ({PackBudgetRule.SupplyMinutes:0} min of her use) {AtLow}: over even with no room for the loot by {AtLow - Budget}, so every cut ware stands {Scale:0.00} of the way from one interval's use to its need, a component she burned at its need (m6-burned-75-min): planned {Planned}, room left {RoomLeft} (the full-pack line calls the trip when it fills)"),
         };
     }
 
@@ -456,11 +521,12 @@ public static class PackBudgetRule
     /// <param name="lines">The wares weighed.</param>
     /// <param name="measure">What she used and the loot since the last visit, or null (unmeasured).</param>
     /// <param name="ditchDrinks">M6 14 (the owner, 2026-11-14): the stamina dance covers her mana: every drink's keep is 0 and those held are sold, measured or not.</param>
-    public static PackBudget Plan(int capacity, int loadLinePercent, long burden, long saleBurden, IReadOnlyList<PackLine> lines, PackUseMeasure? measure, bool ditchDrinks = false) =>
-        Ditched(ditchDrinks, PlanCuts(capacity, loadLinePercent, burden, saleBurden, lines, measure));
+    /// <param name="keptPotions">The Mana Potions the way out keeps for the recall (<see cref="Vitals.ManaWayOut.KeptManaPotions"/>): exempt from the ditch, their line keeps that many (the owner's ruling of 2026-11-24).</param>
+    public static PackBudget Plan(int capacity, int loadLinePercent, long burden, long saleBurden, IReadOnlyList<PackLine> lines, PackUseMeasure? measure, bool ditchDrinks = false, int keptPotions = 0) =>
+        Ditched(ditchDrinks, keptPotions, PlanCuts(capacity, loadLinePercent, burden, saleBurden, lines, measure));
 
-    /// <summary>The budget with every drink ditched when <paramref name="ditch"/> (its target 0, every one held sold), else as it is.</summary>
-    private static PackBudget Ditched(bool ditch, PackBudget budget)
+    /// <summary>The budget with every drink ditched when <paramref name="ditch"/> (its target 0, every one held sold), the Mana Potion's line kept at <paramref name="keptPotions"/>; else as it is.</summary>
+    private static PackBudget Ditched(bool ditch, int keptPotions, PackBudget budget)
     {
         if (!ditch || !budget.Cuts.Any(x => x.Line.Drink))
         {
@@ -468,8 +534,13 @@ public static class PackBudgetRule
         }
 
         var was = budget.Cuts.Where(x => x.Line.Drink).Sum(x => (long)x.Target * x.Line.Unit);
-        var cuts = budget.Cuts.Select(x => x.Line.Drink ? x with { Need = 0, Low = 0, Target = 0, Sell = x.Line.Held } : x).ToList();
-        return budget with { Cuts = cuts, Planned = budget.Planned - was };
+        PackCut Ditch(PackCut x) => !x.Line.Drink ? x
+            : x.Line.Wcid == Fighter.FighterKit.ManaPotionWcid && keptPotions > 0
+                ? x with { Need = Math.Max(0, keptPotions - x.Line.Held), Low = Math.Max(0, keptPotions - x.Line.Held), Target = keptPotions, Sell = Math.Max(0, x.Line.Held - keptPotions) }
+                : x with { Need = 0, Low = 0, Target = 0, Sell = x.Line.Held };
+        var cuts = budget.Cuts.Select(Ditch).ToList();
+        var kept = cuts.Where(x => x.Line.Drink).Sum(x => (long)x.Target * x.Line.Unit);
+        return budget with { Cuts = cuts, Planned = budget.Planned - was + kept, DrinksDitched = true };
     }
 
     private static PackBudget PlanCuts(int capacity, int loadLinePercent, long burden, long saleBurden, IReadOnlyList<PackLine> lines, PackUseMeasure? measure)
@@ -488,10 +559,9 @@ public static class PackBudgetRule
             var top = Math.Max(l.Held, l.Keep);
             var use = measure?.UseOf(l.Wcid) ?? 0;
             var interval = (long)l.Floor + (l.Kind == PackLineKind.LootDrink ? use : Math.Max(use, 1)); // a line at least one over its line: cut to it, her first use would call a trip (the M6 14 T failure)
-            var horizon = measure is { Minutes: > 0 } m && use > 0 ? (long)l.Floor + (long)Math.Ceiling(use * SupplyMinutes / m.Minutes) : interval; // M6 audit (the owner, 2026-11-19): 75 minutes of her use over its line
-            var need = (int)Math.Min(top, Math.Max(interval, horizon));
+            var need = NeedOf(l.Floor, top, use, measure?.Minutes ?? 0, l.Kind == PackLineKind.LootDrink); // M6 audit (the owner, 2026-11-19): 75 minutes of her use over its line
             cuts.Add(new PackCut(l, use, need, top, LowOf(l, need, top), top, 0));
-            shortLows.Add(LowOf(l, (int)Math.Min(top, interval), top));
+            shortLows.Add(Burned(l, use) ? LowOf(l, need, top) : LowOf(l, (int)Math.Min(top, interval), top)); // M6 sprint (m6-burned-75-min): a component she burns never falls back under 75 min of her use
         }
 
         var atTop = uncutBurden + cuts.Sum(x => (long)x.Top * x.Line.Unit);
@@ -550,6 +620,31 @@ public static class PackBudgetRule
 
         var planned = uncutBurden + cuts.Sum(x => (long)x.Target * x.Line.Unit);
         return new PackBudget(PackBudgetVerdict.Scaled, capacity, percent, line, burden, saleBurden, held, fixedBurden, room, measure.Minutes, budget, atTop, atLow, planned, scale, cuts, uncut) { Wanted = wanted };
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-burned-75-min</c>, docs/session.md section 149; the owner's rule of 2026-11-19: consumables about 75 minutes of her measured use): true for a spell component she burned between the two visits. Its need (its
+    /// line and <see cref="SupplyMinutes"/> of that use) is its floor in every verdict: when even the needs do not fit the line, the other wares fall back toward one interval's use and the loot's room is none, but a burned
+    /// component stays at its need; the full-pack line calls the trip when the pack fills. Run 9 (2026-11-20 20:50:55 UTC): "cut Pyreal Scarab ... 100 -> 56 (held 33, keep 100; need 63 ... 16 used in 54.1 min)", one
+    /// interval's use under its need, and the Uziz stop on the way out bought to 56: 8 of the run's 20 ways out made the stop again (519 s by their <c>ms=</c> fields) for 8 to 37 scarabs.
+    /// </summary>
+    private static bool Burned(PackLine l, int use) => use > 0 && !l.Drink && ComponentWeenies.TryGetByWcid(l.Wcid, out _);
+
+    /// <summary>
+    /// M6 audit (the owner's decision of 2026-11-19: about <see cref="SupplyMinutes"/> of her measured use): a ware's need, the one formula of it. Its line (<paramref name="floor"/>) plus one interval's use, at least one (a loot
+    /// drink: what she drank), or its line plus <see cref="SupplyMinutes"/> of that use over <paramref name="minutes"/> when that is more; never over <paramref name="top"/>. The visit's budget (<see cref="Plan"/>) and the session's
+    /// first audit (<see cref="SupplyTopUp"/>, with the use the checkpoint carried) both read it.
+    /// </summary>
+    /// <param name="floor">The line: the higher of <c>trip_under</c> and <c>stop_under</c>.</param>
+    /// <param name="top">The most it may be: the keep, or the count held when that is more.</param>
+    /// <param name="use">The count used over <paramref name="minutes"/>.</param>
+    /// <param name="minutes">The minutes the use was measured over (0: not measured).</param>
+    /// <param name="lootDrink">True for a drink no line names (its need is what she drank, with no one over its line).</param>
+    public static int NeedOf(int floor, int top, int use, double minutes, bool lootDrink = false)
+    {
+        var interval = (long)floor + (lootDrink ? use : Math.Max(use, 1));
+        var horizon = minutes > 0 && use > 0 ? (long)floor + (long)Math.Ceiling(use * SupplyMinutes / minutes) : interval;
+        return (int)Math.Min(top, Math.Max(interval, horizon));
     }
 
     /// <summary>M6 audit: a ware's low for a need: a drink may go down to it (the rest is sold), any other ware never under the count held (it is only not bought); never under its floor.</summary>

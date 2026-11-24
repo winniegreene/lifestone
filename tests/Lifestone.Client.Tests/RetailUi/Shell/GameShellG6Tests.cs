@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.RetailUi.Dialogs;
 using Lifestone.Client.RetailUi.Flow;
+using Lifestone.Client.RetailUi.Indicators;
 using Lifestone.Client.RetailUi.Options;
 using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.RetailUi.Screens;
@@ -37,7 +38,8 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
         Vitals = [new VitalDesc(1, 5, 0, 0, 52), new VitalDesc(3, 0, 0, 0, 120), new VitalDesc(5, 0, 0, 0, 75)],
     };
 
-    private (LoginRig Rig, GamePlayScreen Screen, IInboundMessageHandler Handler) EnterGame(bool describe = true, uint options1 = StandInPlayerStats.AceDefaultOptions1, IScreenLayoutStore? layouts = null)
+    private (LoginRig Rig, GamePlayScreen Screen, IInboundMessageHandler Handler) EnterGame(bool describe = true, uint options1 = StandInPlayerStats.AceDefaultOptions1, IScreenLayoutStore? layouts = null,
+        bool inWorld = false, Func<IUiStringSource, IUiStringSource>? wrapStrings = null)
     {
         IInboundMessageHandler? handler = null;
         var rig = new LoginRig(fixture, h =>
@@ -45,13 +47,22 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
             handler = h;
             StandInSessions.DataCheckThenCharacterSelect(h, TimeSpan.FromSeconds(2));
             StandInSessions.AnswerLocally(h, TimeSpan.FromSeconds(0.6));
-        }, liveGame: true);
+        }, liveGame: true, wrapStrings: wrapStrings);
         rig.Run(2.5);
         rig.Manager.Services.ScreenLayouts = layouts;
         rig.Flow.QueueUIMode(UiModes.GamePlay);
         rig.Frame();
         rig.Frame();
         var screen = Assert.IsType<GamePlayScreen>(rig.Flow.CurrentScreen);
+        if (inWorld)
+        {
+            // The character's options exist in the world (retail's PlayerModule): the session enters it, as the world keys' rig does.
+            Assert.IsAssignableFrom<IAcSessionSink>(handler).OnSessionEvent(
+                Lifestone.Net.Session.SessionEvent.PhaseChanged(rig.Time.GetTimestamp(), Lifestone.Net.Session.SessionPhase.CharacterSelect, Lifestone.Net.Session.SessionPhase.InWorld));
+            handler!.OnPlayerCreate(new InboundContext(0, MessageQueue.SmartBox, 0), new PlayerCreateMsg(1));
+            rig.Frame();
+        }
+
         if (describe)
         {
             handler!.OnPlayerDescription(new InboundContext(0, MessageQueue.SmartBox, 0), new GameEventHeader(1, 1, 0x0013), Description(options1));
@@ -66,18 +77,20 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
     // ------------------------------------------------------------------ no dats
 
     [Fact]
-    public void The_option_table_lists_retails_49_toggles_once_and_honours_two()
+    public void The_option_table_lists_retails_49_toggles_once_and_honours_the_built_ones()
     {
         var all = PlayerOptionTable.All.ToList();
         Assert.Equal(49, all.Count);
         Assert.Equal(all.Count, all.Select(static o => o.Name).Distinct().Count());
         Assert.Equal(all.Count, all.Select(static o => (o.Word, o.Mask)).Distinct().Count());
         Assert.All(all, static o => Assert.Equal(1, System.Numerics.BitOperations.PopCount(o.Mask)));
-        Assert.Equal(["VividTargetingIndicator", "SideBySideVitals"], PlayerOptionTable.Honoured.Select(static o => o.Name).ToArray());
+        Assert.Equal(all.Where(static o => o.Owner is "built" or "S23" or "server").Select(static o => o.Name), PlayerOptionTable.Honoured.Select(static o => o.Name));
+        Assert.Contains(PlayerOptionTable.SideBySideVitals, PlayerOptionTable.Honoured);
+        Assert.Contains(PlayerOptionTable.VividTargetingIndicator, PlayerOptionTable.Honoured);
         Assert.Equal(PlayerQualities.SideBySideVitalsOption, PlayerOptionTable.SideBySideVitals.Mask);
         Assert.True(PlayerOptionTable.VividTargetingIndicator.Default);
         Assert.False(PlayerOptionTable.SideBySideVitals.Default);
-        Assert.True(PlayerOptionTable.All.First(static o => o.Name == "ShowCloak").Default);
+        Assert.False(PlayerOptionTable.All.First(static o => o.Name == "ShowCloak").Default); // PlayerModule::GetDefaultOptionValue 0x005D3A30 leaves 0x32 off (ACE's new character has it on)
     }
 
     [Fact]
@@ -100,7 +113,7 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Equal(2, busy.CursorUpdates); // 0 to 1 and 1 to 0
         busy.Decrement(); // below zero: reported, not applied
         Assert.Equal(0, busy.Count);
-        Assert.Contains(log.Entries, static e => e.Message.Contains("TODO(g6-busy-cursor-image)", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Entries, static e => e.Message.Contains("TODO(g6-busy-cursor-image)", StringComparison.Ordinal)); // closed: UiCursorState draws the busy pointer
         Assert.Contains(log.Entries, static e => e.Message.Contains("already 0", StringComparison.Ordinal));
     }
 
@@ -133,7 +146,10 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
         var report = info.Report;
         Assert.Contains("You have died only once!", report, StringComparison.Ordinal);
         Assert.StartsWith("You were born on ", report, StringComparison.Ordinal); // the date is in local time
-        Assert.Contains("You have played for 1d 2h 3m 4s.", report, StringComparison.Ordinal);
+        // Retail-gap S15: TimeUtils::QueryDuration through the dat's ID_DurationFormat (labels and choice blocks): 93,784 s is 1 day, 2 hours, 3 minutes and 4 seconds.
+        Assert.Equal("1 day 2 hours 3 minutes 4 seconds", DurationText.Render(93_784, rig.Manager.Services.Strings));
+        Assert.Contains("You have played for 1 day 2 hours 3 minutes 4 seconds.", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("the played line is left out", string.Join("\n", rig.Log.Lines), StringComparison.Ordinal);
         Assert.Contains("Regeneration Bonus: Poor", report, StringComparison.Ordinal); // Strength 90 + 2 * Endurance 80 = 250
         Assert.Contains("Natural Resistances: None", report, StringComparison.Ordinal); // 90 + 80 = 170
         Assert.Contains("Innate Strength: 90", report, StringComparison.Ordinal);
@@ -142,7 +158,8 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Contains("Fishing Skill: 0", report, StringComparison.Ordinal);
         Assert.Contains("You are not overburdened at this time.", report, StringComparison.Ordinal);
         Assert.DoesNotContain("string table error", report, StringComparison.Ordinal);
-        Assert.Contains(rig.Log.Lines, static l => l.Contains("TODO(g6-character-info-augmentations)", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(g6-character-info-augmentations)", StringComparison.Ordinal)); // retail-gap S15: UpdateAugmentations is built
+        Assert.DoesNotContain("{", report, StringComparison.Ordinal);
         // A change while the page shows rebuilds the report.
         var before = info.Updates;
         handler.OnPlayerDescription(new InboundContext(0, MessageQueue.SmartBox, 0), new GameEventHeader(1, 1, 0x0013), Description());
@@ -154,6 +171,47 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Contains("You have died 5 times.", info.Report, StringComparison.Ordinal);
         Assert.Contains("overburdened by 6,500 burden units", info.Report, StringComparison.Ordinal);
         Assert.Contains("by 50%", info.Report, StringComparison.Ordinal); // LoadMod(1.48) = 0.52: 10 - 5 = 5 tenths of the skills
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_played_time_that_does_not_render_leaves_its_line_out_and_is_logged_once()
+    {
+        var (rig, screen, handler) = EnterGame(wrapStrings: static s => new WithoutDuration(s));
+        using var _ = rig;
+        var host = screen.PanelHost!;
+        var info = Assert.IsType<GameCharacterInfo>(screen.CharacterInfo);
+        Assert.True(rig.Manager.DoVisibilityToggleAction(host.ElementFor(3)!.VisibilityToggleAction));
+        rig.Frame();
+        handler.OnPlayerDescription(new InboundContext(0, MessageQueue.SmartBox, 0), new GameEventHeader(1, 1, 0x0013), Description(deaths: 5));
+        rig.Frame();
+
+        Assert.Null(DurationText.Render(93_784, rig.Manager.Services.Strings));
+        Assert.DoesNotContain("You have played", info.Report, StringComparison.Ordinal);
+        Assert.Contains("You have died 5 times.", info.Report, StringComparison.Ordinal); // the lines after it are still written
+        Assert.Single(rig.Log.Lines, static l => l.Contains("the played line is left out (TODO(g6-character-info-strings))", StringComparison.Ordinal));
+    }
+
+    /// <summary>The dat's strings without <see cref="DurationText.Token"/>: what a client whose table enum 2 lacks the duration string sees.</summary>
+    private sealed class WithoutDuration(IUiStringSource strings) : IUiStringSource
+    {
+        public UiLanguageInfo? Language => strings.Language;
+
+        public bool TryGetString(in UiStringRef reference, out string text) => strings.TryGetString(reference, out text);
+
+        public bool TryGetString(in UiStringRef reference, UiStringVariables? variables, out string text) => strings.TryGetString(reference, variables, out text);
+
+        public bool TryReference(uint tableEnum, string token, out UiStringRef reference)
+        {
+            if (tableEnum == DurationText.TableEnum && token == DurationText.Token)
+            {
+                reference = default;
+                return false;
+            }
+
+            return strings.TryReference(tableEnum, token, out reference);
+        }
+
+        public bool Exists(in UiStringRef reference) => strings.Exists(reference);
     }
 
     // ------------------------------------------------------------------ options
@@ -182,9 +240,9 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
     // This rig's stand-in has no world part (AnswerLocally), so the Action API refuses GameAction 0x01A1 as "offline session"; the answered path (the words stored, returned in the next description) is StandInRetail6Tests and the play-check. These tests read what the panel ASKED for from the
     // action log and let the words arrive the way the server's description would (IActionApi.SetSessionOption sets the model's words).
     [RequiresLocalDatsFact]
-    public void Apply_asks_for_both_words_and_the_vitals_window_follows_when_the_words_arrive()
+    public void Apply_sets_the_option_and_the_vitals_window_follows_at_once_while_the_block_waits()
     {
-        var (rig, screen, _) = EnterGame();
+        var (rig, screen, _) = EnterGame(inWorld: true);
         using var _ = rig;
         var panel = screen.OptionsPanel!;
         Assert.True(screen.StackedVitals!.Visible);
@@ -207,21 +265,14 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
 
         Assert.True(rig.Click(panel.Apply));
         rig.Frame();
-        var asked = $"SetCharacterOptions options1=0x{options1Before | PlayerQualities.SideBySideVitalsOption:X8} options2=0x{rig.Session.State.Self.Qualities.CharacterOptions2:X8}";
-        Assert.Contains(rig.Log.Lines, l => l.Contains(asked, StringComparison.Ordinal)); // both words, with the changed bit
-        Assert.False(box.Saved); // the rig's stand-in refused it as offline (no world part): nothing was saved, the box still shows the unsent change and Apply stays enabled
-        Assert.True(box.Current);
-        Assert.False(panel.Apply.Ghosted);
-        Assert.True(rig.Click(panel.Reset));
-        Assert.False(box.Current);
-        Assert.True(panel.Apply.Ghosted);
-
-        rig.Session.Actions.SetSessionOption(1, PlayerQualities.SideBySideVitalsOption, true); // the words as the server returns them
-        rig.Frame();
+        Assert.Equal(options1Before | PlayerQualities.SideBySideVitalsOption, rig.Session.State.Self.Qualities.CharacterOptions1); // the player's words hold it at once
         Assert.False(screen.StackedVitals.Visible);
         Assert.True(screen.SideBySideVitals.Visible);
         Assert.True(screen.Options!.SideBySideVitals);
-        Assert.True(box.Current); // the panel follows the options
+        Assert.True(box.Saved);
+        Assert.True(panel.Apply.Ghosted);
+        Assert.True(screen.Options.Unsaved); // the 0x01A1 waits for the next Apply, the log off or 480 s
+        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("SetCharacterOptions options1=", StringComparison.Ordinal));
 
         // Reset undoes a pending change; Defaults sets every option's default for Apply to send.
         Assert.True(rig.Click(box));
@@ -234,24 +285,30 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
     }
 
     [RequiresLocalDatsFact]
-    public void An_option_with_no_client_effect_is_not_ghosted_and_a_refused_send_claims_nothing()
+    public void An_option_with_no_client_effect_is_not_ghosted_is_set_at_once_and_a_refused_save_keeps_it_waiting()
     {
-        var (rig, screen, _) = EnterGame();
+        var (rig, screen, _) = EnterGame(inWorld: true);
         using var _ = rig;
         var panel = screen.OptionsPanel!;
         var options = screen.Options!;
-        var run = PlayerOptionTable.All.First(static o => o.Name == "ToggleRun");
+        var run = PlayerOptionTable.All.First(static o => o.Name == "DisableHouseRestrictionEffects"); // a non-auto-save option (0x01A1) with no client effect
         Assert.False(run.Honoured);
         var was = options.Get(run);
         Assert.NotEqual(UiStateIds.Ghosted, panel.BoxOf(run)!.State);
 
-        Assert.False(options.TrySet(run, !was)); // the rig's stand-in refuses the send (no world part); the option does not change
+        Assert.True(options.TrySet(run, !was));
         rig.Frame();
-        Assert.Equal(was, options.Get(run));
-        Assert.Equal(0, options.ChangeCount);
-        Assert.Contains(rig.Log.Lines, static l => l.Contains("the options were not sent", StringComparison.Ordinal));
-        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("ghosted", StringComparison.Ordinal) && l.Contains("ToggleRun", StringComparison.Ordinal));
-        Assert.False(panel.BoxOf(run)!.Changed);
+        Assert.Equal(!was, options.Get(run));
+        Assert.Equal(1, options.ChangeCount);
+        Assert.Contains(rig.Log.Lines, static l => l.Contains("TODO(g6-option-effects): the option DisableHouseRestrictionEffects", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("ghosted", StringComparison.Ordinal) && l.Contains("DisableHouseRestrictionEffects", StringComparison.Ordinal));
+
+        Assert.True(options.Unsaved);
+        Assert.False(options.SaveToServer(force: false)); // this rig's stand-in is an offline session: the Action API refuses the block at once
+        rig.Frame();
+        Assert.True(options.Unsaved); // the change keeps waiting for the next save
+        Assert.Equal(!was, options.Get(run)); // and stays the player's
+        Assert.Contains(rig.Log.Lines, static l => l.Contains("the options block (GameAction 0x01A1) was not sent at a save: offline session", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]
@@ -380,81 +437,83 @@ public sealed class GameShellG6Tests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Empty(rig.Manager.Dialogs.OpenDialogs);
         Assert.Equal(1, screen.Logout!.Confirmed);
         Assert.NotNull(screen.Logout.Last);
-        Assert.Single(rig.Log.Lines, static l => l.Contains("TODO(g6-logoff-midair)", StringComparison.Ordinal)); // the mid-air refusal is not built: a named TODO, logged once
+        Assert.Equal(0, screen.Logout.Refused); // the rig binds no body, so nothing is in the air
+        Assert.DoesNotContain(rig.Log.Lines, static l => l.Contains("TODO(g6-logoff-midair)", StringComparison.Ordinal)); // the mid-air refusal is built (EndSessionRules)
     }
 
     [RequiresLocalDatsFact]
-    public void Exit_Game_asks_the_logout_confirmation_and_No_stays()
+    public void Yes_in_the_air_is_refused_with_retails_spew_line_and_No_is_untouched()
     {
         var (rig, screen, _) = EnterGame();
         using var _ = rig;
+        var body = new Panels.EndSessionRulesTests.Body { Contact = false };
+        rig.Session.Actions.Move.Bind(body, runByDefault: false);
         Assert.True(rig.Click(screen.Root!.GetChildRecursive(0x1000019B)!));
         rig.Frame();
-        Assert.True(rig.Click(screen.Root.GetChildRecursive(0x10000617)!));
+
+        Assert.True(rig.Click(screen.Root.GetChildRecursive(0x10000203)!));
+        rig.Frame();
+        Assert.True(rig.Click(OnlyDialog(rig).GetChildRecursive(UiConfirmationDialog.NoButton)!)); // No: nothing is checked, nothing said
+        rig.Frame();
+        Assert.Equal(0, screen.Logout!.Refused);
+        Assert.False(screen.Chat!.Spew!.Contains(EndSessionRules.MidAirText));
+
+        Assert.True(rig.Click(screen.Root.GetChildRecursive(0x10000203)!));
+        rig.Frame();
+        Assert.True(rig.Click(OnlyDialog(rig).GetChildRecursive(UiConfirmationDialog.YesButton)!));
         rig.Frame();
 
-        var dialog = OnlyDialog(rig);
-        Assert.IsType<UiConfirmationDialog>(dialog);
-        Assert.StartsWith("This will exit your character from the game world.", Assert.IsType<UiTextElement>(dialog.GetChildRecursive(UiDialog.TextElement)).Text, StringComparison.Ordinal);
-        Assert.Contains(rig.Log.Lines, static l => l.Contains("TODO(g6-exit-game-confirm)", StringComparison.Ordinal));
-
-        Assert.True(rig.Click(dialog.GetChildRecursive(UiConfirmationDialog.NoButton)!));
-        rig.Run(0.3);
-        Assert.Empty(rig.Manager.Dialogs.OpenDialogs);
-        Assert.Equal(0, screen.Logout!.ExitConfirmed);
-        Assert.Equal(0, rig.Host.Exits);
+        Assert.Equal(1, screen.Logout.Confirmed);
+        Assert.Equal(1, screen.Logout.Refused);
+        Assert.Null(screen.Logout.Last);
+        Assert.True(screen.Chat.Spew.Contains(EndSessionRules.MidAirText)); // gmGamePlayUI::UseTime 0x004EB030: text type 26, the spew box's
         Assert.Equal(UiModes.GamePlay, rig.Flow.CurrentMode);
     }
 
     [RequiresLocalDatsFact]
-    public void Exit_Game_Yes_queues_the_epilogue_which_closes_the_application()
+    public void The_log_off_indicator_asks_the_logout_confirmation()
+    {
+        // gmFloatyIndicatorsUI::ListenToElementMessage (11.6096 0x004D3BF0) sends CM_UI::SendNotice_EndCharacterSession(1) for a click on element 0x100000FA, which the floaty indicators window holds,
+        // as does gmIndicatorsUI's own window (layout 0x21000015, which the shell does not build).
+        var (rig, screen, _) = EnterGame();
+        using var _ = rig;
+        var button = Assert.IsAssignableFrom<UiButton>(screen.Indicators!.GetChildRecursive(GameIndicators.LogOffIndicatorId));
+
+        Assert.True(rig.Click(button));
+        rig.Frame();
+
+        Assert.IsType<UiConfirmationDialog>(OnlyDialog(rig));
+        Assert.True(screen.Logout!.IsOpen);
+        Assert.Equal(1, screen.IndicatorsUi!.LogOffClicks);
+        Assert.True(rig.Click(OnlyDialog(rig).GetChildRecursive(UiConfirmationDialog.NoButton)!));
+        rig.Frame();
+        Assert.Empty(rig.Manager.Dialogs.OpenDialogs);
+
+        var indicators = Assert.IsAssignableFrom<UiElement>(rig.Manager.CreateRootElement(0x10000016, 0x100000F0)); // gmIndicatorsUI
+        Assert.NotNull(indicators.GetChildRecursive(0x100000F9)); // its help indicator
+        Assert.NotNull(indicators.GetChildRecursive(GameIndicators.LogOffIndicatorId));
+        rig.Manager.DeleteElement(indicators);
+    }
+
+    [RequiresLocalDatsFact]
+    public void Exit_Game_is_not_gated_by_the_air()
     {
         var (rig, screen, _) = EnterGame();
         using var _ = rig;
+        rig.Session.Actions.Move.Bind(new Panels.EndSessionRulesTests.Body { Contact = false }, runByDefault: false);
         Assert.True(rig.Click(screen.Root!.GetChildRecursive(0x1000019B)!));
         rig.Frame();
         Assert.True(rig.Click(screen.Root.GetChildRecursive(0x10000617)!));
         rig.Frame();
-        Assert.True(rig.Click(OnlyDialog(rig).GetChildRecursive(UiConfirmationDialog.YesButton)!));
+        Assert.Empty(rig.Manager.Dialogs.OpenDialogs); // Exit Game asks nothing (D-S03-4)
         rig.Run(0.3);
 
+        Assert.Equal(1, screen.Logout!.ExitConfirmed); // retail's quit-on-logout queues the epilogue before the air check (gmGamePlayUI::UseTime 0x004EB030)
+        Assert.Equal(0, screen.Logout.Refused);
         Assert.Equal(UiModes.Epilogue, rig.Flow.CurrentMode);
-        Assert.Equal(1, rig.Host.Exits);
-        Assert.Equal(1, screen.Logout!.ExitConfirmed);
-        Assert.Equal(0, screen.Logout.Confirmed); // not the log off
     }
 
-    [RequiresLocalDatsFact]
-    public void The_unbuilt_buttons_are_loud_placeholders()
-    {
-        var (rig, screen, _) = EnterGame();
-        using var _ = rig;
-        Assert.True(rig.Click(screen.Root!.GetChildRecursive(0x1000019B)!));
-        rig.Frame();
-
-        // R6: the five buttons look live (the layout's ghosted art is its normal art), so they are not ghosted and a click says "not in M2" under the button's own label.
-        foreach (var id in new uint[] { 0x10000204, 0x100005CC, 0x10000205, 0x10000206, 0x10000207 })
-        {
-            var button = Assert.IsAssignableFrom<UiButton>(screen.Root.GetChildRecursive(id));
-            Assert.False(button.Ghosted);
-            if (id == 0x10000204)
-            {
-                Assert.True(rig.Click(button), $"button 0x{id:X8}"); // a real click: this button fires an input action that the page hears
-            }
-            else
-            {
-                button.BroadcastElementMessage(UiMessageIds.ButtonClick); // the others: the click message (a second real click after a closed dialog does not reach the page in this rig: see the handoff)
-            }
-
-            rig.Frame();
-            var dialog = OnlyDialog(rig);
-            Assert.StartsWith(NotInM2.Prefix, Assert.IsType<UiTextElement>(dialog.GetChildRecursive(UiDialog.TextElement)).Text, StringComparison.Ordinal);
-            Assert.True(rig.Click(Assert.IsAssignableFrom<UiElement>(dialog.GetChildRecursive(UiMessageDialog.OkButton))));
-            rig.Run(0.3);
-        }
-
-        Assert.Contains(rig.Log.Lines, static l => l.Contains("TODO(g6-options-buttons)", StringComparison.Ordinal));
-    }
+    // Exit Game asks nothing (retail; D-S03-4) and the other five Gameplay buttons are GameKeyboardWindowTests' (docs/retail-ui.md section 21.8.2).
 
     [RequiresLocalDatsFact]
     public void The_managers_busy_count_starts_at_zero()

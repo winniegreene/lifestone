@@ -31,14 +31,37 @@ public sealed record DraftCells(ushort Landblock, uint Arrival, float DoorwayLea
 /// <param name="Cell">The cell it stands in.</param>
 /// <param name="DelaySeconds">The delay of its first profile row, or null when that row's delay is NULL.</param>
 /// <param name="TickSeconds">Its weenie's <c>RegenerationInterval</c> (PropertyFloat 41), or null when it has none.</param>
-public sealed record DraftGenerator(uint Guid, uint Wcid, uint Cell, double? DelaySeconds, double? TickSeconds);
+public sealed record DraftGenerator(uint Guid, uint Wcid, uint Cell, double? DelaySeconds, double? TickSeconds)
+{
+    /// <summary>M7 maps: the generator instance's point, landblock-local (its landblock_instance row's origin).</summary>
+    public Vector3 Point { get; init; }
+
+    /// <summary>M7 maps: its weenie's MaxGeneratedObjects (PropertyInt 81), the most it keeps standing at once (WorldObject_Generators.cs:281-337 @95ef426d), or null when it has none.</summary>
+    public int? MaxCreate { get; init; }
+}
 
 /// <summary>One slot of a draft: what a generator keeps standing where (a link child, or a profile row's creature at its cell).</summary>
 /// <param name="Generator">The generator's guid.</param>
 /// <param name="Guid">The link child's instance guid, or 0 for a slot from a profile row.</param>
 /// <param name="Cell">The cell.</param>
 /// <param name="Wcid">The weenie class id.</param>
-public sealed record DraftSlot(uint Generator, uint Guid, uint Cell, uint Wcid);
+public sealed record DraftSlot(uint Generator, uint Guid, uint Cell, uint Wcid)
+{
+    /// <summary>
+    /// M7 maps: where the slot's creature is placed, landblock-local: a link child's landblock_instance origin, or a profile row's origin when the row names a cell of the landblock; null when the row names none (the
+    /// slot takes the generator's cell, <c>TODO(ground-draft-scatter)</c>).
+    /// </summary>
+    public Vector3? Point { get; init; }
+
+    /// <summary>
+    /// M7 maps: the slot's profile row's Probability (a link child takes the generator's first row's, GeneratorProfile / WorldObject_Generators.cs:589-625 @95ef426d): -1 is a profile the generator fills whenever it is
+    /// free; any other value is a random pick, one a tick among such rows (SelectAProfile, WorldObject_Generators.cs:108-178).
+    /// </summary>
+    public double? Probability { get; init; }
+
+    /// <summary>M7 maps: the slot's own row's delay (a link child takes the first row's; GeneratorProfile.cs:106-115 @95ef426d), or null when the row's is NULL.</summary>
+    public double? DelaySeconds { get; init; }
+}
 
 /// <summary>A weenie the slots hold: its name (PropertyString 1) and level (PropertyInt 25, null when none).</summary>
 /// <param name="Wcid">The weenie class id.</param>
@@ -301,7 +324,7 @@ public static class GroundDraft
     public static string StoreyName(float z) => "z " + z.ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>A cell origin's z band: the z to the centimetre (the dats' dungeon cells sit on whole storeys; a dungeon whose cells do not is named in the draft's storey count).</summary>
-    private static float Band(float z) => MathF.Round(z * 100f) / 100f;
+    internal static float Band(float z) => MathF.Round(z * 100f) / 100f;
 
     /// <summary>WeenieType Vendor and LifeStone (ACE.Entity/Enum/WeenieType.cs @95ef426d, members Vendor and LifeStone; the pinned dump's <c>weenie.type</c> 12 and 25).</summary>
     internal const int VendorType = 12, LifestoneType = 25;
@@ -311,6 +334,9 @@ public static class GroundDraft
 
     /// <summary>M6 3 a1: PropertyInt MaxLevel (87) and PortalBitmask (111) (ACE.Entity/Enum/Properties/PropertyInt.cs:127 and 163 @95ef426d).</summary>
     internal const int MaxLevelProperty = 87, PortalBitmaskProperty = 111;
+
+    /// <summary>M7 maps: PropertyInt MaxGeneratedObjects (81; ACE.Entity/Enum/Properties/PropertyInt.cs:118 @95ef426d), a generator's cap on what it keeps standing.</summary>
+    internal const int MaxGeneratedObjectsProperty = 81;
 
     /// <summary>M6 3 a1: PortalBitmask.NoRecall (ACE.Entity/Enum/PortalBitmask.cs:15 @95ef426d), which ACE's <c>Portal.NoTie</c> also reads (Portal_Properties.cs:14-16).</summary>
     internal const int NoRecallBit = 0x20;
@@ -363,7 +389,7 @@ public static class GroundDraft
         ["landblock_instance_link"] = _ => true,
         ["weenie_properties_generator"] = _ => true,
         ["weenie_properties_float"] = r => r.L("type") is RegenerationIntervalProperty or SellPriceProperty,
-        ["weenie_properties_int"] = r => r.L("type") is LevelProperty or ValueProperty or MerchandiseItemTypesProperty or MinLevelProperty or MaxLevelProperty or PortalBitmaskProperty,
+        ["weenie_properties_int"] = r => r.L("type") is LevelProperty or ValueProperty or MerchandiseItemTypesProperty or MinLevelProperty or MaxLevelProperty or PortalBitmaskProperty or MaxGeneratedObjectsProperty,
         ["weenie_properties_attribute"] = _ => true, // M6 3 a1: the target stats
         ["weenie_properties_attribute_2nd"] = r => r.L("type") == MaxHealthVital,
         ["weenie_properties_skill"] = r => r.L("type") == MagicDefenseSkill,
@@ -490,13 +516,15 @@ public static class GroundDraft
     /// <param name="landblock">The landblock's high word.</param>
     /// <param name="arrival">The arrival cell, or null to take the first entry portal's destination.</param>
     /// <param name="home">The landblock of the lifestone to take as the home, or null for the one nearest the entry portal.</param>
-    internal static DraftWorld World(IReadOnlyDictionary<string, SqlTable> tables, ushort landblock, uint? arrival, ushort? home = null)
+    /// <param name="town">M7 maps: false to leave the town half out (the dungeon maps read no town; it reads every lifestone and vendor of the world).</param>
+    internal static DraftWorld World(IReadOnlyDictionary<string, SqlTable> tables, ushort landblock, uint? arrival, ushort? home = null, bool town = true)
     {
         IEnumerable<SqlRow> Rows(string table) => tables.TryGetValue(table, out var t) ? t.View() : [];
         var notes = new List<string>();
         var instances = Rows("landblock_instance").Where(r => (r.L("obj_Cell_Id") >> 16) == landblock).ToDictionary(r => (uint)r.L("guid"));
         var profiles = Rows("weenie_properties_generator").GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.OrderBy(r => r.L("id")).ToArray());
         var ticks = Rows("weenie_properties_float").Where(r => r.L("type") == RegenerationIntervalProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.First().F("value"));
+        var caps = Rows("weenie_properties_int").Where(r => r.L("type") == MaxGeneratedObjectsProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => (int)g.First().L("value"));
         var levels = Rows("weenie_properties_int").Where(r => r.L("type") == LevelProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => (int)g.First().L("value"));
         var names = Rows("weenie_properties_string").Where(r => r.L("type") == NameProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.First().S("value") ?? "(no name)");
         var types = Rows("weenie").ToDictionary(r => (uint)r.L("class_Id"), r => r.L("type"));
@@ -543,12 +571,14 @@ public static class GroundDraft
                     }
 
                     var childWcid = (uint)c.L("weenie_Class_Id");
-                    if (profiles.ContainsKey(childWcid) || !IsCreature(childWcid))
+                    if (!IsCreature(childWcid))
                     {
-                        continue; // a linked generator is a generator of its own, with its own slots; an object that is not a creature is no hunting slot
+                        continue; // an object that is not a creature is no hunting slot (a linked generator object is a generator of its own, with its own slots)
                     }
 
-                    slots.Add(new DraftSlot(guid, child, (uint)c.L("obj_Cell_Id"), childWcid));
+                    // M7 maps: a linked creature that is also a generator (the Cave of Alabree's Blood Shreths, generators of their young) stands and fights: it is a slot, and its young its own generator's.
+
+                    slots.Add(new DraftSlot(guid, child, (uint)c.L("obj_Cell_Id"), childWcid) { Point = OriginOf(c), Probability = rows[0].F("probability", -1), DelaySeconds = delay });
                 }
             }
 
@@ -567,6 +597,7 @@ public static class GroundDraft
                 }
 
                 var rowCell = row.IsNull("obj_Cell_Id") ? 0u : (uint)row.L("obj_Cell_Id");
+                Vector3? rowPoint = rowCell == 0 || rowCell >> 16 != landblock ? null : OriginOf(row);
                 if (rowCell == 0 || rowCell >> 16 != landblock)
                 {
                     notes.Add($"TODO(ground-draft-scatter): generator 0x{guid:X8}'s profile row {row.L("id")} (wcid {made}) names no cell of the landblock; its slots take the generator's cell 0x{cell:X8}");
@@ -575,7 +606,7 @@ public static class GroundDraft
 
                 for (var i = 0; i < Math.Max(1, row.L("max_Create")); i++)
                 {
-                    slots.Add(new DraftSlot(guid, 0, rowCell, made));
+                    slots.Add(new DraftSlot(guid, 0, rowCell, made) { Point = rowPoint, Probability = row.F("probability", -1), DelaySeconds = row.IsNull("delay") ? delay : row.F("delay") });
                 }
             }
 
@@ -585,7 +616,7 @@ public static class GroundDraft
                 continue;
             }
 
-            generators.Add(new DraftGenerator(guid, wcid, cell, delay, tick));
+            generators.Add(new DraftGenerator(guid, wcid, cell, delay, tick) { Point = OriginOf(g), MaxCreate = caps.TryGetValue(wcid, out var cap) ? cap : null });
         }
 
         var creatures = CreatureStats(Rows, slots.Select(s => s.Wcid).Distinct().Order()
@@ -635,9 +666,12 @@ public static class GroundDraft
 
         var arrivalPoint = chosen is null ? null : new DraftArrival(chosen.Wcid, chosen.Origin, chosen.HeadingW, chosen.HeadingZ) { Cell = chosen.Cell };
         var emoteExits = EmoteExits(Rows, slots, names);
-        var town = chosen is null ? null : BuildTown(Rows, chosen, home, types, names, notes);
-        return new DraftWorld(generators, slots, creatures, exits, arrivalPoint, notes) { Entries = entries, Town = town, EmoteExits = emoteExits, ExitOrigins = exitOrigins };
+        var townHalf = chosen is null || !town ? null : BuildTown(Rows, chosen, home, types, names, notes);
+        return new DraftWorld(generators, slots, creatures, exits, arrivalPoint, notes) { Entries = entries, Town = townHalf, EmoteExits = emoteExits, ExitOrigins = exitOrigins };
     }
+
+    /// <summary>M7 maps: a row's origin columns (origin_X, origin_Y, origin_Z) as a point.</summary>
+    private static Vector3 OriginOf(SqlRow row) => new((float)row.F("origin_X"), (float)row.F("origin_Y"), (float)row.F("origin_Z"));
 
     /// <summary>
     /// M6 3 a1: the slot creatures' stats from their weenies' rows: the six attributes (weenie_properties_attribute, init_Level + level_From_C_P), ACE's current maximum health and Magic Defense

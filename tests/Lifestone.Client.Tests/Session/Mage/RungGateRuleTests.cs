@@ -162,7 +162,7 @@ public sealed class RungGateRuleTests
     public void A_gate_on_a_rung_that_does_not_exist_is_refused_by_the_loader()
     {
         Assert.Null(L.GateOf("no-such-rung"));
-        Assert.Equal(["burrow", "lodge", "cave", "abode", "quarters", "holding"], L.Gates.Select(g => g.Rung).ToArray()); // M6 14: the Abode's gate, of the Cave's shape (AbodeGateTests); D135: the Quarters' and the Holding's
+        Assert.Equal(["burrow", "lodge", "cave", "abode", "barracks", "armory"], L.Gates.Select(g => g.Rung).ToArray()); // M6 14: the Abode's gate, of the Cave's shape (AbodeGateTests); D135: the Quarters' and the Holding's, now the Barracks' and the Armory's (M6 barracks and armory)
     }
 
     /// <summary>

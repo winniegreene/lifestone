@@ -119,6 +119,7 @@ public sealed class PlayerDescriptionCodecTests
         Assert.Equal([0xA3u], d.SpellBars[2].ToArray());
         Assert.Equal(8, d.SpellBars.Length);
         Assert.Equal([new DesiredComponentDesc(0x0B, 25), new DesiredComponentDesc(0x0C, -1)], d.DesiredComponents.ToArray());
+        Assert.Equal(256, d.DesiredComponentBuckets); // the header's second word, as ACE's WriteOld writes it
         Assert.Equal([new ContentDesc(0x80000101, 0), new ContentDesc(0x80000103, 1), new ContentDesc(0x80000104, 2)], d.Inventory.ToArray());
         Assert.Equal([new EquippedDesc(0x80000102, 0x200000, 0), new EquippedDesc(0x80000105, 0x2, 0x10)], d.Equipped.ToArray());
 

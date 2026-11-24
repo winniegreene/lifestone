@@ -25,6 +25,7 @@ internal sealed partial class GameStateReducer
 {
     private const uint ContainerProperty = 2;
     private const uint WielderProperty = 3;
+    private const uint HouseOwnerProperty = 32;
     private const uint InstanceTag = 0x10000;
     private const uint StackTag = 0x20000;
     private const uint ItemTypeContainer = 0x200;
@@ -61,9 +62,12 @@ internal sealed partial class GameStateReducer
     /// <see cref="ObjectCull.CullSeconds"/> later with what it holds (<see cref="DoomContained"/>; retail's handler is the 0x24 case of <c>UIQueueManager::ProcessNetBlobData</c>,
     /// 11.6096 0x0055BCD0 predicted: <c>ServerSaysRemove</c>, <c>AddContentsToDestructionQueue</c>, <c>AddObjectToBeDestroyed</c>; this closes <c>TODO(retail-handler-0024)</c>'s
     /// question of whether retail destroys it). ACE sends no F747 for it (<c>WorldObject.Destroy</c> deletes only an object on a landblock), so it was kept for good before.
+    /// An entry of the open container leaves its view at once (a chest's stack merged away: <c>DoHandleActionStackableMerge</c>, <c>Player_Inventory.cs</c> 3094): retail moves the object to container 0, which every item
+    /// list hears (<c>ACCWeenieObject::Remove</c>, 11.6096 0x0058EB50, over <c>ServerSaysMoveItem</c> 0x0058E9E0; the handler's unknown-object branch, <c>GenItemHolder::ServerSaysMoveItem_s</c> 0x004FD0F0, does the same).
     /// </summary>
     public void OnInventoryRemoveObject(in InboundContext context, in InventoryRemoveObjectMsg message)
     {
+        MoveInViewedContainer(message.Guid, 0, -1);
         Leave(message.Guid, InventoryChangeKind.Removed, MessageOpcodes.InventoryRemoveObject);
         DoomContained(message.Guid, MessageOpcodes.InventoryRemoveObject, 0);
     }
@@ -71,13 +75,19 @@ internal sealed partial class GameStateReducer
     /// <summary>
     /// M5 7 P7d (D139 row f): retail's <c>AddObjectToBeDestroyed</c> for an object that left the player's holdings (GM 0x0024) or moved into a container that is neither the
     /// player's nor the open ground container (GE 0x0022: a vendor's, a chest's, or one this client does not know); <c>CPlayerSystem::RecvNotice_ServerSaysMoveItem</c>
-    /// (11.6096 0x00564000) also exempts the trade partner's, and Lifestone has no trade. Into the open ground container it is taken off the queue instead. One INFO line per
+    /// (11.6096 0x00564000) also exempts the open trade partner's (kept, as an offered item is). Into the open ground container it is taken off the queue instead. One INFO line per
     /// decision (category <c>objects</c>).
     /// </summary>
     private void DoomContained(uint guid, uint code, uint into)
     {
         if (KeepsOrphans || guid == _state.Self.Guid || !_state.Objects.TryGet(guid, out var item))
         {
+            return;
+        }
+
+        if (IntoTradePartner(into))
+        {
+            _log.Info(ObjectsLogCategory, "an object moved into the trade partner's container: kept, as retail", new LogField("guid", guid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)), new LogField("name", item.Name));
             return;
         }
 
@@ -205,7 +215,7 @@ internal sealed partial class GameStateReducer
     }
 
     /// <summary>
-    /// GM 0x02DA: an instance-id quality (retail <c>CM_Qualities::DispatchUI_UpdateInstanceID</c>; per-object sequence). Container (2) and Wielder (3) are written to the object's weenie description
+    /// GM 0x02DA: an instance-id quality (retail <c>CM_Qualities::DispatchUI_UpdateInstanceID</c>; per-object sequence). Container (2), Wielder (3) and HouseOwner (32) are written to the object's weenie description
     /// (0 clears them); membership of the model follows 0022, 0023, 019A and 0024 (see the class remarks). Any other instance property has nothing to update and no consumer, and is logged once per property.
     /// The Value and ItemType a loot rule needs are fields of the F745's weenie description (<see cref="WorldObject.Weenie"/> Value, <see cref="WorldObject.ItemType"/>), not instance properties:
     /// <c>m3-inventory-instance-properties</c> is closed (M4 2.1 s1).
@@ -233,10 +243,19 @@ internal sealed partial class GameStateReducer
             case WielderProperty when known:
                 Mirror(item!, w => w with { WielderId = value, Header = Flag(w.Header, WeenieHeaderFlags.Wielder, value is not null) });
                 break;
+            case HouseOwnerProperty when known:
+                // ACE's House.UpdateLinkProperties (House.cs 279-282) tells each hook and linked object its house's new owner; retail's ACCWeenieObject::OnStatUpdated (11.6096 0x0058F050) writes it, stat 0x20.
+                Mirror(item!, w => w with { HouseOwnerId = value, Header = Flag(w.Header, WeenieHeaderFlags.HouseOwner, value is not null) });
+                break;
             case ContainerProperty or WielderProperty:
                 NoteNotHeld(MessageOpcodes.PublicUpdateInstanceId, message.Guid, known);
                 break;
             default:
+                if (ApplyPlayerAllegianceInstanceId(message))
+                {
+                    break; // retail-gap S07: the player's Patron (25) or Monarch (26), GameStateReducer.Allegiance.cs
+                }
+
                 if (_inventoryNotedProperties.Add(message.Property))
                 {
                     _log.Info(
@@ -335,6 +354,11 @@ internal sealed partial class GameStateReducer
                 CurrentlyWieldedLocation = location,
                 Header = (w.Header & ~WeenieHeaderFlags.Container) | WeenieHeaderFlags.Wielder | WeenieHeaderFlags.CurrentlyWieldedLocation,
             });
+        }
+
+        if (from.Kind == InventoryPlaceKind.None)
+        {
+            MoveInViewedContainer(message.Object, self.Guid, -1); // retail-gap S10: an item wielded straight from the open container (ACE's GetAndWieldItem world branch) leaves its view, as a pick-up's 0x0022 does
         }
 
         Changed();

@@ -43,6 +43,61 @@ public sealed partial class FightScenarioTests
         Assert.Empty(plan.Shorts);
     }
 
+    /// <summary>
+    /// M6 sprint (<c>m6-want-over-line</c>, docs/session.md section 157; run 13, 2026-11-22 03:03:46 UTC, <c>cache/m6/sprint/run13/step3-levelup.log</c>): on the Atlan wand's hunt in the Crater Caves the plan read burden 29,140 of
+    /// 22,800 (the load line 100%), what she may not drop 26,925 (worn 4,256, kept aside 7,909, supplies and kit 14,760) and 2 items of sell loot, burden 53. No drop could meet the line, so the mote of burden 1 was left and the
+    /// full-pack trip called, which sells none of what weighs her down. Now the mote is taken over the line, with no drop, up to the body's own limit. The two sell loot items' split is this test's; their count and total burden are
+    /// the live line's. The unbuffed capacity 20,250 (150 x base Strength 135, the run's xp line) is this test's reading for (c).
+    /// </summary>
+    [Fact]
+    public void A_wanted_mote_whose_line_no_drop_can_meet_is_taken_over_the_line_up_to_the_body_s_limit_M6_run13()
+    {
+        const int Live = 22_800, Unbuffed = 20_250;
+        var rules = new MageLootRules(new MageLootThresholds { LoadLinePercent = 100 }, new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>());
+        List<CarriedLoot> carried = [new(41, "Ring", 3471, 15, "gear-loot"), new(42, "Amulet", 2000, 38, "gear-loot")];
+        var limit = CantripOverLine.ForWant(hourTopPercent: null, hasJumps: false, jumpCapPercent: null, Live, Unbuffed);
+
+        var before = rules.Plan("Corpse of Nubilous Golem", "Qwinnie", [WantedMote()], burden: 29_140, Live, freeSlots: 57, sellLoot: carried);
+        var plan = rules.Plan("Corpse of Nubilous Golem", "Qwinnie", [WantedMote()], burden: 29_140, Live, freeSlots: 57, sellLoot: carried, wantOverLine: limit);
+
+        // as live: left over the line, the trip due, the words naming a wanted item now (they said "a great cantrip")
+        Assert.Equal(MageLootVerdict.Load, before.VerdictOf(Mote));
+        Assert.True(Assert.Single(before.Shorts).Want);
+        Assert.Contains("loot: worth a look: 'Pyreal Mote' 0x8C0E0001 (quest: want 6353); left: over the load line, no room could be made (a wanted item): the full-pack trip is due", before.WorthALookLines());
+
+        // the fix: (c) (2 x 20,250 - 1) x 100 / 22,800 = 177%, no hour load and no jump on the ground: the mote is taken, nothing dropped
+        Assert.Equal((177, 'c'), (limit!.Value.Percent, limit.Value.SetBy));
+        Assert.Equal(MageLootVerdict.KeepAside, plan.VerdictOf(Mote));
+        Assert.Equal([Mote], plan.Kept);
+        Assert.Empty(plan.Drops);
+        Assert.Empty(plan.Shorts);
+        var over = Assert.Single(plan.OverLine);
+        Assert.Equal((Mote, 177, true), (over.Guid, over.OverPercent, over.Want));
+        Assert.Contains(plan.RoomLines(), l => l.StartsWith("loot: over the load line for the wanted item 'Pyreal Mote' 0x8C0E0001 (quest: want 6353; value 10, burden 1): ", StringComparison.Ordinal) && l.EndsWith("(c) sets it); the hunt is for it (m6-want-over-line)", StringComparison.Ordinal));
+        Assert.Contains(plan.DecisionLines(), l => l.Contains(", a wanted item: taken over the load line, no drop could meet it (m6-want-over-line)", StringComparison.Ordinal));
+        Assert.Empty(plan.Refit(29_140, Live, 57)); // the check after holds it to its own limit, not the line
+
+        // near the body's limit a drop is made for that limit only: 177% of 22,800 is 40,356; 40,400 + 1 less the 53 of sell loot is 40,348, under it
+        var near = rules.Plan("Corpse of Nubilous Golem", "Qwinnie", [WantedMote()], burden: 40_400, Live, freeSlots: 57, sellLoot: carried, wantOverLine: limit);
+        Assert.Equal(MageLootVerdict.KeepAside, near.VerdictOf(Mote));
+        Assert.Equal([41u, 42u], near.Drops.Select(d => d.Loot.Guid).Order());
+        Assert.True(Assert.Single(near.OverLine).Want);
+
+        // past it, no drop saves it and it is left: 40,500 + 1 - 53 = 40,448
+        var past = rules.Plan("Corpse of Nubilous Golem", "Qwinnie", [WantedMote()], burden: 40_500, Live, freeSlots: 57, sellLoot: carried, wantOverLine: limit);
+        Assert.Equal(MageLootVerdict.Load, past.VerdictOf(Mote));
+        Assert.Empty(past.OverLine);
+        Assert.Empty(past.Drops);
+
+        // with an hour load running the limit is the great cantrip's (CantripOverLine.For), and on a ground with jumps and no cap read, none
+        Assert.Equal(CantripOverLine.For(150, false, null, Live, Unbuffed), CantripOverLine.ForWant(150, false, null, Live, Unbuffed));
+        Assert.Null(CantripOverLine.ForWant(null, hasJumps: true, jumpCapPercent: null, Live, Unbuffed));
+        Assert.Equal((106, 'b'), (CantripOverLine.ForWant(null, hasJumps: true, jumpCapPercent: 106, Live, Unbuffed)!.Value.Percent, CantripOverLine.ForWant(null, true, 106, Live, Unbuffed)!.Value.SetBy));
+
+        // a great cantrip on an errand's hunt keeps its rule: no hour load, no limit (the wanted item's limit is not the cantrip's)
+        Assert.Null(CantripOverLine.For(hourTopPercent: null, hasJumps: false, jumpCapPercent: null, Live, Unbuffed));
+    }
+
     /// <summary>A rig whose corpse holds a Pyreal Mote the fight wants and whose pack holds <paramref name="carried"/>, at the den's load line.</summary>
     private static Rig WantRig(params (uint Guid, uint Wcid, uint Type, uint Value, ushort Burden, string Name)[] carried)
     {
@@ -62,7 +117,7 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
-    public void A_wanted_mote_over_the_load_line_drops_sell_loot_and_is_taken_and_with_nothing_droppable_it_is_left_with_an_error()
+    public void A_wanted_mote_over_the_load_line_drops_sell_loot_and_is_taken_and_with_nothing_droppable_it_is_taken_over_the_line()
     {
         var r = WantRig(SellLoot);
         Assert.Equal(ScenarioStatus.Succeeded, r.Run(r.Scenario(new FakeWalk())));
@@ -73,11 +128,13 @@ public sealed partial class FightScenarioTests
         Assert.Equal(1, LinesWith(r, "loot: room: dropping 'Silver Ewer' 0x8C0D0011 value 400 burden 400 v/b 1 (pack rule trade-goods: sell loot, the lowest value per burden she carries) to make room for the wanted item 'Pyreal Mote' 0x8C0E0001"));
         Assert.Equal(0, LinesWith(r, "left Pyreal Mote"));
 
-        // Nothing droppable: left by name, an error.
+        // Nothing droppable (M6 sprint m6-want-over-line, section 157; before it, left by name with an error): no drop can meet the line, so the fight's hunt takes it over the line, under the body's own limit, with nothing dropped.
         var bare = WantRig();
         Assert.Equal(ScenarioStatus.Succeeded, bare.Run(bare.Scenario(new FakeWalk())));
         Assert.Empty(bare.Dropped);
-        Assert.DoesNotContain(Mote, bare.Picked);
-        Assert.Equal(1, bare.Log.Lines.Count(l => l.Contains("ERROR", StringComparison.Ordinal) && l.Contains("loot: NO ROOM for the wanted item 'Pyreal Mote' 0x8C0E0001 (quest: want 6353; burden 1): dropping all 0 sell loot item(s) she carries", StringComparison.Ordinal)));
+        Assert.Contains(Mote, bare.Picked);
+        Assert.True(bare.View.State.Self.Inventory.Find(Mote).Held);
+        Assert.Equal(0, bare.Log.Lines.Count(l => l.Contains("loot: NO ROOM for the wanted item 'Pyreal Mote'", StringComparison.Ordinal)));
+        Assert.Equal(1, LinesWith(bare, "loot: over the load line for the wanted item 'Pyreal Mote' 0x8C0E0001 (quest: want 6353; value 10, burden 1)"));
     }
 }

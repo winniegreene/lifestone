@@ -5,13 +5,16 @@ using Lifestone.Data.Physics.Primitives;
 namespace Lifestone.Data.Physics.Transitions;
 
 /// <summary>
-/// The retail <c>Frame</c> heading functions <c>CTransition::find_placement_pos</c> turns its probe frame with,
-/// re-expressed from the 11.4186 decompile (PORTAL/cgeometry/CFrame.c) with the arithmetic as written there.
+/// The retail <c>Frame</c> heading functions (<c>CTransition::find_placement_pos</c> turns its probe frame with them, and
+/// <c>CPhysicsObj::set_heading</c> an object), re-expressed from the 11.6096 machine code with the client's x87 arithmetic
+/// (docs/retail-oracle.md, "What the client computes").
 /// </summary>
 internal static class RetailHeadings
 {
     private const double RadiansToDegrees = 57.29577951308232;
-    private const double DegreesToRadians = 0.0174532925199433;
+
+    /// <summary>The client's double π/180 (11.6096 0x0079C6B0), which <c>Frame::set_heading</c> and <c>set_vector_heading</c> multiply by.</summary>
+    private const double DegreesToRadians = 0.017453292519943295;
 
     /// <summary>
     /// Retail <c>Frame::get_vector_heading</c> (11.4186 0x00535720, 11.6096 0x00536460): the frame's local +Y axis in its
@@ -55,9 +58,11 @@ internal static class RetailHeadings
     }
 
     /// <summary>
-    /// Retail <c>Frame::euler_set_rotate</c> (11.4186 0x00535BF0, 11.6096 0x00536930) for order 0 (X, then Z about the
-    /// static axes; Y unused here): <c>q = (cos z/2 cos x/2, cos z/2 sin x/2, sin z/2 sin x/2, sin z/2 cos x/2)</c> as
-    /// (w, x, y, z), renormalised by <c>Frame::set_rotate</c>.
+    /// Retail <c>Frame::euler_set_rotate</c> (11.4186 0x00535BF0, 11.6096 0x00536930), Shoemake's Euler-to-quaternion for
+    /// order 0 (X, then Z about the static axes; Y unused here): <c>q = (cos z/2 cos x/2, cos z/2 sin x/2, sin z/2 sin x/2,
+    /// sin z/2 cos x/2)</c> as (w, x, y, z), renormalised by <c>Frame::set_rotate</c>. The client stores the half angles' cosines
+    /// and sin x/2 as floats but keeps sin z/2 in its register, and stores each product as a float; with Y's cosine 1 and sine 0
+    /// the products are the quaternion.
     /// </summary>
     public static Quaternion EulerSetRotate(float x, float y, float z, Quaternion previous)
     {
@@ -65,8 +70,9 @@ internal static class RetailHeadings
         var cosX = (float)Math.Cos(x * 0.5);
         var sinX = (float)Math.Sin(x * 0.5);
         var cosZ = (float)Math.Cos(z * 0.5);
-        var sinZ = (float)Math.Sin(z * 0.5);
-        return AcFrame.SetRotate(new Quaternion(sinX * cosZ, sinZ * sinX, cosX * sinZ, cosZ * cosX), previous);
+        var sinZ = Math.Sin(z * 0.5);
+        return AcFrame.SetRotate(
+            new Quaternion(sinX * cosZ, (float)(sinZ * sinX), (float)(cosX * sinZ), cosZ * cosX), previous);
     }
 
     /// <summary>C's <c>fmod</c>: the remainder with the dividend's sign.</summary>

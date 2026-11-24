@@ -73,6 +73,33 @@ public sealed class PackBudgetTests
     }
 
     /// <summary>
+    /// M6 sprint (<c>m6-drinks-ditched</c>, docs/session.md section 143): a drink's 0 while the stamina dance covers her mana is the dance's, not a cut of the burden, so it is no keep: the memory's keeps, which the town stock buys to
+    /// on the way out, hold no drink (run 11, 2026-11-21 14:46:20 UTC: the stop read the 0 as a cut and bought to the trip lines, 6 and 10); the wares that are not drinks keep their cuts.
+    /// </summary>
+    [Fact]
+    public void M6_sprint_a_ditched_drinks_zero_is_no_keep_for_the_town_stock()
+    {
+        var lines = HerLines();
+        var burden = Fixed + SuppliesOf(lines) + 2_000;
+        foreach (var measure in (PackUseMeasure?[])[HerHour(), null])
+        {
+            var ditched = PackBudgetRule.Plan(Capacity, MageLootThresholds.DefaultLoadLinePercent, burden, 2_000, lines, measure, ditchDrinks: true);
+            var kept = PackBudgetRule.Plan(Capacity, MageLootThresholds.DefaultLoadLinePercent, burden, 2_000, lines, measure);
+            Assert.True(ditched.DrinksDitched);
+            Assert.False(kept.DrinksDitched);
+            foreach (var drink in lines.Where(l => l.Drink))
+            {
+                Assert.Null(ditched.KeepOf(drink.Wcid));
+                Assert.False(ditched.Keeps.ContainsKey(drink.Wcid));
+                Assert.Equal(drink.Held, ditched.SellOf(drink.Wcid)); // still sold, every one
+            }
+
+            var notDrinks = kept.Keeps.Where(k => !lines.Single(l => l.Wcid == k.Key).Drink).OrderBy(k => k.Key).ToList();
+            Assert.Equal(notDrinks, ditched.Keeps.OrderBy(k => k.Key).ToList());
+        }
+    }
+
+    /// <summary>
     /// M6 audit (the owner, 2026-11-19: about 75 minutes of consumables, the town trip hourly with the bot's rebuff): her live shape with the loot wanting 135,771 in 57 minutes. The rule of before cut every ware to its
     /// line and one interval's use (the tapers to 817) and gave the rest to the loot; now each ware's need is its line and 75 minutes of her use (<see cref="PackBudgetRule.SupplyMinutes"/>), the needs come first, and the
     /// loot's room is what is left (<see cref="PackBudgetVerdict.KitFirst"/>).
@@ -118,18 +145,51 @@ public sealed class PackBudgetTests
         Assert.Equal(new Dictionary<uint, int> { [FighterKit.PotionWcid] = 7, [FighterKit.ManaPotionWcid] = 11, [HealthDrinks.TinctureWcid] = 7, [ManaDrinks.TinctureWcid] = 11, [PyrealScarab] = 95 }, budget.Keeps);
     }
 
-    /// <summary>M6 audit: even with no room for the loot, needs over the line fall back toward one interval's use by one scale, never under it (the rule of before at worst).</summary>
+    /// <summary>
+    /// M6 audit: even with no room for the loot, needs over the line fall back toward one interval's use by one scale, never under it (the rule of before at worst). M6 sprint (m6-burned-75-min): a component she burned stays at its need,
+    /// 75 minutes of her use; here the taper's need is its keep, so the wares that fall back are the ones she did not burn.
+    /// </summary>
     [Fact]
     public void Needs_over_the_line_even_with_no_loot_room_scale_back_toward_one_intervals_use()
     {
         var lines = HerLines();
         var budget = PackBudgetRule.Plan(11_911, 100, Fixed + SuppliesOf(lines) + 2_000, 2_000, lines, HerHour()); // the line less the fixed: 8,711
 
-        Assert.Equal(PackBudgetVerdict.AtNeeds, budget.Verdict); // over one interval's needs (8,612), under 75 minutes' (8,810)
+        Assert.Equal(PackBudgetVerdict.AtNeeds, budget.Verdict); // over one interval's needs, under 75 minutes' (8,810)
         Assert.Equal(0, budget.Room);
-        Assert.InRange(budget.Scale, 0.49, 0.51); // 99 of 198
-        Assert.Equal(817 + 16, budget.KeepOf(Taper)); // one interval's 817 and half the 33 to its need of 850
-        Assert.True(budget.Planned <= 11_911 - Fixed, $"{budget.Planned}");
+        Assert.Null(budget.KeepOf(Taper)); // burned (517 in 57 min): its need, 300 and 75 minutes of her use, is over its keep 850, so it stands at 850 (it fell back to 833 before m6-burned-75-min)
+        Assert.Equal(11, budget.KeepOf(FighterKit.ManaPotionWcid)); // not drunk: one interval's use, its line 10 and one
+        Assert.Equal(budget.AtLow, budget.Planned); // the burned taper at its need: what the needs are over the line, the full-pack line answers when the pack fills
+        Assert.Contains("a component she burned at its need (m6-burned-75-min)", budget.Summary(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-burned-75-min</c>, docs/session.md section 149): run 9's visit of 2026-11-20 20:50:55 UTC. The line less the fixed was 5,845, the needs at 75 minutes 7,212, so even with no room for the loot every ware fell back to one
+    /// interval's use, and the Pyreal Scarab, burned 16 times in 54.1 min, was cut 100 -> 56 under its need 63 ("cut Pyreal Scarab (690, Town): 100 -> 56 (held 33, keep 100; need 63 ..."); the Uziz stop on the way out bought to 56,
+    /// one interval, and came again. A component she burns stands at its need; one she did not burn and the drinks fall back as before.
+    /// </summary>
+    [Fact]
+    public void M6_sprint_a_component_she_burns_is_never_cut_under_75_minutes_of_her_use()
+    {
+        IReadOnlyList<PackLine> lines =
+        [
+            new(GoldScarab, "Gold Scarab", PackLineKind.Town, 41, 100, 40, 4, false),
+            new(PyrealScarab, "Pyreal Scarab", PackLineKind.Town, 33, 100, 40, 4, false),
+            new(Taper, "Prismatic Taper", PackLineKind.Stock, 300, 850, 300, 6, false),
+            new(ManaDrinks.TinctureWcid, "Mana Tincture", PackLineKind.LootDrink, 1, 1, 0, 50, true),
+        ];
+        var use = new PackUseMeasure(54.1, new Dictionary<uint, int> { [PyrealScarab] = 16, [Taper] = 480 }, 67_262, 10_000, 100, 57_262, 600_000); // run 9's 54.1 min and its Pyreal Scarab's 16; the taper's 480 is this test's
+        var held = SuppliesOf(lines);
+        var budget = PackBudgetRule.Plan(18_450, 100, 13_105 + 10_807 + held, 10_807, lines, use); // run 9's capacity and sale; the fixed is this test's, so the line less it (5,345) is under these needs (5,516) as run 9's 5,845 was under its 7,212
+
+        Assert.Equal(PackBudgetVerdict.AtNeeds, budget.Verdict);
+        var pyreal = budget.Cuts.Single(c => c.Line.Wcid == PyrealScarab);
+        Assert.Equal(40 + 23, pyreal.Need); // its line 40 and ceil(16 x 75 / 54.1) = 23, run 9's "need 63"
+        Assert.Equal(63, budget.KeepOf(PyrealScarab)); // at its need; with the rule off it falls back toward one interval's 56 (60 here)
+        Assert.Equal(850, budget.Cuts.Single(c => c.Line.Wcid == Taper).Need); // 300 and ceil(480 x 75 / 54.1) = 666 is over its keep: the need is the keep
+        Assert.Null(budget.KeepOf(Taper)); // at its need, not cut (823 with the rule off)
+        Assert.Equal(41, budget.Cuts.Single(c => c.Line.Wcid == GoldScarab).Target); // not burned: one interval, its line and one (it is not bought under the 41 held)
+        Assert.Equal(0, budget.Cuts.Single(c => c.Line.Wcid == ManaDrinks.TinctureWcid).Target); // a drink not drunk: sold, as before
     }
 
     [Fact]

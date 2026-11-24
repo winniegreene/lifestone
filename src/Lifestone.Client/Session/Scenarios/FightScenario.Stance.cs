@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 
 namespace Lifestone.Client.Session.Scenarios;
@@ -38,6 +39,55 @@ public sealed partial class FightScenario
         _stanceAsk = session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"stance: check before: the mode is {mode}, not magic ({why}); act: the magic stance is asked (ask {StanceAsks} of this fight); the casts wait for its answer (m6-stance-after-read)"));
     }
+
+    /// <summary>The casts of every path that ended refused for the stance and asked it again (<see cref="StanceRefused"/>), and the buff lines whose recast asked it first (<see cref="RefreshNeedsStance"/>).</summary>
+    public int StanceRefusals { get; private set; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-stance-every-cast</c>, <c>docs/session.md</c> section 152): true when the cast that just ended was refused by the stance guard (<see cref="CastEnd.Refused"/> with <see cref="ActionReason.NotInMagicStance"/>:
+    /// nothing was sent and nothing was spent). Check before: that refusal, named with the path's cast (<paramref name="what"/>). Act: the magic stance is asked (<see cref="AskMagicStance"/>; an ask in flight is not sent twice). The
+    /// caller then counts no miss, no refusal, no set-aside and no try, and goes back to the choice, where <see cref="StanceHold"/> holds every cast until the answer and writes the check after. Every cast path of the fight asks it:
+    /// the bolt, the dance, the refill, the drains and heals, the stamina drain and the opener.
+    /// </summary>
+    private bool StanceRefused(IGameSessionView session, double clock, CastEnd end, ActionOutcome? last, string what)
+    {
+        if (end != CastEnd.Refused || last is not { Reason: ActionReason.NotInMagicStance })
+        {
+            return false;
+        }
+
+        StanceRefusals++;
+        AskMagicStance(session, clock, what + " was refused for the stance; no refusal is counted for it");
+        _phase = Phase.Choose;
+        return true;
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-stance-every-cast</c>; run 6, <c>cache/m6/sprint/run6/one-window.log</c>, 2026-11-19 23:43:57 UTC: a scroll read at 23:43:55 put her in peace, the refresh's pass for Spirit Drinker, 28 s left, did not
+    /// start ("the player is not in the magic combat mode"), the line was blocked <see cref="RefreshRetrySeconds"/> as a try, and it ran out at 23:44:24: a 182 s forced trip). Check before a line's pass: the mode. Not magic: the
+    /// stance is asked (act, <see cref="AskMagicStance"/>), the line is held for it by name (no try counted, no block), and true is returned; the decision after the stance's answer starts the pass (the check after:
+    /// <see cref="StanceHold"/>'s line, then the pass's start line says the stance came back).
+    /// </summary>
+    private bool RefreshNeedsStance(IGameSessionView session, double clock, string name)
+    {
+        var mode = session.State.Self.Qualities.CombatMode;
+        if (mode == CombatModes.Magic)
+        {
+            return false;
+        }
+
+        if (_refreshStanceFor is null)
+        {
+            StanceRefusals++;
+        }
+
+        _refreshStanceFor = name;
+        Hold(clock, name, "stance", string.Create(CultureInfo.InvariantCulture, $"{name} waits for the magic stance: check before its pass: the mode is {mode}, not magic (a scroll read or a peace order put her out of it); act: the stance is asked; no try is counted and the line is not blocked: the pass starts at the decision after the stance's answer (m6-stance-every-cast)"));
+        AskMagicStance(session, clock, "the refresh of " + name + " needs it: a pass cast out of the magic stance is refused");
+        return true;
+    }
+
+    private string? _refreshStanceFor; // the line whose pass waits for the stance (the start line's check after names it)
 
     /// <summary>
     /// True while a stance ask is in flight, or under <see cref="StanceGapSeconds"/> since it: the fight casts nothing. The ask's end is logged once (check after), when the fight next chooses a cast: run 6's first

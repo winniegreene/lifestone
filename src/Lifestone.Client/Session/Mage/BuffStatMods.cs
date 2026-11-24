@@ -116,6 +116,36 @@ public static class BuffStatMods
     ];
 
     /// <summary>
+    /// The Heal Self spells (6, 1157-1161, 2073), in level order: <c>SELECT id, name, boost, boost_variance FROM ace_world.spell WHERE id IN (6,1157,1158,1159,1160,1161,2073)</c>, read 2026-11-24. ACE rolls the heal in
+    /// [Boost, Boost + Variance] and cuts it to the missing health (<c>HandleCastSpell_Boost</c>, <c>WorldObject_Magic.cs</c> 481-491 and 542-545 @95ef426d).
+    /// </summary>
+    public static IReadOnlyList<BoostRow> HealSelf { get; } =
+    [
+        new(6, 10, 15),
+        new(1157, 15, 20),
+        new(1158, 20, 25),
+        new(1159, 30, 30),
+        new(1160, 45, 45),
+        new(1161, 55, 65),
+        new(2073, 80, 70), // Adja's Intervention
+    ];
+
+    /// <summary>The Heal Self row of spell <paramref name="id"/>, or null.</summary>
+    public static BoostRow? HealOf(uint id)
+    {
+        var rows = HealSelf;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (rows[i].Id == id)
+            {
+                return rows[i];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// M6 14 (the stamina dance in the potions' place): the base mana of <see cref="Revitalize"/>'s levels I to VI, in their order (the SpellTable's BaseMana, pinned by <c>The_stamina_to_mana_base_mana_is_the_spell_tables</c>). A Life Magic self spell
     /// carries no worn-piece surcharge, so this is its <c>GearCasts.ManaCeiling</c>, from which Mana Conversion rolls the cost (<see cref="Casting.ManaConversionModel.ExpectedCost"/>): what the spell plan weighs a round of the dance on
     /// (<see cref="ScrivenerLearnPlan.RevitalizeTarget"/>) with no SpellTable at hand.

@@ -159,10 +159,10 @@ internal sealed partial class GameStateReducer : IAcSessionSink
     /// <exception cref="InvalidDataException">The code is not one the reducer knows (a replay of a newer recording, or a bug).</exception>
     internal void ApplyLocal(in RecordingNotice notice)
     {
-        if (notice.Code is 0 or > SessionNotices.LastReducerCode)
+        if (!SessionNotices.IsReducerCode(notice.Code))
         {
             throw new InvalidDataException(
-                $"local notice code {notice.Code} does not belong to the reducer (codes 1-{SessionNotices.LastReducerCode}; SessionNotices)");
+                $"local notice code {notice.Code} does not belong to the reducer (codes 1-{SessionNotices.LastReducerCode} and {SessionNotices.SecondBlockFirst}-{SessionNotices.SecondBlockLast}; SessionNotices)");
         }
 
         Recorder?.Notice(_clock.Now, in notice);
@@ -204,6 +204,18 @@ internal sealed partial class GameStateReducer : IAcSessionSink
                 break;
             case SessionNotices.CharacterOptionsSet:
                 ApplyCharacterOptions(notice);
+                break;
+            case SessionNotices.CharacterOptionSet:
+                ApplyCharacterOption(notice);
+                break;
+            case SessionNotices.FriendsCleared:
+                ApplyFriendsCleared(); // GameStateReducer.Fellowship.cs
+                break;
+            case SessionNotices.TradeStateSet:
+                ApplyTradeState(notice); // GameStateReducer.Trade.cs
+                break;
+            case SessionNotices.BarberFinished:
+                ApplyBarberFinished(notice); // GameStateReducer.Barber.cs
                 break;
             case SessionNotices.DigestParts:
                 // A record of the final state for the replay to compare (SessionReplayer); it changes nothing.
@@ -310,9 +322,8 @@ internal sealed partial class GameStateReducer : IAcSessionSink
     }
 
     /// <summary>
-    /// Both character option words (<see cref="SessionNotices.CharacterOptionsSet"/>; M5 6 w2, D32): applied at once as the character's own, as retail's
-    /// <c>PlayerModule</c> takes the options panel's words before <c>CM_Character::Event_CharacterOptionsEvent</c> (11.6096 0x006A1EE0) sends them; the session-local
-    /// overrides are dropped, since the words now say every bit.
+    /// Both character option words (<see cref="SessionNotices.CharacterOptionsSet"/>; M5 6 w2, D32): applied as the server's when <c>CM_Character::Event_CharacterOptionsEvent</c>
+    /// (11.6096 0x006A1EE0) sends them. The session-local overrides the words hold are dropped; one that differs was set after the block was built and stays on top until the next block.
     /// </summary>
     private void ApplyCharacterOptions(in RecordingNotice notice)
     {
@@ -323,10 +334,28 @@ internal sealed partial class GameStateReducer : IAcSessionSink
         }
 
         var q = _state.Self.Qualities;
-        q.ClearSessionOptions();
         q.SetServerOptions(notice.Value, options2);
+        q.DropSessionOptionsTheServerHolds();
         Changed();
         Publish(new QualitiesChanged(QualityChange.Options, 0));
+    }
+
+    /// <summary>One character option bit sent to the server (<see cref="SessionNotices.CharacterOptionSet"/>): the server's word changes, the session-local overrides stay on top.</summary>
+    private void ApplyCharacterOption(in RecordingNotice notice)
+    {
+        var text = notice.Text ?? string.Empty;
+        if (text.Length != 3 || text[1] != ':' || text[0] is not ('1' or '2') || text[2] is not ('0' or '1') || notice.Value == 0)
+        {
+            throw new InvalidDataException($"local notice {SessionNotices.CharacterOptionSet} (character option) has a bad payload: value 0x{notice.Value:X}, text '{text}' (want '1:1', '2:0' ...)");
+        }
+
+        var q = _state.Self.Qualities;
+        var on = text[2] == '1';
+        var bit = notice.Value;
+        uint Apply(uint word) => on ? word | bit : word & ~bit;
+        q.SetServerOptions(text[0] == '1' ? Apply(q.ServerOptions1) : q.ServerOptions1, text[0] == '2' ? Apply(q.ServerOptions2) : q.ServerOptions2);
+        Changed();
+        Publish(new QualitiesChanged(QualityChange.Options, notice.Value));
     }
 
     private void ChangePhase(SessionPhase phase)
@@ -359,6 +388,7 @@ internal sealed partial class GameStateReducer : IAcSessionSink
         {
             // The in-game shell's chat starts empty for each world entry (retail's chat log dies with gmGamePlayUI).
             _state.Chat.EntryMark = _state.Chat.Total;
+            ResetChatChannels(); // S05: LogOnCharacter clears the squelch DB; the rooms come again with the new entry
         }
 
         var dataCheckStarted = phase == SessionPhase.DataCheck && _state.DataCheck == DataCheckState.NotStarted;

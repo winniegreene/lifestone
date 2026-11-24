@@ -99,9 +99,11 @@ public sealed class LadderLineTests(ITestOutputHelper output)
     [InlineData(21, "cave", LadderStepKind.Moved)]
     [InlineData(24, "cave", LadderStepKind.Moved)]
     [InlineData(25, "abode", LadderStepKind.Moved)] // the Abode from 25 on Flame Bolt V
-    [InlineData(41, "abode", LadderStepKind.Moved)]
-    [InlineData(42, "quarters", LadderStepKind.Moved)]
-    [InlineData(65, "holding", LadderStepKind.Moved)]
+    [InlineData(39, "abode", LadderStepKind.Moved)]
+    [InlineData(40, "barracks", LadderStepKind.Moved)] // M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks from 40
+    [InlineData(49, "barracks", LadderStepKind.Moved)]
+    [InlineData(50, "armory", LadderStepKind.Moved)] // the Armory from 50
+    [InlineData(126, "armory", LadderStepKind.Moved)]
     public void The_rung_follows_the_level_at_each_band_edge(int level, string rung, LadderStepKind kind)
     {
         var decision = AutopilotScenario.DecideRung(WarMage, level, "holtburg-outskirts", _ => null);
@@ -358,8 +360,8 @@ public sealed class LadderLineTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(60, "failed:rung-ground-mismatch:outskirts")] // M6 3 p2: a rung with its profile, so a run built on the den is a mismatch; M6 14 (D135): the Quarters has its gate now, shut for the rig's climber (no line up), so the chain holds her down to the outskirts
-    [InlineData(32, "failed:rung-ground-mismatch:outskirts")] // M6 14: the Abode's gate is shut for the rig's climber, so the chain of gates holds her down to the outskirts
+    [InlineData(60, "rung-moved:outskirts")] // M6 3 p2: a rung with its profile; M6 14 (D135): the Quarters has its gate now, shut for the rig's climber (no line up), so the chain holds her down to the outskirts; M6 sprint (m6-gate-get, docs/session.md section 194): a gate's hold down from a rung's own ground is the ladder's rung move, ok, never a failure
+    [InlineData(32, "rung-moved:outskirts")] // M6 14: the Abode's gate is shut for the rig's climber, so the chain of gates holds her down to the outskirts; M6 sprint (m6-gate-get): the ladder's rung move, ok
     [InlineData(3, "rung-quest:academy-and-chest")]
     [InlineData(5, "failed:rung-ground-mismatch:outskirts")] // M6 0 a5: the fight walks the belt now, so a level-5 run built on the den is a mismatch
     public void Over_the_scripted_ACE_the_level_up_job_stops_at_the_cycles_start_by_the_rungs_name_and_writes_its_ladder_lines(int level, string stop)
@@ -373,7 +375,7 @@ public sealed class LadderLineTests(ITestOutputHelper output)
         var autopilot = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, LadderQuests = false }); // M6 sprint: no quest station in this rig, and the cycle's check now calls a due ladder errand (m6-errand-at-cycle)
         var status = w.Run(autopilot);
 
-        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Equal(stop.StartsWith("rung-moved:", StringComparison.Ordinal) ? ScenarioStatus.Succeeded : ScenarioStatus.Failed, status); // M6 sprint (m6-gate-get): a rung move is an ok stop
         Assert.Equal(stop, autopilot.StopName);
         var done = autopilot.Lines.Single(l => l.StartsWith("autopilot done ", StringComparison.Ordinal));
         Assert.Contains(" stop=" + stop + " ", done, StringComparison.Ordinal);
@@ -386,8 +388,8 @@ public sealed class LadderLineTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(60, "failed:rung-ground-mismatch:outskirts")] // M6 3 p2: a rung with its profile, so a run built on the den is a mismatch; M6 14 (D135): the Quarters has its gate now, shut for the rig's climber (no line up), so the chain holds her down to the outskirts
-    [InlineData(32, "failed:rung-ground-mismatch:outskirts")] // M6 14: the Abode's gate is shut for the rig's climber, so the chain of gates holds her down to the outskirts
+    [InlineData(60, "rung-moved:outskirts")] // M6 3 p2: a rung with its profile; M6 14 (D135): the Quarters has its gate now, shut for the rig's climber (no line up), so the chain holds her down to the outskirts; M6 sprint (m6-gate-get, docs/session.md section 194): a gate's hold down from a rung's own ground is the ladder's rung move, ok, never a failure
+    [InlineData(32, "rung-moved:outskirts")] // M6 14: the Abode's gate is shut for the rig's climber, so the chain of gates holds her down to the outskirts; M6 sprint (m6-gate-get): the ladder's rung move, ok
     [InlineData(3, "rung-quest:academy-and-chest")]
     public void Over_the_scripted_ACE_a_pending_or_quest_rungs_run_trains_and_spends_at_its_first_check_before_the_stop(int level, string stop)
     {
@@ -396,7 +398,7 @@ public sealed class LadderLineTests(ITestOutputHelper output)
         var w = new ApWorld(Den, output, atHome: false);
         w.Level(level);
         var autopilot = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, LadderQuests = false }); // M6 sprint: no quest station in this rig, and the cycle's check now calls a due ladder errand (m6-errand-at-cycle)
-        Assert.Equal(ScenarioStatus.Failed, w.Run(autopilot));
+        Assert.Equal(stop.StartsWith("rung-moved:", StringComparison.Ordinal) ? ScenarioStatus.Succeeded : ScenarioStatus.Failed, w.Run(autopilot)); // M6 sprint (m6-gate-get): a rung move is an ok stop
         Assert.Equal(stop, autopilot.StopName);
 
         var lines = w.Lines.ToList();
@@ -546,11 +548,12 @@ public sealed class LadderLineTests(ITestOutputHelper output)
     [InlineData(10, "outskirts", "holtburg-outskirts", "rung-moved:burrow")]
     [InlineData(14, "burrow", "tusker-burrow", null)] // the Burrow's band 10-14; the Lodge's gate moves her at 15 or later
     [InlineData(15, "burrow", "tusker-burrow", "rung-moved:lodge")]
-    [InlineData(41, "abode", "tusker-abode", null)]
-    [InlineData(42, "abode", "tusker-abode", "rung-moved:quarters")] // D135: the Quarters from 42
-    [InlineData(65, "quarters", "tusker-quarters", "rung-moved:holding")] // D135: the Holding from 65
-    [InlineData(126, "holding", "tusker-holding", null)] // the top's move-on level is inside its band: she hunts on, never a loop of ended fights
-    [InlineData(127, "holding", "tusker-holding", "ladder-top")]
+    [InlineData(39, "abode", "tusker-abode", null)]
+    [InlineData(40, "abode", "tusker-abode", "rung-moved:barracks")] // M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks from 40
+    [InlineData(49, "barracks", "tusker-barracks", null)]
+    [InlineData(50, "barracks", "tusker-barracks", "rung-moved:armory")] // the Armory from 50
+    [InlineData(126, "armory", "tusker-armory", null)] // the top's move-on level is inside its band: she hunts on, never a loop of ended fights
+    [InlineData(127, "armory", "tusker-armory", "ladder-top")]
     public void The_move_on_is_due_only_when_the_cycles_check_would_change_something(int level, string rung, string ground, string? stop)
     {
         var decision = AutopilotScenario.MoveOnDue(WarMage, WarMage.Rungs.Single(r => r.Key == rung), level, ground);

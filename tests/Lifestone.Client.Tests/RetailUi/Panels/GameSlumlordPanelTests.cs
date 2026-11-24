@@ -225,7 +225,7 @@ public sealed class GameSlumlordPanelTests(DatSetFixture fixture, ITestOutputHel
         Assert.Equal("Buy", g.Button(GameSlumlordPanel.BuyButtonId).Text);
         Assert.Equal("Maintenance", g.Button(GameSlumlordPanel.PayButtonId).Text);
 
-        // The other unbuilt windows of the floaty stay hidden (salvage, secure trade).
+        // The other windows of the floaty stay hidden (salvage, not built; the secure trade window, which hides until a trade opens).
         foreach (var other in new[] { 0x1000005Eu, 0x1000005Fu })
         {
             Assert.False(g.Env.GetChildRecursive(other)!.Visible);

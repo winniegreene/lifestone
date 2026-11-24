@@ -138,6 +138,25 @@ public sealed class AutomatedAccountRuleTests
     }
 
     [Fact]
+    public void M6_D142_the_buff_bot_account_enters_and_creates_only_its_own_bot()
+    {
+        Assert.True(AutomatedAccount_rule_goes_on(TestAccounts.BuffBot));
+        Assert.True(AutomatedAccountRule.TryCharacters(TestAccounts.BuffBot, "KOJI THE ENCHANTER", "Koji the Enchanter", out var none)); // its creation scenario makes it
+        Assert.Null(none);
+        Assert.False(AutomatedAccountRule.TryCharacters(TestAccounts.BuffBot, "Qwinnie", null, out var wrong));
+        Assert.False(AutomatedAccountRule.TryCharacters(TestAccounts.BuffBot, null, "Lifestone Throwaway", out var made));
+        foreach (var text in new[] { wrong, made })
+        {
+            Assert.False(string.IsNullOrEmpty(text));
+            Assert.DoesNotContain("Qwinnie", text!, StringComparison.Ordinal);
+            Assert.DoesNotContain("Throwaway", text!, StringComparison.Ordinal);
+        }
+
+        static bool AutomatedAccount_rule_goes_on(string account) =>
+            AutomatedAccountRule.TryApply(SessionOptions.Parse([$"--account={account}"]), automated: true, out var applied, out var refusal) && refusal is null && applied.Account == account;
+    }
+
+    [Fact]
     public void P5b_G0_test_tools_enters_and_creates_only_Lifestone_Throwaway_and_the_main_account_never_does()
     {
         // D39: the tools account holds the throwaway and nothing else; the throwaway login check runs there only.

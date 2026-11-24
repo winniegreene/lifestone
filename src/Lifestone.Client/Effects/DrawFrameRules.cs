@@ -81,8 +81,9 @@ public static class DrawFrameRules
     /// <param name="isPlayer">The part belongs to the player's own character.</param>
     /// <param name="bias">Retail <c>Render::deg_mul</c>; the same value that scales the object/particle relation
     /// thresholds (<see cref="DegradeSelector.ObjectDegradeDistance"/>), so a caller's bias applies to both.</param>
+    /// <param name="degradeDistance">Retail <c>Render::s_rDegradeDistance</c>.</param>
     public static (int Level, uint GfxObjId, DegradeMode Mode) SelectLevel(
-        LodChain chain, float viewerDistance, float gfxObjScaleZ, bool isPlayer = false, float bias = DegradeSelector.SteadyStateBias)
+        LodChain chain, float viewerDistance, float gfxObjScaleZ, bool isPlayer = false, float bias = DegradeSelector.SteadyStateBias, float degradeDistance = DegradeSelector.DefaultDegradeDistance)
     {
         ArgumentNullException.ThrowIfNull(chain);
         if (isPlayer || chain.Table is null)
@@ -90,7 +91,7 @@ public static class DrawFrameRules
             return (0, chain.NearestGfxObjId, DegradeMode.Normal);
         }
 
-        return chain.Select(gfxObjScaleZ != 0f ? viewerDistance / gfxObjScaleZ : float.PositiveInfinity, bias);
+        return chain.Select(gfxObjScaleZ != 0f ? viewerDistance / gfxObjScaleZ : float.PositiveInfinity, bias, degradeDistance);
     }
 
     /// <summary><c>CPhysicsPart::calc_draw_frame</c>: the orientation a part is drawn with.</summary>

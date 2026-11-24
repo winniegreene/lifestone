@@ -122,6 +122,56 @@ public sealed class AutopilotRecoveryTableTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_shed_drops_an_empty_stone_beyond_the_keep_and_never_one_a_standing_keep_names(bool kept)
+    {
+        // docs/instructions.md section 4, "Pins and keeps": a kept weenie is never dropped for room. Five empty stones against the kit's keep (ItemManaKeeper.StoneTarget); the weenie and its efficiency are test arguments.
+        const uint StoneWcid = 2435;
+        var w = new ApWorld(Den, output, atHome: false) { Prime = c => Proven(c, Den) };
+        var state = w.Trip.Vendor.State;
+        var free = Lifestone.Client.Session.Quartermaster.PackView.AllPacksLessFociFree(state)!.Value;
+        var stones = new List<uint>();
+        for (var i = 0; i < Lifestone.Client.Session.Mage.ItemManaKeeper.StoneTarget + 1; i++)
+        {
+            var stone = w.Trip.Own("Mana Stone", StoneWcid, Lifestone.Client.Session.Mage.PackRules.ManaStoneType, 1000);
+            var answer = Lifestone.Client.Tests.Session.Mage.KeepAsideRuleTests.Answer(stone);
+            state.Appraisals.Add(answer with { FloatProperties = answer.FloatProperties.Add(87, 0.6) }, 0); // ItemEfficiency; no ItemCurMana: empty
+            stones.Add(stone);
+        }
+
+        for (var i = stones.Count; i < free; i++)
+        {
+            w.Trip.Own("Loot " + i, 9000 + (uint)i, VendorRig.MiscType, 10);
+        }
+
+        Assert.Equal(0, Lifestone.Client.Session.Quartermaster.PackView.AllPacksLessFociFree(state));
+        var policy = new OrderPolicy();
+        if (kept)
+        {
+            policy.Restore(new OrderPolicyData([], [new PolicyKeep(StoneWcid, 5, ["o1"], DateTimeOffset.UnixEpoch)]), state.Self.Guid);
+        }
+
+        w.Factory.Script = spec => spec.Kind == StationKinds.Logistics
+            ? new Failing(w, new ActionOutcome(ActionOutcomeKind.Refused, 0, "no free pack slot: the pick-up of 0x80009999 needs one and the packs have 0 free", ActionReason.NoFreeSlot))
+            : null;
+        var autopilot = w.Autopilot(new AutopilotOptions { TripAfterKills = 1, Policy = policy });
+
+        w.Run(autopilot, a => a.StopName is not null || w.Trip.Vendor.H.Net.Of(FakeSendKind.DropItem).Count > 0, perFrame: _ => AnswerWieldsAndModes(w));
+
+        var drops = w.Trip.Vendor.H.Net.Of(FakeSendKind.DropItem).Select(s => s.Guid).ToList();
+        if (!kept)
+        {
+            Assert.Contains(Assert.Single(drops), stones); // the empty stone beyond the keep
+            return;
+        }
+
+        Assert.Empty(drops);
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot recovery: reason=NoFreeSlot fix=shed-pack failed: nothing can be shed by the pack rules", StringComparison.Ordinal)
+            && l.Contains($"5 stone(s) a standing keep or pin names are never shed (keep {StoneWcid} (5) by o1)", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(Den, 2, true)]
     [InlineData(Den, 99, false)]
     public void M6_7_I1_the_same_station_failing_again_from_the_same_cell_settles_and_steps_before_its_last_retry_and_then_stops_by_name(string key, int homeFailures, bool survives)

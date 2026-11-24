@@ -130,7 +130,6 @@ public sealed partial class FightScenario
         var killGap = _tally.Kills > 0 && !double.IsNaN(_fightStart) && _fightStart > 0 && clock > _fightStart ? (clock - _fightStart) / _tally.Kills : 0;
         var incoming = Math.Max(Picker.Rates.IncomingPerSecond, Picker.Rates.Read(clock).PerSecond);
         var healLine = _drain.UnderPercent > 0 ? healthMax * (double)_drain.UnderPercent / 100 : 0;
-        var worn = session.State.Self.Inventory.Equipped.Count;
         var count = 0;
         foreach (var state in _refreshStates)
         {
@@ -139,13 +138,15 @@ public sealed partial class FightScenario
                 continue;
             }
 
-            var level = _refreshCycle.ReachLevel(state.Line.Name);
+            // M6 sprint (m6-armour-recast): the level and the worst roll the guard prices (BuffGuardPrice: the pass's level, or the one that fits under her maximum, on the pieces ACE counts), so the expected cost and the
+            // ceiling are the same cast's.
+            var ceiling = BuffGuardPrice(session, state.Line, out var level, out _);
             if (level < 1 || level > state.Line.Spells.Count || !_spells.TryGetValue(state.Line.Spells[level - 1].Id, out var info))
             {
                 continue;
             }
 
-            var cost = GearCasts.ManaCeiling(info, worn);
+            var cost = ceiling;
             var key = (info.Id, cost, _manaConversion);
             if (!_expectedCost.TryGetValue(key, out var expected))
             {
@@ -159,7 +160,7 @@ public sealed partial class FightScenario
                 Array.Resize(ref _policyUpkeep, count * 2);
             }
 
-            _policyUpkeep[count++] = new UpkeepLine(state.Line.Name, state.Remaining - (hard + killGap + land), BuffGuardCost(session, state.Line), expected, healLine + (incoming * land));
+            _policyUpkeep[count++] = new UpkeepLine(state.Line.Name, state.Remaining - (hard + killGap + land), ceiling, expected, healLine + (incoming * land));
         }
 
         return count;
@@ -425,7 +426,7 @@ public sealed partial class FightScenario
             BoltSpread = spread,
             BoltLandChance = land,
             KillHealth = killHealth,
-            KillStamina = (uint)Math.Max(0, _snap.TargetStamina),
+            KillStamina = KindFullStaminaOf(killWcid), // M6 sprint (f10-target-stamina closed, docs/session.md section 190): a fresh target's, its kind's full stamina, as the simulator feeds it (InFightRules.Facts: the kind's StaminaMax); it read the snapshot's 0, or the cap the stamina floor took as binding
             TargetHealth = targetHealth,
             FullestHealth = fullestHealth,
             FullestStamina = fullestStamina,

@@ -23,7 +23,9 @@ public readonly record struct Ray(Vector3 Point, Vector3 Direction, float Length
             || MathF.Abs(offset.Y) > PhysicsGlobals.Epsilon
             || MathF.Abs(offset.Z) > PhysicsGlobals.Epsilon)
         {
-            var length = (float)Math.Sqrt((offset.Z * offset.Z) + (offset.Y * offset.Y) + (offset.X * offset.X));
+            // The retail oracle (docs/retail-oracle.md, 2026-11-22): the squares sum z, y, x at 53-bit precision; the length is stored as a float and the
+            // reciprocal is of the stored length.
+            var length = (float)Math.Sqrt(((double)offset.Z * offset.Z) + ((double)offset.Y * offset.Y) + ((double)offset.X * offset.X));
             var inverse = 1.0 / length;
             return new Ray(start, new Vector3((float)(inverse * offset.X), (float)(inverse * offset.Y), (float)(inverse * offset.Z)), length);
         }

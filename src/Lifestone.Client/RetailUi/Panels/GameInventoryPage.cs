@@ -39,7 +39,7 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// other masks go out whole) and otherwise uses it (<c>ItemHolder::UseObject</c>, 11.6096 0x005898B0; the item list's own double-click handler has no address in the docs: <c>TODO(m4-retail-itemlist-use)</c>).
 /// </para>
 /// <para>
-/// <b>Drag and drop</b> (M4 2.2 s3, D4; <see cref="UiDrag"/>, <c>TODO(m4-retail-drag)</c> address unknown). The pack list and the side-pack column are drag sources; the player's own cell is not. The pack list, the player's cell and the side-pack cells take a
+/// <b>Drag and drop</b> (<see cref="UiDrag"/>; the rules are retail's, <see cref="GamePlaceRules"/>). The pack list and the side-pack column are drag sources; the player's own cell is not. The pack list, the player's cell and the side-pack cells take a
 /// dropped item (<see cref="GameContainerDrop"/>): into the container the pack list shows, the main pack, or that side pack, through <see cref="GameDrops.Move"/>.
 /// </para>
 /// </remarks>
@@ -124,9 +124,11 @@ public sealed class GameInventoryPage : IGamePanel, IDisposable
         _pack.DragSource = true;
         _sidePacks.DragSource = true;
         var drag = context.Manager.Input.Drag;
-        _packDrop = new GameContainerDrop(context, _ => _openContainer != 0 ? _openContainer : GameDrops.PlayerGuid(context.Session), false, cell => GameDrops.CellIndex(_pack, cell));
-        _ownerDrop = new GameContainerDrop(context, _ => GameDrops.PlayerGuid(context.Session), true);
-        _sidePackDrop = new GameContainerDrop(context, static cell => cell?.ItemId ?? 0, true);
+        // Retail-gap S10: each target is retail's list drop (UIElement_ItemList::AcceptDragObject, 11.6096 0x004E4EE0) over its list: the pack list an item list of the open container, the player's cell and the side-pack column
+        // container lists of the player (the dats' property 0x10000011).
+        _packDrop = new GameContainerDrop(context, _ => _openContainer != 0 ? _openContainer : GameDrops.PlayerGuid(context.Session), false, cell => GameDrops.CellIndex(_pack, cell), _pack, () => _openContainer != 0 ? _openContainer : GameDrops.PlayerGuid(context.Session));
+        _ownerDrop = new GameContainerDrop(context, _ => GameDrops.PlayerGuid(context.Session), true, null, _top, () => GameDrops.PlayerGuid(context.Session));
+        _sidePackDrop = new GameContainerDrop(context, static cell => cell?.ItemId ?? 0, true, null, _sidePacks, () => GameDrops.PlayerGuid(context.Session));
         drag.RegisterTarget(_pack, _packDrop);
         drag.RegisterTarget(_top, _ownerDrop);
         drag.RegisterTarget(_sidePacks, _sidePackDrop);
@@ -217,6 +219,7 @@ public sealed class GameInventoryPage : IGamePanel, IDisposable
     /// <summary>Once per shell frame while shown: a change since the last draw is drawn once.</summary>
     public void Step(double now)
     {
+        _dropState?.StepPending(); // a pending cell whose move was answered goes (it marks the page dirty)
         if (_dirty)
         {
             Refresh();
@@ -267,9 +270,10 @@ public sealed class GameInventoryPage : IGamePanel, IDisposable
         // The pack list: the open container's items. A side pack's are the container model's entries whose objects have arrived (M4 2.1: a 0196 names them before their F745s).
         // M5 7 P7r (D148, m5-8-pack-window-contents): the list has one cell per slot of the open container (ItemList_UpdateContainerListSize), so its empty cells are the container's free slots, and it shows its first row
         // whenever it opens another container (ItemList_OpenContainer's ScrollToShow(0)).
-        var contents = ContentsOf(session, inventory, owner);
+        var contents = WithPending(ContentsOf(session, inventory, owner), out var pendingItem, out var pendingIndex);
         var resized = _pack.SetFixedSlots(SlotsOf(objects, inventory, owner, contents.Count));
         Fill(_pack, contents, objects, inventory, 0);
+        ShowPendingGhost(pendingItem, pendingIndex);
         if (_openContainer == owner || _openContainer == 0)
         {
             _contentsName = null;
@@ -359,6 +363,105 @@ public sealed class GameInventoryPage : IGamePanel, IDisposable
         }
 
         return entries;
+    }
+
+    /// <summary>What the drops share (retail-gap S10): its pending cell shows here, and its open container is this page's. The S10 wiring sets one instance on every target.</summary>
+    public GameDropState? DropState
+    {
+        get => _dropState;
+        set
+        {
+            if (_dropState is not null)
+            {
+                _dropState.PendingChanged -= MarkDirty;
+            }
+
+            _dropState = value;
+            if (value is not null)
+            {
+                value.PendingChanged += MarkDirty;
+                value.OpenContainer = () => _openContainer;
+            }
+        }
+    }
+
+    /// <summary>The item the pack list shows ghosted at its pending place now, or 0.</summary>
+    public uint PendingShown { get; private set; }
+
+    /// <summary>The pack list's index of the pending cell now, or -1.</summary>
+    public int PendingIndexShown { get; private set; } = -1;
+
+    private GameDropState? _dropState;
+    private readonly List<UiItem> _pendingGhosts = [];
+
+    // UIElement_ItemList::AcceptDragObject (11.6096 0x004E4EE0) over ItemList_InsertItem and SetAsPendingItem (0x004E3240), and gmInventoryUI::RecvNotice_ShowPendingInPlayer (0x004A6EC0): a placement waiting for the server adds a
+    // second, ghosted cell for its item where it was dropped (at the first cell for one sent into the player, whichever container the list shows), the later cells shifted; the item's own cell stays, ghosted while its move waits, so
+    // the item shows twice until the answer, and the next redraw shows the server's order.
+    private IReadOnlyList<InventoryEntry> WithPending(IReadOnlyList<InventoryEntry> contents, out uint pendingItem, out int pendingIndex)
+    {
+        pendingItem = 0;
+        pendingIndex = -1;
+        if (_dropState?.Pending is not { } pending || (pending.Container != _openContainer && !pending.InPlayer))
+        {
+            return contents;
+        }
+
+        var list = new List<InventoryEntry>(contents.Count + 1);
+        for (var i = 0; i < contents.Count; i++)
+        {
+            list.Add(contents[i]);
+        }
+
+        pendingIndex = Math.Clamp(pending.Index, 0, list.Count);
+        list.Insert(pendingIndex, new InventoryEntry(pending.Item, 0));
+        pendingItem = pending.Item;
+        return list;
+    }
+
+    // Every cell of the pending item is ghosted (the pending cell, and its own cell whose move waits); a cell this ghosted before that shows another item now is not, nor the drag's ghosted cell when the list shifted under it.
+    private void ShowPendingGhost(uint pendingItem, int pendingIndex)
+    {
+        var dragGhost = _context.Manager.Input.Drag.Ghosted;
+        for (var i = _pendingGhosts.Count - 1; i >= 0; i--)
+        {
+            var was = _pendingGhosts[i];
+            if (pendingItem == 0 || was.ItemId != pendingItem)
+            {
+                if (!ReferenceEquals(was, dragGhost) || pendingItem != 0)
+                {
+                    was.SetGhosted(false);
+                }
+
+                _pendingGhosts.RemoveAt(i);
+            }
+        }
+
+        if (pendingItem != 0)
+        {
+            for (var i = 0; i < _pack.CellCount; i++)
+            {
+                if (_pack.CellAt(i) is not { } cell)
+                {
+                    continue;
+                }
+
+                if (cell.ItemId == pendingItem || i == pendingIndex)
+                {
+                    cell.SetGhosted(true);
+                    if (!_pendingGhosts.Contains(cell))
+                    {
+                        _pendingGhosts.Add(cell);
+                    }
+                }
+                else if (ReferenceEquals(cell, dragGhost))
+                {
+                    cell.SetGhosted(false); // the pending cell shifted the list under the drag's ghosted cell
+                }
+            }
+        }
+
+        PendingShown = pendingItem;
+        PendingIndexShown = pendingIndex;
     }
 
     /// <summary>
@@ -516,7 +619,7 @@ public sealed class GameInventoryPage : IGamePanel, IDisposable
     public static UiItemIcon IconOf(WorldObject obj, int contained = 0)
     {
         var f = obj.ItemFields();
-        return new UiItemIcon(f.IconId, f.UnderlayId, f.OverlayId, obj.ItemType, f.UiEffects, f.StackSize, obj.Name, f.PluralName, f.ItemsCapacity, contained, f.Structure, f.MaxStructure);
+        return new UiItemIcon(f.IconId, f.UnderlayId, f.OverlayId, obj.ItemType, f.UiEffects, f.StackSize, obj.Name, f.PluralName, f.ItemsCapacity, contained, f.Structure, f.MaxStructure, f.MaterialType, obj.DescriptionFlags);
     }
 
     private void SetTitle(string text)
@@ -670,10 +773,24 @@ public sealed class GameInventoryPage : IGamePanel, IDisposable
         var valid = obj.ItemFields().ValidLocations;
         if (valid == 0)
         {
+            // UIElement_ItemList::ListenToElementMessage (11.6096 0x004E59E0): a double click calls ItemHolder::UseObject (the item use the shell attaches, docs/retail-ui.md
+            // "Using one item on another"): a tool asks for its target, a potion is used, an altar or a rare asks first. Without an attached item use (a rig), the plain use.
+            if (_context.Manager.ItemUse is { } itemUse)
+            {
+                var result = itemUse.UseObject(obj.Guid);
+                if (result.Handle is { } handle)
+                {
+                    Uses++;
+                    LastUse = handle;
+                }
+
+                return;
+            }
+
             if (!_useTodoLogged)
             {
                 _useTodoLogged = true;
-                _context.Manager.Services.Log.Warn("retailui", "TODO(m4-retail-itemlist-use): a double click on an item with no valid locations sends Use (ItemHolder::UseObject 11.6096 0x005898B0); the item list's own handler has no address in the docs, and what a use does is the server's to say");
+                _context.Manager.Services.Log.Warn("retailui", "the inventory page has no item use attached (ItemHolder; the game shell attaches it): a double click sends a plain Use");
             }
 
             Uses++;

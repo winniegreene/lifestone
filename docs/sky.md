@@ -41,7 +41,7 @@ Screenshots (gitignored): `docs/screenshots/m1/golden/` (the golden viewpoints, 
 | `--sky=off` | No sky objects. Light and fog still follow the time; the background is the fog colour |
 | `--sky-anchor=follow\|retail\|camera` | Sky anchor (§4.2). `follow` (default since wave 3) keeps the camera's x and y at retail's height; `retail` is retail's landblock corner; `camera` is a non-retail comparison mode |
 | `--retail-sky-anchor` | Same as `--sky-anchor=retail`: the sky jumps 192 m at every landblock crossing, as in retail |
-| `--weather=off` | Retail's weather option off (`LScape::weather_enabled`): no rain objects |
+| `--weather=off` | Retail's weather option off (`LScape::weather_enabled`): no rain objects; the character option DisableMostWeatherEffects turns them off too, and PersistentAtDay and DisableDistanceFog light the landscape as at noon and turn the fog off (`WorldOptionEffects`, docs/retail-ui.md section 21.8) |
 | `--ui=on\|off\|open` | Panels shown or hidden (default: shown, hidden in automated runs); `open` also opens the teleport panel |
 | `--sky-checks` | Engine checks (§6), then quit |
 

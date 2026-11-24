@@ -32,6 +32,15 @@ public sealed class JumpCharge
     /// <summary>Retail <c>jump_pending</c>: the jump key is down and the charge was allowed.</summary>
     public bool Pending { get; private set; }
 
+    /// <summary>Makes this bar equal to <paramref name="source"/> (the ghost body's copy).</summary>
+    public void CopyStateFrom(JumpCharge source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        Pending = source.Pending;
+        Building = source.Building;
+        BuildStartTime = source.BuildStartTime;
+    }
+
     /// <summary>Retail <c>buildInProgress</c>: the bar is filling.</summary>
     public bool Building { get; private set; }
 
@@ -80,6 +89,29 @@ public sealed class JumpCharge
     /// comparison is made on the double), else <see cref="MinJumpExtent"/>.
     /// </summary>
     public static float ToExtent(double level) => level >= MinJumpExtent ? (float)level : MinJumpExtent;
+
+    /// <summary>
+    /// Retail's shared build cleared by an attack while the jump charges (<c>ClientCombatSystem::ExecuteAttack</c>, 11.6096 0x0056C8C0, clears <c>buildInProgress</c> whatever bar it serves): the jump stays pending and a
+    /// release then jumps at <see cref="MinJumpExtent"/>. Only the <c>--retail-power-bar</c> glitch calls it.
+    /// </summary>
+    public void StopBuilding()
+    {
+        Building = false;
+        BuildStartTime = 0.0;
+    }
+
+    /// <summary>
+    /// Retail's shared build restarted by a swing's 0x01A7 while the jump charges (<c>ClientCombatSystem::StartPowerBarBuild</c>, 11.6096 0x0056BAF0): the bar fills again from <paramref name="now"/>. Only the
+    /// <c>--retail-power-bar</c> glitch calls it, and only while a jump is pending.
+    /// </summary>
+    public void Restart(double now)
+    {
+        if (Pending)
+        {
+            Building = true;
+            BuildStartTime = now;
+        }
+    }
 
     /// <summary>
     /// The bar's part of retail <c>ClientCombatSystem::FinishJump</c> (0x0056A9B0 / 0x0056B6F0): a pending jump's bar stops

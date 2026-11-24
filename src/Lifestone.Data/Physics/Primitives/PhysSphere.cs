@@ -41,23 +41,30 @@ public struct PhysSphere : IEquatable<PhysSphere>
     }
 
     /// <summary>
-    /// Retail <c>CSphere::intersects</c> (11.4186 0x005344A0, 11.6096 0x005351E0; not in the per-module decompile, so
-    /// ACE's strict reading): true when the centres are closer than the sum of the radii. Touching spheres do not
-    /// intersect.
+    /// Retail <c>CSphere::intersects</c> (11.4186 0x005344A0, 11.6096 0x005351E0; not in the per-module decompile, read
+    /// from the 11.6096 machine code by the retail oracle, docs/retail-oracle.md, 2026-11-22): true when the squared
+    /// distance between the centres, less the squared sum of the radii, is below <see cref="PhysicsGlobals.Epsilon"/>, so
+    /// touching spheres intersect. The differences, squares and sums stay on the x87 stack at 53-bit precision, the squares
+    /// summed x, z, y.
     /// </summary>
+    /// <param name="other">The other sphere.</param>
     public readonly bool Intersects(in PhysSphere other)
     {
-        var delta = other.Center - Center;
-        var radiusSum = Radius + other.Radius;
-        return delta.LengthSquared() < radiusSum * radiusSum;
+        var dx = (double)Center.X - other.Center.X;
+        var dy = (double)Center.Y - other.Center.Y;
+        var dz = (double)Center.Z - other.Center.Z;
+        var radiusSum = (double)other.Radius + Radius;
+        return (dx * dx) + (dz * dz) + (dy * dy) - (radiusSum * radiusSum) < PhysicsGlobals.Epsilon;
     }
 
     /// <summary>
     /// Retail <c>CSphere::collides_with_sphere</c> (11.4186 0x005369E0, 11.6096 0x00537720): true when the displacement
-    /// between two centres is no longer than <paramref name="radiusSum"/> (touching counts).
+    /// between two centres is no longer than <paramref name="radiusSum"/> (touching counts). The squares sum x, y, z at
+    /// 53-bit precision (the retail oracle, from the machine code).
     /// </summary>
     public static bool CollidesWithSphere(Vector3 displacement, float radiusSum) =>
-        displacement.LengthSquared() <= radiusSum * radiusSum;
+        ((double)displacement.X * displacement.X) + ((double)displacement.Y * displacement.Y) + ((double)displacement.Z * displacement.Z)
+            <= (double)radiusSum * radiusSum;
 
     /// <summary>
     /// Retail <c>CSphere::find_time_of_collision</c> (11.4186 0x005368F0, 11.6096 0x00537630): the fraction of
@@ -72,9 +79,11 @@ public struct PhysSphere : IEquatable<PhysSphere>
     /// </remarks>
     public static double FindTimeOfCollision(Vector3 movement, Vector3 displacement, float radiusSum)
     {
-        double lengthSquared = movement.LengthSquared();
-        var similar = -(double)Vector3.Dot(displacement, movement);
-        var nonCollide = (double)displacement.LengthSquared() - ((double)radiusSum * radiusSum);
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22): retail keeps every sum on the x87 stack at the 53-bit precision ClientMain::ConfigureFPU sets, the
+        // dot product's terms in its own order (z, y, x); single-precision sums (System.Numerics) differed from it on 48,476 of 100,000 samples.
+        var lengthSquared = ((double)movement.X * movement.X) + ((double)movement.Y * movement.Y) + ((double)movement.Z * movement.Z);
+        var similar = -(((double)displacement.Z * movement.Z) + ((double)displacement.Y * movement.Y) + ((double)movement.X * displacement.X));
+        var nonCollide = ((double)displacement.X * displacement.X) + ((double)displacement.Y * displacement.Y) + ((double)displacement.Z * displacement.Z) - ((double)radiusSum * radiusSum);
         if (nonCollide < PhysicsGlobals.Epsilon || lengthSquared < PhysicsGlobals.Epsilon)
         {
             return -1.0;
@@ -97,18 +106,21 @@ public struct PhysSphere : IEquatable<PhysSphere>
     /// </summary>
     public readonly bool SphereIntersectsRay(in Ray ray, out double time)
     {
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code: the start's offset from the centre is stored as floats;
+        // the direction's square sums z, y, x, the offset's dot with it z, y, x, and the offset's square x, z, y, all at 53-bit precision.
         time = 0.0;
         var delta = ray.Point - Center;
-        double directionSquared = ray.Direction.LengthSquared();
-        var b = -(double)Vector3.Dot(delta, ray.Direction);
-        var c = (double)delta.LengthSquared() - ((double)Radius * Radius);
-        if (c <= 0.0 || directionSquared < PhysicsGlobals.Epsilon)
+        var d = ray.Direction;
+        var directionSquared = ((double)d.Z * d.Z) + ((double)d.Y * d.Y) + ((double)d.X * d.X);
+        var b = -(((double)delta.Z * d.Z) + ((double)delta.Y * d.Y) + ((double)delta.X * d.X));
+        var c = ((double)delta.X * delta.X) + ((double)delta.Z * delta.Z) + ((double)delta.Y * delta.Y) - ((double)Radius * Radius);
+        if (c <= 0.0)
         {
             return false;
         }
 
         var discriminant = (b * b) - (c * directionSquared);
-        if (discriminant < 0.0)
+        if (directionSquared < PhysicsGlobals.Epsilon || discriminant < 0.0)
         {
             return false;
         }
@@ -129,6 +141,7 @@ public struct PhysSphere : IEquatable<PhysSphere>
     /// <param name="sphereNum">Which of the moving object's spheres (0 or 1).</param>
     internal readonly TransitionState CollideWithPoint(Transition transition, in PhysSphere checkPos, float radiusSum, int sphereNum)
     {
+        TransitionTrace.Sink?.Invoke("  CSphere::collide_with_point");
         var path = transition.SpherePath;
         var collisions = transition.CollisionInfo;
         var currCenter = path.GlobalCurrCenter[sphereNum];
@@ -143,19 +156,31 @@ public struct PhysSphere : IEquatable<PhysSphere>
             return TransitionState.Collided;
         }
 
-        var widened = radiusSum + PhysicsGlobals.Epsilon;
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code at 0x00537F70: the widened sum is stored as a float;
+        // the movement's x and y add the block offset to unrounded differences and z to a stored one; the clipped offset's x subtracts from the
+        // unrounded product while y and z subtract from stored ones; the normal's parts are each rounded where the client stores them.
+        var widened = (float)((double)PhysicsGlobals.Epsilon + radiusSum);
         var oldDisplacement = currCenter - Center;
-        var movement = LandDefs.GetBlockOffset(path.CurPos.CellId, path.CheckPos.CellId) + (checkPos.Center - currCenter);
+        var blockOffset = LandDefs.GetBlockOffset(path.CurPos.CellId, path.CheckPos.CellId);
+        var movement = new Vector3(
+            (float)(blockOffset.X + ((double)checkPos.Center.X - currCenter.X)),
+            (float)(blockOffset.Y + ((double)checkPos.Center.Y - currCenter.Y)),
+            (float)((double)blockOffset.Z + (float)((double)checkPos.Center.Z - currCenter.Z)));
         var time = FindTimeOfCollision(movement, oldDisplacement, widened);
         if (time < PhysicsGlobals.Epsilon || time > 1.0)
         {
             return TransitionState.Collided;
         }
 
-        var offset = (movement * (float)time) - movement;
-        var collisionNormal = (offset + checkPos.Center - Center) * (1.0f / widened);
-        collisions.SetCollisionNormal(collisionNormal);
-        path.AddOffsetToCheckPos(offset, checkPos.Radius);
+        var offsetX = (movement.X * time) - movement.X;
+        var offsetY = (double)(float)(movement.Y * time) - movement.Y;
+        var offsetZ = (double)(float)(movement.Z * time) - movement.Z;
+        var normalX = (double)(float)((double)(float)(offsetX + checkPos.Center.X) - Center.X);
+        var normalY = (double)(float)((offsetY + checkPos.Center.Y) - Center.Y);
+        var normalZ = (double)(float)offsetZ + checkPos.Center.Z - Center.Z;
+        var inverse = 1.0 / widened;
+        collisions.SetCollisionNormal(new Vector3((float)(normalX * inverse), (float)(normalY * inverse), (float)(normalZ * inverse)));
+        path.AddOffsetToCheckPos(new Vector3((float)offsetX, (float)offsetY, (float)offsetZ), checkPos.Radius);
         return TransitionState.Adjusted;
     }
 
@@ -169,6 +194,7 @@ public struct PhysSphere : IEquatable<PhysSphere>
     /// <param name="sphereNum">Which of the moving object's spheres (0 or 1).</param>
     internal readonly TransitionState SlideSphere(Transition transition, Vector3 displacement, int sphereNum)
     {
+        TransitionTrace.Sink?.Invoke("  CSphere::slide_sphere(displacement)");
         var path = transition.SpherePath;
         var collisions = transition.CollisionInfo;
         var globalSphere = path.GlobalSphere[sphereNum];
@@ -179,31 +205,48 @@ public struct PhysSphere : IEquatable<PhysSphere>
             return TransitionState.Collided;
         }
 
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code at 0x00537C80: the edge direction's parts are each
+        // summed at 53-bit precision and stored; the offset adds the block offset to unrounded differences (z to a stored one) and is stored; the
+        // slide's x is stored before the length test while its y and z stay unrounded for it. The decompile loses that test's operands: it is the
+        // slide's squared length against the epsilon, as the five-argument slide_sphere makes it.
         collisions.SetCollisionNormal(collisionNormal);
-        var skidDirection = (collisions.ContactPlaneValid ? collisions.ContactPlane : collisions.LastKnownContactPlane).Normal;
-        var direction = Vector3.Cross(collisionNormal, skidDirection);
-        var globalOffset = LandDefs.GetBlockOffset(path.CurPos.CellId, path.CheckPos.CellId) + (globalSphere.Center - currCenter);
-        var directionSquared = direction.LengthSquared();
-        if (directionSquared >= PhysicsGlobals.Epsilon)
+        var skid = (collisions.ContactPlaneValid ? collisions.ContactPlane : collisions.LastKnownContactPlane).Normal;
+        var cn = collisionNormal;
+        var direction = new Vector3(
+            (float)(((double)skid.Z * cn.Y) - ((double)skid.Y * cn.Z)),
+            (float)(((double)cn.Z * skid.X) - ((double)skid.Z * cn.X)),
+            (float)(((double)skid.Y * cn.X) - ((double)cn.Y * skid.X)));
+        var blockOffset = LandDefs.GetBlockOffset(path.CurPos.CellId, path.CheckPos.CellId);
+        var globalOffset = new Vector3(
+            (float)(blockOffset.X + ((double)globalSphere.Center.X - currCenter.X)),
+            (float)(blockOffset.Y + ((double)globalSphere.Center.Y - currCenter.Y)),
+            (float)((double)blockOffset.Z + (float)((double)globalSphere.Center.Z - currCenter.Z)));
+        var directionSquared = ((double)direction.Z * direction.Z) + ((double)direction.Y * direction.Y) + ((double)direction.X * direction.X);
+        if (!(directionSquared < PhysicsGlobals.Epsilon))
         {
-            // The along-the-edge part of the move. The decompile loses the comparison that refuses a near-zero slide;
-            // the five-argument slide_sphere (0x00537440) makes the same test explicitly on the slide's squared length.
-            var slide = direction * Vector3.Dot(globalOffset, direction) * (1.0f / directionSquared);
-            if (slide.LengthSquared() < PhysicsGlobals.Epsilon)
+            var along = ((double)globalOffset.Z * direction.Z) + ((double)globalOffset.Y * direction.Y) + ((double)globalOffset.X * direction.X);
+            var inverse = 1.0 / directionSquared;
+            var slideX = (float)((float)(direction.X * along) * inverse);
+            var slideY = (float)(direction.Y * along) * inverse;
+            var slideZ = (float)(direction.Z * along) * inverse;
+            if ((slideZ * slideZ) + (slideY * slideY) + ((double)slideX * slideX) < PhysicsGlobals.Epsilon)
             {
                 return TransitionState.Collided;
             }
 
-            path.AddOffsetToCheckPos(slide - globalOffset, globalSphere.Radius);
+            path.AddOffsetToCheckPos(
+                new Vector3((float)((double)slideX - globalOffset.X), (float)((double)(float)slideY - globalOffset.Y), (float)((double)(float)slideZ - globalOffset.Z)),
+                globalSphere.Radius);
             return TransitionState.Slid;
         }
 
-        if (Vector3.Dot(skidDirection, displacement) < 0.0f)
+        if (((double)skid.Z * displacement.Z) + ((double)skid.Y * displacement.Y) + ((double)skid.X * displacement.X) < 0.0)
         {
             return TransitionState.Collided;
         }
 
-        path.AddOffsetToCheckPos(-collisionNormal * Vector3.Dot(globalOffset, collisionNormal), globalSphere.Radius);
+        var push = (float)(((double)globalOffset.Z * cn.Z) + ((double)globalOffset.Y * cn.Y) + ((double)globalOffset.X * cn.X));
+        path.AddOffsetToCheckPos(new Vector3((float)(-cn.X * (double)push), (float)(-cn.Y * (double)push), (float)(-cn.Z * (double)push)), globalSphere.Radius);
         return TransitionState.Slid;
     }
 
@@ -215,44 +258,66 @@ public struct PhysSphere : IEquatable<PhysSphere>
     /// </summary>
     internal readonly TransitionState SlideSphere(Transition transition, ref Vector3 collisionNormal, Vector3 currPos)
     {
+        TransitionTrace.Sink?.Invoke("  CSphere::slide_sphere(normal)");
         var path = transition.SpherePath;
         var collisions = transition.CollisionInfo;
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code at 0x00538180: the half step's x halves an unrounded
+        // difference; the delta adds the block offset to unrounded differences (z to a stored one) and is stored; the edge direction's x is stored,
+        // its y kept, its z stored and squared as the unrounded value times the stored one; the reciprocal is of the stored squared length, used
+        // unrounded for the slide's x and stored for y and z; the length test and the slide's x use the unrounded x.
         if (collisionNormal.X == 0.0f && collisionNormal.Y == 0.0f && collisionNormal.Z == 0.0f)
         {
-            path.AddOffsetToCheckPos((currPos - Center) * 0.5f, Radius);
+            var half = new Vector3(
+                (float)(((double)currPos.X - Center.X) * 0.5),
+                (float)((double)(float)((double)currPos.Y - Center.Y) * 0.5),
+                (float)((double)(float)((double)currPos.Z - Center.Z) * 0.5));
+            path.AddOffsetToCheckPos(half, Radius);
             return TransitionState.Adjusted;
         }
 
         collisions.SetCollisionNormal(collisionNormal);
-        var delta = LandDefs.GetBlockOffset(path.CurPos.CellId, path.CheckPos.CellId) + (Center - currPos);
-        var contactNormal = (collisions.ContactPlaneValid ? collisions.ContactPlane : collisions.LastKnownContactPlane).Normal;
-        var direction = Vector3.Cross(collisionNormal, contactNormal);
-        var directionSquared = direction.LengthSquared();
-        if (directionSquared >= PhysicsGlobals.Epsilon)
+        var cn = collisionNormal;
+        var blockOffset = LandDefs.GetBlockOffset(path.CurPos.CellId, path.CheckPos.CellId);
+        var deltaX = (float)(blockOffset.X + ((double)Center.X - currPos.X));
+        var deltaY = (float)(blockOffset.Y + ((double)Center.Y - currPos.Y));
+        var deltaZ = (float)((double)blockOffset.Z + (float)((double)Center.Z - currPos.Z));
+        var pn = (collisions.ContactPlaneValid ? collisions.ContactPlane : collisions.LastKnownContactPlane).Normal;
+        var directionX = (float)(((double)cn.Y * pn.Z) - ((double)cn.Z * pn.Y));
+        var directionY = ((double)pn.X * cn.Z) - ((double)pn.Z * cn.X);
+        var directionZExact = ((double)pn.Y * cn.X) - ((double)pn.X * cn.Y);
+        var directionZ = (float)directionZExact;
+        var directionSquared = (directionZExact * directionZ) + (directionY * directionY) + ((double)directionX * directionX);
+        if (!(directionSquared < PhysicsGlobals.Epsilon))
         {
-            var offset = direction * Vector3.Dot(direction, delta) * (1.0f / directionSquared);
-            if (offset.LengthSquared() < PhysicsGlobals.Epsilon)
+            var along = ((double)directionZ * deltaZ) + (directionY * deltaY) + ((double)directionX * deltaX);
+            var inverse = 1.0 / (float)directionSquared;
+            var inverseStored = (double)(float)inverse;
+            var slideX = directionX * along * inverse;
+            var slideY = (float)((float)(directionY * along) * inverseStored);
+            var slideZ = (float)((float)(directionZ * along) * inverseStored);
+            if (((double)slideZ * slideZ) + ((double)slideY * slideY) + (slideX * slideX) < PhysicsGlobals.Epsilon)
             {
                 return TransitionState.Collided;
             }
 
-            path.AddOffsetToCheckPos(offset - delta, Radius);
+            path.AddOffsetToCheckPos(new Vector3((float)(slideX - deltaX), (float)((double)slideY - deltaY), (float)((double)slideZ - deltaZ)), Radius);
             return TransitionState.Slid;
         }
 
-        if (Vector3.Dot(collisionNormal, contactNormal) >= 0.0f)
+        if (!(((double)cn.Z * pn.Z) + ((double)cn.Y * pn.Y) + ((double)pn.X * cn.X) < 0.0))
         {
-            path.AddOffsetToCheckPos(-collisionNormal * Vector3.Dot(delta, collisionNormal), Radius);
+            var push = (float)(((double)deltaX * cn.X) + ((double)deltaZ * cn.Z) + ((double)deltaY * cn.Y));
+            path.AddOffsetToCheckPos(new Vector3((float)(-cn.X * (double)push), (float)(-cn.Y * (double)push), (float)(-cn.Z * (double)push)), Radius);
             return TransitionState.Slid;
         }
 
-        collisionNormal = -delta;
+        collisionNormal = new Vector3(-deltaX, -deltaY, -deltaZ);
         if (!VectorMath.NormalizeCheckSmall(ref collisionNormal))
         {
             collisions.SetCollisionNormal(collisionNormal);
         }
 
-        return TransitionState.Collided;
+        return transition.Compat.SlideSphereGivesUpWithOk ? TransitionState.OK : TransitionState.Collided;
     }
 
     /// <summary>
@@ -262,6 +327,7 @@ public struct PhysSphere : IEquatable<PhysSphere>
     /// </summary>
     internal readonly TransitionState SlideSphere(Transition transition, in PhysSphere checkPos, int sphereNum)
     {
+        TransitionTrace.Sink?.Invoke("  CSphere::slide_sphere(check)");
         var currCenter = transition.SpherePath.GlobalCurrCenter[sphereNum];
         var collisionNormal = currCenter - Center;
         return VectorMath.NormalizeCheckSmall(ref collisionNormal)
@@ -280,10 +346,15 @@ public struct PhysSphere : IEquatable<PhysSphere>
     /// <param name="radiusSum">The two radii's sum, less the epsilon.</param>
     internal readonly TransitionState StepSphereDown(Transition transition, in PhysSphere checkPos, ref Vector3 displacement, float radiusSum)
     {
+        TransitionTrace.Sink?.Invoke("  CSphere::step_sphere_down");
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code: the horizontal squares are stored as floats; the step
+        // down's product is tested unrounded and divided by as a float; the widened sum is squared as the unrounded value times its stored float; the
+        // time check is a double until it is stored; the new displacement's z is stored but its unrounded value meets the walkable allowance.
         var path = transition.SpherePath;
         var collisions = transition.CollisionInfo;
-        var horizontalSquared = (displacement.X * displacement.X) + (displacement.Y * displacement.Y);
-        if (radiusSum * radiusSum < (displacement.Z * displacement.Z) + horizontalSquared)
+        var xSquared = displacement.X * displacement.X;
+        var ySquared = displacement.Y * displacement.Y;
+        if (!((double)radiusSum * radiusSum >= ((double)displacement.Z * displacement.Z) + xSquared + ySquared))
         {
             if (path.NumSphere <= 1 || !CollidesWithSphere(path.GlobalSphere[1].Center - Center, radiusSum))
             {
@@ -291,30 +362,35 @@ public struct PhysSphere : IEquatable<PhysSphere>
             }
         }
 
-        var stepDown = path.StepDownAmt * path.WalkInterp;
-        if (MathF.Abs(stepDown) < PhysicsGlobals.Epsilon)
+        var stepDownExact = (double)path.StepDownAmt * path.WalkInterp;
+        double stepDown = (float)stepDownExact;
+        if (PhysicsGlobals.Epsilon > Math.Abs(stepDownExact))
         {
             return TransitionState.Collided;
         }
 
-        var widened = radiusSum + PhysicsGlobals.Epsilon;
-        var scaledStep = (float)((Math.Sqrt(((double)widened * widened) - horizontalSquared) - displacement.Z) / stepDown);
-        var timeCheck = (1.0f - scaledStep) * path.WalkInterp;
-        if (timeCheck >= path.WalkInterp || timeCheck < -0.1f)
+        var widenedExact = (double)PhysicsGlobals.Epsilon + radiusSum;
+        var widened = (float)widenedExact;
+        var scaledStep = (Math.Sqrt((widenedExact * widened) - ((double)xSquared + ySquared)) - displacement.Z) / stepDown;
+        var timeCheck = (1.0 - scaledStep) * path.WalkInterp;
+        if (timeCheck >= path.WalkInterp || timeCheck < -0.1)
         {
             return TransitionState.Collided;
         }
 
-        var interp = stepDown * scaledStep;
-        displacement = new Vector3(displacement.X, displacement.Y, displacement.Z + interp) * (1.0f / widened);
-        if (displacement.Z <= path.WalkableAllowance)
+        var interp = (float)(stepDown * scaledStep);
+        var z = (double)interp + displacement.Z;
+        var inverse = 1.0 / widened;
+        var zScaled = z * inverse;
+        displacement = new Vector3((float)(inverse * displacement.X), (float)(inverse * displacement.Y), (float)zScaled);
+        if (!(zScaled > path.WalkableAllowance))
         {
             return TransitionState.OK;
         }
 
         collisions.SetContactPlane(PlaneMath.Through(displacement, Center + (displacement * Radius)), isWater: true);
         collisions.ContactPlaneCellId = path.CheckPos.CellId;
-        path.WalkInterp = timeCheck;
+        path.WalkInterp = (float)timeCheck;
         path.AddOffsetToCheckPos(new Vector3(0f, 0f, interp), checkPos.Radius);
         return TransitionState.Adjusted;
     }
@@ -341,6 +417,7 @@ public struct PhysSphere : IEquatable<PhysSphere>
     /// </summary>
     internal readonly TransitionState LandOnSphere(Transition transition)
     {
+        TransitionTrace.Sink?.Invoke("  CSphere::land_on_sphere");
         var path = transition.SpherePath;
         var collisionNormal = path.GlobalCurrCenter[0] - Center;
         if (VectorMath.NormalizeCheckSmall(ref collisionNormal))
@@ -367,7 +444,7 @@ public struct PhysSphere : IEquatable<PhysSphere>
         var path = transition.SpherePath;
         ref readonly var globalSphere = ref path.GlobalSphere[0];
         var displacement = globalSphere.Center - Center;
-        var radiusSum = Radius + globalSphere.Radius - PhysicsGlobals.Epsilon;
+        var radiusSum = (float)(((double)Radius + globalSphere.Radius) - PhysicsGlobals.Epsilon);
 
         if (path.ObstructionEthereal || path.InsertType == InsertType.Placement)
         {
@@ -447,32 +524,34 @@ public struct PhysSphere : IEquatable<PhysSphere>
             return TransitionState.OK;
         }
 
-        // Rest on the sphere: the moment along the step's movement where the moving sphere touches this one.
+        // Rest on the sphere: the moment along the step's movement where the moving sphere touches this one. As the client computes it at 53 bits:
+        // the squared length summed z, y, x and the dot y, x, z; the time and its check kept unrounded; the normal divided by one reciprocal.
         var movement = path.GlobalCurrCenter[0] - globalSphere.Center - path.GetCurrPosCheckPosBlockOffset();
         var widened = radiusSum + PhysicsGlobals.Epsilon;
-        double lengthSquared = movement.LengthSquared();
-        var similar = -(double)Vector3.Dot(movement, displacement);
+        double mx = movement.X, my = movement.Y, mz = movement.Z, dx = displacement.X, dy = displacement.Y, dz = displacement.Z;
+        var lengthSquared = ((mz * mz) + (my * my)) + (mx * mx);
+        var similar = -(((my * dy) + (mx * dx)) + (mz * dz));
         if (Math.Abs(lengthSquared) < PhysicsGlobals.Epsilon)
         {
             return TransitionState.Collided;
         }
 
-        var root = Math.Sqrt((similar * similar) - ((displacement.LengthSquared() - ((double)widened * widened)) * lengthSquared)) + similar;
+        var root = Math.Sqrt((similar * similar) - (((((dy * dy) + (dx * dx)) + (dz * dz)) - ((double)widened * widened)) * lengthSquared)) + similar;
         if (root > 1.0)
         {
             root = (similar * 2.0) - root;
         }
 
-        var time = (float)(root / lengthSquared);
-        var timeCheck = (1.0f - time) * path.WalkInterp;
-        if (!(timeCheck < path.WalkInterp && timeCheck >= -0.1f))
+        var time = root / lengthSquared;
+        var timeCheck = (1.0 - time) * path.WalkInterp;
+        if (timeCheck >= path.WalkInterp || timeCheck < -0.1)
         {
-            // Written as retail tests it, so a NaN time (a negative discriminant) is refused.
+            // As the client tests it: a NaN time (a negative discriminant) fails neither test and goes on.
             return TransitionState.Collided;
         }
 
-        movement *= time;
-        var contactNormal = (displacement + movement) / widened;
+        movement = new Vector3((float)(mx * time), (float)(my * time), (float)(mz * time));
+        var contactNormal = VectorMath.DivideAsRetail(displacement + movement, widened);
         if (!path.IsWalkableAllowable(contactNormal.Z))
         {
             return TransitionState.OK;
@@ -481,7 +560,7 @@ public struct PhysSphere : IEquatable<PhysSphere>
         var collisions = transition.CollisionInfo;
         collisions.SetContactPlane(PlaneMath.Through(contactNormal, globalSphere.Center - (contactNormal * globalSphere.Radius)), isWater: true);
         collisions.ContactPlaneCellId = path.CheckPos.CellId;
-        path.WalkInterp = timeCheck;
+        path.WalkInterp = (float)timeCheck;
         path.AddOffsetToCheckPos(movement, globalSphere.Radius);
         return TransitionState.Adjusted;
     }

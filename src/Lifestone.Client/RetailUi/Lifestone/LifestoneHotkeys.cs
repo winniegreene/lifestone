@@ -54,6 +54,12 @@ public sealed class LifestoneHotkeys : IInputActionSink
     /// </summary>
     public const int AutopilotKey = DikScanCodes.NumLock;
 
+    /// <summary>The action of the Apps key: show or hide the autopilot HUD.</summary>
+    public const uint HudAction = 0x7F000005;
+
+    /// <summary>The HUD key: the Apps (menu) key, DirectInput scan code 0xDD, one of the keys retail's maps leave unbound (the list at <see cref="AutopilotKey"/>; <c>LifestoneHotkeysTests</c> proves it over the dats).</summary>
+    public const int HudKey = DikScanCodes.Apps;
+
     /// <summary>The priority the hotkeys are registered at: above a focused text's maps (<see cref="UiElementManager.FocusInputMapPriority"/>), so typing in the panel's own field does not eat them.</summary>
     public const int Priority = UiElementManager.FocusInputMapPriority + 500;
 
@@ -69,13 +75,14 @@ public sealed class LifestoneHotkeys : IInputActionSink
         _log = log;
     }
 
-    /// <summary>Lifestone's bindings: F7 to <see cref="OpenToolsAction"/>, Scroll Lock to <see cref="OpenInspectorAction"/>, Pause to <see cref="AutoBuffAction"/>, Num Lock to <see cref="AutopilotAction"/>, no meta keys.</summary>
+    /// <summary>Lifestone's bindings: F7 to <see cref="OpenToolsAction"/>, Scroll Lock to <see cref="OpenInspectorAction"/>, Pause to <see cref="AutoBuffAction"/>, Num Lock to <see cref="AutopilotAction"/>, the Apps key to <see cref="HudAction"/>, no meta keys.</summary>
     public static IReadOnlyList<RetailBinding> Bindings { get; } =
     [
         new(InputMap, OpenToolsAction, RetailKeyBindings.Keyboard(ToolsKey), 0, FunctionKeyActivation),
         new(InputMap, OpenInspectorAction, RetailKeyBindings.Keyboard(InspectorKey), 0, FunctionKeyActivation),
         new(InputMap, AutoBuffAction, RetailKeyBindings.Keyboard(AutoBuffKey), 0, FunctionKeyActivation),
         new(InputMap, AutopilotAction, RetailKeyBindings.Keyboard(AutopilotKey), 0, FunctionKeyActivation),
+        new(InputMap, HudAction, RetailKeyBindings.Keyboard(HudKey), 0, FunctionKeyActivation),
     ];
 
     /// <summary>Called when F7 is pressed (the tools panel's toggle).</summary>
@@ -89,6 +96,12 @@ public sealed class LifestoneHotkeys : IInputActionSink
 
     /// <summary>M5 7 D145: called when Num Lock is pressed, with <see cref="AutopilotKeyHintLine"/> (the play host shows it in the chat); null: the press is only logged. It never reaches the autopilot.</summary>
     public Action<string>? AutopilotKeyHint { get; set; }
+
+    /// <summary>Called when the Apps key is pressed (the autopilot HUD's toggle); null until the HUD is wired.</summary>
+    public Action? ToggleHud { get; set; }
+
+    /// <summary>How many times the Apps key was pressed.</summary>
+    public int HudPresses { get; private set; }
 
     /// <summary>How many times Num Lock was pressed.</summary>
     public int AutopilotPresses { get; private set; }
@@ -111,7 +124,7 @@ public sealed class LifestoneHotkeys : IInputActionSink
         ArgumentNullException.ThrowIfNull(router);
         if (router.Bindings is not { } current)
         {
-            _log.Error("lifestone", "F7, Scroll Lock, Pause and Num Lock are registered but the host has set no key bindings on the router yet, so they do nothing until it does (TODO(g7-hotkeys-unbound))");
+            _log.Error("lifestone", "F7, Scroll Lock, Pause, Num Lock and the Apps key are registered but the host has set no key bindings on the router yet, so they do nothing until it does (TODO(g7-hotkeys-unbound))");
         }
         else if (!current.Bindings.Contains(Bindings[0]))
         {
@@ -183,6 +196,18 @@ public sealed class LifestoneHotkeys : IInputActionSink
                 AutopilotPresses++;
                 _log.Info("lifestone", "Num Lock was pressed: it does nothing to the autopilot since M5 7 D145 (/auto and /stop in the chat are its controls); " + (AutopilotKeyHint is null ? "no hint is wired" : "the hint is shown in the chat"));
                 AutopilotKeyHint?.Invoke(AutopilotKeyHintLine);
+                return true;
+            case HudAction:
+                HudPresses++;
+                if (ToggleHud is { } hud)
+                {
+                    hud();
+                }
+                else
+                {
+                    _log.Warn("lifestone", "the Apps key (the autopilot HUD) was pressed but nothing is wired to it (TODO(hud-hotkey))");
+                }
+
                 return true;
             default:
                 return false;

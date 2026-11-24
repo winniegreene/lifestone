@@ -56,9 +56,13 @@ internal static class World
         return BuildCreature(found[0].Wcid);
     }
 
-    /// <summary>The creature of weenie class <paramref name="wcid"/>, built as a generator builds it (its wielded treasure rolled, its vitals full).</summary>
-    public static Creature BuildCreature(uint wcid)
+    /// <summary>
+    /// The creature of weenie class <paramref name="wcid"/>, built as a generator builds it (its wielded treasure rolled, its vitals full). Each <paramref name="spawn"/> (<see cref="Blows.Spawns"/>) rolls its own treasure, the
+    /// same in every process.
+    /// </summary>
+    public static Creature BuildCreature(uint wcid, int spawn = 0)
     {
+        AceRandom.Seed(wcid + ((long)spawn << 32)); // what is worked out on it next (her bolts' screen and sample, its attacks) draws the same in every process
         if (WorldObjectFactory.CreateNewWorldObject(wcid) is not Creature creature)
         {
             throw new ArgumentException($"weenie {wcid} is not a creature");
@@ -91,10 +95,41 @@ internal static class World
     /// <summary>The ids of the spells <c>--with</c> names, for the fight with her heals (<see cref="HerFight.Of"/>), or null when the option is not given.</summary>
     public static IReadOnlyCollection<uint>? TriedIds(string? names) => names is null ? null : [.. SpellsNamed(names).Select(s => s.Id)];
 
+    /// <summary>The character the options name, with every in-memory stand-in they ask for (<c>--wield</c>, <c>--enchant</c>, <c>--set</c>, <c>--bars</c>), as <see cref="RestoreHer(string?, string?, string?, string?, string?)"/>.</summary>
+    public static Player RestoreHer(Options options)
+    {
+        if (options.Build is null)
+        {
+            return RestoreHer(options.Her, options.Wield, bars: options.Bars, enchant: options.Enchant, set: options.Set);
+        }
+
+        // dungeon-fit: a build grown to a level on the base (Build.Apply), after her caster and before the stand-in enchantments, the what-if sheet and the bars, so each stands on the build (its own buffs take every other off).
+        var her = RestoreHer(options.Her, options.Wield);
+        Console.WriteLine(Build.Apply(her, options.Build, options.BuildLevel ?? her.Level ?? 1, options.BuildBaseBuffs));
+        if (options.Enchant is not null)
+        {
+            Console.WriteLine(SetEnchantments(her, options.Enchant));
+        }
+
+        if (options.Set is not null)
+        {
+            Console.WriteLine(SetSheet(her, options.Set));
+        }
+
+        if (options.Bars is not null)
+        {
+            Console.WriteLine(SetBars(her, options.Bars));
+        }
+
+        return her;
+    }
+
     /// <summary>The character to simulate: the one named, else the character of the shard that logged in last (the one being played) and is not deleted.</summary>
     /// <param name="wield">M6 16 E5e3: a caster she carries to put in her hands first (<see cref="Wield.Swap"/>: in memory only), or null; what was done is printed.</param>
-    /// <param name="bars">Her maximum vitals as a stand-in (<c>--bars</c>, <see cref="SetBars"/>), set after the caster, or null; what was done is printed.</param>
-    public static Player RestoreHer(string? name, string? wield = null, string? bars = null)
+    /// <param name="bars">Her maximum vitals as a stand-in (<c>--bars</c>, <see cref="SetBars"/>), set last, or null; what was done is printed.</param>
+    /// <param name="enchant">Enchantments to stand on her (<c>--enchant</c>, <see cref="SetEnchantments"/>), set after the caster, or null; what was done is printed.</param>
+    /// <param name="set">Her attributes, skills, vitals and level as a stand-in (<c>--set</c>, <see cref="SetSheet"/>), set after the enchantments, so its figures are read with them on, or null; what was done is printed.</param>
+    public static Player RestoreHer(string? name, string? wield = null, string? bars = null, string? enchant = null, string? set = null)
     {
         if (name is null)
         {
@@ -104,9 +139,20 @@ internal static class World
         }
 
         var her = AceOffline.RestorePlayer(name);
+        Console.WriteLine(TakeOffDebuffs(her));
         if (wield is not null)
         {
             Console.WriteLine(Wield.Swap(her, wield));
+        }
+
+        if (enchant is not null)
+        {
+            Console.WriteLine(SetEnchantments(her, enchant));
+        }
+
+        if (set is not null)
+        {
+            Console.WriteLine(SetSheet(her, set));
         }
 
         if (bars is not null)
@@ -115,6 +161,25 @@ internal static class World
         }
 
         return her;
+    }
+
+    /// <summary>
+    /// The harmful enchantments on her save taken off, in memory only: a creature's vulnerability, imperil or skill debuff from the fight she saved in. They wear off before her next fight (some are saved with 0 s left),
+    /// and kept they would weaken every simulated fight by whatever was on her that second. Her own buffs and her gear's stay.
+    /// </summary>
+    public static string TakeOffDebuffs(Player her)
+    {
+        var taken = new List<string>();
+        foreach (var e in (her.Biota.PropertiesEnchantmentRegistry ?? []).ToArray())
+        {
+            if (new ACE.Server.Entity.Spell(e.SpellId) is { NotFound: false, IsHarmful: true } spell)
+            {
+                her.EnchantmentManager.Remove(e, false);
+                taken.Add(spell.Name);
+            }
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"her save: {taken.Count} creatures' debuffs on her taken off, as they wear off before her next fight{(taken.Count > 0 ? " (" + string.Join(", ", taken.GroupBy(n => n, StringComparer.Ordinal).Select(g => g.Count() > 1 ? $"{g.Key} x{g.Count()}" : g.Key)) + ")" : string.Empty)}");
     }
 
     /// <summary>
@@ -159,5 +224,189 @@ internal static class World
         }
 
         return "her bars as a stand-in (--bars, in memory only, her vital ranks): " + string.Join("; ", done);
+    }
+
+    /// <summary>
+    /// The quests whose portals let her through, sorted: the ones she holds and cannot solve again (ACE's Portal.cs:246-255 @95ef426d: <c>HasQuest &amp;&amp; !CanSolve</c>, read through her own QuestManager), and the ones
+    /// <paramref name="asIf"/> names (<c>--quests</c>, separated by semicolons) as if she held them. A registry ACE cannot read offline is a loud TODO and leaves only the stand-ins.
+    /// </summary>
+    public static IReadOnlyList<string> PortalQuests(Player her, string? asIf)
+    {
+        var quests = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var name in her.QuestManager.GetQuests().Select(q => q.QuestName).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (her.QuestManager.HasQuest(name) && !her.QuestManager.CanSolve(name))
+                {
+                    quests.Add(name);
+                }
+            }
+        }
+        catch (Exception e) when (e is NullReferenceException or InvalidOperationException or KeyNotFoundException)
+        {
+            Console.WriteLine(Line($"TODO(fight-sim-quests): her quest registry could not be read offline ({e.GetType().Name}: {e.Message.Split('\n')[0]}); only --quests count as held"));
+        }
+
+        foreach (var name in (asIf ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            quests.Add(name);
+        }
+
+        return [.. quests];
+    }
+
+    /// <summary>The attribute names <c>--set</c> takes, as ACE names them (PropertyAttribute).</summary>
+    private static readonly PropertyAttribute[] SheetAttributes =
+        [PropertyAttribute.Strength, PropertyAttribute.Endurance, PropertyAttribute.Coordination, PropertyAttribute.Quickness, PropertyAttribute.Focus, PropertyAttribute.Self];
+
+    /// <summary>
+    /// Her sheet set to <paramref name="set"/> in memory only, for "what could a character with these figures run" (docs/dungeon-fit.md): comma-separated <c>name=number</c> entries, each one of
+    /// <list type="bullet">
+    /// <item>an attribute (Strength, Endurance, Coordination, Quickness, Focus, Self);</item>
+    /// <item>a skill by ACE's name, spaces allowed ("War Magic", "Life Magic", "Creature Enchantment", "Mana Conversion", "Magic Defense", "Melee Defense", "Run", ...);</item>
+    /// <item>a vital (health, stamina, mana), handed to <see cref="SetBars"/>;</item>
+    /// <item><c>level</c>, her level (it opens or shuts the portals' level limits; ACE's damage and resist rolls do not read it).</item>
+    /// </list>
+    /// An attribute's or a skill's figure is the one ACE reads now (Current: her enchantments in, the "buffed" column of <c>her</c>); <c>Name.base=N</c> sets the figure before her enchantments (Base). Each is reached as
+    /// <see cref="SetBars"/> reaches a vital: the ranks (CreatureAttribute.Ranks, CreatureSkill.Ranks) raised or lowered one at a time until ACE's own figure first reaches the target; a figure ACE cannot give exactly is the
+    /// nearest at or over it, and the line says so. A skill she has not trained is trained in memory first (SkillAdvancementClass.Trained), and the line says so. Attributes are set first (her skills and vitals are
+    /// figured from them), then skills, then vitals, then the level.
+    /// </summary>
+    public static string SetSheet(Player her, string set)
+    {
+        var attributes = new List<(PropertyAttribute Which, uint Target, bool Base)>();
+        var skills = new List<(Skill Which, uint Target, bool Base)>();
+        var vitals = new List<string>();
+        int? level = null;
+        foreach (var part in set.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var pair = part.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length != 2 || !uint.TryParse(pair[1], NumberStyles.None, CultureInfo.InvariantCulture, out var target))
+            {
+                throw new ArgumentException($"--set: '{part}' is not name=number");
+            }
+
+            var name = pair[0];
+            var isBase = name.EndsWith(".base", StringComparison.OrdinalIgnoreCase);
+            if (isBase)
+            {
+                name = name[..^5];
+            }
+
+            var key = name.Replace(" ", string.Empty, StringComparison.Ordinal);
+            if (key.Equals("level", StringComparison.OrdinalIgnoreCase) && !isBase)
+            {
+                level = (int)target;
+            }
+            else if (key.ToLowerInvariant() is "health" or "stamina" or "mana" && !isBase)
+            {
+                vitals.Add(Line($"{key.ToLowerInvariant()}={target}"));
+            }
+            else if (SheetAttributes.FirstOrDefault(a => a.ToString().Equals(key, StringComparison.OrdinalIgnoreCase)) is var attribute && attribute != PropertyAttribute.Undef)
+            {
+                attributes.Add((attribute, target, isBase));
+            }
+            else if (Enum.TryParse<Skill>(key, ignoreCase: true, out var skill) && skill != Skill.None && Enum.IsDefined(skill))
+            {
+                skills.Add((skill, target, isBase));
+            }
+            else
+            {
+                throw new ArgumentException($"--set: '{pair[0]}' is not an attribute, a skill ACE names, health, stamina, mana or level");
+            }
+        }
+
+        const uint RanksBound = 10_000;
+        var done = new List<string>();
+        foreach (var (which, target, isBase) in attributes)
+        {
+            var a = her.Attributes[which];
+            uint Figure() => isBase ? a.Base : a.Current;
+            var (was, ranksWere) = (Figure(), a.Ranks);
+            while (Figure() > target && a.Ranks > 0)
+            {
+                a.Ranks--;
+            }
+
+            while (Figure() < target && a.Ranks < RanksBound)
+            {
+                a.Ranks++;
+            }
+
+            done.Add(Line($"{which}{(isBase ? " base" : string.Empty)} {was} -> {Figure()}{Exact(Figure(), target)}, ranks {ranksWere} -> {a.Ranks}"));
+        }
+
+        foreach (var (which, target, isBase) in skills)
+        {
+            var s = her.GetCreatureSkill(which);
+            var trained = string.Empty;
+            if (s.AdvancementClass < SkillAdvancementClass.Trained)
+            {
+                s.AdvancementClass = SkillAdvancementClass.Trained;
+                trained = " (trained, in memory)";
+            }
+
+            uint Figure() => isBase ? s.Base : s.Current;
+            var (was, ranksWere) = (Figure(), s.Ranks);
+            while (Figure() > target && s.Ranks > 0)
+            {
+                s.Ranks--;
+            }
+
+            while (Figure() < target && s.Ranks < RanksBound)
+            {
+                s.Ranks++;
+            }
+
+            done.Add(Line($"{which}{(isBase ? " base" : string.Empty)} {was} -> {Figure()}{Exact(Figure(), target)}, ranks {ranksWere} -> {s.Ranks}{trained}"));
+        }
+
+        if (vitals.Count > 0)
+        {
+            done.Add(SetBars(her, string.Join(",", vitals)));
+        }
+
+        foreach (var vital in new[] { her.Health, her.Stamina, her.Mana })
+        {
+            vital.Current = vital.MaxValue; // the fights start from full bars, the attributes' change in them included
+        }
+
+        if (level is { } l)
+        {
+            done.Add(Line($"level {her.Level} -> {l}"));
+            her.Level = l;
+        }
+
+        return "her sheet as a stand-in (--set, in memory only, her ranks): " + string.Join("; ", done);
+
+        static string Exact(uint figure, uint target) => figure == target ? string.Empty : figure > target ? Line($" (ACE gives no {target}: the nearest at or over it)") : Line($" (not reached in {RanksBound} ranks)");
+    }
+
+    private static string Line(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The spells <paramref name="names"/> names (exact names, separated by semicolons) stood on her, in memory only. For each, every enchantment on her of the spell's category is taken off first
+    /// (EnchantmentManager.GetEnchantments(SpellCategory), then Remove), so a lower level stands in for a higher one of the same line: ACE would keep the higher (EnchantmentManager.Add's stacking). Then the spell is added as
+    /// cast by herself (EnchantmentManager.Add, as ACE adds her own self buff). Every fight of the command reads it through ACE, and each sampled fight puts her registry back to this one (Blows.RemoveLaid). Use it to compare a
+    /// line's levels: the buff bot's level VII against her own VI (sprint 15, 2026-11-22: her Armor and Bludgeon Protection fell from the bot's VII to her VI 45 minutes into each Nubilous Golem fight).
+    /// </summary>
+    public static string SetEnchantments(Player her, string names)
+    {
+        var done = new List<string>();
+        foreach (var spell in SpellsNamed(names))
+        {
+            var off = her.EnchantmentManager.GetEnchantments(spell.Category);
+            var offNames = off.Select(e => new ACE.Server.Entity.Spell((uint)e.SpellId).Name).ToList();
+            foreach (var entry in off)
+            {
+                her.EnchantmentManager.Remove(entry, false);
+            }
+
+            var result = her.EnchantmentManager.Add(spell, her, null);
+            done.Add($"{spell.Name} ({spell.Category}): {(offNames.Count == 0 ? "none of its category was on her" : "took off " + string.Join(", ", offNames))}; put on ({result.StackType})");
+        }
+
+        return "her enchantments as a stand-in (--enchant, in memory only): " + string.Join("; ", done);
     }
 }

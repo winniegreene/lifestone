@@ -77,6 +77,30 @@ public sealed class AtlanWandReadyTests
         Assert.Equal(step, QuestResume.From(File, Held(cases[held])).Step);
     }
 
+    /// <summary>
+    /// The hunt and the no-roll combines are made in their chain's equivalents, the count the hunt and the station's "done already" read (<see cref="QuestCombineChain"/>: a link item <c>i</c> up is worth <c>2^i</c> motes), so a
+    /// pack that holds the motes as slivers, nuggets and bars starts at the first combine still needed, at home, with no trip to the caves. The live case: cache/m6/sprint/run18/step3-levelup.log 22:08:44 UTC, 18 equivalents held
+    /// (2 motes, 2 slivers, 1 nugget, 1 bar) and the run started at step 0. Home is Holtburg's landblock, the recall's own arrival (atlan-wand.json step 5).
+    /// </summary>
+    [Fact]
+    public void A_hunt_held_as_its_chains_equivalents_starts_at_the_first_combine_still_needed()
+    {
+        const uint Sliver = 6355, Nugget = 6354, Home = 0xA9B4;
+        (string Case, (uint, int)[] Held, uint? Here, int Step)[] table =
+        [
+            ("18 in mixed forms: the slivers' step is done already, the nuggets' is the first still needed", [(Mote, 2), (Sliver, 2), (Nugget, 1), (Bar, 1)], Home, 7),
+            ("16 motes at home: the recall home is passed, the first combine", [(Mote, 16)], Home, 6),
+            ("16 motes, where she stands not known: the recall after the hunt", [(Mote, 16)], null, 5),
+            ("10 equivalents: the hunt's own trip", [(Mote, 4), (Sliver, 1), (Nugget, 1)], Home, 0),
+            ("the Quality Ingot: past the combines", [(QualityIngot, 1)], Home, 10),
+        ];
+        foreach (var row in table)
+        {
+            var point = QuestResume.From(File, Held(row.Held), row.Here);
+            Assert.True(point.Step == row.Step, $"{row.Case}: step {point.Step}: {point.Why}");
+        }
+    }
+
     [Fact]
     public void Fifteen_motes_are_not_a_hunt_done()
     {
@@ -119,13 +143,16 @@ public sealed class AtlanWandReadyTests
         Assert.All(QuestCatalog.Get("minor-smoldering-stone").Steps, s => Assert.Null(s.Todo));
     }
 
-    /// <summary>The walk to the stone is not made when she holds one (the stone's own errand ran first): the go says held and the pick-up says held, nothing sent.</summary>
+    /// <summary>
+    /// The walk to the stone is not made when she holds one (the stone's own errand ran first): the go says held and the pick-up says held, nothing sent. The wand's file is done by the wand, so the stone is an input here;
+    /// a file done by the stone itself fetches one more (M6 sprint, <c>m6-villa-held-stone</c>: <c>QuestStationHeldStoneTests</c>).
+    /// </summary>
     [Fact]
     public void A_stone_held_skips_the_walk_to_it()
     {
         var go = File.Steps.Single(s => s.Kind == QuestStepKind.Go && s.Target?.Wcid == Stone);
         var pick = File.Steps.Single(s => s.Kind == QuestStepKind.PickUp);
-        var quest = QuestRig.Quest("test-stone", new QuestDone(null, null, new QuestThing(Stone, "Minor Smoldering Stone")), null, go with { Index = 0 }, pick with { Index = 1 });
+        var quest = QuestRig.Quest("test-stone", File.Done, null, go with { Index = 0 }, pick with { Index = 1 });
         var rig = new QuestRig();
         rig.PackItem(0x80000801, Stone, "Minor Smoldering Stone");
 

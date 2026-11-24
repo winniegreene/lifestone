@@ -19,7 +19,7 @@ public sealed class LadderTests
         Assert.Equal("war-mage", ladder.Key);
         Assert.Equal(126, ladder.TopLevel);
         Assert.Equal(
-            new[] { "academy-and-chest", "outskirts", "burrow", "lodge", "cave", "abode", "quarters", "holding" }, // M6 14 (the owner, 2026-11-13): the Temple 20-40 left the ladder
+            new[] { "academy-and-chest", "outskirts", "burrow", "lodge", "cave", "abode", "barracks", "armory" }, // M6 14 (the owner, 2026-11-13): the Temple 20-40 left the ladder; M6 barracks and armory (the owner, 2026-11-21): the Barracks and the Armory replace the Quarters' and the Holding's rungs
             ladder.Rungs.Select(r => r.Key));
         Assert.Same(ladder, LadderLoader.Get(LadderLoader.WarMageKey)); // loaded once
         Assert.Throws<KeyNotFoundException>(() => LadderLoader.Get("no-such-ladder"));
@@ -53,11 +53,11 @@ public sealed class LadderTests
     [InlineData(21, "cave")]
     [InlineData(24, "cave")]
     [InlineData(25, "abode")] // the Abode from 25 on Flame Bolt V under the buff bot's lines
-    [InlineData(41, "abode")]
-    [InlineData(42, "quarters")] // the Quarters from 42 (the trial at 50: 4.55 M XP/h against the Abode's 3.35 to 3.49)
-    [InlineData(59, "quarters")]
-    [InlineData(60, "holding")] // M6 holding at 60 (the owner's decision, 2026-11-20): the level its entry portal admits
-    [InlineData(126, "holding")]
+    [InlineData(39, "abode")]
+    [InlineData(40, "barracks")] // M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks from 40, the level its entry portal admits
+    [InlineData(49, "barracks")]
+    [InlineData(50, "armory")] // the Armory from 50, the level its entry portal admits
+    [InlineData(126, "armory")]
     public void RungForAnswersAtEveryBandEdge(int level, string rung) => Assert.Equal(rung, LadderLoader.WarMage.RungFor(level).Key);
 
     /// <summary>M6 3 F1 (review 3-R2): a rung's band lies inside its ground's entry gate, for the ground and for every live alternate (a ground with no entry admits every level): ACE refuses a player above a portal's MaxLevel.</summary>
@@ -77,13 +77,25 @@ public sealed class LadderTests
         return data;
     }
 
+    /// <remarks>
+    /// M6 barracks and armory (the owner's decision, 2026-11-21): one live alternate admits less than its rung's band: the Holding (entry MinLevel 60) on the Armory's 50-126. Its levels under the entry's minimum are refused by name where
+    /// an alternate is taken (<see cref="Lifestone.Client.Session.Autopilot.RungOwner.AlternateRefusal"/>: portal), and above it the whole rest of the band is admitted; a rung's own ground admits its whole band, and every other alternate too.
+    /// </remarks>
     [Theory]
     [MemberData(nameof(LiveRungGrounds))]
     public void Every_rungs_band_is_admitted_by_its_ground_and_every_live_alternate(string rungKey, string groundKey)
     {
         var rung = LadderLoader.WarMage.Rungs.Single(r => r.Key == rungKey);
         var ground = GroundCatalog.Get(groundKey);
-        for (var level = rung.Band.From; level <= rung.Band.To; level++)
+        var from = rung.Band.From;
+        if (rung.Key == "armory" && groundKey == "tusker-holding")
+        {
+            Assert.Equal(60, ground.Entry!.MinLevel);
+            Assert.StartsWith("portal: ", Lifestone.Client.Session.Autopilot.RungOwner.AlternateRefusal(rung.Alternates.Single(a => a.GroundKey == groundKey), 59), StringComparison.Ordinal);
+            from = ground.Entry.MinLevel!.Value;
+        }
+
+        for (var level = from; level <= rung.Band.To; level++)
         {
             Assert.True(ground.AdmitsLevel(level), $"rung {rung.Key} band {rung.Band.From}-{rung.Band.To}: {groundKey} refuses level {level}");
         }
@@ -101,11 +113,11 @@ public sealed class LadderTests
         Assert.True(GroundCatalog.Get("tusker-temple-20-40").AdmitsLevel(40)); // the ground stays: only the rung left
         Assert.False(GroundCatalog.Get("tusker-temple-20-40").AdmitsLevel(41)); // the portal's MaxLevel 40 (ACE Portal.cs:172-176 @95ef426d)
         Assert.Equal(("cave", 21, 24, 25), (ladder.RungFor(24).Key, ladder.RungFor(24).Band.From, ladder.RungFor(24).Band.To, ladder.RungFor(24).MoveOn.Level));
-        Assert.Equal(("abode", 25, 41, 42), (ladder.RungFor(25).Key, ladder.RungFor(25).Band.From, ladder.RungFor(25).Band.To, ladder.RungFor(25).MoveOn.Level));
+        Assert.Equal(("abode", 25, 39, 40), (ladder.RungFor(25).Key, ladder.RungFor(25).Band.From, ladder.RungFor(25).Band.To, ladder.RungFor(25).MoveOn.Level)); // M6 barracks and armory: the Abode to 39
         Assert.Equal("town-network:oolutanga-refuge", ladder.RungFor(32).Route); // the island road, not the walk from New Colier
         Assert.DoesNotContain(ladder.Rungs, r => r.Route.StartsWith("walk:new-colier", StringComparison.Ordinal));
-        Assert.Equal(["tusker-habitat", "hills-citadel"], ladder.RungFor(40).Alternates.Select(a => a.GroundKey));
-        Assert.Contains("the owner, 2026-11-13", ladder.RungFor(40).Sources["band"], StringComparison.Ordinal);
+        Assert.Equal(["tusker-habitat", "hills-citadel"], ladder.RungFor(39).Alternates.Select(a => a.GroundKey));
+        Assert.Contains("the owner, 2026-11-13", ladder.RungFor(39).Sources["band"], StringComparison.Ordinal);
         Assert.Contains("D135", ladder.RungFor(24).Sources["band"], StringComparison.Ordinal);
     }
 
@@ -144,7 +156,7 @@ public sealed class LadderTests
             .Concat(ladder.Rungs.SelectMany(r => r.Alternates).Where(a => !a.Pending).Select(a => a.GroundKey))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "holtburg-redoubt", "tusker-retreat", "tusker-lodge", "tusker-cave", "tusker-abode", "tusker-quarters", "tusker-holding", "holtburg-outskirts", "tusker-burrow", "tusker-cavern", "tusker-habitat", "tusker-temple-fort-tethana", "tusker-barracks", "tusker-armory", "black-spawn-den-aluvian" }, keys); // M6 3 p2 and p3: every rung and the Cave, Abode and Quarters rungs' alternates are live (the rungs' alternates follow the rungs in the list); M6 14 armory: the Holding rung's first alternate; M6 redoubt: the rung outskirts' own ground is the Redoubt and its alternate the outdoor ground, its fallback
+        Assert.Equal(new[] { "holtburg-redoubt", "tusker-retreat", "tusker-lodge", "tusker-cave", "tusker-abode", "tusker-barracks", "tusker-armory", "holtburg-outskirts", "tusker-burrow", "tusker-cavern", "tusker-habitat", "tusker-quarters", "tusker-temple-fort-tethana", "tusker-holding", "black-spawn-den-aluvian" }, keys); // M6 3 p2 and p3: every rung and the Cave, Abode and Quarters rungs' alternates are live (the rungs' alternates follow the rungs in the list); M6 redoubt: the rung outskirts' own ground is the Redoubt and its alternate the outdoor ground, its fallback; M6 barracks and armory: the Barracks and the Armory are rungs, the Quarters and the Holding alternates
 
         // HuntingGroundDatTests iterates every dungeon of the catalog and the named outdoor keys (the belt, the forest and, since M6 item 0, the outskirts); each ground the ladder resolves is one of them (DoD 1: the dat checks over every rung).
         var outdoor = ((IEnumerable<object[]>)HuntingGroundDatTests.OutdoorKeys()).Select(row => (string)row[0]).ToHashSet(StringComparer.Ordinal);
@@ -184,13 +196,13 @@ public sealed class LadderTests
         Assert.All(ladder.Rungs.Where(r => r.Pending || r.Kind == LadderRungKind.Quest), r => Assert.Null(r.TargetMargin));
         Assert.All(ladder.Rungs.Where(r => r.Kind == LadderRungKind.Ground && !r.Pending), r => Assert.NotNull(r.TargetMargin));
 
-        var holding = ladder.RungFor(100);
-        Assert.Equal((ushort)0x5B48, holding.Landblock);
-        Assert.Equal(new LadderSpellLevel(5, 7), holding.SpellLevel); // M6 14 (D135): from 65, base 290: V
+        var armory = ladder.RungFor(100);
+        Assert.Equal((ushort)0x5948, armory.Landblock); // M6 barracks and armory: the Armory from 50 to the top
+        Assert.Equal(new LadderSpellLevel(5, 7), armory.SpellLevel); // from 50, base 267: V
 
         // M6 1 a (D4, D41): the spell levels are computed by the fizzle rule (SpellPlanTests pins every rung against the computation); the plan's chance is the ladder's value with its source. (M6 7 AC: the outskirts run to level 14 (I-II) and the dropped Burrow rung (II-II) is no row)
         Assert.Equal(
-            new[] { (1, 1), (1, 2), (2, 2), (2, 3), (3, 3), (3, 4), (5, 5), (5, 7) }, // M6 14 (D135): the study's bands (the Burrow 10-14 on 110 to 133, the Lodge from 15 on 139, the Cave 21-24, the Abode 25-41 on 185 to 241, the Quarters 42-64 on 245 to 288, the Holding from 65 on 290). Before it, M6 14 (2026-11-13): the Temple 20-40's IV-IV left with its rung; the Cave to 39 (base 234: IV), the Abode from 40 (237: IV). M6 item 14: the Burrow is III (144 at level 16 on the climber's split; it was II on 141). M6 7 AY: the Lodge starts at II: the pack's want
+            new[] { (1, 1), (1, 2), (2, 2), (2, 3), (3, 3), (3, 4), (4, 5), (5, 7) }, // M6 barracks and armory (2026-11-21): the Abode 25-39 on 185 to 234, the Barracks 40-49 on 237 to 265, the Armory from 50 on 267 to 343. M6 14 (D135): the study's bands (the Burrow 10-14 on 110 to 133, the Lodge from 15 on 139, the Cave 21-24, the Abode 25-41 on 185 to 241, the Quarters 42-64 on 245 to 288, the Holding from 65 on 290). Before it, M6 14 (2026-11-13): the Temple 20-40's IV-IV left with its rung; the Cave to 39 (base 234: IV), the Abode from 40 (237: IV). M6 item 14: the Burrow is III (144 at level 16 on the climber's split; it was II on 141). M6 7 AY: the Lodge starts at II: the pack's want
             ladder.Rungs.Select(r => (r.SpellLevel.Min, r.SpellLevel.Max)));
         Assert.Equal(0.95, ladder.PlanCastChance);
         Assert.Contains("D41", ladder.Sources["plan_cast_chance"], StringComparison.Ordinal);
@@ -203,11 +215,12 @@ public sealed class LadderTests
         Assert.Equal("Goldenback Tusker", ladder.RungFor(9).Health!.RoadHitter!.Name); // M6 14 (D135): the Burrow at 10 by the Refuge's walk: that road's hardest hitter, as in M6 7 R
         Assert.Equal("Goldenback Tusker", ladder.RungFor(10).Health!.RoadHitter!.Name);
         Assert.All(ladder.Rungs.Where(r => r.Kind == LadderRungKind.Quest), r => Assert.Null(r.Health));
-        Assert.Null(ladder.RungFor(75).Health); // the Holding: its reason in sources.health
-        Assert.Contains("out-hits any health the XpTable can sell", ladder.RungFor(75).Sources["health"], StringComparison.Ordinal);
+        Assert.Equal(("Armored Tusker", 11540u, 165), (ladder.RungFor(75).Health!.Hitter.Name, ladder.RungFor(75).Health!.Hitter.Wcid, ladder.RungFor(75).Health!.Hitter.Hit)); // M6 barracks and armory: the Armory's hardest hitter (the Holding had none on purpose)
+        Assert.Equal(("Tusker Guard", 1629u, 102), (ladder.RungFor(45).Health!.Hitter.Name, ladder.RungFor(45).Health!.Hitter.Wcid, ladder.RungFor(45).Health!.Hitter.Hit));
+        Assert.Contains("no level of the ladder pays it", ladder.RungFor(75).Sources["health"], StringComparison.Ordinal);
         Assert.All(ladder.Rungs.Where(r => r.Health is not null), r => Assert.Contains("SELECT", r.Sources["health"], StringComparison.Ordinal)); // D28: each hitter's row
         Assert.Contains("43 over the power is 0.9530", ladder.Sources["spell_level"], StringComparison.Ordinal);
-        Assert.Contains("tusker-temple-fort-tethana", holding.Alternates.Select(a => a.GroundKey));
+        Assert.Contains("tusker-temple-fort-tethana", armory.Alternates.Select(a => a.GroundKey));
     }
 
     [Theory]
@@ -281,7 +294,7 @@ public sealed class LadderTests
         Assert.Contains("tusker-nowhere", e.Message, StringComparison.Ordinal);
 
         var landblock = Copy();
-        Node(landblock, "rungs[6].alternates[0]")["landblock"] = "0x5B4A"; // the Temple 40+ profile holds 0x5C4A, not the Quarters' landblock
+        Node(landblock, "rungs[6].alternates[0]")["landblock"] = "0x5C4A"; // the Quarters' profile holds 0x5B4A, not the Temple 40+'s landblock (M6 barracks and armory: rungs[6] is the Barracks, its first alternate the Quarters)
         Assert.Equal("$.rungs[6].alternates[0].landblock", Assert.Throws<LadderException>(() => Parse(landblock)).JsonPath);
 
         // A resolver with no profiles at all: the two resolving ground rungs and alternates fail, so the check is the resolver's, not a constant list.

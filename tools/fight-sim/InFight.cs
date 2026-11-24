@@ -319,7 +319,8 @@ internal static class InFight
     public const string Gaps =
         "not played: the finishing bolt over the emergency's heal (FightScenario.Emergency.cs FinishStep: one attacker, about to die; TODO(fight-sim-finishing-bolt)), the drain rule behind an emergency set aside after five casts "
         + "that did not land, health and mana potions, the way out's mana reserve and the leave, the buffs' upkeep, the components' level floor, the refill's Revitalize Self (the live fight casts it between bolts outside the "
-        + "vitals policy, ManaOrder's refill at --fight-stamina-full; here it only prices the stamina a press takes: VitalsPolicy.RefillPrice), walking and arrival "
+        + "vitals policy, ManaOrder's refill at --fight-stamina-full; here it only prices the stamina a press takes: VitalsPolicy.RefillPrice), the fight picker's debuffs and its Drain Health Other as an attack "
+        + "(FightPicker; the drain only when its whole give fits her missing health, docs/session.md section 126), walking and arrival "
         + "(every creature attacks from the first second)";
 
     /// <summary>Plays <paramref name="fights"/> fights of <paramref name="pack"/> on her and sums them up. Her vitals and the creatures' are put back afterwards.</summary>
@@ -334,7 +335,8 @@ internal static class InFight
         var player = her.Her;
         var saved = (player.Health.Current, player.Stamina.Current, player.Mana.Current);
         var monsters = pack.Select(p => p.Monster).Distinct().Select(m => (m, m.Health.Current, m.Stamina.Current, m.Mana.Current)).ToList();
-        var random = new Random(seed);
+        var random = new Random(AceRandom.Mixed(seed));
+        AceRandom.Seed(~(long)seed); // apart from the fights' own draws above; ACE's own rolls in her casts (cast chance, Mana Conversion, resists, heartbeats), the same in every process
         var results = new FightResult[fights];
         for (var f = 0; f < fights; f++)
         {

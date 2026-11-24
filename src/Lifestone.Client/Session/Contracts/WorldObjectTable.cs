@@ -80,7 +80,7 @@ public sealed class WorldObjectTable
 
     /// <summary>
     /// Finds the object named <paramref name="name"/> (ordinal) with a position nearest to <paramref name="centre"/>, skipping <paramref name="exclude"/>. Allocates nothing.
-    /// The auto-target uses it because the wire's attacker notices carry only a name (<c>TODO(m3-autotarget-attacker-id)</c>).
+    /// The auto-target uses it when a defender notice (which carries only a name) comes before the CurrentAttacker update.
     /// </summary>
     /// <param name="name">The name to match.</param>
     /// <param name="centre">Where to measure from.</param>

@@ -29,13 +29,16 @@ global uniform float ac_fog_end;         // D3DRS_FOGEND (m)
 global uniform bool ac_fog_enabled;      // world fog on
 global uniform float ac_max_mip_level;   // retail creates at most 4 mip levels (ImgTex::CreateD3DTexture): 3
 global uniform bool ac_byte_space;       // render-fidelity fix: output raw bytes; the frame is converted once (ByteSpaceBlending)
+global uniform int ac_tex_filter;        // Render.TextureFiltering: 0 Bilinear (one mip level), 1 Trilinear, 2 Sharp, 3 Anisotropic (RenderPreferenceRules.FilterOf)
+global uniform float ac_tex_mip_bias;    // the filter's mip LOD bias on every sampler: Sharp's -1.4, else 0 (RenderDeviceD3D::BeginScene)
+global uniform float ac_land_mip_floor;  // Render.LandscapeTextureDetail: the merged texture's halvings, ImageShift[value - 1] (RenderPreferenceRules.LandscapeTextureShift)
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Texture arrays (TerrainAtlasManifest order). Sampled WITHOUT source_color: every step works on raw bytes, as retail.
 // The *_nearest samplers point at the same arrays for the golden views (debug_view 1 and 4).
 // ---------------------------------------------------------------------------------------------------------------------
-uniform sampler2DArray terrain_layers : filter_linear_mipmap, repeat_enable;          // D3D LINEAR min/mag/mip, WRAP
-uniform sampler2DArray alpha_layers : filter_linear_mipmap, repeat_disable;           // alpha maps cover one cell: CLAMP
+uniform sampler2DArray terrain_layers : filter_linear_mipmap_anisotropic, repeat_enable; // D3D LINEAR min/mag/mip, WRAP; ANISOTROPIC under the Config tab's Anisotropic
+uniform sampler2DArray alpha_layers : filter_linear_mipmap_anisotropic, repeat_disable;  // alpha maps cover one cell: CLAMP
 uniform sampler2DArray terrain_layers_nearest : filter_nearest, repeat_enable;
 uniform sampler2DArray alpha_layers_nearest : filter_nearest, repeat_disable;
 
@@ -106,61 +109,92 @@ float retail_keep(float a) {
 	return (a8 + clamp(a8 - 128.0, 0.0, 1.0)) / 256.0;
 }
 
-vec3 layer_rgb(int layer, vec2 uv, float merged_lod, bool nearest) {
+// The gradient of rot_uv(r, uv) for a gradient d of uv.
+vec2 rot_d(int r, vec2 d) {
+	if (r == 1) {
+		return vec2(-d.y, d.x);
+	} else if (r == 2) {
+		return -d;
+	} else if (r == 3) {
+		return vec2(d.y, -d.x);
+	}
+	return d;
+}
+
+// The Config tab's Anisotropic filter (RenderDeviceD3D::SetSamplerFilterMode, 11.6096 0x005A4460): the hardware chooses the
+// level from gradients scaled by `grad_scale` (exp2(merged_lod - the unclamped level)), so it lands on merged_lod along the
+// short axis and filters along the long one. The gradients are taken once, in uniform control flow (main's duv_dx, duv_dy).
+vec3 layer_rgb(int layer, vec2 uv, float merged_lod, bool nearest, vec2 duv_dx, vec2 duv_dy, float grad_scale) {
 	vec3 p = vec3(uv * layer_tiling[layer], float(layer));
 	if (nearest) {
 		return textureLod(terrain_layers_nearest, p, 0.0).rgb;
 	}
+	if (ac_tex_filter == 3) {
+		float k = layer_tiling[layer] * grad_scale;
+		return textureGrad(terrain_layers, p, duv_dx * k, duv_dy * k).rgb;
+	}
 	return textureLod(terrain_layers, p, max(merged_lod - layer_lod_offset[layer], 0.0)).rgb;
 }
 
-float alpha_at(int layer, int rotation, vec2 uv, float merged_lod, bool nearest) {
+float alpha_at(int layer, int rotation, vec2 uv, float merged_lod, bool nearest, vec2 duv_dx, vec2 duv_dy, float grad_scale) {
 	vec3 p = vec3(rot_uv(rotation, uv), float(layer));
 	if (nearest) {
 		return textureLod(alpha_layers_nearest, p, 0.0).r;
+	}
+	if (ac_tex_filter == 3) {
+		return textureGrad(alpha_layers, p, rot_d(rotation, duv_dx) * grad_scale, rot_d(rotation, duv_dy) * grad_scale).r;
 	}
 	return textureLod(alpha_layers, p, max(merged_lod - alpha_lod_offset, 0.0)).r;
 }
 
 // One MergeTexture step: keep W(a) of what is underneath, take the rest from the layer. Texels with a = 255 are skipped
 // (W = 1), so the layer is not sampled there.
-vec3 merge(vec3 c, int layer, int alpha_layer, int rotation, vec2 uv, float merged_lod, bool nearest) {
-	float keep = retail_keep(alpha_at(alpha_layer, rotation, uv, merged_lod, nearest));
+vec3 merge(vec3 c, int layer, int alpha_layer, int rotation, vec2 uv, float merged_lod, bool nearest, vec2 duv_dx, vec2 duv_dy, float grad_scale) {
+	float keep = retail_keep(alpha_at(alpha_layer, rotation, uv, merged_lod, nearest, duv_dx, duv_dy, grad_scale));
 	if (keep >= 1.0) {
 		return c;
 	}
-	return mix(layer_rgb(layer, uv, merged_lod, nearest), c, keep);
+	return mix(layer_rgb(layer, uv, merged_lod, nearest, duv_dx, duv_dy, grad_scale), c, keep);
 }
 
 void fragment() {
 	bool nearest = debug_view == 1 || debug_view == 4;
 
 	// Level of detail of retail's merged BaseTexSize^2 cell texture at this pixel, clamped to the levels retail creates.
-	// alpha_layers is sampled at the plain cell UV, so its LOD + alpha_lod_offset is the merged texture's LOD.
-	float merged_lod = clamp(textureQueryLod(alpha_layers, UV).y + alpha_lod_offset, 0.0, ac_max_mip_level);
+	// alpha_layers is sampled at the plain cell UV, so its LOD + alpha_lod_offset is the merged texture's LOD. The Config
+	// tab's landscape texture detail halves the merged texture (Render::UpdateFromPreferences, 11.6096 0x0054E460), so its
+	// levels start ac_land_mip_floor down; the filter adds its bias, and Bilinear samples one level.
+	float merged_q = textureQueryLod(alpha_layers, UV).y + alpha_lod_offset + ac_tex_mip_bias;
+	float merged_lod = clamp(merged_q, ac_land_mip_floor, ac_land_mip_floor + ac_max_mip_level);
+	if (ac_tex_filter == 0) {
+		merged_lod = floor(merged_lod + 0.5);
+	}
+	vec2 duv_dx = dFdx(UV);
+	vec2 duv_dy = dFdy(UV);
+	float grad_scale = exp2(merged_lod - merged_q + ac_tex_mip_bias);
 
 	// TileCSI: the base repeated tex_tiling times. Then overlays 0..2 and roads 0..1, in order, stopping at the first
 	// unused slot (TexMerge::FillTempTexBuffer).
-	vec3 c = layer_rgb(v_tex.x, UV, merged_lod, nearest);
+	vec3 c = layer_rgb(v_tex.x, UV, merged_lod, nearest, duv_dx, duv_dy, grad_scale);
 	int rots = v_misc.y;
 	int count = 0;
 	if (v_tex.y != 255) {
-		c = merge(c, v_tex.y, v_alpha.x, rots & 3, UV, merged_lod, nearest);
+		c = merge(c, v_tex.y, v_alpha.x, rots & 3, UV, merged_lod, nearest, duv_dx, duv_dy, grad_scale);
 		count++;
 		if (v_tex.z != 255) {
-			c = merge(c, v_tex.z, v_alpha.y, (rots >> 2) & 3, UV, merged_lod, nearest);
+			c = merge(c, v_tex.z, v_alpha.y, (rots >> 2) & 3, UV, merged_lod, nearest, duv_dx, duv_dy, grad_scale);
 			count++;
 			if (v_tex.w != 255) {
-				c = merge(c, v_tex.w, v_alpha.z, (rots >> 4) & 3, UV, merged_lod, nearest);
+				c = merge(c, v_tex.w, v_alpha.z, (rots >> 4) & 3, UV, merged_lod, nearest, duv_dx, duv_dy, grad_scale);
 				count++;
 			}
 		}
 	}
 	if (v_alpha.w != 255) {
-		c = merge(c, v_misc.w, v_alpha.w, (rots >> 6) & 3, UV, merged_lod, nearest);
+		c = merge(c, v_misc.w, v_alpha.w, (rots >> 6) & 3, UV, merged_lod, nearest, duv_dx, duv_dy, grad_scale);
 		count++;
 		if (v_misc.x != 255) {
-			c = merge(c, v_misc.w, v_misc.x, v_misc.z & 3, UV, merged_lod, nearest);
+			c = merge(c, v_misc.w, v_misc.x, v_misc.z & 3, UV, merged_lod, nearest, duv_dx, duv_dy, grad_scale);
 			count++;
 		}
 	}

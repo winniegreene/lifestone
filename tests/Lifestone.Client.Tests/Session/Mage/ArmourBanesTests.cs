@@ -364,7 +364,7 @@ public sealed class ArmourBanesTests(ITestOutputHelper output)
         // M6 14 (the owner, 2026-11-13): that rung left the ladder; 32 stands (the catalog's data, the lead's or the owner's to move); D135: it is inside the Abode's band, 25 to 41.
         Assert.All(Six, n => Assert.Equal(32, C.Line(n)!.FromLevel));
         Assert.All(C.Lines.Where(l => !Six.Contains(l.Name)), l => Assert.Null(l.FromLevel));
-        Assert.Equal(("abode", 25, 41), (L.RungFor(32).Key, L.RungFor(32).Band.From, L.RungFor(32).Band.To));
+        Assert.Equal(("abode", 25, 39), (L.RungFor(32).Key, L.RungFor(32).Band.From, L.RungFor(32).Band.To)); // M6 barracks and armory: the Abode to 39
         Assert.Equal(("cave", 21), (L.RungFor(24).Key, L.RungFor(24).Band.From));
 
         var early = Needs(Winnie(itemRanks: 120, level: 31));
@@ -524,6 +524,31 @@ public sealed class ArmourBanesTests(ITestOutputHelper output)
         Assert.Equal("Impen:IV,BludB:IV", pass.Levels);
         Assert.Equal(t.Known.Take(2), t.Landed);
         Assert.Empty(pass.Misses); // not wanted there: no cast, no miss
+    }
+
+    [Fact]
+    public void A_pass_beside_the_bots_round_neither_casts_nor_reads_the_lines_the_round_casts_and_casts_the_rest()
+    {
+        // The owner's ruling of 2026-11-22: her own pass runs while the bot casts, and the round's lines are the round's. Two of the eight stand in for the round's lines here.
+        var t = new PassRig(level: 4);
+        string[] round = ["Impenetrability", "Bludgeon Bane"];
+        t.Cycle.LeftToBot = round.ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(6, t.Cycle.Wanted);
+        Assert.Equal(Six, t.Cycle.LineOrder);
+        Assert.Equal(Six, t.Cycle.RebuffDue(t.Now, 300)); // nothing is on, and the round's two are not due here
+
+        Assert.True(t.Cycle.Start(t.Now));
+        Assert.Equal(BuffStatus.Done, t.Run());
+        var pass = t.Cycle.Result!;
+        Assert.Null(pass.Failure);
+        Assert.Equal((6, 6, 6), (pass.Wanted, pass.Active, pass.ArmourCast));
+        Assert.Empty(pass.Misses); // left to the round: no cast, no miss
+        Assert.Equal(t.Known.Skip(2), t.Landed); // the six, in the pass's order; neither of the round's two
+        Assert.All(round, name => Assert.Equal(1, t.Logged($"{name}: the buff bot's round casts it now: this pass beside the round neither casts nor reads it (m6-pass-beside-bot)"))); // once each, however often read
+
+        // With no round beside it, the same cycle wants all eight again.
+        t.Cycle.LeftToBot = null;
+        Assert.Equal(Eight, t.Cycle.LineOrder);
     }
 
     [Fact]

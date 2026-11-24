@@ -329,6 +329,11 @@ internal sealed partial class StandInWorld
             header |= WeenieHeaderFlags.StackSize | WeenieHeaderFlags.MaxStackSize;
         }
 
+        if (item.Wcid == SmockWcid)
+        {
+            header |= WeenieHeaderFlags.ValidLocations; // retail-gap S10: the placeholder wear location below
+        }
+
         var magic = _magicItems.ContainsKey(item.Guid);
         if (magic)
         {
@@ -359,6 +364,7 @@ internal sealed partial class StandInWorld
             StackSize = max is not null ? (ushort)Math.Min(item.Stack, ushort.MaxValue) : null,
             MaxStackSize = max is { } limit ? (ushort)Math.Min(limit, ushort.MaxValue) : null,
             UiEffects = magic ? 1u : null,
+            ValidLocations = item.Wcid == SmockWcid ? (uint)EquipMask.ChestWear : null, // retail-gap S10: a placeholder wear location (the shirt slot, ChestWear 0x2) so the offline wield-from-a-container check has a wearable; not ACE's smock weenie (TODO(m4-standin-corpse-contents))
         };
         return new CreateObjectMsg(item.Guid, ModelData.Empty, physics, StandInWeenieArt.Apply(weenie, Log));
     }

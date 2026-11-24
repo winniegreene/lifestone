@@ -9,23 +9,29 @@ public sealed record QuestResumePoint(int Step, string Why);
 
 /// <summary>
 /// M6 14 the Atlan wand (a chain of 26 steps whose first hunt is about 400 kills: a run cut after the combines must not hunt the motes again): where a quest's run starts from what she holds. Pure. A step's product is what it leaves in the
-/// pack: a hunt-until's item to its count, a combine's or an apply's result (one a use), a give's expected item, a pick-up's item, a buy's item. The run starts after the latest product step <c>k</c> whose product she holds to its count and
+/// pack: a hunt-until's item to its count in its chain's equivalents, a combine's or an apply's result (one a use), a give's expected item, a pick-up's item, a buy's item. The run starts after the latest product step <c>k</c> whose product she holds to its count and
 /// whose later steps find every input that the steps up to <c>k</c> make (a recipe's source and target, twice the count when they are one weenie class; a give's item; a wear's item): a stone held from another errand does not skip the forging,
 /// because its apply also wants the wand. None: the file's start.
 /// </summary>
 public static class QuestResume
 {
-    /// <summary>The step the run of <paramref name="quest"/> starts at, from <paramref name="held"/>.</summary>
+    /// <summary>
+    /// The step the run of <paramref name="quest"/> starts at, from <paramref name="held"/>. A hunt-until is made when its chain's equivalents meet its count (<see cref="QuestCombineChain.HuntHeld"/>, the hunt's own until), and a
+    /// no-roll link when it has no use left (<see cref="QuestCombineChain.LinkUsesLeft"/>, the station's own "done already"); a later link's input is the pair its uses left take, as the station checks before its first use. A recall at
+    /// the start that lands in <paramref name="landblock"/> is passed: she is home already.
+    /// </summary>
     /// <param name="quest">The quest.</param>
     /// <param name="held">How many of a weenie class the pack and the worn slots hold.</param>
-    public static QuestResumePoint From(Quest quest, Func<uint, int> held)
+    /// <param name="landblock">The landblock she stands in (<c>0xLLLL</c>), or null when not known.</param>
+    public static QuestResumePoint From(Quest quest, Func<uint, int> held, uint? landblock = null)
     {
         ArgumentNullException.ThrowIfNull(quest);
         ArgumentNullException.ThrowIfNull(held);
+        var c = CultureInfo.InvariantCulture;
         var steps = quest.Steps;
         for (var k = steps.Count - 1; k >= 0; k--)
         {
-            if (ProductOf(steps[k]) is not { } product || held(product.Wcid) < product.Count)
+            if (ProductOf(steps[k]) is not { } product || MadeCount(quest, steps[k], held) is var made && made < product.Count)
             {
                 continue;
             }
@@ -33,7 +39,7 @@ public static class QuestResume
             var need = new Dictionary<uint, int>();
             for (var s = k + 1; s < steps.Count; s++)
             {
-                foreach (var (wcid, count) in InputsOf(steps[s]))
+                foreach (var (wcid, count) in NeedsOf(quest, steps[s], held))
                 {
                     if (LastProducer(steps, wcid, s) is { } producer && producer <= k)
                     {
@@ -42,13 +48,99 @@ public static class QuestResume
                 }
             }
 
-            if (need.All(n => held(n.Key) >= n.Value))
+            if (!need.All(n => held(n.Key) >= n.Value))
             {
-                return new QuestResumePoint(k + 1, string.Create(CultureInfo.InvariantCulture, $"step {k} ({QuestStepKinds.Word(steps[k].Kind)}: {steps[k].What}) is made: {product.Wcid} x{product.Count} held{(need.Count == 0 ? string.Empty : "; the later steps' inputs held: " + string.Join(", ", need.Select(n => $"{n.Key} x{n.Value} ({held(n.Key)})")))}"));
+                continue;
             }
+
+            var start = k + 1;
+            var passed = new List<string>();
+            while (start < steps.Count && steps[start] is { Kind: QuestStepKind.Recall, Place: { } place } && landblock is { } here && place.Cell >> 16 == here)
+            {
+                passed.Add(string.Create(c, $"step {start} (recall: {steps[start].What}) passed: she is in its landblock 0x{here:X4} already"));
+                start++;
+            }
+
+            var inputs = need.Count == 0 ? string.Empty : "; the later steps' inputs held: " + string.Join(", ", need.Select(n => string.Create(c, $"{n.Key} x{n.Value} ({held(n.Key)})")));
+            var counted = made == held(product.Wcid) ? string.Create(c, $"{product.Wcid} x{product.Count} held") : string.Create(c, $"{product.Wcid} x{made} of {product.Count} held in its chain's equivalents");
+            return new QuestResumePoint(start, string.Create(c, $"step {k} ({QuestStepKinds.Word(steps[k].Kind)}: {steps[k].What}) is made: {counted}{inputs}{(passed.Count == 0 ? string.Empty : "; " + string.Join("; ", passed))}"));
         }
 
         return new QuestResumePoint(0, "no step's product is held with the inputs the steps after it need: the file's start");
+    }
+
+    /// <summary>
+    /// What a step will take from the pack when it runs on <paramref name="held"/>: a no-roll link the pair for each use it has left (the station's check before its first use, so a link done already takes nothing), any other
+    /// step its <see cref="InputsOf"/>.
+    /// </summary>
+    private static IEnumerable<(uint Wcid, int Count)> NeedsOf(Quest quest, QuestStep step, Func<uint, int> held) =>
+        !QuestCombineChain.IsNoRollLink(step) ? InputsOf(step)
+        : QuestCombineChain.LinkUsesLeft(quest, step, held) is var left && left > 0 ? [(step.Item!.Wcid!.Value, QuestCombineChain.Pair * left)]
+        : [];
+
+    /// <summary>
+    /// How much of a step's product is held, in the count the step itself reads: a hunt-until's chain equivalents, a no-roll link's count less its uses left, else the product's own weenie class.
+    /// </summary>
+    private static int MadeCount(Quest quest, QuestStep step, Func<uint, int> held)
+    {
+        if (step.Kind == QuestStepKind.HuntUntil && step.Item?.Wcid is not null)
+        {
+            return QuestCombineChain.HuntHeld(quest, step, held);
+        }
+
+        if (QuestCombineChain.IsNoRollLink(step))
+        {
+            return (step.Count ?? 1) - QuestCombineChain.LinkUsesLeft(quest, step, held);
+        }
+
+        return ProductOf(step) is { } product ? held(product.Wcid) : 0;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="held"/> already covers the run of <paramref name="quest"/> from where it would start (<see cref="From"/>), so that nothing a chest could add shortens it: every hunt-until left to run holds its count
+    /// in its chain's equivalents (<see cref="QuestCombineChain.HuntHeld"/>, the fight's own until, so the hunt ends at once), and every input of a step left to run that no step left to run makes is held to its summed count. A buy's or
+    /// a pick-up's product is made by the run itself. The why names the start and each count; when short, each shortfall.
+    /// </summary>
+    /// <param name="quest">The quest.</param>
+    /// <param name="held">How many of a weenie class the pack and the worn slots hold.</param>
+    public static (bool Covered, string Why) Covers(Quest quest, Func<uint, int> held)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        ArgumentNullException.ThrowIfNull(held);
+        var c = CultureInfo.InvariantCulture;
+        var steps = quest.Steps;
+        var start = From(quest, held).Step;
+        var have = new List<string>();
+        var shortOf = new List<string>();
+        var need = new Dictionary<uint, int>();
+        for (var s = start; s < steps.Count; s++)
+        {
+            var step = steps[s];
+            if (step.Kind == QuestStepKind.HuntUntil && step.Item?.Wcid is { } hunted)
+            {
+                var count = step.Count ?? 1;
+                var equivalents = QuestCombineChain.HuntHeld(quest, step, held);
+                (equivalents >= count ? have : shortOf).Add(string.Create(c, $"the hunt of step {s} holds {equivalents} of {count} {hunted} equivalents"));
+            }
+
+            foreach (var (wcid, count) in NeedsOf(quest, step, held))
+            {
+                if (LastProducer(steps, wcid, s) is not { } producer || producer < start)
+                {
+                    need[wcid] = need.GetValueOrDefault(wcid) + count;
+                }
+            }
+        }
+
+        foreach (var (wcid, count) in need)
+        {
+            (held(wcid) >= count ? have : shortOf).Add(string.Create(c, $"{wcid} x{held(wcid)} of {count}"));
+        }
+
+        var at = start < steps.Count ? string.Create(c, $"the run starts at step {start} ({QuestStepKinds.Word(steps[start].Kind)}: {steps[start].What})") : "the run has no step left";
+        return shortOf.Count == 0
+            ? (true, have.Count == 0 ? $"{at}; no step left takes an input the run does not make" : $"{at}; {string.Join("; ", have)}")
+            : (false, $"{at}; short: {string.Join("; ", shortOf)}");
     }
 
     /// <summary>The product a step leaves in the pack (weenie class, count), or null.</summary>
@@ -90,6 +182,31 @@ public static class QuestResume
                 yield return (item, 1);
                 break;
         }
+    }
+
+    /// <summary>
+    /// The weenie classes <paramref name="quest"/> uses: every step's inputs (<see cref="InputsOf"/>) and products (<see cref="ProductOf"/>). The one read of "a quest uses it": the villa's storage rule keeps these in her packs
+    /// (<c>StorageRule</c>), so this resume's pack count is the whole count.
+    /// </summary>
+    /// <param name="quest">The quest.</param>
+    public static IReadOnlySet<uint> Uses(Quest quest)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        var uses = new HashSet<uint>();
+        foreach (var step in quest.Steps)
+        {
+            foreach (var (wcid, _) in InputsOf(step))
+            {
+                uses.Add(wcid);
+            }
+
+            if (ProductOf(step) is { } product)
+            {
+                uses.Add(product.Wcid);
+            }
+        }
+
+        return uses;
     }
 
     private static int? LastProducer(IReadOnlyList<QuestStep> steps, uint wcid, int before)

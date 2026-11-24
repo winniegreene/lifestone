@@ -73,8 +73,9 @@ public sealed partial class PlayerController : Node, IInputActionSink, IWorldPoi
     private string _notice = string.Empty;
     private bool _loggedNoticePlaceholder;
 
-    /// <summary>The second line of the notice: the line is a placeholder for retail's chat window (the routing is deferred, <c>TODO(movement-notice-chat)</c>).</summary>
-    private const string NoticePlaceholderTag = "\n(placeholder: retail prints this in the chat window)";
+    /// <summary>The second line of the notice when no shell is up: the line is a placeholder for retail's spew box.</summary>
+    private const string NoticePlaceholderTag = "\n(placeholder: retail prints this in the spew box)";
+    private readonly HashSet<uint> _unknownNotices = [];
     private double _noticeUntil;
 
     /// <summary>A frame longer than this many milliseconds is reported (the M2 frame-time rule: no frame over 50 ms).</summary>
@@ -177,6 +178,9 @@ public sealed partial class PlayerController : Node, IInputActionSink, IWorldPoi
     /// <summary>The player's position: where the walker is, or where it will be placed while it waits.</summary>
     public CellFrame Position => _walker.Physics.Cell is null ? _spawn : _walker.Position;
 
+    /// <summary>The avatars' viewer at <see cref="Position"/> with the Config tab's degrade settings (<see cref="GameServices.Degrades"/>).</summary>
+    private AvatarViewer Viewer(Lifestone.Client.Objects.ObjectLodSettings degrades) => new(Position, degrades.Bias, degrades.DegradeDistance, degrades.ObjectBias);
+
     /// <summary>
     /// The player's frame as it is drawn this frame (D26: between the last two physics steps, or the last step's with
     /// <see cref="RetailStepping"/>). The camera's pivot.
@@ -274,7 +278,7 @@ public sealed partial class PlayerController : Node, IInputActionSink, IWorldPoi
 
         // Deliberately unbudgeted (wave 3, dod-6-7-8): this is the frame's only advance of the shared avatar set, and an object the budget skipped would step its
         // whole gap (up to 2 s) next turn, a visible jump; stepping a few hundred avatars costs well under the 50 ms frame rule (the census prints the step time).
-        _avatars.Advance(now, new AvatarViewer(Position), long.MaxValue);
+        _avatars.Advance(now, Viewer(_services.Degrades), long.MaxValue);
         if (Placing)
         {
             DrawPosition = _spawn;
@@ -330,7 +334,7 @@ public sealed partial class PlayerController : Node, IInputActionSink, IWorldPoi
     /// actions to the camera (<see cref="CameraBindings"/>).
     /// </summary>
     public bool OnInputAction(uint inputMapId, uint actionId, RetailActivation activation) =>
-        inputMapId == UiInputRouter.MovementMap
+        MovementBindings.IsInterpreterMap(inputMapId)
             ? _movement.OnInputAction(inputMapId, actionId, activation)
             : _cameraKeys.OnInputAction(inputMapId, actionId, activation);
 
@@ -342,6 +346,9 @@ public sealed partial class PlayerController : Node, IInputActionSink, IWorldPoi
 
     /// <summary>The selected object (shared with the shell); set with <see cref="Picking"/>.</summary>
     public ObjectSelection? Selection { get; set; }
+
+    /// <summary>The shell's notice router (the play mode's <c>_ui.Screens.Notices</c>): with its spew box up, the movement notices go there as retail's type-26 lines instead of the HUD placeholder.</summary>
+    public Func<Lifestone.Client.RetailUi.Flow.UiNoticeRouter?>? NoticeShell { get; set; }
 
     /// <summary>The session's Action API, which a double click Uses an object through (<see cref="IActionApi.Use"/>); set with <see cref="Picking"/>.</summary>
     public IActionApi? Actions { get; set; }
@@ -378,15 +385,28 @@ public sealed partial class PlayerController : Node, IInputActionSink, IWorldPoi
         var picked = picking.TryPick(x, y, out var guid) ? guid : 0u;
         if (TargetMode is { Active: true } target)
         {
-            target.Execute(picked); // HandleTargetedUseLeftClick (0x004E6010): the mode runs on the object (nothing over empty space) and the selection stays; the press ends the mode
+            // HandleTargetedUseLeftClick (0x004E6010): the mode runs on the object (nothing over empty space, or over an unknown or UiHidden object, RecvNotice_SmartBoxObjectFound 0x004E6760) and the selection stays; the press ends the mode
+            target.Execute(target.CursorState.IsFindable(picked) ? picked : 0);
             return;
         }
 
         selection.Select(picked);
-        if (doubleClick && picked != 0 && Actions is { } actions)
+        if (doubleClick && picked != 0 && TargetMode?.CursorState.IsFindable(picked) != false)
         {
+            // RecvNotice_SmartBoxObjectFound (0x004E6760) reason 4: an unknown or UiHidden object is no object; ItemHolder::UseObject on the selection unless the player wields it, through the item
+            // use the shell attaches (docs/retail-ui.md "Using one item on another"), which asks another player for a trade (DetermineUseResult's result 5); else the plain use.
             Log.Info("play", "double click: use", ("guid", $"0x{picked:X8}"));
-            LastUse = actions.Use(picked, ActionSource.Ui);
+            if (TargetMode?.ItemUse is { } use)
+            {
+                if (!use.IsWieldedByPlayer(selection.Selected))
+                {
+                    LastUse = use.UseObject(selection.Selected).Handle ?? LastUse;
+                }
+            }
+            else if (Actions is { } actions)
+            {
+                LastUse = actions.Use(picked, ActionSource.Ui);
+            }
         }
     }
 
@@ -507,18 +527,30 @@ public sealed partial class PlayerController : Node, IInputActionSink, IWorldPoi
 
     private void OnNotice(MovementNotice notice)
     {
+        if (MovementNoticeText.For(notice) is not { } text)
+        {
+            if (_unknownNotices.Add((uint)notice.Error))
+            {
+                Log.Warn("movement", $"TODO(s04-notice-text-0x{(uint)notice.Error:X2}): retail prints no line known to Lifestone for the movement notice {notice.Kind} with error 0x{(uint)notice.Error:X4}; nothing is shown");
+            }
+
+            return;
+        }
+
+        // Retail sends these as text type 26 (ECM_UI::SendNotice_DisplayStringInfo, ClientSystem::AddTextToScroll), which only the spew box shows (gmSpewBoxUI 0x004D6D00).
+        if (NoticeShell?.Invoke() is { SpewBox: not null } notices)
+        {
+            notices.DisplayStringInfo(Lifestone.Client.RetailUi.Flow.UiNoticeRouter.SpewBoxTextType, Lifestone.Data.Ui.UiStringRef.FromLiteral(text));
+            Log.Info("movement", "notice", ("text", text), ("kind", notice.Kind), ("error", notice.Error), ("to", "spew box"));
+            return;
+        }
+
         if (!_loggedNoticePlaceholder)
         {
             _loggedNoticePlaceholder = true;
-            Log.Warn("movement", "TODO(movement-notice-chat): movement notices (AutoRun ON/OFF, jump and load refusals) are a labelled placeholder HUD line; retail prints them in the chat window and the routing is deferred");
+            Log.Warn("movement", "movement notices (AutoRun ON/OFF, jump and load refusals) are a labelled placeholder HUD line while no shell spew box is up; retail prints them in the spew box (text type 26)");
         }
 
-        var text = notice.Kind switch
-        {
-            MovementNoticeKind.AutoRunOn => "AutoRun ON",
-            MovementNoticeKind.AutoRunOff => "AutoRun OFF",
-            _ => notice.Text ?? notice.Kind.ToString(),
-        };
         _notice = text + NoticePlaceholderTag;
         _noticeUntil = Clock() + NoticeSeconds;
         Log.Info("movement", "notice", ("text", text), ("kind", notice.Kind), ("error", notice.Error));

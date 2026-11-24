@@ -33,6 +33,25 @@ public sealed class RetreatRuleTests
     }
 
     [Fact]
+    public void Real_danger_only_a_race_read_that_holds_keeps_the_incoming_arm_from_leaving_and_the_real_dangers_still_leave()
+    {
+        // The owner's ruling of 2026-11-22: retreat on real danger only. Under the line with the incoming over the heal for the whole hold, a race read that holds sends her nowhere.
+        var rule = new RetreatRule();
+        var held = Held(rule, In(incoming: 20, heal: 10) with { RaceHeld = true });
+        Assert.Equal((false, "hold:race-held"), (held.Retreat, held.Why));
+        Assert.Contains(" race-held -> hold", RetreatRule.Line(In(incoming: 20, heal: 10) with { RaceHeld = true }, held), StringComparison.Ordinal);
+
+        // the hold's clock is kept: the first tick the race read no longer holds, past the three seconds, leaves
+        var then = rule.Decide(In(incoming: 20, heal: 10, now: RetreatRule.RetreatHoldSeconds + 1));
+        Assert.Equal((true, "incoming-beats-heal"), (then.Retreat, then.Why));
+
+        // the real dangers leave whatever the race read: the next hit kills, nothing payable, the emergency set aside
+        Assert.True(new RetreatRule().Decide(In(incoming: 20, heal: 10) with { RaceHeld = true, NextHitKills = true }).Retreat);
+        Assert.True(Held(new RetreatRule(), In(incoming: 20, nothing: true) with { RaceHeld = true }).Retreat);
+        Assert.True(Held(new RetreatRule(), In(incoming: 20, heal: 10, aside: true) with { RaceHeld = true }).Retreat);
+    }
+
+    [Fact]
     public void A_heal_that_keeps_up_with_the_incoming_never_retreats()
     {
         var rule = new RetreatRule();

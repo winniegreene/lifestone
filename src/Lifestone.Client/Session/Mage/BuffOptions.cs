@@ -35,7 +35,9 @@ public sealed record BuffOptions
 
     /// <summary>
     /// D126 (a): one buff cycle in seconds, the start pass's margin on the autopilot (<c>--buff-start-margin-s</c>): the level-80 profile's lines are all VI, 2,700 s each (M5 7 F12; <c>ArenaProfile</c>'s durations), so a start's or a
-    /// restart's pass recasts every line not cast within the pass itself, and no line left from before falls due on its own in the first fight (soak round 12's section 9 row <c>m5-start-pass-margin</c>).
+    /// restart's pass recasts every line not cast within the pass itself, and no line left from before falls due on its own in the first fight (soak round 12's section 9 row <c>m5-start-pass-margin</c>). m6-one-home-pass (sprint
+    /// run 11, 2026-11-21): a margin as long as a line's whole duration also recast every line the pass just before had cast (the gate recast's pass, then her own pass at home, 37 s apart), so a line standing by its own spell
+    /// is asked at most a fresh cast's duration less the re-buff margin (<c>BuffCycle.StartNeed</c>): a line cast within the re-buff margin before the pass stands.
     /// </summary>
     public const double OneBuffCycleSeconds = 2700;
 
@@ -53,7 +55,8 @@ public sealed record BuffOptions
 
     /// <summary>
     /// D126 (a): the margin of a start's pass (<see cref="BuffCycle.Start"/>, not a re-buff pass) in seconds (<c>--buff-start-margin-s</c>): an active line with more than this left is skipped. Null: the re-buff margin
-    /// (<see cref="RebuffMarginSeconds"/>), as before. The autopilot's buff station sets <see cref="OneBuffCycleSeconds"/> unless the command line names one.
+    /// (<see cref="RebuffMarginSeconds"/>), as before. The autopilot's buff station sets <see cref="OneBuffCycleSeconds"/> unless the command line names one. m6-one-home-pass: a line standing by its own spell is asked at most
+    /// a fresh cast's duration less <see cref="RebuffMarginSeconds"/>, never less than it.
     /// </summary>
     public double? StartMarginSeconds { get; init; }
 
@@ -71,8 +74,8 @@ public sealed record BuffOptions
     public string? AccountName { get; init; }
 
     /// <summary>
-    /// M6 7 AT: the fight's reach in metres for a pass in the ground (the autopilot's ground pass sets it from the aggro reach; 0, the default: off). An attackable creature within it that keeps her from lying down for the pass's wait cuts the pass (named, once for that creature),
-    /// so the fight shoots it first and she rests after; one beyond it but inside the quiet distance keeps the wait (<see cref="Vitals.RestBlockerRule"/>).
+    /// M6 7 AT: the fight's reach in metres for a pass in the ground (the autopilot's ground pass sets it from the aggro reach; 0, the default: off). With it set, an attackable creature within the quiet distance cuts the pass's wait (named, once for that creature),
+    /// so the fight shoots it first and she waits after (<see cref="Vitals.RestBlockerRule"/>).
     /// </summary>
     public double ShootFirstMetres { get; init; }
 
@@ -82,6 +85,12 @@ public sealed record BuffOptions
     /// its damage type (<see cref="BuffCycle.FieldDamageTypes"/>); Impenetrability, Bludgeon Bane and every other line are wanted as before.
     /// </summary>
     public uint? FieldDamageTypes { get; init; }
+
+    /// <summary>
+    /// The owner's ruling of 2026-11-22 (she casts her own buffs while the bot casts; not a command-line option): the line names the buff bot's round casts on her now (its profile's lines), for her own pass run beside that round
+    /// (<see cref="BuffCycle.LeftToBot"/>). Each is neither cast nor read by the pass, so nothing she casts is replaced by the bot's cast. Null (the default): every line is hers.
+    /// </summary>
+    public IReadOnlySet<string>? LeftToBot { get; init; }
 
     /// <summary>M6 7 AT: where a pass notes the components it found the pack short of (<see cref="Mage.ComponentNeeds"/>), so the logistics counters call the trip that buys them; null (the default): the pass notes nothing. The autopilot's own passes get the session's.</summary>
     public ComponentNeeds? ComponentNeeds { get; init; }

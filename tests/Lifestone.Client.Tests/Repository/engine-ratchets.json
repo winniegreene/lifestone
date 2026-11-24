@@ -31,11 +31,7 @@
     "src/Lifestone.Client/Session/Scenarios/Journey/RungChangeStation.Recharge.cs": 5,
     "src/Lifestone.Client/Session/Vitals/VitalsKeeper.cs": 1
   },
-  "WayOutLine": {
-    "src/Lifestone.Client/Session/Autopilot/ApproachCrossing.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Retreat.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegSafety.cs": 1
-  },
+  "WayOutLine": {},
   "BuffPasses": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 1,
     "src/Lifestone.Client/Session/Mage/DeathHandler.cs": 1,

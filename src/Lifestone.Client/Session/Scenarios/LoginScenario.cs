@@ -102,6 +102,12 @@ public sealed class LoginScenario : IScenario
     /// </summary>
     public bool StayInWorld { get; init; }
 
+    /// <summary>
+    /// M6 item 17 R2: the whole creation intent of <see cref="CreateCharacter"/> (another heritage, its own attributes and classes: the real buff bot's <c>BotKit.Intent</c>), sent in place of
+    /// <see cref="HeadlessCharacter.Intent"/>'s Aluvian with the skill classes; its name must be <see cref="CreateCharacter"/>. Null (the default): as before.
+    /// </summary>
+    public CharacterCreateIntent? CreateIntent { get; init; }
+
     /// <summary>The character entered (its guid), or 0.</summary>
     public uint EnteredGuid { get; private set; }
 
@@ -290,7 +296,12 @@ public sealed class LoginScenario : IScenario
                 }
 
                 _createTried = true;
-                _pending = session.Actions.CreateCharacter(HeadlessCharacter.Intent(CreateCharacter, _skillClasses!), ActionSource.Host);
+                if (CreateIntent is { } own && !string.Equals(own.Name, CreateCharacter, StringComparison.Ordinal))
+                {
+                    return Fail("choosing: the creation intent names another character than the one to create: nothing is sent");
+                }
+
+                _pending = session.Actions.CreateCharacter(CreateIntent ?? HeadlessCharacter.Intent(CreateCharacter, _skillClasses!), ActionSource.Host);
                 return Go("creating");
             }
 

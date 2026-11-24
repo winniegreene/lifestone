@@ -93,14 +93,13 @@ public sealed class LevelingAuditTests
     {
         var ladder = LadderLoader.WarMage;
 
-        // M6 holding at 60 (the owner's decision, 2026-11-20): the Holding's band starts at 60, so the levels read are 59 and 60 (64 and 65 before)
-        var quarters = Lifestone.Client.Session.Mage.ClimberHealthRule.NeedAt(ladder, 59)!;
-        Assert.Equal(("quarters", 204), (quarters.Rung, quarters.Want));
-        Assert.Null(ladder.RungFor(60).Health);
-        Assert.Null(Lifestone.Client.Session.Mage.ClimberHealthRule.NeedAt(ladder, 60)); // the level's rung, the Holding, has none on purpose
-        var hunted = ladder.Rungs.Single(r => r.Key == "quarters"); // under the hold she hunts the Quarters
-        Assert.Equal(("quarters", 204), (Lifestone.Client.Session.Mage.ClimberHealthRule.NeedFor(ladder, hunted)!.Rung, Lifestone.Client.Session.Mage.ClimberHealthRule.NeedFor(ladder, hunted)!.Want)); // fixed: the spend reads the hunted rung's want
-        Assert.Null(Lifestone.Client.Session.Mage.ClimberHealthRule.NeedFor(ladder, ladder.RungFor(60))); // on the Holding itself, still none
+        // M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks 40-49 and the Armory from 50, each with its hitter, so the levels read are 49 and 50 (59 and 60 under the Holding of 2026-11-20, 64 and 65 before)
+        var barracks = Lifestone.Client.Session.Mage.ClimberHealthRule.NeedAt(ladder, 49)!;
+        Assert.Equal(("barracks", 204), (barracks.Rung, barracks.Want));
+        Assert.Equal(("armory", 330), (Lifestone.Client.Session.Mage.ClimberHealthRule.NeedAt(ladder, 50)!.Rung, Lifestone.Client.Session.Mage.ClimberHealthRule.NeedAt(ladder, 50)!.Want)); // the level's rung, the Armory: the Armored Tusker's 165, twice
+        var hunted = ladder.Rungs.Single(r => r.Key == "barracks"); // under a hold of the Armory she hunts the Barracks (the rung before it)
+        Assert.Equal(("barracks", 204), (Lifestone.Client.Session.Mage.ClimberHealthRule.NeedFor(ladder, hunted)!.Rung, Lifestone.Client.Session.Mage.ClimberHealthRule.NeedFor(ladder, hunted)!.Want)); // fixed: the spend reads the hunted rung's want
+        Assert.Equal(330, Lifestone.Client.Session.Mage.ClimberHealthRule.NeedFor(ladder, ladder.RungFor(60))!.Want); // on the Armory itself, its own
     }
 
     /// <summary>
@@ -216,13 +215,15 @@ public sealed class LevelingAuditTests
     /// <summary>
     /// Finding "no spell plan on the kill task's ground": ScrivenerLearnPlan.RungOf matches a rung's own ground or its outdoor fallback only, so on
     /// the Tusker Barracks (the Quarters' second alternate, hunted for the kill task from level 40) it is null: the learn plan, the held-scroll
-    /// read and the scroll keep rule are all off there (LogisticsCounters' ladder null, ScrollKeepRule.cs:242), for the task's hours.
+    /// read and the scroll keep rule are all off there (LogisticsCounters' ladder null, ScrollKeepRule.cs:242), for the task's hours. M6 barracks and armory (the owner's decision, 2026-11-21): the Barracks is the rung of 40-49, so its
+    /// learn plan is found there at its band and for the kill task above it; the finding moves to the Quarters, now an alternate only (of the Barracks and the Armory), hunted only by a trial: no rung there.
     /// </summary>
     [Fact]
-    public void Audit_on_the_Barracks_the_learn_plan_finds_no_rung()
+    public void Audit_on_the_Barracks_the_learn_plan_finds_its_rung_and_on_the_Quarters_none()
     {
-        Assert.Null(Lifestone.Client.Session.Mage.ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-barracks", 45)); // a fix: the rung that sent her there
-        Assert.NotNull(Lifestone.Client.Session.Mage.ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-quarters", 45));
+        Assert.Equal("barracks", Lifestone.Client.Session.Mage.ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-barracks", 45)?.Key);
+        Assert.Equal("barracks", Lifestone.Client.Session.Mage.ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-barracks", 55)?.Key); // the kill task from the Armory's band
+        Assert.Null(Lifestone.Client.Session.Mage.ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-quarters", 45)); // a fix: the rung that sent her there
     }
 
     /// <summary>

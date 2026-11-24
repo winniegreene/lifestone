@@ -91,6 +91,16 @@ public static class AutomatedAccountRule
             return false;
         }
 
+        // M6 D142: the real buff bot's account holds its one character, which its own creation scenario makes; nothing else enters or is made there.
+        var bot = string.Equals(account, TestAccounts.BuffBot, StringComparison.Ordinal);
+        if (bot && ((create is not null && !own.Contains(create, StringComparer.OrdinalIgnoreCase)) || (enter is not null && !own.Contains(enter, StringComparer.OrdinalIgnoreCase))))
+        {
+            refusal = "an automated run on the buff bot's account enters and creates only the bot's own character (TestAccounts.Characters)";
+            return false;
+        }
+
+        model |= bot;
+
         if (!tools && !model && create is not null)
         {
             refusal = "an automated run on a fighter test account (not the main test account) creates no character here (each holds exactly its one fighter, built by the fighter-build scenario; a new test character is the owner's decision): remove --create-character, or a login check that creates its character";

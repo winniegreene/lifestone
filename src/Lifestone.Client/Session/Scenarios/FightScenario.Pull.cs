@@ -112,6 +112,11 @@ public sealed partial class FightScenario
         }
 
         var goal = new CellFrame(stand.Cell, new AcFrame(stand.Point, here.Frame.Orientation));
+        if (_walk is not null && WalkWaitsForAction(session, clock, LegAsk.Pull, "pull's walk to its stand"))
+        {
+            return ScenarioStatus.Running; // M6 sprint (m6-walk-after-action): the leg begins at ACE's end of her action
+        }
+
         if (_walk is null || !_walk.BeginLegTo(session, clock, in goal, out var leg))
         {
             EndPull(session, "stand-no-walk", _walk?.Failure ?? "the fight has no walk");

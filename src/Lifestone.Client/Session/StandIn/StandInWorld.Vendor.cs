@@ -25,7 +25,8 @@ namespace Lifestone.Client.Session.StandIn;
 /// <param name="Burden">The burden of one (<c>EncumbranceVal</c>, 5).</param>
 /// <param name="MaxStack">The stack limit (<c>MaxStackSize</c>, 11), or null for an item that does not stack.</param>
 /// <param name="Uses">The uses of a healing kit (<c>MaxStructure</c>, 91), or null.</param>
-internal sealed record StandInVendorItem(uint Wcid, string Name, uint ItemType, uint Value, ushort Burden, int? MaxStack = null, int? Uses = null)
+/// <param name="Plural">The plural name (<c>PropertyString</c> 20), or null when the weenie has none (retail-gap S11: the SELECT of weenie_properties_string type 20).</param>
+internal sealed record StandInVendorItem(uint Wcid, string Name, uint ItemType, uint Value, ushort Burden, int? MaxStack = null, int? Uses = null, string? Plural = null)
 {
     /// <summary>The ItemType of a Promissory Note (the trade notes): ACE prices them at 1.15 and 1.0 whatever the vendor's rates.</summary>
     internal const uint PromissoryNote = 0x40000;
@@ -39,6 +40,21 @@ internal sealed partial class StandInWorld
 
     /// <summary>The guids of the vendors (the live capture's: Thelnoth 0x7A9B4027, Renald 0x7A9B4021) and the first guid of each one's stock rows (the stand-in's own range).</summary>
     internal const uint ThelnothGuid = 0x7A9B4027, RenaldGuid = 0x7A9B4021, ThelnothRowGuid = 0x80090000, RenaldRowGuid = 0x800A0000;
+
+    /// <summary>Retail-gap S11: Ianto, Holtburg's alternate-currency vendor (the world database: guid 0x7A9B4076, weenie 42428), and the first guid of his stock rows (the stand-in's own range).</summary>
+    internal const uint IantoGuid = 0x7A9B4076, IantoRowGuid = 0x800B0000, IantoWcid = 42428;
+
+    /// <summary>Ianto's currency: the Trade Note (250,000), weenie 20630 (his PropertyDataId 57), and its plural name (PropertyString 20).</summary>
+    internal const uint IantoCurrencyWcid = 20630;
+
+    /// <summary>The plural of Ianto's currency, as the 0062 names it.</summary>
+    internal const string IantoCurrencyPlural = "Trade Notes (250,000)";
+
+    /// <summary>The guid of the trade-note stack the player is announced with for Ianto, and its count: <c>TODO(ui-gap-standin-alt-purse)</c>, a placeholder count, not a game fact.</summary>
+    internal const uint SellNotesGuid = 0x80080003;
+
+    /// <summary>The placeholder count of the player's trade notes (<c>TODO(ui-gap-standin-alt-purse)</c>).</summary>
+    internal const int PlaceholderNotes = 3;
 
     /// <summary>The weenie class ids of the vendors (the world database).</summary>
     internal const uint ThelnothWcid = 715, RenaldWcid = 718;
@@ -84,21 +100,29 @@ internal sealed partial class StandInWorld
 
     // --- the catalogue (the world database, v0.9.296) -----------------------------------------------------------------------------------------------------------------------------------------------------------
 
-    private const uint Misc = 0x80, Melee = 0x1, Armor = 0x2, Clothing = 0x4, Food = 0x20, Money = 0x40, Missile = 0x100;
+    private const uint Misc = 0x80, Melee = 0x1, Armor = 0x2, Clothing = 0x4, Food = 0x20, Money = 0x40, Missile = 0x100, Gem = 0x800;
 
     /// <summary>The items by class id: Thelnoth's potions, kits and notes, a subset of Renald's shop (<c>TODO(m4-standin-vendor-stock)</c>), the player's coin and Leather Bracers. Names, ItemTypes, Values, burdens, stacks and uses are the SELECTs'.</summary>
     internal static IReadOnlyDictionary<uint, StandInVendorItem> VendorCatalog { get; } = new StandInVendorItem[]
     {
         new(2457, "Health Draught", Misc, 85, 5, 100),
-        new(377, "Potion of Healing", Misc, 170, 15, 100),
+        new(377, "Potion of Healing", Misc, 170, 15, 100, Plural: "Potions of Healing"),
         new(2460, "Mana Draught", Misc, 85, 5, 100),
         new(379, "Mana Potion", Misc, 170, 15, 100),
         new(378, "Stamina Potion", Misc, 75, 15, 100),
         new(27326, "Stamina Tincture", Misc, 100, 50, 100),
         new(628, "Handy Healing Kit", Misc, 10, 50, null, 20),
         new(629, "Adept Healing Kit", Misc, 50, 50, null, 25),
-        new(2621, "Trade Note (100)", StandInVendorItem.PromissoryNote, 100, 1, 250),
-        new(2622, "Trade Note (500)", StandInVendorItem.PromissoryNote, 500, 1, 250),
+        new(2621, "Trade Note (100)", StandInVendorItem.PromissoryNote, 100, 1, 250, Plural: "Trade Notes (100)"),
+        new(2622, "Trade Note (500)", StandInVendorItem.PromissoryNote, 500, 1, 250, Plural: "Trade Notes (500)"),
+        new(IantoCurrencyWcid, "Trade Note (250,000)", StandInVendorItem.PromissoryNote, 250_000, 1, 250, Plural: IantoCurrencyPlural),
+        new(42724, "Armor Layering Tool (Top)", Gem, 1, 10, 100),
+        new(42726, "Armor Layering Tool (Bottom)", Gem, 1, 10, 100),
+        new(51445, "Weapon Tailoring Kit", Gem, 1, 10, 100),
+        new(41956, "Armor Tailoring Kit", Gem, 1, 10, 100),
+        new(42622, "Armor Main Reduction Tool", Gem, 50, 10, 1),
+        new(44880, "Armor Middle Reduction Tool", Gem, 50, 10, 1),
+        new(44879, "Armor Lower Reduction Tool", Gem, 50, 10, 1),
         new(300, "Arrow", Missile, 1, 5, 1000),
         new(309, "Club", Melee, 260, 675),
         new(352, "Short Sword", Melee, 160, 350),
@@ -118,6 +142,9 @@ internal sealed partial class StandInWorld
     /// Shirt is not one of his shop rows in the database (wcid 130 is worn by him, not sold); it is here so the stand-in has a piece of clothing to buy.
     /// </summary>
     private static readonly uint[] RenaldStock = [300, 309, 352, 307, 36, 115, 258, 130];
+
+    /// <summary>Ianto's stock: his seven shop rows (the world database, all unlimited), in their order.</summary>
+    private static readonly uint[] IantoStock = [42724, 42726, 51445, 41956, 42622, 44880, 44879];
 
     private sealed class StandInVendor
     {
@@ -145,6 +172,27 @@ internal sealed partial class StandInWorld
         public required uint[] Stock { get; init; }
 
         public required uint FirstRow { get; init; }
+
+        /// <summary>What the vendor pays, a fraction of an item's Value (float 37).</summary>
+        public float BuyRate { get; init; } = VendorBuyRate;
+
+        /// <summary>What the vendor charges, a multiple of an item's Value (float 38).</summary>
+        public float SellRate { get; init; } = VendorSellRate;
+
+        /// <summary>The lowest Value the vendor buys (int 75).</summary>
+        public uint MinValue { get; init; }
+
+        /// <summary>The highest Value the vendor buys (int 76).</summary>
+        public uint MaxValue { get; init; } = 1_000_000;
+
+        /// <summary>Whether the vendor deals in magical items (bool 39).</summary>
+        public bool DealMagic { get; init; } = true;
+
+        /// <summary>The weenie class of the vendor's alternate currency (PropertyDataId 57), 0 for pyreals.</summary>
+        public uint CurrencyWcid { get; init; }
+
+        /// <summary>The alternate currency's plural name.</summary>
+        public string CurrencyPlural { get; init; } = string.Empty;
 
         /// <summary>The default rows (unlimited) by guid.</summary>
         public Dictionary<uint, StandInVendorItem> Rows { get; } = [];
@@ -192,7 +240,29 @@ internal sealed partial class StandInWorld
             Stock = RenaldStock,
             FirstRow = RenaldRowGuid,
         };
-        foreach (var vendor in new[] { thelnoth, renald })
+        var ianto = new StandInVendor
+        {
+            Guid = IantoGuid,
+            Name = "Ianto",
+            Wcid = IantoWcid,
+            Cell = 0xA9B4012A,
+            At = new Vector3(60.0283f, 137.915f, 66.005f),
+            Facing = new Quaternion(0f, 0f, -0.829866f, -0.557963f),
+            Mask = 0,
+            OpenDoneSeconds = ThelnothOpenDoneSeconds, // TODO(ui-gap-standin-ianto-timing): no capture of Ianto; Thelnoth's capture C1 lengths stand in
+            ApproachLagSeconds = ThelnothApproachLagSeconds,
+            ApproachAfterSale = false,
+            Stock = IantoStock,
+            FirstRow = IantoRowGuid,
+            BuyRate = 1f,
+            SellRate = 1f,
+            MinValue = 0,
+            MaxValue = 100_000,
+            DealMagic = true,
+            CurrencyWcid = IantoCurrencyWcid,
+            CurrencyPlural = IantoCurrencyPlural,
+        };
+        foreach (var vendor in new[] { thelnoth, renald, ianto })
         {
             var guid = vendor.FirstRow;
             foreach (var wcid in vendor.Stock)
@@ -203,7 +273,7 @@ internal sealed partial class StandInWorld
             }
         }
 
-        return new Dictionary<uint, StandInVendor> { [thelnoth.Guid] = thelnoth, [renald.Guid] = renald };
+        return new Dictionary<uint, StandInVendor> { [thelnoth.Guid] = thelnoth, [renald.Guid] = renald, [ianto.Guid] = ianto };
     }
 
     // --- the login burst: the vendors and what the player holds for them ---------------------------------------------------------------------------------------------------------------------------------------
@@ -212,7 +282,7 @@ internal sealed partial class StandInWorld
     internal const string VendorNameTag = " (stand-in placeholder)";
 
     /// <summary>The text of the placeholders the vendors and the player's purse are (logged once at the login burst).</summary>
-    internal const string VendorsPlaceholder = "the stand-in holds Thelnoth Cort the Healer and Shopkeeper Renald the Elder at their real cells and positions with the human placeholder model (TODO(m4-standin-vendor-model)), a short stock from the world database (TODO(m4-standin-vendor-stock): Renald's is a subset, no service rows) and a player purse of 10,000 pyreals with a Handy Healing Kit and Leather Bracers to sell (TODO(m4-standin-pyreals): placeholder amounts)";
+    internal const string VendorsPlaceholder = "the stand-in holds Thelnoth Cort the Healer, Shopkeeper Renald the Elder and Ianto (the alternate-currency vendor, retail-gap S11) at their real cells and positions with the human placeholder model (TODO(m4-standin-vendor-model)), a short stock from the world database (TODO(m4-standin-vendor-stock): Renald's is a subset, no service rows) and a player purse of 10,000 pyreals and 3 Trade Notes (250,000) with a Handy Healing Kit and Leather Bracers to sell (TODO(m4-standin-pyreals), TODO(ui-gap-standin-alt-purse): placeholder amounts)";
 
     /// <summary>
     /// The CreateObjects of the two vendors for a login burst (a visit that asks, <see cref="StandInVisit.Vendors"/>): each at its real cell and position, a human placeholder, named by its real name, with the Vendor description bit
@@ -240,9 +310,10 @@ internal sealed partial class StandInWorld
         var coin = Announce(PyrealGuid, VendorCatalog[PyrealWcid], player, PlaceholderPyreals);
         var kit = Announce(SellKitGuid, VendorCatalog[HandyKitWcid], player, 1);
         var bracers = Announce(SellBracersGuid, VendorCatalog[36], player, 1);
+        var notes = Announce(SellNotesGuid, VendorCatalog[IantoCurrencyWcid], player, PlaceholderNotes); // retail-gap S11: Ianto's currency, appended last so the earlier pack cells keep their places
         return new HealItemBurst(
-            before.Listed.Add(new ContentDesc(PyrealGuid, 0)).Add(new ContentDesc(SellKitGuid, 0)).Add(new ContentDesc(SellBracersGuid, 0)),
-            before.Objects.Add(coin).Add(kit).Add(bracers));
+            before.Listed.Add(new ContentDesc(PyrealGuid, 0)).Add(new ContentDesc(SellKitGuid, 0)).Add(new ContentDesc(SellBracersGuid, 0)).Add(new ContentDesc(SellNotesGuid, 0)),
+            before.Objects.Add(coin).Add(kit).Add(bracers).Add(notes));
     }
 
     private static CreateObjectMsg Announce(uint guid, StandInVendorItem item, uint player, int stack) =>
@@ -278,11 +349,17 @@ internal sealed partial class StandInWorld
             header |= WeenieHeaderFlags.Structure | WeenieHeaderFlags.MaxStructure;
         }
 
+        if (item.Plural is not null)
+        {
+            header |= WeenieHeaderFlags.PluralName; // ACE's SerializeGameDataOnly sends the plural name when the weenie has one
+        }
+
         var count = Math.Max(stack, 1);
         return StandInWeenieArt.Apply(new WeenieDesc
         {
             Header = header,
             Name = item.Name,
+            PluralName = item.Plural,
             WeenieClassId = item.Wcid,
             IconId = StandInWeenieArt.PlaceholderIcon,
             ItemType = item.ItemType,
@@ -385,6 +462,11 @@ internal sealed partial class StandInWorld
 
         Placeholder("m4-vendor-approach", "a Use of a vendor is answered wherever the player stands: the stand-in has no range check or walk to the vendor (a check places the player inside the shop)");
         Placeholder("m4-ge-02bd", "ACE sends GameEvent 0x02BD after every 0062 (the vendor's emote or open notice, unknown to Lifestone); the stand-in sends none");
+        if (vendor.Guid == IantoGuid)
+        {
+            Placeholder("ui-gap-standin-ianto-timing", "Ianto's window opens with Thelnoth's capture C1 timing: no capture of Ianto was made");
+        }
+
         var start = _reducer.Clock.Now + DelaySeconds;
         var done = start + vendor.OpenDoneSeconds;
         _busyUntil = Math.Max(_busyUntil, done);
@@ -399,7 +481,7 @@ internal sealed partial class StandInWorld
         return Ticket();
     }
 
-    private void SendApproach(IAcSessionSink sink, StandInVendor vendor)
+    private void SendApproach(IAcSessionSink sink, StandInVendor vendor, uint spent = 0)
     {
         var rows = ImmutableArray.CreateBuilder<VendorEntry>(vendor.Order.Count);
         foreach (var guid in vendor.Order)
@@ -414,7 +496,9 @@ internal sealed partial class StandInWorld
             }
         }
 
-        var message = new VendorApproachMsg(vendor.Guid, vendor.Mask, 0, 1_000_000, true, VendorBuyRate, VendorSellRate, 0, 0, string.Empty, rows.MoveToImmutable());
+        // GameEventApproachVendor: the profile with the vendor's own rates and bounds; an alternate-currency vendor's count is what the player holds plus what the last buy spent (altCurrencyInInventory + altCurrencySpent).
+        var count = vendor.CurrencyWcid == 0 ? 0u : (uint)HeldCurrency(vendor.CurrencyWcid) + spent;
+        var message = new VendorApproachMsg(vendor.Guid, vendor.Mask, vendor.MinValue, vendor.MaxValue, vendor.DealMagic, vendor.BuyRate, vendor.SellRate, vendor.CurrencyWcid, count, vendor.CurrencyPlural, rows.MoveToImmutable());
         Approaches.Add(message);
         AnswerLog.Add("0062");
         sink.OnApproachVendor(Context(sink), Header(0x0062), message);
@@ -423,16 +507,22 @@ internal sealed partial class StandInWorld
     // --- the prices ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
     /// <summary>What a vendor charges for a created stack whose Value is <paramref name="value"/> (<c>Vendor.GetSellCost</c> 576-585): <c>max(1, ceil(SellPrice x Value - 0.1))</c>, with a Promissory Note's 1.15 in place of the rate.</summary>
-    internal static uint SellCost(uint value, uint itemType)
+    internal static uint SellCost(uint value, uint itemType) => SellCost(value, itemType, VendorSellRate);
+
+    /// <summary><see cref="SellCost(uint, uint)"/> at the vendor's own rate <paramref name="sellRate"/> (Ianto charges 1.0).</summary>
+    internal static uint SellCost(uint value, uint itemType, float sellRate)
     {
-        var rate = itemType == StandInVendorItem.PromissoryNote ? 1.15f : VendorSellRate;
+        var rate = itemType == StandInVendorItem.PromissoryNote ? 1.15f : sellRate;
         return Math.Max(1u, (uint)Math.Ceiling((rate * value) - 0.1));
     }
 
     /// <summary>What a vendor pays for an item whose Value (the whole stack's) is <paramref name="value"/> (<c>Vendor.GetBuyCost</c> 590-597): <c>max(1, floor(BuyPrice x Value + 0.1))</c>, with a Promissory Note's 1.0 in place of the rate.</summary>
-    internal static int BuyCost(uint value, uint itemType)
+    internal static int BuyCost(uint value, uint itemType) => BuyCost(value, itemType, VendorBuyRate);
+
+    /// <summary><see cref="BuyCost(uint, uint)"/> at the vendor's own rate <paramref name="buyRate"/>.</summary>
+    internal static int BuyCost(uint value, uint itemType, float buyRate)
     {
-        var rate = itemType == StandInVendorItem.PromissoryNote ? 1.0f : VendorBuyRate;
+        var rate = itemType == StandInVendorItem.PromissoryNote ? 1.0f : buyRate;
         return Math.Max(1, (int)Math.Floor((rate * value) + 0.1));
     }
 
@@ -507,26 +597,33 @@ internal sealed partial class StandInWorld
                 {
                     var stack = row.MaxStack is { } max ? Math.Min(remaining, max) : 1;
                     var desc = ItemDesc(row, stack, null, Log);
-                    created.Add(new Bought(_nextItemGuid++, row, stack, null, SellCost(desc.Value ?? 0, row.ItemType)));
+                    created.Add(new Bought(_nextItemGuid++, row, stack, null, SellCost(desc.Value ?? 0, row.ItemType, vendor.SellRate)));
                     remaining -= stack;
                 }
             }
             else if (vendor.Uniques.TryGetValue(guid, out var unique))
             {
                 var item = VendorCatalog.GetValueOrDefault(unique.WeenieClassId) ?? new StandInVendorItem(unique.WeenieClassId, unique.Name, unique.ItemType, unique.Value ?? 0, unique.Burden ?? 0);
-                created.Add(new Bought(guid, item, 1, unique, SellCost(unique.Value ?? 0, unique.ItemType)));
+                created.Add(new Bought(guid, item, 1, unique, SellCost(unique.Value ?? 0, unique.ItemType, vendor.SellRate)));
             }
         }
 
         var total = created.Aggregate(0L, (sum, b) => sum + b.Cost);
-        if (total > Coins)
+        if (total > (vendor.CurrencyWcid == 0 ? Coins : HeldCurrency(vendor.CurrencyWcid)))
         {
-            EndTrade(sink, 0, null); // Vendor.cs 546-552: too few pyreals, no text
+            EndTrade(sink, 0, null); // Vendor.cs 546-552: too few pyreals (or too few of the alternate currency, GetNumInventoryItemsOfWCID), no text
             return;
         }
 
         Placeholder("m4-standin-vendor-limits", "a buy checks the pyreals only: the stand-in has no weights and no pack-space limit, so ACE's 'too encumbered' and 'not enough pack space' refusals are not modelled");
-        SpendCoins(sink, (int)total);
+        if (vendor.CurrencyWcid == 0)
+        {
+            SpendCoins(sink, (int)total);
+        }
+        else
+        {
+            SpendCurrency(sink, vendor.CurrencyWcid, (int)total);
+        }
         var objects = new List<CreateObjectMsg>();
         foreach (var bought in created)
         {
@@ -542,9 +639,10 @@ internal sealed partial class StandInWorld
         }
 
         var schedule = _reducer.StandIn!;
+        var spent = vendor.CurrencyWcid == 0 ? 0u : (uint)total;
         schedule.At(_reducer.Clock.Now + BuyApproachLagSeconds, later =>
         {
-            SendApproach(later, vendor);
+            SendApproach(later, vendor, spent);
             UseDone(later);
         });
         schedule.At(_reducer.Clock.Now + BuyApproachLagSeconds + BuyObjectLagSeconds, later =>
@@ -628,6 +726,71 @@ internal sealed partial class StandInWorld
         }
     }
 
+    // --- the alternate currency (retail-gap S11) ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The stacks of <paramref name="wcid"/> the player holds in the main pack and the side packs (ACE <c>GetInventoryItemsOfWCID</c>), in pack order, with their sizes as the stand-in knows them.</summary>
+    private List<StandInPackEntry> CurrencyStacks(uint wcid)
+    {
+        var stacks = new List<StandInPackEntry>();
+        var inventory = _reducer.State.Self.Inventory;
+        void Add(IReadOnlyList<InventoryEntry> items)
+        {
+            foreach (var held in items)
+            {
+                if (TryEntry(held.Guid, out var entry) && entry.Wcid == wcid)
+                {
+                    stacks.Add(entry);
+                }
+            }
+        }
+
+        Add(inventory.Pack);
+        foreach (var pack in inventory.SidePacks)
+        {
+            Add(inventory.ItemsIn(pack.Guid));
+        }
+
+        return stacks;
+    }
+
+    /// <summary>How many of the currency <paramref name="wcid"/> the player holds (ACE <c>GetNumInventoryItemsOfWCID</c>).</summary>
+    private long HeldCurrency(uint wcid) => CurrencyStacks(wcid).Sum(static e => (long)Math.Max(e.Stack, 1));
+
+    /// <summary>
+    /// Spends <paramref name="amount"/> of the currency <paramref name="wcid"/> (<c>Player.SpendCurrency</c>, <c>TryConsumeFromInventoryWithNetworking</c> 149-166): a stack used up is 0024, another is reduced with a 0197 carrying its new Value (the
+    /// unit's times the size), then the burden 02CD; no CoinValue moves.
+    /// </summary>
+    private void SpendCurrency(IAcSessionSink sink, uint wcid, int amount)
+    {
+        var left = amount;
+        var unit = VendorCatalog.TryGetValue(wcid, out var item) ? item.Value : 0;
+        foreach (var entry in CurrencyStacks(wcid))
+        {
+            if (left <= 0)
+            {
+                break;
+            }
+
+            var size = Math.Max(entry.Stack, 1);
+            var take = Math.Min(left, size);
+            left -= take;
+            if (take == size)
+            {
+                RemoveEntry(entry.Guid);
+                AnswerLog.Add("0024");
+                sink.OnInventoryRemoveObject(Context(sink), new InventoryRemoveObjectMsg(entry.Guid));
+            }
+            else
+            {
+                SetEntry(entry with { Stack = size - take });
+                AnswerLog.Add("0197");
+                sink.OnSetStackSize(Context(sink), new SetStackSizeMsg(NextSequence(entry.Guid, StackSizeTag), entry.Guid, (uint)(size - take), unit * (uint)(size - take)));
+            }
+
+            BurdenNow(sink, 0);
+        }
+    }
+
     // --- a sale --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
     /// <summary>The Value of an item the player holds, the whole stack's: the world object's, else the catalogue's times the stack, else 0.</summary>
@@ -696,7 +859,8 @@ internal sealed partial class StandInWorld
             return;
         }
 
-        var payout = verified.Sum(e => BuyCost(ValueOf(e), ItemTypeOf(e)));
+        var payout = verified.Sum(e => BuyCost(ValueOf(e), ItemTypeOf(e), vendor.BuyRate));
+
         var stacks = new List<int>();
         for (var left = payout; left > 0; left -= (int)Math.Min(left, PyrealMaxStack))
         {

@@ -59,8 +59,14 @@ public sealed partial class PhysicsObj : IMotionInterpHost, IMoveToHost
     /// <param name="motionTable">Its motion table's player, or null for an object that does not animate.</param>
     /// <param name="scale">Its scale (retail <c>m_scale</c>).</param>
     public PhysicsObj(PhysicsWorld world, PhysicsSetup? setup, uint id = 0, IPhysicsWeenie? weenie = null, MotionPlayer? motionTable = null, float scale = 1f)
+        : this(world, setup, id, weenie, motionTable, scale, ghost: false)
+    {
+    }
+
+    private PhysicsObj(PhysicsWorld world, PhysicsSetup? setup, uint id, IPhysicsWeenie? weenie, MotionPlayer? motionTable, float scale, bool ghost)
     {
         ArgumentNullException.ThrowIfNull(world);
+        _ghost = ghost;
         World = world;
         Setup = setup;
         Id = id;
@@ -73,7 +79,11 @@ public sealed partial class PhysicsObj : IMotionInterpHost, IMoveToHost
             State |= PhysicsState.HasPhysicsBsp;
         }
 
-        world.Register(this);
+        if (!ghost)
+        {
+            world.Register(this);
+        }
+
         if (motionTable is not null)
         {
             MotionPlayer = motionTable;
@@ -198,7 +208,7 @@ public sealed partial class PhysicsObj : IMotionInterpHost, IMoveToHost
     public bool IsActive => (TransientState & TransientState.Active) != 0;
 
     /// <summary>The object is the world's player (retail <c>this == CPhysicsObj::player_object</c>).</summary>
-    public bool IsThePlayer => ReferenceEquals(World.Player, this);
+    public bool IsThePlayer => _ghost ? _ghostOfPlayer : ReferenceEquals(World.Player, this);
 
     /// <summary>The cells the object's shadows are in (retail <c>shadow_objects</c>), in the order they were found.</summary>
     public int ShadowCellCount => _shadowCount;

@@ -36,6 +36,32 @@ public sealed class PositionManager
     public bool IsFullyConstrained => Constraint?.IsFullyConstrained ?? false;
 
     /// <summary>
+    /// Makes this manager equal to <paramref name="source"/>: the interpolation, and the constraint and sticky managers the
+    /// source has made (the physics ghost's copy). <paramref name="host"/> is the object this manager belongs to.
+    /// </summary>
+    internal void CopyStateFrom(PositionManager source, IMoveToHost host)
+    {
+        Interpolation.CopyStateFrom(source.Interpolation);
+        if (source.Constraint is { } constraint)
+        {
+            (Constraint ??= new ConstraintManager()).CopyStateFrom(constraint);
+        }
+        else
+        {
+            Constraint = null;
+        }
+
+        if (source.Sticky is { } sticky)
+        {
+            (Sticky ??= new StickyManager(host)).CopyStateFrom(sticky);
+        }
+        else
+        {
+            Sticky = null;
+        }
+    }
+
+    /// <summary>
     /// Retail <c>CPhysicsObj::GetAutonomyBlipDistance</c> (0x0050EB70 / 0x0050F640): beyond this distance a new
     /// position blips instead of interpolating. Outdoors 100 m; in an EnvCell 25 m for the player and 20 m for others.
     /// </summary>

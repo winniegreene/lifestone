@@ -36,6 +36,29 @@ public sealed class PlayerMovementControllerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Each_call_into_the_body_is_reported_with_what_the_body_answered()
+    {
+        var (controller, _, _) = FlatController();
+        var calls = new List<BodyCommand>();
+        controller.BodyCommands = calls.Add;
+
+        controller.HandleCommand(MotionCommands.WalkForward, start: true);
+        controller.HandleCommand(MotionCommands.WalkForward, start: false);
+
+        // Taking control from the server stops completely, stops interpolating and sets the run key (off: neither held nor the default).
+        Assert.Equal([BodyCommandKind.StopCompletely, BodyCommandKind.StopInterpolating, BodyCommandKind.SetHoldRun], calls.Take(3).Select(c => c.Kind));
+        Assert.False(calls[2].Run);
+
+        // The key's start and its release, each with the parameters given and the body's own answer. The test's motion table has no turn or
+        // sidestep, so the stops of those answer NoMtableData.
+        var start = Assert.Single(calls, c => c.Kind == BodyCommandKind.DoMotion && c.Motion == MotionCommands.WalkForward);
+        Assert.Equal(WeenieError.None, start.Result);
+        Assert.True(start.Parameters.Autonomous);
+        Assert.Contains(calls, c => c.Kind == BodyCommandKind.StopMotion && c.Motion == MotionCommands.TurnRight && c.Result == WeenieError.NoMtableData);
+        Assert.Equal((BodyCommandKind.StopMotion, MotionCommands.WalkForward, WeenieError.None), (calls[^1].Kind, calls[^1].Motion, calls[^1].Result));
+    }
+
+    [Fact]
     public void The_first_key_takes_control_from_the_server_and_a_release_before_it_is_only_forgotten()
     {
         var (controller, sink, _) = FlatController();
@@ -172,6 +195,25 @@ public sealed class PlayerMovementControllerTests(ITestOutputHelper output)
         Assert.Equal(MotionCommands.RunForward, walker.Motion.Interpreted.ForwardCommand);
         walker.SetHoldRun(true);
         Assert.Equal(MotionCommands.WalkForward, walker.Motion.Interpreted.ForwardCommand);
+    }
+
+    [Fact]
+    public void The_run_option_changed_live_reapplies_the_run_key_at_once()
+    {
+        // ACCmdInterp::RecvNotice_PlayerOptionChanged (11.6096 0x0058C100): the motion's run key becomes the key XOR the new option.
+        var (controller, _, _) = FlatController(options: new MovementOptions { RunByDefault = true });
+        controller.HandleCommand(MotionCommands.WalkForward, start: true);
+        Assert.Equal(MotionCommands.RunForward, controller.Motion.Interpreted.ForwardCommand);
+
+        controller.SetRunByDefault(false); // no key held: walks
+        Assert.False(controller.RunByDefault);
+        Assert.Equal(MotionCommands.WalkForward, controller.Motion.Interpreted.ForwardCommand);
+        controller.SetHoldRun(true); // the run key held: runs
+        Assert.Equal(MotionCommands.RunForward, controller.Motion.Interpreted.ForwardCommand);
+        controller.SetRunByDefault(true); // the held key now walks
+        Assert.Equal(MotionCommands.WalkForward, controller.Motion.Interpreted.ForwardCommand);
+        controller.SetRunByDefault(true); // no change: nothing happens
+        Assert.True(controller.HoldRun);
     }
 
     [Fact]
@@ -427,6 +469,31 @@ public sealed class PlayerMovementControllerTests(ITestOutputHelper output)
         Assert.Equal(0u, controller.Motion.Raw.SideStepCommand);
         Assert.Equal(Kind.MoveToState, Assert.Single(sink.Calls).Kind);
         Assert.True(controller.Enabled);
+    }
+
+    [Fact]
+    public void The_first_person_turn_turns_the_body_to_the_heading_and_Escape_s_reads_follow_the_interpreter()
+    {
+        // CommandInterpreter::TurnToHeading (11.6096 0x006B54B0), IsStandingStill (0x006B4BE0) and the jump bar's pending flag (GetJumpPowerLevel 0x0056BD90), docs/retail-ui.md section 10.1.
+        var (controller, _, _) = FlatController();
+        var now = Run(controller, 0.3);
+        Assert.True(controller.IsStandingStill);
+        var start = controller.Position.HeadingDegrees;
+        var target = (float)((start + 40.0) % 360.0);
+
+        Assert.True(controller.TurnToHeading(target));
+        now = Run(controller, 2.0);
+        var reached = controller.Position.HeadingDegrees;
+        Assert.True(Math.Abs(Math.IEEERemainder(reached - target, 360.0)) < 1.0, $"heading {reached:0.0}, asked {target:0.0}");
+        Assert.True(controller.IsStandingStill); // the turn is over
+
+        controller.CommenceJump(now);
+        Assert.True(controller.JumpCharging);
+        controller.AbortJumpCharge();
+        Assert.False(controller.JumpCharging);
+
+        controller.Disable();
+        Assert.False(controller.TurnToHeading(target)); // only an active interpreter turns its player
     }
 
     [Fact]

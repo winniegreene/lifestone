@@ -38,11 +38,13 @@ public sealed partial class PlayChecks
             return;
         }
 
+        // Every page of the host has its controller now (the shell's own pages 3 and 10 are g6's); a page without one would open the "not in" message dialog.
         var registered = panels.RegisteredPages.ToArray();
+        var unbuilt = GamePanelHost.Pages.Where(p => host.KindOf(p.PanelId) != PanelPageKind.Built).Select(static p => p.PanelId).ToArray();
         Check(
-            "a-page-with-a-controller-is-built-and-the-others-say-not-in-m3",
-            GamePanelHost.Pages.All(p => host.KindOf(p.PanelId) == (registered.Contains(p.PanelId) || p.PanelId is 3 or 10 ? PanelPageKind.Built : PanelPageKind.NotInM3)),
-            $"controllers={panels.ControllerCount} pages_with_controllers=[{string.Join(", ", registered.OrderBy(static id => id))}]");
+            "every-page-of-the-panel-host-is-built",
+            unbuilt.Length == 0,
+            $"controllers={panels.ControllerCount} pages_with_controllers=[{string.Join(", ", registered.OrderBy(static id => id))}] not_built=[{string.Join(", ", unbuilt)}]");
 
         await PanelA1ChecksAsync(shell);
         await PanelA2ChecksAsync(shell);
@@ -52,6 +54,31 @@ public sealed partial class PlayChecks
         await PanelB3ChecksAsync(shell);
         await PanelC1ChecksAsync(shell);
         await PanelC2ChecksAsync(shell);
+        await PanelF1ChecksAsync(shell); // the map page (docs/retail-ui.md section 23.15)
+        await PanelS01ChecksAsync(shell); // retail-gap slice S01 (target-use)
+        await PanelS02ChecksAsync(shell); // retail-gap slice S02 (config-tab)
+        await PanelS03ChecksAsync(shell); // retail-gap slice S03 (keyboard-config)
+        await PanelS04ChecksAsync(shell); // retail-gap slice S04 (input-keys)
+        await PanelS05ChecksAsync(shell); // retail-gap slice S05 (chat-commands)
+        await PanelS06ChecksAsync(shell); // retail-gap slice S06 (chat-windows)
+        await PanelS07ChecksAsync(shell); // retail-gap slice S07 (allegiance)
+        await PanelS08ChecksAsync(shell); // retail-gap slice S08 (fellowship-friends)
+        await PanelS09ChecksAsync(shell); // retail-gap slice S09 (spells-shortcuts)
+        await PanelS10ChecksAsync(shell); // retail-gap slice S10 (inventory-stacks)
+        await PanelS11ChecksAsync(shell); // retail-gap slice S11 (vendor)
+        await PanelS12ChecksAsync(shell); // retail-gap slice S12 (books)
+        await PanelS13ChecksAsync(shell); // retail-gap slice S13 (salvage)
+        await PanelS14ChecksAsync(shell); // retail-gap slice S14 (trade)
+        await PanelS15ChecksAsync(shell); // retail-gap slice S15 (character-stats)
+        await PanelS16ChecksAsync(shell); // retail-gap slice S16 (paperdoll)
+        await PanelS17ChecksAsync(shell); // retail-gap slice S17 (examine)
+        await PanelS18ChecksAsync(shell); // retail-gap slice S18 (radar-windows)
+        await PanelS19ChecksAsync(shell); // retail-gap slice S19 (dialogs-misc)
+        await PanelS20ChecksAsync(shell); // retail-gap slice S20 (barber)
+        await PanelS21ChecksAsync(shell); // retail-gap slice S21 (support-pages)
+        await PanelS22ChecksAsync(shell); // retail-gap slice S22 (power-bar)
+        await PanelS23ChecksAsync(shell); // retail-gap slice S23 (option-effects)
+        await PanelS24ChecksAsync(shell); // retail-gap slice S24 (chess)
 
         if (_framesDirectory is not { } directory)
         {

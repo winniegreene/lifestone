@@ -161,7 +161,7 @@ public sealed partial class PhysicsObj
     public void LeaveWorld()
     {
         ReportCollisionEnd(forceEnd: true);
-        World.RemoveFromLostCell(this);
+        RemoveFromLostCell();
         PlacementPending = false;
         TransientState &= ~TransientState.Active;
         RemoveShadowsFromCells();
@@ -470,7 +470,7 @@ public sealed partial class PhysicsObj
     private void PrepareToEnterWorld()
     {
         UpdateTime = World.CurrentTime;
-        World.RemoveFromLostCell(this);
+        RemoveFromLostCell();
         PlacementPending = false;
         if ((State & PhysicsState.Static) == 0)
         {
@@ -485,15 +485,28 @@ public sealed partial class PhysicsObj
     private void PrepareToLeaveVisibility()
     {
         RemoveShadowsFromCells();
-        World.RemoveFromLostCell(this);
+        RemoveFromLostCell();
         PlacementPending = false;
         LeaveCell();
+    }
+
+    /// <summary>Retail <c>CObjectMaint::RemoveFromLostCell</c> for this object; a ghost is never in the world's lost cell.</summary>
+    private void RemoveFromLostCell()
+    {
+        if (!_ghost)
+        {
+            World.RemoveFromLostCell(this);
+        }
     }
 
     /// <summary>The lost cell (<c>CObjectMaint::GotoLostCell</c>) and inactive, as each retail caller does.</summary>
     private void GotoLostCell()
     {
-        World.GotoLostCell(this);
+        if (!_ghost)
+        {
+            World.GotoLostCell(this);
+        }
+
         PlacementPending = true;
         TransientState &= ~TransientState.Active;
     }
@@ -578,6 +591,11 @@ public sealed partial class PhysicsObj
             _shadowCells[i] = cells.CellAt(i);
         }
 
+        if (_ghost)
+        {
+            return; // a ghost is in no cell's list: nothing meets it
+        }
+
         for (var i = 0; i < _shadowCount; i++)
         {
             if (_shadowCells[i] is not null)
@@ -597,7 +615,11 @@ public sealed partial class PhysicsObj
         {
             if (_shadowCells[i] is not null)
             {
-                World.RemoveObjectShadow(_shadowIds[i], this);
+                if (!_ghost)
+                {
+                    World.RemoveObjectShadow(_shadowIds[i], this);
+                }
+
                 _shadowCells[i] = null;
             }
         }

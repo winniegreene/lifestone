@@ -1,5 +1,8 @@
 using System.Numerics;
 using Lifestone.Data.Animation;
+using Lifestone.Data.Physics;
+using Lifestone.Data.Physics.Primitives;
+using Lifestone.Data.Physics.Transitions;
 using Lifestone.Data.World;
 
 namespace Lifestone.Data.Motion;
@@ -13,15 +16,13 @@ namespace Lifestone.Data.Motion;
 public static class PositionFrames
 {
     private const double RadiansToDegrees = 57.29577951308232;
-    private const double DegreesToRadians = 0.0174532925199433;
-    private const double SmallLength = 0.00019999999;
 
     /// <summary>
     /// Retail <c>Position::get_offset</c>: the vector from <paramref name="from"/> to <paramref name="to"/>, in the axes
-    /// of <paramref name="from"/>'s landblock.
+    /// of <paramref name="from"/>'s landblock (<see cref="PhysicsPositions.GetOffset"/>, the one port of the client's
+    /// arithmetic).
     /// </summary>
-    public static Vector3 Offset(in CellFrame from, in CellFrame to) =>
-        LandDefs.GetBlockOffset(from.CellId, to.CellId) + to.Origin - from.Origin;
+    public static Vector3 Offset(in CellFrame from, in CellFrame to) => from.GetOffset(to);
 
     /// <summary>Retail <c>Position::distance</c> (0x005A94B0 / 0x005AA560): the length of <see cref="Offset"/>.</summary>
     public static float Distance(in CellFrame from, in CellFrame to)
@@ -48,21 +49,25 @@ public static class PositionFrames
     /// <summary>
     /// Retail <c>Position::heading</c> (0x005A9520 / 0x005AA5D0): the compass heading in degrees from
     /// <paramref name="from"/> towards <paramref name="to"/>, measured on the horizontal part of the offset (across
-    /// landblocks); 0 when that part is shorter than 0.0002. The decompile prints <c>atan2(x, y)</c>; the arguments are
-    /// read as <c>atan2(y, x)</c>, the order that makes north 0 and east 90 (as <see cref="Heading"/> and ACE do).
+    /// landblocks); 0 when that part is shorter than 0.0002. The client normalises the level offset as
+    /// <c>Vector3::normalize_check_small</c> does (one reciprocal, float components) and takes <c>atan2(y, x)</c> of the
+    /// floats, so north is 0 and east 90.
     /// </summary>
-    public static float HeadingTo(in CellFrame from, in CellFrame to)
+    public static float HeadingTo(in CellFrame from, in CellFrame to) => (float)HeadingToUnrounded(from, to);
+
+    /// <summary>
+    /// <see cref="HeadingTo"/> as the client's x87 hands it back (0x005AA5D0 returns <c>fmod</c>'s result on the FPU
+    /// stack), for the callers that add or subtract it before storing.
+    /// </summary>
+    public static double HeadingToUnrounded(in CellFrame from, in CellFrame to)
     {
-        var d = Offset(from, to);
-        double x = d.X;
-        double y = d.Y;
-        var length = Math.Sqrt((x * x) + (y * y));
-        if (length < SmallLength)
+        var level = Offset(from, to) with { Z = 0f };
+        if (VectorMath.NormalizeCheckSmall(ref level))
         {
-            return 0f;
+            return 0.0;
         }
 
-        return (float)((450.0 - (Math.Atan2(y / length, x / length) * RadiansToDegrees)) % 360.0);
+        return (450.0 - (Math.Atan2(level.Y, level.X) * RadiansToDegrees)) % 360.0;
     }
 
     /// <summary>
@@ -74,15 +79,18 @@ public static class PositionFrames
     /// </summary>
     public static float CylinderDistance(float r1, float h1, in CellFrame p1, float r2, float h2, in CellFrame p2)
     {
-        var reach = (double)(float)(Distance(p1, p2) - (r1 + r2));
+        // The client's x87: the length and the radii's sum at 53 bits, the reach stored; the gap at 53 bits.
+        var d = Offset(p1, p2);
+        var length = Math.Sqrt((((double)d.X * d.X) + ((double)d.Y * d.Y)) + ((double)d.Z * d.Z));
+        var reach = (double)(float)(length - ((double)r1 + r2));
         double gap;
         if (p1.Origin.Z <= p2.Origin.Z)
         {
-            gap = p2.Origin.Z - (double)(p1.Origin.Z + h1);
+            gap = p2.Origin.Z - ((double)p1.Origin.Z + h1);
         }
         else
         {
-            gap = p1.Origin.Z - (double)(p2.Origin.Z + h2);
+            gap = p1.Origin.Z - ((double)p2.Origin.Z + h2);
         }
 
         if (gap <= 0.0)
@@ -97,52 +105,31 @@ public static class PositionFrames
     /// Retail <c>Position::cylinder_distance_no_z</c> (0x005A98B0 / 0x005AA960): the distance between the origins less
     /// both radii (the offset's full length, despite the name).
     /// </summary>
-    public static float CylinderDistanceNoZ(float r1, in CellFrame p1, float r2, in CellFrame p2) => Distance(p1, p2) - (r1 + r2);
+    public static float CylinderDistanceNoZ(float r1, in CellFrame p1, float r2, in CellFrame p2) => (float)CylinderDistanceNoZUnrounded(r1, p1, r2, p2);
 
     /// <summary>
-    /// Retail <c>Frame::get_heading</c> (0x00535760 / 0x005364A0): the compass heading in degrees of the frame's forward
-    /// (+Y) axis, 0 = north, 90 = east: <c>fmod(450 − atan2(y, x) × 180/π, 360)</c> of that axis.
+    /// <see cref="CylinderDistanceNoZ"/> as the client's x87 hands it back (0x005AA960 returns it on the FPU stack): the
+    /// length and the radii's sum at 53 bits, for the callers that subtract from it before storing.
     /// </summary>
-    public static float Heading(Quaternion orientation)
+    public static double CylinderDistanceNoZUnrounded(float r1, in CellFrame p1, float r2, in CellFrame p2)
     {
-        var forward = Vector3.Transform(Vector3.UnitY, orientation);
-        return (float)((450.0 - (Math.Atan2(forward.Y, forward.X) * RadiansToDegrees)) % 360.0);
+        var d = Offset(p1, p2);
+        return Math.Sqrt((((double)d.X * d.X) + ((double)d.Y * d.Y)) + ((double)d.Z * d.Z)) - ((double)r1 + r2);
     }
 
     /// <summary>
-    /// Retail <c>Frame::set_heading</c> (0x00535E40 / 0x00536B80) through <c>Frame::set_vector_heading</c>: an
-    /// orientation whose forward axis has the compass heading <paramref name="degrees"/>, built as retail's Euler
-    /// rotation (order 0: about X by the pitch, then about Z by −heading; any roll is lost). The direction is
-    /// <c>(sin h, cos h, z)</c> with <c>z</c> the vertical part of <paramref name="orientation"/>'s forward axis, so a
-    /// level frame stays level and a pitched one comes out slightly flatter, as in retail. A degenerate direction keeps
-    /// <paramref name="orientation"/>.
+    /// Retail <c>Frame::get_heading</c> (0x00535760 / 0x005364A0) on a frame of <paramref name="orientation"/>: the compass
+    /// heading in degrees of its forward (+Y) axis, 0 = north, 90 = east (<see cref="RetailFrames.GetHeading"/>, the one
+    /// port of the client's arithmetic).
     /// </summary>
-    public static Quaternion WithHeading(Quaternion orientation, float degrees)
-    {
-        var forward = Vector3.Transform(Vector3.UnitY, orientation);
-        var radians = degrees * DegreesToRadians;
-        double x = (float)Math.Sin(radians);
-        double y = (float)Math.Cos(radians);
-        double z = forward.Z;
-        var length = Math.Sqrt((x * x) + (y * y) + (z * z));
-        if (length < SmallLength)
-        {
-            return orientation;
-        }
+    public static float Heading(Quaternion orientation) => RetailFrames.GetHeading(new AcFrame(Vector3.Zero, orientation));
 
-        x /= length;
-        y /= length;
-        z /= length;
-        var heading = (450.0 - (Math.Atan2(y, x) * RadiansToDegrees)) % 360.0;
-        var yaw = -heading * DegreesToRadians;
-        var pitch = Math.Asin(Math.Clamp(z, -1.0, 1.0));
-        var cy = Math.Cos(yaw * 0.5);
-        var sy = Math.Sin(yaw * 0.5);
-        var cp = Math.Cos(pitch * 0.5);
-        var sp = Math.Sin(pitch * 0.5);
-
-        // Rz(yaw) ⊗ Rx(pitch), Hamilton.
-        var q = new Quaternion((float)(cy * sp), (float)(sy * sp), (float)(sy * cp), (float)(cy * cp));
-        return AcFrame.SetRotate(q, orientation);
-    }
+    /// <summary>
+    /// Retail <c>Frame::set_heading</c> (0x00535E40 / 0x00536B80) on a frame of <paramref name="orientation"/>: the
+    /// orientation whose forward axis has the compass heading <paramref name="degrees"/>, with the forward axis's height
+    /// kept (<see cref="RetailHeadings.SetHeading"/>, the one port of the client's arithmetic); any roll is lost, and a
+    /// degenerate direction keeps <paramref name="orientation"/>.
+    /// </summary>
+    public static Quaternion WithHeading(Quaternion orientation, float degrees) =>
+        RetailHeadings.SetHeading(new AcFrame(Vector3.Zero, orientation), degrees).Orientation;
 }

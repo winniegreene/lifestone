@@ -301,6 +301,11 @@ public interface IInboundMessageHandler
     {
     }
 
+    /// <summary>GameEvent 0x01A8 MagicRemoveSpell (retail gap S09).</summary>
+    void OnMagicRemoveSpell(in InboundContext context, in GameEventHeader header, in MagicRemoveSpellEvent message)
+    {
+    }
+
     /// <summary>GameEvent 0x02C2 MagicUpdateEnchantment.</summary>
     void OnMagicUpdateEnchantment(in InboundContext context, in GameEventHeader header, in MagicUpdateEnchantmentEvent message)
     {
@@ -377,6 +382,43 @@ public interface IInboundMessageHandler
     {
     }
 
+    // Retail-gap S07 (allegiance): the allegiance events.
+
+    /// <summary>GameEvent 0x0020 AllegianceUpdate: the player's allegiance profile (retail-gap S07).</summary>
+    void OnAllegianceUpdate(in InboundContext context, in GameEventHeader header, AllegianceUpdateMsg message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0003 AllegianceUpdateAborted {u32 error} (retail-gap S07; ACE never sends it).</summary>
+    void OnAllegianceUpdateAborted(in InboundContext context, in GameEventHeader header, in AllegianceUpdateAbortedEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x01C8 AllegianceAllegianceUpdateDone {u32 error} (retail-gap S07).</summary>
+    void OnAllegianceUpdateDone(in InboundContext context, in GameEventHeader header, in AllegianceUpdateDoneEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x027A AllegianceLoginNotificationEvent {u32 member, u32 logged in} (retail-gap S07).</summary>
+    void OnAllegianceLoginNotification(in InboundContext context, in GameEventHeader header, in AllegianceLoginNotificationEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x027C AllegianceInfoResponse {u32 target, AllegianceProfile} (retail-gap S07).</summary>
+    void OnAllegianceInfoResponse(in InboundContext context, in GameEventHeader header, AllegianceInfoResponseMsg message)
+    {
+    }
+
+    /// <summary>GameEvent 0x01EA PingResponse, no payload: the answer to a PingRequest (the link status page times it).</summary>
+    void OnPingResponse(in InboundContext context, in GameEventHeader header)
+    {
+    }
+
+    /// <summary>GameEvent 0x02C9 to 0x02CC: a portal storm's stage (ACE sends them only from <c>/portalstorm</c>).</summary>
+    void OnPortalStorm(in InboundContext context, in GameEventHeader header, in PortalStormEvent storm)
+    {
+    }
+
     // M6 villa: the housing events (decoded even where nothing acts on them yet).
 
     /// <summary>GameEvent 0x021D HouseProfile: the guardian a Use opened and the dwelling's terms (M6 villa).</summary>
@@ -391,6 +433,11 @@ public interface IInboundMessageHandler
 
     /// <summary>GameEvent 0x0226 HouseStatus {u32 notice}: no house, or an eviction (M6 villa).</summary>
     void OnHouseStatus(in InboundContext context, in GameEventHeader header, in HouseStatusEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0075 StartBarber {16 u32}: the server seats the player at the barber (ACE <c>Player.StartBarber</c>).</summary>
+    void OnStartBarber(in InboundContext context, in GameEventHeader header, in StartBarberEvent message)
     {
     }
 
@@ -419,6 +466,166 @@ public interface IInboundMessageHandler
     {
     }
 
+    // Retail-gap S12: the books page's answers (docs/retail-ui.md section 23.19).
+
+    /// <summary>GameEvent 0x00B4 BookDataResponse: a book opened by a Use, or sent again for a BookData (retail-gap S12).</summary>
+    void OnBookData(in InboundContext context, in GameEventHeader header, BookDataMsg message)
+    {
+    }
+
+    /// <summary>GameEvent 0x00B5 BookModifyPageResponse (ACE sends success true whatever happened; retail drops it; retail-gap S12).</summary>
+    void OnBookModifyPageResponse(in InboundContext context, in GameEventHeader header, in BookPageAnswer message)
+    {
+    }
+
+    /// <summary>GameEvent 0x00B6 BookAddPageResponse: the page a BookAddPage appended (retail-gap S12).</summary>
+    void OnBookAddPageResponse(in InboundContext context, in GameEventHeader header, in BookPageAnswer message)
+    {
+    }
+
+    /// <summary>GameEvent 0x00B7 BookDeletePageResponse (retail's window ignores it; retail-gap S12).</summary>
+    void OnBookDeletePageResponse(in InboundContext context, in GameEventHeader header, in BookPageAnswer message)
+    {
+    }
+
+    /// <summary>GameEvent 0x00B8 BookPageDataResponse: one page's text, the answer to a BookPageData (retail-gap S12).</summary>
+    void OnBookPageData(in InboundContext context, in GameEventHeader header, BookPageDataMsg message)
+    {
+    }
+
+    // Chess (the mini-game page, page 9): the six game events (docs/protocol.md section 5.9).
+
+    /// <summary>GameEvent 0x0281 JoinGameResponse {u32 board, i32 team}: the team the player joined, -1 refused.</summary>
+    void OnChessJoinResponse(in InboundContext context, in GameEventHeader header, in ChessJoinResponseEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0282 StartGame {u32 board, i32 team}: the game began, and who moves first.</summary>
+    void OnChessStartGame(in InboundContext context, in GameEventHeader header, in ChessStartGameEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0283 MoveResponse {u32 board, i32 result}: the server's answer to the player's move.</summary>
+    void OnChessMoveResponse(in InboundContext context, in GameEventHeader header, in ChessMoveResponseEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0284 OpponentTurn {u32 board, i32 team, GameMoveData}: the opponent's move.</summary>
+    void OnChessOpponentTurn(in InboundContext context, in GameEventHeader header, in ChessOpponentTurnEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0285 OpponentStalemateState {u32 board, i32 team, i32 on}: the opponent offers or withdraws a stalemate.</summary>
+    void OnChessOpponentStalemate(in InboundContext context, in GameEventHeader header, in ChessOpponentStalemateEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x028C GameOver {u32 board, i32 winner}: the game ended.</summary>
+    void OnChessGameOver(in InboundContext context, in GameEventHeader header, in ChessGameOverEvent message)
+    {
+    }
+
+    // Quest page e1: the contract trackers.
+
+    // Retail-gap S08: the fellowship (docs/protocol.md section 5.8).
+
+    /// <summary>GameEvent 0x02BE FellowshipFullUpdate: the whole fellowship (retail-gap S08).</summary>
+    void OnFellowshipFullUpdate(in InboundContext context, in GameEventHeader header, FellowshipFullUpdateMsg message)
+    {
+    }
+
+    /// <summary>GameEvent 0x02C0 FellowshipUpdateFellow {u32 guid, fellow, u32 update type}: one fellow added or changed (retail-gap S08).</summary>
+    void OnFellowshipUpdateFellow(in InboundContext context, in GameEventHeader header, in FellowshipUpdateFellowEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x02BF FellowshipDisband (no payload; retail-gap S08).</summary>
+    void OnFellowshipDisband(in InboundContext context, in GameEventHeader header)
+    {
+    }
+
+    /// <summary>GameEvent 0x00A3 FellowshipQuit {u32 guid} (retail-gap S08).</summary>
+    void OnFellowshipQuit(in InboundContext context, in GameEventHeader header, in FellowshipMemberEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x00A4 FellowshipDismiss {u32 guid} (retail-gap S08).</summary>
+    void OnFellowshipDismiss(in InboundContext context, in GameEventHeader header, in FellowshipMemberEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x01C9 FellowUpdateDone or 0x01CA FellowStatsDone (<paramref name="eventType"/>; retail does nothing visible with them; retail-gap S08).</summary>
+    void OnFellowshipUpdateDone(in InboundContext context, in GameEventHeader header, uint eventType)
+    {
+    }
+
+    /// <summary>GameEvent 0x0314 SendClientContractTrackerTable: every contract the player holds (sent at world entry; quest page e1).</summary>
+    void OnContractTrackerTable(in InboundContext context, in GameEventHeader header, ContractTrackerTableMsg message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0315 SendClientContractTracker {tracker, u32 delete, u32 set as display}: one contract added, changed or removed (quest page e1).</summary>
+    void OnContractTracker(in InboundContext context, in GameEventHeader header, in ContractTrackerEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x02B4 SalvageOperationsResult: what a salvage (GameAction 0x027D) obtained, one event per skill.</summary>
+    void OnSalvageResults(in InboundContext context, in GameEventHeader header, SalvageResultsMsg message)
+    {
+    }
+
+    // Secure trade.
+
+    /// <summary>GameEvent 0x01FD RegisterTrade {initiator, partner, stamp}: a trade opened (retail <c>ClientTradeSystem::Handle_Trade__Recv_RegisterTrade</c> 0x0056EE00).</summary>
+    void OnRegisterTrade(in InboundContext context, in GameEventHeader header, in RegisterTradeEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x01FE OpenTrade {source} (ACE never sends it; retail's window has no handler).</summary>
+    void OnOpenTrade(in InboundContext context, in GameEventHeader header, in TradeSourceEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x01FF CloseTrade {reason}: the trade ended (retail <c>Handle_Trade__Recv_CloseTrade</c> 0x0056EBE0).</summary>
+    void OnCloseTrade(in InboundContext context, in GameEventHeader header, in CloseTradeEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0200 AddToTrade {item, side, slot}: an item joined one side's list.</summary>
+    void OnAddToTrade(in InboundContext context, in GameEventHeader header, in AddToTradeEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0201 RemoveFromTrade {item, side} (ACE never sends it).</summary>
+    void OnRemoveFromTrade(in InboundContext context, in GameEventHeader header, in RemoveFromTradeEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0202 AcceptTrade {source}: a side accepted (source 0 clears the receiver's own acceptance).</summary>
+    void OnAcceptTrade(in InboundContext context, in GameEventHeader header, in TradeSourceEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0203 DeclineTrade {source}: a side withdrew its acceptance.</summary>
+    void OnDeclineTrade(in InboundContext context, in GameEventHeader header, in TradeSourceEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0205 ResetTrade {source}: both lists emptied.</summary>
+    void OnResetTrade(in InboundContext context, in GameEventHeader header, in TradeSourceEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0207 TradeFailure {item, WeenieError}: an add was refused.</summary>
+    void OnTradeFailure(in InboundContext context, in GameEventHeader header, in TradeFailureEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0208 ClearTradeAcceptance (no payload): both acceptances and the window's lists cleared.</summary>
+    void OnClearTradeAcceptance(in InboundContext context, in GameEventHeader header)
+    {
+    }
+
     // M5 6 w1: the confirmation dialog, the login notices and the property updates.
 
     /// <summary>GameEvent 0x0274 CharacterConfirmationRequest {u32 type, u32 context, String16L text} (M5 6 w1).</summary>
@@ -436,12 +643,37 @@ public interface IInboundMessageHandler
     {
     }
 
-    /// <summary>GameEvent 0x0029 CharacterTitle (M5 6 w1; the login notice the reducer logs and ignores).</summary>
+    /// <summary>Message 0xF7DE TurbineChat, a room's line or the answer to the player's own (<see cref="TurbineChatCodec"/>).</summary>
+    void OnTurbineChat(in InboundContext context, TurbineChatMsg message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0147 ChannelBroadcast {u32 channel, String16L sender, String16L text}.</summary>
+    void OnChannelBroadcast(in InboundContext context, in GameEventHeader header, ChannelBroadcastEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x01C3 QueryAgeResponse {String16L target, String16L age}.</summary>
+    void OnQueryAgeResponse(in InboundContext context, in GameEventHeader header, QueryAgeResponseEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x01F4 SetSquelchDB.</summary>
+    void OnSetSquelchDb(in InboundContext context, in GameEventHeader header, SquelchDbEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0029 CharacterTitle (M5 6 w1): the title table the reducer keeps (retail-gap S15, the character titles tab).</summary>
     void OnCharacterTitle(in InboundContext context, in GameEventHeader header, CharacterTitleEvent message)
     {
     }
 
-    /// <summary>GameEvent 0x0021 FriendsListUpdate (M5 6 w1; the login notice the reducer logs and ignores).</summary>
+    /// <summary>GameEvent 0x002B AddOrSetCharacterTitle {u32 title, u32 set as display}: a title gained, or the display title changed (retail-gap S15).</summary>
+    void OnAddOrSetCharacterTitle(in InboundContext context, in GameEventHeader header, AddOrSetCharacterTitleEvent message)
+    {
+    }
+
+    /// <summary>GameEvent 0x0021 FriendsListUpdate (M5 6 w1; the friends tab's list).</summary>
     void OnFriendsListUpdate(in InboundContext context, in GameEventHeader header, FriendsListUpdateEvent message)
     {
     }

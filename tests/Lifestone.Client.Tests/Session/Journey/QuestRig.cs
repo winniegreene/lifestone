@@ -116,6 +116,16 @@ internal sealed class QuestRig
     /// <summary>M6 16 E2b: the live positions the rig's views answer with, or null: the session draws no bodies and the server's reports answer.</summary>
     public LivePositions? Live { get; set; }
 
+    /// <summary>The xp table the rig's views answer with (a dat test loads it), or null: none, as before.</summary>
+    public Lifestone.Data.CharacterCreation.XpTableData? XpTable { get; set; }
+
+    /// <summary>Her total experience property set to <paramref name="total"/> (Int64 1), with no reward line.</summary>
+    public void SetExperience(long total)
+    {
+        Experience = total;
+        R.Raw(AceWireWriters.PrivateUpdatePropertyInt64(++_int64, 1, Experience));
+    }
+
     /// <summary>M6 16 E2b: the session draws <paramref name="bodies"/> from here on (play mode's avatar set, scripted): a creature stands where its body is drawn.</summary>
     public void Draw(ILiveBodies bodies) => Live = new LivePositions(bodies, R.H.R.Clock);
 
@@ -412,6 +422,8 @@ internal sealed class QuestRig
         public LinkStats Link => default;
 
         public LivePositions Live => owner.Live ?? LivePositions.ReportsOnly; // read at each ask: a test draws bodies in the middle of a step
+
+        public Lifestone.Data.CharacterCreation.XpTableData? XpTable => owner.XpTable;
     }
 
     /// <summary>The travel seam: each request moves the body to its point (an object goal: one metre beside the object) and arrives.</summary>

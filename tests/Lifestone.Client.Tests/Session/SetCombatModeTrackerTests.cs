@@ -20,14 +20,14 @@ public sealed class SetCombatModeTrackerTests
     public void A_melee_mode_with_a_wand_wielded_is_Refused_names_the_wand_and_sends_nothing()
     {
         var r = Rig(WieldedSetups.Wand);
-        var sent = r.H.Net.Sends.Count; // the session's own status probe is already out: the change adds nothing
+        var sent = r.H.Net.SendsBesidesTheSetupQuery; // the session's own status probe is already out: the change adds nothing
         var change = r.Api.SetCombatMode(CombatMode.Melee, ActionSource.Host);
         r.Tick();
 
         Assert.Equal(ActionOutcomeKind.Refused, change.Outcome!.Value.Kind);
         Assert.Contains("Wand of Flame", change.Outcome.Value.Detail, StringComparison.Ordinal);
         Assert.Empty(r.H.Net.Of(FakeSendKind.ChangeCombatMode));
-        Assert.Equal(sent, r.H.Net.Sends.Count);
+        Assert.Equal(sent, r.H.Net.SendsBesidesTheSetupQuery);
     }
 
     [Fact]

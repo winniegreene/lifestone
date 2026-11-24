@@ -21,7 +21,7 @@ namespace Lifestone.Game.Player;
 /// <remarks>
 /// <para>Main thread. The view size is the retail UI's logical size, because the mouse is reported in logical UI pixels and the selection rectangle is
 /// drawn in them; the world fills the window, so the aspect is the window's (<c>GameViewRect</c>, D40).</para>
-/// <para><b>What can be picked:</b> every avatar the layer drew in the last frame, except the player (a hidden or undrawn object, an object in a cell not in
+/// <para><b>What can be picked:</b> every avatar drawn in the last frame, the player's figure in third person included (a hidden or undrawn object, an object in a cell not in
 /// view and a wielded or parented one are not drawn on their own), and of those the parts that were drawn (a GfxObj, translucency below 1) at the pose
 /// and level of detail they were drawn with (<see cref="AvatarFrame"/>). The ray is moved into AC axes (render space is the AC axes permuted, relative to
 /// the render origin), where the part frames and the GfxObj meshes already are. The test runs at the click against the last drawn frame; retail tests in
@@ -86,7 +86,10 @@ public sealed class WorldPicking : ISelectionProjector
         return true;
     }
 
-    /// <summary>The nearest drawn object (not the player) under the window point (<paramref name="x"/>, <paramref name="y"/>) in logical UI pixels.</summary>
+    /// <summary>
+    /// The nearest drawn object under the window point (<paramref name="x"/>, <paramref name="y"/>) in logical UI pixels, the player's own figure included. A click and the pointer's hover search both use it:
+    /// <c>SmartBox::find_object</c> (11.6096 0x00451CA0) always asks <c>Render::set_selection_cursor</c> (0x0054C360) for the polygon test.
+    /// </summary>
     public bool TryPick(float x, float y, out uint guid)
     {
         guid = 0;
@@ -98,7 +101,7 @@ public sealed class WorldPicking : ISelectionProjector
         var count = CollectParts(avatars, _layer());
         var ray = view.Ray(x, y);
         var acRay = new PickRay(ToAc(ray.Origin), ToAc(ray.Direction));
-        if (RayPicking.Pick(acRay, _parts.AsSpan(0, count), _shapes, avatars.PlayerGuid, retailRules: RetailRules) is { } hit)
+        if (RayPicking.Pick(acRay, _parts.AsSpan(0, count), _shapes, excludeGuid: 0, polygons: true, retailRules: RetailRules) is { } hit)
         {
             guid = hit.Guid;
             return true;
@@ -116,7 +119,8 @@ public sealed class WorldPicking : ISelectionProjector
         var count = 0;
         foreach (var draw in frame.Avatars)
         {
-            if (draw.IsPlayer || !draw.Visible || !avatars.TryGet(draw.Guid, out var avatar) || !IsPickable(avatar, layer))
+            // CPhysicsPart::Draw (0x0050E270) marks every drawn part of an object with an id for the selection test, the player's too; first person draws no body (Visible false).
+            if (!draw.Visible || !avatars.TryGet(draw.Guid, out var avatar) || !IsPickable(avatar, layer))
             {
                 continue;
             }

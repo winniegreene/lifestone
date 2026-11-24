@@ -26,7 +26,7 @@ internal sealed partial class StandInWorld
     internal IReadOnlyDictionary<uint, (string Text, string Scribe)> Inscriptions => _inscriptions;
 
     /// <summary>True when the stocked item <paramref name="guid"/> is inscribable (ObjectDescriptionFlags 0x2): the stand-in's magic items are, as ACE's loot is.</summary>
-    internal bool IsInscribable(uint guid) => _magicItems.ContainsKey(guid);
+    internal bool IsInscribable(uint guid) => _magicItems.ContainsKey(guid) || TryBook(guid, out _); // retail-gap S12: a stand-in book is inscribable (Book 364's PropertyBool 22)
 
     /// <summary>
     /// A SetInscription (0x00BF; ACE <c>Player_Inventory.HandleActionSetInscription</c> 3634ff, @95ef426d): an inscribable item the player holds, uninscribed or inscribed by this character, takes the text and the player's name as
@@ -54,6 +54,9 @@ internal sealed partial class StandInWorld
 
     /// <summary>Test lever (M5 7 D137): the next appraisal of a creature fails as ACE's failed roll does (success 0, the profile's health alone).</summary>
     internal bool FailNextCreatureAppraisal { get; set; }
+
+    /// <summary>Test lever (the examine re-ask's play check): the next creature appraisal answers this health, then the lever clears, so a check sees a re-ask's answer reach the window.</summary>
+    internal uint? NextCreatureHealth { get; set; }
 
     /// <summary>Every appraisal the stand-in has answered, in order (tests).</summary>
     internal List<IdentifyResponseMsg> Appraised { get; } = [];
@@ -102,18 +105,24 @@ internal sealed partial class StandInWorld
         ImmutableDictionary<uint, uint>? dids = null,
         AppraisalCreatureProfile? creature = null,
         AppraisalArmorLevels? levels = null,
-        ImmutableArray<uint> spells = default)
+        ImmutableArray<uint> spells = default,
+        ImmutableDictionary<uint, long>? int64s = null,
+        ImmutableDictionary<uint, bool>? bools = null)
     {
         spells = spells.IsDefault ? [] : spells;
         ints ??= ImmutableDictionary<uint, int>.Empty;
         floats ??= ImmutableDictionary<uint, double>.Empty;
         strings ??= ImmutableDictionary<uint, string>.Empty;
         dids ??= ImmutableDictionary<uint, uint>.Empty;
+        int64s ??= ImmutableDictionary<uint, long>.Empty;
+        bools ??= ImmutableDictionary<uint, bool>.Empty;
         var flags = IdentifyResponseFlags.None; // AppraiseInfo.BuildFlags: a section is announced when it is not empty
         flags |= ints.IsEmpty ? 0 : IdentifyResponseFlags.IntStatsTable;
         flags |= floats.IsEmpty ? 0 : IdentifyResponseFlags.FloatStatsTable;
         flags |= strings.IsEmpty ? 0 : IdentifyResponseFlags.StringStatsTable;
         flags |= dids.IsEmpty ? 0 : IdentifyResponseFlags.DidStatsTable;
+        flags |= int64s.IsEmpty ? 0 : IdentifyResponseFlags.Int64StatsTable;
+        flags |= bools.IsEmpty ? 0 : IdentifyResponseFlags.BoolStatsTable;
         flags |= spells.IsEmpty ? 0 : IdentifyResponseFlags.SpellBook;
         flags |= creature is null ? 0 : IdentifyResponseFlags.CreatureProfile;
         flags |= levels is null ? 0 : IdentifyResponseFlags.ArmorLevels;
@@ -122,8 +131,8 @@ internal sealed partial class StandInWorld
             flags,
             success,
             ints,
-            ImmutableDictionary<uint, long>.Empty,
-            ImmutableDictionary<uint, bool>.Empty,
+            int64s,
+            bools,
             floats,
             strings,
             dids,
@@ -150,6 +159,7 @@ internal sealed partial class StandInWorld
         var thelnoth = vendor.Guid == ThelnothGuid;
         var attributes = thelnoth ? new uint[] { 20, 60, 60, 75, 90, 65 } : [20, 60, 65, 60, 30, 20];
         var health = (thelnoth ? 55u : 0u) + (attributes[1] / 2);
+        var maxHealth = health;
         var stamina = (thelnoth ? 60u : 0u) + attributes[1];
         var mana = (thelnoth ? 40u : 0u) + attributes[5];
         if (FailNextCreatureAppraisal)
@@ -160,7 +170,13 @@ internal sealed partial class StandInWorld
             return Appraisal(vendor.Guid, false, failedInts, strings: ImmutableDictionary<uint, string>.Empty.Add(1, vendor.Name), creature: new AppraisalCreatureProfile(0, health * 3 / 4, health, null, null, null, null, null, null, null, null, null, null, null, null));
         }
 
-        var profile = new AppraisalCreatureProfile(ShowAttributes, health, health, attributes[0], attributes[1], attributes[2], attributes[3], attributes[4], attributes[5], stamina, mana, stamina, mana, null, null);
+        if (NextCreatureHealth is { } next)
+        {
+            NextCreatureHealth = null;
+            health = Math.Min(next, health); // the current health; the maximum stays the database's
+        }
+
+        var profile = new AppraisalCreatureProfile(ShowAttributes, health, maxHealth, attributes[0], attributes[1], attributes[2], attributes[3], attributes[4], attributes[5], stamina, mana, stamina, mana, null, null);
         var ints = ImmutableDictionary<uint, int>.Empty
             .Add(1, (int)CreatureItemType).Add(2, 31).Add(8, 120).Add(25, thelnoth ? 8 : 5).Add(133, 4).Add(134, 16);
         var floats = ImmutableDictionary<uint, double>.Empty.Add(54, thelnoth ? 3.0 : 5.0);
@@ -233,6 +249,9 @@ internal sealed partial class StandInWorld
         }
 
         var floats = desc.WeenieClassId is HandyKitWcid or 629 ? ImmutableDictionary<uint, double>.Empty.Add(100, 1.0) : ImmutableDictionary<uint, double>.Empty;
+
+        // Inscription and ScribeName are assessed strings, so ACE's appraisal of any item carries them (AppraiseInfo.BuildProperties, PropertyString 7 [AssessmentProperty]).
+        var strings = _inscriptions.TryGetValue(guid, out var inscription) ? ImmutableDictionary<uint, string>.Empty.Add(7, inscription.Text).Add(8, inscription.Scribe) : ImmutableDictionary<uint, string>.Empty;
         if (_magicItems.TryGetValue(guid, out var magic))
         {
             ints = ints.SetItem(19, magic.Value).SetItem(105, magic.Workmanship).SetItem(106, magic.Spellcraft).SetItem(107, magic.Mana).SetItem(108, magic.MaxMana).SetItem(109, magic.ArcaneLore);
@@ -241,11 +260,20 @@ internal sealed partial class StandInWorld
                 ints = ints.SetItem(id, extra); // the check's wield requirements and activation heritage (M5 7 D137)
             }
 
-            var strings = _inscriptions.TryGetValue(guid, out var inscription) ? ImmutableDictionary<uint, string>.Empty.Add(7, inscription.Text).Add(8, inscription.Scribe) : null;
-            return Appraisal(guid, true, ints, floats, strings, spells: magic.Spells);
+            foreach (var (id, extra) in magic.ExtraFloats ?? ImmutableDictionary<uint, double>.Empty)
+            {
+                floats = floats.SetItem(id, extra);
+            }
+
+            foreach (var (id, extra) in magic.ExtraStrings ?? ImmutableDictionary<uint, string>.Empty)
+            {
+                strings = strings.SetItem(id, extra);
+            }
+
+            return Appraisal(guid, true, ints, floats, strings, magic.ExtraDids, spells: magic.Spells, int64s: magic.ExtraInt64s, bools: magic.ExtraBools);
         }
 
-        return Appraisal(guid, true, ints, floats);
+        return Appraisal(guid, true, ints, floats, strings);
     }
 }
 
@@ -254,4 +282,19 @@ public sealed record StandInMagicItem(ImmutableArray<uint> Spells, int ArcaneLor
 {
     /// <summary>More PropertyInts the appraisal carries (M5 7 D137: the wield requirements and the activation heritage of the offline frames), or null.</summary>
     public ImmutableDictionary<uint, int>? ExtraInts { get; init; }
+
+    /// <summary>More PropertyFloats (the examine words' check item), or null.</summary>
+    public ImmutableDictionary<uint, double>? ExtraFloats { get; init; }
+
+    /// <summary>More PropertyBools, or null.</summary>
+    public ImmutableDictionary<uint, bool>? ExtraBools { get; init; }
+
+    /// <summary>More PropertyStrings, or null.</summary>
+    public ImmutableDictionary<uint, string>? ExtraStrings { get; init; }
+
+    /// <summary>More PropertyInt64s, or null.</summary>
+    public ImmutableDictionary<uint, long>? ExtraInt64s { get; init; }
+
+    /// <summary>More PropertyDataIds, or null.</summary>
+    public ImmutableDictionary<uint, uint>? ExtraDids { get; init; }
 }

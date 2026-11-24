@@ -18,7 +18,9 @@ namespace Lifestone.Client.Session.Grounds;
 /// sees that brings one of its dead slots back (a create of the slot's wcid in the slot's cell, inside the slot's window: at or after its death plus the delay and at most one tick later); until a phase is seen, the due time is
 /// the death plus the delay plus one tick, the latest the generator can be, named "phase unknown". A create of a standing slot's wcid (the player coming into sight of it) teaches no phase: those arrive at the teleport,
 /// not at a tick.</para>
-/// <para><b>Standing again</b>: a create of a dead slot's wcid in its cell at or after its death plus its delay makes the earliest-dead such slot standing (a creature seen again), inside its window or after it.</para>
+/// <para><b>Standing again</b>: a create of a dead slot's wcid in its cell at or after its death plus its delay makes the earliest-dead such slot standing (a creature seen again), inside its window or after it. <b>By ACE's rule</b>
+/// (<see cref="Expire"/>, <c>m6-respawn-ace-rule</c>): a dead slot is back at its due time whether or not its create was seen, since ACE's generator creates every available slot at its tick and sends the create only to a player
+/// whose view holds the cell. <b>The reload</b> (<see cref="Reloaded"/>, <c>m6-respawn-reload</c>): after ACE's unload of a landblock with no player in it, every slot stands anew, with new guids and a new tick phase.</para>
 /// <para><b>The seed</b> (F4): a creature that stands in a slot's cell when the schedule is made, or when the fight starts, was created before the schedule existed, so no create reached it. <see cref="Seed(WorldObjectTable, double)"/> takes every living
 /// creature of the object table whose wcid is a slot's and that stands in a slot's cell as that slot's creature, by the rule a create uses (<see cref="Created"/>), so its kill pairs by its spawn wherever it dies; a creature first seen
 /// elsewhere is left to the named fallback. The seed allocates once, when it is made; nothing per frame.</para>
@@ -31,11 +33,17 @@ namespace Lifestone.Client.Session.Grounds;
 /// </remarks>
 public sealed class RespawnSchedule
 {
-    /// <summary>A create this many seconds before a slot's death plus its delay still brings it back (the server's clock and the session's differ by the latency).</summary>
+    /// <summary>
+    /// A create this many seconds before a slot's death plus its delay still brings it back (the server's clock and the session's differ by the latency); and <see cref="Expire"/> takes a dead slot as back by ACE's rule this long
+    /// after its due time, so a create sent at the generator's tick reaches the session first when her view holds the slot's cell.
+    /// </summary>
     public const double CreateEarlySlackSeconds = 1.0;
 
-    /// <summary>A dead slot this long past its due time with no create seen is taken as standing by <see cref="Expire"/> (Lifestone's own; <c>TODO(ground-respawn-unseen)</c>).</summary>
-    public const double UnseenGraceSeconds = 60.0;
+    /// <summary>
+    /// <c>m6-respawn-reload</c>: ACE unloads a landblock that has had no player in it for its <c>Landblock.UnloadInterval</c> (5 minutes), at its first heartbeat after that (<c>heartbeatInterval</c>, 5 s): Landblock.cs 97-99, 110-118
+    /// and 532-549 @95ef426d. Its next load creates every generator's creatures anew: new guids, every slot standing, the regeneration ticks begun again. A feed gap longer than this is taken as a reload (<see cref="Reloaded"/>).
+    /// </summary>
+    public const double UnloadSeconds = 300.0 + 5.0;
 
     /// <summary>F5: a slot's cell must be in view this long, with no living creature of its own, before <see cref="Look"/> takes it as seen empty (Lifestone's own: ACE needs a moment to send the creates of newly visible cells).</summary>
     public const double SeenEmptySettleSeconds = 2.0;
@@ -109,9 +117,26 @@ public sealed class RespawnSchedule
     public int Seeded { get; private set; }
 
     /// <summary>
+    /// <c>m6-respawn-create-cell</c>: the cell of <paramref name="o"/>'s own create, the CreateObject ACE sent when it came into her view (<see cref="WorldObject.Created"/>'s position; a create that carried none: where it stands now).
+    /// ACE creates a slot's creature at its link's own place (the Barracks' generator 7924 creates at its specific place: <c>where_Create</c> 4, a read-only SELECT of weenie_properties_generator), and sends its create to a player
+    /// whose visible cells hold it (<c>PhysicsObj.handle_visible_cells</c> into <c>ObjectMaint.AddVisibleObjects</c>, PhysicsObj.cs 2727-2772 @95ef426d). So a creature seen created in a slot's cell is that slot's, whenever the schedule hears
+    /// of the create: in the fight's own create, at the fight's seed, or at its kill. Allocates nothing.
+    /// </summary>
+    /// <param name="o">The creature.</param>
+    public static uint CreateCellOf(WorldObject o)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        return o.Created.Physics.Position is { CellId: not 0 } created ? created.CellId : o.Position?.CellId ?? 0;
+    }
+
+    /// <summary>The session clock of <paramref name="o"/>'s own create (<see cref="WorldObject.CreatedAt"/>), else <paramref name="now"/>.</summary>
+    private static double CreateTimeOf(WorldObject o, double now) => double.IsFinite(o.CreatedAt) && o.CreatedAt <= now ? o.CreatedAt : now;
+
+    /// <summary>
     /// F4: seeds the schedule from the creatures the session already knows (the fight's start, or a schedule made with the object table): every living creature in <paramref name="objects"/> whose wcid is a slot's is offered as a create in
-    /// the cell it stands in (<see cref="Created"/>, in guid order, so the same table always seeds the same way), so one that stands in a slot's cell is that slot's creature and its kill pairs by its spawn, wherever it dies. A creature
-    /// that stands in no slot's cell stays for the named fallback; a dead one (health 0, or the Dead motion) is skipped. Allocates once, here.
+    /// the cell of its own create (<see cref="CreateCellOf"/>, <c>m6-respawn-create-cell</c>; before, the cell it stands in now, which a creature that chased her has left) at the moment of that create (<see cref="Created"/>, in guid order,
+    /// so the same table always seeds the same way), so one created in a slot's cell is that slot's creature and its kill pairs by its spawn, wherever it dies. One created in no slot's cell stays for the named fallback; a dead one (health 0,
+    /// or the Dead motion) is skipped; one remembered already is counted as such. Allocates once, here.
     /// </summary>
     /// <param name="objects">The session's object table.</param>
     /// <param name="now">The session clock.</param>
@@ -124,33 +149,48 @@ public sealed class RespawnSchedule
             return 0;
         }
 
-        var known = new List<(uint Wcid, uint Cell, uint Guid)>();
+        var known = new List<(uint Wcid, uint Cell, uint Guid, double At)>();
         foreach (var o in objects.All)
         {
-            if (o.Position is { } at && IsSlotWcid(o.Weenie.WeenieClassId) && Living(o))
+            if (o.Position is not null && IsSlotWcid(o.Weenie.WeenieClassId) && Living(o))
             {
-                known.Add((o.Weenie.WeenieClassId, at.CellId, o.Guid));
+                known.Add((o.Weenie.WeenieClassId, CreateCellOf(o), o.Guid, CreateTimeOf(o, now)));
             }
         }
 
         known.Sort(static (a, b) => a.Guid.CompareTo(b.Guid));
-        return Seed(known, now);
+        return SeedAt(known, now);
     }
 
-    /// <summary>F4: the seed over creatures given as (wcid, cell, guid), in the order given (see <see cref="Seed(WorldObjectTable, double)"/>).</summary>
+    /// <summary>F4: the seed over creatures given as (wcid, cell, guid), each created in that cell at <paramref name="now"/>, in the order given (see <see cref="Seed(WorldObjectTable, double)"/>).</summary>
     /// <param name="known">The creatures already known.</param>
     /// <param name="now">The session clock.</param>
     /// <returns>How many creatures were remembered for a slot.</returns>
     public int Seed(IReadOnlyList<(uint Wcid, uint Cell, uint Guid)> known, double now)
     {
         ArgumentNullException.ThrowIfNull(known);
-        var claimed = 0;
+        var at = new List<(uint Wcid, uint Cell, uint Guid, double At)>(known.Count);
+        foreach (var (wcid, cell, guid) in known)
+        {
+            at.Add((wcid, cell, guid, now));
+        }
+
+        return SeedAt(at, now);
+    }
+
+    private int SeedAt(List<(uint Wcid, uint Cell, uint Guid, double At)> known, double now)
+    {
+        var (claimed, remembered) = (0, 0);
         for (var k = 0; k < known.Count; k++)
         {
-            var (wcid, cell, guid) = known[k];
-            if (guid != 0 && !_slotOfGuid.ContainsKey(guid))
+            var (wcid, cell, guid, at) = known[k];
+            if (guid != 0 && _slotOfGuid.ContainsKey(guid))
             {
-                Created(wcid, cell, now, guid);
+                remembered++;
+            }
+            else if (guid != 0)
+            {
+                Created(wcid, cell, at, guid);
                 if (_slotOfGuid.ContainsKey(guid))
                 {
                     claimed++;
@@ -161,10 +201,44 @@ public sealed class RespawnSchedule
         Seeded += claimed;
         if (_slots.Length > 0)
         {
-            _log.Info(LogCategory, $"respawn: seeded from the creatures already known: {known.Count} of a slot's wcid, {claimed} standing in a slot's cell and remembered for their slots (their kills pair by their spawn); the other {known.Count - claimed} are left to the cell fallback");
+            _log.Info(
+                LogCategory,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"respawn: seeded from the creatures already known at {now:0.0} s: {known.Count} of a slot's wcid, {remembered} remembered for their slots already, {claimed} created in a slot's cell and remembered now (their kills pair by their spawn; m6-respawn-create-cell); the other {known.Count - claimed - remembered} are left to the cell fallback"));
         }
 
         return claimed;
+    }
+
+    /// <summary>The kills whose creature the schedule had not heard created, paired by its own create's cell read from the object table at the kill (<see cref="LateCreate"/>).</summary>
+    public int LateCreates { get; private set; }
+
+    /// <summary>
+    /// <c>m6-respawn-create-cell</c>: the create of <paramref name="o"/> that the schedule did not hear (it came while no fight fed the tour: a buff pass, a loot or a keeper's fight-back in the ground), offered now with its own
+    /// cell and time (<see cref="CreateCellOf"/>), before its kill is paired. A guid remembered already changes nothing. Returns the slot it is remembered for, or -1.
+    /// </summary>
+    /// <param name="o">The creature, from the session's object table.</param>
+    /// <param name="now">The session clock.</param>
+    public int LateCreate(WorldObject o, double now)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        if (o.Guid == 0 || _slotOfGuid.ContainsKey(o.Guid) || !IsSlotWcid(o.Weenie.WeenieClassId))
+        {
+            return SlotOfGuid(o.Guid);
+        }
+
+        var cell = CreateCellOf(o);
+        var at = CreateTimeOf(o, now);
+        Created(o.Weenie.WeenieClassId, cell, at, o.Guid);
+        var slot = SlotOfGuid(o.Guid);
+        if (slot >= 0)
+        {
+            LateCreates++;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"respawn: 0x{o.Guid:X8}'s create in 0x{cell:X8} at {at:0.0} s was not heard by the schedule (no fight fed it then); its own create's cell makes it slot {slot}'s creature (m6-respawn-create-cell)"));
+        }
+
+        return slot;
     }
 
     private bool IsSlotWcid(uint wcid)
@@ -359,7 +433,7 @@ public sealed class RespawnSchedule
                 _inViewSince[i] = now;
             }
 
-            if (!double.IsNaN(_deathAt[i]) || now - _inViewSince[i] < SeenEmptySettleSeconds || HasOwnCreature(i, objects))
+            if (!double.IsNaN(_deathAt[i]) || now - _inViewSince[i] < SeenEmptySettleSeconds || HasOwnCreature(i, objects) || DyingOwn(i, objects))
             {
                 continue;
             }
@@ -400,25 +474,44 @@ public sealed class RespawnSchedule
         return false;
     }
 
+    /// <summary>
+    /// <c>m6-respawn-kill-race</c> (run 11, 2026-11-21 14:49:34.194-.199 UTC: slot 44 was "seen empty" in the frame its creature 0x80003FFC died, and the kill notice 5 ms later "pairs with no standing slot"; 56 of the run's 66 unpaired
+    /// kills came so, each within 50 ms of a seen-empty line, and 152 of run 9's 194): slot <paramref name="i"/>'s remembered creature is in the object table and dead in the read model, so its kill notice is on its way and pairs the
+    /// slot by its spawn. Such a slot is not seen empty. Allocates nothing.
+    /// </summary>
+    private bool DyingOwn(int i, WorldObjectTable objects) => _guidOfSlot[i] != 0 && objects.TryGet(_guidOfSlot[i], out var own) && !Living(own);
+
     /// <summary>True for a creature that is not dead in the read model (health above 0 or unknown, and not the Dead motion).</summary>
     private static bool Living(WorldObject o) => o.Health is not <= 0f && o.Motion is not { Forward: WorldObjectTable.DeadMotionLowWord };
 
     /// <summary>
-    /// <c>TODO(ground-respawn-unseen)</c>: a dead slot more than <see cref="UnseenGraceSeconds"/> past its due time whose create the schedule never saw (out of sight, or a create the fight missed) is taken as standing,
-    /// logged once per slot, so a tour does not wait for or turn back to a slot that is long back. Called by the tour before each choice; allocates nothing unless a slot expires.
+    /// <c>m6-respawn-ace-rule</c> (closes <c>TODO(ground-respawn-unseen)</c>, which took a slot as standing 60 s past its due time, a grace of Lifestone's own): a dead slot is back at its due time by ACE's own rule, whether or not its
+    /// create reached the session. ACE frees a slot's profile when its creature is destroyed at the end of its Dead motion (<c>Creature.Die</c>, Creature_Death.cs 94-138 @95ef426d) and makes it available again its delay later
+    /// (<c>GeneratorProfile.NotifyGenerator</c> sets <c>NextAvailable</c>, GeneratorProfile.cs 526-564; <c>IsAvailable</c>, 120-125). Every <c>RegenerationInterval</c> (<c>WorldObject.GeneratorRegeneration</c>, WorldObject_Tick.cs
+    /// 125-137) the generator's <c>SelectAProfile</c> enqueues every available profile of probability -1 in one pass and <c>ProcessQueue</c> creates them at once (WorldObject_Generators.cs 108-171, 655-692; GeneratorProfile.cs 154-229).
+    /// The create reaches her only when her visible cells hold the slot's cell (<see cref="CreateCellOf"/>), so a create not seen is the rule, not a fault: the slot's cell was out of her view. A dead slot is taken as back
+    /// <see cref="CreateEarlySlackSeconds"/> after <see cref="DueAt"/> (the tick of the learned phase, or the latest tick while the phase is unknown), logged once per slot; <paramref name="back"/>, when given, receives each such
+    /// slot's cell (the tour looks at it again). Called by the tour before each choice; allocates nothing unless a slot comes back.
     /// </summary>
     /// <param name="now">The session clock.</param>
-    /// <returns>How many slots were taken as standing.</returns>
-    public int Expire(double now)
+    /// <param name="back">Receives the cell of each slot taken as back, or null.</param>
+    /// <returns>How many slots were taken as back.</returns>
+    public int Expire(double now, ICollection<uint>? back = null)
     {
         var n = 0;
         for (var i = 0; i < _slots.Length; i++)
         {
-            if (!double.IsNaN(_deathAt[i]) && now > DueAt(i) + UnseenGraceSeconds)
+            if (!double.IsNaN(_deathAt[i]) && now >= DueAt(i) + CreateEarlySlackSeconds)
             {
-                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"respawn: slot {i} (wcid {_slots[i].Wcid} in 0x{_slots[i].Cell:X8}) was due at {DueAt(i):0.0} s and no create was seen by {now:0.0} s; it is taken as standing (TODO(ground-respawn-unseen))"));
+                var g = _generatorOf[i];
+                _log.Info(
+                    LogCategory,
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"respawn: slot {i} (wcid {_slots[i].Wcid} in 0x{_slots[i].Cell:X8}) is back by ACE's rule at {now:0.0} s: it was due at {DueAt(i):0.0} s ({(_seenEmpty[i] ? "at the latest: seen empty" : "after its death")}, {_generators[g].DelaySeconds:0} s delay, {_generators[g].TickSeconds:0} s tick, {(double.IsNaN(_phase[g]) ? "phase unknown: the latest tick" : $"phase {_phase[g]:0.0} s")}); ACE's generator creates every available slot at its tick, and its create reaches her only while her view holds the slot's cell (m6-respawn-ace-rule)"));
                 _deathAt[i] = double.NaN;
                 _seenEmpty[i] = false;
+                back?.Add(_slots[i].Cell);
                 Expired++;
                 n++;
             }
@@ -427,8 +520,66 @@ public sealed class RespawnSchedule
         return n;
     }
 
-    /// <summary>The dead slots <see cref="Expire"/> took as standing with no create seen.</summary>
+    /// <summary>The dead slots <see cref="Expire"/> took as back by ACE's rule with no create seen (<c>slots_expired=</c>).</summary>
     public int Expired { get; private set; }
+
+    /// <summary>The reloads <see cref="Reloaded"/> took (<c>m6-respawn-reload</c>).</summary>
+    public int Reloads { get; private set; }
+
+    /// <summary>
+    /// <c>m6-respawn-reload</c>: the ground's landblock was unloaded and loaded again while the schedule heard nothing of it (<see cref="UnloadSeconds"/>). ACE's next load creates every generator's creatures anew (its generators start
+    /// as at the server's start: <c>WorldObject.StartGenerator</c> and <c>Generator_Generate</c>'s first pass up to <c>InitCreate</c>, WorldObject_Generators.cs 474-496 and 655-692 @95ef426d), so every slot stands, no creature the
+    /// schedule remembers exists any more (each new one has a new guid: run 11, 0 of the 15 Tusker Guards created 2026-11-21 15:46:00-15:50:00 UTC had been seen 15:20:00-15:36:40), and each generator's tick has a new phase (run 11's
+    /// creates fell at 16.4-16.7 s of the minute before the 15:36 trip and at 21.4-21.6 s after it). Logged once, with what was dropped. Allocates nothing.
+    /// </summary>
+    /// <param name="now">The session clock.</param>
+    /// <param name="gapSeconds">The gap the caller heard nothing in (for the log).</param>
+    /// <returns>The slots that were dead and stand again.</returns>
+    public int Reloaded(double now, double gapSeconds)
+    {
+        var dead = 0;
+        for (var i = 0; i < _slots.Length; i++)
+        {
+            dead += double.IsNaN(_deathAt[i]) ? 0 : 1;
+        }
+
+        var remembered = _slotOfGuid.Count;
+        var phases = 0;
+        for (var g = 0; g < _phase.Length; g++)
+        {
+            phases += double.IsNaN(_phase[g]) ? 0 : 1;
+        }
+
+        Array.Fill(_deathAt, double.NaN);
+        Array.Fill(_seenEmpty, false);
+        Array.Fill(_inViewSince, double.NaN);
+        Array.Fill(_phase, double.NaN);
+        Array.Clear(_guidOfSlot);
+        _slotOfGuid.Clear();
+        Reloads++;
+        _log.Info(
+            LogCategory,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"respawn: the ground is taken as reloaded at {now:0.0} s: nothing was heard of it for {gapSeconds:0} s, longer than ACE's unload of a landblock with no player in it ({UnloadSeconds:0} s: Landblock.UnloadInterval 5 min and its 5 s heartbeat), and none of the creatures it remembered is in the object table; its next load created every slot's creature anew, so {dead} dead slot(s) stand again, {remembered} remembered creature(s) are forgotten (a reload gives each a new guid) and {phases} generator phase(s) are unknown again (m6-respawn-reload)"));
+        return dead;
+    }
+
+    /// <summary>True when some creature the schedule remembers for a slot is in <paramref name="objects"/> (the reload's check: a reload leaves none of them). Allocates nothing.</summary>
+    /// <param name="objects">The session's object table.</param>
+    public bool RemembersAnyIn(WorldObjectTable objects)
+    {
+        ArgumentNullException.ThrowIfNull(objects);
+        foreach (var guid in _slotOfGuid.Keys)
+        {
+            if (objects.TryGet(guid, out _))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// A creature of the ground died (2-R1). With its <paramref name="guid"/> remembered from its create in a slot's cell (<see cref="Created"/>), its slot is dead from <paramref name="now"/>, wherever it died. Else, the fallback: the
@@ -465,6 +616,17 @@ public sealed class RespawnSchedule
         Unpaired++;
         _log.Warn(LogCategory, $"respawn: a kill of wcid {wcid} in 0x{cell:X8} pairs with no standing slot (not by its spawn, and none of that wcid and cell without a creature of its own; unpaired kill {Unpaired}; the schedule is unchanged)");
         return -1;
+    }
+
+    /// <summary>The replay of a live log (docs/session.md section 153's measure): slot <paramref name="slot"/> died, or was seen empty, at <paramref name="now"/>, as the log's own line says, with no pairing rule asked.</summary>
+    /// <param name="slot">The slot the log names.</param>
+    /// <param name="now">The session clock the log names.</param>
+    /// <param name="seenEmpty">True for a seen-empty line, false for a kill.</param>
+    internal void ReplayDeath(int slot, double now, bool seenEmpty)
+    {
+        Release(slot);
+        _deathAt[slot] = now;
+        _seenEmpty[slot] = seenEmpty;
     }
 
     private int Die(int i, uint wcid, uint cell, double now, string how)

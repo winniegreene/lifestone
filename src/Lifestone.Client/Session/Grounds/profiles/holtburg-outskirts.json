@@ -1011,10 +1011,9 @@
     "pull_mana_percent": 20,
     "pull_stamina_percent": 30,
     "pull_rest_until_percent": 80,
-    "pull_rest_posture": "lie",
     "pull_rest_potions": 1,
     "pull_aggro_metres": 24,
-    "source": "M6 7 AN (the owner, 2026-11-06: outdoors the words are about the dungeon and the next fight: today's outdoor line stays, as data): pull_stamina_percent 30 and pull_rest_until_percent 80 are the vitals keeper's own lines of today (VitalsOptions.DefaultStaminaUnderPercent and DefaultStaminaUntilPercent); pull_mana_percent 20 is today's mana line, the keeper's rest for the next cast, 33 of 163 in the climb of 2026-11-06 13:57 UTC; pull_aggro_metres 24 as the Lodge's; she lies down to recharge. rest_s_per_kill= on the verdict lets the lead measure what a fuller line would cost; no lower line is chosen here"
+    "source": "M6 7 AN (the owner, 2026-11-06: outdoors the words are about the dungeon and the next fight: today's outdoor line stays, as data): pull_stamina_percent 30 and pull_rest_until_percent 80 are the vitals keeper's own lines of today (VitalsOptions.DefaultStaminaUnderPercent and DefaultStaminaUntilPercent); pull_mana_percent 20 is today's mana line, the keeper's rest for the next cast, 33 of 163 in the climb of 2026-11-06 13:57 UTC; pull_aggro_metres 24 as the Lodge's; she waits standing (the owner, 2026-11-23: she never sits or lies down to recharge). rest_s_per_kill= on the verdict lets the lead measure what a fuller line would cost; no lower line is chosen here"
   },
   "outdoor": {
     "cells": [

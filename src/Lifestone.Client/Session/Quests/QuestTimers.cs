@@ -114,11 +114,18 @@ public sealed class QuestTimers
         }
 
         _entries.Clear();
+        Version++;
         return new QuestTimersBind(Dropped: true, was, entries);
     }
 
     /// <summary>Every recorded quest, in key order.</summary>
     public IReadOnlyCollection<QuestTimerEntry> Entries => _entries.Values;
+
+    /// <summary>
+    /// Rises whenever the records change (a completion recorded, or another character's records dropped by <see cref="BindTo"/>). The steer desk's live picture reads it for its
+    /// <c>sec.quests</c> counter, because no bus event carries a quest (M7 slice S2). A freshly parsed copy starts at 0, so a reader compares the instance as well.
+    /// </summary>
+    public int Version { get; private set; }
 
     /// <summary>The timers' file name under the host's folder: <c>quests/&lt;character&gt;.json</c> (<c>quests/winnie.json</c>).</summary>
     /// <param name="character">The character's name.</param>
@@ -148,6 +155,7 @@ public sealed class QuestTimers
         var previous = Get(quest.Key);
         var entry = new QuestTimerEntry(quest.Key, utc, quest.TimerSeconds is { } t ? utc.AddSeconds(t) : null, (previous?.Completions ?? 0) + 1, how);
         _entries[quest.Key] = entry;
+        Version++;
         return entry;
     }
 

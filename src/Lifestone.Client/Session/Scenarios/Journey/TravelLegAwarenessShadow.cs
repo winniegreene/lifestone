@@ -32,11 +32,13 @@ internal abstract partial class TravelLeg
 
         _awarenessLeg = $"the {leg} leg to {label}";
         shadow.BeginLeg();
+        BeginWakeLeg(_awarenessLeg); // the leg's wake plan (TravelLegWakeReach.cs)
     }
 
     /// <summary>Closes the shadow's open leg, if any, and writes its line when it passed a creature inside its own range and outside the pinned radius.</summary>
     private void EndAwarenessLeg()
     {
+        EndWakeLeg(); // the leg's wake line, and no creature avoided harder after it
         if (_awarenessLeg is not { } what)
         {
             return;

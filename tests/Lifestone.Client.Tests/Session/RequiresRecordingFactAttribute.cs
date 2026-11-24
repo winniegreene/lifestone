@@ -42,7 +42,8 @@ public sealed class RequiresRecordingAndDatsFactAttribute : FactAttribute
 /// <summary>
 /// Where real recordings are: <c>cache/sessions/*.lsrec</c> of this checkout and of the main checkout. A file that does not
 /// hold its whole start and header (a host that stopped before its session existed, or a crash in the recorder's first
-/// write) is not a recording: it is listed in <see cref="Incomplete"/> and left out, so it cannot fail the replay tests.
+/// write) is not a recording: it is listed in <see cref="Incomplete"/> and left out, so it cannot fail the replay tests. So is a file another process still writes (M6 item 17: the real buff
+/// bot's client records its long day, so its recording is open while the suite runs): it is not whole until its writer closes it.
 /// </summary>
 internal static class RealRecordings
 {
@@ -113,10 +114,24 @@ internal static class RealRecordings
         var incomplete = new List<string>();
         foreach (var file in found)
         {
-            (HoldsItsHeader(file) ? recordings : incomplete).Add(file);
+            (!BeingWritten(file) && HoldsItsHeader(file) ? recordings : incomplete).Add(file);
         }
 
         return (recordings, incomplete);
+    }
+
+    /// <summary>True when another process holds <paramref name="path"/> open to write it (a recorder still running): the file cannot be opened read-only with readers only.</summary>
+    private static bool BeingWritten(string path)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
     }
 
     /// <summary>

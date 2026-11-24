@@ -54,16 +54,52 @@ internal enum FakeSendKind
     Quit,
     ConfirmationResponse,
     SetCharacterOptions,
+    SetSingleCharacterOption,
     TeleToLifestone,
     TeleToMarketPlace,
     BuyHouse,
     RentHouse,
     HouseQuery,
     TeleToHouse,
+    AbandonContract,
+    SetDisplayTitle,
     Emote,
     SetAfkMode,
     SetAfkMessage,
+    FellowshipCreate,
+    FellowshipQuit,
+    FellowshipDismiss,
+    FellowshipRecruit,
+    FellowshipUpdateRequest,
+    FellowshipAssignNewLeader,
+    FellowshipChangeOpenness,
+    AddFriend,
+    RemoveFriend,
+    RemoveAllFriends,
     TalkDirect,
+    RemoveSpell, // retail gap S09
+    SpellbookFilter,
+    SetDesiredComponentLevel,
+    CommandAction,
+    TurbineChat,
+    SwearAllegiance,
+    BreakAllegiance,
+    AllegianceUpdateRequest,
+    CreateTinkeringTool,
+    OpenTradeNegotiations,
+    CloseTradeNegotiations,
+    AddToTrade,
+    AcceptTrade,
+    DeclineTrade,
+    ResetTrade,
+    PingRequest,
+    AbuseLogRequest,
+    ChessJoin,
+    ChessQuit,
+    ChessMove,
+    ChessMovePass,
+    ChessStalemate,
+    FriendsOld,
 }
 
 /// <summary>One recorded send of a <see cref="FakeAcSession"/> (a struct, so recording into a sized list allocates nothing).</summary>
@@ -94,6 +130,12 @@ internal sealed class FakeAcSession : IAcSession
 
     /// <summary>Every send, in order (sized so movement sends record without allocating).</summary>
     public List<FakeSend> Sends { get; } = new(4096);
+
+    /// <summary>
+    /// The sends but the HouseQuery the Action API asks at the player's setup (retail's <c>CPlayerSystem::InitializePlayer</c>; docs/retail-ui.md section 23.15.1): what a test that says "sends nothing" counts, since
+    /// that query goes out at the first update after the world entry's description, whenever the test's first tick falls.
+    /// </summary>
+    public int SendsBesidesTheSetupQuery => Sends.Count(static s => s.Kind != FakeSendKind.HouseQuery);
 
     /// <summary>When set, every send throws it (and records nothing).</summary>
     public Exception? Throw { get; set; }
@@ -275,6 +317,12 @@ internal sealed class FakeAcSession : IAcSession
 
     /// <inheritdoc/>
     public OutboundTicket SendRemoveSpellFavorite(uint spellId, uint bar) => Send(new FakeSend(FakeSendKind.RemoveSpellFavorite, spellId, Index: (int)bar));
+
+    public OutboundTicket SendRemoveSpell(uint spellId) => Send(new FakeSend(FakeSendKind.RemoveSpell, spellId)); // retail gap S09
+
+    public OutboundTicket SendSpellbookFilter(uint filters) => Send(new FakeSend(FakeSendKind.SpellbookFilter, filters));
+
+    public OutboundTicket SendSetDesiredComponentLevel(uint wcid, int amount) => Send(new FakeSend(FakeSendKind.SetDesiredComponentLevel, wcid, Index: amount));
     public OutboundTicket SendAddSpellFavorite(uint spellId, uint index, uint bar) => Send(new FakeSend(FakeSendKind.AddSpellFavorite, spellId, Index: (int)index, Amount: bar));
 
     /// <summary>The blocks of every SetCharacterOptions sent, in order (M5 6 w2).</summary>
@@ -289,6 +337,17 @@ internal sealed class FakeAcSession : IAcSession
     {
         var ticket = Send(new FakeSend(FakeSendKind.SetCharacterOptions, block.Options1, Amount: block.Options2));
         OptionBlocks.Add(block);
+        return ticket;
+    }
+
+    /// <summary>The single options (GameAction 0x0005) sent, in order.</summary>
+    public List<(uint Option, bool Value)> SingleOptions { get; } = [];
+
+    /// <inheritdoc/>
+    public OutboundTicket SendSetSingleCharacterOption(uint option, bool value)
+    {
+        var ticket = Send(new FakeSend(FakeSendKind.SetSingleCharacterOption, option, Index: value ? 1 : 0, Amount: value ? 1u : 0u));
+        SingleOptions.Add((option, value));
         return ticket;
     }
 
@@ -309,8 +368,106 @@ internal sealed class FakeAcSession : IAcSession
     /// <inheritdoc/>
     public OutboundTicket SendHouseQuery() => Send(new FakeSend(FakeSendKind.HouseQuery));
 
+    // Retail-gap S07 (allegiance).
+
+    /// <inheritdoc/>
+    public OutboundTicket SendSwearAllegiance(uint target) => Send(new FakeSend(FakeSendKind.SwearAllegiance, target));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendBreakAllegiance(uint target) => Send(new FakeSend(FakeSendKind.BreakAllegiance, target));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendAllegianceUpdateRequest(bool on) => Send(new FakeSend(FakeSendKind.AllegianceUpdateRequest, Index: on ? 1 : 0));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendCreateTinkeringTool(uint tool, IReadOnlyList<uint> items) =>
+        Send(new FakeSend(FakeSendKind.CreateTinkeringTool, tool, Items: [.. items.Select(static i => (i, 0u))]));
+
+    // The support pages.
+
+    public OutboundTicket SendPingRequest() => Send(new FakeSend(FakeSendKind.PingRequest));
+
+    public OutboundTicket SendAbuseLogRequest(ReadOnlySpan<char> name, uint status, ReadOnlySpan<char> complaint) =>
+        Send(new FakeSend(FakeSendKind.AbuseLogRequest, Text: complaint.ToString(), Target: name.ToString(), Amount: status));
+
     /// <inheritdoc/>
     public OutboundTicket SendTeleToHouse() => Send(new FakeSend(FakeSendKind.TeleToHouse));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendAbandonContract(uint contractId) => Send(new FakeSend(FakeSendKind.AbandonContract, contractId));
+
+    public OutboundTicket SendSetDisplayCharacterTitle(uint title) => Send(new FakeSend(FakeSendKind.SetDisplayTitle, title));
+
+    // The social page's fellowship and friends tabs.
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipCreate(string name, bool shareXp) => Send(new FakeSend(FakeSendKind.FellowshipCreate, shareXp ? 1u : 0u, Text: name));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipQuit(bool disband) => Send(new FakeSend(FakeSendKind.FellowshipQuit, disband ? 1u : 0u));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipDismiss(uint guid) => Send(new FakeSend(FakeSendKind.FellowshipDismiss, guid));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipRecruit(uint guid) => Send(new FakeSend(FakeSendKind.FellowshipRecruit, guid));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipUpdateRequest(bool panelOpen) => Send(new FakeSend(FakeSendKind.FellowshipUpdateRequest, panelOpen ? 1u : 0u));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipAssignNewLeader(uint guid) => Send(new FakeSend(FakeSendKind.FellowshipAssignNewLeader, guid));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFellowshipChangeOpenness(bool open) => Send(new FakeSend(FakeSendKind.FellowshipChangeOpenness, open ? 1u : 0u));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendAddFriend(string name) => Send(new FakeSend(FakeSendKind.AddFriend, Text: name));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendRemoveFriend(uint friendId) => Send(new FakeSend(FakeSendKind.RemoveFriend, friendId));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendRemoveAllFriends() => Send(new FakeSend(FakeSendKind.RemoveAllFriends));
+
+    // Secure trade.
+
+    /// <summary>The last AcceptTrade's block.</summary>
+    public TradeAcceptBlock? LastAcceptBlock { get; private set; }
+
+    /// <inheritdoc/>
+    public OutboundTicket SendOpenTradeNegotiations(uint partner) => Send(new FakeSend(FakeSendKind.OpenTradeNegotiations, partner));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendCloseTradeNegotiations() => Send(new FakeSend(FakeSendKind.CloseTradeNegotiations));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendAddToTrade(uint item, uint slot) => Send(new FakeSend(FakeSendKind.AddToTrade, item, Amount: slot));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendAcceptTrade(TradeAcceptBlock block)
+    {
+        LastAcceptBlock = block;
+        return Send(new FakeSend(FakeSendKind.AcceptTrade, block.Partner, Items: [.. block.Self.Select(static i => (i, 0u))]));
+    }
+
+    /// <inheritdoc/>
+    public OutboundTicket SendDeclineTrade() => Send(new FakeSend(FakeSendKind.DeclineTrade));
+
+    /// <inheritdoc/>
+    public OutboundTicket SendResetTrade() => Send(new FakeSend(FakeSendKind.ResetTrade));
+
+    // Chess (the mini-game page).
+
+    public OutboundTicket SendChessJoin(uint board) => Send(new FakeSend(FakeSendKind.ChessJoin, board));
+
+    public OutboundTicket SendChessQuit() => Send(new FakeSend(FakeSendKind.ChessQuit));
+
+    public OutboundTicket SendChessMove(int x0, int y0, int x1, int y1) => Send(new FakeSend(FakeSendKind.ChessMove, Index: x0 + (8 * y0), Amount: (uint)(x1 + (8 * y1))));
+
+    public OutboundTicket SendChessMovePass() => Send(new FakeSend(FakeSendKind.ChessMovePass));
+
+    public OutboundTicket SendChessStalemate(bool on) => Send(new FakeSend(FakeSendKind.ChessStalemate, on ? 1u : 0u));
 
     /// <inheritdoc/>
     public OutboundTicket SendEmote(ReadOnlySpan<char> text) => Send(new FakeSend(FakeSendKind.Emote, Text: text.ToString()));
@@ -351,6 +508,27 @@ internal sealed class FakeAcSession : IAcSession
     {
         Check();
         return Record(new FakeSend(FakeSendKind.TalkDirect, target, Text: text.ToString()));
+    }
+
+    /// <inheritdoc/>
+    public OutboundTicket SendCommandAction(Lifestone.Net.Messages.CommandAction action)
+    {
+        Check();
+        return Record(new FakeSend(FakeSendKind.CommandAction, action.Opcode, Text: string.Join(' ', action.Args.Select(static a => a.IsText ? "s:" + a.Text : "u:" + a.Number))));
+    }
+
+    /// <inheritdoc/>
+    public OutboundTicket SendTurbineChat(uint contextId, uint room, uint chatType, uint sender, ReadOnlySpan<char> text)
+    {
+        Check();
+        return Record(new FakeSend(FakeSendKind.TurbineChat, room, (int)chatType, Text: text.ToString()));
+    }
+
+    /// <inheritdoc/>
+    public OutboundTicket SendFriendsOld(uint command, string player)
+    {
+        Check();
+        return Record(new FakeSend(FakeSendKind.FriendsOld, command, Text: player));
     }
 
     /// <inheritdoc/>

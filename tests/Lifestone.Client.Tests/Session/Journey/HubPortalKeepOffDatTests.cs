@@ -262,4 +262,50 @@ public sealed class HubPortalKeepOffDatTests(DatSetFixture fixture, ITestOutputH
             Assert.Equal(Routes.Edge("hub-burrow").Name, touched.Value.Portal.Name);
         }
     }
+
+    /// <summary>
+    /// m6-hop-own-portal-named (sprint run 5, 2026-11-19 17:25:08 UTC, and run 6, 2026-11-20 00:18:41 to 00:57:59 UTC, six legs: at level 20 the walk from the hub's drop to the Tusker Cave's approach-side front failed
+    /// <c>portal-keep-off:Facility_Hub:_Tusker_Barracks: no way round it: indoor-start-unreachable:0x8A020212 ... TODO(m6-room-way-out)</c>, and the gem and a crossing of the island replaced the hop). On the dats, with the hop's own list:
+    /// the walk to the approach side is refused, and what closes it is the walk's own portal (its reach alone refuses every room plan); the Barracks is only the first portal the plan without the list meets. The runner's failure now names
+    /// the own portal too, the hop's recovery for it reads that (<see cref="TravelLeg.OwnPortalRefused"/>), and the facing side's front, walked by the real body at a slow, a middling and a fast Run skill, arrives outside the touch of every portal.
+    /// </summary>
+    /// <param name="runSkill">The body's Run skill.</param>
+    [RequiresDatsTheory]
+    [InlineData(60)]
+    [InlineData(230)]
+    [InlineData(450)]
+    public void The_walk_to_the_Caves_front_names_its_own_portal_and_the_facing_side_arrives(int runSkill)
+    {
+        var portal = RungPortal.Of(Routes.Edge("hub-cave"), Routes);
+        var reach = PortalKeepOff.OwnReach(NavRunner.StopMetres(NavGoal.DefaultStopTolerance));
+        var front = portal.KeepOffForFront();
+        using var rig = new FacilityHubWalkDatTests.Rig(Dats, DropFrame, runSkill);
+
+        var ownOnly = new PortalKeepOff([front.Portals.Single(p => p.Own)]).WithOwnClearance(reach);
+        var closed = PlanFront(rig.Planner, rig.Map, rig.Position, portal, ownOnly);
+        output.WriteLine($"the own portal alone: {closed.Status} {closed.Reason}");
+        Assert.Equal(NavPathStatus.Failed, closed.Status); // the own portal's reach alone closes every room plan to the approach side
+        var others = PlanFront(rig.Planner, rig.Map, rig.Position, portal, portal.KeepOffTheOthers());
+        Assert.Equal(NavPathStatus.Found, others.Status); // and the others alone do not
+
+        var (cell, at) = Front(rig.Planner, portal, rig.Position);
+        Assert.Equal(0x8A02011Au, cell); // the live front, (71.7, -51.3)
+        Assert.Equal(71.7f, at.X, 1);
+        Assert.Equal(-51.3f, at.Y, 1);
+        var refused = rig.Run(NavGoal.ToPoint(new NavPoint(cell & 0xFFFF0000u, at), cell), "hub-cave approach front", front);
+        output.WriteLine(refused.Line);
+        Assert.False(refused.Arrived);
+        Assert.Contains("portal-keep-off:Facility_Hub:_Tusker_Barracks: no way round it", refused.Reason, StringComparison.Ordinal); // the live name
+        Assert.Contains(NavRunner.OwnPortalPassWords + "Facility_Hub:_Tusker_Cave,", refused.Reason, StringComparison.Ordinal); // master: not named
+        Assert.True(TravelLeg.OwnPortalRefused(portal, refused.Reason!));
+
+        var (facingCell, facingAt, _) = TravelLeg.FrontOf(portal, portal.Cell, rig.Position);
+        var room = TravelLeg.FrontRoomIn(rig.Planner.CellsOf(facingCell), facingCell, facingAt);
+        Assert.Equal(0f, room?.Moved);
+        var end = rig.Run(NavGoal.ToPoint(new NavPoint(facingCell & 0xFFFF0000u, facingAt), facingCell), "hub-cave facing front", front);
+        output.WriteLine(end.Line);
+        Assert.True(end.Arrived, end.Line);
+        Assert.True(end.Nearest >= PortalKeepOff.TouchMetres + MarginMetres, end.Line);
+        Assert.True(end.OwnNearest >= PortalKeepOff.TouchMetres, end.Line);
+    }
 }

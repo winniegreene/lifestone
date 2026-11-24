@@ -412,6 +412,8 @@ public sealed class ReducerCombatTests
     public void A_defender_or_evasion_notice_in_a_melee_or_missile_mode_asks_for_the_attacker_to_be_auto_targeted(int mode)
     {
         var (h, drudge) = WithDrudge(mode);
+        h.Reducer.OnPrivatePropertyInstanceId(h.Context, new PrivatePropertyUpdate<uint>(1, 11, drudge)); // ACE's 0x02D9 comes first (Player_Combat.SetCurrentAttacker)
+        h.ClearEvents();
         Send(h, AceM3Writers.DefenderNotification(Player, 10, "Drudge", Slash, 0.3, 14, 4, false, 0));
         Assert.Equal(new AutoTargetRequested(drudge), Assert.Single(h.Of<AutoTargetRequested>()));
         h.ClearEvents();
@@ -433,73 +435,47 @@ public sealed class ReducerCombatTests
         Assert.Empty(off.Of<AutoTargetRequested>());
     }
 
-    [Fact]
-    public void An_attacker_the_table_does_not_know_asks_with_no_id_and_logs_the_selectnext_todo()
+    [Theory]
+    [InlineData("Unknown Thing")]
+    [InlineData("Drudge")]
+    public void Without_a_known_current_attacker_the_request_carries_no_id_and_says_so_once(string name)
     {
         var (h, _) = WithDrudge(CombatModes.Melee);
-        Send(h, AceM3Writers.DefenderNotification(Player, 10, "Unknown Thing", Slash, 0.3, 14, 4, false, 0));
-        Assert.Equal(new AutoTargetRequested(0), Assert.Single(h.Of<AutoTargetRequested>()));
-        Assert.Contains(h.Log.Lines, l => l.Contains("TODO(m3-autotarget-selectnext)", StringComparison.Ordinal));
+        Send(h, AceM3Writers.DefenderNotification(Player, 10, name, Slash, 0.3, 14, 4, false, 0)); // a drudge of the name stands near: AutoTarget reads only instance id 11
+        Send(h, AceM3Writers.EvasionDefenderNotification(Player, 11, name));
+        Assert.Equal(new[] { new AutoTargetRequested(0), new AutoTargetRequested(0) }, h.Of<AutoTargetRequested>());
+        Assert.Single(h.Log.Lines, static l => l.Contains("no known CurrentAttacker", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void A_dead_attacker_of_the_name_is_skipped_for_a_living_one_farther_away()
+    public void The_attacker_is_the_current_attacker_instance_id_when_it_is_set_and_known()
     {
-        // M4 1.3 s2 (the 4.2 review's R10): a corpse-in-waiting (health 0, or the Dead motion) is not the attacker; the nearest LIVING creature of the name is.
+        // ClientCombatSystem::AutoTarget (11.6096 0x0056C9D0) reads the player's instance id 11 (ACE PropertyInstanceId.CurrentAttacker, sent as 0x02D9 by Player_Combat.SetCurrentAttacker).
         var (h, drudge) = WithDrudge(CombatModes.Melee);
-        const uint nearDead = 0x80000B02, nearDying = 0x80000B03;
-        h.Reducer.OnCreateObject(h.Context, ReducerHarness.Create(nearDead, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD, 11, 20, 30), name: "Drudge", itemType: 0x10), isUpdate: false);
-        h.Reducer.OnCreateObject(h.Context, ReducerHarness.Create(nearDying, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD, 11.5f, 20, 30), name: "Drudge", itemType: 0x10), isUpdate: false);
-        Assert.True(h.State.Objects.TryGet(nearDead, out var dead));
-        dead.Health = 0f;
-        Assert.True(h.State.Objects.TryGet(nearDying, out var dying));
-        dying.Motion = new ServerMotionState { MovementType = MovementType.Interpreted, Forward = WorldObjectTable.DeadMotionLowWord };
+        const uint other = 0x80000B09;
+        h.Reducer.OnCreateObject(h.Context, ReducerHarness.Create(other, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD, 40, 20, 30), name: "Drudge", itemType: 0x10), isUpdate: false);
+        h.Reducer.OnPrivatePropertyInstanceId(h.Context, new PrivatePropertyUpdate<uint>(1, 11, other));
         h.ClearEvents();
         Send(h, AceM3Writers.DefenderNotification(Player, 10, "Drudge", Slash, 0.3, 14, 4, false, 0));
-        Assert.Equal(new AutoTargetRequested(drudge), Assert.Single(h.Of<AutoTargetRequested>()));
+        Assert.Equal(new AutoTargetRequested(other), Assert.Single(h.Of<AutoTargetRequested>())); // not the nearer one of the name
+        Assert.NotEqual(other, drudge);
     }
 
-    [Fact]
-    public void A_non_creature_of_the_attackers_name_is_skipped()
-    {
-        var (h, _) = WithDrudge(CombatModes.Melee);
-        const uint statue = 0x80000B04;
-        h.Reducer.OnCreateObject(h.Context, ReducerHarness.Create(statue, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD, 11, 20, 30), name: "Marble Statue", itemType: 0x1000), isUpdate: false);
-        h.ClearEvents();
-        Send(h, AceM3Writers.DefenderNotification(Player, 10, "Marble Statue", Slash, 0.3, 14, 4, false, 0));
-        Assert.Equal(new AutoTargetRequested(0), Assert.Single(h.Of<AutoTargetRequested>()));
-    }
-
-    [Fact]
-    public void With_none_of_the_name_alive_no_target_is_asked_for_and_the_selectnext_todo_is_logged()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_current_attacker_whose_object_is_gone_asks_with_no_id(bool wasKnown)
     {
         var (h, drudge) = WithDrudge(CombatModes.Melee);
-        Assert.True(h.State.Objects.TryGet(drudge, out var only));
-        only.Health = 0f;
+        h.Reducer.OnPrivatePropertyInstanceId(h.Context, new PrivatePropertyUpdate<uint>(1, 11, wasKnown ? drudge : 0x80000B77u));
+        if (wasKnown)
+        {
+            h.Reducer.OnDeleteObject(h.Context, new DeleteObjectMsg(drudge, 1));
+        }
+
         h.ClearEvents();
         Send(h, AceM3Writers.DefenderNotification(Player, 10, "Drudge", Slash, 0.3, 14, 4, false, 0));
         Assert.Equal(new AutoTargetRequested(0), Assert.Single(h.Of<AutoTargetRequested>()));
-        Assert.Contains(h.Log.Lines, l => l.Contains("TODO(m3-autotarget-selectnext)", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void The_selection_takes_the_auto_targeted_attacker_only_when_nothing_is_selected()
-    {
-        var (h, drudge) = WithDrudge(CombatModes.Melee);
-        using var selection = new Lifestone.Client.Play.ObjectSelection();
-        selection.Attach(h.Bus);
-        Send(h, AceM3Writers.DefenderNotification(Player, 10, "Drudge", Slash, 0.3, 14, 4, false, 0));
-        Assert.Equal(drudge, selection.Selected); // combat mode, nothing selected: the attacker
-
-        selection.Select(0x80000B02);
-        Send(h, AceM3Writers.DefenderNotification(Player, 11, "Drudge", Slash, 0.3, 14, 4, false, 0));
-        Assert.Equal(0x80000B02u, selection.Selected); // something selected: no change
-
-        var (peace, _) = WithDrudge(CombatModes.NonCombat);
-        using var peaceSelection = new Lifestone.Client.Play.ObjectSelection();
-        peaceSelection.Attach(peace.Bus);
-        Send(peace, AceM3Writers.DefenderNotification(Player, 10, "Drudge", Slash, 0.3, 14, 4, false, 0));
-        Assert.Equal(0u, peaceSelection.Selected); // peace: no select
     }
 
     // ---- 0x02CD for the combat mode

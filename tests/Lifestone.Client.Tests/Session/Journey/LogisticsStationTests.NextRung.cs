@@ -1,0 +1,121 @@
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+
+namespace Lifestone.Client.Tests.Session.Journey;
+
+/// <summary>
+/// M6 sprint (docs/session.md section 149): the trip makes what the next rung needs, and owes nothing to the way back.
+/// <list type="bullet">
+/// <item><c>m6-trip-next-rung</c>: a trip whose end reads a move-on to another ground (<see cref="JourneyFacts.NextRungGround"/>) buys to that ground's lines too, at home, and makes no way back. Run 5 (2026-11-19 15:26:15 UTC):
+/// the Redoubt's trip bought its 50 Prismatic Tapers, and the Burrow's start audit 8 s later read "Prismatic Taper 27&lt;60" and made a second trip of 337 s.</item>
+/// <item><c>m6-trip-owes-home</c>: an errand that starts from home after the trip (<see cref="JourneyFacts.HomeErrandDue"/>) is made before any way back. Run 8 (2026-11-20 18:57:57 UTC): the way back ran into the Quarters
+/// (79.9 s) and the villa step recalled her home a second later.</item>
+/// <item><c>m6-trip-check-after-bot</c>: the check after the visit reads after the buff bot's stop. Run 6 (2026-11-20 10:20:51 UTC): "burden 183% over the line 150%", read with all 28 of the bot's lines down, its Strength
+/// among them.</item>
+/// </list>
+/// </summary>
+public sealed partial class LogisticsStationTests
+{
+    private const string Redoubt = "holtburg-redoubt";
+    private const string Burrow = "tusker-burrow";
+
+    /// <summary>The next ground's wares in the rig's shops (the same Holtburg vendors by guid; a ware the first profile did not list is added to his rows).</summary>
+    private static void StockShopsFor(Trip trip, HuntingGround next)
+    {
+        uint row = 0x8000_9000;
+        foreach (var v in next.Vendors)
+        {
+            var shop = trip.Ground.Vendors.Any(g => g.Guid == v.Guid) ? trip.Shops.Get(v.Guid) : null;
+            if (shop is null)
+            {
+                trip.Vendor.PlaceAt(v.Guid, v.Name, v.Cell, v.Point, 3f, v.Wcid);
+                shop = trip.Shops.Add(v.Guid, v.BuysItemTypes);
+            }
+
+            foreach (var ware in v.Sells.Where(w => !shop.Rows.Any(r => r.Wcid == w.Wcid)))
+            {
+                shop.Rows.Add((-1, ++row, ware.Name, ware.Wcid, MiscType, ware.Price));
+            }
+        }
+    }
+
+    [Fact]
+    public void M6_sprint_a_trip_that_ends_in_a_move_on_buys_the_next_rungs_lines_too_and_makes_no_way_back()
+    {
+        var next = GroundCatalog.Get(Burrow);
+        var taper = next.Supplies.StockOf(GearKit.PrismaticTaperWcid)!;
+        var redoubtTaper = GroundCatalog.Get(Redoubt).Supplies.StockOf(GearKit.PrismaticTaperWcid)!;
+        Assert.True(taper.Keep > redoubtTaper.Keep && taper.TripUnder > redoubtTaper.Keep); // the Burrow's taper line is over the Redoubt's keep: a trip to the Redoubt's lines leaves it due
+        var trip = Make(Redoubt);
+        StockShopsFor(trip, next);
+        var context = trip.Context();
+        var asked = 0;
+        context.Facts.NextRungGround = _ =>
+        {
+            asked++;
+            return next;
+        };
+        var run = new LogisticsStation(forced: true).Start(context);
+
+        Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
+
+        Assert.Equal(1, asked); // read once, at home after the buys
+        Assert.True(GearInventory.CountOf(trip.Vendor.State, [], GearKit.PrismaticTaperWcid) >= taper.TripUnder, "the Burrow's taper line is bought on this trip");
+        var counters = Lifestone.Client.Session.Quartermaster.TripDesk.For(trip.Vendor.State).On(next);
+        var after = counters.Check(trip.Vendor.State);
+        Assert.False(after.IsTrip || after.IsStop, $"the Burrow's counters still say {after.Kind}: {after.Reason}");
+        Assert.DoesNotContain(trip.Travel.Requests, r => r.Purpose == TravelPurpose.Ground); // no way back to the Redoubt: the next check moves her on
+        Assert.True(trip.Logged("logistics: the next rung's ground is tusker-burrow: check before:"));
+        Assert.True(trip.Logged("there is no way back to holtburg-redoubt; the autopilot's next cycle's check at home makes the move"));
+        Assert.True(trip.Logged("logistics: check after the visit: the next rung's counters (tusker-burrow) say"));
+        Assert.Equal("tusker-burrow", Field(run.VerdictFields(), "next_rung"));
+    }
+
+    [Fact]
+    public void M6_sprint_a_trip_whose_rung_stays_buys_its_own_lines_and_goes_back()
+    {
+        var trip = Make(Redoubt);
+        var context = trip.Context();
+        context.Facts.NextRungGround = _ => null;
+        var run = new LogisticsStation(forced: true).Start(context);
+
+        Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
+
+        Assert.Contains(trip.Travel.Requests, r => r.Purpose == TravelPurpose.Ground);
+        Assert.False(trip.Logged("the next rung's ground is"));
+        Assert.Equal("none", Field(run.VerdictFields(), "next_rung"));
+    }
+
+    [Fact]
+    public void M6_sprint_an_errand_from_home_after_the_trip_comes_before_any_way_back()
+    {
+        var trip = Make(Den);
+        var context = trip.Context();
+        context.Facts.HomeErrandDue = _ => "the villa step writ-fetch (open) starts from home after the trip";
+        var run = new LogisticsStation(forced: true).Start(context);
+
+        Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
+
+        Assert.DoesNotContain(trip.Travel.Requests, r => r.Purpose == TravelPurpose.Ground); // run 8: 79.9 s into the Quarters, then a recall home a second later
+        Assert.True(trip.Logged("logistics: the villa step writ-fetch (open) starts from home after the trip: there is no way back; the errand starts where she stands"));
+    }
+
+    [Fact]
+    public void M6_sprint_the_check_after_the_visit_reads_after_the_buff_bots_stop()
+    {
+        var trip = Make(Den);
+        var context = trip.Context();
+        context.Facts.BuffBotOn = () => true; // no line of the bot stands on her: the stop is due (and fails in the rig: no bot stands at his place)
+        var run = new LogisticsStation(forced: true).Start(context);
+
+        Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run, 8000));
+
+        var lines = trip.Lines.ToList();
+        var bot = lines.FindIndex(l => l.Contains("logistics: the buff bot before the way back", StringComparison.Ordinal));
+        var check = lines.FindIndex(l => l.Contains("logistics: check after the visit:", StringComparison.Ordinal));
+        Assert.True(bot >= 0, "the bot's stop was due");
+        Assert.True(check > bot, $"the check after (line {check}) reads after the bot's stop (line {bot}): what she carries with is read with the bot's lines up again");
+    }
+}

@@ -27,6 +27,9 @@ The moved helpers keep the namespaces they had (`Lifestone.Data.Tests`, `Lifesto
 - `RepositoryFiles.cs`: the checkout the tests were built from, and the main checkout around a worktree.
 - `AllocationMeasurement.cs`: the non-parallel collection and window for zero-allocation tests.
 - `ManualTimeProvider.cs`: a `TimeProvider` that moves only on `Advance`; its timers fire there.
+- `TestHostLimits.cs`: every test host lowers itself to below normal priority and keeps to the upper half of the
+  logical processors (cores 16 to 31 here) as its assembly loads: the owner's light mode, the world walker's
+  (`src/Lifestone.WorldWalk/MachineLimits.cs`). A whole-suite run cannot take the machine, whoever starts it.
 - `Loopback/`: `LoopbackFact` and `LoopbackTheory`, which skip unless the localhost backend is ready (`BackendProbe`);
   `LoopbackCollection`; and `LoopbackLock`, the cross-process lock file in the main checkout's `cache/`.
 

@@ -195,6 +195,7 @@ public sealed partial class DeathHandler : IDisposable
     private bool _tripWalkMissingLogged;
     private double _groundAt = double.NaN;
     private double _drainUntil = double.NaN;
+    private bool _closeAfterDrain; // M6 sprint (m6-loot-close-after-pickup): an abort's close waits for the drain
     private bool _tripHealing;
     private string _resumeStep = "idle";
     private double _resumeStart;
@@ -493,7 +494,7 @@ public sealed partial class DeathHandler : IDisposable
                 $"handler: a death during {during} (death {Deaths}; the handler does not ask which creature killed, an avoided one too: m5-avoid-creature-reach); the older corpse 0x{_facts.CorpseGuid:X8} is remembered and not gone back for (TODO(m5-death-older-corpse)); the handler restarts for the newer corpse"));
         (_noticeMark, _deadMark, _deathsMark) = (_tally.VictimNotices, _tally.DeadMotions, _tally.Deaths);
         (Corpse, Route, TripAbort, _tripStart, _tripEnd, _arrived, _arrivedAt, _wearIndex, CorpseEntries) = (DeathLegVerdict.NotApplicable, DeathLegVerdict.NotApplicable, DeathLegVerdict.TripAbortNone, double.NaN, double.NaN, false, double.NaN, 0, 0);
-        (_groundAt, _drainUntil, _tripHealing, _tripHeals, _holdCasts) = (double.NaN, double.NaN, false, 0, 0);
+        (_groundAt, _drainUntil, _tripHealing, _tripHeals, _holdCasts, _closeAfterDrain) = (double.NaN, double.NaN, false, 0, 0, false);
         (_tripFighting, _tripFightFails, _tripFightRetryAt, _hostile, _topupHeals, _topupHealOver) = (false, 0, double.NaN, 0, 0, false);
         (_tripFightSpent, _tripBudgetLogged, _respawnRead) = (0, false, false); // M6 7 AG: a new death's trip has its own budget, and its respawn is read as any
         _looter = null;
@@ -1588,7 +1589,7 @@ public sealed partial class DeathHandler : IDisposable
 
         var buffs = _options.CorpseBuffsForTest ?? LiveBuffs(session, now);
         var ground = RungOwner.GroundOf(ladder, at.CellId) ?? (_ground.InLandblocks(at.CellId) ? _ground : null);
-        var gate = RungOwner.CorpseRun(ladder, new RungAsk(level, state.Self.Position?.CellId, state.Self.Qualities, AutopilotScenario.GateKnows(session), buffs) { Trial = _options.Journey?.Facts.Trial }, ground?.Key); // M6 item 14: a corpse on the trial's ground is the trial's gate's
+        var gate = RungOwner.CorpseRun(ladder, new RungAsk(level, state.Self.Position?.CellId, state.Self.Qualities, AutopilotScenario.GateKnows(session), buffs) { Trial = _options.Journey?.Facts.Trial, Ordered = _options.Journey?.Facts.Ordered?.Steering, HoldsReportOnly = _options.Journey?.Facts.ApproachReportOnly ?? false }, ground?.Key); // a corpse on the trial's ground is the trial's gate's; one on the ordered hunt's ground, its gate's
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: corpse run: asked the rung's owner: level={level} corpse_cell=0x{at.CellId:X8} ground={ground?.Key ?? "none"} rung={gate.Rung ?? "none"} -> {(gate.Open ? "open" : "shut")} ({gate.Reason})"));
         if (DropCheck(session).NoneNeeded)
         {
@@ -1914,7 +1915,19 @@ public sealed partial class DeathHandler : IDisposable
             TripAbort = reason;
             looter.Abandon("abandoned");
             _drainUntil = now + CorpseLooter.DrainSeconds;
-            CloseViewFireAndForget(session);
+            // her own corpse: a pick-up still waiting its turn is not withdrawn (her gear comes back when it lands, as M5 3 F1.3 R6 counts it); the close waits for its answer instead
+            if (looter.PickUpUnanswered || PickUpGate.From(session.Actions, session.State, session.State.Containers.ViewedGuid) != 0)
+            {
+                // M6 sprint (m6-loot-close-after-pickup; the fight's put-off met it live, run 12 2026-11-21 20:06:15.982 UTC): a close before the pick-up's answer makes ACE answer "Source item not found!" and the item stays on
+                // the corpse. The close goes once the drain below has settled it (CorpseCloseStep), bounded by CorpseLooter.DrainSeconds as before.
+                _closeAfterDrain = true;
+                _log.Info(LogCategory, $"handler: the close of the corpse 0x{_facts.CorpseGuid:X8} waits for the pick-up in flight to land (m6-loot-close-after-pickup)");
+            }
+            else
+            {
+                CloseViewFireAndForget(session);
+            }
+
             _pending = null;
             return Enter("corpse-close", now);
         }
@@ -2445,6 +2458,22 @@ public sealed partial class DeathHandler : IDisposable
             return ScenarioStatus.Running;
         }
 
+        if (_closeAfterDrain)
+        {
+            // M6 sprint (m6-loot-close-after-pickup): the check after the drain, then the close it held back, then its answer is read below as any close
+            _closeAfterDrain = false;
+            var settled = _looter is { PickUpUnanswered: true } ? string.Create(CultureInfo.InvariantCulture, $"is still not answered after {CorpseLooter.DrainSeconds:0} s") : "has landed";
+            if (session.State.Containers.ViewedGuid == _facts.CorpseGuid)
+            {
+                _pending = session.Actions.CloseContainer(_facts.CorpseGuid, ActionSource.Automation);
+                _stepStart = now;
+                _log.Info(LogCategory, $"handler: the pick-up in flight from the corpse 0x{_facts.CorpseGuid:X8} {settled} ({_looter?.Summary}); the corpse is closed now (m6-loot-close-after-pickup)");
+                return ScenarioStatus.Running;
+            }
+
+            _log.Info(LogCategory, $"handler: the pick-up in flight from the corpse 0x{_facts.CorpseGuid:X8} {settled} ({_looter?.Summary}); its view is no longer open, so no close is sent (m6-loot-close-after-pickup)");
+        }
+
         if (_pending is not { Outcome: { } } && now - _stepStart <= ActionSeconds)
         {
             return ScenarioStatus.Running;
@@ -2515,6 +2544,13 @@ public sealed partial class DeathHandler : IDisposable
             if (carried == 0)
             {
                 _log.Warn(LogCategory, $"handler: the {item.Name} (weenie {item.Wcid.ToString(CultureInfo.InvariantCulture)}) is neither equipped nor in the pack: lost with the corpse, nothing spawns it (D51)");
+                continue;
+            }
+
+            if (item.Kind == GearKind.Wand && !_slotFreed && CombatModeGuard.Read(session.State).Caster is { } held && held.Guid != carried && Quartermaster.Wardrobe.For(session.State).IsPinned(held.Guid))
+            {
+                // a pinned caster in hand is never taken off (docs/instructions.md section 4, "Pins and keeps"): the kit's wand stays in the pack
+                _log.Info(LogCategory, $"handler: the {held.Name} 0x{held.Guid:X8} holds the wand's slot and is pinned (policy): never taken off; the {item.Name} stays in the pack");
                 continue;
             }
 

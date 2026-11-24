@@ -242,6 +242,23 @@ landblock, and the client's re-login recovers it.
 
 Set `LIFESTONE_ACE_UNLOAD_RACE=ace` in the server's environment to restore ACE's own timing.
 
+## The end of a chess game (an ACE gap, on by default)
+
+ACE's `ChessMatch.FinishTurn` never asks whether the side to move is mated, and the AI's own turn asks about the wrong
+colour (a mated AI is taken for a stalemate), so a mated player or AI waits until someone resigns; and
+`ChessMatch.Finish` sends GameOver with the result and nothing more, while retail's chess page leaves the game mode only
+on a GameOver for board 0 with winner -2 (docs/retail-ui.md §23.24).
+
+Once the world is open, `ChessEndGuard` runs a zero-delay `DelayAction` each pass, as the arrival guard does. A settled
+position, with a player or ACE's AI to move, is tested once with ACE's own `ChessLogic.InCheckmate(color, true)`, and a
+mate calls ACE's own `ChessMatch.Finish` for the other colour. A player who left a match with PropertyInt 182
+(ChessTotalGames) up is sent GameOver(0, -2) two seconds later, unless a new game has begun. The two seconds are a
+Lifestone choice (retail's delay is not known; ACE's placeholder chain for an unbuilt game waits two seconds). It patches
+nothing; the rules are `Core/ChessEndRules.cs` (`ChessEndRulesTests`). The client waits for both messages, bounded, and
+logs the gap by name when the guard is not running.
+
+Set `LIFESTONE_ACE_CHESS_END=ace` in the server's environment to restore ACE's chess.
+
 ## The coin on a corpse
 
 Retail left half of a dead player's pyreals on the corpse. ACE's server property `corpse_destroy_pyreals` (default
@@ -275,6 +292,7 @@ Lifestone mod ready: @lifestone on 127.0.0.1:9000; wire 1; mod 0.1.0; ACE 95ef42
 Lifestone tool: account=<a> character=<c> verb=<v> id=<id> args=<raw text, at most 200 characters> -> ok|<code>
 Lifestone console: <the reply's two lines joined by " | ">
 Lifestone arrival guard: on|off ...; <name> arrived in 0x<block>: kept active; <name> is on no landblock ...
+Lifestone chess end: on|off ...; <colour> is mated on 0x<board> after <n> moves: the game ends, winner <w>; <name>'s game ended with a result ...; <name>: GameOver(0, -2) after the game on 0x<board>
 ```
 
 `server\start-server.ps1` waits for the ready line and fails at once on the refusal line or on any of ACE's own

@@ -189,6 +189,14 @@ public sealed class EnumIdMapsTests(DatSetFixture fixture) : IClassFixture<DatSe
         Assert.True(maps.TryFindByName(EnumGroup.UiAsset, "two", out var two));
         Assert.Equal(2u, two);
         Assert.False(maps.TryFindByName(EnumGroup.UiAsset, "TWO", out _)); // ordinal
+
+        // EnumIDMap::NameToEnum (11.6096 0x004159D0) matches with _stricmp, then EnumToDID: any case, and Undef's 0 is a miss.
+        Assert.True(maps.TryResolveNameInMap(0x25000010, "TWO", out var twoDid));
+        Assert.Equal(0x02000002u, twoDid);
+        Assert.True(maps.TryResolveNameInMap(0x25000010, "One", out var oneDid));
+        Assert.Equal(0x02000001u, oneDid);
+        Assert.False(maps.TryResolveNameInMap(0x25000010, "undef", out _));
+        Assert.False(maps.TryResolveNameInMap(0x25000010, "three", out _));
     }
 
     [Fact]

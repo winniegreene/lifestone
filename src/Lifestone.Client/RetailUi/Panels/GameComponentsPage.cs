@@ -20,6 +20,9 @@ public interface ISpellComponentIcons
     /// <summary>The icon (a RenderSurface DID) of the component with SpellComponentTable id <paramref name="componentId"/>, or 0 when the table is not loaded or lacks it.</summary>
     /// <param name="componentId">The SpellComponentTable id (the component id of <see cref="SpellPageData.CategoryOf"/>).</param>
     uint ComponentIcon(uint componentId);
+
+    /// <summary>The SpellComponentTable's entry of component <paramref name="componentId"/> (its name and icon, <c>SpellComponentTable::InqSpellComponentBase</c>), or null when the table is not loaded or lacks it.</summary>
+    Lifestone.Data.Magic.SpellComponentInfo? Component(uint componentId) => null;
 }
 
 /// <summary>
@@ -36,11 +39,15 @@ public interface ISpellComponentIcons
 /// (<c>CM_Character::Event_SetDesiredComponentLevel</c>) when it is 0 to 5000, otherwise puts the old one back; a click on a row selects the component's first object.
 /// </para>
 /// <para>
-/// <b>Lifestone.</b> The tracker is the pack: every item whose ItemType is a spell component (<see cref="SpellPageData.IsSpellComponent"/>) in the main pack and in the side packs the model knows, summed by weenie
-/// class (a stack of 12 and a stack of 30 are one row of 42). The category comes from the pinned component map (<see cref="SpellPageData.CategoryOf"/>); a weenie it lacks lists under "peas" and logs
+/// <b>Lifestone.</b> The tracker is the pack (<see cref="SpellPageData.CarriedComponents"/>), summed by weenie class (a stack of 12 and a stack of 30 are one row of 42). The category comes from the pinned component map (<see cref="SpellPageData.CategoryOf"/>); a weenie it lacks lists under "peas" and logs
 /// <c>TODO(m3-component-category)</c> once. Rows within a category are ordered by the SpellComponentTable id (retail's tracker order is its hash order). The icon is the SpellComponentTable's, as <c>MakeIcon</c> draws it (11.6096 0x0048A250, 11.4186 0x00489F20, over <c>SpellComponentTable::InqSpellComponentBase</c> 0x0048A1F0):
 /// a session that can read the table (<see cref="ISpellComponentIcons"/>) gives it by the component's id; a session that cannot (the table is not loaded, no dats) leaves the pack object's own icon in its place and the page logs <c>TODO(m3-component-icon)</c> once. A component the character wants to rebuy but does not carry has no row (retail's tracker is read from the pack; <c>TODO(m3-component-zero-rows)</c>
-/// is whether retail keeps a zero-count row). The buy-rate box shows the desired amount; typing in it answers NotInM3 and puts the shown amount back (<c>TODO(m3-component-buy-rate)</c>: no action sends the level).
+/// is whether retail keeps a zero-count row). The buy-rate box shows the desired amount (<see cref="Spellbook.DesiredComponents"/>). Leaving the box reads the typed number (<see cref="SpellPageRules.ParseBuyRate"/>):
+/// 0 to 5000 is sent as retail sends it, on every focus loss with a valid number, changed or not (GameAction 0x0224 through <see cref="IActionApi.SetDesiredComponentLevel"/>; the book keeps it at the send), and the box
+/// shows the amount kept; any other number, or a refused send, puts the book's amount back. A stored amount outside 0 to 5000 shows 0 and is repaired once per description with a send of 0, as
+/// <c>UpdateBuyRates</c> does (retail gap S09). Retail's own <c>UpdateBuyRates</c> refreshes only the first row's box at a description (its loop stops at the first row with its "null" class id); Lifestone rewrites
+/// every row from the book, an existing fix with no flag. The box takes digits only (<c>UpdateComponents</c> 0x0048ABF0 sets <c>NumberInputFilter</c>), so a sign, a space or a letter cannot be typed. <c>--retail-buy-rate-parse</c>
+/// (<see cref="UiRetailGlitches.BuyRateParse"/>) restores retail's base-0 reading, which digits alone reach only through a leading 0 ("050" is 40, "08" is 0), and leaves the typed text in the box.
 /// The page redraws once when it shows and, while shown, on the next frame after an <see cref="InventoryChanged"/> or <see cref="SpellbookChanged"/>. A change of the set of rows rebuilds the list over frames
 /// (<see cref="RowsPerFrame"/> a frame); a change of a count or a desired amount only rewrites that text.
 /// </para>
@@ -52,6 +59,9 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
 
     /// <summary>The tab's element, <c>gmSpellComponentUI</c> (class 0x1000002F).</summary>
     public const uint TabId = 0x100002AD;
+
+    /// <summary>The page's Components tab button, what <c>UIElement_Panel::OpenTab</c> takes.</summary>
+    public const uint TabButtonId = 0x100002AA;
 
     /// <summary>The class id of <c>gmSpellComponentUI</c>.</summary>
     public const uint ClassId = 0x1000002F;
@@ -68,8 +78,8 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
     /// <summary>How many rows (titles included) are built each frame.</summary>
     public const int RowsPerFrame = 12;
 
-    /// <summary>The largest buy rate retail accepts (0x0048A700 resets an amount over 5000).</summary>
-    public const int MaxBuyRate = 5000;
+    /// <summary>The largest buy rate retail accepts (0x0048A700 resets an amount over 5000): <see cref="Spellbook.MaxDesiredComponentLevel"/>.</summary>
+    public const int MaxBuyRate = Spellbook.MaxDesiredComponentLevel;
 
     private const int TitleTemplate = 0;
     private const int RowTemplate = 1;
@@ -101,7 +111,8 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
     private int _buildIndex;
     private bool _categoryTodoLogged;
     private bool _iconTodoLogged;
-    private bool _buyTodoLogged;
+    private bool _buyRefusedLogged;
+    private readonly HashSet<uint> _repairSent = []; // UpdateBuyRates' repair, once per class per description
     private bool _zeroTodoLogged;
     private bool _titleTodoLogged;
 
@@ -132,6 +143,9 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
 
     /// <summary>The most rows (titles included) one frame built.</summary>
     public int MostBuiltInAFrame { get; private set; }
+
+    /// <summary>The last buy-rate send (a typed amount or a repair; retail gap S09), or null.</summary>
+    public ActionHandle? LastBuyRateAction { get; private set; }
 
     /// <summary>The rows now: a category title (Wcid 0, Category set) or a component row, with the texts the list shows.</summary>
     public IEnumerable<(bool IsTitle, int Category, uint Wcid, string Name, string Count, string BuyRate)> Rows
@@ -269,8 +283,11 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
         }
     }
 
-    /// <summary>A buy-rate box lost the focus with the amount <paramref name="typed"/> (<c>ListenToElementMessage</c> 0x0048A700): the amount shown goes back and the NotInM3 message says it is not built.</summary>
-    public void BuyRateEdited(uint wcid, string typed)
+    /// <summary>
+    /// A buy-rate box lost the focus with the text <paramref name="typed"/> (<c>ListenToElementMessage</c> 0x0048A700, message 0x2F with param 0): a number 0 to 5000 is sent (GameAction 0x0224) and kept, changed or not;
+    /// anything else puts the book's amount back ("%d"). The default then shows the amount kept; retail (<c>--retail-buy-rate-parse</c>) leaves the typed text. True when a send was made.
+    /// </summary>
+    public bool BuyRateEdited(uint wcid, string typed)
     {
         for (var i = 0; i < _built.Count; i++)
         {
@@ -280,22 +297,49 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
                 continue;
             }
 
-            var shown = row.BuyShown.ToString(CultureInfo.InvariantCulture);
-            if (typed.Trim() == shown)
+            var retail = (_context.Manager.Services.RetailGlitches & UiRetailGlitches.BuyRateParse) != 0;
+            var amount = SpellPageRules.ParseBuyRate(typed, retail);
+            var kept = KeptAmount(wcid);
+            if (!SpellPageRules.IsBuyRate(amount))
             {
-                return;
+                box.SetText(kept.ToString(CultureInfo.InvariantCulture)); // outside 0 to 5000: the player module's level goes back
+                _built[i] = row with { BuyShown = kept };
+                return false;
             }
 
-            box.SetText(shown);
-            if (!_buyTodoLogged)
+            var handle = _context.Session.Actions.SetDesiredComponentLevel(wcid, amount, ActionSource.Ui);
+            LastBuyRateAction = handle;
+            if (handle.IsCompleted && handle.Outcome is { Kind: ActionOutcomeKind.Refused } refused)
             {
-                _buyTodoLogged = true;
-                _context.Manager.Services.Log.Warn("retailui", "TODO(m3-component-buy-rate): setting the desired amount of a component is not in M3 (no action for it); the buy-rate box answers NotInM3 and keeps the amount the character has");
+                if (!_buyRefusedLogged)
+                {
+                    _buyRefusedLogged = true;
+                    _context.Manager.Services.Log.Warn("retailui", "gmSpellComponentUI: the buy rate was refused: " + refused.Detail + "; the box shows the amount kept again");
+                }
+
+                box.SetText(kept.ToString(CultureInfo.InvariantCulture));
+                _built[i] = row with { BuyShown = kept };
+                return false;
             }
 
-            NotInM3.Show(_context.Manager.Dialogs, _context.Manager.Services.Log, "Component buy rate");
-            return;
+            if (!retail)
+            {
+                box.SetText(amount.ToString(CultureInfo.InvariantCulture));
+            }
+
+            _built[i] = row with { BuyShown = amount };
+            _context.Manager.Services.Log.Info(UiElementManager.Category, "gmSpellComponentUI: buy rate of " + wcid + " set to " + amount);
+            return true;
         }
+
+        return false;
+    }
+
+    /// <summary>The amount the book keeps for <paramref name="wcid"/>, shown as retail's <c>UpdateBuyRates</c> shows it (an amount outside 0 to 5000 as 0).</summary>
+    private int KeptAmount(uint wcid)
+    {
+        var desired = _context.Session.State.Self.Spellbook.DesiredComponentAmount(wcid);
+        return SpellPageRules.IsBuyRate(desired) ? desired : 0;
     }
 
     /// <inheritdoc/>
@@ -337,16 +381,11 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
     private void Scan()
     {
         _lines.Clear();
-        var session = _context.Session;
-        var self = session.State.Self;
-        var inventory = self.Inventory;
-        var objects = session.State.Objects;
-        var book = self.Spellbook;
-        Collect(inventory.Pack, objects, book);
-        var sides = inventory.SidePacks;
-        for (var s = 0; s < sides.Count; s++)
+        var state = _context.Session.State;
+        var book = state.Self.Spellbook;
+        foreach (var (obj, count) in state.CarriedComponents())
         {
-            Collect(inventory.ItemsIn(sides[s].Guid), objects, book);
+            Collect(obj, count, book);
         }
 
         // Order: category, component id, class id (an insertion sort: a handful of dozens, no delegate).
@@ -382,51 +421,35 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
         }
     }
 
-    private void Collect(IReadOnlyList<InventoryEntry> entries, WorldObjectTable objects, Spellbook book)
+    private void Collect(WorldObject obj, int count, Spellbook book)
     {
-        for (var i = 0; i < entries.Count; i++)
+        var wcid = obj.WeenieClassOf();
+        var fields = obj.ItemFields();
+        for (var k = 0; k < _lines.Count; k++)
         {
-            if (!objects.TryGet(entries[i].Guid, out var obj) || !obj.IsSpellComponent())
+            if (_lines[k].Wcid == wcid)
             {
-                continue;
+                var existing = _lines[k];
+                _lines[k] = existing with { Count = existing.Count + count };
+                return;
             }
-
-            var wcid = obj.WeenieClassOf();
-            var fields = obj.ItemFields();
-            var count = Math.Max(fields.StackSize, 1);
-            var at = -1;
-            for (var k = 0; k < _lines.Count; k++)
-            {
-                if (_lines[k].Wcid == wcid)
-                {
-                    at = k;
-                    break;
-                }
-            }
-
-            if (at >= 0)
-            {
-                var existing = _lines[at];
-                _lines[at] = existing with { Count = existing.Count + count };
-                continue;
-            }
-
-            var category = SpellPageData.CategoryOf(wcid, out var componentId, out var known);
-            if (!known && !_categoryTodoLogged)
-            {
-                _categoryTodoLogged = true;
-                _context.Manager.Services.Log.Warn("retailui", $"TODO(m3-component-category): the component class {wcid} ({obj.Name}) is not in the pinned component map; it is listed under peas");
-            }
-
-            var tableIcon = known && _context.Session is ISpellComponentIcons icons ? icons.ComponentIcon(componentId) : 0u;
-            if (tableIcon == 0 && fields.IconId != 0 && !_iconTodoLogged)
-            {
-                _iconTodoLogged = true;
-                _context.Manager.Services.Log.Warn("retailui", $"TODO(m3-component-icon): the component class {wcid} ({obj.Name}) has no SpellComponentTable icon to read (the session gives none); the row draws the pack object's own icon in its place");
-            }
-
-            _lines.Add(new Line(false, category, componentId, wcid, obj.Name, tableIcon != 0 ? tableIcon : fields.IconId, count, book.DesiredComponentAmount(wcid), tableIcon != 0));
         }
+
+        var category = SpellPageData.CategoryOf(wcid, out var componentId, out var known);
+        if (!known && !_categoryTodoLogged)
+        {
+            _categoryTodoLogged = true;
+            _context.Manager.Services.Log.Warn("retailui", $"TODO(m3-component-category): the component class {wcid} ({obj.Name}) is not in the pinned component map; it is listed under peas");
+        }
+
+        var tableIcon = known && _context.Session is ISpellComponentIcons icons ? icons.ComponentIcon(componentId) : 0u;
+        if (tableIcon == 0 && fields.IconId != 0 && !_iconTodoLogged)
+        {
+            _iconTodoLogged = true;
+            _context.Manager.Services.Log.Warn("retailui", $"TODO(m3-component-icon): the component class {wcid} ({obj.Name}) has no SpellComponentTable icon to read (the session gives none); the row draws the pack object's own icon in its place");
+        }
+
+        _lines.Add(new Line(false, category, componentId, wcid, obj.Name, tableIcon != 0 ? tableIcon : fields.IconId, count, book.DesiredComponentAmount(wcid), tableIcon != 0));
     }
 
     /// <summary>True when the lines planned are the rows built (same kinds, categories and classes in the same order).</summary>
@@ -468,6 +491,12 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
             }
 
             var desired = line.Desired is < 0 or > MaxBuyRate ? 0 : line.Desired; // UpdateBuyRates resets an amount outside 0 to 5000 to 0
+            if (desired != line.Desired && _repairSent.Add(line.Wcid))
+            {
+                // UpdateBuyRates (0x0048A310) also repairs the stored level: SetDesiredComponentLevel(class, 0) goes to the server, once per description here.
+                LastBuyRateAction = _context.Session.Actions.SetDesiredComponentLevel(line.Wcid, 0, ActionSource.Ui);
+            }
+
             if (row.BuyShown != desired)
             {
                 row = row with { BuyShown = desired };
@@ -508,7 +537,13 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
             }
         }
 
-        return new Built(row, line.Wcid, line.Category, name, row.GetChildRecursive(RowCountId) as UiTextElement, row.GetChildRecursive(RowBuyRateId) as UiTextElement, null, -1, -1);
+        var buyRate = row.GetChildRecursive(RowBuyRateId) as UiTextElement;
+        if (buyRate is not null)
+        {
+            buyRate.Filter = TextFilters.Number; // UpdateComponents (0x0048ABF0) gives each row's box NumberInputFilter (0x00466520): digits only
+        }
+
+        return new Built(row, line.Wcid, line.Category, name, row.GetChildRecursive(RowCountId) as UiTextElement, buyRate, null, -1, -1);
     }
 
     /// <summary>
@@ -587,7 +622,19 @@ public sealed class GameComponentsPage : IGamePanel, IUiElementListener, IDispos
         }
     }
 
-    private void OnSpellbookChanged(in SpellbookChanged change) => _dirty = true;
+    private void OnSpellbookChanged(in SpellbookChanged change)
+    {
+        _dirty = true;
+        if (change.Change == SpellbookChange.Description)
+        {
+            // A new description: UpdateBuyRates (RecvNotice_PlayerDescReceived, 0x0048A650) writes the boxes again and may repair again.
+            _repairSent.Clear();
+            for (var i = 0; i < _built.Count; i++)
+            {
+                _built[i] = _built[i] with { BuyShown = int.MinValue };
+            }
+        }
+    }
 
     /// <summary>A line of the plan: a category title (<see cref="IsTitle"/>) or a component class with its summed count and desired amount.</summary>
     private readonly record struct Line(bool IsTitle, int Category, uint ComponentId, uint Wcid, string Name, uint IconId, int Count, int Desired, bool TableIcon = false)

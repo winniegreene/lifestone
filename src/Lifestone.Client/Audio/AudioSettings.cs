@@ -6,13 +6,14 @@ namespace Lifestone.Client.Audio;
 /// </summary>
 /// <remarks>
 /// <para><b>Retail's preferences and what reads them.</b> <c>Sound.SoundVolume</c> is the effects slider
-/// (<see cref="EffectVolume"/>); every sound, the interface's included, is scaled by it. <c>Sound.InterfaceSoundVolume</c>
-/// is registered but never read, so it has no field here. <c>Sound.SoundDisabled</c>, <c>Sound.InterfaceSoundDisabled</c>
-/// and <c>Sound.AmbientSoundDisabled</c> gate whole categories at their entry points (despite the names, the flags they
-/// set are "enabled" flags). <c>Sound.SoundFeatures</c> chooses Stereo (0) or Mono (1). <c>Sound.PlaySoundOnlyWhenActive</c>
-/// silences new sounds while the window is not active. The ambient sounds and their slider are not in M2.</para>
-/// <para><b>Defaults</b> are Lifestone's (full volume, everything enabled, stereo, play while inactive): retail reads its
-/// values from the user's preferences, and its compiled-in initial values were not read.</para>
+/// (<see cref="EffectVolume"/>). <c>Sound.SoundDisabled</c>, <c>Sound.InterfaceSoundDisabled</c> and <c>Sound.AmbientSoundDisabled</c> gate whole categories at their entry points (despite the names, the
+/// flags they set are "enabled" flags). <c>Sound.SoundFeatures</c> chooses Stereo (0) or Mono (1). <c>Sound.PlaySoundOnlyWhenActive</c> silences new sounds while the window is not active.
+/// <c>Sound.AmbientSoundVolume</c> is the ambient sounds' slider (<see cref="AmbientVolume"/>). Retail's <c>GetAttenuation</c> (11.6096 0x00550C30) scales every sound that is not ambient by the effects
+/// slider, the interface's included, and <c>Sound.InterfaceSoundVolume</c> is read nowhere; Lifestone scales the interface sounds by their own slider (<see cref="InterfaceVolume"/>) unless
+/// <see cref="InterfaceFollowsEffects"/> (<c>--retail-interface-volume</c>). Retail's ambient entry points multiply by the ambient slider before the attenuation does again, so its level is squared;
+/// Lifestone applies it once unless <see cref="AmbientVolumeTwice"/> (<c>--retail-ambient-volume</c>).</para>
+/// <para><b>Values</b> come from the client's preferences (<see cref="Preferences.AudioPreferences.LevelsOf"/>, docs/retail-ui.md section 21.8.1); <see cref="Default"/> is retail's start values but
+/// play-only-when-active, which an automated run keeps off.</para>
 /// </remarks>
 /// <param name="EffectVolume">The effects slider, 0 to 1 (retail <c>effect_sound_volume</c>).</param>
 /// <param name="EffectsEnabled">World and animation sounds play (retail <c>effect_sounds_enabled</c>).</param>
@@ -23,6 +24,21 @@ public readonly record struct AudioLevels(float EffectVolume, bool EffectsEnable
 {
     /// <summary>Full volume, everything enabled, stereo, playing while inactive.</summary>
     public static AudioLevels Default => new(1f, EffectsEnabled: true, InterfaceEnabled: true, Mono: false, PlayOnlyWhenActive: false);
+
+    /// <summary>Ambient sounds play (retail <c>ambient_sounds_enabled</c>, <c>Sound.AmbientSoundDisabled</c>).</summary>
+    public bool AmbientEnabled { get; init; } = true;
+
+    /// <summary>The ambient slider, 0 to 1 (retail <c>ambient_sound_volume</c>).</summary>
+    public float AmbientVolume { get; init; } = 1f;
+
+    /// <summary>The interface slider, 0 to 1 (retail <c>interface_sound_volume</c>, which retail reads nowhere).</summary>
+    public float InterfaceVolume { get; init; } = 1f;
+
+    /// <summary>Retail's glitch G1 (<c>--retail-interface-volume</c>): the interface sounds follow the effects slider.</summary>
+    public bool InterfaceFollowsEffects { get; init; }
+
+    /// <summary>Retail's glitch G2 (<c>--retail-ambient-volume</c>): the ambient slider applies twice (squared).</summary>
+    public bool AmbientVolumeTwice { get; init; }
 }
 
 /// <summary>

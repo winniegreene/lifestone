@@ -72,7 +72,7 @@ public sealed class SpellPlanTests(DatSetFixture fixture, ITestOutputHelper outp
 
         // The computed values the ladder file's sources name (a change in the planner or the table moves them, and the rung test below says where).
         Assert.Equal(110u, SpellPlan.ProjectedWarBase(table, 10)); // M6 item 14: 110 on the climber's split (MageShares.Climber), one over the 109 of the plan with no floor. Before it, 109: M6 7 finish (the owner, 2026-11-08): each stat aims at 5% and none passes 10%, and what a capped stat leaves goes to the magic skills; II at 0.95 either way
-        Assert.Equal(344u, SpellPlan.ProjectedWarBase(table, 126)); // M6 item 14: the climber's split at every level (MageTemplate.SharesFor), 344 as the D19 split gave under the cap; M6 7 finish: 346 before the stat cap
+        Assert.Equal(343u, SpellPlan.ProjectedWarBase(table, 126)); // M6 barracks and armory (2026-11-21): the Armory's health floor (want 330) from 50 takes one point; still VII at 0.95 (43 over its power 300). M6 item 14: the climber's split at every level (MageTemplate.SharesFor), 344 as the D19 split gave under the cap; M6 7 finish: 346 before the stat cap
     }
 
     [RequiresDatsFact]

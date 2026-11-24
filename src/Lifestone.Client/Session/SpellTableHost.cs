@@ -82,8 +82,18 @@ internal sealed class SpellTableHost
 
     private static Dictionary<uint, uint> LoadProjectileSetups()
     {
+        // M6 (docs/session.md section 150): every spell that launches a weenie, by the weenie's Setup (ACE launches spell.Wcid, WorldObject_Magic.cs 1774 @95ef426d), not only the 13 showcase rows
         var world = AceWorldExtract.Load();
-        return world.ProjectilesBySpell.ToDictionary(p => p.Key, p => p.Value.SetupId);
+        var setups = new Dictionary<uint, uint>();
+        foreach (var spell in world.SpellProjectileWeenies.Keys.Concat(world.ProjectilesBySpell.Keys))
+        {
+            if (world.TryGetSpellProjectile(spell, out var weenie))
+            {
+                setups[spell] = weenie.SetupId;
+            }
+        }
+
+        return setups;
     }
 
     private void Load(Func<IReadOnlyDictionary<uint, SpellInfo>> loadSpells, Func<IReadOnlyDictionary<uint, uint>?> loadSetups, ILogSink log, TimeProvider time)

@@ -29,7 +29,8 @@ public sealed class EngineRatchetTests
         ["ThreatDetectors"] = new("src/", Rx(@"CombatEventKind\.Defense(Hit|Evaded)|new (AttackWatch|HostileWatch)\("), "E2", "the threat board: one read of who attacks her and who is in reach"),
         ["HealDeciders"] = new("src/", Rx(@"HealPick\.Choose(Now)?\(|new FightEmergency\("), "E3", "the survival layer's heal decision"),
         ["ManaDeciders"] = new("src/", Rx(@"ManaOrder\.Decide\(|ManaLoopRule\.|RechargeRule\.|VitalsPolicy\.Plan\("), "E3", "the survival layer's mana decision"),
-        ["WayOutLine"] = new("src/", Rx(@"ManaWayOut\.LineOf\("), "E3", "the survival layer's one way-out line"),
+        // No mana reserve (the owner's ruling of 2026-11-24, docs/autopilot-rules.md "The way out"): no file builds a way-out line, so none may come back
+        ["WayOutLine"] = new("src/", Rx(@"ManaWayOut\.LineOf\(|new (Vitals\.)?WayOutLine\("), "E3", "none: no mana reserve; the way out is the recall (ManaWayOut.ForRecall)"),
         ["BuffPasses"] = new("src/", Rx(@"new BuffCycle\("), "E4", "the one owner of a buff pass"),
         ["BoltPickers"] = new("src/", Rx(@"WarBoltPick\.Choose\w*\(|WarSpellPicker\.|FightPicker\."), "E4", "the one bolt pick"),
         ["VendorSends"] = new(Session, Rx(@"Actions\.(Buy|Sell|OpenVendor)\("), "E5", "the quartermaster's vendor counter"),
@@ -120,7 +121,7 @@ public sealed class EngineRatchetTests
             ["ThreatDetectors"] = 24,
             ["HealDeciders"] = 5,
             ["ManaDeciders"] = 20, // M6 16 Q6: the survival layer's own file (SurvivalRule.ManaLoop.cs, 2: the fixed loop and the loop by the sum it decides by) is the one new row; the fight's loop 11 to 9 (a short-of-press read once, a comment's false match): 20 still
-            ["WayOutLine"] = 3,
+            ["WayOutLine"] = 0, // 3 when written; the owner's ruling of 2026-11-24 took the mana reserve away: no line is built anywhere
             ["BuffPasses"] = 9,
             ["BoltPickers"] = 10, // M6 16 Q8: 11; the harm-heal station's fight-back asks the skirmish's pick (HealStations.cs 1 to 0)
             ["VendorSends"] = 22, // M6 16 E5b: 25 when written; the town trip's buy and its note change, the quest step's, the buy-trip's and the lockpick's buy moved onto the vendor counter, whose own two sends (the buy, the note's sale) are counted

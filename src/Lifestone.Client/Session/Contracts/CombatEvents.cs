@@ -123,5 +123,5 @@ public static class DeathPairing
 /// <c>ClientCombatSystem::AutoTarget</c> (11.6096 0x0056C9D0) wants the attacker selected when nothing is. The selection listens
 /// (<c>ObjectSelection.Attach</c>); the reducer does not know the selection.
 /// </summary>
-/// <param name="Attacker">The attacker's object id, or 0 when no object of the notice's name is known (retail then selects the closest compass item: <c>TODO(m3-autotarget-selectnext)</c>).</param>
+/// <param name="Attacker">The attacker's object id (the CurrentAttacker instance id when its object is known), or 0; <c>AutoTargetTriggers</c> decides what is selected.</param>
 public readonly record struct AutoTargetRequested(uint Attacker) : IGameEvent;

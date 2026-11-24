@@ -1672,7 +1672,6 @@
     "pull_full_percent": 100,
     "pull_health_percent": 70,
     "pull_rest_until_percent": 90,
-    "pull_rest_posture": "lie",
     "pull_rest_potions": 1,
     "pull_potion_mana_percent": 75,
     "pull_potion_stamina_percent": 15,

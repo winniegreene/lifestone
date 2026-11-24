@@ -224,11 +224,15 @@ public sealed class LandblockCollisionBuilder
             return;
         }
 
+        // The building keeps its frame as stored (CPhysicsObj::set_frame, 0x00514B90, copies a valid frame); its one part is placed by
+        // CPartArray::UpdateParts (0x00519C20) with Frame::combine (0x00519B00) of that frame and the part's identity placement, which
+        // renormalises the orientation (Frame::set_rotate).
         var position = new CellFrame(cellId, ToFrame(building.Frame));
+        var partPosition = new CellFrame(cellId, AcFrame.Combine(position.Frame, AcFrame.Identity, Vector3.One));
         var physBuilding = new PhysBuilding(
             building.ModelId,
             position,
-            new PhysPart(position, part.Shape, Vector3.One, part.Always2D),
+            new PhysPart(partPosition, part.Shape, Vector3.One, part.Always2D),
             building.Portals.ToArray());
         assembly.Buildings.Add(physBuilding);
         cell.Building ??= physBuilding;

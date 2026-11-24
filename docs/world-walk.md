@@ -17,7 +17,7 @@ dotnet src\Lifestone.WorldWalk\bin\Release\net10.0\Lifestone.WorldWalk.dll map -
 dotnet src\Lifestone.WorldWalk\bin\Release\net10.0\Lifestone.WorldWalk.dll compare --out=cache\world-walk\<one> --other=cache\world-walk\<other>
 ```
 
-For `rooms`, `--predictive=on` steers the dungeon legs with the predictive steering (docs/wayfinding.md, "Predictive steering"; default off, the ordinary steering this tool's runs measure), and `--trace-leg=FROM-TO` (the cells' low words, as the results name them) writes that leg's steps and decisions to `leg-<landblock>-FROM-TO.txt` in the run's folder, walked where the run walks it.
+For `rooms`, `--pilot=off` walks the legs without the ghost pilot (docs/wayfinding.md, "The ghost pilot"; default on: a leg the ghost walked clean is played back, the others keep the steering below). `--predictive=on` steers the dungeon legs with the predictive steering (docs/wayfinding.md, "Predictive steering"; default off, the ordinary steering this tool's runs measure), and `--trace-leg=FROM-TO` (the cells' low words, as the results name them) writes that leg's steps and decisions to `leg-<landblock>-FROM-TO.txt` in the run's folder, walked where the run walks it.
 
 From a worktree, also pass `--dat-dir` with the main checkout's `client` folder. The options are registered in `src/Lifestone.Client/Options/OptionCatalog.WorldWalk.cs`.
 
@@ -33,6 +33,8 @@ From a worktree, also pass `--dat-dir` with the main checkout's `client` folder.
 | `long` | From a sample of the main landmass, a walk in each of four distance bands, to stress replanning. Needs `--graph`. `--routes=FILE` gives the walks the world routes file a `graph` run wrote (`world-routes.bin`), and `--trace=FILE` writes every walk's full log. A graph built by another tile builder is refused when a landblock has more regions than it knows ("stale graph": rebuild it) |
 | `places` | Walks to every portal, lifestone, vendor and NPC of the pinned world data as a real solid object, with a no-objects control on each failure, and checks every portal drop. Needs `--world-sql` |
 | `moves` | The awkward single steps of a sample of landblocks through our physics with ACE's switches on, for `tools/ace-compare`. Needs `--census` and `--graph` |
+| `maps` | M7 head start (docs/dungeon-maps.md): every dungeon of the world as one file with its spot facts, a picture of each with spawns, `index.json` and `wcids.txt`. Needs `--world-sql`; `--landblocks` limits it to the dungeons arriving there |
+| `spots` | M7 head start: ranks every dungeon map of a `maps` folder for her from `fight-sim kills` (`--kills=FILE`), redraws the pictures and writes `spots.json`. Reads no dats |
 | `map` | Writes `map.html`: terrain, landmasses, areas and, with `--walks` and `--oracle`, each landblock's verdict |
 | `compare` | Compares two runs' verdicts, leaving out timing. Exit code 1 means they differ |
 

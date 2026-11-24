@@ -87,6 +87,12 @@ public static class MessageOpcodes
     /// <summary>S→C AdminEnvirons (ACE <c>GameMessageAdminEnvirons</c>; M3 1.2 s0).</summary>
     public const uint AdminEnvirons = 0xEA60;
 
+    /// <summary>C→S and S→C TurbineChat, the chat rooms' blob (ACE <c>TurbineChatHandler.TurbineChatReceived</c>, <c>GameMessageTurbineChat</c>; retail <c>CCommunicationSystem::CSendToTurbineRoomByID</c>, 11.6096 0x00556F00; S05 chat-commands).</summary>
+    public const uint TurbineChat = 0xF7DE;
+
+    /// <summary>C→S the old friends command (ACE <c>FriendsOldHandler</c>, which answers a system line; retail <c>Proto_UI::SendFriendsCommand</c>, 11.6096 0x00547810, sent by <c>/friends old</c>).</summary>
+    public const uint FriendsOld = 0xF7CD;
+
     /// <summary>S→C ObjDescEvent.</summary>
     public const uint ObjDescEvent = 0xF625;
 
@@ -223,6 +229,9 @@ public static class GameEventTypes
     /// <summary>CharacterTitle (ACE <c>GameEventCharacterTitle</c>; M5 6 w1).</summary>
     public const uint CharacterTitle = 0x0029;
 
+    /// <summary>AddOrSetCharacterTitle {u32 title, u32 set as display} (retail <c>CM_Social::DispatchUI_AddOrSetCharacterTitle</c>, 11.6096 0x006A6420; ACE <c>GameEventUpdateTitle</c>; retail-gap S15).</summary>
+    public const uint AddOrSetCharacterTitle = 0x002B;
+
     /// <summary>CharacterConfirmationRequest {u32 ConfirmationType, u32 context, String16L text} (ACE <c>GameEventConfirmationRequest</c>; M5 6 w1).</summary>
     public const uint CharacterConfirmationRequest = 0x0274;
 
@@ -231,6 +240,15 @@ public static class GameEventTypes
 
     /// <summary>SetTurbineChatChannels, ten u32 (ACE <c>GameEventSetTurbineChatChannels</c>; M5 6 w1).</summary>
     public const uint SetTurbineChatChannels = 0x0295;
+
+    /// <summary>ChannelBroadcast {u32 channel, String16L sender, String16L text} (ACE <c>GameEventChannelBroadcast</c>; retail <c>ClientCommunicationSystem::Handle_Communication__ChannelBroadcast</c>, 11.6096 0x00571960; S05).</summary>
+    public const uint ChannelBroadcast = 0x0147;
+
+    /// <summary>QueryAgeResponse {String16L target, String16L age} (ACE <c>GameEventQueryAgeResponse</c>; retail <c>Handle_Character__QueryAgeResponse</c>, 11.6096 0x00571FA0; S05).</summary>
+    public const uint QueryAgeResponse = 0x01C3;
+
+    /// <summary>SetSquelchDB {accounts, characters, globals} (ACE <c>GameEventSetSquelchDB</c>, <c>SquelchDB.Write</c>; retail <c>Handle_Communication__SetSquelchDB</c>, 11.6096 0x0056F940; S05).</summary>
+    public const uint SetSquelchDb = 0x01F4;
 
     /// <summary>InventoryPutObjInContainer (ACE <c>GameEventItemServerSaysContainId</c>; M3 1.2 s0).</summary>
     public const uint InventoryPutObjInContainer = 0x0022;
@@ -273,6 +291,9 @@ public static class GameEventTypes
 
     /// <summary>MagicUpdateEnchantment (M3 1.2 s0).</summary>
     public const uint MagicUpdateEnchantment = 0x02C2;
+
+    /// <summary>MagicRemoveSpell {u16 spell, u16 layer} (retail gap S09): a spell removed from the spellbook; ACE <c>GameEventMagicRemoveSpell</c> (UIQueue, the layer always 0); retail <c>CM_Magic::DispatchUI_RemoveSpell</c> (11.6096 0x006A3E00) reads one u32, the spell low and the layer high.</summary>
+    public const uint MagicRemoveSpell = 0x01A8;
 
     /// <summary>MagicRemoveEnchantment (M3 1.2 s0).</summary>
     public const uint MagicRemoveEnchantment = 0x02C3;
@@ -330,6 +351,144 @@ public static class GameEventTypes
 
     /// <summary>AvailableHouses {type, locations, total} (ACE <c>GameEventHouseAvailableHouses</c>; M6 villa).</summary>
     public const uint AvailableHouses = 0x0271;
+
+    /// <summary>JoinGameResponse {u32 board, i32 team: -1 refused} (ACE <c>GameEventJoinGameResponse</c>; retail <c>CM_Game::DispatchUI_Recv_JoinGameResponse</c>, 11.6096 0x006A9880; chess S24).</summary>
+    public const uint JoinGameResponse = 0x0281;
+
+    /// <summary>StartGame {u32 board, i32 the team that moves first} (ACE <c>GameEventStartGame</c>; retail <c>CM_Game::DispatchUI_Recv_StartGame</c>, 0x006A9920; chess S24).</summary>
+    public const uint StartGame = 0x0282;
+
+    /// <summary>MoveResponse {u32 board, i32 result} (ACE <c>GameEventMoveResponse</c>; retail <c>CM_Game::DispatchUI_Recv_MoveResponse</c>, 0x006A98B0; chess S24).</summary>
+    public const uint MoveResponse = 0x0283;
+
+    /// <summary>OpponentTurn {u32 board, i32 team, GameMoveData} (ACE <c>GameEventOpponentTurn</c>; retail <c>CM_Game::DispatchUI_Recv_OpponentTurn</c>, 0x006A9DE0; chess S24).</summary>
+    public const uint OpponentTurn = 0x0284;
+
+    /// <summary>OpponentStalemateState {u32 board, i32 team, i32 on} (ACE <c>GameEventOpponentStalemate</c>; retail <c>CM_Game::DispatchUI_Recv_OppenentStalemateState</c>, 0x006A98E0; chess S24).</summary>
+    public const uint OpponentStalemateState = 0x0285;
+
+    /// <summary>GameOver {u32 board, i32 winner: -1 a draw, -2 no game} (ACE <c>GameEventGameOver</c>; retail <c>CM_Game::DispatchUI_Recv_GameOver</c>, 0x006A9850; chess S24).</summary>
+    public const uint GameOver = 0x028C;
+
+    /// <summary>SendClientContractTrackerTable {PackableHashTable of u32 key and a tracker} (ACE <c>GameEventSendClientContractTrackerTable</c>; retail <c>CM_Social::DispatchUI_SendClientContractTrackerTable</c>, 11.6096 0x006A6C30; quest page e1).</summary>
+    public const uint SendClientContractTrackerTable = 0x0314;
+
+    /// <summary>SendClientContractTracker {tracker, u32 delete, u32 set as display} (ACE <c>GameEventSendClientContractTracker</c>; retail <c>CM_Social::DispatchUI_SendClientContractTracker</c>, 11.6096 0x006A6750; quest page e1).</summary>
+    public const uint SendClientContractTracker = 0x0315;
+
+    // Retail-gap S07 (allegiance): the allegiance events (ACE GameEventType.cs).
+
+    /// <summary>AllegianceUpdateAborted {u32 error} (ACE <c>GameEventType.AllegianceUpdateAborted</c>, defined and never sent; retail <c>CM_Allegiance::DispatchUI_AllegianceUpdateAborted</c>, 11.6096 0x006A78B0).</summary>
+    public const uint AllegianceUpdateAborted = 0x0003;
+
+    /// <summary>AllegianceUpdate {u32 rank, AllegianceProfile} (ACE <c>GameEventAllegianceUpdate</c>; retail <c>ClientAllegianceSystem::Handle_Allegiance__AllegianceUpdate</c>, 11.6096 0x0056AEC0).</summary>
+    public const uint AllegianceUpdate = 0x0020;
+
+    /// <summary>AllegianceAllegianceUpdateDone {u32 error} (ACE <c>GameEventAllegianceAllegianceUpdateDone</c>; retail's dispatcher has no case for it).</summary>
+    public const uint AllegianceUpdateDone = 0x01C8;
+
+    /// <summary>AllegianceLoginNotificationEvent {u32 member, u32 logged in} (ACE <c>GameEventAllegianceLoginNotification</c>; retail <c>ClientAllegianceSystem::Handle_Allegiance__AllegianceLoginNotificationEvent</c>, 11.6096 0x0056AD90).</summary>
+    public const uint AllegianceLoginNotification = 0x027A;
+
+    /// <summary>AllegianceInfoResponse {u32 target, AllegianceProfile} (ACE <c>GameEventAllegianceInfoResponse</c>; retail <c>ClientAllegianceSystem::Handle_Allegiance__AllegianceInfoResponseEvent</c>, 11.6096 0x0056AF70).</summary>
+    public const uint AllegianceInfoResponse = 0x027C;
+
+    // The social page's fellowship tab (docs/protocol.md section 5.8).
+
+    /// <summary>FellowshipQuit {u32 guid} (ACE <c>GameEventFellowshipQuit</c>; retail <c>CM_Fellowship::DispatchUI_Quit</c>, 11.6096 0x006A6EA0).</summary>
+    public const uint FellowshipQuit = 0x00A3;
+
+    /// <summary>FellowshipDismiss {u32 guid} (ACE <c>GameEventFellowshipDismiss</c>; retail <c>CM_Fellowship::DispatchUI_Dismiss</c>, 11.6096 0x006A6E10).</summary>
+    public const uint FellowshipDismiss = 0x00A4;
+
+    /// <summary>FellowshipFellowUpdateDone (ACE <c>GameEventFellowshipFellowUpdateDone</c> writes nothing; retail <c>CM_Fellowship::DispatchUI_FellowUpdateDone</c>, 11.6096 0x006A6E70).</summary>
+    public const uint FellowshipFellowUpdateDone = 0x01C9;
+
+    /// <summary>FellowshipFellowStatsDone (retail <c>CM_Fellowship::DispatchUI_FellowStatsDone</c>, 11.6096 0x006A6E40).</summary>
+    public const uint FellowshipFellowStatsDone = 0x01CA;
+
+    /// <summary>FellowshipFullUpdate {fellows, name, leader, share XP, even split, open, locked, departed, locks} (ACE <c>GameEventFellowshipFullUpdate</c>; retail <c>CM_Fellowship::DispatchUI_FullUpdate</c>, 11.6096 0x006A7800).</summary>
+    public const uint FellowshipFullUpdate = 0x02BE;
+
+    /// <summary>FellowshipDisband (no payload; ACE <c>GameEventFellowshipDisband</c>; retail <c>CM_Fellowship::DispatchUI_Disband</c>, 11.6096 0x006A6DE0).</summary>
+    public const uint FellowshipDisband = 0x02BF;
+
+    /// <summary>FellowshipUpdateFellow {u32 guid, fellow, u32 update type} (ACE <c>GameEventFellowshipUpdateFellow</c>; retail <c>CM_Fellowship::DispatchUI_UpdateFellow</c>, 11.6096 0x006A7660).</summary>
+    public const uint FellowshipUpdateFellow = 0x02C0;
+
+    // The books page's answers (retail UIQueueManager::ProcessNetBlobData, 11.6096 0x0055BCD0, cases 0xB4-0xB8; docs/retail-ui.md section 23.19).
+
+    /// <summary>BookDataResponse {u32 book, i32 maxNumPages, PageDataList, String16L inscription, u32 scribe, String16L scribe name} (ACE <c>GameEventBookDataResponse</c>; retail <c>CM_Writing::SendNotice_OpenBook</c>, 11.6096 0x006AA670).</summary>
+    public const uint BookDataResponse = 0x00B4;
+
+    /// <summary>BookModifyPageResponse {u32 book, i32 page, u32 success} (ACE <c>GameEventBookModifyPageResponse</c>; retail has no case for it and drops it).</summary>
+    public const uint BookModifyPageResponse = 0x00B5;
+
+    /// <summary>BookAddPageResponse {u32 book, i32 page, u32 success} (ACE <c>GameEventBookAddPageResponse</c>; retail <c>CM_Writing::SendNotice_BookAddPageResponse</c>, 11.6096 0x006AA550).</summary>
+    public const uint BookAddPageResponse = 0x00B6;
+
+    /// <summary>BookDeletePageResponse {u32 book, i32 page, u32 success} (ACE <c>GameEventBookDeletePageResponse</c>; retail <c>CM_Writing::SendNotice_BookDeletePageResponse</c>, 11.6096 0x006AA5B0).</summary>
+    public const uint BookDeletePageResponse = 0x00B7;
+
+    /// <summary>BookPageDataResponse {u32 book, i32 page, PageData} (ACE <c>GameEventBookPageDataResponse</c>; retail <c>CM_Writing::SendNotice_BookPageDataResponse</c>, 11.6096 0x006AA610).</summary>
+    public const uint BookPageDataResponse = 0x00B8;
+
+    // The salvage window's result.
+
+    /// <summary>SalvageOperationsResult {u32 skill, PackableList&lt;u32&gt; not salvageable, PackableList of {u32 material, f64 workmanship, u32 units}, i32 aug bonus} (<c>CM_Inventory::DispatchUI_Recv_SalvageOperationsResultData</c>, 11.6096 0x006AD580; ACE <c>GameEventSalvageOperationsResult</c>).</summary>
+    public const uint SalvageOperationsResult = 0x02B4;
+
+    // Secure trade (retail CM_Trade::DispatchUI_Recv_*, ACE Network/GameEvent/Events/GameEvent*Trade*.cs).
+
+    /// <summary>RegisterTrade {u32 initiator, u32 partner, f64 stamp} (ACE <c>GameEventRegisterTrade</c>, which writes an i64 zero for the stamp; retail <c>CM_Trade::DispatchUI_Recv_RegisterTrade</c>, 11.6096 0x006ADE80).</summary>
+    public const uint RegisterTrade = 0x01FD;
+
+    /// <summary>OpenTrade {u32 source} (ACE has the type and no writer: never sent; retail <c>CM_Trade::DispatchUI_Recv_OpenTrade</c>, 11.6096 0x006ADE50).</summary>
+    public const uint OpenTrade = 0x01FE;
+
+    /// <summary>CloseTrade {u32 EndTradeReason} (ACE <c>GameEventCloseTrade</c>; retail <c>CM_Trade::DispatchUI_Recv_CloseTrade</c>, 11.6096 0x006ADDF0).</summary>
+    public const uint CloseTrade = 0x01FF;
+
+    /// <summary>AddToTrade {u32 item, u32 TradeSide, u32 slot} (ACE <c>GameEventAddToTrade</c>, slot always 0; retail <c>CM_Trade::DispatchUI_Recv_AddToTrade</c>, 11.6096 0x006ADD80).</summary>
+    public const uint AddToTrade = 0x0200;
+
+    /// <summary>RemoveFromTrade {u32 item, u32 TradeSide} (ACE has the type and no writer: never sent; retail <c>CM_Trade::DispatchUI_Recv_RemoveFromTrade</c>, 11.6096 0x006ADEE0).</summary>
+    public const uint RemoveFromTrade = 0x0201;
+
+    /// <summary>AcceptTrade {u32 source} (ACE <c>GameEventAcceptTrade</c>; retail <c>CM_Trade::DispatchUI_Recv_AcceptTrade</c>, 11.6096 0x006ADD50).</summary>
+    public const uint AcceptTrade = 0x0202;
+
+    /// <summary>DeclineTrade {u32 source} (ACE <c>GameEventDeclineTrade</c>; retail <c>CM_Trade::DispatchUI_Recv_DeclineTrade</c>, 11.6096 0x006ADE20).</summary>
+    public const uint DeclineTrade = 0x0203;
+
+    /// <summary>ResetTrade {u32 source} (ACE <c>GameEventResetTrade</c>; retail <c>CM_Trade::DispatchUI_Recv_ResetTrade</c>, 11.6096 0x006ADF10).</summary>
+    public const uint ResetTrade = 0x0205;
+
+    /// <summary>TradeFailure {u32 item, u32 WeenieError} (ACE <c>GameEventTradeFailure</c>; retail <c>CM_Trade::DispatchUI_Recv_TradeFailure</c>, 11.6096 0x006ADF40).</summary>
+    public const uint TradeFailure = 0x0207;
+
+    /// <summary>ClearTradeAcceptance (no payload; ACE <c>GameEventClearTradeAcceptance</c>; retail <c>CM_Trade::DispatchUI_Recv_ClearTradeAcceptance</c>, 11.6096 0x006ADDC0).</summary>
+    public const uint ClearTradeAcceptance = 0x0208;
+
+    // The barber window.
+
+    /// <summary>StartBarber {16 u32: the player's appearance ids, setup and two options} (ACE <c>GameEventStartBarber</c>; retail <c>CM_Character::DispatchUI_StartBarber</c>, 11.6096 0x006A2BF0).</summary>
+    public const uint StartBarber = 0x0075;
+
+    /// <summary>PingResponse, no payload (ACE <c>GameEventPingResponse</c>, the answer to a PingRequest; retail <c>CM_Character::DispatchUI_ReturnPing</c>, 11.6096 0x006A1CA0).</summary>
+    public const uint PingResponse = 0x01EA;
+
+    /// <summary>PortalStormBrewing {f32 extent} (ACE <c>GameEventPortalStormBrewing</c>, sent only by <c>/portalstorm</c>; retail <c>CM_Misc::DispatchUI_PortalStormBrewing</c>, 11.6096 0x006B03E0).</summary>
+    public const uint PortalStormBrewing = 0x02C9;
+
+    /// <summary>PortalStormImminent {f32 extent} (ACE <c>GameEventPortalStormImminent</c>; retail <c>CM_Misc::DispatchUI_PortalStormImminent</c>, 11.6096 0x006B0410).</summary>
+    public const uint PortalStormImminent = 0x02CA;
+
+    /// <summary>PortalStorm, no payload (ACE <c>GameEventPortalStorm</c>; retail <c>CM_Misc::DispatchUI_PortalStorm</c>, 11.6096 0x006B03B0).</summary>
+    public const uint PortalStorm = 0x02CB;
+
+    /// <summary>PortalStormSubsided, no payload (ACE <c>GameEventPortalStormSubsided</c>; retail <c>CM_Misc::DispatchUI_PortalStormSubsided</c>, 11.6096 0x006B0440).</summary>
+    public const uint PortalStormSubsided = 0x02CC;
 }
 
 /// <summary>The GameAction types (inside <see cref="MessageOpcodes.GameAction"/>) M2 sends.</summary>
@@ -450,8 +609,20 @@ public static class GameActionTypes
     /// <summary>RemoveSpellFavorite {u32 spell, u32 bar} (ACE <c>GameActionRemoveSpellFavorite</c>, retail <c>CM_Character::Event_RemoveSpellFavorite</c>, 11.4186 0x006A1890, 11.6096 0x006A26B0).</summary>
     public const uint RemoveSpellFavorite = 0x01E4;
 
+    /// <summary>RemoveSpell {u32 spell} (retail gap S09): retail <c>CM_Magic::Event_RemoveSpell</c> (11.6096 0x006A4040), sent by the spellbook's delete question (<c>gmSpellbookUI::DeleteSpellDialogCallback</c> 0x0048BEF0); ACE <c>GameActionMagicRemoveSpellId</c> (<c>GameActionType.RemoveSpellC2S</c>) answers GameEvent 0x01A8 when the character knew the spell, nothing otherwise.</summary>
+    public const uint RemoveSpell = 0x01A8;
+
+    /// <summary>SpellbookFilter {u32 filters} (retail gap S09): retail <c>CM_Character::Event_SpellbookFilterEvent</c> (11.6096 0x006A2850), sent by <c>gmSpellbookUI::UpdateFilter</c> 0x0048B8C0; ACE <c>GameActionSpellbookFilter</c> stores the word and answers nothing.</summary>
+    public const uint SpellbookFilter = 0x0286;
+
+    /// <summary>SetDesiredComponentLevel {u32 wcid, i32 amount} (retail gap S09): retail <c>CM_Character::Event_SetDesiredComponentLevel</c> (11.6096 0x006A3170), sent by <c>gmSpellComponentUI::ListenToElementMessage</c> 0x0048A700; ACE <c>GameActionSetDesiredComponentLevel</c> (two u32s) adds, updates or (amount 0) removes the fill row and answers nothing.</summary>
+    public const uint SetDesiredComponentLevel = 0x0224;
+
     /// <summary>SetSingleCharacterOption {u32 option, u32 value} (<c>CM_Character::Event_PlayerOptionChangedEvent</c>, 11.6096 0x006A2330; ACE <c>GameActionSetSingleCharacterOption</c>; M5 6 w1).</summary>
     public const uint SetSingleCharacterOption = 0x0005;
+
+    /// <summary>ChatChannel {u32 channel, String16L text} (retail <c>CM_Communication::Event_ChannelBroadcast</c>, 11.6096 0x006A4E50; ACE <c>GameActionChatChannel</c>; S05).</summary>
+    public const uint ChatChannel = 0x0147;
 
     /// <summary>SetAfkMode {u32 afk} (<c>CM_Communication::Event_SetAFKMode</c>, 11.6096 0x006A4D00; ACE <c>GameActionSetAFKMode</c>; M5 6 w1).</summary>
     public const uint SetAfkMode = 0x000F;
@@ -495,6 +666,112 @@ public static class GameActionTypes
     /// <summary>TeleToHouse (no payload; <c>/house recall</c>; ACE <c>GameActionTeleToHouse</c>; M6 villa).</summary>
     public const uint TeleToHouse = 0x0262;
 
+    /// <summary>ChessJoin {u32 board, i32 team} (retail <c>CM_Game::Event_Join</c>, 11.6096 0x006A9950, sends team 0xFFFFFFFF; ACE <c>GameActionChessJoin</c>; chess S24).</summary>
+    public const uint ChessJoin = 0x0269;
+
+    /// <summary>ChessQuit (no payload; retail <c>CM_Game::Event_Quit</c>, 0x006A9C80; ACE <c>GameActionChessQuit</c>; chess S24).</summary>
+    public const uint ChessQuit = 0x026A;
+
+    /// <summary>ChessMove {i32 x from, y from, x to, y to} (retail <c>CM_Game::Event_Move</c>, 0x006A9A60; ACE <c>GameActionChessMove</c>; chess S24).</summary>
+    public const uint ChessMove = 0x026B;
+
+    /// <summary>ChessMovePass (no payload; retail <c>CM_Game::Event_MovePass</c>, 0x006A9BF0; ACE <c>GameActionChessMovePass</c>, which does nothing; chess S24).</summary>
+    public const uint ChessMovePass = 0x026D;
+
+    /// <summary>ChessStalemate {i32 on} (retail <c>CM_Game::Event_Stalemate</c>, 0x006A9D10; ACE <c>GameActionChessStalemate</c>; chess S24).</summary>
+    public const uint ChessStalemate = 0x026E;
+
+    /// <summary>AbandonContract {u32 contract id} (<c>CM_Social::Event_AbandonContract</c>, 11.6096 0x006A6450; ACE <c>GameActionAbandonContract</c>; quest page e1).</summary>
+    public const uint AbandonContract = 0x0316;
+
+    /// <summary>SetDisplayCharacterTitle {u32 title} (<c>CM_Social::Event_SetDisplayCharacterTitle</c>, 11.6096 0x006A6680; ACE <c>GameActionSetTitle</c>, TitleSet; retail-gap S15).</summary>
+    public const uint SetDisplayCharacterTitle = 0x002C;
+
+    // The social page's fellowship and friends tabs (docs/protocol.md section 5.8).
+
+    /// <summary>RemoveFriend {u32 id} (<c>CM_Social::Event_RemoveFriend</c>, 11.6096 0x006A65B0; ACE <c>GameActionRemoveFriend</c>).</summary>
+    public const uint RemoveFriend = 0x0017;
+
+    /// <summary>AddFriend {String16L name} (<c>CM_Social::Event_AddFriend</c>, 11.6096 0x006A6B70; ACE <c>GameActionAddFriend</c>).</summary>
+    public const uint AddFriend = 0x0018;
+
+    /// <summary>RemoveAllFriends (no payload; <c>CM_Social::Event_ClearFriends</c>, 11.6096 0x006A6520; ACE <c>GameActionRemoveAllFriends</c>).</summary>
+    public const uint RemoveAllFriends = 0x0025;
+
+    /// <summary>FellowshipCreate {String16L name, u32 share XP} (<c>CM_Fellowship::Event_Create</c>, 11.6096 0x006A7700; ACE <c>GameActionFellowshipCreate</c>).</summary>
+    public const uint FellowshipCreate = 0x00A2;
+
+    /// <summary>FellowshipQuit {u32 disband} (<c>CM_Fellowship::Event_Quit</c>, 11.6096 0x006A7140; ACE <c>GameActionFellowshipQuit</c>).</summary>
+    public const uint FellowshipQuit = 0x00A3;
+
+    /// <summary>FellowshipDismiss {u32 guid} (<c>CM_Fellowship::Event_Dismiss</c>, 11.6096 0x006A7070; ACE <c>GameActionFellowshipDismiss</c>).</summary>
+    public const uint FellowshipDismiss = 0x00A4;
+
+    /// <summary>FellowshipRecruit {u32 guid} (<c>CM_Fellowship::Event_Recruit</c>, 11.6096 0x006A7210; ACE <c>GameActionFellowshipRecruit</c>).</summary>
+    public const uint FellowshipRecruit = 0x00A5;
+
+    /// <summary>FellowshipUpdateRequest {u32 panel open} (<c>CM_Fellowship::Event_UpdateRequest</c>, 11.6096 0x006A72E0; ACE <c>GameActionFellowshipUpdateRequest</c>).</summary>
+    public const uint FellowshipUpdateRequest = 0x00A6;
+
+    /// <summary>FellowshipAssignNewLeader {u32 guid} (<c>CM_Fellowship::Event_AssignNewLeader</c>, 11.6096 0x006A6ED0; ACE <c>GameActionFellowshipAssignNewLeader</c>).</summary>
+    public const uint FellowshipAssignNewLeader = 0x0290;
+
+    /// <summary>FellowshipChangeOpenness {u32 open} (<c>CM_Fellowship::Event_ChangeFellowOpeness</c>, 11.6096 0x006A6FA0; ACE <c>GameActionFellowshipChangeOpenness</c>).</summary>
+    public const uint FellowshipChangeOpenness = 0x0291;
+
+    // The books page's requests (retail CM_Writing; ACE Network/GameAction/Actions/GameActionBook*.cs; docs/retail-ui.md section 23.19).
+
+    /// <summary>BookData {u32 book} (<c>CM_Writing::Event_BookData</c>, 11.6096 0x006AA260; ACE <c>GameActionBookData</c> &gt; <c>Player.ReadBook</c>).</summary>
+    public const uint BookData = 0x00AA;
+
+    /// <summary>BookModifyPage {u32 book, i32 page, String16L text} (<c>CM_Writing::Event_BookModifyPage</c>, 11.6096 0x006AA6E0; ACE <c>GameActionBookModifyPage</c>).</summary>
+    public const uint BookModifyPage = 0x00AB;
+
+    /// <summary>BookAddPage {u32 book} (<c>CM_Writing::Event_BookAddPage</c>, 11.6096 0x006AA190; ACE <c>GameActionBookAddPage</c>).</summary>
+    public const uint BookAddPage = 0x00AC;
+
+    /// <summary>BookDeletePage {u32 book, i32 page} (<c>CM_Writing::Event_BookDeletePage</c>, 11.6096 0x006AA330; ACE <c>GameActionBookDeletePage</c>).</summary>
+    public const uint BookDeletePage = 0x00AD;
+
+    /// <summary>BookPageData {u32 book, i32 page} (<c>CM_Writing::Event_BookPageData</c>, 11.6096 0x006AA440; ACE <c>GameActionBookPageData</c> &gt; <c>Player.ReadBookPage</c>).</summary>
+    public const uint BookPageData = 0x00AE;
+
+    // The salvage window's Salvage button.
+
+    /// <summary>CreateTinkeringTool {u32 tool, u32 count, count x u32 item}: the salvage window's Salvage button (<c>CM_Inventory::Event_CreateTinkeringTool</c>, 11.6096 0x006AC790; ACE <c>GameActionCreateTinkeringTool</c>).</summary>
+    public const uint CreateTinkeringTool = 0x027D;
+
+    // Secure trade (retail CM_Trade::Event_*, ACE Network/GameAction/Actions/GameAction*Trade*.cs).
+
+    /// <summary>OpenTradeNegotiations {u32 partner} (<c>CM_Trade::Event_OpenTradeNegotiations</c>, 11.6096 0x006AE260; ACE <c>GameActionOpenTradeNegotiations</c>).</summary>
+    public const uint OpenTradeNegotiations = 0x01F6;
+
+    /// <summary>CloseTradeNegotiations (no payload; <c>CM_Trade::Event_CloseTradeNegotiations</c>, 11.6096 0x006AE140; ACE <c>GameActionCloseTradeNegotiations</c>).</summary>
+    public const uint CloseTradeNegotiations = 0x01F7;
+
+    /// <summary>AddToTrade {u32 item, u32 slot} (<c>CM_Trade::Event_AddToTrade</c>, 11.6096 0x006AE030; ACE <c>GameActionAddToTrade</c>).</summary>
+    public const uint AddToTrade = 0x01F8;
+
+    /// <summary>AcceptTrade {the packed Trade: u32 partner, f64 stamp, u32 status, u32 initiator, u32 accepted, u32 partner accepted, the two lists} (<c>CM_Trade::Event_AcceptTrade</c>, 11.6096 0x006ADF70, <c>Trade::Pack</c> 0x005BB130; ACE <c>GameActionAcceptTrade</c> reads the first six fields).</summary>
+    public const uint AcceptTrade = 0x01FA;
+
+    /// <summary>DeclineTrade (no payload; <c>CM_Trade::Event_DeclineTrade</c>, 11.6096 0x006AE1D0; ACE <c>GameActionDeclineTrade</c>).</summary>
+    public const uint DeclineTrade = 0x01FB;
+
+    /// <summary>ResetTrade (no payload; <c>CM_Trade::Event_ResetTrade</c>, 11.6096 0x006AE330; ACE <c>GameActionResetTrade</c>).</summary>
+    public const uint ResetTrade = 0x0204;
+
+    // The barber window's Apply.
+
+    /// <summary>FinishBarber {the same 16 u32 as StartBarber} (<c>CM_Character::Event_FinishBarber</c>, 11.6096 0x006A2CE0; ACE <c>GameActionFinishBarber</c>).</summary>
+    public const uint FinishBarber = 0x0311;
+
+    /// <summary>AbuseLogRequest {String16L name, u32 status, String16L complaint} (<c>CM_Character::Event_AbuseLogRequest</c>, 11.6096 0x006A3850; ACE has no handler and answers nothing).</summary>
+    public const uint AbuseLogRequest = 0x0140;
+
+    /// <summary>PingRequest, no payload (<c>CM_Character::Event_RequestPing</c>, 11.6096 0x006A27C0; ACE <c>GameActionPingRequest</c> answers PingResponse 0x01EA).</summary>
+    public const uint PingRequest = 0x01E9;
+
     /// <summary>Jump (56 bytes, retail <c>JumpPack</c>).</summary>
     public const uint Jump = 0xF61B;
 
@@ -503,4 +780,15 @@ public static class GameActionTypes
 
     /// <summary>AutonomousPosition.</summary>
     public const uint AutonomousPosition = 0xF753;
+
+    // Retail-gap S07 (allegiance): the allegiance tab's actions (ACE GameActionType.cs).
+
+    /// <summary>SwearAllegiance {u32 target} (<c>CM_Allegiance::Event_SwearAllegiance</c>, 11.6096 0x006A80F0; ACE <c>GameActionSwearAllegiance</c>).</summary>
+    public const uint SwearAllegiance = 0x001D;
+
+    /// <summary>BreakAllegiance {u32 target} (<c>CM_Allegiance::Event_BreakAllegiance</c>, 11.6096 0x006A78E0; ACE <c>GameActionBreakAllegiance</c>).</summary>
+    public const uint BreakAllegiance = 0x001E;
+
+    /// <summary>AllegianceUpdateRequest {u32 on} (<c>CM_Allegiance::Event_UpdateRequest</c>, 11.6096 0x006A81C0; ACE <c>GameActionAllegianceUpdateRequest</c>, which ignores the word).</summary>
+    public const uint AllegianceUpdateRequest = 0x001F;
 }

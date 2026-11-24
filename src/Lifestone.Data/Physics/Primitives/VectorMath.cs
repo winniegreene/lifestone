@@ -24,6 +24,16 @@ public static class VectorMath
     /// </summary>
     public static bool NormalizeCheckSmall(ref Vector3 v) => RetailFrame.NormalizeCheckSmall(ref v);
 
+    /// <summary>
+    /// Retail <c>Vector3::operator/=</c> (11.6096 0x00451AE0): one 53-bit reciprocal of <paramref name="divisor"/>, each component multiplied by it
+    /// and stored.
+    /// </summary>
+    public static Vector3 DivideAsRetail(Vector3 v, float divisor)
+    {
+        var inverse = 1.0 / divisor;
+        return new Vector3((float)(inverse * v.X), (float)(inverse * v.Y), (float)(inverse * v.Z));
+    }
+
     /// <summary>True when every component is within <see cref="PhysicsGlobals.Epsilon"/> of zero (ACE <c>Vec.IsZero</c>).</summary>
     public static bool IsZero(Vector3 v) =>
         MathF.Abs(v.X) < PhysicsGlobals.Epsilon && MathF.Abs(v.Y) < PhysicsGlobals.Epsilon && MathF.Abs(v.Z) < PhysicsGlobals.Epsilon;

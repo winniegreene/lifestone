@@ -13,10 +13,20 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <param name="NeedsOverride">Null (the station's own needs, <see cref="IStation.Needs"/>, are what the journey asserts and travels to) or an explicit override of what the station cannot know (its place on this journey's route); a real override is logged as a warning.</param>
 /// <param name="ExpectedSeconds">The seconds the station is expected to take, travel and vitals passes included (Lifestone's own estimate from the P5a legs; the journey's limit is sized from the sum).</param>
 /// <param name="Args">Free <c>key=value</c> arguments for the station's factory (empty when none).</param>
-public sealed record StationSpec(string Name, string Kind, StationNeeds? NeedsOverride, double ExpectedSeconds, IReadOnlyDictionary<string, string>? Args = null)
+/// <param name="GoesOn">
+/// True: a failure here is logged as a WARN and the journey goes on (<c>went_on=</c>, not <c>failed=</c>), for a stop whose work the run does again later on its own, such as the climber's first buff bot stop (the
+/// level up job's own pass covers a short round). False: a failure fails the journey.
+/// </param>
+public sealed record StationSpec(string Name, string Kind, StationNeeds? NeedsOverride, double ExpectedSeconds, IReadOnlyDictionary<string, string>? Args = null, bool GoesOn = false)
 {
     /// <summary>The arguments, never null.</summary>
     public IReadOnlyDictionary<string, string> Arguments => Args ?? Empty;
+
+    /// <summary>
+    /// For a buff station, the word told the buff bot when this pass runs beside the bot's round: the pass leaves that profile's lines to the round (<see cref="Mage.BuffOptions.LeftToBot"/>; the owner's ruling that she casts
+    /// her own buffs while the bot casts, docs/autopilot-rules.md). Null: every line is the pass's.
+    /// </summary>
+    public string? BesideBot { get; init; }
 
     private static readonly IReadOnlyDictionary<string, string> Empty = new Dictionary<string, string>(StringComparer.Ordinal);
 }
@@ -227,6 +237,12 @@ public static class JourneyPlans
     /// </summary>
     public const string TripErrandRoom = "errand-room";
 
+    /// <summary>
+    /// M6 sprint (<c>m6-session-top-up</c>, docs/session.md section 191): the value of <see cref="TripArgument"/> for the session's first audit's top-up (<c>trigger=session-top-up</c>, <c>Mage.SupplyTopUp</c>): forced as
+    /// <see cref="TripForced"/> is (the counters read every line over its trip line; the audit's read of her use decided it), named by its own trigger.
+    /// </summary>
+    public const string TripTopUp = "session-top-up";
+
     /// <summary>The mage's logistics arguments: the trip is forced in the gate (D52).</summary>
     public static IReadOnlyDictionary<string, string> MageLogisticsArguments { get; } = new Dictionary<string, string>(StringComparer.Ordinal) { [TripArgument] = TripForced };
 
@@ -436,7 +452,7 @@ public static class JourneyPlans
         0,
         [
             new("academy", StationKinds.Academy, null, AcademySkipSeconds, new Dictionary<string, string>(StringComparer.Ordinal) { [QuestArgument] = AcademyStation.SkipKey }),
-            new(BuffBotStation.StationName, StationKinds.BuffBot, null, BotFirstSeconds, new Dictionary<string, string>(StringComparer.Ordinal) { [BuffBotStation.WhenArgument] = BuffBotStation.WhenBotOn }), // M6 sprint (owner ruling 2026-11-19): the bot first, as she arrives beside it from the Academy
+            new(BuffBotStation.StationName, StationKinds.BuffBot, null, BotFirstSeconds, new Dictionary<string, string>(StringComparer.Ordinal) { [BuffBotStation.WhenArgument] = BuffBotStation.WhenBotOn }, GoesOn: true), // M6 sprint (owner ruling 2026-11-19): the bot first, as she arrives beside it from the Academy
             new("pathwarden", StationKinds.Pathwarden, null, PathwardenSeconds),
         ])
     {

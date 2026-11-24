@@ -315,6 +315,9 @@ public sealed record NavPlanResult
     /// <summary>On a failed plan with world routes: why they did not give a way on. Else null.</summary>
     public string? WorldRouteNote { get; init; }
 
+    /// <summary>m6-long-walk-horizon: on a <see cref="NavStatus.Horizon"/> planned for a goal whose tile is attached but whose way is not (<see cref="PathPlanner"/>'s cut-off goal), the tiles missing between, in words; else null.</summary>
+    public string? HorizonNote { get; init; }
+
     /// <summary>The pulled route (on <see cref="NavStatus.Found"/> and <see cref="NavStatus.Horizon"/>), else null.</summary>
     public NavRoute? Route { get; init; }
 

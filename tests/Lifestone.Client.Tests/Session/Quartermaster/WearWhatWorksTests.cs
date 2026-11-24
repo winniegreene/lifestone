@@ -24,8 +24,10 @@ namespace Lifestone.Client.Tests.Session.Quartermaster;
 /// The five pieces are the live log's of 2026-11-18 (ladder67) as slice E5e4's tests rebuilt them (<c>GearLightTests</c>): known, the names and guids and the skill ACE named at each wield; assumed, the ItemDifficulty
 /// 240 (met by her Arcane Lore 275), the limit's level 220, and her two defences. The Major Focus on them is this slice's, as are the pieces they are judged
 /// against. ACE rolls a skill limit on armour and weapons alone (<c>TryMutate_ItemSkillLimit</c>, LootGenerationFactory_Magic.cs:177-203 @95ef426d); the bracelets with one here are stand-ins for the pick's tie-break.
+/// Since the owner's ruling of 2026-11-22 a piece that needs a defence skill is no keeper (never picked up), so the session tests' never-light keepers are another heritage's (<see cref="NeverInts"/>); the skill-limit
+/// pieces stay in the tests of the second question alone (<see cref="GreatOnBody"/>, which asks no keeper question).
 /// </remarks>
-public sealed class WearWhatWorksTests
+public sealed partial class WearWhatWorksTests
 {
     private const uint MajorFocus = 2574, MinorFocus = 2581, MajorEndurance = 2573;
     private const uint ArmourType = 0x2, JewelleryType = 0x8;
@@ -143,7 +145,7 @@ public sealed class WearWhatWorksTests
         // she can light, lies in her pack.
         var rig = Session();
         var (ground, spells, terms) = (GroundCatalog.Get("tusker-abode"), Spells(), AbodeTerms());
-        var dead = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, Chest, LogInts(7, armour: 400), [MajorFocus]);
+        var dead = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, Chest, NeverInts(armour: 400), [MajorFocus]);
         var working = Piece(rig, "Leather Breastplate", ArmourType, Chest, ChestCoverage, 0, Ints(armour: 100, difficulty: 100), [MinorFocus]);
         var skills = new QualitiesSkills(rig.State.Self.Qualities);
         Assert.Equal((275, 90, 150), (skills.Current(MageTemplate.ArcaneLore), skills.Current(MissileDefense), skills.Current(MageTemplate.MeleeDefense))); // her lore meets the difficulty 240; her defences are under the limit 220
@@ -166,7 +168,7 @@ public sealed class WearWhatWorksTests
         Assert.Equal([dead], pick.Displaced);
         Assert.Contains("cantrips first: it raises her core cantrips by ", pick.Why, StringComparison.Ordinal);
         Assert.Contains(
-            $"the worn 'Tenassa Breastplate' 0x{dead:X8} casts a great cantrip useful to her that can never light for her (its magic asks Missile Defense 220 and hers is 90: she does not hold Missile Defense trained and her plan does not train it ({MagePlan})): it holds no slot against a piece that works and is judged on what it gives; taken off it is kept (never sold, never dropped)",
+            $"the worn 'Tenassa Breastplate' 0x{dead:X8} casts a great cantrip useful to her that can never light for her (its magic is for heritage 3 and hers is 1): it holds no slot against a piece that works and is judged on what it gives; taken off it is kept (never sold, never dropped)",
             pick.Why,
             StringComparison.Ordinal);
 
@@ -219,7 +221,7 @@ public sealed class WearWhatWorksTests
 
         // ACE would refuse it now, but its spells are on her (lit at an earlier wield): it counts, and the guards hold
         var other = Session();
-        var lit = Piece(other, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, Chest, LogInts(7, armour: 400), [MajorEndurance]);
+        var lit = Piece(other, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, Chest, NeverInts(armour: 400), [MajorEndurance]);
         var plainToo = Piece(other, "Plain Breastplate", ArmourType, Chest, ChestCoverage, 0, Ints(armour: 800, difficulty: 0), null);
         other.R.Server((p, e) => AceM3Writers.MagicUpdateEnchantment(p, e, new AceEnchantment((ushort)MajorEndurance, 1, (ushort)MajorEndurance, 0, 1, 0, -1, lit, 0f, 0f, 0.0, 0x2000000 | 0x8000 | 0x1000 | 0x2, 1, 10f, 0)));
         other.Tick();
@@ -276,8 +278,8 @@ public sealed class WearWhatWorksTests
         var rig = Session();
         var (ground, spells) = (GroundCatalog.Get("tusker-abode"), Spells());
         var working = Piece(rig, "Leather Breastplate", ArmourType, Chest, ChestCoverage, Chest, Ints(armour: 100, difficulty: 100), [MinorFocus]);
-        var dead = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, 0, LogInts(7, armour: 400), [MajorFocus]);
-        var bracers = Piece(rig, "Diforsa Bracers", ArmourType, Arms, ArmsCoverage, 0, LogInts(7, armour: 300), [MajorFocus]);
+        var dead = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, 0, NeverInts(armour: 400), [MajorFocus]);
+        var bracers = Piece(rig, "Diforsa Bracers", ArmourType, Arms, ArmsCoverage, 0, NeverInts(armour: 300), [MajorFocus]);
         var memory = new WornMemory();
         memory.Snapshot(rig.State);
         Assert.Equal([working], memory.Set.Keys);
@@ -304,7 +306,7 @@ public sealed class WearWhatWorksTests
         Assert.Equal([bracers], rig.H.Net.Of(FakeSendKind.GetAndWieldItem).Select(s => s.Guid));
         Assert.Equal((1, InventoryPlaceKind.MainPack, InventoryPlaceKind.Equipped), (restorer.Restored, rig.State.Self.Inventory.Find(dead).Kind, rig.State.Self.Inventory.Find(bracers).Kind));
         Assert.Equal(working, rig.State.Self.Inventory.EquippedAt(Chest));
-        Assert.Contains(rig.H.Log.Entries, e => e.Message.StartsWith("gear: restore: wear 'Diforsa Bracers' ", StringComparison.Ordinal) && e.Message.Contains("Major Focus would stay off (activation: Missile Defense 90 < 220 ", StringComparison.Ordinal) && e.Message.Contains("judged on its armour alone", StringComparison.Ordinal));
+        Assert.Contains(rig.H.Log.Entries, e => e.Message.StartsWith("gear: restore: wear 'Diforsa Bracers' ", StringComparison.Ordinal) && e.Message.Contains("Major Focus would stay off (activation: heritage 1 is not the item's 3 ", StringComparison.Ordinal) && e.Message.Contains("judged on its armour alone", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -317,7 +319,7 @@ public sealed class WearWhatWorksTests
         rig.Arrive(sack, "Sack", 166, 0x200, 65);
         rig.R.Raw(AceM3Writers.PutObjInContainer(VendorRig.Player, 8_100, sack, VendorRig.Player, 0, 1));
         var working = Piece(rig, "Leather Breastplate", ArmourType, Chest, ChestCoverage, Chest, Ints(armour: 100, difficulty: 100), [MinorFocus]);
-        var dead = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, 0, LogInts(7, armour: 400), [MajorFocus]);
+        var dead = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, 0, NeverInts(armour: 400), [MajorFocus]);
         rig.Put(dead, sack);
         rig.Tick();
         Assert.Equal(InventoryPlaceKind.InSidePack, rig.State.Self.Inventory.Find(dead).Kind);
@@ -334,7 +336,7 @@ public sealed class WearWhatWorksTests
         // step judges a corpse's finds
         var plainRule = judge.Judge(Held(rig, dead), SelfEquipJudge.Worn(rig.State), skills);
         Assert.True(plainRule.Kind == SelfEquipKind.Replace, plainRule.Why);
-        Assert.StartsWith("Major Focus would stay off (activation: Missile Defense 90 < 220 ", plainRule.Why, StringComparison.Ordinal);
+        Assert.StartsWith("Major Focus would stay off (activation: heritage 1 is not the item's 3 ", plainRule.Why, StringComparison.Ordinal);
         Assert.Contains("judged on its armour alone", plainRule.Why, StringComparison.Ordinal);
 
         // and the sale leaves it in the review pack
@@ -352,7 +354,7 @@ public sealed class WearWhatWorksTests
 
         // visit one: the keeper ACE can never light is worn, the working piece is in her pack: replaced
         var first = Session();
-        var dead = Piece(first, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, Chest, LogInts(7, armour: 400), [MajorFocus]);
+        var dead = Piece(first, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, Chest, NeverInts(armour: 400), [MajorFocus]);
         var working = Piece(first, "Working Breastplate", ArmourType, Chest, ChestCoverage, 0, Ints(armour: workingArmour, difficulty: 100), cantrip ? [MinorFocus] : null);
         var pick = Wardrobe.For(first.State).JudgeOn(ground, spells).WithWear(terms).Judge(Held(first, working), SelfEquipJudge.Worn(first.State), new QualitiesSkills(first.State.Self.Qualities));
         Assert.True(pick.Kind == SelfEquipKind.Replace, pick.Why);
@@ -361,7 +363,7 @@ public sealed class WearWhatWorksTests
         // visit two, the same two pieces the other way round: the working piece worn, the keeper in her pack: it is judged on what it gives and stays in the pack
         var second = Session();
         _ = Piece(second, "Working Breastplate", ArmourType, Chest, ChestCoverage, Chest, Ints(armour: workingArmour, difficulty: 100), cantrip ? [MinorFocus] : null);
-        var kept = Piece(second, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, 0, LogInts(7, armour: 400), [MajorFocus]);
+        var kept = Piece(second, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, 0, NeverInts(armour: 400), [MajorFocus]);
         var back = Wardrobe.For(second.State).JudgeOn(ground, spells).WithWear(terms).Judge(Held(second, kept), SelfEquipJudge.Worn(second.State), new QualitiesSkills(second.State.Self.Qualities));
         if (cantrip)
         {
@@ -372,7 +374,7 @@ public sealed class WearWhatWorksTests
         {
             // against plain armour it loses on armour, and the pick keeps it for the review as it keeps any piece whose spells are off and would be worth wearing: the gear-review keep it was in before, never a wear
             Assert.True(back.Kind == SelfEquipKind.Review, back.Why);
-            Assert.Contains("its spells would stay off (activation: Missile Defense 90 < 220 ", back.Why, StringComparison.Ordinal);
+            Assert.Contains("its spells would stay off (activation: heritage 1 is not the item's 3 ", back.Why, StringComparison.Ordinal);
         }
 
         Assert.True(CantripRoom.IsUsefulGreatPiece(second.State, kept, spells)); // and it is a keeper all the while
@@ -386,7 +388,7 @@ public sealed class WearWhatWorksTests
         var rig = Session();
         var (ground, spells, terms) = (GroundCatalog.Get("tusker-abode"), Spells(), AbodeTerms());
         var cap = Piece(rig, "Endurance Cap", ArmourType, Head, HeadCoverage, Head, Ints(armour: 100, difficulty: 100), [MajorEndurance]);
-        var helm = Piece(rig, "Tenassa Helm", ArmourType, Head, HeadCoverage, 0, LogInts(7, armour: 800), [MajorFocus]);
+        var helm = Piece(rig, "Tenassa Helm", ArmourType, Head, HeadCoverage, 0, NeverInts(armour: 800), [MajorFocus]);
         var skills = new QualitiesSkills(rig.State.Self.Qualities);
         var judge = Wardrobe.For(rig.State).JudgeOn(ground, spells);
         Assert.True(judge.UsefulGreat!(helm) && judge.UsefulGreat(cap)); // the first question says yes of both, which is what the guard read before: it stood down, and the score alone decided
@@ -397,7 +399,7 @@ public sealed class WearWhatWorksTests
         var pick = judge.WithWear(terms).Judge(Held(rig, helm), SelfEquipJudge.Worn(rig.State), skills);
 
         Assert.True(pick.Kind == SelfEquipKind.None, pick.Why);
-        Assert.Contains($"the worn 'Endurance Cap' 0x{cap:X8} casts a great cantrip useful to her and this piece's own great cantrip can never light for her (its magic asks Missile Defense 220 and hers is 90: ", pick.Why, StringComparison.Ordinal);
+        Assert.Contains($"the worn 'Endurance Cap' 0x{cap:X8} casts a great cantrip useful to her and this piece's own great cantrip can never light for her (its magic is for heritage 3 and hers is 1)", pick.Why, StringComparison.Ordinal);
         Assert.Contains("never taken off for it", pick.Why, StringComparison.Ordinal);
     }
 
@@ -409,7 +411,7 @@ public sealed class WearWhatWorksTests
         // lower guid comes off as between any two equal pieces.
         var rig = Session();
         var (ground, spells, terms) = (GroundCatalog.Get("tusker-abode"), Spells(), AbodeTerms());
-        var dead = Piece(rig, "Bracelet", JewelleryType, Bracelet, 0, RightWrist, LogInts(7, armour: 0), [MajorEndurance]);
+        var dead = Piece(rig, "Bracelet", JewelleryType, Bracelet, 0, RightWrist, NeverInts(armour: 0), [MajorEndurance]);
         var plain = Piece(rig, "Bracelet", JewelleryType, Bracelet, 0, LeftWrist, new() { [5] = 400 }, null);
         var working = Piece(rig, "Bracelet", JewelleryType, Bracelet, 0, 0, Ints(armour: 0, difficulty: 100), [MinorFocus]);
         Assert.True(dead < plain);
@@ -431,7 +433,7 @@ public sealed class WearWhatWorksTests
         // list, and the names kept it ("casts Major Focus: kept") whatever lay in the pack.
         var rig = Session();
         var (ground, spells) = (GroundCatalog.Get("tusker-abode"), Spells());
-        var dead = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, Chest, LogInts(7, armour: 400), [MajorFocus]);
+        var dead = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, Chest, NeverInts(armour: 400), [MajorFocus]);
         var better = Piece(rig, "Plate Breastplate", ArmourType, Chest, ChestCoverage, 0, Ints(armour: 800, difficulty: 0), null);
         var weaker = Piece(rig, "Cloth Breastplate", ArmourType, Chest, ChestCoverage, 0, Ints(armour: 100, difficulty: 0), null);
         var skills = new QualitiesSkills(rig.State.Self.Qualities);
@@ -460,7 +462,7 @@ public sealed class WearWhatWorksTests
         // (hers 90). Under the rule of before the pick (the loot step's until a trip has published its pick) it scored 0 for its unmet limit, and a breastplate of a quarter its armour replaced it.
         var rig = Session();
         var (ground, spells) = (GroundCatalog.Get("tusker-abode"), Spells());
-        var limited = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, Chest, LogInts(7, armour: 400), [MinorFocus]);
+        var limited = Piece(rig, "Tenassa Breastplate", ArmourType, Chest, ChestCoverage, Chest, NeverInts(armour: 400), [MinorFocus]);
         var weaker = Piece(rig, "Cloth Breastplate", ArmourType, Chest, ChestCoverage, 0, Ints(armour: 100, difficulty: 0), null);
         var better = Piece(rig, "Plate Breastplate", ArmourType, Chest, ChestCoverage, 0, Ints(armour: 800, difficulty: 0), null);
         var skills = new QualitiesSkills(rig.State.Self.Qualities);
@@ -471,8 +473,8 @@ public sealed class WearWhatWorksTests
         var score = GearScore.Of(worn.Single(w => w.Guid == limited), judge.Context(skills));
         Assert.True(score.Total > 0, score.ToString());
         Assert.Null(score.Unmet);
-        Assert.StartsWith("activation: Missile Defense 90 < 220 ", score.SpellsOff, StringComparison.Ordinal);
-        Assert.Contains("its spells are off for her: activation: Missile Defense 90 < 220 ", score.ToString(), StringComparison.Ordinal);
+        Assert.StartsWith("activation: heritage 1 is not the item's 3 ", score.SpellsOff, StringComparison.Ordinal);
+        Assert.Contains("its spells are off for her: activation: heritage 1 is not the item's 3 ", score.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("; 0: ", score.ToString(), StringComparison.Ordinal);
         Assert.Equal(GearScore.Of(Held(rig, weaker), judge.Context(skills)).Part("armour") * 4, score.Part("armour"), 6); // four times the armour level on the same parts, and nothing for the Minor Focus
 
@@ -502,7 +504,7 @@ public sealed class WearWhatWorksTests
     [InlineData(MajorFocus)] // a cantrip the list names: it took the cantrip road before and was kept for the review whatever its armour
     public void A_find_whose_spells_cannot_light_is_a_candidate_on_its_armour_alone_no_better_and_no_worse(uint cantrip)
     {
-        // The state: she wears a plain breastplate of armour 400. Three finds behind a Missile Defense limit of 220 (hers 90), each beside a plain piece of its armour: armour 800 over the worn one, armour 100
+        // The state: she wears a plain breastplate of armour 400. Three finds made for another heritage, each beside a plain piece of its armour: armour 800 over the worn one, armour 100
         // under it, and bracers for her bare arms.
         var rig = Session();
         var (ground, spells) = (GroundCatalog.Get("tusker-abode"), Spells());
@@ -511,13 +513,13 @@ public sealed class WearWhatWorksTests
         var judge = Wardrobe.For(rig.State).JudgeOn(ground, spells);
         var worn = SelfEquipJudge.Worn(rig.State);
         SelfEquipChoice Judged(string name, uint valid, uint coverage, int armour, bool limitedFind) =>
-            judge.Judge(Held(rig, Piece(rig, name, ArmourType, valid, coverage, 0, limitedFind ? LogInts(7, armour) : Ints(armour, 0), limitedFind ? [cantrip] : null)), worn, skills);
+            judge.Judge(Held(rig, Piece(rig, name, ArmourType, valid, coverage, 0, limitedFind ? NeverInts(armour) : Ints(armour, 0), limitedFind ? [cantrip] : null)), worn, skills);
 
         // over the worn piece: replaced, as by plain armour of that level. Before: its score was 0 for the unmet limit, so nothing (or, with a named cantrip, the review)
         var (find, plain) = (Judged("Tenassa Breastplate", Chest, ChestCoverage, 800, true), Judged("Plate Breastplate", Chest, ChestCoverage, 800, false));
         Assert.True(find.Kind == SelfEquipKind.Replace && plain.Kind == SelfEquipKind.Replace, find.Why);
         Assert.Equal((plainWorn, plainWorn), (find.Replaces, plain.Replaces));
-        Assert.Contains("its spells stay off (activation: Missile Defense 90 < 220 ", find.Why, StringComparison.Ordinal);
+        Assert.Contains("its spells stay off (activation: heritage 1 is not the item's 3 ", find.Why, StringComparison.Ordinal);
         Assert.Contains("its armour alone counts", find.Why, StringComparison.Ordinal);
 
         // under it: not worn, as plain armour of that level is not; the named cantrip's piece is kept for the review as before
@@ -530,7 +532,7 @@ public sealed class WearWhatWorksTests
         Assert.True(bracers.Kind == SelfEquipKind.Wear && plainBracers.Kind == SelfEquipKind.Wear, bracers.Why);
         if (cantrip == MajorFocus)
         {
-            Assert.StartsWith("Major Focus would stay off (activation: Missile Defense 90 < 220 ", bracers.Why, StringComparison.Ordinal);
+            Assert.StartsWith("Major Focus would stay off (activation: heritage 1 is not the item's 3 ", bracers.Why, StringComparison.Ordinal);
             Assert.Contains("judged on its armour alone: armour in a free coverage", bracers.Why, StringComparison.Ordinal);
         }
     }
@@ -558,7 +560,7 @@ public sealed class WearWhatWorksTests
     {
         var rig = new VendorRig(1000, new PlayerDescriptionMsg
         {
-            IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, 82),
+            IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, 82).Add(SelfEquipJudge.HeritageGroupInt, 1),
             Attributes =
             [
                 new AttributeDesc(MageTemplate.Strength, 0, 100, 0), new AttributeDesc(MageTemplate.Endurance, 0, 100, 0), new AttributeDesc(MageTemplate.Quickness, 0, 225, 0),
@@ -591,6 +593,18 @@ public sealed class WearWhatWorksTests
     }
 
     /// <summary>A piece of the log as E5e4 rebuilt it: ItemDifficulty 240, the limit 220 on <paramref name="limitSkill"/> (0: no limit), with an armour level.</summary>
+    /// <summary>
+    /// A keeper ACE can never light for her: the log's numbers (<see cref="LogInts"/> with no skill limit) on a piece made for heritage 3 while hers is 1. The owner's ruling of 2026-11-22 made a piece that needs a defence skill
+    /// no keeper at all (never picked up: <see cref="KeepAsideRule.DefenceSkillNeeded"/>), so the never-light keepers of E5e5 are another heritage's here, the other case ACE never lights (CheckUseRequirements, WorldObject_Use.cs:314-324
+    /// @95ef426d).
+    /// </summary>
+    private static Dictionary<uint, int> NeverInts(int armour)
+    {
+        var ints = LogInts(0, armour);
+        ints[SelfEquipJudge.HeritageGroupInt] = 3;
+        return ints;
+    }
+
     private static Dictionary<uint, int> LogInts(int limitSkill, int armour)
     {
         var ints = Ints(armour, 240);

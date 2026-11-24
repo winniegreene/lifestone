@@ -206,27 +206,35 @@ public sealed class RetailTrancheReducerTests
     }
 
     [Fact]
-    public void The_three_login_notices_are_logged_once_each_by_name_and_change_nothing()
+    public void The_login_notices_are_counted_and_the_rooms_and_the_friends_list_are_kept()
     {
         var h = InWorld();
-        var version = h.State.Version;
         var header = new GameEventHeader(ReducerHarness.PlayerGuid, 1, 0);
+
+        // 0x0029 CharacterTitle fills GameState.Titles (CharacterTitleTests); the room ids are kept (ChatRoomTracker::UnPack) and announced.
         for (var i = 0; i < 3; i++)
         {
             h.Reducer.OnTurbineChatChannels(h.Context, header, new TurbineChatChannelsEvent(0, 2, 3, 4, 5, 10, 0, 7, 8, 9));
-            h.Reducer.OnCharacterTitle(h.Context, header, new CharacterTitleEvent(1, 1, [1]));
+        }
+
+        Assert.True(h.State.ChatRooms.IsKnown);
+        Assert.Equal(2u, h.State.ChatRooms.RoomFor(ChatRooms.ChatTypes.General));
+        Assert.Equal(3, h.Events.Count(static e => e is ChatRoomsChanged { Known: true }));
+
+        // 0x0021 is the friends tab's list (GameStateReducer.Fellowship.cs); it is still counted.
+        for (var i = 0; i < 3; i++)
+        {
             h.Reducer.OnFriendsListUpdate(h.Context, header, new FriendsListUpdateEvent([], 0));
         }
 
-        Assert.Empty(h.Events);
-        Assert.Equal(version, h.State.Version);
-        foreach (var (type, name) in new[] { (0x0295u, "GameEvent 0x0295 SetTurbineChatChannels"), (0x0029u, "GameEvent 0x0029 CharacterTitle"), (0x0021u, "GameEvent 0x0021 FriendsListUpdate") })
-        {
-            Assert.Equal(3, h.Reducer.LoginNoticeCount(type));
-            var line = Assert.Single(h.Log.Entries, l => l.Message.StartsWith(name, StringComparison.Ordinal));
-            Assert.Contains("decoded and ignored", line.Message, StringComparison.Ordinal);
-            Assert.Equal(LogSeverity.Info, line.Severity);
-        }
+        Assert.Equal(3, h.Reducer.LoginNoticeCount(0x0021));
+        Assert.True(h.State.Friends.Known);
+        Assert.Equal(3, h.Of<FriendsChanged>().Count);
+        Assert.Equal(3, h.Reducer.LoginNoticeCount(0x0295));
+        var line = Assert.Single(h.Log.Entries, l => l.Message.StartsWith("GameEvent 0x0295 SetTurbineChatChannels", StringComparison.Ordinal));
+        Assert.Contains("decoded and ignored", line.Message, StringComparison.Ordinal);
+        Assert.Equal(LogSeverity.Info, line.Severity);
+        Assert.DoesNotContain(h.Log.Entries, l => l.Message.StartsWith("GameEvent 0x0021", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -156,6 +156,9 @@ public sealed class GamePanelHost : IUiElementListener
         _handlers[panelId] = open;
     }
 
+    /// <summary>Tests: makes the page <paramref name="panelId"/> <see cref="PanelPageKind.NotInM3"/> again, so a toolbar page with no controller can still be exercised once every toolbar page is built.</summary>
+    internal void WithholdPageHandler(uint panelId) => _handlers.Remove(panelId);
+
     /// <summary>
     /// What a toolbar button or a key does for the page <paramref name="panelId"/>: <c>DoVisibilityToggleAction</c> of its action (the host answers it). False when the page or its action is missing. The play checks and the panel frames open pages with this.
     /// </summary>

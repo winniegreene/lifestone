@@ -149,6 +149,8 @@ internal sealed class FakeActions : IActionApi
 
     public void SetSessionOption(int word, uint mask, bool value) => throw Unexpected();
 
+    public IDisposable BeforeLogOff(Action save) => throw Unexpected();
+
     private static NotSupportedException Unexpected() => new("portal space only sends LoginComplete");
 }
 

@@ -143,7 +143,7 @@ public sealed partial class RungOwnerRepositoryTests
     [InlineData(10, 4, RestBlock.Wait, false, false, PassPlace.WalkHome)]
     [InlineData(5, 4, RestBlock.ShootFirst, false, false, PassPlace.WalkHome)]
     [InlineData(4, 4, RestBlock.Wait, false, false, PassPlace.Here)] // a short pass stays
-    [InlineData(10, 4, RestBlock.None, false, false, PassPlace.Here)] // nothing near: she lies down where she is
+    [InlineData(10, 4, RestBlock.None, false, false, PassPlace.Here)] // nothing near: the pass runs where she is
     [InlineData(10, 4, RestBlock.Wait, true, false, PassPlace.Here)] // home already
     [InlineData(10, 4, RestBlock.Wait, false, true, PassPlace.Here)] // one walk a pass, never a loop
     public void A_full_pass_with_a_creature_near_walks_home_once(int lines, int over, RestBlock block, bool atHome, bool walked, PassPlace expected)

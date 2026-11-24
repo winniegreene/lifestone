@@ -24,6 +24,13 @@ public readonly record struct RetreatInput(double HealthPercent, double Incoming
     /// goes at once, whatever the line and with no hold (a hold of three seconds at the incoming rate is the health the way out needed).
     /// </summary>
     public bool Losing { get; init; }
+
+    /// <summary>
+    /// The owner's ruling of 2026-11-22 (retreat on real danger only; no death in 12 hours of testing): true when the fight's race is read and not lost (<see cref="LosingRace"/>: she holds the incoming, kills first, or outlasts the
+    /// kills with no death risk; or the incoming cannot make the race lost before her next cast). The line's incoming-beats-heal arm then holds: a rate over the heal for three seconds is no danger the race read sees. Nothing payable,
+    /// the emergency set aside, the next hit killing and a lost race still retreat.
+    /// </summary>
+    public bool RaceHeld { get; init; }
 }
 
 /// <summary>What <see cref="RetreatRule.Decide"/> answers.</summary>
@@ -62,6 +69,7 @@ public sealed class RetreatRule
     private const string GoNextHit = "next-hit-kills";
     private const string ClearNextHit = "clear:next-hit-kills";
     private const string HoldFinishing = "hold:finishing-bolt";
+    private const string HoldRaceHeld = "hold:race-held";
 
     /// <summary>M6 14 the losing race: the token of the retreat a lost race takes.</summary>
     public const string LosingToken = "losing-race";
@@ -79,6 +87,7 @@ public sealed class RetreatRule
     private bool _loggedNextHit;
     private bool _loggedFinishing;
     private bool _loggedLosing;
+    private bool _loggedRaceHeld;
 
     /// <summary>The fight stop reason that routes to the way home (<c>retreat</c>).</summary>
     public static FightStopReason StopReason { get; } = new("retreat");
@@ -147,6 +156,13 @@ public sealed class RetreatRule
             return new RetreatDecision(held, held ? GoAside : HoldAside);
         }
 
+        if (i.RaceHeld)
+        {
+            // the owner, 2026-11-22: real danger only; the race read holds at this tick, so the incoming over the heal sends her nowhere now. The hold's clock is kept: a race read that flickers leaves at its first tick that is
+            // not held once the three seconds have run, never on a tick the read says she holds.
+            return new RetreatDecision(false, HoldRaceHeld);
+        }
+
         return new RetreatDecision(held, held ? GoIncoming : HoldIncoming);
     }
 
@@ -171,7 +187,7 @@ public sealed class RetreatRule
         var payable = !i.NothingPayable;
         if (_logged && health == _loggedHealth && incoming == _loggedIncoming && heal == _loggedHeal && payable == _loggedPayable
             && i.EmergencyAside == _loggedAside && i.RetreatPercent == _loggedLine && d.Retreat == _loggedRetreat && double.IsNaN(i.HealthPercent) == _loggedUnread
-            && i.NextHitKills == _loggedNextHit && i.Finishing == _loggedFinishing && i.Losing == _loggedLosing)
+            && i.NextHitKills == _loggedNextHit && i.Finishing == _loggedFinishing && i.Losing == _loggedLosing && i.RaceHeld == _loggedRaceHeld)
         {
             return false;
         }
@@ -188,6 +204,7 @@ public sealed class RetreatRule
         _loggedNextHit = i.NextHitKills;
         _loggedFinishing = i.Finishing;
         _loggedLosing = i.Losing;
+        _loggedRaceHeld = i.RaceHeld;
         return true;
     }
 
@@ -196,5 +213,5 @@ public sealed class RetreatRule
     /// <param name="d">The decision for them.</param>
     public static string Line(in RetreatInput i, in RetreatDecision d) => string.Create(
         CultureInfo.InvariantCulture,
-        $"retreat: decide health={(double.IsNaN(i.HealthPercent) ? "unread" : i.HealthPercent.ToString("0.#", CultureInfo.InvariantCulture) + "%")} incoming={i.IncomingPerSecond:0.#}/s heal={i.HealPerSecond:0.#}/s payable={(i.NothingPayable ? "no" : "yes")} aside={(i.EmergencyAside ? "yes" : "no")} line={i.RetreatPercent}%{(i.NextHitKills ? " next-hit-kills" : string.Empty)}{(i.Finishing ? " finishing-bolt" : string.Empty)}{(i.Losing ? " losing-race" : string.Empty)} -> {(d.Retreat ? "retreat" : "hold")}");
+        $"retreat: decide health={(double.IsNaN(i.HealthPercent) ? "unread" : i.HealthPercent.ToString("0.#", CultureInfo.InvariantCulture) + "%")} incoming={i.IncomingPerSecond:0.#}/s heal={i.HealPerSecond:0.#}/s payable={(i.NothingPayable ? "no" : "yes")} aside={(i.EmergencyAside ? "yes" : "no")} line={i.RetreatPercent}%{(i.NextHitKills ? " next-hit-kills" : string.Empty)}{(i.Finishing ? " finishing-bolt" : string.Empty)}{(i.Losing ? " losing-race" : string.Empty)}{(i.RaceHeld ? " race-held" : string.Empty)} -> {(d.Retreat ? "retreat" : "hold")}");
 }

@@ -61,24 +61,44 @@ public static class SteerKinds
     /// <summary>Any command of the registry by its <c>line</c>, as the chat types it (<c>Commands/CommandRegistry.cs</c>; 2026-11-17).</summary>
     public const string Command = "command";
 
-    /// <summary>Every kind and its class (29: the contract's section 6, and <see cref="Command"/>).</summary>
+    /// <summary>
+    /// An instruction (M7 slice S3, docs/instructions.md section 3): a group of items (<c>args.items</c>, each a row of the instruction registry), queued all or none, each with its own report <c>outbox/&lt;id&gt;.&lt;n&gt;.json</c>.
+    /// A job, never a control: the desk sends every control to its control branch, whose last arm leaves the game.
+    /// </summary>
+    public const string Instruct = "instruct";
+
+    /// <summary>An edit of the queue (M7 slice S3): cancel, clear, move, stop, pause or resume, compared against the queue's membership version (<c>args.expect_version</c>). Answered at once; a job by class, never a control.</summary>
+    public const string QueueEdit = "queue_edit";
+
+    /// <summary>A standing rule of the instructions: the default activity, pins and keeps (docs/instructions.md section 4). Not one of the overlay's policy kinds above.</summary>
+    public const string Policy = "policy";
+
+    /// <summary>
+    /// The owner's way out (M7 slice S3, the owner's ruling of 2026-11-22): a model asks for a log-off and exit, so a session can end a run the way the stop file does without writing the stop file. It acts as <see cref="Leave"/>
+    /// acts, from the owner's role only (<c>owner-only</c>), and a person still wins (the refusals <see cref="Leave"/> reads). A job by class, never a control: the desk's control branch is refused under observe-only, which watched
+    /// runs use, so a control could not reach a watched run at all.
+    /// </summary>
+    public const string Exit = "exit";
+
+    /// <summary>Every kind and its class (33: the contract's section 6, <see cref="Command"/>, and M7 slice S3's <see cref="Instruct"/>, <see cref="QueueEdit"/>, <see cref="Policy"/> and <see cref="Exit"/>).</summary>
     public static IReadOnlyDictionary<string, SteerClass> All { get; } = new Dictionary<string, SteerClass>(StringComparer.Ordinal)
     {
         [Ping] = SteerClass.Probe, [Sheet] = SteerClass.Probe, [Capture] = SteerClass.Probe,
         [Start] = SteerClass.Control, [Resume] = SteerClass.Control, [StopHome] = SteerClass.Control, [StopHere] = SteerClass.Control, [Leave] = SteerClass.Control, [Cancel] = SteerClass.Control,
         ["hold_rung"] = SteerClass.Policy, ["release_rung"] = SteerClass.Policy, ["use_ground"] = SteerClass.Policy, ["release_ground"] = SteerClass.Policy, ["deny_spell"] = SteerClass.Policy, ["allow_spell"] = SteerClass.Policy,
         ["learn_spell"] = SteerClass.Policy, ["set_stock"] = SteerClass.Policy, ["set_opener"] = SteerClass.Policy, ["raise_plan"] = SteerClass.Policy, ["set_tuning"] = SteerClass.Policy, ["protect_item"] = SteerClass.Policy,
+        [Policy] = SteerClass.Policy,
         [Trip] = SteerClass.Job, ["errand"] = SteerClass.Job, [RunQuest] = SteerClass.Job, ["buy_item"] = SteerClass.Job, ["equip"] = SteerClass.Job, ["save_set"] = SteerClass.Job, ["wear_set"] = SteerClass.Job,
-        [Command] = SteerClass.Job,
+        [Command] = SteerClass.Job, [Instruct] = SteerClass.Job, [QueueEdit] = SteerClass.Job, [Exit] = SteerClass.Job,
     };
 
     /// <summary>True for a kind this build answers.</summary>
     /// <param name="kind">The kind.</param>
-    public static bool IsBuilt(string kind) => kind is Ping or Sheet or Capture or Start or Resume or StopHome or StopHere or Leave or Cancel or Trip or RunQuest or Command;
+    public static bool IsBuilt(string kind) => kind is Ping or Sheet or Capture or Start or Resume or StopHome or StopHere or Leave or Cancel or Trip or RunQuest or Command or Instruct or QueueEdit or Policy or Exit;
 
-    /// <summary>True for a kind the command registry answers (<c>--autopilot-steer-orders=on</c>).</summary>
+    /// <summary>True for a kind the command runner answers (<c>--autopilot-steer-orders=on</c>; observe-only does not refuse them while it is on).</summary>
     /// <param name="kind">The kind.</param>
-    public static bool IsCommand(string kind) => kind is Trip or RunQuest or Command;
+    public static bool IsCommand(string kind) => kind is Trip or RunQuest or Command or Instruct or QueueEdit or Policy or Exit;
 }
 
 /// <summary>An order's guard: what must still be true when the desk reaches it, or it is refused by name.</summary>
@@ -86,7 +106,11 @@ public static class SteerKinds
 /// <param name="LevelMin">The lowest level it is meant for; null: any.</param>
 /// <param name="LevelMax">The highest level it is meant for; null: any.</param>
 /// <param name="Ground">The ground it is meant for; null: any.</param>
-public sealed record SteerGuard(uint? CharacterGuid, int? LevelMin, int? LevelMax, string? Ground);
+/// <param name="Boot">
+/// M7 slice S4: the boot of the game whose live picture the order was written from (<c>guard.boot</c>, epoch milliseconds, a whole number); null: none named. The desk checks it first: another boot is refused <c>guard-boot</c>
+/// (the game restarted since that picture), except on a desk whose own boot is 0.
+/// </param>
+public sealed record SteerGuard(uint? CharacterGuid, int? LevelMin, int? LevelMax, string? Ground, long? Boot = null);
 
 /// <summary>What <see cref="SteerOrder.Parse"/> made of a file: an order, or a refusal's name with whatever could be read of it.</summary>
 /// <param name="Order">The order; null when refused.</param>
@@ -128,6 +152,27 @@ public sealed partial record SteerOrder(string Id, string Kind, JsonElement Args
     /// <summary>A string argument, or null when absent or not a string.</summary>
     /// <param name="name">The argument's name.</param>
     public string? ArgText(string name) => Args.ValueKind == JsonValueKind.Object && Args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    /// <summary>A whole-number argument (M7 slice S2: a sheet's <c>since</c> and <c>limit</c>).</summary>
+    /// <param name="name">The argument's name.</param>
+    /// <param name="value">The number; null when the argument is absent.</param>
+    /// <returns>False when the argument is present and is not a whole number (the caller refuses it <c>bad-args</c>).</returns>
+    public bool ArgLong(string name, out long? value)
+    {
+        value = null;
+        if (Args.ValueKind != JsonValueKind.Object || !Args.TryGetProperty(name, out var element) || element.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (element.ValueKind != JsonValueKind.Number || !element.TryGetInt64(out var number))
+        {
+            return false;
+        }
+
+        value = number;
+        return true;
+    }
 
     /// <summary>True when <paramref name="id"/> can name an order (and so a file: no separators, no device name).</summary>
     /// <param name="id">The id.</param>
@@ -283,7 +328,18 @@ public sealed partial record SteerOrder(string Id, string Kind, JsonElement Args
             }
         }
 
-        guard = new SteerGuard(character, min, max, ground);
+        long? boot = null;
+        if (g.TryGetProperty("boot", out var bootElement))
+        {
+            if (bootElement.ValueKind != JsonValueKind.Number || !bootElement.TryGetInt64(out var value))
+            {
+                return "guard.boot must be a whole number";
+            }
+
+            boot = value;
+        }
+
+        guard = new SteerGuard(character, min, max, ground, boot);
         return null;
     }
 
@@ -443,4 +499,8 @@ public static class SteerJson
     /// <summary>A guid as the steer files write it.</summary>
     /// <param name="guid">The guid.</param>
     public static string Guid(uint guid) => "0x" + guid.ToString("X8", CultureInfo.InvariantCulture);
+
+    /// <summary>A landblock as the travel file writes it: <c>0xA9B4</c>.</summary>
+    /// <param name="landblock">The landblock (a cell id's high word).</param>
+    public static string Landblock(ushort landblock) => "0x" + landblock.ToString("X4", CultureInfo.InvariantCulture);
 }

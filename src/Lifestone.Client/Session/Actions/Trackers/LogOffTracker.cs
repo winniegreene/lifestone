@@ -63,7 +63,7 @@ internal sealed class LogOffTracker(ActionHandle handle) : ActionTracker(handle,
 /// <see cref="IActionApi.Quit"/>: ends the session at once (DoD 11). In the world the network session sends F653 and then
 /// a cleartext Disconnect, so ACE drops the session immediately; elsewhere only the Disconnect. ACE never answers a
 /// Disconnect, so the outcome is <see cref="ActionOutcomeKind.Sent"/>. A quit goes before everything queued, and every
-/// other action still waiting or in flight is cancelled.
+/// other action still waiting or in flight is cancelled, except the log off's saves queued with it in the world, which go just before it.
 /// </summary>
 internal sealed class QuitTracker(ActionHandle handle) : ActionTracker(handle, ActionLane.Immediate, double.PositiveInfinity)
 {

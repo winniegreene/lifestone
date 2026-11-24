@@ -47,7 +47,7 @@ public readonly record struct ScreenLayoutWindow(string Tag, uint ElementId);
 /// <summary>
 /// The layout file's name and text (retail's <c>gmGamePlayUI::CreateScreenLayoutPath</c> 0x004EB320, <c>SaveScreenLayout</c> 0x004EB9E0, <c>LoadScreenLayout</c> 0x004EB580). One line per window,
 /// <c>&lt;TAG&gt; X:%d Y: %d W: %d H: %d</c> (retail reads it with the same pattern, so a line that does not match is skipped). Lifestone adds lines retail does not know, each marked
-/// <c>LS-</c> at the start (retail's reader skips them): <c>LS-CHATMASK &lt;TAG&gt; 0x&lt;hex&gt;</c> is a chat window's text-type mask. Window locks (<c>TODO(g6-window-locks)</c>) have no lines: Lifestone has no lock.
+/// <c>LS-</c> at the start (retail's reader skips them): <c>LS-CHATMASK &lt;TAG&gt; 0x&lt;hex&gt;</c> is a chat window's text-type mask. Window locks have no lines: retail keeps the lock in the character's options word 2 (bit 0x01000000), which the server stores (<see cref="Screens.GameWindowLocks"/>).
 /// </summary>
 public static class ScreenLayoutFile
 {
@@ -148,6 +148,13 @@ public static class ScreenLayoutFile
         tag = parts[0];
         rect = (x, y, w, h);
         return tag.Length > 2 && tag[0] == '<' && tag[^1] == '>';
+    }
+
+    /// <summary>A world or character name as a part of a file name: a character a file name cannot hold becomes an underscore (the journal's file is named the same way, docs/retail-ui.md section 23.14.2).</summary>
+    public static string FileNamePart(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return Clean(name);
     }
 
     private static string Clean(string name)

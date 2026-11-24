@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -68,9 +69,16 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
         private string _trigger = "none";
         private string? _skipped;
         private ResupplyRun? _resupply;
+        private ResupplyRun? _nextResupply;
+        private int _tapersGiven; // M6 item 17: the tapers the buff bot's stop gave the real bot (BuyBack)
+        private HuntingGround? _nextGround;
         private long _spentXp;
         private int _raises;
         private string _spendWhy = "none";
+        private string? _botStop; // null: no stop at the bot was asked; else ok or failed:<token>
+        private string? _botFailure; // the failed stop's verdict, for the check after
+        private BotLinesRead? _botLines; // the bot's lines her pass knows, read after her own pass of a failed stop
+        private bool _botFallbackShort; // her own pass after a failed stop left a line she knows down after its recovery: the safe stop
 
         /// <inheritdoc />
         /// <remarks>Report-only (a new judge's first gate): <c>trigger= granted= places= loot= sold= bought= spent= notes_sold= spent_xp= raises= learned= scrolls_bought=</c> (M6 1 d: the resupply's learn step, <see cref="ResupplyRun.Learned"/>
@@ -79,9 +87,11 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
         {
             var delta = (_end ?? S?.Tools.Verbs.Counts ?? _mark).Since(_mark);
             var r = _resupply;
+            var n = _nextResupply; // M6 sprint (m6-trip-next-rung): the next rung's buys are the trip's too
             return string.Create(
                 CultureInfo.InvariantCulture,
-                $"trigger={_trigger} granted={delta.Granted} places={delta.Place} loot={(options.Loot ? "on" : "off")} sold={r?.Sold ?? 0} bought={r?.Bought ?? 0} spent={r?.Spent ?? 0} notes_sold={r?.NotesSold ?? 0} spent_xp={_spentXp} raises={_raises} learned={r?.Learned ?? 0} scrolls_bought={r?.ScrollsBought ?? 0} spend_why={_spendWhy}")
+                $"trigger={_trigger} granted={delta.Granted} places={delta.Place} loot={(options.Loot ? "on" : "off")} sold={(r?.Sold ?? 0) + (n?.Sold ?? 0)} bought={(r?.Bought ?? 0) + (n?.Bought ?? 0)} spent={(r?.Spent ?? 0) + (n?.Spent ?? 0)} notes_sold={(r?.NotesSold ?? 0) + (n?.NotesSold ?? 0)} spent_xp={_spentXp} raises={_raises} learned={(r?.Learned ?? 0) + (n?.Learned ?? 0)} scrolls_bought={(r?.ScrollsBought ?? 0) + (n?.ScrollsBought ?? 0)} spend_why={_spendWhy} next_rung={_nextGround?.Key ?? "none"}")
+                + (_botStop is null ? string.Empty : " bot=" + _botStop + (_botLines is { Unread: false } read ? string.Create(CultureInfo.InvariantCulture, $" bot_lines_up={read.Up.Count}/{read.Hers}") : string.Empty))
                 + (_skipped is null ? string.Empty : " skipped=" + _skipped) + (Failure is null ? string.Empty : " why=" + Failure.Replace(' ', '_'));
         }
 
@@ -115,6 +125,11 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
 
                 var verdict = counters.Check(S.State);
                 Log(string.Create(CultureInfo.InvariantCulture, $"logistics: the counters say {verdict.Kind}: {verdict.Reason}{(forced ? "; the trip is forced (D52)" : string.Empty)}"));
+                if (counters.UnderStop is { } under)
+                {
+                    // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): named loudly, and the station goes on.
+                    Context.Log.Warn("journey", $"[live {Name}] logistics: supply-short: {under}: no stop, she goes on with what she holds");
+                }
                 if (order is not null)
                 {
                     // M6 16 E5d: check before: the trigger's verdict against the count where she stands now (the fight ended, its last casts made), every difference by name
@@ -209,19 +224,48 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 Stage = "experience";
                 foreach (var h in SpendExperience()) { yield return h; }
 
+                // M6 sprint (m6-trip-next-rung, docs/session.md section 149): a trip that ends in a move-on buys the next rung's lines too, here, before any way back
+                Stage = "next-rung";
+                foreach (var h in NextRungStock(ground)) { yield return h; }
+
+                Stage = "buff-bot";
+                foreach (var h in BuffBotStop()) { yield return h; } // M6 item 14: the trip's own stop at the buff bot: a trip ends in the ground, so the autopilot's Home arrow never sees it
+
+                if (_botFallbackShort)
+                {
+                    yield break; // her own pass after a failed stop left a line she knows down after its recovery: the safe stop, at home
+                }
+
+                // M6 item 17 (the owner, 2026-11-22): she handed the real bot tapers; she is in town, so a second resupply buys her taper line back to its keep before the check after and the way back
+                if (_tapersGiven > 0)
+                {
+                    Stage = "buy-back";
+                    foreach (var h in BuyBack(ground)) { yield return h; }
+                }
+
                 // M6 14 T (check after, no silent choices): what the counters say with the visit's buys and spend made. A trip due at once is named here, at home, where the lead can see what the visit left undone.
+                // M6 sprint (m6-trip-check-after-bot, docs/session.md section 149): read after the buff bot's stop, whose lines are part of what she carries with. Run 6 (2026-11-20 10:20:51, 11:23:49, 12:26:03, 13:29:29 UTC) read
+                // "burden 183%" (169, 152, 151) over the line 150% before the stop, with every one of the bot's lines down ("0 of 28 lines ... up" at 10:20:51.924), its Strength among them; the capacity came back with the stop.
                 var after = counters.Check(S.State);
                 Log(after.IsTrip || after.IsStop
                     ? $"WARNING: logistics: check after the visit: the counters still say {after.Kind}: {after.Reason} (named: m6-visit-left-a-trip-due: the visit did not cure it)"
-                    : $"logistics: check after the visit: the counters say {after.Kind}: {after.Reason}{(counters.LearnWaitNote(S.State) is { } waits ? "; " + waits : string.Empty)}");
+                    : _botFailure is not null
+                        ? $"WARNING: logistics: check after the visit: the counters say {after.Kind}, but the buff bot's stop failed ({_botFailure}): {(_botLines ?? BotLinesRead.None).Words()} (m6-bot-fail-own-pass)"
+                        : $"logistics: check after the visit: the counters say {after.Kind}: {after.Reason}{(counters.LearnWaitNote(S.State) is { } waits ? "; " + waits : string.Empty)}");
                 if (order is not null)
                 {
                     Log(order.After(counters, after)); // M6 16 E5d: check after: whether the reason the trip was called for was served
                 }
 
-                Stage = "buff-bot";
-                foreach (var h in BuffBotStop()) { yield return h; } // M6 item 14: the trip's own stop at the buff bot: a trip ends in the ground, so the autopilot's Home arrow never sees it
+                if (_nextGround is { } nextGround)
+                {
+                    var nextAfter = TripDesk.For(S.State).On(nextGround).Check(S.State);
+                    Log(nextAfter.IsTrip || nextAfter.IsStop
+                        ? $"WARNING: logistics: check after the visit: the next rung's counters ({nextGround.Key}) still say {nextAfter.Kind}: {nextAfter.Reason} (named: m6-trip-next-rung: its start audit will call a trip)"
+                        : $"logistics: check after the visit: the next rung's counters ({nextGround.Key}) say {nextAfter.Kind}: {nextAfter.Reason} (m6-trip-next-rung)");
+                }
 
+                var homeErrand = startedInGround ? Context.Facts.HomeErrandDue?.Invoke(S) : null; // M6 sprint (m6-trip-owes-home): what the trip's end starts from home comes before any way back
                 if (startedInGround && Context.Facts.MinutesStopDue?.Invoke() == true)
                 {
                     // M6 8 E (m6-minutes-stop-safe-point): the run's minutes are up while the mage is home with the errand done: this is the safe point (no portal in flight, no corpse owed, the pack sold and spent), so the way back is not made;
@@ -233,6 +277,16 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                     // M6 audit (finding 9): the visit left more buff lines to cast than a pass in the ground takes (new scrolls read, lines lapsed): the pass runs here, at home, and the autopilot's
                     // known state at home takes the buff state and then the way out, as after any recall home. No way back is made by the trip.
                     Log("logistics: the buff pass is due at home (" + passDue + "): there is no way back; she casts it here and the autopilot's way out follows (m6-audit-pass-at-home)");
+                }
+                else if (startedInGround && _nextGround is { } moving)
+                {
+                    // M6 sprint (m6-trip-next-rung): the rung moves her to another ground at the next cycle's check, here at home: a way back to this one would be walked only to leave it
+                    Log($"logistics: the next rung's ground is {moving.Key}: there is no way back to {ground.Key}; the autopilot's next cycle's check at home makes the move and its way out (m6-trip-next-rung)");
+                }
+                else if (homeErrand is { } errand)
+                {
+                    // M6 sprint (m6-trip-owes-home): the errand starts from home; a way back would be undone by its recall home at once
+                    Log($"logistics: {errand}: there is no way back; the errand starts where she stands and the autopilot's way out follows it (m6-trip-owes-home)");
                 }
                 else if (startedInGround)
                 {
@@ -263,7 +317,8 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
         /// <summary>
         /// M6 item 14 (live 2026-11-11: a trip goes from the shops straight back to the ground, so the bot was asked at a run's start alone and its hour would lapse in the field): at home, the errand done, when the run's stop at
         /// the bot applies (<see cref="JourneyFacts.BuffBotOn"/>) and a line of its profile is down or has under <see cref="BuffBotRule.RenewUnderSeconds"/> left, the <see cref="BuffBotStation"/> runs here. Check before: the lines read,
-        /// one line either way. After: the station's verdict. A stop that fails never fails the trip: it is logged by name (<c>m6-buffbot-fallback</c>) and her own pass recasts her lines on their timers.
+        /// one line either way. After: the station's verdict. A stop that fails is tried again (<see cref="BuffBotRule.StopTries"/>; not at once for <c>no-scarab</c>, which the stop's own fee stop could not cure); then her own
+        /// pass casts the bot's lines she knows, here, before the trip goes on (<see cref="OwnPassAfterFailedStop"/>), and the check after names the failure and the lines.
         /// </summary>
         private IEnumerable<ActionHandle?> BuffBotStop()
         {
@@ -285,7 +340,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
             Log(string.Create(CultureInfo.InvariantCulture, $"logistics: the buff bot before the way back: {BuffBotRule.CountWith(reads, 1)} of {reads.Count} lines of '{profile.Key}' are up, the least {least:0} s left (under {BuffBotRule.RenewUnderSeconds:0})"));
             for (var attempt = 1; attempt <= BuffBotRule.StopTries; attempt++)
             {
-                var stop = new BuffBotStation().Start(Context);
+                var stop = new BuffBotStation(buyBack: true).Start(Context); // M6 item 17: a town visit buys her tapers back at once (BuyBack)
                 var status = stop.Step(S, S.Clock.Now);
                 while (status == ScenarioStatus.Running)
                 {
@@ -296,17 +351,156 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 if (status == ScenarioStatus.Succeeded && stop.Ok)
                 {
                     Log($"logistics: the buff bot's stop ended {status}: {stop.VerdictFields()}");
+                    _botStop = "ok";
+                    _tapersGiven = BuffBotRule.TapersGivenIn(stop.VerdictFields());
                     yield break;
                 }
 
-                if (attempt < BuffBotRule.StopTries)
+                var noScarab = BuffBotRule.NoScarab(stop.Failure);
+                if (attempt < BuffBotRule.StopTries && !noScarab)
                 {
                     Log(string.Create(CultureInfo.InvariantCulture, $"WARNING: logistics: the buff bot's stop failed ({stop.VerdictFields()}): try {attempt + 1} of {BuffBotRule.StopTries} now (m6-audit-bot-retry)")); // M6 audit (fix 1)
                     continue;
                 }
 
-                Log($"WARNING: logistics: the buff bot's stop failed ({stop.VerdictFields()}) after {BuffBotRule.StopTries} tries: the trip goes on, and her own pass recasts her lines on their timers (m6-buffbot-fallback)");
+                _botStop = "failed:" + JourneyVerdict.Token(BuffBotRule.FailureToken(stop.Failure));
+                _botFailure = stop.VerdictFields();
+                Log(noScarab && attempt < BuffBotRule.StopTries
+                    ? $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) with no scarab after the stop for them: no try again now, it cannot change the pack; her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)"
+                    : $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) after {attempt} tries: her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)");
+                foreach (var h in OwnPassAfterFailedStop(profile)) { yield return h; }
+
+                yield break;
             }
+        }
+
+        /// <summary>
+        /// The bot's stop failed, whatever the reason (no scarab, no credit, the bot absent, its round failing): check, act, check. Before: the bot's lines as her own pass knows them (<see cref="IBotStopOwner.ReadBotLines"/>).
+        /// Act: her own whole pass, here at home (<see cref="IBotStopOwner.OwnPass"/>), at most the owner's limit, cut by name past it. After: the lines read again. A line she knows still down gets one named recovery, the pass
+        /// again (<c>recovery=pass-again</c>); still down after it, the station fails by name at home (<c>logistics: stop: bot-fallback-short</c>), a safe stop. A read in doubt names it and goes on.
+        /// </summary>
+        private IEnumerable<ActionHandle?> OwnPassAfterFailedStop(ServerTools.BuffBotProfile profile)
+        {
+            var c = CultureInfo.InvariantCulture;
+            if (Context.Facts.BotStopOwner is not { } owner)
+            {
+                Log("WARNING: logistics: no owner of her pass on this run (no autopilot): the bot's lines stand as they are; nothing is cast for them here (m6-bot-fail-own-pass)");
+                yield break;
+            }
+
+            var before = owner.ReadBotLines(S, profile);
+            _botLines = before;
+            Log("logistics: her own pass after the failed stop: check before: " + before.Words());
+            for (var pass = 1; pass <= 2; pass++)
+            {
+                if (pass == 2)
+                {
+                    Log("logistics: her own pass after the failed stop: recovery=pass-again: a line she knows is still down (" + string.Join(", ", _botLines.Down) + "): the pass once more (m6-bot-fail-own-pass)");
+                }
+
+                Stage = "own-pass";
+                var run = owner.OwnPass(S, profile);
+                if (run is not null)
+                {
+                    var started = S.Clock.Now;
+                    var status = run.Step(S, S.Clock.Now);
+                    while (status == ScenarioStatus.Running && S.Clock.Now - started < owner.LimitSeconds)
+                    {
+                        yield return null;
+                        status = run.Step(S, S.Clock.Now);
+                    }
+
+                    var fields = run.VerdictFields();
+                    (run as IDisposable)?.Dispose();
+                    Log(status == ScenarioStatus.Running
+                        ? string.Create(c, $"WARNING: logistics: her own pass after the failed stop did not end within {owner.LimitSeconds:0} s ({fields}): it is cut here (m6-bot-fail-own-pass)")
+                        : $"logistics: her own pass after the failed stop ended {status} ok={(run.Ok ? "yes" : "no")}: {fields}");
+                }
+
+                _botLines = owner.ReadBotLines(S, profile);
+                Log("logistics: her own pass after the failed stop: check after: " + _botLines.Words());
+                if (_botLines.Unread || _botLines.Down.Count == 0)
+                {
+                    yield break;
+                }
+            }
+
+            _botFallbackShort = true;
+            Fail("logistics: stop: bot-fallback-short: the buff bot's stop failed (" + _botFailure + ") and her own pass, run twice, left the lines she knows down: " + string.Join(", ", _botLines.Down) + "; she does not leave home without them");
+        }
+
+        /// <summary>
+        /// M6 sprint (<c>m6-trip-next-rung</c>, docs/session.md section 149): at home, after the buys and the experience spent, the rung the next cycle's check reads (<see cref="JourneyFacts.NextRungGround"/>). When it moves her to
+        /// another ground of the same home town, the visit buys to that ground's lines too: a second resupply over the next ground (its stock lines, its learn plan, its town stock's keeps for the way out), from where she stands,
+        /// with nothing to sell left. Check before: the next ground's counters (the session's, <see cref="TripDesk.On"/>) and its buy list; act: the resupply; check after (after the buff bot, with the trip's own): its counters,
+        /// named when still due. A failed second resupply never fails the trip: the next run's start audit calls the trip it leaves, as before. Run 5, 2026-11-19 15:26:15 UTC: the trip bought the Redoubt's 50 Prismatic Tapers,
+        /// the Burrow's start audit read "Prismatic Taper 27&lt;60" 8 s after the trip ended and made a second trip of 337 s.
+        /// </summary>
+        /// <summary>
+        /// M6 item 17 (the owner's ruling of 2026-11-22: she gives the real bot its whole ask, because she is in town and buys the tapers back at once): after the stop gave tapers, a second resupply on this ground from where she
+        /// stands, which buys her taper line (and any other line under its keep) back to its keep. Check before: her taper count; act: the resupply; check after: her taper count. A failed second resupply never fails the trip: the
+        /// counters' check after names a line still under its trip line, as for any visit.
+        /// </summary>
+        private IEnumerable<ActionHandle?> BuyBack(HuntingGround ground)
+        {
+            var c = CultureInfo.InvariantCulture;
+            var before = GearInventory.CountOf(S.State, [], ServerTools.BuffBotWire.TaperWcid);
+            Log(string.Create(c, $"logistics: she gave the bot {_tapersGiven} Prismatic Tapers and holds {before}: a second resupply buys her line back to its keep before the way back (m6-bot-taper-buy-back)"));
+            var run = (ResupplyRun)new ResupplyStation(options).Start(Context);
+            FollowIsTheHunts = true;
+            var status = run.Step(S, S.Clock.Now);
+            while (status == ScenarioStatus.Running)
+            {
+                yield return null;
+                status = run.Step(S, S.Clock.Now);
+            }
+
+            FollowIsTheHunts = false;
+            var after = GearInventory.CountOf(S.State, [], ServerTools.BuffBotWire.TaperWcid);
+            Log(status == ScenarioStatus.Succeeded && run.Ok
+                ? string.Create(c, $"logistics: the buy-back resupply ended {status}: {run.VerdictFields()}; her tapers {before} -> {after} (m6-bot-taper-buy-back)")
+                : string.Create(c, $"WARNING: logistics: the buy-back resupply ended {status}: {run.VerdictFields()}; her tapers {before} -> {after}: the trip goes on, and the check after names a line still due (m6-bot-taper-buy-back)"));
+        }
+
+        private IEnumerable<ActionHandle?> NextRungStock(HuntingGround ground)
+        {
+            if (Context.Facts.NextRungGround?.Invoke(S) is not { } next || string.Equals(next.Key, ground.Key, StringComparison.Ordinal))
+            {
+                yield break;
+            }
+
+            _nextGround = next;
+            if (!string.Equals(next.Home.Town, ground.Home.Town, StringComparison.Ordinal))
+            {
+                Log($"logistics: the next rung's ground {next.Key} is hunted from {next.Home.Town}, not {ground.Home.Town}: its lines are bought there by its own start audit (m6-trip-next-rung)");
+                yield break;
+            }
+
+            var nextCounters = TripDesk.For(S.State).On(next); // the session's counters of the next ground: the next run adopts them, and its audit reads the same pack
+            foreach (var h in Until(() => nextCounters.Check(S.State).Kind != LogisticsKind.Unread, NpcSeconds)) { yield return h; }
+
+            var before = nextCounters.Check(S.State);
+            var owed = ResupplyPlanner.BuyList(next, nextCounters);
+            Log(string.Create(CultureInfo.InvariantCulture, $"logistics: the next rung's ground is {next.Key}: check before: its counters say {before.Kind}: {before.Reason}; {owed.Count} of its lines stand under their keeps{(owed.Count == 0 ? string.Empty : " (" + string.Join(", ", owed.Take(6).Select(b => $"{b.Line.Name} {b.Held}<{b.Line.Keep}")) + (owed.Count > 6 ? ", ..." : string.Empty) + ")")}: the visit buys to its lines too, before any way back (m6-trip-next-rung)"));
+            if (before.Kind == LogisticsKind.Unread || (owed.Count == 0 && !before.IsTrip && !before.IsStop))
+            {
+                yield break;
+            }
+
+            var run = (ResupplyRun)new ResupplyStation(options).Start(Context.WithDungeon(next));
+            _nextResupply = run;
+            FollowIsTheHunts = true;
+            var status = run.Step(S, S.Clock.Now);
+            while (status == ScenarioStatus.Running)
+            {
+                yield return null;
+                status = run.Step(S, S.Clock.Now);
+            }
+
+            FollowIsTheHunts = false;
+            Log(status == ScenarioStatus.Succeeded && run.Ok
+                ? $"logistics: the next rung's resupply ({next.Key}) ended {status}: {run.VerdictFields()} (m6-trip-next-rung)"
+                : $"WARNING: logistics: the next rung's resupply ({next.Key}) ended {status}: {run.VerdictFields()}: the trip goes on; the next run's start audit calls the trip it leaves (m6-trip-next-rung)");
         }
 
         /// <summary>
@@ -462,7 +656,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
             // M6 14 (m6-caster-spend): the trip's spend buys a held caster's points first as the level-up spend does, so the trip does not spend the pool the points wait for on the shares
             // M6 14 (m6-lore-spend): and her Arcane Lore toward a held piece's ItemDifficulty, read the same way (the station's equip pass has just judged the packs)
             // M6 14 hour load (m6-hour-load): the spend runs before the sale, so the Strength floor leaves out the sell loot she carries (the hour's line takes it to 150% by design)
-            var rule = new XpSpendRule(table, Context.Log, followLevel: true, burdenTripPercent: Context.Dungeon.Supplies.BurdenTripPercent, standingBot: standingBot, casterFacts: climber ? Context.Facts.CasterSpend : null, loreFacts: climber ? Context.Facts.LoreSpend : null, sellLootBurden: s => CantripRoom.SellLootBurden(s, Context.Dungeon, Context.Character, Context.Spells));
+            var rule = new XpSpendRule(table, Context.Log, followLevel: true, burdenTripPercent: Context.Dungeon.Supplies.BurdenTripPercent, standingBot: standingBot, casterFacts: climber ? Context.Facts.CasterSpend : null, loreFacts: climber ? Context.Facts.LoreSpend : null, sellLootBurden: s => CantripRoom.SellLootBurden(s, Context.Dungeon, Context.Character, Context.Spells), runFacts: climber ? Context.Facts.RunSpend : null, everyAttribute: climber, everySkill: climber);
             for (var call = 1; call <= MaxXpCalls; call++)
             {
                 rule.Begin(S);

@@ -40,9 +40,9 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
     }
 
     /// <summary>The climber on the outskirts at level 5: vitals read (each maximum 100), the recall at 50 mana and Drain Health Other I at 10 in the table.</summary>
-    private ApWorld Climber(out Hurt hurt, bool knowsRecall = true, string ground = Outskirts)
+    private ApWorld Climber(out Hurt hurt, bool knowsRecall = true, string ground = Outskirts, bool atHome = false)
     {
-        var w = new ApWorld(ground, output, atHome: false)
+        var w = new ApWorld(ground, output, atHome: atHome)
         {
             Spells = new Dictionary<uint, SpellInfo>
             {
@@ -103,7 +103,7 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
         public string VerdictFields() => inner.VerdictFields();
     }
 
-    private static AutopilotOptions Ladder => new() { Job = AutopilotJob.LevelUp, Minutes = 60 };
+    private static AutopilotOptions Ladder => new() { Job = AutopilotJob.LevelUp, Minutes = 60, LadderQuests = false }; // M6 sprint (m6-errand-first-check): no quest station in this rig, and the run's first check now asks the catalog's ladder errands
 
     private static bool ForMana(AutopilotTransition a) => a.To == AutopilotState.Travel && a.Why.StartsWith("retreat: mana-line at mana ", StringComparison.Ordinal);
 
@@ -126,82 +126,76 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
         };
     }
 
+    /// <summary>
+    /// The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "The way out"): no mana reserve. With an attacker on her and her mana held at 60 (the old line of Lifestone Recall 50 and Drain Health Other I 10) she fights on: no
+    /// retreat is for mana, the fight is armed with no line, and the way out's words say so once.
+    /// </summary>
     [Fact]
-    public void At_the_line_with_an_attacker_on_her_she_leaves_by_the_retreat_heals_at_home_and_goes_back_out()
+    public void At_the_old_line_with_an_attacker_on_her_she_fights_on_and_no_retreat_is_for_mana()
     {
         var w = Climber(out var hurt);
         var autopilot = w.Autopilot(Ladder);
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
         var beat = Beat(w, hurt, 60);
-        var left = false;
-        w.Run(
-            autopilot,
-            a => a.State == AutopilotState.Fight && left && arrows.Any(t => t.To == AutopilotState.KnownState && t.Why.StartsWith("after the retreat", StringComparison.Ordinal)),
-            20000,
-            a =>
+
+        w.Run(autopilot, a => a.CurrentRun is IStoppableFight { Kills: >= 5 }, 8000, beat);
+
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+        Assert.Equal(0, autopilot.Retreats);
+        Assert.DoesNotContain(arrows, ForMana);
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("retreat: mana:", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith("way out: no mana reserve (", StringComparison.Ordinal) && l.Contains("she spends her mana freely; Lifestone Recall needs 50; the potion rule", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The way out's start buy (the owner's ruling of 2026-11-24, docs/autopilot-rules.md, "The way out has no mana reserve"): on the level up job, at home before her first hunt, under the potion rule (level 5, Mana Conversion
+    /// untrained) with no Mana Potion held, one is bought in Holtburg by an errand. <paramref name="bought"/>: its station brings the potion (the check after says so), else it fails (a warning by name, and the climb goes on).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void At_home_before_her_first_hunt_with_no_mana_potion_she_buys_one_and_a_failed_buy_is_named_and_the_climb_goes_on(bool bought)
+    {
+        var w = Climber(out _, atHome: true);
+        var potion = Lifestone.Client.Session.Fighter.FighterKit.ManaPotionWcid;
+        var made = 0;
+        w.Factory.Script = spec => spec.Kind switch
+        {
+            StationKinds.Logistics => new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => "sold=0 bought=0"),
+            StationKinds.Quest when spec.Arguments[JourneyPlans.QuestArgument].StartsWith("order." + AutopilotScenario.WayOutPotionOrderId, StringComparison.Ordinal) => new ScriptedRun(spec.Name, _ =>
             {
-                left |= arrows.Any(ForMana);
-                if (!left)
+                made++;
+                if (bought)
                 {
-                    beat(a);
+                    w.Trip.Own("Mana Potion", potion, VendorRig.MiscType, 170); // Value 170 (SELECT value FROM weenie_properties_int WHERE object_Id = 379 AND type = 19)
                 }
-                else
-                {
-                    hurt.Mana(100);
-                }
-            });
 
-        var retreat = arrows.First(ForMana);
-        Assert.Equal(AutopilotState.Fight, retreat.From);
-        Assert.Contains("mana-line at mana 60/100, line=60 (Lifestone Recall 50 + Drain Health Other I 10) (fight)", retreat.Why, StringComparison.Ordinal);
-        var at = arrows.IndexOf(retreat);
-        Assert.Equal(AutopilotState.Upkeep, arrows[at + 1].To); // the way home first, no keeper's pass
-        Assert.StartsWith("retreat: home (", arrows[at + 1].Why, StringComparison.Ordinal);
-        Assert.Equal(AutopilotState.KnownState, arrows[at + 2].To);
-        Assert.Contains(arrows.Skip(at + 2), a => a.To == AutopilotState.Fight);
-        Assert.Contains(RecallHomeStation.StationName, Kinds(w));
-        Assert.Contains(w.Lines, l => l.StartsWith("way out: armed: line=60 (Lifestone Recall 50 + Drain Health Other I 10)", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("retreat: mana: decide mana=60 line=60 ", StringComparison.Ordinal) && l.EndsWith("-> retreat (mana-line)", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("retreat: mana: check before the recall: mana 60 of 50 needed", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("retreat: taken for mana from " + Outskirts, StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("retreat: mana: check after: home (recalled)", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.Contains("stop asked (retreat)", StringComparison.Ordinal));
-        Assert.Equal(1, autopilot.Retreats);
-    }
-
-    [Fact]
-    public void A_retreat_for_mana_is_counted_and_named_apart_on_the_cycle_line()
-    {
-        var w = Climber(out var hurt);
+                return bought ? ScenarioStatus.Succeeded : ScenarioStatus.Failed;
+            }, () => $"key={spec.Arguments[JourneyPlans.QuestArgument]} from=home steps={(bought ? "2/2" : "1/2")} done={(bought ? "yes" : "no")} xp=+0 reward_line=0 timer=none ok={(bought ? "yes" : "no")} fail={(bought ? "none" : "buy:purse-short")}") { Failure = bought ? null : "buy:purse-short" },
+            _ => null,
+        };
+        w.Trip.Vendor.State.Self.Qualities.Ints[Lifestone.Client.Session.Contracts.PlayerQualities.CoinValueProperty] = 10_000; // a fresh character's purse: the buy's own check before reads it
         var autopilot = w.Autopilot(Ladder);
-        var arrows = new List<AutopilotTransition>();
-        autopilot.StateChanged = arrows.Add;
-        var beat = Beat(w, hurt, 55, () => !arrows.Any(ForMana));
-        w.Run(autopilot, a => a.State == AutopilotState.Fight && arrows.Any(ForMana) && a.Retreats == 1, 20000, beat);
+        var held = true;
+        w.Run(autopilot, a => a.State == AutopilotState.Fight || a.StopName is not null, 20000, _ =>
+        {
+            var state = w.Trip.Vendor.State;
+            held = state.Self.Inventory.Pack.Any(e => state.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == potion);
+            if (made == 0 && held)
+            {
+                w.SetHeld(potion, 0); // none held before the buy (the rig's stock lines are its own)
+            }
+        });
 
-        autopilot.RequestStop("test");
-        w.Run(autopilot);
-
-        var cycle = autopilot.Lines.First(l => l.Contains("retreat-mana:1", StringComparison.Ordinal));
-        Assert.Equal(1, Int(cycle, "retreats"));
-        Assert.Equal(1, autopilot.Retreats);
-    }
-
-    [Fact]
-    public void A_second_and_a_third_retreat_for_mana_from_one_ground_in_one_cycle_end_nothing_and_trip_no_guard()
-    {
-        var w = Climber(out var hurt);
-        var autopilot = w.Autopilot(Ladder);
-        var beat = Beat(w, hurt, 55);
-
-        var status = w.Run(autopilot, a => a.Retreats >= 3 && a.State == AutopilotState.Fight, 40000, beat);
-
-        Assert.Equal(ScenarioStatus.Running, status);
-        Assert.Equal(3, autopilot.Retreats);
-        Assert.Null(autopilot.StopName);
-        Assert.DoesNotContain(w.Lines, l => l.Contains(AutopilotScenario.RetreatAgainPrefix, StringComparison.Ordinal) && !l.Contains("does not count toward", StringComparison.Ordinal));
-        Assert.DoesNotContain(w.Lines, l => l.Contains("autopilot recovery", StringComparison.Ordinal));
+        var trace = string.Join(" | ", w.Lines.Where(l => l.Contains("start buy", StringComparison.Ordinal) || l.Contains("autopilot order", StringComparison.Ordinal) || l.StartsWith("autopilot state", StringComparison.Ordinal)).Take(16));
+        Assert.True(w.Lines.Any(l => l.StartsWith("way out: the start buy: check before: the level up job, the potion rule", StringComparison.Ordinal) && l.Contains("buy 379 1", StringComparison.Ordinal)), trace);
+        Assert.True(made == 1, trace);
+        Assert.Null(autopilot.StopName); // a failed buy never stops the climb
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+        Assert.True(bought
+            ? w.Lines.Any(l => l.StartsWith("way out: the start buy: check after: 1 Mana Potion(s) held", StringComparison.Ordinal))
+            : w.Lines.Any(l => l.StartsWith("way out: the start buy: check after: it did not bring the Mana Potion", StringComparison.Ordinal) && l.Contains("(way-out-no-potion)", StringComparison.Ordinal)), trace);
     }
 
     [Fact]
@@ -260,53 +254,4 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
         Assert.DoesNotContain(w.Lines, l => l.StartsWith("way out: ", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void A_recall_unpaid_at_the_check_before_it_is_not_cast_and_the_fight_goes_on_by_name()
-    {
-        var w = Climber(out var hurt);
-        var autopilot = w.Autopilot(Ladder);
-        var arrows = new List<AutopilotTransition>();
-        autopilot.StateChanged = arrows.Add;
-        var beat = Beat(w, hurt, 55, () => !arrows.Any(t => t.Why.StartsWith("retreat: mana:", StringComparison.Ordinal)));
-        w.Factory.WrapFight = fight => new LastCast(fight, () =>
-        {
-            hurt.Mana(10); // a last cast took it, after the stop was asked
-            w.Trip.Vendor.R.Tick();
-        });
-
-        w.Run(autopilot, _ => arrows.Any(t => t.To == AutopilotState.Fight && t.Why.StartsWith("retreat: mana: the recall is not payable", StringComparison.Ordinal)), 8000, beat);
-
-        Assert.Contains(w.Lines, l => l.StartsWith("retreat: mana: check before the recall: not payable (mana 10 under 50): no recall is cast", StringComparison.Ordinal));
-        Assert.Equal(0, autopilot.Retreats);
-        Assert.DoesNotContain(RecallHomeStation.StationName, Kinds(w));
-    }
-
-    [Fact]
-    public void A_recall_that_fails_says_so_and_takes_the_station_failures_recovery()
-    {
-        var w = Climber(out var hurt);
-        w.Factory.FailWith = spec => spec.Name == RecallHomeStation.StationName ? "recall-home: recall:cast: five fizzles" : null;
-        var autopilot = w.Autopilot(Ladder);
-        var beat = Beat(w, hurt, 55);
-
-        w.Run(autopilot, _ => w.Lines.Any(l => l.StartsWith("autopilot recovery after travel:recall-home", StringComparison.Ordinal)), 12000, beat);
-
-        Assert.Contains(w.Lines, l => l.StartsWith("retreat: mana: the way home did not land (recall-home: recall:cast: five fizzles)", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("autopilot recovery after travel:recall-home", StringComparison.Ordinal));
-        Assert.Equal(1, autopilot.Retreats);
-    }
-
-    [Fact]
-    public void A_recall_refused_for_components_takes_the_way_home_without_it_as_the_run_already_does()
-    {
-        var w = Climber(out var hurt);
-        w.Factory.RefuseRecallComponents = true;
-        var autopilot = w.Autopilot(Ladder);
-        var beat = Beat(w, hurt, 55, () => autopilot.Retreats == 0);
-
-        w.Run(autopilot, _ => w.Lines.Any(l => l.StartsWith("autopilot: recall-unavailable:components:", StringComparison.Ordinal)), 12000, beat);
-
-        Assert.Contains(w.Lines, l => l.StartsWith("autopilot: recall-unavailable:components:", StringComparison.Ordinal));
-        Assert.Equal(1, autopilot.Retreats);
-    }
 }

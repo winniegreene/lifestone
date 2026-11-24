@@ -212,6 +212,11 @@ public sealed partial class FightScenario
 
         var spell = line.Spells[level];
         var info2 = _spells[spell.Id];
+        if (PickPriceRefused(session, clock, GearCasts.ManaCeiling(info2, 0), info2.Name))
+        {
+            return false; // M6 sprint (m6-pick-priced, docs/session.md section 163): not settled; the bolt in hand goes, and the opener is asked again at a later decision (FightScenario.PickGate.cs)
+        }
+
         _openerSpell = info2.Name;
         _openerCast ??= new CastAttempt(session.Actions, session.State, _log, _spells);
         _openerProof ??= new CastChatProof(session.State, _spells);
@@ -253,6 +258,11 @@ public sealed partial class FightScenario
 
         var report = _openerCast.Report;
         _castTally.Add(in report);
+        if (StanceRefused(session, clock, end, _openerCast.LastOutcome, "the opener " + _openerSpell))
+        {
+            return ScenarioStatus.Running; // M6 sprint (m6-stance-every-cast): not settled, no try counted: the pick may press it again once the stance is back
+        }
+
         var guid = _openerGuid;
         var name = session.State.Objects.TryGet(guid, out var target) ? target.Name ?? "creature" : "creature";
         var sent = Math.Max(0, report.Tries - report.ManaRefusals);

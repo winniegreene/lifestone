@@ -16,6 +16,45 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// <param name="Outward">The unit horizontal direction from the portal out of the building (the lane's <see cref="NavDoorwayLane.Outward"/>).</param>
 public sealed record RoomExit(uint CellId, ushort PolygonId, Vector3 Sill, Vector2 Outward);
 
+/// <summary>What kind of way a <see cref="RoomEdge"/> is.</summary>
+public enum RoomEdgeKind
+{
+    /// <summary>A portal a standing human walks through (<see cref="CellRoutePlanner.IsDoorway"/>).</summary>
+    Doorway,
+
+    /// <summary>A portal walked as a crossing between two floors that meet (<see cref="CellRoutePlanner.FloorCrossingOf"/>).</summary>
+    FloorCrossing,
+
+    /// <summary>A portal walked as a stair (<see cref="CellRoutePlanner.StairOf"/>).</summary>
+    Stair,
+
+    /// <summary>Two buildings' doors that open into each other (<see cref="RoomGraph.PairedDoors"/>).</summary>
+    PairedDoor,
+
+    /// <summary>A walk over a static object's floor from one room to another (<see cref="CellRoutePlanner.RunsFrom"/>).</summary>
+    StaticRun,
+
+    /// <summary>A jump over a pit or a plate (<see cref="CellRoutePlanner.JumpsFrom"/>, <see cref="RoomGraph.PlateJumpsFrom"/>).</summary>
+    Jump,
+}
+
+/// <summary>
+/// One way out of a room as <see cref="RoomGraph.Plan(uint, Vector3, uint, Vector3)"/> walks it, with no costs (M7 head start, the dungeon maps: docs/dungeon-maps.md): the cells, the walk's first waypoint before
+/// the way (null when the way starts where the walker stands) and its point in the next room, the length from the approach to the push along the climb, and the narrowest width of the opening at the body's heights
+/// (<see cref="CellRoutePlanner.OpeningWidth"/>; null for ways that are no opening).
+/// </summary>
+/// <param name="Kind">The kind of way.</param>
+/// <param name="FromCell">The room left.</param>
+/// <param name="ToCell">The room entered.</param>
+/// <param name="Approach">The waypoint before the way, in <paramref name="FromCell"/>, or null.</param>
+/// <param name="Push">The waypoint past the way, in <paramref name="ToCell"/>.</param>
+/// <param name="Climb">The points walked between them (a stair's, a run's, a jump's take-off); empty for a plain doorway.</param>
+/// <param name="Length">Metres from <paramref name="Approach"/> (else the first climb point) along <paramref name="Climb"/> to <paramref name="Push"/>.</param>
+/// <param name="Width">The opening's narrowest width in metres, or null.</param>
+/// <param name="PolygonId">The portal's polygon in <paramref name="FromCell"/>'s structure, or null for a way that is no portal of it.</param>
+/// <param name="NeedMetres">A jump's flight on level ground it needs (<see cref="PitJump.NeedMetres"/>), or null for a way that is no jump.</param>
+public sealed record RoomEdge(RoomEdgeKind Kind, uint FromCell, uint ToCell, CellFrame? Approach, CellFrame Push, IReadOnlyList<CellFrame> Climb, float Length, float? Width, ushort? PolygonId, float? NeedMetres = null);
+
 /// <summary>
 /// The indoor half of the wayfinder (P5a, docs/wayfinding.md): one landblock's rooms as a graph whose nodes are cells and whose
 /// vertices are the doorway pairs of <see cref="CellRoutePlanner"/> (<see cref="CellRoutePlanner.ApproachMetres"/> 0.7 m before a
@@ -102,6 +141,7 @@ public sealed class RoomGraph
     private IReadOnlyList<RoomExit>? _exits;
     private Dictionary<uint, (RoomExit From, RoomExit To)[]>? _paired;
     private PortalKeepOff? _keepOff;
+    private IReadOnlyList<RoomBody> _bodies = [];
     private IReadOnlyList<KeptPlate> _plateList = [];
     private float? _plateSpeed;
     private PlateKeepOff? _plates;
@@ -145,7 +185,7 @@ public sealed class RoomGraph
     {
         get
         {
-            if (_keepOff is not { } keep || _memo is not { } memo || Plates is not null || Patches.HasBoxes)
+            if (_keepOff is not { } keep || _memo is not { } memo || Plates is not null || Patches.HasBoxes || _bodies.Count > 0)
             {
                 return _detours;
             }
@@ -187,6 +227,44 @@ public sealed class RoomGraph
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// M6 sprint (solid objects, the owner's correction of 2026-11-21; closes <c>TODO(m6-npc-indoor-bodies)</c>): the solid bodies in the rooms, walls of the plans as a kept portal is (<see cref="NpcBodies.StampRooms"/>: a
+    /// run's own, set at each plan; empty: the plans are today's). Live (runs 9-12): the Steward in the Barracks (0x8A0201C8) stopped her 25 times, the Wedding Planner in Holtburg's hall 15, because the room graph knew no
+    /// bodies. A straight walk that would meet one goes round it (<see cref="CellRoutePlanner.FloorDetour"/>), a doorway crossing that would is not walked, and with no way left the plan is null and the runner plans
+    /// once without them and names the body (<c>npc-in-lane</c>). A new list clears the graph's own detours.
+    /// </summary>
+    public IReadOnlyList<RoomBody> Bodies
+    {
+        get => _bodies;
+        set
+        {
+            value ??= [];
+            if (!SameBodies(_bodies, value))
+            {
+                _bodies = value;
+                _detours.Clear(); // a detour is the list's own
+            }
+        }
+    }
+
+    private static bool SameBodies(IReadOnlyList<RoomBody> a, IReadOnlyList<RoomBody> b)
+    {
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (a[i] != b[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -364,10 +442,15 @@ public sealed class RoomGraph
             return null;
         }
 
-        if (fromCell == toCell && !Refused(from, to))
+        if (fromCell == toCell && !Refused(from, to) && StraightInRoom(_cells.GetCell(fromCell)!, from, to))
         {
             return new CellRoute([fromCell], []);
         }
+
+        // m6-holding-walk (sprint run 6, 2026-11-20 12:23:48.930 and 13:26:14.728 UTC, cache/m6/sprint/run6/one-window.log: the walk to the Master Scrivener of Creature Magic 0x7DA75030, begun in his room 0xDA75016D
+        // beside the Item master, ran straight into the furniture between them (the static 0x0200011F at (157.6, 83.5)) and ended Blocked after 12 rungs, 3.2 m from him): a walk inside one room that leaves the room's
+        // floor or meets a static (StraightInRoom) is planned by the search below, as the last leg after a doorway is: round it by the floor detour (CellRoutePlanner.JudgedFloorDetour), or through the
+        // neighbouring rooms when that is shorter. The straight walk stays the plan of every walk the floor test passes, as before (M4 P5a S3).
 
         var layer = Creatures is { Count: > 0 } creatures ? creatures : null;
         var patches = Patches.Count > 0 ? Patches : null;
@@ -412,7 +495,7 @@ public sealed class RoomGraph
                 if (!pairs.TryGetValue((cell.Id, i), out var crossings))
                 {
                     crossings = _planner.DoorwayPairs(cell, portal);
-                    if ((_keepOff is not null || Plates is not null) && crossings.All(p => Refused(p.Approach?.Origin ?? p.Push.Origin, p.Push.Origin)))
+                    if (RefusesAny && crossings.All(p => Refused(p.Approach?.Origin ?? p.Push.Origin, p.Push.Origin)))
                     {
                         crossings = [.. crossings, .. Beside(cell, portal)];
                     }
@@ -596,6 +679,114 @@ public sealed class RoomGraph
     }
 
     /// <summary>
+    /// Every way out of <paramref name="cellId"/> the search of <see cref="Plan(uint, Vector3, uint, Vector3, uint)"/> expands, in its order, without costs or creatures (M7 head start, the dungeon maps):
+    /// each passable portal into a room of this landblock with its first crossing the plan walks (<see cref="FirstCrossing"/>: with the graph's plates or keep-offs, the first no wall meets, else none and the portal is no way),
+    /// each paired door no wall meets, each static run and each jump the graph was given (the plates' standing jumps when it has her flight and speed). Empty for a missing cell.
+    /// </summary>
+    /// <param name="cellId">The room.</param>
+    public IReadOnlyList<RoomEdge> Edges(uint cellId)
+    {
+        if (_cells.GetCell(cellId) is not { } cell)
+        {
+            return [];
+        }
+
+        var edges = new List<RoomEdge>();
+        foreach (var portal in cell.Portals)
+        {
+            if (portal.LeadsOutside || _cells.GetCell(portal.OtherCellId) is null || !_planner.IsWalkable(cell, portal))
+            {
+                continue;
+            }
+
+            var kind = _planner.IsDoorway(cell, portal) ? RoomEdgeKind.Doorway
+                : _planner.FloorCrossingOf(cell, portal) is not null ? RoomEdgeKind.FloorCrossing
+                : _planner.StairOf(cell, portal) is not null ? RoomEdgeKind.Stair
+                : RoomEdgeKind.Doorway;
+            if (FirstCrossing(cell, portal) is not { } crossing)
+            {
+                continue; // M7 maps: every crossing meets a plate's wall (the plan's own refusal)
+            }
+
+            var (approach, push) = crossing;
+            var climb = _planner.StairClimb(cell, portal);
+            edges.Add(new RoomEdge(kind, cell.Id, portal.OtherCellId, approach, push, climb, LengthOf(approach, climb, push), _planner.OpeningWidth(cell, portal), portal.PolygonId));
+        }
+
+        foreach (var (out1, in2) in PairedFrom(cellId))
+        {
+            var approach = new CellFrame(out1.CellId, new AcFrame(out1.Sill - new Vector3(out1.Outward * CellRoutePlanner.ApproachMetres, 0f), Quaternion.Identity));
+            var push = new CellFrame(in2.CellId, new AcFrame(in2.Sill - new Vector3(in2.Outward * CellRoutePlanner.PushIntoCellMetres, 0f), Quaternion.Identity));
+            if (Refused(approach.Origin, push.Origin))
+            {
+                continue; // as the plan: a paired door a wall meets is not walked
+            }
+
+            edges.Add(new RoomEdge(RoomEdgeKind.PairedDoor, cellId, in2.CellId, approach, push, [], Vector3.Distance(approach.Origin, push.Origin), null, out1.PolygonId));
+        }
+
+        foreach (var run in _planner.RunsFrom(cellId))
+        {
+            edges.Add(new RoomEdge(RoomEdgeKind.StaticRun, run.FromCell, run.ToCell, run.Start, run.End, run.Points, run.Length, null, null));
+        }
+
+        var jumps = _planner.JumpsFrom(cellId);
+        if (PlateJumpsFrom(cellId) is { Count: > 0 } plateJumps)
+        {
+            jumps = [.. jumps, .. plateJumps];
+        }
+
+        foreach (var jump in jumps)
+        {
+            var approach = jump.Crossing.Standing ? (CellFrame?)null : jump.RunUp;
+            edges.Add(new RoomEdge(RoomEdgeKind.Jump, cellId, jump.To.Cell, approach, jump.Landing, [jump.TakeOff], LengthOf(approach ?? jump.RunUp, [jump.TakeOff], jump.Landing), null, null, jump.NeedMetres));
+        }
+
+        return edges;
+    }
+
+    /// <summary>
+    /// Why the graph does not walk a portal of <paramref name="cell"/> into another room of this landblock, or null when it does (or the portal leads outside or out of the landblock): the world walk's survey
+    /// causes (docs/world-walk.md, the rooms), checked in its order: no doorway shape (<c>flat-portal</c>), no floor in the next room (<c>no-floor-beyond</c>), a ledge either side (<c>ledge</c>), a human does not
+    /// fit (<c>too-small</c>), no floor at the sill (<c>no-floor-at-sill</c>), else <c>other</c>.
+    /// </summary>
+    /// <param name="cell">The room.</param>
+    /// <param name="portal">One of its portals.</param>
+    public string? ClosedCause(EnvCellData cell, CellPortalData portal)
+    {
+        ArgumentNullException.ThrowIfNull(cell);
+        if (portal.LeadsOutside || _cells.GetCell(portal.OtherCellId) is not { } beyond)
+        {
+            return null;
+        }
+
+        if (_planner.IsWalkable(cell, portal))
+        {
+            return FirstCrossing(cell, portal) is null ? "wall" : null; // M7 maps: a doorway whose every crossing a plate's wall or a kept portal's clearance meets
+        }
+
+        return _planner.DoorwayOf(cell, portal) is null ? "flat-portal"
+            : RoomFrame(portal.OtherCellId) is null ? "no-floor-beyond"
+            : _planner.IsLedge(cell) || _planner.IsLedge(beyond) ? "ledge"
+            : !_planner.Fits(cell, portal) ? "too-small"
+            : !_planner.HasFloorsAtSill(cell, portal) ? "no-floor-at-sill"
+            : "other";
+    }
+
+    private static float LengthOf(CellFrame? approach, IReadOnlyList<CellFrame> climb, in CellFrame push)
+    {
+        var length = 0f;
+        Vector3? at = approach?.Origin;
+        foreach (var point in climb)
+        {
+            length += at is { } a ? Vector3.Distance(a, point.Origin) : 0f;
+            at = point.Origin;
+        }
+
+        return length + (at is { } last ? Vector3.Distance(last, push.Origin) : 0f);
+    }
+
+    /// <summary>
     /// The portals that lead outside and that a standing human fits through (<see cref="CellRoutePlanner.Fits"/>), in cell-id order:
     /// the cell, the sill point and the outward direction. Computed once.
     /// </summary>
@@ -741,7 +932,7 @@ public sealed class RoomGraph
             cache.Clear(); // a long run plans from ever new body points: the cache stays bounded
         }
 
-        Func<Vector3, Vector3, bool>? meets = (_keepOff is not null || Plates is not null, Patches.HasBoxes) switch
+        Func<Vector3, Vector3, bool>? meets = (RefusesAny, Patches.HasBoxes) switch
         {
             (true, true) => (a, b) => Refused(a, b) || Patches.MeetsBox(a, b),
             (true, false) => Refused,
@@ -788,6 +979,14 @@ public sealed class RoomGraph
         return along > 0f && along < length && side <= ApproachPassedSideMetres;
     }
 
+    /// <summary>
+    /// m6-holding-walk: whether a walk inside one room is planned straight: when the room's own floor test passes it (<see cref="CellRoutePlanner.StaysOnFloor"/>: every 0.25 m a floor within the step-up and no
+    /// static's disc), or when the room has no floor polygon of its own, which leaves the test nothing to judge (a landing whose floor is a static, a slab between two holes, a synthetic room): such a walk is the
+    /// runner's physics's to judge, as before. Not retail: Lifestone's own.
+    /// </summary>
+    private bool StraightInRoom(EnvCellData cell, Vector3 from, Vector3 to) =>
+        _cells.GetStructure(cell).Floors.Count == 0 || _planner.StaysOnFloor(cell, from, to);
+
     /// <summary>True when the straight step between two landblock-local points comes within the clearance of a kept portal (<see cref="KeepOff"/>).</summary>
     private bool MeetsPortal(Vector3 a, Vector3 b) =>
         _keepOff is { } keep && keep.FirstMeeting(_blockOrigin + new Vector2(a.X, a.Y), a.Z, _blockOrigin + new Vector2(b.X, b.Y), b.Z) is not null;
@@ -797,8 +996,60 @@ public sealed class RoomGraph
     /// <param name="b">Its end.</param>
     public bool MeetsPlate(Vector3 a, Vector3 b) => Plates is { } walls && walls.FirstMeeting(a, b) is not null;
 
-    /// <summary>A step no plan walks: within a kept portal's clearance or a plate's wall.</summary>
-    private bool Refused(Vector3 a, Vector3 b) => MeetsPortal(a, b) || MeetsPlate(a, b);
+    /// <summary>A step no plan walks: within a kept portal's clearance, a plate's wall or a body's disc.</summary>
+    private bool Refused(Vector3 a, Vector3 b) => MeetsPortal(a, b) || MeetsPlate(a, b) || MeetsBody(a, b);
+
+    /// <summary>True when any list refuses steps (a kept portal, a plate, a body).</summary>
+    private bool RefusesAny => _keepOff is not null || Plates is not null || _bodies.Count > 0;
+
+    /// <summary>
+    /// M6 sprint (solid objects): true when the straight step between two landblock-local points passes through a body's disc where the walker and the body share a height (<see cref="Bodies"/>;
+    /// <see cref="NpcBodies.SharesHeight"/>, as <see cref="NpcBodies.FirstMeeting"/>). A step that starts inside a disc meets it only when it goes nearer the body (a start beside a body leaves it).
+    /// </summary>
+    /// <param name="a">The step's start.</param>
+    /// <param name="b">Its end.</param>
+    public bool MeetsBody(Vector3 a, Vector3 b)
+    {
+        if (_bodies.Count == 0)
+        {
+            return false;
+        }
+
+        var ga = _blockOrigin + new Vector2(a.X, a.Y);
+        var gb = _blockOrigin + new Vector2(b.X, b.Y);
+        foreach (var body in _bodies)
+        {
+            if (RoomBody.Meets(body, ga, a.Z, gb, b.Z))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>M7 maps: true when the straight step between two landblock-local points comes within a kept portal's clearance (<see cref="KeepOff"/>) or a plate's wall (<see cref="Plates"/>): one the plan does not walk.</summary>
+    /// <param name="a">The step's start.</param>
+    /// <param name="b">Its end.</param>
+    public bool MeetsWall(Vector3 a, Vector3 b) => Refused(a, b);
+
+    /// <summary>
+    /// M7 maps: the plan's own walk inside <paramref name="cellId"/> from <paramref name="from"/> to <paramref name="to"/> with the graph's walls (<see cref="KeepOff"/>, <see cref="Plates"/>): the metres of the way round it takes
+    /// (<see cref="JudgedDetour"/>, its steps as <see cref="Plan(uint, Vector3, uint, Vector3, uint)"/> costs them, no creatures or patches), or null when a wall meets every way round inside the room, as the plan then does not walk it.
+    /// </summary>
+    /// <param name="cellId">The room.</param>
+    /// <param name="from">The walk's start, landblock-local.</param>
+    /// <param name="to">Its end.</param>
+    public float? RoomLegMetres(uint cellId, Vector3 from, Vector3 to)
+    {
+        if (_cells.GetCell(cellId) is null)
+        {
+            return null;
+        }
+
+        var cost = LegCost(from, JudgedDetour(cellId, from, to, out _), to, null, null, 0);
+        return float.IsInfinity(cost) ? null : cost;
+    }
 
     /// <summary>The cost of the walk from <paramref name="from"/> through <paramref name="vias"/> to <paramref name="to"/>: its length, the creature layer's exposure and the patches' cost of each straight step; infinite when a step meets a kept portal (<see cref="KeepOff"/>).</summary>
     private float LegCost(Vector3 from, IReadOnlyList<CellFrame> vias, Vector3 to, NavCreatures? layer, RoomPatches? patches, uint ignore)
@@ -831,6 +1082,30 @@ public sealed class RoomGraph
     /// the opening the list does not refuse (<see cref="CellRoutePlanner.CrossingStepMetres"/> apart). The search crossed only through the centre, and with the centre refused it went the long way round: the Facility Hub's walk to the Tusker
     /// Quarters' front, whose portal's reach covers the middle of the 10 m opening into the front's room, went through the room beside it and back, a U of corners in 10 m. Empty when the doorway has no span or no crossing clears.
     /// </summary>
+    /// <summary>
+    /// The crossing of a walkable <paramref name="portal"/> of <paramref name="cell"/> the plan walks first (<see cref="Plan(uint, Vector3, uint, Vector3, uint)"/>'s own choice): the doorway's first pair
+    /// (<see cref="CellRoutePlanner.DoorwayPairs"/>); with the graph's plates or keep-offs, the first of its pairs and then of the pairs beside them (<see cref="Beside"/>) that no wall meets, or null when every one does.
+    /// </summary>
+    private (CellFrame? Approach, CellFrame Push)? FirstCrossing(EnvCellData cell, CellPortalData portal)
+    {
+        var crossings = _planner.DoorwayPairs(cell, portal);
+        if (_keepOff is null && Plates is null)
+        {
+            return crossings[0];
+        }
+
+        foreach (var pair in crossings)
+        {
+            if (!Refused(pair.Approach?.Origin ?? pair.Push.Origin, pair.Push.Origin))
+            {
+                return pair;
+            }
+        }
+
+        var beside = Beside(cell, portal); // each already clear of every wall
+        return beside.Count > 0 ? beside[0] : null;
+    }
+
     private List<(CellFrame? Approach, CellFrame Push)> Beside(EnvCellData cell, CellPortalData portal)
     {
         var found = new List<(CellFrame? Approach, CellFrame Push)>();

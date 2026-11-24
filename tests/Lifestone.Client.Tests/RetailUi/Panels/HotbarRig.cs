@@ -35,6 +35,12 @@ internal sealed class HotbarRig : IDisposable
 
     /// <summary>The rig; <paramref name="bar"/> is the description's shortcut list (slot, object).</summary>
     public HotbarRig(DatSetFixture fixture, params (uint Slot, uint Object)[] bar)
+        : this(fixture, UiRetailGlitches.None, false, bar)
+    {
+    }
+
+    /// <summary>The rig with retail glitches restored (retail gap S09: <c>--retail-hotbar-magic-ghost</c>), and with <paramref name="inWorld"/> the stand-in's world answering the shortcut sends in the world phase.</summary>
+    public HotbarRig(DatSetFixture fixture, UiRetailGlitches glitches, bool inWorld, params (uint Slot, uint Object)[] bar)
     {
         IInboundMessageHandler? captured = null;
         Rig = new LoginRig(fixture, h =>
@@ -42,17 +48,27 @@ internal sealed class HotbarRig : IDisposable
             captured = h;
             StandInSessions.DataCheckThenCharacterSelect(h, TimeSpan.FromSeconds(2));
             StandInSessions.AnswerLocally(h, TimeSpan.FromSeconds(0.6));
-        }, liveGame: true);
+        }, liveGame: true, glitches: glitches);
         Rig.Run(2.5);
+        if (inWorld)
+        {
+            StandInSessions.AnswerWorld(captured!, new StandInVisit(), TimeSpan.FromSeconds(0.1));
+        }
+
         Rig.Flow.QueueUIMode(UiModes.GamePlay);
         Rig.Frame();
         Rig.Frame();
         Screen = Assert.IsType<GamePlayScreen>(Rig.Flow.CurrentScreen);
         Handler = captured!;
+        if (inWorld)
+        {
+            ((Lifestone.Net.Dispatch.IAcSessionSink)Handler).OnSessionEvent(Lifestone.Net.Session.SessionEvent.PhaseChanged(Rig.Time.GetTimestamp(), Lifestone.Net.Session.SessionPhase.CharacterSelect, Lifestone.Net.Session.SessionPhase.InWorld));
+        }
         Handler.OnPlayerCreate(Context, new PlayerCreateMsg(Player));
         Create(ReducerHarness.Create(Player, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester"));
-        Create(Item(Kit, 628, "Handy Healing Kit", 0x060011D1, 0x80));
-        Create(Item(Potion, 377, "Potion of Healing", 0x060011D2, 0x80, stack: 5));
+        // ACE world weenies 628 and 377: ItemUseable 0x220008 with TargetType 0x10 (the kit), ItemUseable 0x8 (the potion); weenie_properties_int types 16 and 94.
+        Create(Item(Kit, 628, "Handy Healing Kit", 0x060011D1, 0x80, usable: 0x220008, targetType: 0x10));
+        Create(Item(Potion, 377, "Potion of Healing", 0x060011D2, 0x80, stack: 5, usable: 0x8));
         Create(Item(Sword, 5001, "Sword", 0x060011D3, 0x100000));
         Create(Item(Gem, 5003, "Gem", 0x060011D0, 0x8));
         Create(Item(Pyreals, 273, "Pyreal", 0x060011D4, 0x40, stack: 250));
@@ -90,10 +106,10 @@ internal sealed class HotbarRig : IDisposable
 
     public ShortcutBar Bar => Rig.Session.State.Self.Shortcuts;
 
-    public static CreateObjectMsg Item(uint guid, uint wcid, string name, uint icon, uint itemType, uint? container = Player, ushort? stack = null)
+    public static CreateObjectMsg Item(uint guid, uint wcid, string name, uint icon, uint itemType, uint? container = Player, ushort? stack = null, uint? usable = null, uint? targetType = null)
     {
         var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name);
-        return basis with { Weenie = basis.Weenie with { WeenieClassId = wcid, IconId = icon, ItemType = itemType, ContainerId = container, StackSize = stack } };
+        return basis with { Weenie = basis.Weenie with { WeenieClassId = wcid, IconId = icon, ItemType = itemType, ContainerId = container, StackSize = stack, Usable = usable, TargetType = targetType } };
     }
 
     public void Create(CreateObjectMsg message) => Handler.OnCreateObject(Context, message, isUpdate: false);

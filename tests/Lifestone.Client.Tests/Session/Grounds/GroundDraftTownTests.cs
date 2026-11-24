@@ -435,12 +435,12 @@ public sealed class GroundDraftTownTests(DatSetFixture fixture, ITestOutputHelpe
         // The level band is the targets' levels only (not every slot's creature), inside the slot creatures' range.
         var targets = ground.Targets.Where(t => t.Role == GroundRole.Target).Select(t => t.Level).ToArray();
         Assert.Equal(ground.LevelBand, GroundDraft.LevelBandOf(targets));
-        var slotLevels = world.Creatures.Where(c => c.Level is not null).Select(c => c.Level!.Value).Concat(key == AlabreeKey ? [8, 15] : []).ToArray(); // M6 5 q6b: the placed Blood Shreth (8) and Hunter Shreth (15) the draft drops (TODO(ground-draft-link-generator))
+        var slotLevels = world.Creatures.Where(c => c.Level is not null).Select(c => c.Level!.Value).ToArray(); // M7 maps closed TODO(ground-draft-link-generator): the draft holds the placed Blood Shreth (8) and Hunter Shreth (15)
         Assert.InRange(ground.LevelBand.Min, slotLevels.Min(), slotLevels.Max());
         Assert.InRange(ground.LevelBand.Max, slotLevels.Min(), slotLevels.Max());
 
         // The proposed roles: every profile target is a proposed target. Tusker Temple's roles are the proposal's; the den's avoided classes (the Virindi and the Drudges) are its design's, set by hand.
-        Assert.All(ground.Targets.Where(t => t.Role == GroundRole.Target && !(key == AlabreeKey && t.Wcid is 4110 or 4111)), t => Assert.Equal(GroundRole.Target, GroundDraft.ProposedRole(world, t.Wcid)));
+        Assert.All(ground.Targets.Where(t => t.Role == GroundRole.Target), t => Assert.Equal(GroundRole.Target, GroundDraft.ProposedRole(world, t.Wcid)));
         var proposed = GroundDraft.LevelBandOf(world.Creatures.Where(c => c.Level is not null && GroundDraft.ProposedRole(world, c.Wcid) == GroundRole.Target).Select(c => c.Level!.Value));
         if (IsDen(key))
         {
@@ -449,8 +449,8 @@ public sealed class GroundDraftTownTests(DatSetFixture fixture, ITestOutputHelpe
         }
         else
         {
-            Assert.Equal(ground.Targets.Where(t => key != AlabreeKey || t.Wcid is not (4110 or 4111)).Select(t => (t.Wcid, t.Role)).Order(), world.Creatures.Select(c => (c.Wcid, GroundDraft.ProposedRole(world, c.Wcid))).Order());
-            Assert.Equal(key == AlabreeKey ? new LevelBand(7, 11) : ground.LevelBand, proposed); // M6 5 q6b: the draft's band lacks the placed Shreths (8, 15), TODO(ground-draft-link-generator)
+            Assert.Equal(ground.Targets.Select(t => (t.Wcid, t.Role)).Order(), world.Creatures.Select(c => (c.Wcid, GroundDraft.ProposedRole(world, c.Wcid))).Order());
+            Assert.Equal(ground.LevelBand, proposed); // M7 maps closed TODO(ground-draft-link-generator): the Cave of Alabree's band holds its placed Shreths too
         }
     }
 

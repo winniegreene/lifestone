@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
@@ -15,6 +16,7 @@ namespace Lifestone.Client.Session.Scenarios;
 public sealed partial class FightScenario
 {
     private WayOutLine? _wayOut;
+    private uint? _recallNeed;
     private bool _wayOutRefused;
     private string? _wayOutNotedBolt;
     private string? _wayOutNotedHeal;
@@ -85,15 +87,17 @@ public sealed partial class FightScenario
     public int ReservePotions { get; private set; }
 
     /// <summary>
-    /// M6 8 (the climb's sixth death, 2026-11-11 21:07 UTC): the autopilot's retreat found the recall not paid for (mana 1 of the 57 it needs, 104 Mana Potions held), failed the way home's need and she was killed standing.
-    /// True when a Mana Potion is in use and the mana does not pay the recall: the fight then drinks before anything else, its heal included, until it does (<see cref="ReserveStep"/>), and the autopilot asks the stop when it is paid.
-    /// False when no line is armed, the recall is paid, or no potion is in use: the retreat is taken as before.
+    /// The way out's drink (the owner's ruling of 2026-11-24, docs/autopilot-rules.md "The way out": short of the recall's mana she drinks, then casts; M6 8, the climb's sixth death, 2026-11-11 21:07 UTC: the retreat found the recall not paid for, mana 1 of the 57 it needs, and she was killed standing).
+    /// True under the potion rule (<see cref="ManaWayOut.RuleOf"/>) when the mana does not pay the recall (<see cref="ArmRecall"/>) and a mana drink is held, the kept potion included (<see cref="ManaDrinks.FindForRecall"/>):
+    /// the fight then drinks before anything else, its heal included, until it does (<see cref="ReserveStep"/>), and the autopilot asks the stop when it is paid. False under the pound rule (the recall is recast until it lands),
+    /// with no need armed, the recall paid, or no drink held: the retreat is taken as before.
     /// </summary>
     /// <param name="session">The session.</param>
     public bool DrinkForRecall(IGameSessionView session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (_wayOut is not { } line || !PotionsInUse(session) || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax) || mana >= line.RecallCost)
+        if (_recallNeed is not { } need || _potionsAside || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax)
+            || ManaWayOut.ForRecall(ManaWayOut.RuleOf(session.State), mana, need, ManaDrinks.FindForRecall(session.State, _potionScratch, out _, out _, out _)) != RecallMana.Drink)
         {
             _recallFirst = false;
             return false;
@@ -102,11 +106,15 @@ public sealed partial class FightScenario
         if (!_recallFirst)
         {
             _recallFirst = true;
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"way out: the retreat waits for the recall's mana: mana {mana} of {manaMax}, {ManaWayOut.Named(in line)}; Mana Potions are held: they are drunk before anything else until the recall is paid (m6-recall-drinks)"));
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"way out: the retreat waits for the recall's mana: mana {mana} of {manaMax}, Lifestone Recall needs {need}; the potion rule: a mana drink is held (the kept Mana Potion included): drunk before anything else until the recall is paid ({ManaWayOut.RecallTag})"));
         }
 
         return true;
     }
+
+    /// <summary>Gives the fight what Lifestone Recall needs on the way out (<see cref="ManaWayOut.RecallNeed"/>), or null when the recall is not ready.</summary>
+    /// <param name="need">The mana.</param>
+    public void ArmRecall(uint? need) => _recallNeed = need;
 
     /// <summary>
     /// M6 8 (the climb's third, fourth and sixth deaths, 2026-11-11: one disease): in a ground she fights on potions every bolt's mana comes from a potion, and the fight drank one only when the bolt itself could not be paid,
@@ -117,7 +125,7 @@ public sealed partial class FightScenario
     /// </summary>
     private bool ReserveStep(IGameSessionView session, double clock, bool recallOnly)
     {
-        if (_wayOut is not { } line || (recallOnly && !_recallFirst))
+        if (recallOnly ? !_recallFirst || _recallNeed is null : _wayOut is null)
         {
             return false;
         }
@@ -128,7 +136,7 @@ public sealed partial class FightScenario
             return false;
         }
 
-        var want = recallOnly ? line.RecallCost : Math.Min(line.Line + _manaNeeded, manaMax);
+        var want = recallOnly ? _recallNeed!.Value : Math.Min(_wayOut!.Value.Line + _manaNeeded, manaMax);
         if (mana >= want)
         {
             _recallFirst &= !recallOnly;
@@ -136,7 +144,8 @@ public sealed partial class FightScenario
             return false;
         }
 
-        if (_potionsAside || !VitalsMeans.FindManaPotions(session.State, _potionScratch, out var potion, out var held))
+        var found = recallOnly ? ManaDrinks.FindForRecall(session.State, _potionScratch, out var potion, out _, out var held) : VitalsMeans.FindManaPotions(session.State, _potionScratch, out potion, out held);
+        if (_potionsAside || !found)
         {
             _recallFirst = false; // none in use: the old order (the press, the leaving) decides
             return false;
@@ -158,7 +167,7 @@ public sealed partial class FightScenario
         if (!_reserveNoted)
         {
             _reserveNoted = true; // one line a run of potions: the mana order's own lines name each drink
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"way out: the reserve: mana {mana} of {manaMax} is under {want} ({(recallOnly ? "the recall, before the retreat" : "the line and one bolt")}; {ManaWayOut.Named(in line)}); {held} Mana Potion(s) held: they are drunk before the next cast (m6-mana-reserve)"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"way out: the reserve: mana {mana} of {manaMax} is under {want} ({(recallOnly ? "the recall, before the retreat" : "the line and one bolt")}); {held} mana drink(s) held: they are drunk before the next cast ({(recallOnly ? ManaWayOut.RecallTag : "m6-mana-reserve")})"));
         }
 
         ReservePotions++;
@@ -244,6 +253,7 @@ public sealed partial class FightScenario
         }
 
         var kill = AttackerOn(session, clock) && (_finishGuid != 0 || (OnlyAttacker(session, in here, clock) == guid && KillsLastAttacker(session, clock, in here, guid)));
+        NotePickGate(clock, kill); // M6 sprint (m6-pick-priced): the picker's move after this gate is priced with the same read (FightScenario.PickGate.cs)
         return WayOutHoldsCast(session, clock, _manaNeeded, kill, "the bolt");
     }
 
@@ -285,10 +295,7 @@ public sealed partial class FightScenario
         if (_options.Mana.On && q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax) && WayOutPressLevel(clock, mana, stamina, in line, out var net) is >= 0 and var level)
         {
             _wayOutRefused = false;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"way out: a press before the line: mana {mana} of {manaMax}, {cost} for {what} would leave it under the {ManaWayOut.Named(in line)}; stamina {stamina} of {staminaMax} nets {net:0.#} and leaves the recall paid"));
-            _preempting = true;
-            _phase = Phase.Mana;
-            StartDance(session, level, mana, manaMax, stamina, staminaMax, clock);
+            StartWayOutPress(session, clock, level, mana, manaMax, stamina, staminaMax, cost, what, net, in line); // M6 sprint (m6-press-before-retreat): the press whose worst try leaves the recall paid
             return true;
         }
 
@@ -392,25 +399,124 @@ public sealed partial class FightScenario
     }
 
     /// <summary>
-    /// The cost the guard reads for a buff line's recast: the dearest level the book holds, at ACE's ceiling (the base mana, and for an armour line the surcharge for each worn piece; <see cref="GearCasts.ManaCeiling"/>). M6 14 upkeep
-    /// mana: the vitals policy's target reads the same number, so the mana it fills to is the mana the guard lets the recast go at.
+    /// The cost the guard reads for a buff line's recast (<see cref="BuffGuardPrice"/>'s cost). M6 14 upkeep mana: the vitals policy's target reads the same number, so the mana it fills to is the mana the guard lets the recast go at.
     /// </summary>
-    private uint BuffGuardCost(IGameSessionView session, ProfileLine line)
+    private uint BuffGuardCost(IGameSessionView session, ProfileLine line) => BuffGuardPrice(session, line, out _, out _);
+
+    /// <summary>
+    /// M6 sprint (<c>m6-armour-recast</c>, <c>docs/session.md</c> section 142; runs 9 and 11: Impenetrability, Bludgeon Bane and the auras lapsed under fire for 908 to 1,325 s, held at "cast up to 294 + reserve 86" against her maximum
+    /// of 376 to 382): the worst roll of the cast the refresh's pass will make, which is what the way out's guard must leave the line paid after. Before, it was the dearest level the book held (Brogard's Defiance, VII, which the pass
+    /// never cast: its chance 0.713 on Item Enchantment 313 is under the pass's bar) with the surcharge on every equipped item (16, where ACE counts the 9 Clothing pieces): 70 + 14 x 16 = 294, where the pass's Impenetrability VI
+    /// costs ACE at most 60 + 12 x 9 = 168.
+    /// <list type="bullet">
+    /// <item>The level is the pass's own (<see cref="BuffCycle.ReachLevel"/>: the highest level in her book whose chance on her live skill reaches the pass's bar, its components held).</item>
+    /// <item>The cost is ACE's worst roll: the base mana, and for an armour line the mana mod for each piece ACE counts (<see cref="BuffCycle.ArmourPieces"/>; <c>Creature.CalculateManaUsage</c>, <c>Creature_Magic.cs</c> 14-30
+    /// @95ef426d). Mana Conversion only ever lowers it (<c>GetManaCost</c>, lines 55-92), so the guard keeps its guarantee: the recall and the drain stay paid at the worst roll.</item>
+    /// <item>When that level's worst roll and the way out's line are over her maximum (no fill can meet them under fire), the price is the highest level under it whose worst roll and line fit under her maximum (<paramref name="fit"/>
+    /// names it); the refresh caps the pass there (<see cref="BuffGuardCap"/>). No level fits: the pass's own level, and the hold says the need is over her maximum, as before.</item>
+    /// </list>
+    /// No pass level (none reaches the bar, or the cycle is not read): the dearest level the book holds on every equipped item, the old price, which is never under the pass's.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="line">The buff line.</param>
+    /// <param name="level">The level priced (1-based), 0 when the old price was read.</param>
+    /// <param name="fit">Empty, or the note of a level lowered to fit under her maximum.</param>
+    private uint BuffGuardPrice(IGameSessionView session, ProfileLine line, out int level, out string fit)
     {
+        (level, fit) = (0, string.Empty);
         var self = session.State.Self;
-        var cost = 0u;
-        foreach (var spell in line.Spells)
+        var cycle = RefreshCycle(session);
+        var reach = cycle.ReachLevel(line.Name);
+        if (reach < 1 || reach > line.Spells.Count || !_spells.TryGetValue(line.Spells[reach - 1].Id, out var info))
         {
-            if (self.Spellbook.Knows(spell.Id) && _spells.TryGetValue(spell.Id, out var info))
+            var dearest = 0u;
+            foreach (var spell in line.Spells)
             {
-                cost = Math.Max(cost, GearCasts.ManaCeiling(info, self.Inventory.Equipped.Count));
+                if (self.Spellbook.Knows(spell.Id) && _spells.TryGetValue(spell.Id, out var known))
+                {
+                    dearest = Math.Max(dearest, GearCasts.ManaCeiling(known, self.Inventory.Equipped.Count));
+                }
             }
+
+            return dearest;
+        }
+
+        var pieces = cycle.ArmourPieces(); // ManaCeiling adds the surcharge only where ACE does (an armour-category Item Enchantment)
+        var cost = GearCasts.ManaCeiling(info, pieces);
+        level = reach;
+        if (_wayOut is not { } wayOut || !self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var manaMax) || (ulong)cost + wayOut.Line <= manaMax)
+        {
+            return cost;
+        }
+
+        // The pass's level cannot be met under fire: the highest level under it that leaves the way out paid at its worst roll, chosen by the pass's own rule (in her book, its chance at the bar, its components held).
+        for (var cap = reach - 1; cap >= 1;)
+        {
+            var lower = cycle.ReachLevelUnder(line.Name, cap);
+            if (lower < 1 || !_spells.TryGetValue(line.Spells[lower - 1].Id, out var lowerInfo))
+            {
+                break;
+            }
+
+            var lowerCost = GearCasts.ManaCeiling(lowerInfo, pieces);
+            if ((ulong)lowerCost + wayOut.Line <= manaMax)
+            {
+                fit = string.Create(CultureInfo.InvariantCulture, $"{info.Name} costs up to {cost}{PiecesNote(line, pieces)}, which with the way out's {wayOut.Line} is over her maximum {manaMax}: under fire {lowerInfo.Name} (up to {lowerCost}) is cast, the highest level that leaves the way out paid at the worst roll");
+                level = lower;
+                return lowerCost;
+            }
+
+            cap = lower - 1;
         }
 
         return cost;
     }
 
-    /// <summary>The press the line allows: the best net of the levels that leave the recall paid, netting at least <see cref="ManaOrder.KeepPressBoltShare"/> of a bolt (the bar of the press before a bolt); -1 when none. Allocation-free.</summary>
+    /// <summary>M6 sprint (<c>m6-armour-recast</c>): what the guard priced, for the hold lines: <c>cast up to C for &lt;level&gt; on N pieces</c> (the level and pieces of <see cref="BuffGuardPrice"/>).</summary>
+    private string GuardPriceWords(IGameSessionView session, ProfileLine line, uint cost)
+    {
+        BuffGuardPrice(session, line, out var level, out _);
+        return level >= 1 && level <= line.Spells.Count
+            ? string.Create(CultureInfo.InvariantCulture, $"cast up to {cost} for {line.Spells[level - 1].Name}{PiecesNote(line, line.Role == ProfileRole.ItemBuffArmor ? _refreshCycle!.ArmourPieces() : 0)}")
+            : string.Create(CultureInfo.InvariantCulture, $"cast up to {cost} for the dearest level in her book on every equipped item");
+    }
+
+    /// <summary>The words of a price's piece count (an armour line's surcharge), for the hold lines.</summary>
+    private static string PiecesNote(ProfileLine line, int pieces) =>
+        line.Role == ProfileRole.ItemBuffArmor ? string.Create(CultureInfo.InvariantCulture, $" on {pieces} piece{(pieces == 1 ? string.Empty : "s")}") : string.Empty;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-armour-recast</c>): the highest level the refresh's pass may cast now, 0 for no cap. While the way out's guard is in force (a line armed, a hostile read or an attacker on her: <see cref="BuffWayOutHolds"/>) it is the level
+    /// the guard priced (<see cref="BuffGuardPrice"/>), so the pass casts no dearer level than the one the guard let go; with no guard in force (a lull) the pass casts the level the rule gives, uncapped.
+    /// </summary>
+    private int BuffGuardCap(IGameSessionView session, double clock, ProfileLine line, bool hostile)
+    {
+        if (_wayOut is null || !(hostile || AttackerOn(session, clock)))
+        {
+            return 0;
+        }
+
+        BuffGuardPrice(session, line, out var level, out var fit);
+        if (fit.Length > 0 && !(_guardFitNoted.TryGetValue(line.Name, out var noted) && noted == level))
+        {
+            _guardFitNoted[line.Name] = level;
+            _log.Info(LogCategory, "buff refresh: " + line.Name + ": " + fit + " (m6-armour-recast)");
+        }
+
+        return level;
+    }
+
+    private readonly Dictionary<string, int> _guardFitNoted = new(StringComparer.Ordinal);
+
+    private readonly DanceLevel[] _wayOutLevels = new DanceLevel[7]; // the levels the line admits, a scratch of _danceLevels' size (allocation-free)
+    private readonly int[] _wayOutLevelOf = new int[7]; // each one's index in _danceLevels
+
+    /// <summary>
+    /// The press the line allows: the best net (<see cref="ManaOrder.BestNetLevel"/>) of the levels whose one try leaves the recall paid whatever it comes to (<see cref="ManaWayOut.PressKeepsRecall"/>: a fizzle's 5, or a landing at its
+    /// whole base with its give), netting at least <see cref="ManaOrder.KeepPressBoltShare"/> of a bolt (the bar of the press before a bolt); -1 when none; its index in <c>_danceLevels</c>. Allocation-free.
+    /// <para>M6 sprint (<c>m6-press-before-retreat</c>, <c>docs/session.md</c> section 152): the old test, <c>base + recall &lt;= mana</c>, priced the press as if it gave nothing, so between the recall's need and the need plus her
+    /// cheapest level's base (74 to 94 in run 8, where she knows no Stamina to Mana Self I) no press was admitted at any stamina: runs 8 and 9 left at mana 86, 87 and 91 with stamina 96 to 99% full.</para>
+    /// </summary>
     private int WayOutPressLevel(double clock, uint mana, uint stamina, in WayOutLine line, out double net)
     {
         net = 0;
@@ -420,13 +526,66 @@ public sealed partial class FightScenario
         }
 
         var count = 0;
-        while (count < _danceCount && (ulong)_danceLevels[count].BaseMana + line.RecallCost <= mana)
+        for (var i = 0; i < _danceCount; i++)
         {
-            count++;
+            if (ManaWayOut.PressKeepsRecall(mana, _danceLevels[i].BaseMana, ManaOrder.Give(_danceLevels[i].Row, stamina), in line))
+            {
+                (_wayOutLevels[count], _wayOutLevelOf[count]) = (_danceLevels[i], i);
+                count++;
+            }
         }
 
-        var level = ManaOrder.BestNetLevel(_danceLevels.AsSpan(0, count), stamina, mana, _manaConversion, _options.Mana.TryChance, out net);
-        return level >= 0 && net > 0 && net >= ManaOrder.KeepPressBoltShare * _manaNeeded ? level : -1;
+        var level = ManaOrder.BestNetLevel(_wayOutLevels.AsSpan(0, count), stamina, mana, _manaConversion, _options.Mana.TryChance, out net);
+        return level >= 0 && net > 0 && net >= ManaOrder.KeepPressBoltShare * _manaNeeded ? _wayOutLevelOf[level] : -1;
+    }
+
+    private bool _wayOutPressing; // the dance in flight is the way out's press: its end writes the way out's check after
+    private uint _wayOutPressFrom; // the mana it began at
+
+    /// <summary>
+    /// M6 sprint (<c>m6-press-before-retreat</c>): the way out's press begins (check before: <see cref="WayOutPressLevel"/> admitted it; the line names its worst try). Act: the dance at that level, its fizzles bounded by what the recall
+    /// pays (<see cref="ManaWayOut.FizzlesPaid"/>), so a run of them ends it with the recall still paid. Check after: <see cref="WayOutPressEnded"/>.
+    /// </summary>
+    private void StartWayOutPress(IGameSessionView session, double clock, int level, uint mana, uint manaMax, uint stamina, uint staminaMax, uint cost, string what, double net, in WayOutLine line)
+    {
+        var d = _danceLevels[level];
+        var give = ManaOrder.Give(d.Row, stamina);
+        var fizzles = ManaWayOut.FizzlesPaid(mana, in line);
+        var landed = (long)mana - Math.Min(d.BaseMana, mana) + give;
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"way out: a press before the line: mana {mana} of {manaMax}, {cost} for {what} would leave it under the {ManaWayOut.Named(in line)}; stamina {stamina} of {staminaMax} nets {net:0.#} and leaves the recall paid at its worst try: a fizzle leaves {mana - ManaConversionModel.FizzleMana}, a landing at its whole {d.BaseMana} with its give of {give} leaves {Math.Min(landed, manaMax)}; {fizzles} fizzle(s) are paid before the recall's {line.RecallCost} (m6-press-before-retreat)"));
+        (_wayOutPressing, _wayOutPressFrom) = (true, mana);
+        _preempting = true;
+        _phase = Phase.Mana;
+        StartDance(session, level, mana, manaMax, stamina, staminaMax, clock, maxFizzles: Math.Max(0, fizzles - 1));
+    }
+
+    /// <summary>M6 sprint (<c>m6-press-before-retreat</c>): the way out's press ended: the check after, against the line it was pressed for.</summary>
+    private void WayOutPressEnded(IGameSessionView session, bool landed)
+    {
+        if (!_wayOutPressing)
+        {
+            return;
+        }
+
+        _wayOutPressing = false;
+        session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
+        if (_wayOut is not { } line)
+        {
+            return;
+        }
+
+        var where = mana > (ulong)line.Line + _manaNeeded ? string.Create(CultureInfo.InvariantCulture, $"over the line and one bolt ({line.Line} + {_manaNeeded}): the fight goes on")
+            : mana >= line.RecallCost ? string.Create(CultureInfo.InvariantCulture, $"under the line and one bolt ({line.Line} + {_manaNeeded}), the recall paid: the gate decides again")
+            : "WARN: under the recall's need";
+        var text = string.Create(CultureInfo.InvariantCulture, $"way out: check after the press: {(landed ? "it landed" : "it did not land")}; mana {_wayOutPressFrom} -> {mana} of {manaMax}, {where} (m6-press-before-retreat)");
+        if (mana < line.RecallCost)
+        {
+            _log.Warn(LogCategory, text);
+        }
+        else
+        {
+            _log.Info(LogCategory, text);
+        }
     }
 
     /// <summary>True when the bolt in hand is expected to kill <paramref name="guid"/> (the picker's arithmetic, <see cref="FightPicker.Finishing"/>, with no heal against it).</summary>

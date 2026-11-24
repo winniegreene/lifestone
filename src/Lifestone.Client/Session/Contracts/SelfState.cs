@@ -54,4 +54,10 @@ public sealed class SelfState
 
     /// <summary>The player's shortcut bar: 18 slots filled from the description's list and changed by the client's own AddShortcut and RemoveShortcut and by an item leaving the inventory (empty until the description arrives; M4 3.2 h1).</summary>
     public ShortcutBar Shortcuts { get; } = new();
+
+    /// <summary>
+    /// The session time (seconds) of the last defender notice, 0x01B2 or 0x01B4 (<c>ClientCombatSystem::lastAttackedTime</c>, which both handlers write before their own test); negative infinity
+    /// before one. <c>ClientCombatSystem::AutoTarget</c> (11.6096 0x0056C9D0) picks the attacker only within 15 s of it.
+    /// </summary>
+    public double LastAttackedAt { get; internal set; } = double.NegativeInfinity;
 }

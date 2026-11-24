@@ -248,10 +248,12 @@ public sealed class GroundTourPurposeTests
         var lines = log.Lines.Where(l => l.Contains(" arrived at 0x", StringComparison.Ordinal)).ToList();
         Assert.Equal(2, lines.Count);
         double Field(string line, string name) => double.Parse(Regex.Match(line, $@" {name}=([0-9.]+)").Groups[1].Value, CultureInfo.InvariantCulture);
-        Assert.Equal(rig.Runner.RouteMetres, Field(lines[0], "route_m") + Field(lines[1], "route_m"), 0.11); // each leg's own metres: the two add up to the runner's life
-        Assert.Equal(rig.Runner.Plans, Field(lines[0], "plans") + Field(lines[1], "plans"));
-        Assert.Equal(rig.Runner.Turns, Field(lines[0], "turns") + Field(lines[1], "turns"));
-        Assert.True(Field(lines[1], "route_m") < rig.Runner.RouteMetres - 1, lines[1]);
+        // Each leg's own counts: the runner begins them again at each leg's start (session 128), so the second leg's line is the runner's own and the first leg's walk is not in it.
+        Assert.Equal(rig.Runner.RouteMetres, Field(lines[1], "route_m"), 0.11);
+        Assert.Equal(rig.Runner.Plans, Field(lines[1], "plans"));
+        Assert.Equal(rig.Runner.Turns, Field(lines[1], "turns"));
+        Assert.True(Field(lines[0], "route_m") > 1, lines[0]);
+        Assert.True(Field(lines[0], "plans") >= 1, lines[0]);
         Assert.Contains(" walk_s=", lines[1], StringComparison.Ordinal);
     }
 

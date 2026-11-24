@@ -11,14 +11,14 @@ using Lifestone.Client.Session.Contracts;
 
 namespace Lifestone.Game.Sessions;
 
-// M4 3.2 h2: the hotbar row. The only hook is one call in CheckAllAsync after the heal rows (the replay visit's player holds the kit and the five potions; the heal rows leave its vital full, so the drink here is a wasted one: Confirmed all the same).
+// The hotbar row. The only hook is one call in CheckAllAsync after the heal rows (the replay visit's player holds the kit and the five potions; the heal rows leave its vital full, so the use here is a wasted drink: Confirmed all the same).
 // The row drives the REAL input router with mouse and key events (the path Godot's events take) and judges the session's state: the shortcut model, the stack and the action's outcome, never the stand-in's counters.
 public sealed partial class PlayChecks
 {
     /// <summary>
-    /// M4 3.2 h2, <c>hotbar</c>: with the inventory page open, a Potion of Healing and a Handy Healing Kit are dragged from the pack onto the hotbar's slots 1 and 2 (the session's shortcut model has them there, the sends completing <c>Sent</c>); the page is
-    /// closed and the review frame <c>hotbar</c> is taken (<see cref="PanelFramesPlan.HotbarFrame"/>, with --play-frames); the key 1 is pressed and drinks the potion (the slot shows the cooldown overlay until the drink completes, the drink is Confirmed and the stack is
-    /// one less); the kit's slot is dragged off the bar onto the world view, which removes its shortcut and moves nothing. Offline: it proves the UI runtime's drag and key path and the client's sends against the stand-in, whose list the next description would show;
+    /// <c>hotbar</c>: with the inventory page open, a Potion of Healing and a Handy Healing Kit are dragged from the pack onto the hotbar's slots 1 and 2 (the session's shortcut model has them there, the sends completing <c>Sent</c>); the page is
+    /// closed and the review frame <c>hotbar</c> is taken (<see cref="PanelFramesPlan.HotbarFrame"/>, with --play-frames); the key 1 is pressed and uses the potion as retail's <c>gmToolbarUI::UseShortcut</c> (11.6096 0x004BDFE0) does, through <c>ItemHolder::UseObject</c> (0x005898B0): a Use, which the
+    /// server answers as a drink (the slot shows the cooldown overlay until it completes, the use is Confirmed and the stack is one less); the kit's slot is dragged off the bar onto the world view, which removes its shortcut and moves nothing. Offline: it proves the UI runtime's drag and key path and the client's sends against the stand-in, whose list the next description would show;
     /// ACE's acceptance is <c>ShortcutLiveTests</c>'.
     /// </summary>
     private async Task HotbarChecksAsync(IGameSessionView session)
@@ -110,7 +110,7 @@ public sealed partial class PlayChecks
             RestoreLightsHud();
         }
 
-        // --- the key 1: a drink through UseShortcut, the cooldown overlay while it runs ---
+        // --- the key 1: UseShortcut's Use through the item use (ItemHolder::UseObject), the cooldown overlay while it runs ---
         var potionCellNow = hotbar.CellOf(0);
         var usesBefore = hotbar.Uses;
         var pressed = input.KeyDown(DikScanCodes.D1);
@@ -129,7 +129,7 @@ public sealed partial class PlayChecks
         await Frames(2);
         var stackAfter = HealStackOf(session, potion);
         var overlayGone = potionCellNow is { CooldownPhase: 0 } && !hotbar.IsBusy(0);
-        var keyOk = pressed && hotbar.Uses == usesBefore + 1 && use is { Kind: ActionKind.Drink, Source: ActionSource.Ui } && drank && use.Outcome?.Kind == ActionOutcomeKind.Confirmed && stackAfter == stackBefore - 1;
+        var keyOk = pressed && hotbar.Uses == usesBefore + 1 && use is { Kind: ActionKind.Use, Source: ActionSource.Ui } && drank && use.Outcome?.Kind == ActionOutcomeKind.Confirmed && stackAfter == stackBefore - 1;
 
         // --- the kit's slot dragged off the bar onto the world view: its shortcut goes, nothing else is sent ---
         var removeStart = hotbar.Sends;
@@ -150,7 +150,7 @@ public sealed partial class PlayChecks
         Check(
             name,
             opened && filled && sent && onBar && slots && keyOk && overlayShown && overlayGone && removed,
-            $"potion=0x{potion:X8} kit=0x{kit:X8} drags_sent={sent} on_the_bar={onBar} slots_drawn_with_numbers={slots} key_taken={pressed} drink={use?.Outcome?.Kind.ToString() ?? "pending"} ({use?.Outcome?.Detail}) overlay_while_busy={overlayShown} overlay_cleared={overlayGone} stack {stackBefore} -> {stackAfter} " +
+            $"potion=0x{potion:X8} kit=0x{kit:X8} drags_sent={sent} on_the_bar={onBar} slots_drawn_with_numbers={slots} key_taken={pressed} use={use?.Kind.ToString() ?? "none"}:{use?.Outcome?.Kind.ToString() ?? "pending"} ({use?.Outcome?.Detail}) overlay_while_busy={overlayShown} overlay_cleared={overlayGone} stack {stackBefore} -> {stackAfter} " +
             $"kit_slot_dragged_off: remove={remove?.Outcome?.Kind.ToString() ?? "none"} slot_empty={gone} kit_still_held={kitStays}");
 
         // Put the bar back as the rows after this see it: both slots empty (the stand-in's list too).

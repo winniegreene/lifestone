@@ -125,6 +125,24 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
+    public void A_ware_unseen_in_one_session_is_not_held_out_of_another_sessions_plan_that_shares_the_memory()
+    {
+        var home = new Home(Den, 2_000_000, held: l => l.TripUnder - 1);
+        var line = home.Ground.Supplies.Stock.First(l => !home.Ground.IsCarried(l.Wcid));
+        home.ShopOf(line.Wcid).ArriveAfterPumps = int.MaxValue;
+        Assert.Equal(ScenarioStatus.Succeeded, home.Run(home.Start(new ResupplyOptions(false, null, null, home.Memory)), 2_000));
+        Assert.True(home.Logged($"TODO(m6-bought-unseen): {line.Name}"));
+
+        var other = new Home(Den, 2_000_000, held: l => l.TripUnder - 1);
+        Assert.Equal(ScenarioStatus.Succeeded, other.Run(other.Start(new ResupplyOptions(false, null, null, home.Memory)), 2_000));
+
+        Assert.False(other.Logged($"resupply: {line.Name}: held out of this plan"));
+        Assert.Equal(1, other.Lines.Count(l => l.Contains($"resupply: bought {line.Keep - (line.TripUnder - 1)} {line.Name} at", StringComparison.Ordinal)));
+        Assert.True(home.Memory.BoughtUnseen(home.Vendor.H.State).ContainsKey(line.Wcid)); // the first session's record stands for its own next plan
+        Assert.Empty(home.Memory.BoughtUnseen(other.Vendor.H.State));
+    }
+
+    [Fact]
     public void A_spare_focus_is_not_sold_or_dropped_and_no_third_is_bought()
     {
         var home = FociHome(140_000);

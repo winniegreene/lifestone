@@ -16,6 +16,9 @@ public sealed class InboundDispatcherTests
 {
     private static readonly InboundContext Context = new(7, MessageQueue.Ui, 1234);
 
+    // A GameEvent type the dispatcher does not decode (no GameEventTypes constant names it), with an empty payload.
+    private const uint UndecodedEvent = 0x01EB;
+
     /// <summary>One ACE body per decoded opcode, and the callback it must reach.</summary>
     public static TheoryData<string, byte[]> DecodedBodies => new()
     {
@@ -218,15 +221,15 @@ public sealed class InboundDispatcherTests
     public void Every_undecoded_game_event_reaches_OnGameEvent_with_its_header_and_payload()
     {
         var handler = new RecordingHandler();
-        const uint contractTrackerTable = 0x0314;  // ACE GameEventType.ContractTrackerTable, which Lifestone does not decode
-        var body = AceWireWriters.GameEvent(0x50000001, 9, contractTrackerTable, [1, 2, 3, 4, 5]);
+        const uint undefinedEvent = 0x7F00;  // an id ACE's GameEventType does not define, so no slice's decoder takes it (0x0020 AllegianceUpdate is decoded since retail-gap S07)
+        var body = AceWireWriters.GameEvent(0x50000001, 9, undefinedEvent, [1, 2, 3, 4, 5]);
 
         var result = InboundDispatcher.Dispatch(Context, body, handler);
 
-        Assert.Equal(new DispatchResult(DispatchOutcome.Unknown, MessageOpcodes.GameEvent, contractTrackerTable), result);
+        Assert.Equal(new DispatchResult(DispatchOutcome.Unknown, MessageOpcodes.GameEvent, undefinedEvent), result);
         var call = Assert.Single(handler.Calls);
         Assert.Equal(nameof(IInboundMessageHandler.OnGameEvent), call.Name);
-        Assert.Equal(new GameEventHeader(0x50000001, 9, contractTrackerTable), call.Header);
+        Assert.Equal(new GameEventHeader(0x50000001, 9, undefinedEvent), call.Header);
         Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, call.Bytes);
     }
 
@@ -234,8 +237,8 @@ public sealed class InboundDispatcherTests
     public void A_game_event_with_an_empty_payload_is_still_an_event()
     {
         var handler = new RecordingHandler();
-        var result = InboundDispatcher.Dispatch(Context, AceWireWriters.PingResponse(0, 1), handler);
-        Assert.Equal(0x01EAu, result.EventType);
+        var result = InboundDispatcher.Dispatch(Context, AceWireWriters.GameEvent(0, 1, UndecodedEvent, []), handler);
+        Assert.Equal(UndecodedEvent, result.EventType);
         Assert.Empty(Assert.Single(handler.Calls).Bytes);
     }
 
@@ -259,7 +262,7 @@ public sealed class InboundDispatcherTests
     public void A_handler_that_implements_nothing_is_accepted()
     {
         Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(Context, AceWireWriters.DddEnd(), new EmptyHandler()).Outcome);
-        Assert.Equal(DispatchOutcome.Unknown, InboundDispatcher.Dispatch(Context, AceWireWriters.PingResponse(0, 1), new EmptyHandler()).Outcome);
+        Assert.Equal(DispatchOutcome.Unknown, InboundDispatcher.Dispatch(Context, AceWireWriters.GameEvent(0, 1, UndecodedEvent, []), new EmptyHandler()).Outcome);
         Assert.Throws<ArgumentNullException>(() => InboundDispatcher.Dispatch(Context, [], null!));
     }
 

@@ -271,6 +271,24 @@ public sealed record QuestStep
     /// <summary>M6 14 want loot: a hunt-until's live kill rate of one carrier (the file's <c>kill_rate</c>), for the grind's expected length in the start line; null when none was measured.</summary>
     public QuestKillRate? KillRate { get; init; }
 
+    /// <summary>
+    /// M7 S5 (docs/instructions.md section 3): a compiled order errand's step only (<see cref="Quest.Compiled"/>): the held copy a wear, give or use acts on, pinned at the take, or null: the step acts on the first
+    /// held copy of its item's wcid, as every catalog step does. No quest file can set it (the loader never reads it); only the errand compiler sets it, through <c>with</c>.
+    /// </summary>
+    public uint? ItemGuid { get; init; }
+
+    /// <summary>
+    /// A compiled order errand's wear step only (<see cref="Quest.Compiled"/>): true when a person's line asked it, so a pinned piece in its way is a warning, not a refusal (docs/instructions.md section 4, "Pins and keeps"). No quest
+    /// file can set it; only the errand compiler sets it, through <c>with</c>, from <c>ErrandItem.Person</c>.
+    /// </summary>
+    public bool PersonWear { get; init; }
+
+    /// <summary>
+    /// M7 S5 (decision E9): a compiled order errand's buy step only (<see cref="Quest.Compiled"/>): the coin the counter keeps (the trip's own reserve), or 0: the counter may spend every coin and note, as on every
+    /// catalog buy. No quest file can set it (the loader never reads it); only the errand compiler sets it, through <c>with</c>.
+    /// </summary>
+    public long KeepCoin { get; init; }
+
     /// <summary>The step as one log line: <c>step 3 give Pathwarden Token (33613) to Pathwarden Thorolf (33596); expect ...</c>.</summary>
     public override string ToString()
     {
@@ -358,6 +376,15 @@ public sealed record Quest
     /// <summary>Item 8 (D118): when the ladder wants the quest (the file's optional <c>ladder</c>), or null: a quest the climb never sends her on unprompted. <see cref="Level"/> stays what it is, the band the quest is for.</summary>
     public QuestLadder? Ladder { get; init; }
 
+    /// <summary>The file's optional <c>hunt</c>: the dungeon where she shoots every creature she sees, and the hold before its exit step (<see cref="QuestHunt"/>), or null.</summary>
+    public QuestHunt? Hunt { get; init; }
+
+    /// <summary>
+    /// M7 S5 (docs/instructions.md section 3, "Compiled"): true for an order's compiled errand, a quest built in memory from an instruction's items (one per fused group segment) and kept in the journey's
+    /// <see cref="Scenarios.Journey.OrderQuestBook"/>, never in <see cref="QuestCatalog"/>; false for every file quest. No quest file can set it (the loader never reads it); only the errand compiler sets it, through <c>with</c>.
+    /// </summary>
+    public bool Compiled { get; init; }
+
     /// <summary>The named TODOs of the quest: its sources' and its steps', in file order.</summary>
     public IEnumerable<string> Todos => Sources.Where(s => s.StartsWith("TODO(", StringComparison.Ordinal)).Concat(Steps.Where(s => s.Todo is not null).Select(s => s.Todo!));
 
@@ -416,6 +443,116 @@ public sealed record QuestLadder(int FromLevel, int BeforeLevel, bool Once)
 
     /// <summary>The band as the logs print it: <c>from 1 before 21 once</c>.</summary>
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"from {FromLevel} before {BeforeLevel}{(Once ? " once" : string.Empty)}");
+}
+
+/// <summary>
+/// A quest's hunt (the file's <c>hunt</c>; docs/session.md section 80, "A hunt in the quest's dungeon"): while a step runs with her body in <paramref name="Landblock"/>, she shoots every living creature she sees there, not only
+/// the ones that attack her. With <paramref name="HoldBeforeStep"/>, she hunts there before that step until handing the quest in would bring her to its ladder's <c>before_level</c> (<see cref="QuestHoldRead"/>); a stretch of
+/// <paramref name="IdleSeconds"/> with no creature in sight and no experience gained ends the hold by name.
+/// </summary>
+/// <param name="Landblock">The dungeon's landblock (the high 16 bits of its cells).</param>
+/// <param name="HoldBeforeStep">The step the hold stands before (the way out), or null for no hold.</param>
+/// <param name="IdleSeconds">The hold's bound, or null with no hold.</param>
+/// <param name="Source">Where the landblock and the bound come from.</param>
+public sealed record QuestHunt(uint Landblock, int? HoldBeforeStep, double? IdleSeconds, string Source)
+{
+    /// <summary>True when <paramref name="cell"/> is in the dungeon.</summary>
+    /// <param name="cell">A cell id.</param>
+    public bool In(uint cell) => cell >> 16 == Landblock;
+}
+
+/// <summary>
+/// The hold's arithmetic (<see cref="QuestHunt"/>): her total experience, the hand-in's experience and the xp table's total for the ladder's <c>before_level</c>; she holds while the two fall short of it.
+/// </summary>
+/// <param name="Experience">Her total experience.</param>
+/// <param name="HandIn">What handing the quest in awards (the file's <c>experience</c>, <see cref="QuestExperience.At"/>).</param>
+/// <param name="Level">The level the hand-in is to reach (the ladder's <c>before_level</c>).</param>
+/// <param name="LevelTotal">The xp table's total for <see cref="Level"/>.</param>
+public readonly record struct QuestHoldRead(long Experience, long HandIn, int Level, long LevelTotal)
+{
+    /// <summary>The experience still to earn before handing in reaches <see cref="Level"/>; 0 when it does.</summary>
+    public long Short => Math.Max(0, LevelTotal - Experience - HandIn);
+
+    /// <summary>True while she holds: handing in now would leave her short of <see cref="Level"/>.</summary>
+    public bool Holds => Short > 0;
+
+    /// <summary>
+    /// The read for <paramref name="quest"/>, or null with <paramref name="why"/>: no hold in its file, no ladder or experience, or no xp table to read the level's total from. A proportional award is read at her level now
+    /// (the experience from <paramref name="level"/> to the next, from the same table).
+    /// </summary>
+    /// <param name="quest">The quest.</param>
+    /// <param name="levelXp">The xp table's cumulative experience by level (<c>XpTableData.CharacterLevelXpList</c>), or null.</param>
+    /// <param name="experience">Her total experience.</param>
+    /// <param name="level">Her level.</param>
+    /// <param name="why">Why there is no read, or empty.</param>
+    public static QuestHoldRead? Of(Quest quest, IReadOnlyList<ulong>? levelXp, long experience, int level, out string why)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        if (quest.Hunt?.HoldBeforeStep is null || quest.Ladder is not { } ladder || quest.Experience is not { } award)
+        {
+            why = "the quest's file has no hold, or no ladder and experience to read it by";
+            return null;
+        }
+
+        if (levelXp is null || ladder.BeforeLevel >= levelXp.Count || level < 1 || level + 1 >= levelXp.Count)
+        {
+            why = string.Create(CultureInfo.InvariantCulture, $"TODO(quest-hold-xptable): no xp table holds level {ladder.BeforeLevel}'s total (table {(levelXp is null ? "missing" : levelXp.Count + " levels")}, her level {level})");
+            return null;
+        }
+
+        why = string.Empty;
+        var next = (long)(levelXp[level + 1] - levelXp[level]);
+        return new QuestHoldRead(experience, award.At(next), ladder.BeforeLevel, (long)levelXp[ladder.BeforeLevel]);
+    }
+
+    /// <summary>The read as one log fragment.</summary>
+    public override string ToString() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"experience {Experience:N0} + the hand-in's {HandIn:N0} = {Experience + HandIn:N0}; level {Level}'s total {LevelTotal:N0}; short {Short:N0}");
+}
+
+/// <summary>
+/// The hold's bound (<see cref="QuestHunt.IdleSeconds"/>): the last sign of hunting (a creature in sight, or experience gained) and how long ago it was. Pure: the caller reads the state and tells it.
+/// </summary>
+public sealed class QuestHoldClock
+{
+    private long _experience;
+
+    /// <summary>The hold begins at <paramref name="now"/> with <paramref name="experience"/>.</summary>
+    /// <param name="now">Session seconds.</param>
+    /// <param name="experience">Her total experience.</param>
+    public QuestHoldClock(double now, long experience) => (LastSign, _experience) = (now, experience);
+
+    /// <summary>The session time of the last sign of hunting.</summary>
+    public double LastSign { get; private set; }
+
+    /// <summary>A creature was in sight at <paramref name="now"/>.</summary>
+    /// <param name="now">Session seconds.</param>
+    public void Saw(double now) => LastSign = Math.Max(LastSign, now);
+
+    /// <summary>Her experience read at <paramref name="now"/>; a rise is a sign. Returns the rise (0 for none).</summary>
+    /// <param name="now">Session seconds.</param>
+    /// <param name="experience">Her total experience.</param>
+    public long Read(double now, long experience)
+    {
+        var rise = experience - _experience;
+        _experience = experience;
+        if (rise > 0)
+        {
+            LastSign = Math.Max(LastSign, now);
+        }
+
+        return Math.Max(0, rise);
+    }
+
+    /// <summary>The seconds since the last sign.</summary>
+    /// <param name="now">Session seconds.</param>
+    public double Idle(double now) => now - LastSign;
+
+    /// <summary>True when <paramref name="idleSeconds"/> or more have passed with no sign: the hold ends by name.</summary>
+    /// <param name="now">Session seconds.</param>
+    /// <param name="idleSeconds">The bound.</param>
+    public bool Over(double now, double idleSeconds) => Idle(now) >= idleSeconds;
 }
 
 /// <summary>Item 5: how a quest's experience is awarded (ACE's emote types; <c>cache/m6/5/facts.md</c> sections 1, 3 and 4).</summary>

@@ -301,6 +301,7 @@ public partial class CellObjectsSystem : Node
         _registrations.Add(registration);
         SlotsInUse += count;
         _changed.Clear();
+        objects.Lod.Lod.Settings = GameServices.CurrentDegrades;
         objects.Lod.EvaluateAll(Local(registration, viewerGlobal), _changed);
         Write(registration, _changed);
         Flush();
@@ -344,12 +345,15 @@ public partial class CellObjectsSystem : Node
 
         var start = Stopwatch.GetTimestamp();
         var eye = GetViewport()?.GetCamera3D()?.GlobalPosition ?? Vector3.Zero;
+        var degrades = GameServices.CurrentDegrades; // the Config tab's degrade preferences, taken at once
         foreach (var registration in _registrations)
         {
             if (registration.Objects.Lod.SlotCount == 0 || !IsInstanceValid(registration.Root))
             {
                 continue;
             }
+
+            registration.Objects.Lod.Lod.Settings = degrades;
 
             _visible.Clear();
             foreach (var cell in registration.Objects.Lod.Cells)

@@ -7,11 +7,13 @@ renumber. M5's decisions are cited as "M5 D<n>" (m5-plan.md §7); this milestone
 
 ## 1. Goal
 
-**A war mage that starts at level 1 and climbs to 126 by itself, cheat-free, and a menu where the person asks it for
-a level or a quest.** M5 proved one mage in one dungeon at level 80 with a character the mod built. M6 takes the mod
+**A war mage that starts at level 1 and climbs to 80 by itself, cheat-free, and a menu where the person asks it for
+a level or a quest.** M6 ends at level 80 (the owner, 2026-11-16; m6-plan.md D3 as amended), and the road from 80 to
+126 is M7's: where this spec still speaks of 126, of the Holding from 75 or of level 100, read it with that ruling
+(m6-plan.md section 0 lists what is not yet re-decided). M5 proved one mage in one dungeon at level 80 with a character the mod built. M6 takes the mod
 out of the start of the story and runs the whole road: the autopilot creates a fresh mage on the test account with no
 grants (D7), runs it through the Training Academy and the Pathwarden chest, climbs the tusker dungeons of Aphus Lassel
-from level 10 to 126 (the island road, D17), buys its scrolls and scarabs, dresses itself, dies and recovers, and does
+from level 10 to 80 (the island road, D17), buys its scrolls and scarabs, dresses itself, dies and recovers, and does
 the quests of the first tranche when they are open: the kill tasks, the tusk turn-ins and the other trophy quests, the
 fetches, the Atlan Wand, and the daily round from level 100. The person can take the keys at any moment (`/stop` and
 `/auto`, M5 D145). The ladder, every ground and every quest are data.
@@ -20,7 +22,11 @@ fetches, the Atlan Wand, and the daily round from level 100. The person can take
   creation template (no Alchemy, D34; no Melee Defense, D5), no grants: the retail creation and ACE's starter kit
   only. Quest gates above the ladder's reach run on a character built to the level (granting for testing continues,
   D10); the quest's own steps run cheat-free.
-- **The road** (D17; the corrected rungs of §5.2): the Academy and the Pathwarden chest to 5; Holtburg's outskirts and
+- **The road.** The current rungs and bands are data, `src/Lifestone.Client/Session/Grounds/ladder/war-mage.json`
+  (m6-plan.md section 7, the note under the table): the Academy and the Pathwarden chest 1 to 4, the Holtburg Redoubt
+  5 to 9, the Tusker Retreat 10 to 14, the Lodge 15 to 20, the Cave 21 to 24, the Abode 25 to 39, the Barracks 40 to
+  49, the Armory from 50. The road as planned on 2026-11-01
+  (D17; the corrected rungs of §5.2): the Academy and the Pathwarden chest to 5; Holtburg's outskirts and
   the Redoubt to 10; Tusker Burrow, Lodge and Cave to 32; the Tusker Temple 20-40 to 45; the Tusker Abode to 60; the
   Tusker Quarters and the Tusker Temple 40+ to 75; **the Tusker Holding from 75 to 126**. The alternations (Hills
   Citadel for the element per ground, Mountain Keep, the Habitat, the Barracks, Phyntos Menace, the den) are grounds the
@@ -172,6 +178,11 @@ pinned world SQL v0.9.296 and the two differ in places, so every number the plan
 
 ### 5.2 The road (computed; every count a DB check in item 0)
 
+**These are the bands planned on 2026-11-01, with item 7's amendments; they are no longer the ladder's.** The current
+rungs are `src/Lifestone.Client/Session/Grounds/ladder/war-mage.json`: the Academy and the chest 1 to 4, the Holtburg
+Redoubt 5 to 9, the Tusker Retreat 10 to 14, the Lodge 15 to 20, the Cave 21 to 24, the Abode 25 to 39, the Barracks
+40 to 49, the Armory from 50 (m6-plan.md section 7, the note under the table).
+
 | Band | Ground (landblock), gate, slots, respawn | Target: level, XP | Spell | XP/h | Hours |
 |---|---|---|---|---|---|
 | 1-5 | the Training Academy, the Pathwarden chest (Holtburg) | the quest's own | I | | 1 |
@@ -251,7 +262,7 @@ Elemental Caverns (0x5F47), the Olthoi Horde Nest.
 | **The buy-trip** | from VI (Pyreal), VII (Platinum) | the pinned world SQL decides (`cache/m6/1/sel-scarabs.tsv`): Zisaha bint Jaidka (2314) at Fort Tethana (rows 70986 and 70987, rate 1.8) is the trip's; Archmage Philomon (5646) at Neydisa and six more town archmages are in the catalog (M6 item 1; session.md section 69). The climber's buy-trip goes by the Town Network (M6 4 t4a): Zisaha's with Lifestone Recall in the book; without it, since M6 item 14 (m6-goldscarab) Archmage Sammam al-Ashiz's at Uziz (a travel place for the town stock's stop, his walk confirmed on the dats), where it was Philomon's at Neydisa, whose walk from the drop finds no path yet (TODO(m6-neydisa-walk)). On the climber's grounds from the Cave to the Barracks the Gold Scarab (V) and the Pyreal Scarab (VI) are town stock, bought at Uziz on the way out, not carried lines. Diamond Scarabs have no shop: the ring is put away at their floor | m5-plan.md §9 `m6-carried-scarab-restock` |
 | Level VI (M6 item 1) | 43 (the climber's trip waits for item 4's Town Network hop, D40) | the Grand Master Scriveners: Stonehold, Fort Tethana and four more, at 50,000 pyreals (was Stonehold's four, Town Network, no gate) | the shortlist; session.md section 68 |
 | **Level VII** | about 70 | no vendor; tier 4 loot (half the scroll drops) and every scroll drop of tier 5 (the Holding); about 12 Platinum Scarabs an hour at all-VII fighting, under 10% of loot income | ACE `ScrollLevelChance`, `CanReadScroll` |
-| **The Atlan wand** | base War 290 (mid-70s) | 16 motes at Crater Caves (4-5 h at den-level XP), the combines, the one Alchemy check (91% with 50 raises and Alchemy Mastery VI; the named grant of D34, Alchemy by play is M7's `m7-atlan-alchemy-by-play`), the glyph, the golem, the Minor Smoldering Stone; +16% at the Holding, +30% at the den | cache/m6/atlan-wand-plan.md |
+| **The Atlan wand** | base War 290 (mid-70s) | 16 motes at Crater Caves (4-5 h at den-level XP), the combines, the one Alchemy check (recipe 789, Alchemy against 150; no grant: she trains Alchemy from her banked level-up credits when the wand's errand needs it and buys its ranks to a 0.80 chance before the roll, m6-plan.md D136 and docs/session.md section 131, closing `m7-atlan-alchemy-by-play`), the glyph, the golem, the Minor Smoldering Stone; +16% at the Holding, +30% at the den | cache/m6/atlan-wand-plan.md |
 | **The tusk quests** | each rung; the 20 h is the tusk's pickup's (D57), not a turn-in stamp | the tusk from the dungeon's end to Brighteyes the Tailor (2.2N 95.6E): Female 100,000 XP up to Rampager 8,000,000; each also gives a title and an Aphus Lassel Portal Gem (item 5's turn-ins, D57: nine written in item 5, five unprofiled for item 10; item 4's travel file names it, D50) | corpus NPC emotes |
 | The daily round | from 100 | the Eater Jaws, Lost Pet, the Repaired Shadow Stone, the Shield of Yanshi, Faces of the Mukkir and the island's tusks | §5.6 |
 
@@ -293,7 +304,8 @@ and item 5 correct the quest grounds. The tusks' drop rate is 100% from those va
 
 Decided before planning (recorded in m6-plan.md §7 as D1-D13): the ladder and the quest tranche in one milestone over
 two meter weeks; 80-126 in M6 with a written cut line; VII when the fizzle rule allows; no Melee Defense; Alchemy at
-creation; the climber `Winnie`; the fighters in M7; the hero's form deferred; granting for testing continues; the
+creation (since overturned: never trained at creation and never granted, but trained from her banked level-up credits
+when a job needs it; m6-plan.md D136, confirmed by the owner on 2026-11-22); the climber `Winnie`; the fighters in M7; the hero's form deferred; granting for testing continues; the
 optimizer seat; the buy-trip; the Nest completion only.
 
 Asked by the planner on 2026-11-01 (at most four, the recommendation first) and answered the same day (D14-D16):
@@ -316,4 +328,4 @@ D148); the display held on for every gate; the corpus is read-only and nothing o
 
 ## 7. Status
 
-Planned 2026-11-01 (m6-plan.md §0). No item has started.
+Planned 2026-11-01. The status is m6-plan.md section 0.

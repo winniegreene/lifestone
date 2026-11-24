@@ -60,8 +60,17 @@ internal sealed class Transition
     /// <summary>The cells the transition moves through.</summary>
     public IPhysicsCellSource? Cells { get; set; }
 
-    /// <summary>The behaviour switches this transition runs with.</summary>
-    public PhysicsCompat Compat { get; set; }
+    /// <summary>The behaviour switches this transition runs with; the path and the collision record read the same instance.</summary>
+    public PhysicsCompat Compat
+    {
+        get => SpherePath.Compat;
+        set
+        {
+            SpherePath.Compat = value;
+            CollisionInfo.Compat = value;
+            CellArray.AceKeepsCells = value.OutsideCellSearchAce;
+        }
+    }
 
     /// <summary>
     /// Retail <c>CTransition::init</c> (11.4186 0x00509DD0, 11.6096 0x0050A8A0): clears the object, the path, the
@@ -75,7 +84,7 @@ internal sealed class Transition
         ObjectInfo.VelocityKilled = false;
         SpherePath.Init();
         CollisionInfo.Init();
-        CellArray.Reset();
+        CellArray.Clear();
         CellArray.DoNotLoadCells = false;
     }
 
@@ -152,6 +161,7 @@ internal sealed class Transition
     /// </summary>
     public TransitionState InsertIntoCell(PhysCell? cell, int attempts)
     {
+        TransitionTrace.Sink?.Invoke($"  insert_into_cell({TransitionTrace.Cell(cell)}, {attempts})");
         if (cell is null)
         {
             return TransitionState.Collided;
@@ -249,13 +259,20 @@ internal sealed class Transition
     /// its part along the normal without a plane); a move into the contact plane loses its part along the normal; a move
     /// away from it is snapped onto it. A sphere sunk into a solid contact plane is lifted back onto it.
     /// </summary>
+    /// <remarks>
+    /// The arithmetic is the client's x87 at 53 bits (docs/physics.md, "Arithmetic"): each dot product summed in its order (z, y, x against the
+    /// sliding normal and the contact plane; x, z, y in the slide without a plane), the contact plane's dot stored as a float, and of each
+    /// part removed along a normal only the products the client stores rounded (the slide's y and z, the plane's z).
+    /// </remarks>
     public Vector3 AdjustOffset(Vector3 offset)
     {
         var collisions = CollisionInfo;
+        double x = offset.X, y = offset.Y, z = offset.Z;
         var slide = false;
         if (collisions.SlidingNormalValid)
         {
-            if (Vector3.Dot(offset, collisions.SlidingNormal) < 0.0f)
+            var s = collisions.SlidingNormal;
+            if (!((((z * s.Z) + (y * s.Y)) + (x * s.X)) >= 0.0))
             {
                 slide = true;
             }
@@ -267,28 +284,42 @@ internal sealed class Transition
 
         if (!collisions.ContactPlaneValid)
         {
-            if (slide)
+            if (!slide)
             {
-                offset -= collisions.SlidingNormal * Vector3.Dot(offset, collisions.SlidingNormal);
+                return offset;
             }
 
-            return offset;
+            var s = collisions.SlidingNormal;
+            var along = ((x * s.X) + (z * s.Z)) + (y * s.Y);
+            return new Vector3((float)(x - (along * s.X)), (float)(y - (float)(along * s.Y)), (float)(z - (float)(along * s.Z)));
         }
 
-        var planeNormal = collisions.ContactPlane.Normal;
-        var intoPlane = Vector3.Dot(offset, planeNormal);
+        var n = collisions.ContactPlane.Normal;
+        var intoPlane = (float)(((z * n.Z) + (y * n.Y)) + (x * n.X));
         if (slide)
         {
-            var edge = Vector3.Cross(planeNormal, collisions.SlidingNormal);
-            offset = VectorMath.NormalizeCheckSmall(ref edge) ? Vector3.Zero : edge * Vector3.Dot(edge, offset);
+            var s = collisions.SlidingNormal;
+            var edge = new Vector3(
+                (float)(((double)s.Z * n.Y) - ((double)s.Y * n.Z)),
+                (float)(((double)s.X * n.Z) - ((double)s.Z * n.X)),
+                (float)(((double)s.Y * n.X) - ((double)s.X * n.Y)));
+            if (VectorMath.NormalizeCheckSmall(ref edge))
+            {
+                offset = Vector3.Zero;
+            }
+            else
+            {
+                var along = ((edge.Z * z) + (edge.Y * y)) + (edge.X * x);
+                offset = new Vector3((float)(edge.X * along), (float)(edge.Y * along), (float)(edge.Z * along));
+            }
         }
-        else if (intoPlane <= 0.0f)
+        else if (intoPlane > 0.0f)
         {
-            offset -= planeNormal * intoPlane;
+            PlaneMath.SnapToPlane(collisions.ContactPlane, ref offset);
         }
         else
         {
-            PlaneMath.SnapToPlane(collisions.ContactPlane, ref offset);
+            offset = new Vector3((float)(x - ((double)intoPlane * n.X)), (float)(y - ((double)intoPlane * n.Y)), (float)(z - (float)((double)intoPlane * n.Z)));
         }
 
         if (!collisions.ContactPlaneIsWater && collisions.ContactPlaneCellId != 0)
@@ -296,13 +327,14 @@ internal sealed class Transition
             var path = SpherePath;
             var blockOffset = LandDefs.GetBlockOffset(path.CheckPos.CellId, collisions.ContactPlaneCellId);
             ref readonly var sphere = ref path.GlobalSphere[0];
-            var distance = collisions.ContactPlane.DistanceTo(sphere.Center - blockOffset);
-            if (distance < sphere.Radius - PhysicsGlobals.Epsilon)
+            var distance = (((((double)sphere.Center.Z - blockOffset.Z) * n.Z) + (((double)sphere.Center.Y - blockOffset.Y) * n.Y))
+                + (((double)sphere.Center.X - blockOffset.X) * n.X)) + collisions.ContactPlane.D;
+            if (distance < (double)sphere.Radius - PhysicsGlobals.Epsilon)
             {
-                var lift = (sphere.Radius - distance) / planeNormal.Z;
-                if (sphere.Radius > MathF.Abs(lift))
+                var lift = (sphere.Radius - distance) / n.Z;
+                if (sphere.Radius > Math.Abs(lift))
                 {
-                    path.AddOffsetToCheckPos(new Vector3(0f, 0f, lift));
+                    path.AddOffsetToCheckPos(new Vector3(0f, 0f, (float)lift));
                 }
             }
         }
@@ -317,25 +349,39 @@ internal sealed class Transition
     /// </summary>
     public TransitionState CliffSlide(in Plane contactPlane)
     {
-        var line = Vector3.Cross(contactPlane.Normal, CollisionInfo.LastKnownContactPlane.Normal);
-        var normal = new Vector3(-line.Y, line.X, 0f);
+        TransitionTrace.Sink?.Invoke($"  cliff_slide(plane {TransitionTrace.P(contactPlane)}) {TransitionTrace.Check(this)}");
+        // As the client computes it at 53 bits: the planes' cross product unrounded, turned a quarter about z by products with 0 (so a zero's sign
+        // follows them), the movement's x stored as a float and its y not, the dot summed z, y, x.
+        var p = contactPlane.Normal;
+        var l = CollisionInfo.LastKnownContactPlane.Normal;
+        var a = ((double)p.Y * l.Z) - ((double)p.Z * l.Y);
+        var b = ((double)l.X * p.Z) - ((double)l.Z * p.X);
+        var c = ((double)p.X * l.Y) - ((double)p.Y * l.X);
+        var c0 = c * 0.0;
+        var normal = new Vector3((float)(c0 - b), (float)(a - c0), (float)((b * 0.0) - (a * 0.0)));
         if (VectorMath.NormalizeCheckSmall(ref normal))
         {
             return TransitionState.OK;
         }
 
         var path = SpherePath;
-        var movement = path.GetCurrPosCheckPosBlockOffset() + (path.GlobalSphere[0].Center - path.GlobalCurrCenter[0]);
-        var along = Vector3.Dot(movement, normal);
-        if (along <= 0.0f)
+        var blockOffset = path.GetCurrPosCheckPosBlockOffset();
+        ref readonly var sphere = ref path.GlobalSphere[0];
+        var center = path.GlobalCurrCenter[0];
+        double mx = (float)(blockOffset.X + ((double)sphere.Center.X - center.X));
+        var my = blockOffset.Y + ((double)sphere.Center.Y - center.Y);
+        var mz = blockOffset.Z + (double)(float)((double)sphere.Center.Z - center.Z);
+        var along = ((mz * normal.Z) + (my * normal.Y)) + (mx * normal.X);
+        if (along > 0.0)
         {
-            path.AddOffsetToCheckPos(normal * along);
-            CollisionInfo.SetCollisionNormal(normal);
+            var back = -along;
+            path.AddOffsetToCheckPos(new Vector3((float)(normal.X * back), (float)(normal.Y * back), (float)(normal.Z * back)));
+            CollisionInfo.SetCollisionNormal(-normal);
         }
         else
         {
-            path.AddOffsetToCheckPos(normal * -along);
-            CollisionInfo.SetCollisionNormal(-normal);
+            path.AddOffsetToCheckPos(new Vector3((float)(normal.X * along), (float)(normal.Y * along), (float)(normal.Z * along)));
+            CollisionInfo.SetCollisionNormal(normal);
         }
 
         return TransitionState.Adjusted;
@@ -349,6 +395,7 @@ internal sealed class Transition
     /// </summary>
     public TransitionState ValidateTransition(TransitionState state, out int redo)
     {
+        TransitionTrace.Sink?.Invoke($"  validate_transition(state {(int)state}) {TransitionTrace.Check(this)} {TransitionTrace.Normals(this)}");
         redo = 0;
         var path = SpherePath;
         var collisions = CollisionInfo;
@@ -489,6 +536,7 @@ internal sealed class Transition
     /// </summary>
     public TransitionState CheckOtherCells(PhysCell? currCell)
     {
+        TransitionTrace.Sink?.Invoke($"  check_other_cells({TransitionTrace.Cell(currCell)})");
         var path = SpherePath;
         var result = TransitionState.OK;
         PhysCell? newCell = null;
@@ -554,6 +602,7 @@ internal sealed class Transition
     /// </summary>
     public bool CheckWalkable(float zCheck)
     {
+        TransitionTrace.Sink?.Invoke($"  check_walkable({TransitionTrace.F(zCheck)}) {TransitionTrace.Check(this)}");
         var path = SpherePath;
         if ((ObjectInfo.State & ObjectInfoState.OnWalkable) == 0 || path.CheckWalkables())
         {
@@ -639,6 +688,7 @@ internal sealed class Transition
     /// </summary>
     public bool StepDown(float stepDownHeight, float zVal)
     {
+        TransitionTrace.Sink?.Invoke($"  step_down({TransitionTrace.F(stepDownHeight)}, {TransitionTrace.F(zVal)}) {TransitionTrace.Check(this)}");
         var path = SpherePath;
         path.NegPolyHit = false;
         path.StepDown = true;
@@ -679,6 +729,7 @@ internal sealed class Transition
     /// </summary>
     public bool EdgeSlide(ref TransitionState state, float stepDownHeight, float zVal)
     {
+        TransitionTrace.Sink?.Invoke($"  edge_slide {TransitionTrace.Check(this)}");
         var path = SpherePath;
         var collisions = CollisionInfo;
         if ((ObjectInfo.State & ObjectInfoState.OnWalkable) == 0 || (ObjectInfo.State & ObjectInfoState.EdgeSlide) == 0)
@@ -694,9 +745,21 @@ internal sealed class Transition
 
         if (collisions.ContactPlaneValid && collisions.ContactPlane.Normal.Z < zVal)
         {
-            path.Walkable = null;
-            path.RestoreCheckPos();
-            state = CliffSlide(collisions.ContactPlane);
+            if (Compat.EdgeSlideSlidesBeforeRestore)
+            {
+                // ACE (Transition.cs:278): the slide is an argument of SetEdgeSlide, so it runs first and the restore discards its offset.
+                var contactPlane = collisions.ContactPlane;
+                state = CliffSlide(contactPlane);
+                path.Walkable = null;
+                path.RestoreCheckPos();
+            }
+            else
+            {
+                path.Walkable = null;
+                path.RestoreCheckPos();
+                state = CliffSlide(collisions.ContactPlane);
+            }
+
             collisions.EdgeRefused = true;
             collisions.ContactPlaneValid = false;
             collisions.ContactPlaneIsWater = false;
@@ -705,10 +768,22 @@ internal sealed class Transition
 
         if (path.Walkable is not null)
         {
-            path.RestoreCheckPos();
-            collisions.ContactPlaneValid = false;
-            collisions.ContactPlaneIsWater = false;
-            state = path.PrecipiceSlide(this);
+            if (Compat.EdgeSlideSlidesBeforeRestore)
+            {
+                // ACE (Transition.cs:284): the slide runs with the contact plane still set, then the restore discards its offset.
+                state = path.PrecipiceSlide(this);
+                path.RestoreCheckPos();
+                collisions.ContactPlaneValid = false;
+                collisions.ContactPlaneIsWater = false;
+            }
+            else
+            {
+                path.RestoreCheckPos();
+                collisions.ContactPlaneValid = false;
+                collisions.ContactPlaneIsWater = false;
+                state = path.PrecipiceSlide(this);
+            }
+
             collisions.EdgeRefused = true;
             return state == TransitionState.Collided;
         }
@@ -754,6 +829,7 @@ internal sealed class Transition
     /// </summary>
     public bool StepUp(Vector3 collisionNormal)
     {
+        TransitionTrace.Sink?.Invoke($"  step_up(normal {TransitionTrace.V(collisionNormal)}) {TransitionTrace.Check(this)}");
         var path = SpherePath;
         CollisionInfo.ContactPlaneValid = false;
         CollisionInfo.ContactPlaneIsWater = false;
@@ -791,6 +867,7 @@ internal sealed class Transition
     /// </summary>
     public TransitionState TransitionalInsert(int attempts)
     {
+        TransitionTrace.Sink?.Invoke($"  transitional_insert({attempts}) {TransitionTrace.Check(this)} {TransitionTrace.Normals(this)}");
         var path = SpherePath;
         var collisions = CollisionInfo;
         if (path.CheckCell is null)
@@ -960,6 +1037,7 @@ internal sealed class Transition
     /// </summary>
     public bool FindPlacementPos()
     {
+        TransitionTrace.Sink?.Invoke($"  find_placement_pos {TransitionTrace.Check(this)}");
         var path = SpherePath;
         var collisions = CollisionInfo;
         path.SetCheckPos(path.CurPos, path.CurCell);
@@ -1006,7 +1084,7 @@ internal sealed class Transition
         var stepCount = Math.Ceiling(steps);
         var distancePerStep = (float)(adjustRadius / stepCount);
         var numSteps = (int)stepCount;
-        var radialPerStep = distancePerStep / sphereRadius * PlacementPi;
+        var radialPerStep = Compat.PlacementSpiralUsesMathPi ? (float)(Math.PI * distancePerStep / sphereRadius) : distancePerStep / sphereRadius * PlacementPi;
         var distance = 0.0f;
         var radial = 0.0f;
         for (var i = 0; i < numSteps; i++)
@@ -1049,6 +1127,7 @@ internal sealed class Transition
     /// </summary>
     public bool FindTransitionalPosition()
     {
+        TransitionTrace.Sink?.Invoke($"  find_transitional_position {TransitionTrace.Check(this)}");
         var path = SpherePath;
         var collisions = CollisionInfo;
         if (path.BeginCell is null)
@@ -1153,6 +1232,7 @@ internal sealed class Transition
     /// </summary>
     public bool FindPlacementPosition()
     {
+        TransitionTrace.Sink?.Invoke($"  find_placement_position {TransitionTrace.Check(this)}");
         var path = SpherePath;
         path.SetCheckPos(path.CurPos, path.CurCell);
         path.InsertType = InsertType.InitialPlacement;

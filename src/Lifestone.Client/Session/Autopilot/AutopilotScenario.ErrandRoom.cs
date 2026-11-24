@@ -24,6 +24,9 @@ namespace Lifestone.Client.Session.Autopilot;
 /// </summary>
 public sealed partial class AutopilotScenario
 {
+    /// <summary>The token of a quest order whose errand's own check held it after the sale (<see cref="ErrandAfterRoom"/>): <c>failed:quest:&lt;key&gt;:held</c>.</summary>
+    private const string HeldToken = "held";
+
     /// <summary>The logistics station's spec for the sale before an errand from home (<c>trigger=errand-room</c>).</summary>
     public static StationSpec ErrandRoomTripSpec { get; } = new(LogisticsStation.StationName, StationKinds.Logistics, null, 600, new Dictionary<string, string>(StringComparer.Ordinal) { [JourneyPlans.TripArgument] = JourneyPlans.TripErrandRoom });
 
@@ -39,17 +42,17 @@ public sealed partial class AutopilotScenario
     private readonly List<uint> _roomScratch = [];
 
     /// <summary>An errand's call, kept while its sale is made.</summary>
-    private sealed record ErrandCall(QuestThen Then, bool Forced, string Key, string From, bool Ladder, string Why, string? Steps);
+    private sealed record ErrandCall(QuestThen Then, bool Forced, string Key, string From, bool Ladder, QuestReason Reason, string Why, string? Steps);
 
     /// <summary>
     /// The room check before an errand (see the class remarks): true when the sale goes first, with <paramref name="status"/> the trip begun here (from home), or null at the fight's trip (the caller's trip is the sale and its end asks
     /// the errand again, <see cref="ErrandAfterTrip"/>). False: the errand goes now.
     /// </summary>
-    private bool ErrandSellsFirst(QuestThen then, bool forced, string key, string from, bool ladder, string why, string? steps, out ScenarioStatus? status)
+    private bool ErrandSellsFirst(QuestThen then, bool forced, string key, string from, bool ladder, QuestReason reason, string why, string? steps, out ScenarioStatus? status)
     {
         status = null;
         if (then == QuestThen.Final || from != JourneyPlans.FromHome || _villaFetchKey == key || _session is not { } session
-            || (TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => q.Key == key) is not { } quest)
+            || QuestOf(key) is not { } quest) // M7 S5 (B16): the order quest book first, so a compiled errand that buys is read too
         {
             return false;
         }
@@ -112,7 +115,17 @@ public sealed partial class AutopilotScenario
             return true;
         }
 
-        _errandRoomPending = new ErrandCall(then, forced, key, from, ladder, why, steps);
+        if (_errandRoomPending is { } waiting && !string.Equals(waiting.Key, key, StringComparison.Ordinal))
+        {
+            ErrandRoomDropped($"was replaced by the sale before the errand {key} (one sale's call at a time)"); // M7 S3 (scenario#2): the old call is lost here, so it is dropped by name, never overwritten unsaid
+        }
+
+        _errandRoomPending = new ErrandCall(then, forced, key, from, ladder, reason, why, steps);
+        if (_errandTakes.GetValueOrDefault(key) is { } take)
+        {
+            HoldForSale(key, take.Ask, state, () => _errandRoomPending?.Key == key); // the take's reads stand across the sale: what the order names is never sold
+        }
+
         _log.Info(LogCategory, $"{prefix} act: the logistics station first (trigger={ErrandRoomRule.Trigger}), then the errand from home");
         status = BeginRun(AutopilotState.Trip, ErrandRoomTripSpec, $"{why}: the sale before the errand {key} (trigger={ErrandRoomRule.Trigger})");
         return true;
@@ -127,24 +140,65 @@ public sealed partial class AutopilotScenario
         }
 
         _errandRoomPending = null;
-        var started = StartErrand(call.Then, call.Forced, call.Key, call.From, call.Ladder, $"after the sale trip ({ErrandRoomRule.Trigger}): {call.Why}", call.Steps);
-        if (started is null)
+        ReleaseSaleHold(call.Key);
+        var started = StartErrand(call.Then, call.Forced, call.Key, call.From, call.Ladder, call.Reason, $"after the sale trip ({ErrandRoomRule.Trigger}): {call.Why}", call.Steps);
+        if (started is not null && _errandTakes.GetValueOrDefault(call.Key)?.Order is { Ended: false } order && _context.OrderQuests.Find(call.Key) is { } booked)
+        {
+            order.Detail = ErrandRunsDetail(call.Key, booked, "after the sale trip");
+        }
+
+        if (started is null && OrderBookMiss(call.Key))
+        {
+            OrderQuestDropped(call.Key, NotInBookToken, "after the sale trip the order quest book held no compiled errand of the key"); // M7 S5 (G1): the drop is named by the miss, not as a hold
+        }
+        else if (started is null)
         {
             _log.Info(LogCategory, $"autopilot quest: key={call.Key}: errand room: after the sale trip the errand's own check holds it (the line above names it); the ordinary ways home ask it again");
+            OrderQuestDropped(call.Key, HeldToken, "after the sale trip the errand's own check held it"); // M7 S3 wave 2: an order's errand is never asked by those ways: the order ends by name, not left taken
         }
 
         return started;
     }
 
-    /// <summary>The sale trip did not end well or made no visit: the errand that waited for it is not asked by it (the ordinary ways home ask it again).</summary>
+    /// <summary>The sale trip did not end well or made no visit: the errand that waited for it is not asked by it (the ordinary ways home ask it again); a quest order's errand is never asked by them, so the order ends by name.</summary>
     private void ErrandRoomDropped(string what)
     {
         if (_errandRoomPending is { } call)
         {
             _errandRoomPending = null;
+            ReleaseSaleHold(call.Key);
             _log.Warn(LogCategory, $"autopilot quest: key={call.Key}: errand room: the sale trip {what}: the errand is not started by it; the ordinary ways home ask it again");
+            OrderQuestDropped(call.Key, "sale:" + SaleDropToken(what), "the sale trip before the errand " + what); // M7 S3 wave 2: the order's errand is gone with the sale's call: failed:quest:<key>:sale:<token>
         }
     }
+
+    /// <summary>
+    /// M7 S3 (the review's scenario#2): an errand's end, cut or drop cleared the owed trip (<c>_tripPending</c>) while a sale's call still waits for its trip (a sale cut by a death, then another errand run and ended before the
+    /// sale was made again): no trip's end will ask that errand now, so its call is lost here and is dropped by name (<see cref="ErrandRoomDropped"/>; a quest order's errand ends <c>failed:quest:&lt;key&gt;:sale:lost</c>). With a
+    /// trip still owed the call waits for that trip's end, as before.
+    /// </summary>
+    /// <param name="errand">The errand whose end left the trip unowed.</param>
+    private void ErrandRoomOutlived(string errand)
+    {
+        if (!_tripPending && _errandRoomPending is not null)
+        {
+            ErrandRoomDropped($"is lost (the errand {errand} ended and no trip is owed for the sale any more)");
+        }
+    }
+
+    /// <summary>
+    /// The short token of a sale trip's drop, from the words its callers give (<c>TripEnded</c>: <c>made no visit (skipped=...)</c>, <c>ended in a death</c>, <c>failed</c>; <c>TripGivenUp</c>: <c>was given up</c>; M7 S3:
+    /// <see cref="ErrandSellsFirst"/>: <c>was replaced ...</c>; <see cref="ErrandRoomOutlived"/>: <c>is lost ...</c>): <c>no-visit</c>, <c>death</c>, <c>failed</c>, <c>given-up</c>, <c>replaced</c>, <c>lost</c>; any other words are
+    /// tokenised whole, so a new caller's drop is still named.
+    /// </summary>
+    private static string SaleDropToken(string what) =>
+        what.StartsWith("made no visit", StringComparison.Ordinal) ? "no-visit"
+        : what == "ended in a death" ? "death"
+        : what == "was given up" ? "given-up"
+        : what == "failed" ? "failed"
+        : what.StartsWith("was replaced", StringComparison.Ordinal) ? "replaced"
+        : what.StartsWith("is lost", StringComparison.Ordinal) ? "lost"
+        : JourneyVerdict.Token(what);
 
     /// <summary>A held copy of weenie <paramref name="wcid"/>: its burden each (the stack's burden over its size) and its stack size at most; null when she holds none.</summary>
     private (int BurdenEach, int MaxStack)? HeldCopy(GameState state, uint wcid)

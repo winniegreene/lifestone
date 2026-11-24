@@ -1,4 +1,5 @@
 using Lifestone.Data.Animation;
+using Lifestone.Data.Physics;
 using Lifestone.Data.World;
 
 namespace Lifestone.Data.Motion;
@@ -12,6 +13,12 @@ public interface IMoveToHost : ITargetable
 {
     /// <summary>Retail <c>CPhysicsObj::get_heading</c> (0x00511540 / 0x00512010): the compass heading of the object.</summary>
     float Heading { get; }
+
+    /// <summary>
+    /// <see cref="Heading"/> as the client's x87 hands it back before a caller stores it
+    /// (<see cref="RetailFrames.GetHeadingUnrounded"/> of the object's frame, which <c>get_heading</c> reads).
+    /// </summary>
+    double HeadingUnrounded => RetailFrames.GetHeadingUnrounded(Position.Frame);
 
     /// <summary>Retail <c>CPhysicsObj::set_heading(h, send_event 1)</c> (0x00514160 / 0x00514C60).</summary>
     void SetHeading(float degrees);
@@ -181,6 +188,34 @@ public sealed class MoveToManager
     /// <summary>Retail <c>is_moving_to</c> (0x00529220 / 0x00529E30): a movement is under way.</summary>
     public bool IsMovingTo => MovementType != 0;
 
+    /// <summary>Makes this manager equal to <paramref name="source"/>: the MoveTo under way, its steps and its counts (the physics ghost's copy).</summary>
+    internal void CopyStateFrom(MoveToManager source)
+    {
+        MovementType = source.MovementType;
+        SoughtPosition = source.SoughtPosition;
+        CurrentTargetPosition = source.CurrentTargetPosition;
+        StartingPosition = source.StartingPosition;
+        MovementParams = source.MovementParams;
+        PreviousHeading = source.PreviousHeading;
+        PreviousDistance = source.PreviousDistance;
+        PreviousDistanceTime = source.PreviousDistanceTime;
+        OriginalDistance = source.OriginalDistance;
+        OriginalDistanceTime = source.OriginalDistanceTime;
+        FailProgressCount = source.FailProgressCount;
+        SoughtObjectId = source.SoughtObjectId;
+        TopLevelObjectId = source.TopLevelObjectId;
+        SoughtObjectRadius = source.SoughtObjectRadius;
+        SoughtObjectHeight = source.SoughtObjectHeight;
+        CurrentCommand = source.CurrentCommand;
+        AuxCommand = source.AuxCommand;
+        MovingAway = source.MovingAway;
+        Initialized = source.Initialized;
+        LastCancelReason = source.LastCancelReason;
+        Cancels = source.Cancels;
+        _pending.Clear();
+        _pending.AddRange(source._pending);
+    }
+
     /// <summary>
     /// Retail <c>PerformMovement</c> (0x0052A900 / 0x0052B510) for type 6 through <c>CPhysicsObj::MoveToObject</c>:
     /// cancels the MoveTo under way (0x36), ends a stick, then <see cref="MoveToObject"/>.
@@ -289,7 +324,7 @@ public sealed class MoveToManager
         CurrentTargetPosition = position;
         SoughtObjectRadius = 0f;
         var distance = GetCurrentDistance();
-        var heading = RelativeHeading(PositionFrames.HeadingTo(_host.Position, position));
+        var heading = RelativeHeading(PositionFrames.HeadingToUnrounded(_host.Position, position), _host.Heading);
         var movingAway = false;
         parameters.GetCommand(distance, heading, out var command, out _, ref movingAway);
         if (command != 0)
@@ -453,7 +488,7 @@ public sealed class MoveToManager
         CurrentTargetPosition = targetPosition;
         var headingToObject = PositionFrames.HeadingTo(_host.Position, interpolatedPosition);
         var distance = GetCurrentDistance();
-        var heading = RelativeHeading(headingToObject);
+        var heading = RelativeHeading(headingToObject, _host.HeadingUnrounded);
         var movingAway = false;
         MovementParams.GetCommand(distance, heading, out var command, out _, ref movingAway);
         if (command != 0)
@@ -485,7 +520,7 @@ public sealed class MoveToManager
     {
         CurrentTargetPosition = targetPosition;
         var sought = PositionFrames.Heading(SoughtPosition.Orientation);
-        var heading = (float)((PositionFrames.HeadingTo(_host.Position, CurrentTargetPosition) + (double)sought) % 360.0);
+        var heading = (float)((PositionFrames.HeadingToUnrounded(_host.Position, CurrentTargetPosition) + sought) % 360.0);
         SoughtPosition = SoughtPosition with
         {
             Frame = SoughtPosition.Frame with { Orientation = PositionFrames.WithHeading(SoughtPosition.Orientation, heading) },
@@ -615,12 +650,12 @@ public sealed class MoveToManager
         var parameters = StopParameters();
         if (CurrentCommand != 0)
         {
-            StopMotion(CurrentCommand, parameters);
+            StopMotion(CurrentCommand, ref parameters);
         }
 
         if (AuxCommand != 0)
         {
-            StopMotion(AuxCommand, parameters);
+            StopMotion(AuxCommand, ref parameters);
         }
 
         if (TopLevelObjectId != 0 && MovementType != 0)
@@ -685,7 +720,7 @@ public sealed class MoveToManager
     private void BeginMoveForward()
     {
         var distance = GetCurrentDistance();
-        var heading = RelativeHeading(PositionFrames.HeadingTo(_host.Position, CurrentTargetPosition));
+        var heading = RelativeHeading(PositionFrames.HeadingToUnrounded(_host.Position, CurrentTargetPosition), _host.Heading);
         var movingAway = MovingAway;
         MovementParams.GetCommand(distance, heading, out var command, out var holdKey, ref movingAway);
         if (command == 0)
@@ -697,7 +732,7 @@ public sealed class MoveToManager
 
         var parameters = new MovementParameters { HoldKeyToApply = holdKey, Speed = MovementParams.Speed }
             .WithFlag(MovementParameterFlags.CancelMoveTo, false);
-        var result = DoMotion(command, parameters);
+        var result = DoMotion(command, ref parameters);
         if (result != WeenieError.None)
         {
             CancelMoveTo(result);
@@ -759,7 +794,7 @@ public sealed class MoveToManager
 
         var parameters = new MovementParameters { Speed = MovementParams.Speed, HoldKeyToApply = MovementParams.HoldKeyToApply }
             .WithFlag(MovementParameterFlags.CancelMoveTo, false);
-        var result = DoMotion(command, parameters);
+        var result = DoMotion(command, ref parameters);
         if (result != WeenieError.None)
         {
             CancelMoveTo(result);
@@ -792,7 +827,7 @@ public sealed class MoveToManager
         {
             if (AuxCommand != 0)
             {
-                StopMotion(AuxCommand, parameters);
+                StopMotion(AuxCommand, ref parameters);
                 AuxCommand = 0;
             }
         }
@@ -804,12 +839,23 @@ public sealed class MoveToManager
                 wanted -= 360f;
             }
 
-            var off = RelativeHeading(wanted);
-            if (off <= SteeringTolerance || off >= 360f - SteeringTolerance)
+            // The client keeps the turn left to make on the x87 stack through these tests (0x0052AA5E to 0x0052AACF).
+            var off = wanted - _host.HeadingUnrounded;
+            if (Math.Abs(off) < MotionInterpreter.Epsilon)
+            {
+                off = 0.0;
+            }
+
+            if (off < -MotionInterpreter.Epsilon)
+            {
+                off += 360.0;
+            }
+
+            if (off <= SteeringTolerance || off >= 360.0 - SteeringTolerance)
             {
                 if (AuxCommand != 0)
                 {
-                    StopMotion(AuxCommand, parameters);
+                    StopMotion(AuxCommand, ref parameters);
                     AuxCommand = 0;
                 }
             }
@@ -818,7 +864,7 @@ public sealed class MoveToManager
                 var turn = off >= 180f ? MotionCommands.TurnLeft : MotionCommands.TurnRight;
                 if (turn != AuxCommand)
                 {
-                    DoMotion(turn, parameters);
+                    DoMotion(turn, ref parameters);
                     AuxCommand = turn;
                 }
             }
@@ -839,11 +885,11 @@ public sealed class MoveToManager
             if (arrived)
             {
                 RemovePendingActionsHead();
-                StopMotion(CurrentCommand, parameters);
+                StopMotion(CurrentCommand, ref parameters);
                 CurrentCommand = 0;
                 if (AuxCommand != 0)
                 {
-                    StopMotion(AuxCommand, parameters);
+                    StopMotion(AuxCommand, ref parameters);
                     AuxCommand = 0;
                 }
 
@@ -892,7 +938,7 @@ public sealed class MoveToManager
             RemovePendingActionsHead();
             var parameters = new MovementParameters { HoldKeyToApply = MovementParams.HoldKeyToApply }
                 .WithFlag(MovementParameterFlags.CancelMoveTo, false);
-            StopMotion(CurrentCommand, parameters);
+            StopMotion(CurrentCommand, ref parameters);
             CurrentCommand = 0;
             BeginNextNode();
             return;
@@ -919,7 +965,12 @@ public sealed class MoveToManager
     /// (<see cref="MotionInterpreter.AdjustMotion"/>) and plays it as an interpreted motion. Without an interpreter:
     /// <see cref="WeenieError.NoMotionInterpreter"/>.
     /// </summary>
-    private WeenieError DoMotion(uint motion, MovementParameters parameters)
+    /// <remarks>
+    /// The client hands <c>adjust_motion</c> the address of the caller's own speed, so the adjusted speed stays in
+    /// <paramref name="parameters"/> and compounds over a handler's calls: a steering turn, then the stop of the forward
+    /// command, each multiply the same speed (11.6096 0x00529C49).
+    /// </remarks>
+    private WeenieError DoMotion(uint motion, ref MovementParameters parameters)
     {
         if (_host.Motion is not { } interpreter)
         {
@@ -928,11 +979,12 @@ public sealed class MoveToManager
 
         var speed = parameters.Speed;
         interpreter.AdjustMotion(ref motion, ref speed, parameters.HoldKeyToApply);
-        return interpreter.DoInterpretedMotion(motion, parameters with { Speed = speed });
+        parameters = parameters with { Speed = speed };
+        return interpreter.DoInterpretedMotion(motion, parameters);
     }
 
     /// <summary>Retail <c>_StopMotion</c> (0x00529080 / 0x00529C90), as <see cref="DoMotion"/> for a stop.</summary>
-    private WeenieError StopMotion(uint motion, MovementParameters parameters)
+    private WeenieError StopMotion(uint motion, ref MovementParameters parameters)
     {
         if (_host.Motion is not { } interpreter)
         {
@@ -941,27 +993,34 @@ public sealed class MoveToManager
 
         var speed = parameters.Speed;
         interpreter.AdjustMotion(ref motion, ref speed, parameters.HoldKeyToApply);
-        return interpreter.StopInterpretedMotion(motion, parameters with { Speed = speed });
+        parameters = parameters with { Speed = speed };
+        return interpreter.StopInterpretedMotion(motion, parameters);
     }
 
     /// <summary>The parameters <see cref="CleanUp"/> stops with: the hold key in use, without cancelling a MoveTo.</summary>
     private MovementParameters StopParameters() =>
         new MovementParameters { HoldKeyToApply = MovementParams.HoldKeyToApply }.WithFlag(MovementParameterFlags.CancelMoveTo, false);
 
-    /// <summary>A heading relative to the object's, in [0, 360), 0 within 0.0002 (the pattern every caller repeats).</summary>
-    private float RelativeHeading(float heading)
+    /// <summary>
+    /// <paramref name="heading"/> relative to the object's <paramref name="own"/>, in [0, 360), as the client's callers
+    /// repeat it: the difference is stored as a float, made 0 when the unrounded difference is within 0.0002, and turned
+    /// by 360 when the stored one is below -0.0002. Each caller passes the one of the two headings it stored first as a
+    /// float and the other as its function returned it (0x0052A653, 0x0052AEB3, 0x0052B084).
+    /// </summary>
+    private static float RelativeHeading(double heading, double own)
     {
-        double relative = heading - _host.Heading;
-        if (Math.Abs(relative) < MotionInterpreter.Epsilon)
+        var difference = heading - own;
+        var relative = (float)difference;
+        if (Math.Abs(difference) < MotionInterpreter.Epsilon)
         {
-            relative = 0.0;
+            relative = 0f;
         }
 
         if (relative < -MotionInterpreter.Epsilon)
         {
-            relative += 360.0;
+            relative += 360f;
         }
 
-        return (float)relative;
+        return relative;
     }
 }

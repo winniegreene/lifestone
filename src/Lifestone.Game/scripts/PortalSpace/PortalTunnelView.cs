@@ -20,7 +20,8 @@ namespace Lifestone.Game.PortalSpace;
 /// <remarks>
 /// <para><b>Where it draws.</b> A canvas layer below the default one (<see cref="TunnelLayer"/> −1: the F3 overlay and the
 /// position HUD stay on top of it, and so does every interface layer) with one full-window <see cref="TextureRect"/> of the
-/// view's texture; the view is the window's size and follows its resizing. The in-game shell's SmartBox fills the screen (owner
+/// view's texture; the view is the root viewport's drawn size and follows its changes. That is the window's size, or the chosen
+/// resolution while full screen draws through the root's content scale (docs/retail-ui.md section 21.8.1), as every other world view reads it. The in-game shell's SmartBox fills the screen (owner
 /// decision), so the tunnel does too; the SmartBox viewport element 0x10000436 will take the texture over when the retail UI
 /// owns the layout (<c>GameViewRect</c>, D40): with the in-game shell up, the viewport draws it
 /// (<see cref="PortalTunnelViewportSource"/>, <see cref="DrawnByViewport"/>) and this layer's picture is hidden.</para>
@@ -93,8 +94,7 @@ public partial class PortalTunnelView : CanvasLayer
         }
 
         var node = new PortalTunnelView { Name = "PortalTunnel", Layer = TunnelLayer, Visible = false };
-        var window = WindowSize();
-        node.View = CreatureModeView.Create("PortalTunnelView", window, services.GetViewport().Msaa3D);
+        node.View = CreatureModeView.Create("PortalTunnelView", DrawnSize(services.GetViewport()), services.GetViewport().Msaa3D);
         node.AddChild(node.View);
         node.View.SetPortalSceneLights();
         node._screen = new TextureRect
@@ -132,11 +132,11 @@ public partial class PortalTunnelView : CanvasLayer
         return node;
     }
 
-    /// <summary>The window's size in pixels (at least 2 x 2).</summary>
-    private static Vector2I WindowSize()
+    /// <summary>The size <paramref name="root"/> draws at in pixels (at least 2 x 2): its visible rect, which the root's content scale sets while full screen draws at another resolution.</summary>
+    private static Vector2I DrawnSize(Viewport root)
     {
-        var size = DisplayServer.WindowGetSize();
-        return new Vector2I(Math.Max(size.X, 2), Math.Max(size.Y, 2));
+        var size = root.GetVisibleRect().Size;
+        return new Vector2I(Math.Max((int)size.X, 2), Math.Max((int)size.Y, 2));
     }
 
     public override void _Ready() => GetTree().Root.SizeChanged += OnWindowResized;
@@ -188,7 +188,7 @@ public partial class PortalTunnelView : CanvasLayer
 
     private void OnWindowResized()
     {
-        var size = WindowSize();
+        var size = DrawnSize(GetTree().Root);
         if (View.Size != size)
         {
             View.Size = size;

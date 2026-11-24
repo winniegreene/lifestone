@@ -28,6 +28,10 @@ public interface IGearSkills
     /// <param name="attribute">ACE's attribute id.</param>
     int? Attribute(uint attribute) => null;
 
+    /// <summary>A primary attribute's current value, her enchantments in (ACE's <c>CreatureAttribute.Current</c>), or null when not known. By default <see cref="Attribute"/>'s value.</summary>
+    /// <param name="attribute">ACE's attribute id.</param>
+    int? CurrentAttribute(uint attribute) => Attribute(attribute);
+
     /// <summary>M5 7 S2b: a vital's maximum (1 health, 3 stamina, 5 mana by the maximum's id), or null when not known.</summary>
     /// <param name="vital">The vital's maximum id.</param>
     int? VitalMax(uint vital) => null;
@@ -41,8 +45,11 @@ public interface IGearSkills
 /// (<c>ManaOrder</c>'s), each through <see cref="SkillRules"/>. Any other skill reads null (<c>TODO(m5-self-equip-skill-formula)</c>: a requirement on it is unmet, named).
 /// </summary>
 /// <param name="q">The player's qualities.</param>
-public sealed class QualitiesSkills(PlayerQualities q) : IGearSkills
+/// <param name="over">The enchantments the skills and attributes are read over in place of her registry (the run-speed rule's standing set, <see cref="StandingBuffs.Over"/>), or null for her registry.</param>
+public sealed class QualitiesSkills(PlayerQualities q, System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc>? over = null) : IGearSkills
 {
+    private System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc> Enchantments => over ?? q.Enchantments;
+
     private static readonly SkillTableFormula Magic = new(0, 1, 1, MageTemplate.MagicSkillDivisor, MageTemplate.Focus, MageTemplate.Self);
     private static readonly SkillTableFormula ManaConversionFormula = new(0, 1, 1, 6, MageTemplate.Focus, MageTemplate.Self);
 
@@ -53,14 +60,21 @@ public sealed class QualitiesSkills(PlayerQualities q) : IGearSkills
     public int AdvancementClass(uint skill) => q.TryGetSkill(skill, out var s) ? (int)s.AdvancementClass : 0;
 
     /// <inheritdoc/>
-    public int? Current(uint skill) => Formula(skill) is { } f && SkillRules.TryCurrent(q, skill, in f.Formula, f.MinLevel, out var v) ? (int)Math.Min(v, int.MaxValue) : null;
+    public int? Current(uint skill) => Formula(skill) is { } f && SkillRules.TryCurrentOver(q, skill, in f.Formula, f.MinLevel, Enchantments, out var v) ? (int)Math.Min(v, int.MaxValue) : null;
 
     /// <inheritdoc/>
     public int? Base(uint skill) => Formula(skill) is { } f && SkillRules.TryBase(q, skill, in f.Formula, f.MinLevel, out var v) ? (int)Math.Min(v, int.MaxValue) : null;
 
     /// <inheritdoc/>
-    /// <remarks>The raw value (creation plus ranks): an attribute buff only raises it, so a limit met by the raw value is met by the current one (ACE reads <c>Current</c>, WorldObject_Use.cs:298-304); one met only with the buff is refused here.</remarks>
+    /// <remarks>
+    /// The raw value (creation plus ranks), the autopilot's own gear read: an attribute buff only raises it, so a limit met by the raw value is met by the current one (ACE reads <c>Current</c>, WorldObject_Use.cs:298-304); one met
+    /// only with the buff is refused here. An order's wield check reads <see cref="CurrentAttribute"/>.
+    /// </remarks>
     public int? Attribute(uint attribute) => q.TryGetAttributeLevels(attribute, out _, out var raw) ? (int)Math.Min(raw, int.MaxValue) : null;
+
+    /// <inheritdoc/>
+    /// <remarks>The raw value through her registry (<see cref="EnchantmentRules.EnchantAttribute"/>), as <see cref="SkillRules"/> reads the attributes under a current skill.</remarks>
+    public int? CurrentAttribute(uint attribute) => q.TryGetAttributeLevels(attribute, out _, out var raw) ? (int)Math.Min(EnchantmentRules.EnchantAttribute(Enchantments, attribute, raw), int.MaxValue) : null;
 
     /// <inheritdoc/>
     public int? VitalMax(uint vital) => q.TryGetVitalLevels(vital, out _, out var max) ? (int)Math.Min(max, int.MaxValue) : null;
@@ -279,7 +293,7 @@ public sealed class SelfEquipJudge
 
     /// <summary>M6 14 (<c>m6-caster</c>): this judge with other caster terms (the element, the useful cantrips, the damage types and the notes kept).</summary>
     /// <param name="caster">The terms.</param>
-    public SelfEquipJudge WithCaster(CasterTerms caster) => new(_useful, Element, _spellName, _damageTypes, _notes, caster) { Wear = Wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat };
+    public SelfEquipJudge WithCaster(CasterTerms caster) => new(_useful, Element, _spellName, _damageTypes, _notes, caster) { Wear = Wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, Pinned = Pinned };
 
     /// <summary>
     /// M6 14 (<c>m6-caster-spend</c>): the casters held back for the run (a swap whose wield did not land, <c>ResupplyStation.SwapBestCaster</c>): the pick (<see cref="BestCaster"/>), the rearm (<see cref="HeldCaster.Rearm"/>) and the spend
@@ -295,7 +309,7 @@ public sealed class SelfEquipJudge
 
     /// <summary>M6 14 (<c>m6-armour</c>): this judge with the wear pick's terms.</summary>
     /// <param name="wear">The terms.</param>
-    public SelfEquipJudge WithWear(WearTerms wear) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat }; // M6 14 capacity: the lit pieces kept (the stored wear pick lost them before)
+    public SelfEquipJudge WithWear(WearTerms wear) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, Pinned = Pinned }; // M6 14 capacity: the lit pieces kept (the stored wear pick lost them before)
 
     /// <summary>
     /// M6 3 a2 (narrows <c>TODO(m6-ground-damage-types)</c>): the damage types the armour score is read against for <paramref name="ground"/>: the single DamageType bits (slash 0x1 to lightning 0x40, the seven protections) of the union of
@@ -359,7 +373,7 @@ public sealed class SelfEquipJudge
 
     /// <summary>M6 2 a: the score context of this judge for <paramref name="skills"/>.</summary>
     /// <param name="skills">The character's numbers.</param>
-    public GearContext Context(IGearSkills skills) => new(skills, Element, _damageTypes, _useful, _spellName) { Notes = _notes, Caster = Caster, LitBy = LitBy, UsefulGreat = UsefulGreat, Load = Wear?.Load, Wear = Wear };
+    public GearContext Context(IGearSkills skills) => new(skills, Element, _damageTypes, _useful, _spellName) { Notes = _notes, Caster = Caster, LitBy = LitBy, UsefulGreat = UsefulGreat, Pinned = Pinned, Load = Wear?.Load, Wear = Wear };
 
     /// <summary>
     /// M6 14 capacity: the caster pick's context: <see cref="Context(IGearSkills)"/> with the strongest Strength cantrip lit on the pieces she wears other than a caster (<see cref="GearContext.WornStrength"/>), so a caster's Strength
@@ -403,6 +417,25 @@ public sealed class SelfEquipJudge
     /// </summary>
     public Func<uint, bool>? UsefulGreat { get; init; }
 
+    /// <summary>
+    /// True for a pinned piece (<see cref="Quartermaster.Wardrobe.IsPinned"/>; docs/instructions.md section 4, "Pins and keeps"), or null: not read (a judge of no session). Copied by <see cref="WithCaster"/>, <see cref="WithWear"/> and
+    /// <see cref="Context(IGearSkills)"/>. The judge never takes a pinned piece off and treats its slot as taken: the held caster's swap, the armour rule's replace and the wear pick's displacement answer None for it.
+    /// </summary>
+    public Func<uint, bool>? Pinned { get; init; }
+
+    /// <summary>True when <see cref="Pinned"/> names <paramref name="guid"/>.</summary>
+    /// <param name="guid">The piece.</param>
+    public bool IsPinned(uint guid) => Pinned?.Invoke(guid) == true;
+
+    /// <summary>The judge's why for a pinned piece in the way: "the worn 'Robe' 0x.. is pinned (policy): never taken off; 'Plate' not worn".</summary>
+    /// <param name="what">What the piece is to her ("worn", "held caster").</param>
+    /// <param name="name">The pinned piece's name.</param>
+    /// <param name="guid">The pinned piece.</param>
+    /// <param name="candidate">The candidate's name, or null when no one candidate is judged.</param>
+    /// <param name="never">What the pin forbids ("never taken off", "never swapped").</param>
+    public static string PinnedLine(string what, string name, uint guid, string? candidate, string never) =>
+        $"the {what} '{name}' 0x{guid:X8} is pinned (policy): {never}{(candidate is null ? string.Empty : $"; '{candidate}' not worn")}";
+
     /// <summary>The useful cantrips <paramref name="appraisal"/> casts, by name, in its order.</summary>
     public List<string> UsefulCantrips(Appraisal? appraisal) => GearScore.UsefulCantrips(appraisal, _useful, _spellName);
 
@@ -428,10 +461,31 @@ public sealed class SelfEquipJudge
     /// <param name="appraisal">The item's appraisal.</param>
     /// <param name="skills">The character's numbers.</param>
     /// <param name="met">Filled with the requirements met, for the log.</param>
-    public static string? WieldUnmet(Appraisal appraisal, IGearSkills skills, List<string>? met = null)
+    public static string? WieldUnmet(Appraisal appraisal, IGearSkills skills, List<string>? met = null) => Wield(appraisal, skills, out _, met, currentAttributes: false);
+
+    /// <summary>
+    /// M7 S5 B12 (the equip order's <c>cant-wield:&lt;req&gt;</c>): the first unmet wield requirement as ACE judges it, and its token by ACE's requirement type: <c>skill:&lt;id&gt;</c> (1, the current value), <c>raw-skill:&lt;id&gt;</c> (2, the
+    /// base), <c>attribute:&lt;id&gt;</c> (3, the current attribute: a buff she holds counts, <see cref="IGearSkills.CurrentAttribute"/>), <c>raw-attribute:&lt;id&gt;</c> (4), <c>vital:&lt;id&gt;</c> (5, the maximum), <c>raw-vital:&lt;id&gt;</c> (6,
+    /// its base), <c>level</c> (7) and <c>training:&lt;id&gt;</c> (8). Its words are <see cref="WieldUnmet(Appraisal, IGearSkills, List{string})"/>'s but for type 3, which that read takes raw. A requirement this code cannot read (an unread
+    /// skill or stat, a type it does not read: the <c>TODO(m5-self-equip-*)</c> words) is <c>unread</c>, never met, and the answer only when no requirement after it is read unmet. Null and no token when every one is met.
+    /// <para>Named apart from <see cref="WieldUnmet(Appraisal, IGearSkills, List{string})"/>, not as its overload: an overload would make the two unqualified references to it in <c>GearScore.cs</c> ambiguous (CS0419).</para>
+    /// </summary>
+    /// <param name="appraisal">The item's appraisal.</param>
+    /// <param name="skills">The character's numbers.</param>
+    /// <param name="token">The unmet requirement's token, or null when every one is met.</param>
+    /// <param name="met">Filled with the requirements met, for the log.</param>
+    public static string? WieldUnmetNamed(Appraisal appraisal, IGearSkills skills, out string? token, List<string>? met = null) => Wield(appraisal, skills, out token, met, currentAttributes: true);
+
+    /// <summary>The wield requirement's token when an unreadable requirement refuses it (the class's <c>TODO(m5-self-equip-*)</c> words).</summary>
+    public const string WieldUnread = "unread";
+
+    // ACE checks every requirement in turn and refuses at the first unmet one (CheckWieldRequirements): a requirement read unmet is that refusal wherever it stands, so an unread one is kept and the scan goes on.
+    private static string? Wield(Appraisal appraisal, IGearSkills skills, out string? token, List<string>? met, bool currentAttributes)
     {
+        token = null;
         ArgumentNullException.ThrowIfNull(appraisal);
         ArgumentNullException.ThrowIfNull(skills);
+        string? unread = null;
         foreach (var r in appraisal.WieldRequirements)
         {
             var skill = (uint)r.Skill;
@@ -442,11 +496,13 @@ public sealed class SelfEquipJudge
                     var value = r.Type == 1 ? skills.Current(skill) : skills.Base(skill);
                     if (value is null)
                     {
-                        return string.Create(CultureInfo.InvariantCulture, $"a wield requirement on skill {skill} ({(r.Type == 1 ? "current" : "base")} {r.Difficulty}) this code cannot read (TODO(m5-self-equip-skill-formula))");
+                        unread ??= string.Create(CultureInfo.InvariantCulture, $"a wield requirement on skill {skill} ({(r.Type == 1 ? "current" : "base")} {r.Difficulty}) this code cannot read (TODO(m5-self-equip-skill-formula))");
+                        break;
                     }
 
                     if (value < r.Difficulty)
                     {
+                        token = string.Create(CultureInfo.InvariantCulture, $"{(r.Type == 1 ? "skill" : "raw-skill")}:{skill}");
                         return string.Create(CultureInfo.InvariantCulture, $"wield: skill {skill} {(r.Type == 1 ? "current" : "base")} {value} < {r.Difficulty} ({WieldRefusal(SkillTooLow)})");
                     }
 
@@ -455,6 +511,7 @@ public sealed class SelfEquipJudge
                 case 7: // Level
                     if (skills.Level < r.Difficulty)
                     {
+                        token = "level";
                         return string.Create(CultureInfo.InvariantCulture, $"wield: level {skills.Level} < {r.Difficulty} ({WieldRefusal(LevelTooLow)})");
                     }
 
@@ -463,35 +520,41 @@ public sealed class SelfEquipJudge
                 case 8: // Training
                     if (skills.AdvancementClass(skill) < r.Difficulty)
                     {
+                        token = string.Create(CultureInfo.InvariantCulture, $"training:{skill}");
                         return string.Create(CultureInfo.InvariantCulture, $"wield: skill {skill} class {skills.AdvancementClass(skill)} < {r.Difficulty} ({WieldRefusal(SkillTooLow)})");
                     }
 
                     met?.Add(string.Create(CultureInfo.InvariantCulture, $"wield: skill {skill} class {skills.AdvancementClass(skill)} >= {r.Difficulty}"));
                     break;
-                case 3: // Attrib: ACE reads the current attribute; the raw one read here is its floor (a buff only raises it), so a limit met here is met there
+                case 3: // Attrib: ACE reads attribute.Current; the autopilot's read takes the raw one, its floor (a buff only raises it), so a limit met there is met at the wield
                 case 4: // RawAttrib: the base
                 case 5: // SecondaryAttrib: the vital's maximum
                 case 6: // RawSecondaryAttrib: the vital's base; the maximum read here has the enchantments in, so a buffed maximum may pass here and be refused at the wield (ACE is the authority there)
-                    var stat = r.Type <= 4 ? skills.Attribute(skill) : skills.VitalMax(skill);
-                    var what = WieldStatName(r.Type, skill);
+                    var current = r.Type == 3 && currentAttributes;
+                    var stat = current ? skills.CurrentAttribute(skill) : r.Type <= 4 ? skills.Attribute(skill) : skills.VitalMax(skill);
+                    var what = WieldStatName(r.Type, skill, current);
                     if (stat is null)
                     {
-                        return string.Create(CultureInfo.InvariantCulture, $"a wield requirement on {what} ({r.Difficulty}) the read model does not hold (TODO(m5-self-equip-wield-type))");
+                        unread ??= string.Create(CultureInfo.InvariantCulture, $"a wield requirement on {what} ({r.Difficulty}) the read model does not hold (TODO(m5-self-equip-wield-type))");
+                        break;
                     }
 
                     if (stat < r.Difficulty)
                     {
+                        token = string.Create(CultureInfo.InvariantCulture, $"{(r.Type switch { 3 => "attribute", 4 => "raw-attribute", 5 => "vital", _ => "raw-vital" })}:{skill}");
                         return string.Create(CultureInfo.InvariantCulture, $"wield: {what} {stat} < {r.Difficulty} ({WieldRefusal(SkillTooLow)})");
                     }
 
                     met?.Add(string.Create(CultureInfo.InvariantCulture, $"wield: {what} {stat} >= {r.Difficulty}"));
                     break;
                 default:
-                    return string.Create(CultureInfo.InvariantCulture, $"a wield requirement of type {r.Type} (skill {r.Skill}, {r.Difficulty}) this code does not read (TODO(m5-self-equip-wield-type))");
+                    unread ??= string.Create(CultureInfo.InvariantCulture, $"a wield requirement of type {r.Type} (skill {r.Skill}, {r.Difficulty}) this code does not read (TODO(m5-self-equip-wield-type))");
+                    break;
             }
         }
 
-        return null;
+        token = unread is null ? null : WieldUnread;
+        return unread;
     }
 
     /// <summary>
@@ -684,9 +747,9 @@ public sealed class SelfEquipJudge
     };
 
     /// <summary>M6 2 a: what a wield requirement of type 3 to 6 names (ACE <c>CheckWieldRequirement</c>, Player_Inventory.cs:2147-2178 @95ef426d), as the log prints it.</summary>
-    private static string WieldStatName(int type, uint stat) => type switch
+    private static string WieldStatName(int type, uint stat, bool current) => type switch
     {
-        3 => AttributeName(stat) + " (current, read raw)",
+        3 => AttributeName(stat) + (current ? " (current)" : " (current, read raw)"),
         4 => AttributeName(stat) + " (base)",
         5 => VitalName(stat) + " (maximum)",
         _ => VitalName(stat) + " (base, read as the maximum)",
@@ -730,6 +793,11 @@ public sealed class SelfEquipJudge
     private SelfEquipChoice JudgeCaster(GearCandidate candidate, Appraisal appraisal, IReadOnlyList<WornPiece> worn, IGearSkills skills)
     {
         var held = worn.FirstOrDefault(w => (w.Location & Held) != 0 && (w.ItemType & CasterType) != 0);
+        if (held is not null && IsPinned(held.Guid))
+        {
+            return new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, PinnedLine("held caster", held.Name, held.Guid, candidate.Name, "never swapped"));
+        }
+
         var context = Context(skills, worn);
         var score = GearScore.Caster(candidate.Guid, candidate.Name, appraisal, context);
         var heldScore = held?.Appraisal is { IsNotFound: false } ha ? GearScore.Caster(held.Guid, held.Name, ha, context) : null;
@@ -803,6 +871,12 @@ public sealed class SelfEquipJudge
         ArgumentNullException.ThrowIfNull(skills);
         var context = Context(skills, worn);
         var wielded = worn.FirstOrDefault(w => (w.Location & Held) != 0 && (w.ItemType & CasterType) != 0);
+        if (wielded is not null && IsPinned(wielded.Guid))
+        {
+            why = "gear: caster pick: " + PinnedLine("held caster", wielded.Name, wielded.Guid, null, "never swapped");
+            return null;
+        }
+
         var wieldedScore = wielded?.Appraisal is { IsNotFound: false } wa ? GearScore.Caster(wielded.Guid, wielded.Name, wa, context) : null;
         GearCandidate? best = null;
         GearScoreResult? bestScore = null;
@@ -1026,15 +1100,24 @@ public sealed class SelfEquipJudge
         // is judged on the armour it gives with its spells off, and taken off it is kept (the keep lists never asked whether she can activate it)
         var onBody = context.GreatOn(piece.Guid, piece.Appraisal);
         var dead = onBody.Kind == GreatOnBodyKind.Never;
+        // a pin keeps the piece on as well; when a guard holds too, the guard's words come first (docs/instructions.md section 4, "Pins and keeps")
+        var pinned = IsPinned(piece.Guid);
+        var andPinned = pinned ? ", and it is pinned (policy): never taken off" : string.Empty;
         if (!dead && UsefulCantrips(piece.Appraisal) is { Count: > 0 } kept)
         {
-            return new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, $"no useful cantrip; the worn '{piece.Name}' 0x{piece.Guid:X8} casts {string.Join(", ", kept)}: kept; {score}");
+            return new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, $"no useful cantrip; the worn '{piece.Name}' 0x{piece.Guid:X8} casts {string.Join(", ", kept)}: kept{andPinned}; {score}");
         }
 
-        if (onBody.HoldsSlot && context.GreatOn(candidate.Guid, candidate.Appraisal) is { HoldsSlot: false } own)
+        if (GreatOnBody.KeepsOn(piece, onBody, context.GreatOn(candidate.Guid, candidate.Appraisal)) is { } keptOn)
         {
-            // M6 16 E5e2: the names of the keep-aside list are not every great cantrip useful to her (a Major Strength is on no list): the owner's rule is asked of the piece itself
-            return new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, $"no useful cantrip; the worn '{piece.Name}' 0x{piece.Guid:X8} casts a great cantrip useful to her and {GreatOnBody.CastsNone(own)}: never taken off for it; {score}");
+            // M6 16 E5e2: the names of the keep-aside list are not every great cantrip useful to her (a Major Strength is on no list): the owner's rule is asked of the piece itself. M6 sprint (m6-gear-lore): the guards'
+            // one rule, the wear pick's (a working great cantrip is never put out for a piece whose own cannot light now)
+            return new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, $"no useful cantrip; {keptOn}{andPinned}; {score}");
+        }
+
+        if (pinned)
+        {
+            return new SelfEquipChoice(SelfEquipKind.None, candidate.Guid, candidate.Name, 0, 0, $"no useful cantrip; {PinnedLine("worn", piece.Name, piece.Guid, candidate.Name, "never taken off")}; {score}");
         }
 
         var wornScore = GearScore.Of(piece, context); // M6 16 E5e5: a worn piece whose spells cannot light is scored on the armour it gives, never 0 (GearScore.Armour)

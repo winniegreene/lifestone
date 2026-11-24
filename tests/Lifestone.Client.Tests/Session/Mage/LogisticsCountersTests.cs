@@ -181,9 +181,13 @@ public sealed partial class LogisticsCountersTests
         Assert.True(checkedLines >= 2, "each dungeon restocks at least its tapers and its potions");
     }
 
+    /// <summary>
+    /// The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): a line one under its stop line stops nothing. It is named under its stop line (<see cref="LogisticsCounters.UnderStop"/>),
+    /// and a line a home vendor sells calls the trip; a carried line calls none.
+    /// </summary>
     [Theory]
     [MemberData(nameof(Dungeons))]
-    public void A_line_one_under_its_stop_line_is_a_stop_that_outranks_a_trip(string key)
+    public void A_line_one_under_its_stop_line_stops_nothing_is_named_and_calls_a_trip_when_sold_at_home(string key)
     {
         var ground = Ground(key);
         var counters = new LogisticsCounters(ground);
@@ -193,22 +197,20 @@ public sealed partial class LogisticsCountersTests
             var line = counters.LineAt(i);
             if (line.StopUnder == 0)
             {
-                continue; // a line with no stop line never stops (the Mana Potions)
+                continue; // a line with no stop line (the Mana Potions)
             }
 
             checkedLines++;
             var held = line.StopUnder - 1;
             var verdict = counters.Check(new Pack(With(ground, line.Wcid, held)).State);
 
-            Assert.Equal(LogisticsKind.Stop, verdict.Kind);
-            Assert.Equal(LogisticsCause.StockStop, verdict.Cause);
-            Assert.Equal(line, verdict.Line);
-            Assert.Equal((held, line.StopUnder), (verdict.Held, verdict.Threshold));
-            Assert.Equal(counters.IsCarried(i), verdict.Carried);
-            Assert.StartsWith($"{line.Name}: {held} held, under its stop line {line.StopUnder}", verdict.Reason, StringComparison.Ordinal);
-            Assert.Equal("stop:" + line.Name, verdict.Trigger);
-            Assert.False(verdict.IsTrip);
-            Assert.True(verdict.IsStop);
+            Assert.False(verdict.IsStop);
+            Assert.Contains($"{line.Name}: {held} held, under its stop line {line.StopUnder}", counters.UnderStop, StringComparison.Ordinal);
+            if (!counters.IsCarried(i))
+            {
+                Assert.Equal((LogisticsKind.Trip, LogisticsCause.StockLow), (verdict.Kind, verdict.Cause));
+                Assert.Equal(line, verdict.Line);
+            }
         }
 
         Assert.True(checkedLines >= 3, "tapers and both scarabs have stop lines");
@@ -287,7 +289,7 @@ public sealed partial class LogisticsCountersTests
     }
 
     [Fact]
-    public void A_stop_outranks_a_stock_trip_and_a_stock_trip_outranks_the_burden_trip_and_the_first_line_is_named()
+    public void A_stock_trip_outranks_the_burden_trip_the_first_line_is_named_and_a_carried_line_under_its_stop_line_is_named_apart()
     {
         var ground = Ground("black-spawn-den-aluvian");
         var counters = new LogisticsCounters(ground);
@@ -303,13 +305,14 @@ public sealed partial class LogisticsCountersTests
         Assert.Equal(LogisticsCause.StockLow, tripAndBurden.Cause);
         Assert.Equal(potion, tripAndBurden.Line);
 
-        // A scarab stop beside a taper trip and a burden trip: the stop is named.
+        // A carried scarab under its stop line beside a taper trip and a burden trip: the taper's trip, the scarab named under its stop line (no stop since the owner's ruling of 2026-11-24).
         var counts = Stocked(ground);
         counts[stock.ToList().IndexOf(taper)] = (taper.Wcid, (uint)(taper.TripUnder - 1));
         counts[stock.ToList().IndexOf(scarab)] = (scarab.Wcid, (uint)(scarab.StopUnder - 1));
         var all = counters.Check(new Pack(counts, burden: overLoad).State);
-        Assert.Equal(LogisticsKind.Stop, all.Kind);
-        Assert.Equal(scarab, all.Line);
+        Assert.Equal(LogisticsKind.Trip, all.Kind);
+        Assert.Equal(taper, all.Line);
+        Assert.Contains(scarab.Name + ": ", counters.UnderStop, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -352,9 +355,10 @@ public sealed partial class LogisticsCountersTests
         Assert.Equal(2, settling.Held);
         Assert.Equal("2 held items have no description yet", settling.Reason);
 
-        // Described and empty: every line is at 0, which is under the stop lines (a real stop, not a guess).
+        // Described and empty: every line is at 0, under the stop lines: named, and a trip (no stop: a missing supply never stops the climb).
         var empty = counters.Check(new Pack([]).State);
-        Assert.Equal(LogisticsKind.Stop, empty.Kind);
+        Assert.Equal(LogisticsKind.Trip, empty.Kind);
+        Assert.NotNull(counters.UnderStop);
     }
 
     [Fact]
@@ -380,11 +384,11 @@ public sealed partial class LogisticsCountersTests
         {
             new Pack(Stocked(ground), burden: 100).State, // none
             new Pack(With(ground, stock[0].Wcid, stock[0].TripUnder - 1)).State, // a trip
-            new Pack(With(ground, stock[0].Wcid, stock[0].StopUnder - 1)).State, // a stop
+            new Pack(With(ground, stock[0].Wcid, stock[0].StopUnder - 1)).State, // under its stop line: a trip
             new Pack(Stocked(ground), burden: (uint)((long)capacity * (LoadLine(ground) + 1) / 100)).State, // the burden
             new Pack([], describe: false).State, // unread
         };
-        var kinds = new[] { LogisticsKind.None, LogisticsKind.Trip, LogisticsKind.Stop, LogisticsKind.Trip, LogisticsKind.Unread };
+        var kinds = new[] { LogisticsKind.None, LogisticsKind.Trip, LogisticsKind.Trip, LogisticsKind.Trip, LogisticsKind.Unread };
         for (var s = 0; s < states.Length; s++)
         {
             Assert.Equal(kinds[s], counters.Check(states[s]).Kind); // warms every path

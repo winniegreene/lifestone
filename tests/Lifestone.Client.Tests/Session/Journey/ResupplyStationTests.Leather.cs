@@ -241,6 +241,26 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
+    public void A_pinned_robe_holds_the_leather_swap_by_name_and_the_trip_goes_on() => WithPackMemory(() =>
+    {
+        // The state of the purse that pays (the swap is made without the pin); the robe is pinned (docs/instructions.md section 4, "Pins and keeps")
+        var f = new FloorHome(coins: 10_000, notes: false);
+        PlaceSmith(f.Home);
+        f.OwnSpareWand();
+        f.Home.Own("Leather Boots", 115, ClothingType, 1_100);
+        Lifestone.Client.Session.Quartermaster.Wardrobe.For(f.Home.Vendor.State).StatePins(new HashSet<uint> { f.Robe }, 1);
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+
+        Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
+
+        Assert.Equal("pinned", run.Leather);
+        Assert.True(f.Home.Logged($"leather-pinned: the leather swap waits: 'Pathwarden Robe' 0x{f.Robe:X8} is pinned"));
+        Assert.Equal(f.Robe, f.Inventory.EquippedAt(0x7F00)); // the robe stays on
+        Assert.DoesNotContain(f.Home.Lines, l => l.Contains("leather: swap: check before", StringComparison.Ordinal));
+        Assert.Null(run.Failure);
+    });
+
+    [Fact]
     public void M6_14_a_trip_with_no_gear_phase_plans_no_leather_and_says_nothing_of_it()
     {
         // The den's mage on a plain supply trip (no gear phase), a rich purse, a vendor robe: nothing of the set, not a line (the rule on who wears what is LeatherSetTests').

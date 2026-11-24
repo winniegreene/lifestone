@@ -17,7 +17,7 @@ public sealed partial class ResupplyRun
     private long _waitingScrollCoin;
     private int _leatherKept;
 
-    /// <summary>The trip's word on the leather swap: <c>n/a</c> (not this character's, or not this kind of trip), <c>purse</c> (held back), <c>due</c> (bought this trip), <c>wear</c> (every piece was held), then <c>worn</c> or <c>failed</c> after the swap.</summary>
+    /// <summary>The trip's word on the leather swap: <c>n/a</c> (not this character's, or not this kind of trip), <c>purse</c> (held back), <c>due</c> (bought this trip), <c>wear</c> (every piece was held), then <c>worn</c> or <c>failed</c> after the swap, or <c>pinned</c> (the robe is pinned: no swap).</summary>
     public string Leather { get; private set; } = "n/a";
 
     /// <summary>The weenie classes she wears, and those she wears or carries (the main pack and the side packs).</summary>
@@ -184,6 +184,14 @@ public sealed partial class ResupplyRun
             }
 
             chosen.Add((piece, guid, item.Name, item.Weenie.ValidLocations ?? piece.Locations));
+        }
+
+        if (Wardrobe.For(S.State).IsPinned(robe.Entry.Guid))
+        {
+            // the swap's one take-off is the robe; a pinned robe is never taken off (docs/instructions.md section 4, "Pins and keeps"), and the trip goes on
+            Leather = "pinned";
+            Log(Text($"leather-pinned: the leather swap waits: '{robe.Object.Name}' 0x{robe.Entry.Guid:X8} is pinned"));
+            yield break;
         }
 
         if (PackView.MainPackFree(S.State) <= 0)

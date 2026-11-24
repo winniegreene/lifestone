@@ -8,7 +8,7 @@ namespace Lifestone.Client.Tests.Session.Vitals;
 /// <summary>M6 7 AB: the rule of the rest before the next pull (pure) and the data it reads (the profile's <c>fight</c> section). The numbers are r3d's at level 10.</summary>
 public sealed class PullRestRuleTests
 {
-    private static readonly GroundPullRest Burrow = new(60, 70, 90, RestPosture.Sit, 24);
+    private static readonly GroundPullRest Burrow = new(60, 70, 90, 24);
 
     private static readonly DanceLevel PressI = new(1676, 10, 1, BuffStatMods.TransferOf(1676)!.Value);
 
@@ -26,7 +26,7 @@ public sealed class PullRestRuleTests
         Assert.Equal(0, Press(50, 50, out var net));
         Assert.Equal(12, net, 1);
         Assert.Equal(0, Press(50, 45, out _)); // 0.9 of the bar
-        Assert.Equal(-1, Press(50, 44, out _)); // she sits on
+        Assert.Equal(-1, Press(50, 44, out _)); // she waits on
         Assert.Equal(-1, Press(9, 50, out _)); // no press lands
         Assert.Equal(-1, Press(120, 50, out _)); // the rest's top
     }
@@ -66,7 +66,7 @@ public sealed class PullRestRuleTests
     public void The_floors_are_shares_of_the_maximum(uint mana, uint health, bool wanted) => Assert.Equal(wanted, Decide(mana, health).Wanted);
 
     [Fact]
-    public void Health_short_alone_rests_by_the_postures_rate_and_keeps_the_mana_it_has()
+    public void Health_short_alone_waits_by_the_standing_rate_and_keeps_the_mana_it_has()
     {
         var plan = Decide(133, 22);
 
@@ -74,7 +74,7 @@ public sealed class PullRestRuleTests
         Assert.Equal(133u, plan.ManaTarget);
         Assert.Equal(40u, plan.HealthTarget);
         Assert.Equal("health 22/44 under 70%", plan.Why);
-        Assert.Equal((18 / (0.06 * 2.5) * 1.5) + 30, plan.BoundSeconds, 3); // sitting: 0.15 health a second
+        Assert.Equal((18 / 0.06 * 1.5) + 30, plan.BoundSeconds, 3); // standing in peace: HealthRate 0.3 a 5 s heartbeat (weenie 1), stance factor 1 (Creature_Vitals.cs:227-228 @95ef426d)
     }
 
     [Fact]
@@ -103,23 +103,35 @@ public sealed class PullRestRuleTests
         Assert.Equal(Decide(57, 44).BoundSeconds, Decide(57, 44, rate: 0).BoundSeconds, 3); // no rate: the seed
     }
 
+    [Fact]
+    public void A_stamina_rest_is_bounded_by_the_standing_rate_and_no_posture_shortens_it()
+    {
+        var plan = PullRestRule.Decide(new PullRestInput(133, 133, 44, 44, Burrow with { StaminaPercent = 50 }, PullRestRule.SeedManaPerSecond, 10, 100));
+
+        Assert.True(plan.Wanted);
+        Assert.Equal(90u, plan.StaminaTarget);
+        Assert.Equal((80 / 0.6 * 1.5) + 30, plan.BoundSeconds, 3); // standing in peace: StaminaRate 3 a 5 s heartbeat (weenie 1), stance factor 1
+        Assert.Equal(0.6, PullRestRule.StaminaPerSecondAtOne, 3);
+        Assert.Equal(0.06, PullRestRule.HealthPerSecondAtOne, 3);
+    }
+
     [Theory]
     [InlineData(RestPosture.Stand, 1.0)]
     [InlineData(RestPosture.Sit, 2.5)]
     [InlineData(RestPosture.Lie, 3.0)]
-    public void The_stance_factors_are_aces(RestPosture posture, double factor) => Assert.Equal(factor, PullRestRule.HealthStance(posture));
+    public void The_vitals_keepers_stance_factors_are_aces(RestPosture posture, double factor) => Assert.Equal(factor, PullRestRule.HealthStance(posture));
 
     [Theory]
     [InlineData("tusker-burrow", 60, 70, 90, 0, 100)] // M6 7 AR: the full bar, as the Lodge
     [InlineData("tusker-lodge", 50, 70, 90, 0, 100)]
     [InlineData("holtburg-outskirts", 20, 0, 80, 30, 0)]
-    public void The_low_grounds_carry_the_rule_as_data_and_she_lies_down_M6_7_AN(string ground, int mana, int health, int until, int stamina, int full)
+    public void The_low_grounds_carry_the_rule_as_data_M6_7_AN(string ground, int mana, int health, int until, int stamina, int full)
     {
         var rule = GroundCatalog.Get(ground).PullRest;
 
         Assert.NotNull(rule);
         var line = full > 0 ? 75 : 0; // M6 8 (the owner, 2026-11-11): the dungeons' potion line: no potion at 75% mana or over, and stamina 15% in the bar's place; the outskirts keep their own floors
-        Assert.Equal(new GroundPullRest(mana, health, until, RestPosture.Lie, 24, stamina, full, Potions: true, PotionManaPercent: line, PotionStaminaPercent: full > 0 ? 15 : 0), rule); // M6 8: a held Mana Potion is drunk before a rest for mana
+        Assert.Equal(new GroundPullRest(mana, health, until, 24, stamina, full, Potions: true, PotionManaPercent: line, PotionStaminaPercent: full > 0 ? 15 : 0), rule); // M6 8: a held Mana Potion is drunk before a rest for mana
     }
 
     [Theory]
@@ -128,9 +140,12 @@ public sealed class PullRestRuleTests
     public void A_ground_without_the_fields_has_no_rule(string ground) => Assert.Null(GroundCatalog.Get(ground).PullRest);
 
     [Theory]
-    [InlineData("\"pull_mana_percent\": 60, \"pull_rest_until_percent\": 50, \"pull_rest_posture\": \"sit\", \"pull_aggro_metres\": 24", "pull_rest_until_percent")]
+    [InlineData("\"pull_mana_percent\": 60, \"pull_rest_until_percent\": 50, \"pull_aggro_metres\": 24", "pull_rest_until_percent")]
+    [InlineData("\"pull_mana_percent\": 60, \"pull_aggro_metres\": 24", "pull_rest_until_percent")]
+    [InlineData("\"pull_mana_percent\": 60, \"pull_rest_until_percent\": 90, \"pull_rest_posture\": \"lie\", \"pull_aggro_metres\": 24", "pull_rest_posture")] // she never sits or lies down to recharge (the owner, 2026-11-23): a posture is no field
+    [InlineData("\"pull_mana_percent\": 60, \"pull_rest_until_percent\": 90, \"pull_rest_posture\": \"sit\", \"pull_aggro_metres\": 24", "pull_rest_posture")]
     [InlineData("\"pull_mana_percent\": 60, \"pull_rest_until_percent\": 90, \"pull_rest_posture\": \"crouch\", \"pull_aggro_metres\": 24", "pull_rest_posture")]
-    [InlineData("\"pull_mana_percent\": 60, \"pull_rest_posture\": \"sit\", \"pull_aggro_metres\": 24", "pull_rest_until_percent")]
+    [InlineData("\"pull_mana_percent\": 60, \"pull_rest_until_percent\": 90, \"pull_rest_posture\": \"stand\", \"pull_aggro_metres\": 24", "pull_rest_posture")]
     public void A_bad_rule_fails_at_load_naming_the_field(string fields, string named)
     {
         var json = GroundCatalogJson.BurrowWithFight("\"retreat_health_percent\": 0, " + fields);

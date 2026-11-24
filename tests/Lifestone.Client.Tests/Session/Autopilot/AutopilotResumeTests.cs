@@ -711,6 +711,36 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
         Assert.Contains(w3.Lines, l => l.StartsWith("checkpoint: read: resuming", StringComparison.Ordinal));
     }
 
+    /// <summary>The run-speed rule's walking record (its seconds, the same at the rate walked, the window) is read back from the checkpoint at a restart; a file written before it carries none, and its seconds stay out of the window.</summary>
+    [Fact]
+    public void The_run_speed_rules_walking_record_is_read_back_at_a_restart_and_an_older_file_brings_none()
+    {
+        var store = new MemoryCheckpointStore();
+        var w = new ApWorld(Den, output);
+        var first = w.Autopilot(new AutopilotOptions(), store);
+        w.Run(first, a => InFight(a, 1));
+        var root = System.Text.Json.Nodes.JsonNode.Parse(store.Json!)!.AsObject();
+        root["walkSeconds"] = 6_549.0; // sprint run 15's done line, at a mean rate of 1.9167
+        root["walkRatedSeconds"] = 12_552.5;
+        root["walkWindowSeconds"] = 25_594.0;
+        store.Json = root.ToJsonString();
+
+        var w2 = new ApWorld(Den, output);
+        var second = w2.Autopilot(new AutopilotOptions(), store);
+        w2.Run(second, a => InFight(a, 1));
+        Assert.Contains(w2.Lines, l => l.StartsWith("checkpoint: read: resuming", StringComparison.Ordinal));
+        Assert.Equal((6_549.0, 12_552.5, 25_594.0), second.WalkRecordClosed);
+
+        root.Remove("walkSeconds");
+        root.Remove("walkRatedSeconds");
+        root.Remove("walkWindowSeconds");
+        store.Json = root.ToJsonString();
+        var w3 = new ApWorld(Den, output);
+        var third = w3.Autopilot(new AutopilotOptions(), store);
+        w3.Run(third, a => InFight(a, 1));
+        Assert.Equal((0.0, 0.0, 0.0), third.WalkRecordClosed);
+    }
+
     private static AutopilotCheckpoint Stored(MemoryCheckpointStore store, string runTag) =>
         AutopilotCheckpoint.Parse(store.Json!, "BSD Mage", out var why, runTag: runTag) ?? throw new InvalidOperationException("the stored checkpoint does not parse: " + why);
 

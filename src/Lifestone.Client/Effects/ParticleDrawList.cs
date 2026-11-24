@@ -120,6 +120,12 @@ public sealed class ParticleDrawList
     /// </summary>
     public float DegradeBias { get; set; } = DegradeSelector.SteadyStateBias;
 
+    /// <summary>Retail <c>Render::s_rDegradeDistance</c> (the Config tab's degrade distance), subtracted before every level is chosen.</summary>
+    public float DegradeDistance { get; set; } = DegradeSelector.DefaultDegradeDistance;
+
+    /// <summary>The bias of the relation threshold alone (<c>Render::deg_mul</c>, which the player's bias never changes); <see cref="DegradeBias"/> when null.</summary>
+    public float? ObjectBias { get; set; }
+
     /// <summary>Batches that have at least one draw, in first-use order.</summary>
     public IReadOnlyList<ParticleBatch> Batches => _active;
 
@@ -146,7 +152,7 @@ public sealed class ParticleDrawList
     {
         ArgumentNullException.ThrowIfNull(effects);
         ArgumentNullException.ThrowIfNull(models);
-        var objectThreshold = DegradeSelector.ParticleDegradeDistance(DegradeBias);
+        var objectThreshold = DegradeSelector.ParticleDegradeDistance(ObjectBias ?? DegradeBias);
         var emitters = effects.Particles.Emitters;
         for (var e = 0; e < emitters.Count; e++)
         {
@@ -197,7 +203,7 @@ public sealed class ParticleDrawList
         }
 
         var relation = objectRelation ?? DrawFrameRules.PartRelation(viewer, partFrame, new Vector3(scale), model.SortCenter);
-        var (_, gfxObjId, mode) = DrawFrameRules.SelectLevel(model.Chain, relation.Distance, scale, bias: DegradeBias);
+        var (_, gfxObjId, mode) = DrawFrameRules.SelectLevel(model.Chain, relation.Distance, scale, bias: DegradeBias, degradeDistance: DegradeDistance);
         if (gfxObjId == 0)
         {
             _outOfRange++;

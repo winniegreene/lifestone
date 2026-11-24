@@ -1182,6 +1182,25 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Grounds))]
+    public void A_pinned_caster_in_the_hands_is_never_taken_off_for_the_kits_wand(string ground)
+    {
+        // The state of the rearm above, with the rearm's caster pinned (docs/instructions.md section 4, "Pins and keeps"): the kit's wand line meets the pin and leaves the wand in the pack
+        const uint OtherCaster = 12748;
+        var rig = Died(ground, r => r.Facts.SetPortalTie(ground, PortalTie.Tied), spareWcid: OtherCaster);
+        Lifestone.Client.Session.Quartermaster.Wardrobe.For(rig.R.H.State).StatePins(new HashSet<uint> { HandlerRig.SpareGuid }, 1);
+        var handler = Begun(rig);
+
+        var status = rig.Run(handler);
+        Dump(rig, handler);
+
+        Assert.NotEqual(ScenarioStatus.Running, status);
+        Assert.Empty(rig.Unwields); // without the pin the rearm's caster goes to the pack first (the test above)
+        Assert.Equal(HandlerRig.SpareGuid, rig.R.H.State.Self.Inventory.EquippedAt(SelfEquipJudge.Held));
+        Assert.Contains(rig.Log.Entries, e => e.Message.Contains($"0x{HandlerRig.SpareGuid:X8} holds the wand's slot and is pinned (policy): never taken off;", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(Grounds))]
     public void M5_3_F5_4b_with_no_caster_in_the_pack_one_vendor_visit_buys_one_wand_wields_it_and_the_rebuff_and_the_recall_run(string ground)
     {
         const int Purse = 1_000_000;
@@ -2520,6 +2539,35 @@ public sealed class DeathHandlerTests(ITestOutputHelper output)
         Assert.Equal(DeathCorpse.Partial, handler.Corpse);
         Assert.True(rig.R.H.State.Self.Inventory.Find(0x80000200).Held, "the item is in the pack");
         Assert.Contains(" corpse_recovered=partial ", handler.Fields, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// M6 sprint (m6-loot-close-after-pickup; the fight's put-off met it live, run 12 2026-11-21 20:06:15.982 UTC): the abort above closed the corpse at once while the pick-up was in flight; ACE then looks the item up in a closed corpse
+    /// and answers "Source item not found!". The close now waits for the pick-up's 0022 (the drain's own bound), then goes and is answered.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Grounds))]
+    public void M6_sprint_an_abort_with_a_pick_up_in_flight_closes_the_corpse_only_after_its_0022_lands(string ground)
+    {
+        var rig = Died(ground, r =>
+        {
+            r.Facts.SetPortalTie(ground, PortalTie.Tied);
+            r.PickUpDelay = 12; // the first pick-up is still in flight when the trip's time runs out
+        });
+        var handler = Begun(rig, new DeathOptions { Facts = rig.Facts, AbortSeconds = 6 });
+        var closedInFlight = false;
+        bool Closed() => rig.R.H.Net.Sends.Any(s => s.Kind == FakeSendKind.NoLongerViewingContents && s.Guid == rig.CorpseGuid);
+
+        var status = RunWith(rig, handler, () => closedInFlight |= Closed() && !rig.R.H.State.Self.Inventory.Find(0x80000200).Held);
+        Dump(rig, handler);
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.Equal("trip-over-6s", handler.TripAbort);
+        Assert.False(closedInFlight, "no close went while the pick-up was in flight");
+        Assert.True(Closed(), "the corpse is closed once the pick-up has landed");
+        Assert.Equal(1, handler.ItemsBack);
+        Assert.Contains(rig.Log.Entries, e => e.Message.Contains($"handler: the close of the corpse 0x{rig.CorpseGuid:X8} waits for the pick-up in flight to land (m6-loot-close-after-pickup)", StringComparison.Ordinal));
+        Assert.Contains(rig.Log.Entries, e => e.Message.Contains($"handler: the pick-up in flight from the corpse 0x{rig.CorpseGuid:X8} has landed (", StringComparison.Ordinal) && e.Message.Contains("the corpse is closed now (m6-loot-close-after-pickup)", StringComparison.Ordinal));
     }
 
     // ------------------------------------------------------------------------------------------------ M6 6 C1: death at a low rung

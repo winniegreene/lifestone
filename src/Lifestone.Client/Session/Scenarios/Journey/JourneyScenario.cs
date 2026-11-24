@@ -713,14 +713,20 @@ public sealed class JourneyScenario : IScenario, IDisposable
     private ScenarioStatus EndStation(IGameSessionView session, bool ok, string? why, string fields, double seconds, double? now = null)
     {
         var name = _spec!.Name;
-        Emit(_verdict.Add(new JourneyStationResult(name, ok, seconds, fields, ok ? null : why)));
+        var wentOn = !ok && _spec.GoesOn;
+        if (wentOn)
+        {
+            _log.Warn(JourneyVerdict.LogCategory, $"journey station={name} failed ({JourneyVerdict.Token(why ?? "failed")}): its plan goes on from a failure here (StationSpec.GoesOn); the stations after it run");
+        }
+
+        Emit(_verdict.Add(new JourneyStationResult(name, ok, seconds, fields, ok ? null : why, WentOn: wentOn)));
         _context.Observer.StationEnded(name, ok, now ?? _clock);
         if (string.Equals(_spec.Kind, StationKinds.BuildVerify, StringComparison.Ordinal))
         {
             MarkVerbs(session, "the end of " + name); // the build's grants are build time (spec 5.6)
         }
 
-        if (ok)
+        if (ok || wentOn)
         {
             return BeginStation(session, _index + 1);
         }

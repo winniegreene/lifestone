@@ -34,6 +34,8 @@ public sealed partial class FightScenario
         private readonly HashSet<(uint Guid, RelightKind Kind)> _leftOnSaid = []; // M6 16 E5e4: the "left on" line, once a piece and case a run
         private readonly Dictionary<uint, WornPiece> _leftOff = []; // M6 16 E5e4: the pieces a swap could not put back on (named: gear-left-off): put on again at each corpse until they are worn
         private double _putBackTriedAt = double.NaN; // the corpse (by its start) whose recovery was tried: one put-back a corpse
+        private readonly HashSet<uint> _unlit = []; // M6 sprint (m6-gear-lore): the pieces whose field wield left their spells off and was undone: not replaced with again this run
+        private readonly HashSet<uint> _unlitSaid = [];
         private Func<uint, Lifestone.Data.Magic.SpellInfo?>? _spellRow;
 
         /// <summary>One replace (or re-wield) in hand: the pieces off one by one to a pack with a free slot, the piece on, its spells looked for; a refused wield puts every old piece back.</summary>
@@ -53,7 +55,13 @@ public sealed partial class FightScenario
 
             public List<WornPiece> OffDone { get; } = [];
 
-            public int Phase { get; set; } // 0..Olds.Count-1: taking off; Olds.Count: on; Olds.Count + 1: the light; Olds.Count + 2: put back
+            public int Phase { get; set; } // 0..Olds.Count-1: taking off; Olds.Count: on; Olds.Count + 1: the light; Olds.Count + 2: put back; Olds.Count + 3: the new piece off again (the unlit recovery)
+
+            /// <summary>M6 sprint (<c>m6-gear-lore</c>): the displaced pieces lit on her at the check before (<see cref="WearScore.LitOn"/>): what the check after weighs an unlit new piece against.</summary>
+            public IReadOnlySet<uint> OldsLit { get; init; } = new HashSet<uint>();
+
+            /// <summary>M6 sprint (<c>m6-gear-lore</c>): true once the check after read the new piece unlit and an old piece was lit: the new piece comes off and the old ones go back on (named: gear-unlit-put-back).</summary>
+            public bool Undo { get; set; }
 
             public int BackIndex { get; set; }
 
@@ -116,9 +124,10 @@ public sealed partial class FightScenario
                 return false;
             }
 
-            _swap = new GearSwap(choice, olds, pack, packWhy, relight, clock) { PhaseStart = clock };
+            var oldsLit = olds.Where(o => WearScore.LitOn(state.Self.Qualities, o.Guid)).Select(o => o.Guid).ToHashSet(); // M6 sprint (m6-gear-lore): read now, before ACE takes their spells off with them
+            _swap = new GearSwap(choice, olds, pack, packWhy, relight, clock) { PhaseStart = clock, OldsLit = oldsLit };
             why = string.Empty;
-            log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: gear: {_swap.Name}: check before: no attacker on her; worn {string.Join(", ", olds.Select(o => $"'{o.Name}' 0x{o.Guid:X8} at 0x{o.Location:X}"))}; '{choice.Name}' 0x{choice.Guid:X8} {(relight ? "is worn with its spells off" : "in her pack")}; off to {packWhy}; {SelfLine(state)}"));
+            log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: gear: {_swap.Name}: check before: no attacker on her; worn {string.Join(", ", olds.Select(o => $"'{o.Name}' 0x{o.Guid:X8} at 0x{o.Location:X}{(oldsLit.Contains(o.Guid) ? " (lit on her)" : string.Empty)}"))}; '{choice.Name}' 0x{choice.Guid:X8} {(relight ? "is worn with its spells off" : "in her pack")}; off to {packWhy}; {SelfLine(state)}"));
             return true;
         }
 
@@ -172,6 +181,23 @@ public sealed partial class FightScenario
                         }
 
                         s.Phase = s.Olds.Count + 2;
+                    }
+                }
+                else if (s.Phase == s.Olds.Count + 3)
+                {
+                    // M6 sprint (m6-gear-lore): the unlit recovery's take-off of the new piece, read; off (in her pack, or no longer worn at all), the old pieces go back on
+                    var place = state.Self.Inventory.Find(s.Choice.Guid);
+                    var off = place.Kind != InventoryPlaceKind.Equipped;
+                    log.Write(off && place.Held ? LogSeverity.Info : LogSeverity.Warning, LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: gear: {s.Name}: recovery: '{s.Choice.Name}' 0x{s.Choice.Guid:X8} off: {Outcome(pending)}; check: {(!off ? "STILL WORN" : place.Held ? "off, in her pack" : "off, NOT in her packs")}"), []);
+                    if (off)
+                    {
+                        s.Phase = s.Olds.Count + 2;
+                    }
+                    else
+                    {
+                        log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: gear: {s.Name}: recovery: '{s.Choice.Name}' 0x{s.Choice.Guid:X8} did not come off (named: gear-unlit-stuck): it stays on with its spells off and {string.Join(", ", s.OffDone.Select(o => $"'{o.Name}' 0x{o.Guid:X8}"))} stay(s) in her pack; the next visit's gear phase judges them again"));
+                        _swap = null;
+                        return false;
                     }
                 }
                 else if (s.Phase == s.Olds.Count + 2)
@@ -240,6 +266,11 @@ public sealed partial class FightScenario
                     : string.Create(CultureInfo.InvariantCulture, $"not seen on her within {LitSeconds:0} s (named: gear-spells-not-lit)");
                 var inPack = s.Relight ? "none taken off for good" : string.Join(", ", s.OffDone.Select(o => $"'{o.Name}' 0x{o.Guid:X8} {(state.Self.Inventory.Find(o.Guid).Held && state.Self.Inventory.Find(o.Guid).Kind != InventoryPlaceKind.Equipped ? "in her pack" : "NOT in her pack")}"));
                 log.Write(lit || surpassed ? LogSeverity.Info : LogSeverity.Warning, LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: gear: {s.Name}: check after: '{s.Choice.Name}' 0x{s.Choice.Guid:X8} worn, its spells {spells}; {inPack}; {SelfLine(state)}"), []);
+                if (UnlitRecovery(session, s, lit, light))
+                {
+                    return true;
+                }
+
                 _leftOff.Remove(s.Choice.Guid);
                 foreach (var o in s.OffDone)
                 {
@@ -248,6 +279,31 @@ public sealed partial class FightScenario
 
                 _swap = null;
                 return false;
+            }
+
+            if (s.Phase == s.Olds.Count + 3)
+            {
+                // M6 sprint (m6-gear-lore), the unlit recovery's act: the new piece off to a pack with a free slot (the swap's own rule, HeldCaster.SwapPack), then the old pieces back on (below). Its check before: still worn
+                if (state.Self.Inventory.Find(s.Choice.Guid).Kind != InventoryPlaceKind.Equipped)
+                {
+                    log.Info(LogCategory, $"loot: gear: {s.Name}: recovery: check before: '{s.Choice.Name}' 0x{s.Choice.Guid:X8} is not worn now: nothing to take off; the old piece(s) go back on");
+                    s.Phase = s.Olds.Count + 2;
+                    return true;
+                }
+
+                _packRules ??= new PackRules(owner._ground);
+                var layout = PackLayout.Of(state, _packRules, g => CantripRoom.IsGreatPiece(state, g, owner._spells), PackMemory.Shared.Rotation.Contains);
+                var pack = HeldCaster.SwapPack(layout, out var packWhy);
+                if (pack == 0)
+                {
+                    log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: gear: {s.Name}: recovery: no pack has room for '{s.Choice.Name}' 0x{s.Choice.Guid:X8} (named: gear-unlit-stuck): {packWhy}; it stays on with its spells off and {string.Join(", ", s.OffDone.Select(o => $"'{o.Name}' 0x{o.Guid:X8}"))} stay(s) in her pack; the next visit's gear phase judges them again"));
+                    _swap = null;
+                    return false;
+                }
+
+                log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: gear: {s.Name}: recovery: check before: '{s.Choice.Name}' 0x{s.Choice.Guid:X8} worn at 0x{s.Choice.Location:X}; off to {packWhy}"));
+                s.Pending = session.Actions.MoveToPack(s.Choice.Guid, pack, 0, ActionSource.Automation);
+                return true;
             }
 
             // the recovery: each piece taken off goes back on at its location
@@ -274,9 +330,68 @@ public sealed partial class FightScenario
             }
 
             var left = s.OffDone.Count(o => state.Self.Inventory.Find(o.Guid).Kind != InventoryPlaceKind.Equipped); // M6 16 E5e4: the count is of the pieces read worn, not of the wields sent
+            if (s.Undo)
+            {
+                // M6 sprint (m6-gear-lore), the unlit recovery's check after: each old piece read worn, and each one lit before the swap read lit again (ACE casts its spells at the wield, Player_Inventory.cs:313-334 @95ef426d)
+                var dark = s.OffDone.Where(o => s.OldsLit.Contains(o.Guid) && state.Self.Inventory.Find(o.Guid).Kind == InventoryPlaceKind.Equipped && !WearScore.LitOn(state.Self.Qualities, o.Guid)).ToList();
+                if (dark.Count > 0 && clock - s.PhaseStart <= LitSeconds)
+                {
+                    return true;
+                }
+
+                var back = string.Join(", ", s.OffDone.Select(o => $"'{o.Name}' 0x{o.Guid:X8} {(state.Self.Inventory.Find(o.Guid).Kind != InventoryPlaceKind.Equipped ? "NOT worn" : !s.OldsLit.Contains(o.Guid) ? "worn again" : dark.Contains(o) ? $"worn again, its spells NOT seen on her within {LitSeconds:0} s" : "worn again, its spells active on her")}"));
+                var choicePlace = state.Self.Inventory.Find(s.Choice.Guid);
+                log.Write(left == 0 && dark.Count == 0 ? LogSeverity.Info : LogSeverity.Warning, LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: gear: {s.Name}: recovery: check after (named: gear-unlit-put-back): {back}; '{s.Choice.Name}' 0x{s.Choice.Guid:X8} {(choicePlace.Kind == InventoryPlaceKind.Equipped ? "worn" : choicePlace.Held ? "in her pack" : "NOT in her packs")}, not worn again by the field this run; {SelfLine(state)}{(left == 0 ? string.Empty : $"; {left} NOT worn (named: gear-left-off)")}"), []);
+                _swap = null;
+                return false;
+            }
+
             log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: gear: {s.Name} with '{s.Choice.Name}' 0x{s.Choice.Guid:X8} did not land: {s.OffDone.Count - left} piece(s) put back{(left == 0 ? string.Empty : $", {left} NOT worn (named: gear-left-off)")}; the next visit's gear phase judges it again"));
             _swap = null;
             return false;
+        }
+
+        /// <summary>
+        /// M6 sprint (<c>m6-gear-lore</c>; run 10, 2026-11-21: the replace of 08:26:02 put on Shoes 0x8000DB5B whose spells ACE left off, its check after logged <c>gear-spells-not-lit</c> at 08:26:06.713, and the Shoes 0x80007000
+        /// whose spells had been lit on her stayed in her pack through the town trip of 08:49): the check after's named recovery. When the new piece casts on her something that would show (<see cref="PieceLight.CouldLight"/>) and none of it
+        /// is on her after <see cref="LitSeconds"/>, while a piece it displaced was lit on her at the check before (<see cref="GearSwap.OldsLit"/>), the swap is undone at once: the new piece off to a pack with a free slot
+        /// and the old pieces back on through the wear service (<c>Wardrobe.Send</c>), each read worn and the lit ones read lit again. The cause is named: ACE's activation as the judge reads it
+        /// (<see cref="WearScore.SpellsOff"/>: <c>CheckUseRequirements</c>, WorldObject_Use.cs:191-324 @95ef426d, asked once at the wield by <c>TryActivateSpells</c>, Player_Inventory.cs:313-334), or a loud TODO when her numbers
+        /// meet it now. The field does not replace with that piece again this run (<see cref="UnlitBefore"/>). A re-wield and a put-back displace nothing and are never undone. False: no recovery.
+        /// </summary>
+        private bool UnlitRecovery(IGameSessionView session, GearSwap s, bool lit, PieceLight? light)
+        {
+            if (lit || s.Relight || s.PutBack || light is not { CastsOnHer: true, Done: false } || s.OffDone.FirstOrDefault(o => s.OldsLit.Contains(o.Guid)) is not { } was)
+            {
+                return false;
+            }
+
+            var state = session.State;
+            var cause = state.Appraisals.TryGet(s.Choice.Guid, out var a) && !a.IsNotFound && WearScore.SpellsOff(a, new QualitiesSkills(state.Self.Qualities)) is { } off
+                ? off
+                : "TODO(m6-gear-unlit-cause): her numbers meet its activation as the judge reads them now, so what ACE refused is not known here";
+            _unlit.Add(s.Choice.Guid);
+            s.Undo = true;
+            s.Phase = s.Olds.Count + 3;
+            s.PhaseStart = session.Clock.Now;
+            log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: gear: {s.Name}: recovery (named: gear-unlit-put-back): '{s.Choice.Name}' 0x{s.Choice.Guid:X8} went on with its spells off ({cause}) and '{was.Name}' 0x{was.Guid:X8} was lit on her before the swap: the swap is undone at once, the new piece to her pack and the old piece(s) back on"));
+            return true;
+        }
+
+        /// <summary>M6 sprint (<c>m6-gear-lore</c>): true when the field's own wield of <paramref name="choice"/>'s piece left its spells off this run (<see cref="UnlitRecovery"/>): its replace waits for the next visit's gear phase, said once.</summary>
+        private bool UnlitBefore(SelfEquipChoice choice)
+        {
+            if (!_unlit.Contains(choice.Guid))
+            {
+                return false;
+            }
+
+            if (_unlitSaid.Add(choice.Guid))
+            {
+                log.Info(LogCategory, $"loot: gear: replace with '{choice.Name}' 0x{choice.Guid:X8} waits for the next visit's gear phase: the field's wield of it this run left its spells off and was undone (named: gear-unlit-put-back)");
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -351,6 +466,7 @@ public sealed partial class FightScenario
         {
             var state = session.State;
             var skills = new QualitiesSkills(state.Self.Qualities);
+            SelfEquipJudge? judge = null;
             foreach (var w in worn)
             {
                 if (WearScore.LitOn(state.Self.Qualities, w.Guid))
@@ -361,8 +477,9 @@ public sealed partial class FightScenario
                 var verdict = GearLight.Relight(state.Self.Qualities, w, skills, SpellRow);
                 switch (verdict.Kind)
                 {
-                    case RelightKind.CannotLight when w.Appraisal is { } a && SelfEquipJudge.LoreShort(a, skills, out var lore, out var difficulty) is { } shortBy && WearScore.SpellsOff(a, SelfEquipJudge.WithLore(skills, lore, difficulty)) is null:
-                        owner.LoreWanted?.Invoke(string.Create(CultureInfo.InvariantCulture, $"the worn '{w.Name}' 0x{w.Guid:X8} has its spells off ({verdict.Why}): {shortBy} point(s) of Arcane Lore light it"));
+                    case RelightKind.CannotLight when LoreSpend.WornWant(judge ??= GearJudge(session), worn, w, skills) is { } want:
+                        // the spend's facts list the same piece (LoreSpend.Facts); its points are priced there, on her own lore
+                        owner.LoreWanted?.Invoke(string.Create(CultureInfo.InvariantCulture, $"the worn '{w.Name}' 0x{w.Guid:X8} of ItemDifficulty {want.Difficulty} has its spells off ({verdict.Why})"));
                         break;
                     case RelightKind.CannotLight:
                         SayLeftOn(w, verdict.Kind, "an off-and-on would light nothing: " + verdict.Why);

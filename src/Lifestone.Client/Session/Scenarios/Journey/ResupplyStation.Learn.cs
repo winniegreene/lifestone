@@ -125,6 +125,9 @@ public sealed partial class ResupplyRun
     /// <summary>M6 4 t4a: the plan's lines sold only off home, each with its trip by the Town Network and the catalog's price (read on that trip, not on the home walk).</summary>
     private readonly List<(LearnLine Learn, TownTripPlan Plan, int Price)> _townLearns = [];
 
+    /// <summary>M6 sprint (<c>m6-gate-learn-floor</c>): the spells of this trip's plan lines a gate due at her level wants learned (<see cref="LearnNeed.Gate"/>): their scrolls are paid from the whole purse.</summary>
+    private readonly HashSet<uint> _gateLearns = [];
+
     /// <summary>The spells learned on this trip.</summary>
     public int Learned { get; private set; }
 
@@ -199,6 +202,7 @@ public sealed partial class ResupplyRun
         _kitLearns.Clear();
         _everySpellIds.Clear();
         _everySpellKeep = null;
+        _gateLearns.Clear();
         PlanFoci(ground, buys); // M6 7 AU: first in the list, so the plan's order puts it right after what the Burrow's gate names
         foreach (var learn in ground.Learn)
         {
@@ -384,7 +388,7 @@ public sealed partial class ResupplyRun
             Log(Text($"learn: {learn.Name} ({learn.SpellId}): no components kit beside it (the every-spell rule's rest: no pass or fight casts it; its components are the stock's when a rule does)"));
         }
 
-        buys.Add(new ResupplyBuy(new StockLine(ware.Wcid, ware.Name, 1, 1, 1), vendor, 0, 1) { Components = supply?.Components });
+        buys.Add(new ResupplyBuy(new StockLine(ware.Wcid, ware.Name, 1, 1, 1), vendor, 0, 1) { Components = supply?.Components, WholePurse = _gateLearns.Contains(learn.SpellId) }); // M6 sprint (m6-gate-learn-floor): a gate's scroll from the whole purse
         var walk = ScrivenerCatalog.Default.ScrivenerOf(vendor.Wcid)?.Places.FirstOrDefault(p => p.Guid == vendor.Guid) is { CellFromPoint: true } place
             ? Text($"; his row's cell 0x{place.RowCell:X8} has the low word 0, so the walk goes to the outdoor cell 0x{place.Cell:X8} under his point and reads him live by guid before the last metres")
             : string.Empty;
@@ -424,7 +428,8 @@ public sealed partial class ResupplyRun
         var covered = 0;
         var casters = CasterGain.Of(S.State, rung.Element is { } rungElement && SelfEquipJudge.ElementBits.TryGetValue(rungElement, out var bits) ? bits : 0); // M6 14 (m6-caster): the caster auras pay only on a caster she holds
         _planNeeds = [.. ScrivenerLearnPlan.Needs(ground, rung, ladder.PlanCastChance, q, S.State.Self.Spellbook, ScrivenerCatalog.Default, ladder, cover.Covering, Context.Facts.LearnTravelLines, casters)]; // M6 14: the every-spell step defers to these
-        foreach (var need in _planNeeds)
+        var gateFloor = GateLevels(ground, rung, q.Level); // M6 sprint (m6-gate-learn-floor): the gates' plan levels, or their own when only those are paid
+        foreach (var need in _planNeeds.Select(n => gateFloor && n is { Kind: LearnNeedKind.Due, Gate: not null, GateSpell: { } g } ? n with { Target = g.Level, Spell = g } : n))
         {
             if (need.Kind == LearnNeedKind.BotCovers)
             {
@@ -441,8 +446,12 @@ public sealed partial class ResupplyRun
             var name = need.Spell is { } sp ? Text($"{sp.Name} ({sp.SpellId})") : need.Line.Name;
             if (need.Kind == LearnNeedKind.Due && need.Spell is { } spell && spell.Sellers.FirstOrDefault(s => ground.VendorOf(s.VendorWcid) is not null) is { } seller)
             {
-                Log(Text($"learn: plan: rung {rung.Key} level {q.Level}: {name}: due: {need.Why} (create-list row {seller.CreateListId} of {seller.VendorWcid})"));
+                Log(Text($"learn: plan: rung {rung.Key} level {q.Level}: {name}: due: {need.Why}{ScrivenerLearnPlan.GateNote(need)} (create-list row {seller.CreateListId} of {seller.VendorWcid})"));
                 lines.Add(new LearnLine(spell.SpellId, spell.Name, spell.ScrollWcid, seller.VendorWcid));
+                if (need.Gate is not null)
+                {
+                    _gateLearns.Add(spell.SpellId); // M6 sprint (m6-gate-learn-floor): the buy list pays it from the whole purse
+                }
             }
             else if (need.Kind == LearnNeedKind.OffHome && need.Spell is { } far)
             {
@@ -459,7 +468,28 @@ public sealed partial class ResupplyRun
             Log(Text($"learn: plan: rung {rung.Key} level {q.Level}: {covered} line(s) are the buff bot's ({cover.Why}): the plan calls no trip for them; the every-spell step buys her own level of each ({EverySpellPlan.CoveredNote}); each was named once"));
         }
 
-        return lines;
+        // M6 sprint (m6-gate-learn-floor): the gates' scrolls are bought first, so the whole purse they are paid from is theirs before the plan's other scrolls take the trip's share
+        return [.. lines.Where(l => _gateLearns.Contains(l.SpellId)), .. lines.Where(l => !_gateLearns.Contains(l.SpellId))];
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-gate-learn-floor</c>, docs/session.md section 194): check before: true when the trip buys the gates' own levels (<see cref="LearnNeed.GateSpell"/>) in the plan's place: the whole purse
+    /// (<see cref="FloorPurse"/>) pays the gates' scrolls at their own levels and not at the plan's (as <see cref="LogisticsCounters.LearnDue"/> chose when it called the trip). Logged with the numbers when there are gate scrolls.
+    /// </summary>
+    private bool GateLevels(HuntingGround ground, LadderRung rung, int level)
+    {
+        var gates = _planNeeds.Where(n => n is { Kind: LearnNeedKind.Due, Gate: not null, Spell: not null }).ToList();
+        if (gates.Count == 0)
+        {
+            return false;
+        }
+
+        var purse = FloorPurse();
+        var plan = gates.Sum(n => (long)(ground.PriceOf(n.Spell!.ScrollWcid) ?? 0));
+        var floor = gates.Sum(n => (long)(ground.PriceOf((n.GateSpell ?? n.Spell!).ScrollWcid) ?? 0));
+        var own = plan > purse && floor <= purse && gates.Any(n => n.GateSpell is not null);
+        Log(Text($"learn: plan: rung {rung.Key} level {level}: the gates' scrolls ({string.Join(", ", gates.Select(n => n.Spell!.Name + " for the " + n.Gate + " gate"))}): the plan's levels cost {plan}, the gates' own {floor}, the whole purse {purse}: {(own ? "the gates' own levels are bought" : plan <= purse ? "the plan's levels are bought" : "the purse pays neither; each waits for its own price")}, first and from the whole purse (m6-gate-learn-floor)"));
+        return own;
     }
 
     /// <summary>

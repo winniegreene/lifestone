@@ -88,6 +88,27 @@ ac_byte_space={
 "type": "bool",
 "value": false
 }
+; --- the Config tab's texture preferences (docs/render-contract.md §2.5; RenderGlobals.ApplyTextures, ApplyDetail): neutral until PreferencesApplier sets them ---
+ac_tex_filter={
+"type": "int",
+"value": 1
+}
+ac_tex_mip_bias={
+"type": "float",
+"value": 0.0
+}
+ac_land_mip_floor={
+"type": "float",
+"value": 0.0
+}
+ac_surface_mip_floor={
+"type": "float",
+"value": 0.0
+}
+ac_detail_on={
+"type": "bool",
+"value": true
+}
 ; --- interiors track (docs/interiors.md §3.4, §4.2): indoor world ambient, the planes of the doorways looked into, the cell-state table ---
 ac_indoor_ambient={
 "type": "vec3",

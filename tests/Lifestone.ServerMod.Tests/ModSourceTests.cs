@@ -48,6 +48,7 @@ public sealed partial class ModSourceTests
             "server/mod/Lifestone.ServerMod/LifestoneCommand.cs",
             "server/mod/Lifestone.ServerMod/StartupWatch.cs",
             "server/mod/Lifestone.ServerMod/ArrivalGuard.cs",
+            "server/mod/Lifestone.ServerMod/ChessEndGuard.cs",
             "server/mod/Lifestone.ServerMod/CorpseCoin.cs",
             "server/mod/Lifestone.ServerMod/HouseAccountAge.cs",
             "server/mod/Lifestone.ServerMod/BuffBot.cs",
@@ -66,6 +67,7 @@ public sealed partial class ModSourceTests
             "server/mod/Lifestone.ServerMod/Verbs/CorpsesVerb.cs",
             "server/mod/Lifestone.ServerMod/Core/CorpseRotRules.cs",
             "server/mod/Lifestone.ServerMod/Core/ArrivalKeepRules.cs",
+            "server/mod/Lifestone.ServerMod/Core/ChessEndRules.cs",
             "server/mod/Lifestone.ServerMod/Core/CorpseCoinRules.cs",
             "server/mod/Lifestone.ServerMod/Core/HouseAccountAgeRules.cs",
             "server/mod/Lifestone.ServerMod/Core/BuffBotRules.cs",
@@ -216,7 +218,7 @@ public sealed partial class ModSourceTests
     {
         // D138 (the owner, 2026-11-14: the bot's credits survive a restart): one named writer, the buff bot's state file, written to a side file and moved over the old one, in ACE's runtime folder (the parent of
         // the mods folder, BuffBot.Start); its two calls are the whole exception.
-        const string Ledger = "server/mod/Lifestone.ServerMod/Core/BuffBotLedger.cs";
+        const string Ledger = "server/mod/Lifestone.ServerMod/Core/BuffBotLedgerFile.cs";
         string[] stateFile = ["File.WriteAllText(side, ", "File.Move(side, path, "];
         var calls = Files
             .Where(p => !p.EndsWith(".editorconfig", StringComparison.Ordinal))

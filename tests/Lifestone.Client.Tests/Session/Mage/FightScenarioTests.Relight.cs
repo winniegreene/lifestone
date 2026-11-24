@@ -53,11 +53,38 @@ public sealed partial class FightScenarioTests
             _items.Put(guid);
             r.R.Server((p, s) => AceM3Writers.WieldObject(p, s, guid, (int)location));
             r.R.Tick();
+            Appraise(guid, difficulty, spells);
+            Assert.True(Worn(guid));
+            return guid;
+        }
+
+        /// <summary>M6 sprint (m6-gear-lore): a piece of armour in her main pack, appraised as <see cref="WornPiece"/>'s (illustrative, not world data).</summary>
+        public uint PackPiece(string name, uint guid, uint location, uint coverage, int difficulty, params uint[] spells)
+        {
+            _items.Arrive(guid, name, 2472, 0x2, 200, validLocations: location, priority: coverage);
+            _items.Put(guid);
+            r.R.Tick();
+            Appraise(guid, difficulty, spells);
+            Assert.True(r.R.H.State.Self.Inventory.Find(guid).Held && !Worn(guid));
+            return guid;
+        }
+
+        /// <summary>M6 sprint (m6-gear-lore): the armour level the next pieces are appraised with (0: none, as before).</summary>
+        public int ArmourLevel { get; set; }
+
+        private void Appraise(uint guid, int difficulty, uint[] spells)
+        {
+            var ints = new Dictionary<uint, int> { [5] = 300, [AppraisalIds.ManaCurrent] = 600, [AppraisalIds.ManaMax] = 600, [AppraisalIds.ArcaneLore] = difficulty };
+            if (ArmourLevel > 0)
+            {
+                ints[28] = ArmourLevel;
+            }
+
             r.R.H.R.Reducer.OnIdentifyResponse(r.R.H.R.Context, new GameEventHeader(WorldActionRig.Player, ++_event, 0x00C9), new IdentifyResponseMsg(
                 guid,
                 IdentifyResponseFlags.IntStatsTable | IdentifyResponseFlags.SpellBook,
                 true,
-                new Dictionary<uint, int> { [5] = 300, [AppraisalIds.ManaCurrent] = 600, [AppraisalIds.ManaMax] = 600, [AppraisalIds.ArcaneLore] = difficulty }.ToImmutableDictionary(),
+                ints.ToImmutableDictionary(),
                 ImmutableDictionary<uint, long>.Empty,
                 ImmutableDictionary<uint, bool>.Empty,
                 ImmutableDictionary<uint, double>.Empty,
@@ -72,8 +99,6 @@ public sealed partial class FightScenarioTests
                 null,
                 null,
                 null));
-            Assert.True(Worn(guid));
-            return guid;
         }
 
         /// <summary>An enchantment of her registry: the spell on a layer with the table's category and power, cast by <paramref name="caster"/>.</summary>
@@ -210,7 +235,7 @@ public sealed partial class FightScenarioTests
         typeof(FightScenario).GetField("<LoreWanted>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(scenario, (Action<string>)asked.Add);
         WearingPass(r, scenario, loot, closet);
         Assert.Equal(0, closet.TakeOffs(Bracers));
-        Assert.True(asked.Count == 1 && asked[0].StartsWith("the worn 'Bracers' 0x80007B02 has its spells off (activation: Arcane Lore ", StringComparison.Ordinal) && asked[0].EndsWith(" point(s) of Arcane Lore light it", StringComparison.Ordinal), string.Join(" | ", asked));
+        Assert.True(asked.Count == 1 && asked[0].StartsWith("the worn 'Bracers' 0x80007B02 of ItemDifficulty 150 has its spells off (activation: Arcane Lore ", StringComparison.Ordinal), string.Join(" | ", asked));
         Assert.Empty(GearLines(r));
 
         // Her lore meets it now: the Minor Focus would show (her Armor Self VI stays over its Armor Self V), so it comes off, goes on, and ACE casts its spells.

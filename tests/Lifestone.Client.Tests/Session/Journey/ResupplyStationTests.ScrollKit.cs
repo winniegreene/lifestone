@@ -300,7 +300,7 @@ public sealed partial class ResupplyStationTests
         var home = Climber(2_000_000, held: l => l.Wcid == CopperScarab ? 0 : l.Keep);
         var uses = new List<uint>();
         var memory = new SaleMemory();
-        memory.BoughtUnseen[CopperScarab] = 1_000; // the plan holds the line out once, so the walk's list buys none: the step after the scrolls must
+        memory.BoughtUnseen(home.Vendor.H.State)[CopperScarab] = 1_000; // the plan holds the line out once, so the walk's list buys none: the step after the scrolls must
         var spell = ScrollSpell(ComponentOf(CopperScarab));
 
         var run = home.Start(new ResupplyOptions(Memory: memory, AccountName: "test"), Table(spell));

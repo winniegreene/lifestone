@@ -303,6 +303,11 @@ public sealed partial class FightScenario
             return false;
         }
 
+        if (WalkWaitsForAction(session, clock, LegAsk.WalkBack, "walk back to a corpse lost from view", detail: note))
+        {
+            return true; // M6 sprint (m6-walk-after-action): the leg begins at ACE's end of her action
+        }
+
         if (!_walk.BeginLegTo(session, clock, in spot, out var leg))
         {
             _loot.WalkBackGivenUp(corpse, clock, "no walk back could be planned: " + leg);

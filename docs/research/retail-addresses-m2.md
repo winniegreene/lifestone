@@ -245,7 +245,7 @@ bytes below were read with a short Python script through the PE section table (I
 
 **Result.** The research's section 3 reading of `BuildChatColorLookupTable` is confirmed in full, the per-window masks are settled, and the opacity defaults (0.5 idle, 1.0
 while the entry has the focus) are the constructor's. `ChatTextTypes` (`Client/RetailUi/Chat/ChatTextTypes.cs`) carries these values; `GameChatTests` pins them.
-Not read: the saved per-window text-type masks and opacities of the character's `PlayerModule` options, which override the defaults when present (`TODO(g4-chat-options)`).
+The saved per-window text-type masks and opacities of the character's `PlayerModule` options override the defaults when present; Lifestone keeps them client-side (the masks in the layout file, D33; the opacities, the floating chats' visibility and titles in `LS-CHAT-<world>-<character>.txt`) and the Chat tab sets them (docs/retail-ui.md sections 21.2.1 and 21.8; `TODO(g4-chat-options)` is closed). The fade's step, 0.05 of the gap per frame, is the 11.4186 decompile's float constant 0.050000001 in `ChatInterface::ListenToGlobalMessage` (11.6096 0x004F44A0); its bytes in the 11.6096 exe are not read here.
 
 ### 1.6 The radar's update interval and palette (G4 g3b, D55)
 
@@ -269,11 +269,14 @@ Read-only, as §1.5 and §1.6: the `acclient.exe` SHA-256 was checked first (it 
 | `LinkStatusHolder::GetPacketLossPercentage` (a predicted row in the symbol table) | 0x004116D0 | the four bytes of the body: `fld dword [ecx+0x1C]; ret` | it is the accessor of a **32-bit float** field of the holder (the 11.4186 decompile's `m_fPacketLoss` returned as a double); the 11.4186 function (0x00411370) is the same distance from `GetConnectionStatus` (0x00411380 and 0x004116E0), so the row is right |
 | `gmUIElement_LinkStatusIndicator::UpdateLinkState` | 0x004E73C0 | its three compares are `fcomp qword [m]` (opcode `DC`: 64-bit operands) at 0x007C2108, 0x007C2110, 0x007C2118 | doubles **5.0, 20.0, 40.0** |
 | `gmUIElement_LinkStatusIndicator::UseTime` | 0x004E7450 | the update interval compare, `fcomp qword [0x007C20F8]` | the double **4.0** seconds (the flash interval 0.75 s sits at 0x007C2100, not read) |
+| `CLinkStatusAverages::GetAveragePacketLoss` | 0x005471D0 | the body: (NAKed + retransmitted) / (received + sent), then the result added to itself | **twice the loss ratio, never multiplied by 100** |
+| `gmLinkStatusUI::ListenToGlobalMessage` | 0x004AB490 | the update interval it adds, the double at 0x0079A1B0 | the double **5.0** seconds |
+| `gmLinkStatusUI::Update` | 0x004AB220 | the ping re-request compare, the double at 0x007AFCD8 | **120.0** seconds |
+| `gmUIElement_PortalStormIndicator::ListenToGlobalMessage` | 0x004E6F90 | the timeout compare, the double at 0x007C17B0 | **120.0** seconds |
 | `LinkStatusHolder::GetConnectionStatus` | 0x004116E0 | `connected = (state == 3)`; the result is `Timer::cur_time` (the double at 0x008379A8) minus the double at `this+0x10` when connected, else 0.0; capped at 15.0 when the no-drop flag (`this+0x2C`) is set | as the decompile |
 
-**Result.** The thresholds are doubles 5, 20 and 40 and the update interval is 4 seconds, so the 11.4186 values hold for 11.6096. The packet-loss accessor returns a float; its **units** are not settled by the accessor
-(`CLinkStatusAverages::GetAveragePacketLoss` fills it from the server's heartbeat averages, not read): the tooltip text that shows it (`ID_LinkStatus_PacketLoss`, two decimals) is not built in M2, so nothing
-uses it yet (`TODO(g4-link-units)`). Lifestone's own `LinkStats.LossPercent` is retail's running average in percent.
+**Result.** The thresholds are doubles 5, 20 and 40 and the update interval is 4 seconds, so the 11.4186 values hold for 11.6096. The packet-loss accessor returns a float that `CLinkStatusAverages::GetAveragePacketLoss` fills at each heartbeat: twice the loss ratio, not a percentage, which the link status page prints with two
+decimals before a "%" (a retail glitch; `--retail-link-loss-units`, retail-ui.md section 23.23). `TODO(g4-link-units)` is resolved. Lifestone's own `LinkStats.LossPercent` is the same ratio in percent.
 
 ### 1.8 The vivid target indicator's globals and option bit (G4 g5b, D55)
 
@@ -299,7 +302,19 @@ Read-only, as §1.5 to §1.7: the `acclient.exe` SHA-256 was checked first (it m
 | `ClientUISystem::UpdateCursorState` | 0x005653D0 | after `SmartBox::get_found_object_id` (`setnz`), the first test is `[this+0x14]` (`m_cBusy`) not 0: it then picks `(found ? 1 : 0) + 14` and jumps to the end; the target mode at `[this+0x2C]` is tested only after | **the busy pointer wins over the target mode**: cursor enum 14, or 15 over an object; the decompile's order was right |
 
 **Result.** The dialog's two properties are both 1 (`GameLogout` sets the type through `UiDialogData.Of(Confirmation, ...)` and the queue with `WithQueue(DialogFactory.ImmediateQueue)`), and `UiBusyCount.CursorIndex` returns 14 or 15 while the count is up, ahead of every other pointer.
-Not settled: the dat pointer image behind cursor enum 14 and 15 (`TODO(g6-busy-cursor-image)`), and what the virtual slot 9 call with 1 does beyond "gameplay-modal" (the research's reading; no behaviour here depends on it).
+Settled by retail-gap S01: the busy pointers are UICURSOR enums 14 and 15 (`DBObj::GetDIDByEnum(14 or 15, 6)` in `UpdateCursorState`; `UiCursorState`, docs/retail-ui.md section 23.16). Not settled: what the virtual slot 9 call with 1 does beyond "gameplay-modal" (the research's reading; no behaviour here depends on it).
+
+### 1.10 The map page's town notes (the map page, docs/retail-ui.md section 23.15)
+
+Read-only, as §1.5 to §1.9: the `acclient.exe` SHA-256 was checked first (it matched), the file was opened for reading only and never run, and the bytes were read with a short script in session scratch
+(through the PE section table). No byte dumps are kept, and none of the table's rows is written in the repository: the client reads them from the user's own exe at run time (`RetailMapNotes`, `Lifestone.Data/Ui`).
+
+| Function | 11.6096 address | What was read | Value |
+|---|---|---|---|
+| `gmMapUI::PostInit` | 0x004A1FA0 | the static table it walks (`s_rgLocations` in the 11.4186 decompile: 53 rows of X, Y, width, height and a pointer to a wide-character name), found in the 11.6096 image by its first row's box and the first name's string | the table is at **0x007AB490** (`.rdata`), **53 rows** of 20 bytes; every row equals the 11.4186 decompile's row for row (box and name) |
+
+**Result.** The table is the same in both builds, so `GameMapPage` makes the 53 notes `PostInit` makes. The client checks the hash before it reads (another build's table may sit elsewhere) and refuses a row it
+cannot read whole; without the exe, or with another build, the map has no notes and says so once (`TODO(map-town-notes)`).
 
 ## 2. Address table
 

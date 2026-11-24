@@ -109,13 +109,14 @@ public sealed class FacilityHubWalkDatTests(DatSetFixture fixture, ITestOutputHe
         output.WriteLine(end.Line);
         if (edgeKey == "facility-hub-to-blackmire")
         {
-            // M6 villa: TODO(villa-blackmire-portal-ground) was pinned here as failing. Merged onto m6/14 (the climber's walker), the body run arrives: the front leg clean (101.5 m, no rung), the seek leg's last 7.9 m with
-            // 2 rungs of the stuck ladder and no wall frame. The hop theory's confirmer still finds no ground at the portal (TownNetworkWalkDatTests.Known keeps the TODO), so the Stinging cave's route keeps it too.
+            // M6 villa: TODO(villa-blackmire-portal-ground) was pinned here as failing. Merged onto m6/14 (the climber's walker), the body run arrived: the front leg clean (101.5 m, no rung), the seek leg's last 7.9 m with
+            // 2 rungs of the stuck ladder and no wall frame. m6-holding-walk (docs/session.md section 192.2): a walk inside one room that fails the room's floor test is planned round, not straight, and the seek leg is
+            // clean too (3.0 m, 1.9 s, no rung), as is the hop theory's walk (TownNetworkWalkDatTests.Known lost its row). The Stinging cave's route keeps TODO(villa-stinging-cave-walk) (VillaFacts).
             // Pinned as it stands: a change in either number is a finding.
             Assert.True(end.Arrived, end.Line);
-            Assert.Equal(2, end.Rungs);
+            Assert.Equal(0, end.Rungs);
             Assert.Equal(0, end.WallFrames);
-            output.WriteLine("arrived with 2 rungs; the hop theory still pins TODO(villa-blackmire-portal-ground)");
+            output.WriteLine("arrived with no rung");
             return;
         }
 
@@ -229,6 +230,14 @@ public sealed class FacilityHubWalkDatTests(DatSetFixture fixture, ITestOutputHe
 
         public NavMap Map { get; }
 
+        /// <summary>The walker's physics world, for a server object a test places in it (<see cref="ServerObjectPhysicsHost"/>).</summary>
+        public PhysicsWorld World => _world;
+
+        /// <summary>The walker's ghost pilot, for a run whose options ask for one (<see cref="NavRunnerOptions.Pilot"/>).</summary>
+        public GhostPilotHost Pilot => _pilot ??= new GhostPilotHost(_walker.Controller);
+
+        private GhostPilotHost? _pilot;
+
         public JourneyLegPlanner Planner { get; }
 
         public NavGoal PointGoal(uint cell, Vector3 point) => Planner.GoalOf(_view.View, new TravelRequest(Destination(cell, point), TravelPurpose.Cell));
@@ -276,11 +285,12 @@ public sealed class FacilityHubWalkDatTests(DatSetFixture fixture, ITestOutputHe
         /// <param name="log">The runner's log (null: none).</param>
         /// <param name="stepped">Called with the runner, the body's place and the time after each step (null: none): the walk bench's trace.</param>
         /// <param name="use">The object the walk ends by Using (<see cref="NavRunner.UseTarget"/>: the hand-over to the server's walk), or null.</param>
-        public RunEnd Run(NavGoal goal, string name, PortalKeepOff? keep = null, INavPathSource? way = null, NavRunnerOptions? options = null, Action<NavRunner, int>? measured = null, ILogSink? log = null, Action<NavRunner, CellFrame, double>? stepped = null, NavUseTarget? use = null)
+        /// <param name="bodies">The runner's NPC bodies (<see cref="NavRunner.BodyFeed"/>), or null for none.</param>
+        public RunEnd Run(NavGoal goal, string name, PortalKeepOff? keep = null, INavPathSource? way = null, NavRunnerOptions? options = null, Action<NavRunner, int>? measured = null, ILogSink? log = null, Action<NavRunner, CellFrame, double>? stepped = null, NavUseTarget? use = null, INavBodyFeed? bodies = null)
         {
             using var confirmer = new RouteConfirmer(_world, _walker.Physics.Setup!);
             var source = way ?? Planner.SourceFor(_walker.Position.CellId, JourneyLegPlanner.GoalCellOf(goal), Map);
-            var runner = new NavRunner(_h.Api.Move, new ControllerNavBody(_walker.Controller), source, confirmer, _audit, options ?? new NavRunnerOptions { Name = name }, log) { KeepOff = keep, UseTarget = use };
+            var runner = new NavRunner(_h.Api.Move, new ControllerNavBody(_walker.Controller), source, confirmer, _audit, options ?? new NavRunnerOptions { Name = name }, log) { KeepOff = keep, UseTarget = use, BodyFeed = bodies };
             var began = _now;
             var wall = 0;
             runner.Start(goal, _now);

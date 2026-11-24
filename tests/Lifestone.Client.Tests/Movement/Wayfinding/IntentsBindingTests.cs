@@ -96,6 +96,51 @@ public sealed class IntentsBindingTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_run_option_change_under_a_lease_comes_back_with_the_movement_and_leaves_the_scenarios_own_alone()
+    {
+        var h = new ActionHarness(offline: true);
+        var host = new IntentSpy();
+        var own = new IntentSpy();
+        h.Api.Move.Bind(host, true);
+        Assert.True(h.Api.Move.UpdateRunByDefault(host, false)); // bound: at once
+        Assert.False(h.Api.Move.RunByDefault);
+        Assert.True(h.Api.Move.UpdateRunByDefault(host, true));
+
+        var lease = h.Api.Move.BindOver(own, true);
+        Assert.False(h.Api.Move.UpdateRunByDefault(host, false)); // the player turns ToggleRun off while the scenario's walker holds the movement
+        Assert.True(h.Api.Move.RunByDefault); // the scenario's own option stands
+        Assert.True(h.Api.Move.Release(lease));
+        Assert.True(h.Api.Move.IsBoundTo(host));
+        Assert.False(h.Api.Move.RunByDefault); // given back with the option of that moment, not the lease's
+
+        var again = h.Api.Move.BindOver(own, true); // a later lease, with no change while it holds: the host's option it was taken over
+        Assert.True(h.Api.Move.Release(again));
+        Assert.False(h.Api.Move.RunByDefault);
+        Assert.Equal(0, h.Api.Move.RunOptionsWaiting);
+    }
+
+    [Fact]
+    public void A_run_option_kept_for_a_lease_is_dropped_when_that_lease_cannot_give_the_movement_back_and_none_is_kept_with_nothing_bound()
+    {
+        var h = new ActionHarness(offline: true);
+        var host = new IntentSpy();
+        var own = new IntentSpy();
+        h.Api.Move.Bind(host, true);
+        var lease = h.Api.Move.BindOver(own, true);
+        Assert.False(h.Api.Move.UpdateRunByDefault(host, false));
+        Assert.Equal(1, h.Api.Move.RunOptionsWaiting);
+        var newRig = new IntentSpy();
+        h.Api.Move.Bind(newRig, true); // a host's new rig after a login: the lease leaves it alone
+        Assert.False(h.Api.Move.Release(lease));
+        Assert.True(h.Api.Move.IsBoundTo(newRig));
+        Assert.Equal(0, h.Api.Move.RunOptionsWaiting); // the old controller's option is not kept for the session
+
+        h.Api.Move.Unbind();
+        Assert.False(h.Api.Move.UpdateRunByDefault(host, true)); // nothing bound: no lease is live
+        Assert.Equal(0, h.Api.Move.RunOptionsWaiting);
+    }
+
+    [Fact]
     public void A_bound_intent_keeps_its_outcomes_Local_DryRun_Refused_and_Cancelled_by_the_kill_switch()
     {
         var h = new ActionHarness(offline: true);

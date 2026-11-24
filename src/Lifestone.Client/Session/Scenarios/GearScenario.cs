@@ -12,41 +12,52 @@ using Lifestone.Net.Session;
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// M3 1.4's gear (<c>--scenario=gear</c>, spec 5.2 and 5.3): enter the world as BSD Mage (<see cref="MageTemplate.CharacterName"/>, nobody else), have the server mod grant the kit
-/// (<see cref="PlayerTools.SpawnGear"/>, an idempotent top-up), wield the wand and wear the five pieces of the leather set through <see cref="IActionApi.Wield"/>, then log off and quit as
-/// the other scenarios do. Idempotent and resumable: a piece already worn is skipped, so a ready mage sends no gear step (<c>gear_steps=0</c>; the component top-up is counted apart, <c>topup=</c>, and the cast, when on, still sends its own mode changes and cast). The gear does not level the mage (owner decision D3).
+/// The gear scenario (<c>--scenario=gear</c>): enter the world as BSD Mage (<see cref="MageTemplate.CharacterName"/>,
+/// nobody else), have the server mod grant the kit (<see cref="PlayerTools.SpawnGear"/>, an idempotent top-up), wield
+/// the wand and wear the kit's pieces through <see cref="IActionApi.Wield"/>, cast once, then log off and quit as the
+/// other scenarios do. Idempotent and resumable: a piece already worn is skipped, so a ready mage sends no gear step
+/// (<c>gear_steps=0</c>; the component top-up is counted apart, <c>topup=</c>, and the cast, when on, still sends its
+/// own mode changes and cast). The gear does not level the mage. The design is docs/session.md section 29.
 /// </summary>
 /// <remarks>
-/// <para><b>Stages</b> (<see cref="Stage"/>): <c>login</c>, <c>choosing</c>, <c>entering</c>, <c>arriving</c>, <c>spawning</c>, <c>wielding</c>, <c>logging-off</c>, <c>quitting</c>, <c>done</c>. A session that is
-/// already in the world (a host that logged in itself, the offline stand-in) starts at <c>arriving</c>. The character must exist: an absent name fails the run (run <c>mage-build</c> first); the
-/// scenario never creates, selects or deletes another character.</para>
-/// <para><b>Spawning.</b> <c>SpawnGear</c> starts nothing while the inventory cannot be counted (no PlayerDescription yet, or a pack entry whose world object has not arrived: ACE sends a grant's
-/// 0x0022 before its CreateObject), so the scenario asks again until it starts, within <see cref="SettleSeconds"/>; that retry sends nothing. A started spawn is waited for
-/// <see cref="SpawnLimit"/> (the tools lane allows two requests a second, so a whole kit takes about half a minute on the stand-in; on ACE each grant answers in its own bundle) and any refusal
-/// fails the run with the spawn's own words.</para>
-/// <para><b>Wielding.</b> Wand first, then the pieces in kit order. Each goes out as GameAction 0x001A <c>GetAndWieldItem</c> {item, <see cref="GearItem.ValidLocations"/>} (the wand's mask is
-/// <see cref="EquipMask.Held"/>, HeldCaster 0x01000000). ACE (<c>Player_Inventory.cs</c> <c>TryEquipObjectWithNetworking</c> 297-306, <c>Creature_Equipment.cs</c> 354-368) sends 0x02DA Wielder 0 and
-/// 0x02CE 0 before GameEvent 0x0023 names the location, so membership comes from the 0x0023 and the 0x0022 only (spec 5.4, "wield"); a failure is GameEvent 0x00A0 and 0x02EB, which
-/// <see cref="IActionApi.Wield"/> reports as a ServerError. A piece is skipped when the read model already shows a world object of its weenie equipped within its locations. One wield is in flight
-/// at a time (lane Inventory), and every wait names its reason in the failure (<see cref="ReasonTimer"/>). <b>The swap (M3 4.2 P7):</b> before a kit line is wielded, a worn object that is not a kit line and occupies one of its locations (today's leather, the earlier wand)
-/// is moved to the pack with <see cref="IActionApi.Unwield"/> (each counts as a <c>gear_steps</c>), so a mage geared with an older kit ends wearing exactly this one, and a second run sends nothing.</para>
-/// <para><b>The verdict</b> (<see cref="VerdictFields"/>, logged as <c>[gear] verdict ...</c>, printed by the headless host as <c>gear ...</c>):
-/// <c>gear=wielded|failed worn=&lt;n&gt; kit=&lt;held&gt;/&lt;lines&gt; gear_steps=&lt;n&gt; topup=&lt;n&gt; cast=...</c>. <c>gear=wielded</c> means the read model shows the wand and every worn line of the kit equipped within its locations;
-/// <c>worn</c> counts the worn pieces (0 to the kit's worn lines: 5 for the M3 loot kit, 1 for a ground's robe); <c>kit</c> counts the kit lines held in full (components summed over stacks); <c>gear_steps</c> counts the requests this run sent for the wand, the armour and the wields (0 on a ready mage); <c>topup</c> counts the
-/// component requests (the kit's component lines the pack was short of: a cast burns components, so a mage that cast since the last run is topped up; report-only, M3 1.4 fix B, review 1.4-R1). No account or
-/// character name is in it.</para>
-/// <para><b>The first cast</b> (M3 1.4 s2; <see cref="GearCasts"/>). After the gear the scenario casts once: <see cref="IActionApi.SetCombatMode"/> to Magic (ACE answers a cast made in another mode with a bare UseDone,
-/// <c>Player_Magic.cs</c> 84 and 275, and holds the Magic mode only with a wielded caster, <c>Player_Combat.cs</c> 872-880 @95ef426d: so the gear comes first), one Creature Enchantment self buff
-/// through <see cref="IActionApi.Cast(uint, ActionSource)"/> (the highest level of the first profile line whose ACE chance from the read model's current skill is at least <see cref="GearCasts.MinChance"/>:
-/// <c>GetCastingPreCheckStatus</c>, <c>Player_Magic.cs</c> 528-545, <c>SkillCheck.GetMagicSkillChance</c>, <c>SkillCheck.cs</c> 7-22), then Non-combat again. The verdict field
-/// <c>cast=ok|fizzled|failed|n/a</c> is report-only (<c>gear=</c> stays the judged field): <c>ok</c> the enchantment arrived, <c>fizzled</c> a ServerError 0x0402, <c>failed</c> anything else, <c>n/a</c> no cast was
-/// sent (the cast is off, or the read model cannot say which spell is safe: the skill is untrained or missing, or no level reaches the chance, or, with a SpellTable, no level the pack can pay for: M5 3 F6, <see cref="PackFloor"/>, the buff cycle's level floor, so a ground's kit that carries
-/// the scarabs of its plan's levels only is never asked to cast a level it lacks; ACE refuses that 0x0400 before it looks at the skill, Player_Magic.cs:404-408 and 1227-1248 @95ef426d). A cast never fails the run, and it is not counted in
-/// <c>gear_steps</c>. It burns components and mana each run (M3 1.4 fix B: a host that judges <c>gear_steps=0</c> on a second run passes <c>cast: false</c>, as the live tests do).</para>
-/// <para><b>Mana</b> (M3 1.4 fix B, <see cref="GearCasts.ManaCeiling"/>): before the cast the scenario compares the read model's current mana with the most the cast can cost (ACE's <c>CalculateManaUsage</c>,
-/// <c>Creature_Magic.cs</c> 14-60; Mana Conversion only lowers it) and, when short, waits up to <see cref="ManaWaitSeconds"/> for regeneration (a named precondition wait: nothing was cast, so it is no retry),
-/// logging the numbers. If the mana never arrives, or the maximum is below the cost, the cast is reported <c>cast=failed</c> with the numbers in a warning (report-only: the run stays <c>gear=wielded</c>). A cast the server
-/// ends (UseDone code, GameEvent 0x028A, or a bare UseDone 0) is logged with the code and the chat lines that arrived during it (<see cref="GearCasts.Explain"/>).</para>
+/// <para><b>The character</b> must exist: an absent name fails the run (run <c>mage-build</c> first); the scenario
+/// never creates, selects or deletes another character. A session that is already in the world (a host that logged in
+/// itself, the offline stand-in) starts at <c>arriving</c>.</para>
+/// <para><b>Spawning.</b> <c>SpawnGear</c> starts nothing while the inventory cannot be counted (no PlayerDescription
+/// yet, or a pack entry whose world object has not arrived: ACE sends a grant's 0x0022 before its CreateObject), so the
+/// scenario asks again until it starts, within <see cref="SettleSeconds"/>; that retry sends nothing. On ACE each grant
+/// answers in its own bundle. Any refusal fails the run with the spawn's own words.</para>
+/// <para><b>Wielding.</b> Wand first, then the pieces in kit order. Each goes out as GameAction 0x001A
+/// <c>GetAndWieldItem</c> {item, <see cref="GearItem.ValidLocations"/>} (the wand's mask is
+/// <see cref="EquipMask.Held"/>, HeldCaster 0x01000000). ACE (<c>Player_Inventory.cs</c>
+/// <c>TryEquipObjectWithNetworking</c> 297-306, <c>Creature_Equipment.cs</c> 354-368) sends 0x02DA Wielder 0 and 0x02CE
+/// 0 before GameEvent 0x0023 names the location, so membership comes from the 0x0023 and the 0x0022 only; a failure is
+/// GameEvent 0x00A0 and 0x02EB, which <see cref="IActionApi.Wield"/> reports as a ServerError. Every wait names its
+/// reason in the failure (<see cref="ReasonTimer"/>). Before a kit line is wielded, a worn object that is not a kit
+/// line and occupies one of its locations is moved to the pack with <see cref="IActionApi.Unwield"/> (each counts as a
+/// <c>gear_steps</c>), so a mage geared with an older kit ends wearing exactly this one, and a second run sends
+/// nothing.</para>
+/// <para><b>The verdict</b> (<see cref="VerdictFields"/>, logged as <c>[gear] verdict ...</c>, printed by the headless
+/// host as <c>gear ...</c>): <c>gear=wielded</c> means the read model shows the wand and every worn line of the kit
+/// equipped within its locations; <c>kit</c> counts the kit lines held in full (components summed over stacks). No
+/// account or character name is in it.</para>
+/// <para><b>The first cast</b> (<see cref="GearCasts"/>). After the gear the scenario casts once:
+/// <see cref="IActionApi.SetCombatMode"/> to Magic, one Creature Enchantment self buff through
+/// <see cref="IActionApi.Cast(uint, ActionSource)"/>, then Non-combat again. The gear comes first because ACE answers a
+/// cast made in another mode with a bare UseDone (<c>Player_Magic.cs</c> 84 and 275) and holds the Magic mode only with
+/// a wielded caster (<c>Player_Combat.cs</c> 872-880 @95ef426d). The spell is the highest level of the first profile
+/// line whose ACE chance from the read model's current skill is at least <see cref="GearCasts.MinChance"/>
+/// (<c>GetCastingPreCheckStatus</c>, <c>Player_Magic.cs</c> 528-545; <c>SkillCheck.GetMagicSkillChance</c>,
+/// <c>SkillCheck.cs</c> 7-22). With a SpellTable a level the pack cannot pay for is passed over
+/// (<see cref="PackFloor"/>): ACE refuses it 0x0400 before it looks at the skill (Player_Magic.cs:404-408 and 1227-1248
+/// @95ef426d). The verdict field <c>cast=ok|fizzled|failed|n/a</c> is report-only: <c>ok</c> the enchantment arrived,
+/// <c>fizzled</c> a ServerError 0x0402, <c>failed</c> anything else, <c>n/a</c> no cast was sent. A cast never fails
+/// the run and is not counted in <c>gear_steps</c>. It burns components and mana each run, so a host that judges
+/// <c>gear_steps=0</c> on a second run passes <c>cast: false</c>.</para>
+/// <para><b>Mana</b> (<see cref="GearCasts.ManaCeiling"/>). When the read model's current mana is under the most the
+/// cast can cost (ACE's <c>CalculateManaUsage</c>, <c>Creature_Magic.cs</c> 14-60; Mana Conversion only lowers it), the
+/// scenario waits up to <see cref="ManaWaitSeconds"/> for regeneration. If the mana never arrives, or the maximum is
+/// below the cost, the cast is reported <c>cast=failed</c> with the numbers in a warning.</para>
 /// </remarks>
 public sealed class GearScenario : IScenario
 {
@@ -62,7 +73,10 @@ public sealed class GearScenario : IScenario
     /// <summary>The base of the limit on a started kit spawn, in seconds (see <see cref="SpawnLimit"/>).</summary>
     public const double SpawnBaseSeconds = 60;
 
-    /// <summary>How often <see cref="PlayerTools.SpawnGear"/> is asked again while it cannot count the inventory, in seconds on the session clock (each ask recounts the pack and allocates; M3 1.4 fix B, review 1.4-R5).</summary>
+    /// <summary>
+    /// How often <see cref="PlayerTools.SpawnGear"/> is asked again while it cannot count the inventory, in seconds on
+    /// the session clock (each ask recounts the pack and allocates).
+    /// </summary>
     public const double SpawnAskSeconds = 0.5;
 
     /// <summary>The most the cast waits for the mana it needs to regenerate, in seconds on the session clock (a precondition wait with a bound, not a retry: nothing was cast).</summary>
@@ -146,11 +160,13 @@ public sealed class GearScenario : IScenario
     }
 
     /// <summary>
-    /// Why the player in the world is not one of the two cheat-free mages, BSD Mage and Winnie (its name, or that the name is not known yet), or null when it is: the journey's grant rule (<c>ScriptLeg</c>: a mage that plays cheat-free is never
-    /// granted an item it lacks; the check fails, named) and the cast-facts station's character check. M6 item 0 a6: Winnie (D7) joined BSD Mage here, so a missing item on the climber is a failed check, never a grant. The build and gear scenarios'
-    /// own check stays BSD Mage's alone (<see cref="WrongBuildCharacter"/>); the headless re-entry (<c>ChooseCharacter</c> here and in the death scenario) is BSD Mage's too, the play host entering Winnie through its own login.
+    /// Why the player in the world is not one of the two cheat-free mages, BSD Mage and Winnie (its name, or that the
+    /// name is not known yet), or null when it is: the journey's grant rule (<c>ScriptLeg</c>: a mage that plays
+    /// cheat-free is never granted an item it lacks; the check fails, named) and the cast-facts station's character
+    /// check. A missing item on the climber is a failed check, never a grant. The build and gear scenarios' own check
+    /// stays BSD Mage's alone (<see cref="WrongBuildCharacter"/>); the headless re-entry (<c>ChooseCharacter</c> here
+    /// and in the death scenario) is BSD Mage's too, the play host entering Winnie through its own login.
     /// </summary>
-    /// <param name="session">The session.</param>
     public static string? WrongCharacter(IGameSessionView session)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -161,7 +177,6 @@ public sealed class GearScenario : IScenario
     }
 
     /// <summary>Why the player in the world is not BSD Mage (its name, or that the name is not known yet), or null when it is: the check of <see cref="RequireCharacter"/> (the gear scenario grants, so only BSD Mage passes).</summary>
-    /// <param name="session">The session.</param>
     public static string? WrongBuildCharacter(IGameSessionView session)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -184,27 +199,37 @@ public sealed class GearScenario : IScenario
     public double ArrivalSeconds { get; }
 
     /// <summary>
-    /// True (a host that keeps one session for several scenarios, M4 P4): a player already in the world must be <see cref="MageTemplate.CharacterName"/>, else the run fails at once and sends nothing (no log off, the session is not this
-    /// scenario's). False (the default; the offline stand-in's player has its own name): the player in the world is taken as the mage.
+    /// True (a host that keeps one session for several scenarios): a player already in the world must be
+    /// <see cref="MageTemplate.CharacterName"/>, else the run fails at once and sends nothing (no log off, the session
+    /// is not this scenario's). False (the default; the offline stand-in's player has its own name): the player in the
+    /// world is taken as the mage.
     /// </summary>
     public bool RequireCharacter { get; set; }
 
     /// <summary>
-    /// True (M5 item 3 c1, DoD 6: play grants nothing, the build does): the scenario verifies the kit the pack holds and wields it, and never asks the mod for an item. A worn or wielded kit line (the wand, the armour) or a focus that is not in the
-    /// pack fails the run, named: <c>gear: &lt;item&gt; is not in the pack and play grants nothing (M5 DoD 6)</c>; a component line held short of its stack is only named in a warning (a cast burns components, and buying them is the resupply's).
-    /// False (the default, the build's own gear stage and the fighters' plans): <see cref="PlayerTools.SpawnGear"/> tops the kit up.
+    /// True (play grants nothing, the build does): the scenario verifies the kit the pack holds and wields it, and
+    /// never asks the mod for an item. A worn or wielded kit line (the wand, the armour) or a focus that is not in the
+    /// pack fails the run, named: <c>gear: &lt;item&gt; is not in the pack and play grants nothing (M5 DoD 6)</c>; a
+    /// component line held short of its stack is only named in a warning (a cast burns components, and buying them is
+    /// the resupply's).
+    /// False (the default, the build's own gear stage and the fighters' plans): <see cref="PlayerTools.SpawnGear"/>
+    /// tops the kit up.
     /// </summary>
     public bool NoGrant { get; init; }
 
     /// <summary>
-    /// M6 1 h2 (closes <c>m6-account-formula-callers</c> for the first-cast check): the account's name as the server stores it (the login name, not the secrets key); the account constructor sets it, a host that builds the scenario over a kit sets it here.
-    /// Null: the first cast's level floor applies only to a school whose focus the pack holds (the foci formula). Hashed by <see cref="AccountFormula"/>, never stored in a record, logged or printed.
+    /// The account's name as the server stores it (the login name, not the secrets key); the account constructor sets
+    /// it, a host that builds the scenario over a kit sets it here. Null: the first cast's level floor applies only to
+    /// a school whose focus the pack holds (the foci formula). Hashed by <see cref="AccountFormula"/>, never stored in
+    /// a record, logged or printed.
     /// </summary>
     public string? Account { get; init; }
 
     /// <summary>
-    /// M5 7 D146 (the owner's own exception to DoD 6 and D143, for one test run): grant exactly this many of this one item over the <c>item</c> verb and nothing else (no kit top-up, no wield, no cast),
-    /// count the pack before and after, then log off. Null (the default): the kit as above. <c>--gear-grant-only=WCID:COUNT</c> on the headless <c>--scenario=gear</c>.
+    /// An exception to the rule that play grants nothing, for one test run: grant exactly this many of this one item
+    /// over the <c>item</c> verb and nothing else (no kit top-up, no wield, no cast), count the pack before and after,
+    /// then log off. Null (the default): the kit as above. <c>--gear-grant-only=WCID:COUNT</c> on the headless
+    /// <c>--scenario=gear</c>.
     /// </summary>
     public (uint Wcid, int Count)? GrantOnly { get; init; }
 
@@ -463,7 +488,7 @@ public sealed class GearScenario : IScenario
             var now = session.Clock.Now;
             if (_asked && now - _lastAsk < SpawnAskSeconds)
             {
-                // Between asks nothing is recounted or built (M3 1.4 fix B, 1.4-R5): only the bounded wait is checked.
+                // Between asks nothing is recounted or built: only the bounded wait is checked.
                 return _wait.Expired(now, UnsettledReason) ? Fail(session, $"spawning: still not started after {SettleSeconds:0.#} s: {_lastWhy}") : ScenarioStatus.Running;
             }
 
@@ -500,7 +525,10 @@ public sealed class GearScenario : IScenario
         return Go("wielding");
     }
 
-    /// <summary>The one-item grant (<see cref="GrantOnly"/>, D146): counts the item once the pack can be counted, sends one <c>item</c> request, waits for it and for the pack's new count, then concludes.</summary>
+    /// <summary>
+    /// The one-item grant (<see cref="GrantOnly"/>): counts the item once the pack can be counted, sends one
+    /// <c>item</c> request, waits for it and for the pack's new count, then concludes.
+    /// </summary>
     private ScenarioStatus SpawnOnly(IGameSessionView session, uint wcid, int count)
     {
         var now = session.Clock.Now;
@@ -672,8 +700,10 @@ public sealed class GearScenario : IScenario
                 continue;
             }
 
-            // M3 4.2 P7: the mage wears exactly the kit's armour and holds the kit's caster, so a worn piece that is not a kit line and covers the slots of this one (today's leather, the old wand) goes to the pack first
-            // (Event_PutItemInContainer 0x006ACC80 through IActionApi.Unwield, as the retail pack screen's drag does); the loop comes back to this item once the model shows the pack move.
+            // The mage wears exactly the kit's armour and holds the kit's caster, so a worn piece that is not a kit
+            // line and covers the slots of this one goes to the pack first (Event_PutItemInContainer 0x006ACC80 through
+            // IActionApi.Unwield, as the retail pack screen's drag does); the loop comes back to this item once the
+            // model shows the pack move.
             var blocker = BlockingPiece(session, item);
             if (blocker != 0)
             {
@@ -707,8 +737,9 @@ public sealed class GearScenario : IScenario
         Snapshot(session);
         if (_gear.Count == 0)
         {
-            // M6 0 lead (live probe 4): the bare kit (GearKit.Bare: an outdoor ground with no vendor kit, the climber's) lists nothing to wield or wear; the caster in the hands is the
-            // autopilot audit's wield-caster fix, not this stage's. Nothing is judged short.
+            // The bare kit (GearKit.Bare: an outdoor ground with no vendor kit, the climber's) lists nothing to wield
+            // or wear; the caster in the hands is the autopilot audit's wield-caster fix, not this stage's. Nothing is
+            // judged short.
             _log.Info(LogCategory, "the kit is bare (the ground lists no vendor kit): nothing to wield or wear here; the hands' caster is the audit's");
         }
         else if (!_wandWielded || _worn != _gear.Count - 1)
@@ -737,8 +768,10 @@ public sealed class GearScenario : IScenario
 
     private ScenarioStatus BeginCast(IGameSessionView session)
     {
-        // M5 3 F6: the check cast is one the pack can pay for. A level whose foci-formula components the pack lacks is passed over (the ground's kit carries the scarabs of the plan's levels only; ACE refuses the others 0x0400 before it
-        // looks at the skill, Player_Magic.cs:404-408 and 1227-1248 @95ef426d), named here, and the level below it that the pack can pay for is the check. Without a SpellTable the formulas are unknown: no floor, a named TODO.
+        // The check cast is one the pack can pay for. A level whose foci-formula components the pack lacks is passed
+        // over (the ground's kit carries the scarabs of the plan's levels only; ACE refuses the others 0x0400 before it
+        // looks at the skill, Player_Magic.cs:404-408 and 1227-1248 @95ef426d), named here, and the level below it that
+        // the pack can pay for is the check. Without a SpellTable the formulas are unknown: no floor, a named TODO.
         var floor = _spells is null ? null : new PackFloor(session.State, _spells, Account);
         var pick = GearCasts.Pick(session.State.Self.Qualities, ProfileRole.CreatureBuff, out var why, floor);
         if (floor is not null)
@@ -786,7 +819,10 @@ public sealed class GearScenario : IScenario
         return Go("cast-mana");
     }
 
-    /// <summary>The mana precondition (M3 1.4 fix B): wait, bounded, for the regeneration that brings the current mana to the cast's ceiling. Nothing has been cast, so waiting is no retry.</summary>
+    /// <summary>
+    /// The mana precondition: wait, bounded, for the regeneration that brings the current mana to the cast's ceiling.
+    /// Nothing has been cast, so waiting is no retry.
+    /// </summary>
     private ScenarioStatus ManaWait(IGameSessionView session)
     {
         var now = session.Clock.Now;
@@ -857,7 +893,7 @@ public sealed class GearScenario : IScenario
             case "cast-mode":
                 if (outcome.Kind is ActionOutcomeKind.Confirmed or ActionOutcomeKind.Local)
                 {
-                    // M5 1 K3: the check cast goes through the cast policy as Automation (D13), Once: "a check never retries silently".
+                    // The check cast goes through the cast policy as Automation, Once: "a check never retries silently".
                     _chatMark = session.State.Chat.Total;
                     _castLevel[0] = CastSpellId;
                     _cast ??= new CastAttempt(session.Actions, session.State, _log, _spells);
@@ -879,7 +915,10 @@ public sealed class GearScenario : IScenario
         }
     }
 
-    /// <summary>The check cast's end: the attempt's answer is the old single cast's (ok when the projectile or enchantment is confirmed, fizzled on 0x0402, failed otherwise), then the combat mode back to NonCombat.</summary>
+    /// <summary>
+    /// The check cast's end: the attempt's answer (ok when the projectile or enchantment is confirmed, fizzled on
+    /// 0x0402, failed otherwise), then the combat mode back to NonCombat.
+    /// </summary>
     private ScenarioStatus CastingStep(IGameSessionView session)
     {
         if (_cast!.Step(session.Clock.Now) == CastEnd.Running)
@@ -921,9 +960,11 @@ public sealed class GearScenario : IScenario
     }
 
     /// <summary>
-    /// M5 7 D139 (m): under <see cref="NoGrant"/> (M5's play), the caster the player holds when it is not the kit's wand line: the self-equip's pick (<c>SelfEquipJudge.BestCaster</c>), which keeps the hands; 0 otherwise. Round 13
-    /// (2026-10-30 03:01:33 UTC): the start-up's gear stage took the picked Fire Sceptre off for the kit's Wand ("take off a piece that is not in the kit"), left it unwielded in the main pack, and the trip's pick then swapped it back in
-    /// over a full kit pack. The build's own gear stage (grants on) still wields exactly the kit. Allocation-free.
+    /// Under <see cref="NoGrant"/> (play), the caster the player holds when it is not the kit's wand line: the
+    /// self-equip's pick (<c>SelfEquipJudge.BestCaster</c>), which keeps the hands; 0 otherwise. Without it the
+    /// start-up's gear stage took the picked Fire Sceptre off for the kit's Wand ("take off a piece that is not in the
+    /// kit"), left it unwielded in the main pack, and the trip's pick then swapped it back in over a full kit pack. The
+    /// build's own gear stage (grants on) still wields exactly the kit. Allocation-free.
     /// </summary>
     private uint PickedCaster(GameState state, GearItem item)
     {
@@ -1079,8 +1120,9 @@ public sealed record CastPick(ProfileLine Line, ProfileSpell Spell, uint Skill, 
 }
 
 /// <summary>
-/// The first casts' arithmetic (M3 1.4 s2): the character's current magic skill from the read model, ACE's cast pre-check and the choice of a spell that passes it (plan decision D10's rule at the
-/// threshold <see cref="MinChance"/>). Pure functions of <see cref="PlayerQualities"/> and <see cref="ArenaProfile"/>.
+/// The first casts' arithmetic: the character's current magic skill from the read model, ACE's cast pre-check and the
+/// choice of a spell that passes it (the highest level whose chance reaches the threshold <see cref="MinChance"/>).
+/// Pure functions of <see cref="PlayerQualities"/> and <see cref="ArenaProfile"/>.
 /// </summary>
 /// <remarks>
 /// <para><b>The pre-check</b> is ACE's <c>Player.GetCastingPreCheckStatus</c> (<c>Player_Magic.cs</c> 528-545): the cast fails outright when the skill is 0 or below the spell's <c>Power</c> minus 50, else it passes
@@ -1088,7 +1130,10 @@ public sealed record CastPick(ProfileLine Line, ProfileSpell Spell, uint Skill, 
 /// <para><b>The current skill</b> is ACE's <c>CreatureSkill.Current</c> (<c>Entity/CreatureSkill.cs</c> 154-195) for the four magic skills: the skill's formula, (Focus + Self) / 4 rounded half away from zero
 /// (<c>MageTemplate.MagicSkillDivisor</c>; the SkillTable pins it, <c>MageTemplateDatTests</c>), over the attributes <i>with their enchantments</i>, plus the skill's start level (<c>SkillDesc.Init</c>, ACE's
 /// <c>InitLevel</c>) and ranks, scaled by the multiplicative skill enchantments and the vitae, plus the additive ones, floored at 0. Each enchantment list keeps the strongest enchantment of one spell category.
-/// The augmentation bonuses (<c>GetAugBonus_Base</c> and <c>GetAugBonus_Current</c>, <c>CreatureSkill.cs</c> 169 and 184) are <see cref="SkillRules.AugBonusBase"/> and <see cref="SkillRules.AugBonusCurrent"/> (the BSD mage has none). The arithmetic is <see cref="SkillRules"/> (M3 2.2 a2), which also applies the attack and defence skill groups. A skill below Trained is not usable (the formula does not
+/// The augmentation bonuses (<c>GetAugBonus_Base</c> and <c>GetAugBonus_Current</c>, <c>CreatureSkill.cs</c> 169 and
+/// 184) are <see cref="SkillRules.AugBonusBase"/> and <see cref="SkillRules.AugBonusCurrent"/> (the BSD mage has none).
+/// The arithmetic is <see cref="SkillRules"/>, which also applies the attack and defence skill groups. A skill below
+/// Trained is not usable (the formula does not
 /// apply, ACE's <c>IsUsable</c>): no value.</para>
 /// </remarks>
 public static class GearCasts
@@ -1109,13 +1154,13 @@ public static class GearCasts
     public const uint FizzleMana = 5;
 
     /// <summary>
-    /// How a spell is cast, from the SpellTable (M3 1.4 fix B). A spell with <see cref="SpellFlags.SelfTargeted"/> or a <c>NonComponentTargetType</c> that is no item is a self cast (GameAction 0x0048): ACE
+    /// How a spell is cast, from the SpellTable. A spell with <see cref="SpellFlags.SelfTargeted"/> or a
+    /// <c>NonComponentTargetType</c> that is no item is a self cast (GameAction 0x0048): ACE
     /// refuses a SelfTargeted spell at any other target (<c>Player.IsInvalidTarget</c>, <c>Player_Magic.cs</c> 435-437) and puts a self-targeted enchantment on the caster (<c>WorldObject.HandleCastSpell</c>,
     /// <c>WorldObject_Magic.cs</c> 261). The end-of-retail "Aura" spells of the wand lines (Hermetic Link, Defender) are such spells: they land as the player's own enchantment (GameEvent 0x02C2). A spell whose
     /// <c>NonComponentTargetType</c> names items (<c>ItemType</c> Vestements, Weapon, Caster, WeaponOrCaster or Item, ACE <c>VerifyNonComponentTargetType</c>, <c>Player_Magic.cs</c> 1379-1425) and that is not self-targeted
     /// is cast at an item (GameAction 0x004A).
     /// </summary>
-    /// <param name="info">The spell.</param>
     public static CastForm FormOf(SpellInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
@@ -1158,7 +1203,9 @@ public static class GearCasts
     /// <param name="info">The spell.</param>
     /// <param name="account">The account name the formula is customised for (never stored or printed).</param>
     /// <param name="skill">The caster's current skill in the spell's school when it cast.</param>
-    /// <param name="foci">True (M5 3 F6): the pack held the school's focus item, so ACE rolled the burn over the foci formula's slots (<see cref="GearKit.FociFormulaCounts"/>: the scarab, chorizite and the Prismatic Tapers), not the account's customised formula, which the ground's kit never casts.</param>
+    /// <param name="foci">True: the pack held the school's focus item, so ACE rolled the burn over the foci formula's
+    /// slots (<see cref="GearKit.FociFormulaCounts"/>: the scarab, chorizite and the Prismatic Tapers), not the
+    /// account's customised formula, which the ground's kit never casts.</param>
     public static double NoBurnProbability(SpellInfo info, string account, uint skill, bool foci = false)
     {
         ArgumentNullException.ThrowIfNull(info);
@@ -1191,8 +1238,9 @@ public static class GearCasts
     }
 
     /// <summary>
-    /// What the server said during a cast that did not do its work, in one string (M3 1.4 fix B): the outcome's kind and code (the UseDone code or the GameEvent 0x028A weenie error, named when it is a known one:
-    /// 0x0400 components, 0x0401 mana, 0x0402 fizzle), the outcome's own words, and the chat lines that arrived since <paramref name="chatMark"/>.
+    /// What the server said during a cast that did not do its work, in one string: the outcome's kind and code (the
+    /// UseDone code or the GameEvent 0x028A weenie error, named when it is a known one: 0x0400 components, 0x0401 mana,
+    /// 0x0402 fizzle), the outcome's own words, and the chat lines that arrived since <paramref name="chatMark"/>.
     /// </summary>
     /// <param name="outcome">The cast's outcome.</param>
     /// <param name="state">The game state (the chat log and the current mana).</param>
@@ -1244,7 +1292,6 @@ public static class GearCasts
     }
 
     /// <summary>The skill id of a school (Creature Enchantment 31, Item Enchantment 32, Life Magic 33, War Magic 34), or 0 for a school the mage does not cast.</summary>
-    /// <param name="school">The school.</param>
     public static uint SkillOf(MagicSchool school) => school switch
     {
         MagicSchool.CreatureEnchantment => MageTemplate.CreatureEnchantment,
@@ -1273,7 +1320,15 @@ public static class GearCasts
     /// <param name="skillId">One of the four magic skills.</param>
     /// <param name="value">The skill's current value.</param>
     /// <param name="why">Why there is none.</param>
-    public static bool TryCurrentSkill(PlayerQualities q, uint skillId, out uint value, out string why)
+    public static bool TryCurrentSkill(PlayerQualities q, uint skillId, out uint value, out string why) => TryCurrentSkillOver(q, skillId, null, out value, out why);
+
+    /// <summary><see cref="TryCurrentSkill"/> over <paramref name="enchantments"/> in place of the registry: the skill a chosen set of her enchantments gives (<see cref="SkillRules.TryCurrentOver"/>).</summary>
+    /// <param name="q">The player's qualities.</param>
+    /// <param name="skillId">One of the four magic skills.</param>
+    /// <param name="enchantments">The enchantments counted; null: the registry.</param>
+    /// <param name="value">The skill's value over them.</param>
+    /// <param name="why">Why there is none.</param>
+    public static bool TryCurrentSkillOver(PlayerQualities q, uint skillId, System.Collections.Immutable.ImmutableArray<EnchantmentDesc>? enchantments, out uint value, out string why)
     {
         ArgumentNullException.ThrowIfNull(q);
         value = 0;
@@ -1296,7 +1351,7 @@ public static class GearCasts
             return false;
         }
 
-        if (!SkillRules.TryCurrent(q, skillId, MagicFormula, SkillRules.TrainedClass, out value))
+        if (!SkillRules.TryCurrentOver(q, skillId, MagicFormula, SkillRules.TrainedClass, enchantments ?? q.Enchantments, out value))
         {
             why = "the read model has no Focus or Self";
             return false;
@@ -1305,19 +1360,21 @@ public static class GearCasts
         return true;
     }
 
-    /// <summary>M6 7 AK: the base of a magic skill (raw attributes, InitLevel, ranks: <see cref="SkillRules.TryBase"/>); false when it cannot be read.</summary>
-    /// <param name="q">The player's qualities.</param>
-    /// <param name="skillId">The magic skill.</param>
-    /// <param name="value">The base value.</param>
+    /// <summary>
+    /// The base of a magic skill (raw attributes, InitLevel, ranks: <see cref="SkillRules.TryBase"/>); false when it
+    /// cannot be read.
+    /// </summary>
     public static bool TryBaseSkill(PlayerQualities q, uint skillId, out uint value) => SkillRules.TryBase(q, skillId, MagicFormula, SkillRules.TrainedClass, out value);
 
     /// <summary>The formula of the four magic skills: (Focus + Self) / 4 (the SkillTable's, pinned by <c>MageTemplateDatTests</c>), so <see cref="TryCurrentSkill"/> needs no SkillTable.</summary>
     private static readonly Lifestone.Data.CharacterCreation.SkillTableFormula MagicFormula = new(0, 1, 1, MageTemplate.MagicSkillDivisor, MageTemplate.Focus, MageTemplate.Self);
 
     /// <summary>
-    /// The arithmetic of <see cref="TryCurrentSkill"/> over plain numbers (factored out in M3 2.1 s0a so a planner can call it without a read model; the behaviour is unchanged): the formula
-    /// <c>round((focus + self) / 4)</c> (half away from zero) plus <paramref name="initPlusRanks"/>, scaled by <paramref name="product"/> (the multiplicative skill enchantments) and the vitae factor
-    /// when there is one, plus <paramref name="additive"/>, rounded half away from zero and floored at 0.
+    /// The arithmetic of <see cref="TryCurrentSkill"/> over plain numbers (so a planner can call it without a read
+    /// model): the formula <c>round((focus + self) / 4)</c> (half away from zero) plus
+    /// <paramref name="initPlusRanks"/>, scaled by <paramref name="product"/> (the multiplicative skill enchantments)
+    /// and the vitae factor when there is one, plus <paramref name="additive"/>, rounded half away from zero and
+    /// floored at 0.
     /// </summary>
     /// <param name="focus">Focus with its enchantments.</param>
     /// <param name="self">Self with its enchantments.</param>
@@ -1332,14 +1389,18 @@ public static class GearCasts
     }
 
     /// <summary>
-    /// The first profile line of <paramref name="role"/> (the spec's order) that has a level whose chance from the current skill in the line's school is at least <see cref="MinChance"/>,
-    /// and that line's highest such level (the highest <c>Power</c>). Null with the reason when the skill is unavailable or no level qualifies. M5 3 F6: with <paramref name="floor"/> a level the pack cannot pay for
-    /// is passed over, named in <paramref name="why"/> (the first one passed over when a lower level is picked; all of them in <see cref="PackFloor.Skipped"/>), and a line with no level the pack can pay for is a named miss.
+    /// The first profile line of <paramref name="role"/> (the spec's order) that has a level whose chance from the
+    /// current skill in the line's school is at least <see cref="MinChance"/>, and that line's highest such level (the
+    /// highest <c>Power</c>). Null with the reason when the skill is unavailable or no level qualifies. With
+    /// <paramref name="floor"/> a level the pack cannot pay for is passed over, named in <paramref name="why"/> (the
+    /// first one passed over when a lower level is picked; all of them in <see cref="PackFloor.Skipped"/>), and a line
+    /// with no level the pack can pay for is a named miss.
     /// </summary>
     /// <param name="q">The player's qualities.</param>
     /// <param name="role">The kind of line: <see cref="ProfileRole.CreatureBuff"/>, <see cref="ProfileRole.LifeBuff"/> or <see cref="ProfileRole.ItemBuffWand"/>.</param>
     /// <param name="why">Why there is none (or, with a pick, the level that was passed over for the pack's sake, else empty).</param>
-    /// <param name="floor">What the pack holds and the spell table (<see cref="PackFloor"/>); null: no level is judged by the pack (the earlier behaviour).</param>
+    /// <param name="floor">What the pack holds and the spell table (<see cref="PackFloor"/>); null: no level is judged
+    /// by the pack.</param>
     public static CastPick? Pick(PlayerQualities q, ProfileRole role, out string why, PackFloor? floor = null)
     {
         ArgumentNullException.ThrowIfNull(q);
@@ -1410,14 +1471,20 @@ public static class GearCasts
     }
 
     /// <summary>
-    /// The certain fizzle (M3 1.4 fix B, review 1.4-R11): the cheapest spell the character <i>knows</i> (<paramref name="book"/>, the read model's spellbook: an unknown spell is refused by ACE with its own
-    /// code, not a fizzle) among the creature and life lines whose <c>Power</c> is more than <see cref="FizzleMargin"/> above the current skill in its school, so ACE fails the cast outright
-    /// (<c>Player_Magic.cs</c> 534-535). Null with the numbers in <paramref name="report"/> when there is none.
+    /// The certain fizzle: the cheapest spell the character <i>knows</i> (<paramref name="book"/>, the read model's
+    /// spellbook: an unknown spell is refused by ACE with its own code, not a fizzle) among the creature and life lines
+    /// whose <c>Power</c> is more than <see cref="FizzleMargin"/> above the current skill in its school, so ACE fails
+    /// the cast outright (<c>Player_Magic.cs</c> 534-535). Null with the numbers in <paramref name="report"/> when
+    /// there is none.
     /// </summary>
     /// <param name="q">The player's qualities.</param>
     /// <param name="book">The player's spellbook.</param>
     /// <param name="report">The skills and highest known powers seen, when there is no such spell; else empty.</param>
-    /// <param name="floor">M5 3 F6: what the pack holds and the spell table. ACE checks a cast's components before its skill (<c>CreatePlayerSpell</c>, Player_Magic.cs:1004 then 1026 @95ef426d: <c>ValidateSpell</c> 404-408, <c>HasComponentsForSpell</c> 1227-1248, then <c>GetCastingPreCheckStatus</c>), so a spell the pack cannot pay for ends 0x0400, not 0x0402: it is passed over and named in <see cref="PackFloor.Skipped"/>. Null: no level is judged by the pack.</param>
+    /// <param name="floor">What the pack holds and the spell table. ACE checks a cast's components before its skill
+    /// (<c>CreatePlayerSpell</c>, Player_Magic.cs:1004 then 1026 @95ef426d: <c>ValidateSpell</c> 404-408,
+    /// <c>HasComponentsForSpell</c> 1227-1248, then <c>GetCastingPreCheckStatus</c>), so a spell the pack cannot pay
+    /// for ends 0x0400, not 0x0402: it is passed over and named in <see cref="PackFloor.Skipped"/>. Null: no level is
+    /// judged by the pack.</param>
     public static CastPick? PickFizzle(PlayerQualities q, Spellbook book, out string report, PackFloor? floor = null)
     {
         ArgumentNullException.ThrowIfNull(q);
@@ -1470,12 +1537,16 @@ public static class GearCasts
 }
 
 /// <summary>
-/// What the first casts judge a level by (M5 3 F6): the read model's pack and the SpellTable's spells, so <see cref="GearCasts.Pick"/> and <see cref="GearCasts.PickFizzle"/> apply the same level floor as the buff cycle
-/// (<see cref="LevelFloor"/>): when the pack holds the school's focus, a level whose foci-formula components the pack lacks is passed over. One instance per call (it collects the levels it passed over).
+/// What the first casts judge a level by: the read model's pack and the SpellTable's spells, so
+/// <see cref="GearCasts.Pick"/> and <see cref="GearCasts.PickFizzle"/> apply the same level floor as the buff cycle
+/// (<see cref="LevelFloor"/>): when the pack holds the school's focus, a level whose foci-formula components the pack
+/// lacks is passed over. One instance per call (it collects the levels it passed over).
 /// </summary>
 /// <param name="state">The read model (the pack).</param>
 /// <param name="spells">The SpellTable's spells (the formulas).</param>
-/// <param name="accountName">M6 1 h2: the account's name as the server stores it (the login name), or null: the floor then applies only to a school whose focus the pack holds (the foci formula). With it a school without its focus is judged on the account's full formula (<see cref="AccountFormula"/>); hashed there, never stored or printed.</param>
+/// <param name="accountName">The account's name as the server stores it (the login name), or null: the floor then
+/// applies only to a school whose focus the pack holds (the foci formula). With it a school without its focus is judged
+/// on the account's full formula (<see cref="AccountFormula"/>); hashed there, never stored or printed.</param>
 public sealed class PackFloor(GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, string? accountName = null)
 {
     private readonly List<string> _skipped = [];

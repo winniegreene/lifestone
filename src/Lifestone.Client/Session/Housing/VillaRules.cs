@@ -234,15 +234,29 @@ public static class VillaPurchaseRule
 /// <param name="Attuned">PropertyInt 114 above 0 (from the appraisal), or null when unread.</param>
 /// <param name="Held">True when the player holds it in a pack.</param>
 /// <param name="Worn">True when it is wielded or worn.</param>
-public readonly record struct KeepItem(uint Guid, string Name, bool IsPack, bool? Attuned, bool Held, bool Worn);
+/// <param name="QuestKey">The quest she may still run that uses its weenie class (<see cref="QuestMaterials.QuestOf"/>), or null.</param>
+public readonly record struct KeepItem(uint Guid, string Name, bool IsPack, bool? Attuned, bool Held, bool Worn, string? QuestKey = null);
+
+/// <summary>One piece seen in a villa chest to take back (<see cref="StorageRule.TakeBack"/>): a quest material, or a piece an order names.</summary>
+/// <param name="Guid">The item.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Wcid">Its weenie class.</param>
+/// <param name="Burden">The burden of the whole stack (its description's).</param>
+/// <param name="QuestKey">The quest that uses it; empty for an order's piece.</param>
+/// <param name="Ordered">True when an order names it (<see cref="StorageOrderRule"/>).</param>
+public readonly record struct ChestItem(uint Guid, string Name, uint Wcid, int Burden, string QuestKey, bool Ordered = false);
 
 /// <summary>
 /// The storage trip's rule, pure (M6 villa): which of the caller's items go into a chest that already holds some. ACE refuses an attuned item into a container the player does not own (<c>Player_Inventory.cs:2326</c>), a
-/// worn item must come off first (the caller's choice: the trip only moves pack items), and a villa chest holds 26 items and one pack (<see cref="VillaFacts.ChestItems"/>, <see cref="VillaFacts.ChestPacks"/>).
+/// worn item must come off first (the caller's choice: the trip only moves pack items), and a villa chest holds 26 items and one pack (<see cref="VillaFacts.ChestItems"/>, <see cref="VillaFacts.ChestPacks"/>). A quest material
+/// (a weenie class a quest she may still run uses, <see cref="QuestMaterials"/>) never goes in, and one found in a chest comes back (<see cref="TakeBack"/>, <see cref="FetchDue"/>), so the quests' pack count is the whole count.
 /// </summary>
 public static class StorageRule
 {
-    /// <summary>The moves into one chest, in the caller's order, and each refused item with its token (<c>attuned</c>, <c>attuned-unread</c>, <c>not-held</c>, <c>worn</c>, <c>chest-full</c>, <c>pack-slot-full</c>).</summary>
+    /// <summary>The token of an item a quest uses: it stays in the packs.</summary>
+    public const string QuestToken = "quest-uses";
+
+    /// <summary>The moves into one chest, in the caller's order, and each refused item with its token (<c>not-held</c>, <c>worn</c>, <see cref="QuestToken"/>, <c>attuned-unread</c>, <c>attuned</c>, <c>pack-slot-full</c>, <c>chest-full</c>).</summary>
     /// <param name="items">The items, in order.</param>
     /// <param name="chestItems">The items the chest already holds.</param>
     /// <param name="chestPacks">The packs the chest already holds.</param>
@@ -261,6 +275,7 @@ public static class StorageRule
             {
                 { Held: false } => "not-held",
                 { Worn: true } => "worn",
+                { QuestKey: not null } => QuestToken,
                 { Attuned: null } => "attuned-unread",
                 { Attuned: true } => "attuned",
                 { IsPack: true } when freePacks == 0 => "pack-slot-full",
@@ -286,6 +301,98 @@ public static class StorageRule
         }
 
         return (moves, refused);
+    }
+
+    /// <summary>Why an item stays in the packs, in words: <c>the quest &lt;key&gt; uses it</c> for <see cref="QuestToken"/>, else the token.</summary>
+    /// <param name="item">The item.</param>
+    /// <param name="token">Its token from <see cref="Plan"/>.</param>
+    public static string StaysWhy(KeepItem item, string token) => token == QuestToken ? $"the quest {item.QuestKey} uses it" : token;
+
+    /// <summary>
+    /// The take-back from one open chest, in the chest's order: each quest material that fits her main pack's free slots (a stack takes one) and keeps her burden within her capacity (Lifestone's own line, the loot plan's 100%;
+    /// ACE refuses only past three times the capacity, <c>Player.HasEnoughBurdenToAddToInventory</c>, Player_Inventory.cs 53-57 @95ef426d), and each that does not with its token (<c>no-slot</c>, <c>too-heavy</c>).
+    /// </summary>
+    /// <param name="items">The quest materials the chest holds.</param>
+    /// <param name="freeSlots">Her main pack's free slots.</param>
+    /// <param name="burden">Her burden now.</param>
+    /// <param name="capacity">Her capacity.</param>
+    public static (IReadOnlyList<ChestItem> Takes, IReadOnlyList<(ChestItem Item, string Token)> Refused) TakeBack(IReadOnlyList<ChestItem> items, int freeSlots, int burden, int capacity)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        var takes = new List<ChestItem>();
+        var refused = new List<(ChestItem, string)>();
+        foreach (var item in items)
+        {
+            if (freeSlots <= 0)
+            {
+                refused.Add((item, "no-slot"));
+                continue;
+            }
+
+            if (burden + item.Burden > capacity)
+            {
+                refused.Add((item, "too-heavy"));
+                continue;
+            }
+
+            freeSlots--;
+            burden += item.Burden;
+            takes.Add(item);
+        }
+
+        return (takes, refused);
+    }
+
+    /// <summary>
+    /// Whether a trip to the owned house's chests is due to fetch quest materials: due when this session saw one of <paramref name="materials"/> in a chest of the house (<c>in-chest</c>), or, with <paramref name="lookUnread"/>,
+    /// when a chest of the house is unseen this session (<c>chest-unread</c>: what a chest holds is read only with it open). Not due with no house this file knows (<c>no-house</c>), its walk not established (<c>walk-missing</c>),
+    /// no material (<c>no-quest-material</c>), her packs covering the one quest asked about from where its run would start (<c>packs-cover</c>, <see cref="QuestResume.Covers"/>: a chest, seen or not, could add nothing it is
+    /// short of), or none seen in a chest (<c>none-in-chest</c>).
+    /// </summary>
+    /// <param name="house">The owned house, or null.</param>
+    /// <param name="memory">What this session saw in the house's chests.</param>
+    /// <param name="materials">The materials of the quests asked about.</param>
+    /// <param name="lookUnread">True to go and look in an unseen chest.</param>
+    /// <param name="quest">The one quest asked about (an errand about to start), or null for no cover check.</param>
+    /// <param name="held">How many of a weenie class she holds, read with <paramref name="quest"/>.</param>
+    public static VillaDecision FetchDue(VillaHouse? house, VillaChestMemory memory, QuestMaterials materials, bool lookUnread, Quest? quest = null, Func<uint, int>? held = null)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        ArgumentNullException.ThrowIfNull(materials);
+        if (house is null)
+        {
+            return VillaDecision.No("no-house", "no owned house this file knows");
+        }
+
+        if (!StorageTripStation.WalkEstablished(house))
+        {
+            return VillaDecision.No("walk-missing", $"the walk to house {house.HouseId}'s portal is not established ({house.PortalWalkTodo})");
+        }
+
+        if (materials.Count == 0)
+        {
+            return VillaDecision.No("no-quest-material", "no quest she may still run uses an item");
+        }
+
+        if (quest is not null && held is not null && QuestResume.Covers(quest, held) is { Covered: true } cover)
+        {
+            return VillaDecision.No("packs-cover", cover.Why);
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        var seen = house.Chests.SelectMany(ch => memory.Holding(ch.Guid).Where(t => materials.QuestOf(t.Wcid) is not null).Select(t => (Chest: ch.Guid, Thing: t))).ToList();
+        if (seen.Count > 0)
+        {
+            return VillaDecision.Yes("in-chest", string.Join("; ", seen.Select(x => string.Create(c, $"the chest 0x{x.Chest:X8} holds '{x.Thing.Name}' x{x.Thing.Stack}: the quest {materials.QuestOf(x.Thing.Wcid)} uses it"))));
+        }
+
+        var unread = house.Chests.Where(ch => !memory.Read(ch.Guid)).Select(ch => ch.Guid).ToList();
+        if (lookUnread && unread.Count > 0)
+        {
+            return VillaDecision.Yes("chest-unread", string.Create(c, $"{unread.Count} of house {house.HouseId}'s {house.Chests.Count} chests are unseen this session ({string.Join(", ", unread.Select(g => string.Create(c, $"0x{g:X8}")))}): what a chest holds is read only with it open"));
+        }
+
+        return VillaDecision.No("none-in-chest", unread.Count == 0 ? "no chest of the house holds a quest material" : string.Create(c, $"no chest seen this session holds a quest material; {unread.Count} unseen"));
     }
 }
 

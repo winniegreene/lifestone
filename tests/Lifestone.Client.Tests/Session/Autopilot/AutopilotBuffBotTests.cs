@@ -44,7 +44,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     /// <summary>The lines of the bot's profile.</summary>
     private static int N => P.Lines.Count;
 
-    private static AutopilotOptions LevelUp => new() { Job = AutopilotJob.LevelUp, Minutes = 30 };
+    private static AutopilotOptions LevelUp => new() { Job = AutopilotJob.LevelUp, Minutes = 30, LadderQuests = false }; // M6 sprint (m6-errand-first-check): no quest station in this rig, and the run's first check now asks the catalog's ladder errands (Worcer's at level 9)
 
     /// <summary>A character of level 10 at Holtburg's lifestone with the kit, two casters and the scrivener's spells in the book: nothing for the start-up audit to fix but the bind, so the known state's home arrow runs.</summary>
     private static ApWorld AtHome(ITestOutputHelper output, string ground = Outskirts)
@@ -203,10 +203,92 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Equal(AutopilotState.Fight, run.State);
         var warn = Assert.Single(w.Trip.Vendor.H.Log.Entries, e => e.Message.Contains("m6-buffbot-fallback", StringComparison.Ordinal));
         Assert.Equal(LogSeverity.Warning, warn.Severity);
-        Assert.StartsWith("buff bot: the stop failed (" + JourneyVerdict.Token(MissingTwo) + "; " + BotMissedTwo + "): the run goes on, her own whole pass runs now, and the stop is tried again at her next time home", warn.Message, StringComparison.Ordinal);
+        Assert.StartsWith("buff bot: the stop failed (" + JourneyVerdict.Token(MissingTwo) + "; " + BotMissedTwo + "): the run goes on, her own whole pass runs now and its end reads the bot's lines she knows, and the stop is tried again at her next time home", warn.Message, StringComparison.Ordinal);
         Assert.Contains(w.Lines, l => l.Contains("-> buff (cycle 1): home: the buff bot's stop failed: her own pass", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("check after: every line landed", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("autopilot recovery", StringComparison.Ordinal) || l.Contains("autopilot done", StringComparison.Ordinal)); // not a station failure of the run: no recovery, no stop
+    }
+
+    [Fact]
+    public void A_stop_that_fails_with_no_scarab_is_not_asked_again_at_once_and_her_own_pass_runs()
+    {
+        // The stop's own fee stop ran before this failure (or could not run): a try again at once cannot change the pack.
+        var w = AtHome(output);
+        var home = new Home(w, botFailure: "give: buff-bot: no-scarab: level 74 pays a credit a round from 60, the bot holds none of hers and the pack holds no Platinum Scarab (8897); the stop for them bought none");
+        var run = w.Autopilot(LevelUp);
+
+        Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
+
+        Assert.Equal(["buff-bot", "buff"], home.Order);
+        Assert.Equal((0, 1), (run.BuffBotStops, run.BuffBotFailures));
+        Assert.DoesNotContain(w.Trip.Vendor.H.Log.Entries, e => e.Message.Contains("m6-audit-bot-retry", StringComparison.Ordinal));
+        Assert.Single(w.Trip.Vendor.H.Log.Entries, e => e.Severity == LogSeverity.Warning && e.Message.Contains("with no scarab after the stop for them: no try again now, it cannot change the pack;", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith("buff bot: her own pass after the failed stop: check before: ", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith("buff bot: her own pass after the failed stop: check after: ", StringComparison.Ordinal));
+    }
+
+    /// <summary>Her four magic schools trained to 300 ranks, and the spell table holding Focus Self's levels (the scripted world's is empty), so her pass reads a level of that line to cast.</summary>
+    private static void Schools(ApWorld w)
+    {
+        w.Spells = BuffProfiles.Climber.LineNamed("Focus Self")!.Spells.ToDictionary(s => s.Id, s => WorldActionRig.Spell(s.Id, SpellType.Enchantment) with { Name = s.Name, School = MagicSchool.CreatureEnchantment });
+        var r = w.Trip.Vendor.H.R;
+        byte sequence = 30;
+        foreach (var school in new[] { MageTemplate.CreatureEnchantment, MageTemplate.ItemEnchantment, MageTemplate.LifeMagic, MageTemplate.WarMagic })
+        {
+            r.Reducer.OnPrivateUpdate(r.Context, new Lifestone.Net.Messages.PrivateUpdateMsg(Lifestone.Net.Messages.PrivateUpdateKind.Skill, sequence++, school, 0, default, default, new Lifestone.Net.Messages.SkillDesc(school, 300, 1, 2u, 0, 0u, 0, 0)));
+        }
+
+        w.Trip.Vendor.R.Tick();
+    }
+
+    [Fact]
+    public void A_pass_after_a_failed_stop_that_leaves_a_line_she_knows_down_gets_one_recovery_then_the_run_stops_at_home()
+    {
+        // Creature Enchantment trained high enough that her pass would cast Focus Self and its school's lines, the armour memory seeded so the read is no doubt, and her scripted pass casting nothing: down after it.
+        var w = AtHome(output);
+        Schools(w);
+        var home = new Home(w, botFailure: MissingTwo);
+        var run = w.Autopilot(LevelUp);
+
+        w.Run(run, a => a.StopName is not null, 6000, _ =>
+        {
+            ArmourBuffLedger.For(w.Trip.Vendor.State).MarkSeeded(); // only a pass seeds it, and these passes are scripted
+            AnswerWieldsAndModes(w);
+        });
+
+        Assert.True(run.StopName == "failed:buff:bot-fallback-short", run.StopName + " | " + string.Join(" | ", w.Lines.Where(l => l.Contains("buff bot:", StringComparison.Ordinal) || l.Contains("pass after", StringComparison.Ordinal)).Take(20)));
+        Assert.Equal(["buff-bot", "buff-bot", "buff-bot", "buff", "buff"], home.Order); // the stop's three tries, her pass, its one recovery
+        var recovery = Assert.Single(w.Lines, l => l.StartsWith("buff bot: her own pass after the failed stop: recovery=pass-again: still down: ", StringComparison.Ordinal));
+        Assert.Contains("Focus Self", recovery, StringComparison.Ordinal);
+        Assert.Equal(2, w.Lines.Count(l => l.StartsWith("buff bot: her own pass after the failed stop: check after: ", StringComparison.Ordinal)));
+        Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.DenFight); // she never left home without them
+    }
+
+    [Fact]
+    public void A_pass_after_a_failed_stop_that_ended_failed_owes_no_check_to_a_later_pass()
+    {
+        // The flag is taken at every end of a buff station: her pass after the failed stop fails, the run recovers, and the next pass that ends well reads no bot line by the old flag.
+        var w = AtHome(output);
+        Schools(w);
+        _ = new Home(w, botFailure: MissingTwo);
+        var passes = 0;
+        var script = w.Factory.Script!;
+        w.Factory.Script = spec => spec.Kind == StationKinds.Buff && passes++ == 0
+            ? new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => "buffs=0/24") { Failure = "buff: scripted failure" }
+            : script(spec);
+        var run = w.Autopilot(LevelUp);
+
+        void Frame()
+        {
+            ArmourBuffLedger.For(w.Trip.Vendor.State).MarkSeeded();
+            AnswerWieldsAndModes(w);
+        }
+
+        w.Run(run, a => a.StopName is not null || passes >= 2, 6000, _ => Frame());
+        w.Run(run, a => a.StopName is not null || a.State != AutopilotState.Buff, 2000, _ => Frame());
+
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("buff bot: her own pass after the failed stop: check after: ", StringComparison.Ordinal));
+        Assert.NotEqual("failed:buff:bot-fallback-short", run.StopName);
     }
 
     [Fact]
@@ -513,7 +595,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
 
         // The logged options: nothing for the default (every earlier line is unchanged), the word when it is another.
         Assert.DoesNotContain("buff_bot_word", new AutopilotOptions().ToString(), StringComparison.Ordinal);
-        Assert.EndsWith(" job=level-up buff_bot_word=tusker", LevelUpTusker.ToString(), StringComparison.Ordinal);
+        Assert.EndsWith(" job=level-up buff_bot_word=tusker", (LevelUpTusker with { LadderQuests = true }).ToString(), StringComparison.Ordinal); // the rig's own switch (no quest station) left out of the logged line
 
         // The catalog: registered with the autopilot's options, and in the help.
         var option = Assert.Single(OptionCatalog.Autopilot().Options, o => o.Name == "--autopilot-buff-bot-word");

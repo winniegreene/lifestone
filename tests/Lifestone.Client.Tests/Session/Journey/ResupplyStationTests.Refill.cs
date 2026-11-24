@@ -409,6 +409,23 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
+    public void A_pin_does_not_stop_the_rewear_of_a_piece_that_ran_out_the_same_piece_off_and_back_on() => WithPackMemory(() =>
+    {
+        // docs/instructions.md section 4, "Pins and keeps": a pin means "stays worn", so the same piece off and back on is allowed
+        var f = new RefillHome(robeMana: 0);
+        var stone = f.Stone("Mana Stone", 2435, 0.6, 0.1, mana: 650);
+        Lifestone.Client.Session.Quartermaster.Wardrobe.For(f.Home.Vendor.State).StatePins(new HashSet<uint> { f.Robe }, 1);
+        var run = f.Start();
+
+        Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
+
+        Assert.Equal([(stone, f.Robe, true)], f.Uses);
+        Assert.Equal(["off:Pathwarden Robe", "on:Pathwarden Robe@0x7F00"], f.Ops);
+        Assert.Equal(f.Robe, f.Inventory.EquippedAt(ChestSlot));
+        Assert.Equal(1, run.ManaReworn);
+    });
+
+    [Fact]
     public void M6_14_a_piece_that_ran_out_is_refilled_and_worn_again_and_a_marked_piece_is_worn_again_once_a_run()
     {
         // The Robe at 0: ACE removed its spells (Player_Tick.cs:681-699) and casts them again only at a wield (Player_Inventory.cs:313-315): mana alone leaves it silent, as the run of 2026-11-11 showed (400/1000 and burning none).

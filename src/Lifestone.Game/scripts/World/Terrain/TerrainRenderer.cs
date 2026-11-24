@@ -218,8 +218,8 @@ public sealed class TerrainRenderer : IDisposable
     /// </summary>
     public static float MaxMipLevel
     {
-        get => RenderingServer.GlobalShaderParameterGet(RenderGlobals.MaxMipLevel).AsSingle();
-        set => RenderingServer.GlobalShaderParameterSet(RenderGlobals.MaxMipLevel, value);
+        get => RenderGlobals.Written.MaxMipLevel; // the global itself cannot be read back outside the editor
+        set => RenderGlobals.SetMaxMipLevel(value);
     }
 
     /// <summary>

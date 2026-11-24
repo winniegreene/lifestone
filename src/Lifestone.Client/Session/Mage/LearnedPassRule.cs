@@ -21,8 +21,23 @@ public static class LearnedPassRule
         : casterOwed is not null ? CasterSwapPrefix + " since the last pass: " + casterOwed
         : null;
 
+    /// <summary>The start of the reason a changed book gives (<see cref="Why"/>).</summary>
+    public const string BookChangedPrefix = "the book changed";
+
     /// <summary>True when <paramref name="why"/> asks a first pass (every line cast from the start), false for one that casts the due lines (the book changed, the caster changed).</summary>
     /// <param name="why">The reason <see cref="Why"/> gave.</param>
-    public static bool IsStartPass(string why) =>
-        !(why ?? throw new ArgumentNullException(nameof(why))).StartsWith("the book changed", StringComparison.Ordinal) && !why.StartsWith(CasterSwapPrefix, StringComparison.Ordinal);
+    public static bool IsStartPass(string why) => !IsBookChange(why) && !why.StartsWith(CasterSwapPrefix, StringComparison.Ordinal);
+
+    /// <summary>True when <paramref name="why"/> is a changed book's reason.</summary>
+    /// <param name="why">The reason <see cref="Why"/> gave.</param>
+    public static bool IsBookChange(string why) => (why ?? throw new ArgumentNullException(nameof(why))).StartsWith(BookChangedPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// M6 sprint (<c>m6-empty-pass</c>; live run 11, 2026-11-21 14:55:04 UTC: a learned scroll owed a pass with nothing to cast; the fight ended for it in the Tusker Barracks, a guard attacked as the buff state began, and the
+    /// keeper's fight-back that stood in for it held the loot for 34 minutes): whether an owed pass settles as stood, with no pass run. Only a changed book's pass, and only when a pass begun now would cast no line
+    /// (<see cref="BuffCycle.PassCastsNow(double, List{string})"/> read 0). A first pass never settles (it runs the bootstrap and seeds the armour memory), nor a caster swap's (its owed aura lines are cleared by a pass's end), nor a count in doubt (-1).
+    /// </summary>
+    /// <param name="why">The reason <see cref="Why"/> gave.</param>
+    /// <param name="casts">The lines a pass begun now would cast, or -1 when it cannot be known.</param>
+    public static bool Settles(string why, int casts) => casts == 0 && IsBookChange(why);
 }

@@ -6,60 +6,65 @@ using Lifestone.Data.CharacterCreation;
 namespace Lifestone.Client.Session.Fighter;
 
 /// <summary>
-/// The fighter's path as data (M4 spec section 5.10, plan decisions D1 and D13): the creation intent, the experience plan and the
-/// credits of "Holtburg Hunter", so that the build scenario (item 1.1 s2), the verdict and the dat test read one set of numbers.
-/// Reuses the mage's <see cref="StatTarget"/>, <see cref="TemplateCheck"/> and <see cref="StatCheck"/>.
+/// The fighter's path as data: the creation intent, the experience plan and the credits of "Holtburg Hunter", so that
+/// the build scenario, the verdict and the dat test read one set of numbers. Reuses the mage's
+/// <see cref="StatTarget"/>, <see cref="TemplateCheck"/> and <see cref="StatCheck"/>. One instance per fighter, looked
+/// up by account (<see cref="ForAccount"/>), name (<see cref="ForName"/>) or key (<see cref="ForKey"/>):
+/// <see cref="Hunter"/>, <see cref="Melee"/> and <see cref="Archer"/>. The builds are walked through in docs/session.md
+/// sections 34 and 40.
 /// </summary>
 /// <remarks>
-/// <para><b>Three templates (M4 P4, plan D31).</b> One instance per fighter, looked up by account (<see cref="ForAccount"/>), name (<see cref="ForName"/>) or key (<see cref="ForKey"/>): <see cref="Hunter"/>
-/// ("Holtburg Hunter", account <c>test</c>), <see cref="Melee"/> ("Holtburg Brawler", <c>test-melee</c>) and <see cref="Archer"/> ("Holtburg Archer", <c>test-archer</c>). The remarks below explain the Hunter, whose numbers
-/// did not change; the other two differ as follows, each choice from the same SkillTable formulas (<c>FighterTemplatesDatTests</c> pins the costs and the plans).
-/// <b>Attributes</b> were the Hunter's for all three until M4 P5a C5 (see the creation paragraph below: each fighter now has its own split). <b>Brawler:</b> Heavy Weapons specialised (12), Melee Defense (10) and Healing (6) trained, 28 of the 52 skill credits (24 carried
-/// forward, unspent), no Missile Weapons; experience Heavy Weapons 30%, Melee Defense 15%, Healing 5%, Strength 15%, Endurance 10%, Coordination 15%, Max Health 5%, Max Stamina 5% (the Hunter's Missile Weapons 10% went to Strength and
-/// Coordination, 5% each more); spends 20,491,064 and leaves 11,197. <b>Archer:</b> Missile Weapons specialised (12), Melee Defense and Healing trained, 28 credits, no Heavy Weapons; experience Missile Weapons 30%, Melee Defense 15%,
-/// Healing 5%, Endurance 15%, Coordination 20%, Max Health 10%, Max Stamina 5% (no Strength share: the bow does not use it); spends 20,444,437 and leaves 57,824 (Max Stamina's share cannot buy the next rank).
-/// (The Archer's attributes were the Hunter's too; M4 P5a C5 changed them.)</para>
-/// <para><b>Creation (M4 P5a C5, owner decision D40).</b> Every template has its own split of the Aluvian 330 attribute credits (each attribute 10 to 100, retail's chargen rule; "high" is 100): <b>Hunter</b> (unchanged) Strength, Endurance and Coordination 100, the other three 10;
-/// <b>Brawler</b> Strength, Coordination and Focus 100, Endurance, Quickness and Self 10; <b>Archer</b> Coordination, Quickness and Focus 100, Strength, Endurance and Self 10. Why, from the SkillTable formulas: Coordination feeds every weapon skill (the Mace is (Strength + Coordination) / 3, Missile Weapons Coordination / 2, Melee Defense
-/// (Coordination + Quickness) / 3, Healing (Focus + Coordination) / 3) and so is high for all; Strength is the Mace's other half and the burden capacity (150 x Strength); Quickness is Melee Defense and, directly, the Run skill (and so the run rate: the Archer starts at 100, the Brawler buys it with its spread);
-/// Focus feeds Healing and every magic school ((Focus + Self) / 4) and Arcane Lore (Focus / 3), so the two fighters start with working spellcasting. Endurance 10 costs health and stamina, so the plan buys Endurance and the vitals (below). The Archer's Strength 10 would carry 1,500
-/// burden units: the build grants the kit after the raises, and the floor rule alone brings its Strength to 77 at level 40 and 97 at level 55 (capacity 11,550 and 14,550 against a kit of about 6,600 with its components). Below, the Hunter's reasoning, which is unchanged. Hunter: Aluvian; Strength, Endurance and Coordination 100, Quickness, Focus and Self 10 (330 attribute credits,
-/// the Aluvian total; the mage's 10/10/10/100/100/100 turned round). Why this split, from the SkillTable formulas
-/// (<c>FighterTemplateDatTests</c> pins them): Heavy Weapons is (Strength + Coordination) / 3 = 66 before ranks, Missile Weapons
-/// Coordination / 2 = 50, Melee Defense (Coordination + Quickness) / 3 = 36 and Healing (Focus + Coordination) / 3 = 36, so
-/// Coordination feeds all four skills and Strength the weapon; Endurance is health and stamina (a fighter's pool); Quickness, Focus
-/// and Self (mana, unused) are the cheap places to take credits from. Quickness 10 costs Melee Defense a little; the plan does not
-/// buy Quickness ranks on purpose: Melee Defense is carried by its own ranks.</para>
-/// <para><b>Skills at creation.</b> Heavy Weapons (44) specialised (12 credits), Missile Weapons (47) 6, Healing (21) 6 and Melee
-/// Defense (6) 10, all trained: 34 of the Aluvian heritage's 52 skill credits, 18 carried forward. The 18 and the level credits
-/// through level 40 (<see cref="Level40Credits"/>) stay unspent: D1 and D13 name no skill beyond the four, so nothing is trained afterwards
-/// (<see cref="TrainedLater"/> is empty). Every other skill is as <see cref="HeadlessCharacter.RetailSkillClasses"/> (the heritage's free ones trained).
-/// Healing has MinLevel 2 in the SkillTable (<c>TODO(m4-healing-minlevel)</c>: whether ACE's creation accepts it trained at level 1 is for s2's live build to prove).</para>
-/// <para><b>Experience.</b> Nothing is spent at creation; the mod's <c>xp</c> verb gives <see cref="Level40Xp"/> and the build spends it on the fixed
-/// <see cref="Targets"/>, computed once by <see cref="FighterSpendingPlanner"/> and pinned by the dat test. The split, by priority:
-/// Heavy Weapons 30%, Melee Defense 15%, Missile Weapons 10%, Healing 5% (the weapon, then what keeps it alive, then the bow
-/// and the heal), then Strength, Endurance and Coordination 10% each, Max Health and Max Stamina 5% each. Quickness, Focus, Self and Max
-/// Mana get nothing. What one share cannot spend (a next rank too dear) rolls into the next, so the last share (Max Stamina) takes the remainder.
-/// Ranks count from the creation value (ACE's <c>InitLevel</c>), as for the mage.</para>
-/// <para><b>The floor rule (M4 P5a C5, D40).</b> For the Brawler and the Archer (not the Hunter, not the mage) the plan first spends experience on every spendable stat, the owner's rule being that nothing should cost less than about a thousandth of the character's total experience to raise: the six attributes, the three vitals and every skill the
-/// character has trained or specialised (the weapon, Melee Defense, Healing, the three schools and the heritage's free ones: Arcane Lore, Magic Defense, Jump, Run, Loyalty, Salvaging, <see cref="FreeTrainedSkills"/>). Each gets ranks until its next rank costs at least <see cref="FloorPerMille"/> per mille of the total experience of the level (<see cref="FighterSpendingPlanner.RaiseToFloor"/>),
-/// at level 40 for the base plan and again at the template's level for the whole; the shares (the base plan's and the spread's) then spend the rest, so the shares keep the character's identity (the weapon, Coordination, Quickness for Run, the vitals, the schools' remainder). Not retail: Lifestone's own rule for its test characters. The Arcane Lore skill (14; the lead's note named id 23, which is Lockpick) is free, and its value at the template's level is at least 150
-/// (pinned), which the magic-gear slice reads.</para>
-/// <para><b>The fighters' magic and their way home (M4 P5a, owner decisions D33 and D38).</b> The Brawler and the Archer, but not the Hunter, train Creature Enchantment (8 credits), Item Enchantment (8) and Life Magic (12) after creation (<see cref="TrainedLater"/>) so they can cast level III-IV
-/// self-buffs, the utility spells (<c>FighterProfile</c>) and Lifestone Recall (power 100, Item Enchantment skill 132 at the 0.9 chance rule). Their plan is the base plan above, unchanged, followed by the extension (<see cref="MeleeSpread"/>, <see cref="ArcherSpread"/>) over the
-/// experience from level 40 up to <see cref="MagicLevel"/> (55, <see cref="FighterSpendingPlanner.SmallestLevel"/>: the smallest level at which Creature Enchantment and Life Magic reach the skill 182 that a level IV cast (power 150) needs and Item Enchantment reaches 132, unbuffed).
-/// The owner asked (D38) that the extra experience be spread as a real character's would be, so the extension buys on the weapon skill, Melee Defense and Healing, the attributes, Quickness and Run, the vitals including Max Mana, with the three schools, Focus and Self inside the spread
-/// (a stat the base plan already raised buys on from its base ranks). A build of an existing level-40 (or C1's level-48) character only adds: it grants the difference in experience, trains the three skills, raises the new targets and teaches the profile's spells (<c>FighterBuildScenario</c>).</para>
+/// <para><b>Creation.</b> Every template has its own split of the Aluvian 330 attribute credits (each attribute 10 to
+/// 100, retail's chargen rule): <b>Hunter</b> Strength, Endurance and Coordination 100, the other three 10;
+/// <b>Brawler</b> Strength, Coordination and Focus 100, Endurance, Quickness and Self 10; <b>Archer</b> Coordination,
+/// Quickness and Focus 100, Strength, Endurance and Self 10. The reasons come from the SkillTable formulas.
+/// Coordination feeds every weapon skill and so is high for all: the Mace is (Strength + Coordination) / 3, Missile
+/// Weapons Coordination / 2, Melee Defense (Coordination + Quickness) / 3, Healing (Focus + Coordination) / 3. Strength
+/// is the Mace's other half and the burden capacity (150 x Strength). Quickness is Melee Defense and, directly, the Run
+/// skill, and so the run rate: the Archer starts at 100, the Brawler buys it with its spread. Focus feeds Healing,
+/// every magic school, which is (Focus + Self) / 4, and Arcane Lore, which is Focus / 3, so the two fighters start with
+/// working spellcasting. Endurance 10 costs health and stamina, so the plan buys Endurance and the vitals. The Archer's
+/// Strength 10 would carry 1,500 burden units: the build grants the kit after the raises, and the floor rule alone
+/// brings its Strength to 77 at level 40 and 97 at level 55 (capacity 11,550 and 14,550 against a kit of about 6,600
+/// with its components).</para>
+/// <para><b>The Hunter's split</b> is the mage's 10/10/10/100/100/100 turned round. Why, from the SkillTable formulas
+/// (<c>FighterTemplateDatTests</c> pins them): Heavy Weapons is (Strength + Coordination) / 3 = 66 before ranks,
+/// Missile Weapons Coordination / 2 = 50, Melee Defense (Coordination + Quickness) / 3 = 36 and Healing
+/// (Focus + Coordination) / 3 = 36, so Coordination feeds all four skills and Strength the weapon; Endurance is health
+/// and stamina (a fighter's pool); Quickness, Focus and Self (mana, unused) are the cheap places to take credits from.
+/// Quickness 10 costs Melee Defense a little; the plan does not buy Quickness ranks on purpose: Melee Defense is
+/// carried by its own ranks.</para>
+/// <para><b>Skills at creation</b> (<c>FighterTemplatesDatTests</c> pins the costs and the plans). Hunter: Heavy
+/// Weapons (44) specialised (12 credits), Missile Weapons (47) 6, Healing (21) 6 and Melee Defense (6) 10, all trained:
+/// 34 of the Aluvian heritage's 52 skill credits, 18 carried forward. The 18 and the level credits through level 40
+/// (<see cref="Level40Credits"/>) stay unspent: nothing is trained afterwards (<see cref="TrainedLater"/> is empty).
+/// Brawler: Heavy Weapons specialised (12), Melee Defense (10) and Healing (6) trained, 28 of the 52 skill credits (24
+/// carried forward, unspent), no Missile Weapons. Archer: Missile Weapons specialised (12), Melee Defense and Healing
+/// trained, 28 credits, no Heavy Weapons. Every other skill is as <see cref="HeadlessCharacter.RetailSkillClasses"/>
+/// (the heritage's free ones trained). Healing has MinLevel 2 in the SkillTable (<c>TODO(m4-healing-minlevel)</c>:
+/// whether ACE's creation accepts it trained at level 1 is for a live build to prove).</para>
+/// <para><b>Experience.</b> The Hunter's split goes by priority: the weapon, then what keeps it alive, then the bow and
+/// the heal, then Strength, Endurance and Coordination, then Max Health and Max Stamina. Ranks count from the creation
+/// value (ACE's <c>InitLevel</c>), as for the mage.</para>
+/// <para><b>The floor rule</b> (<see cref="FloorPerMille"/>; the Brawler and the Archer, not the Hunter, not the mage)
+/// is not retail: it is Lifestone's own rule for its test characters. The floor is bought first and the shares then
+/// spend the rest, so the shares keep the character's identity (the weapon, Coordination, Quickness for Run, the
+/// vitals, the schools' remainder). Arcane Lore (14) is free, and its value at the template's level is at least 150
+/// (pinned).</para>
+/// <para><b>The fighters' magic.</b> The Brawler and the Archer, but not the Hunter, train magic after creation
+/// (<see cref="TrainedLater"/>) so they can cast level III-IV self-buffs, the utility spells (<c>FighterProfile</c>)
+/// and Lifestone Recall. Their plan is the base plan followed by the extension (<see cref="MeleeSpread"/>,
+/// <see cref="ArcherSpread"/>) up to <see cref="MagicLevel"/>.</para>
 /// </remarks>
 public sealed class FighterTemplate
 {
-    /// <summary>"Holtburg Hunter" (plan D1): the first fighter, on the <c>test</c> account.</summary>
+    /// <summary>"Holtburg Hunter" (M4 D1): the first fighter, on the <c>test</c> account.</summary>
     public const string HunterName = "Holtburg Hunter";
 
-    /// <summary>"Holtburg Brawler" (plan D31): the melee fighter, on the <c>test-melee</c> account.</summary>
+    /// <summary>"Holtburg Brawler" (M4 D31): the melee fighter, on the <c>test-melee</c> account.</summary>
     public const string BrawlerName = "Holtburg Brawler";
 
-    /// <summary>"Holtburg Archer" (plan D31): the missile fighter, on the <c>test-archer</c> account.</summary>
+    /// <summary>"Holtburg Archer" (M4 D31): the missile fighter, on the <c>test-archer</c> account.</summary>
     public const string ArcherName = "Holtburg Archer";
 
     /// <summary>Attribute ids (PlayerQualities).</summary>
@@ -68,7 +73,10 @@ public sealed class FighterTemplate
     /// <summary>Vital ids (by the maximum's id).</summary>
     public const uint MaxHealth = 1, MaxStamina = 3, MaxMana = 5;
 
-    /// <summary>Skill ids (ACE Skill enum; the 11.6096 SkillTable). Creature Enchantment and Life Magic are the two schools the Brawler and the Archer train after creation (M4 P5a, owner decision D33).</summary>
+    /// <summary>
+    /// Skill ids (ACE Skill enum; the 11.6096 SkillTable). Creature Enchantment and Life Magic are the two schools the
+    /// Brawler and the Archer train after creation.
+    /// </summary>
     public const uint MeleeDefense = 6, MagicDefense = 15, Jump = 22, Loyalty = 36, Salvaging = 40, Healing = 21, ArcaneLore = 14, HeavyWeapons = 44, MissileWeapons = 47, CreatureEnchantment = 31, ItemEnchantment = 32, LifeMagic = 33, ManaConversion = 16;
 
     /// <summary>The Run skill's id (the run rate reads it; <c>MovementSystem.GetRunRate</c>).</summary>
@@ -77,22 +85,34 @@ public sealed class FighterTemplate
     /// <summary>The divisor of the Creature Enchantment and Life Magic formulas, (Focus + Self) / 4 (the SkillTable's, pinned by <c>FighterMagicDatTests</c>).</summary>
     public const int MagicSkillDivisor = 4;
 
-    /// <summary>The creation value of an attribute the template puts credits into ("high", the owner's word, 100: the chargen rule allows 10 to 100 for each of the six).</summary>
+    /// <summary>
+    /// The creation value of an attribute the template puts credits into ("high", 100: the chargen rule allows 10 to
+    /// 100 for each of the six).
+    /// </summary>
     public const uint HighAttribute = 100;
 
     /// <summary>The creation value of an attribute the template leaves at the chargen minimum.</summary>
     public const uint LowAttribute = 10;
 
-    /// <summary>The share of a character's total experience (at its target level) that no spendable stat's next rank may cost less than: 0.1% (owner rule D40: nothing should cost less to raise than about 0.1% of the total). The floor rule of the fighters' plans.</summary>
+    /// <summary>
+    /// The share of a character's total experience (at its target level) that no spendable stat's next rank may cost
+    /// less than: 0.1% (M4 D40: nothing should cost less to raise than about 0.1% of the total). The floor rule of the
+    /// fighters' plans.
+    /// </summary>
     public const int FloorPerMille = 1;
 
-    /// <summary>The level of the base plan (<see cref="Shares"/>): the Hunter's build level, and the level the Brawler and the Archer were first built to. Since M4 P5a the Brawler and the Archer build on to <see cref="Level"/> (<see cref="MagicLevel"/>); the Hunter stays here.</summary>
+    /// <summary>
+    /// The level of the base plan (<see cref="Shares"/>): the Hunter's build level. The Brawler and the Archer build on
+    /// to <see cref="Level"/> (<see cref="MagicLevel"/>); the Hunter stays here.
+    /// </summary>
     public const int TargetLevel = 40;
 
     /// <summary>
-    /// The level the Brawler and the Archer build to since M4 P5a (owner decisions D33 and D38), computed by <see cref="FighterSpendingPlanner.SmallestLevel"/> and pinned by <c>FighterMagicDatTests</c>: the smallest level at which their
-    /// <see cref="MagicShares"/> bring Creature Enchantment and Life Magic to the skill a level IV self-buff needs at the 0.9 chance rule (power 150: skill 182, <see cref="IVSkill"/>) and Item Enchantment to the skill Lifestone Recall needs (power 100: skill 132, <see cref="IIISkill"/>), unbuffed.
-    /// C1 built them to level 48 on the spread of the first magic plan (D33 alone); D38's broad spread moved the level to 55.
+    /// The level the Brawler and the Archer build to, computed by <see cref="FighterSpendingPlanner.SmallestLevel"/>
+    /// and pinned by <c>FighterMagicDatTests</c>: the smallest level at which their <see cref="MagicShares"/> bring
+    /// Creature Enchantment and Life Magic to the skill a level IV self-buff needs at the 0.9 chance rule (power 150:
+    /// skill 182, <see cref="IVSkill"/>) and Item Enchantment to the skill Lifestone Recall needs (power 100: skill
+    /// 132, <see cref="IIISkill"/>), unbuffed.
     /// </summary>
     public const int MagicLevel = 55;
 
@@ -105,7 +125,7 @@ public sealed class FighterTemplate
     /// <summary>The skill credits levels 2 through 40 grant (pinned by <c>FighterTemplateDatTests</c>).</summary>
     public const int Level40Credits = 20;
 
-    /// <summary>The weapon skill the Mace uses and the skill the bow uses (named for the kit and the combat slices).</summary>
+    /// <summary>The weapon skill the Mace uses and the skill the bow uses (named for the kit and the combat).</summary>
     public const uint MaceSkill = HeavyWeapons, BowSkill = MissileWeapons;
 
     /// <summary>The account key of "Holtburg Hunter" (the same as <c>PlayAccounts.TestKey</c>).</summary>
@@ -186,9 +206,16 @@ public sealed class FighterTemplate
     /// <summary>The skills every Aluvian character has trained for nothing (the heritage's free ones: Run; pinned by <c>FighterTemplatesDatTests</c> against <c>HeadlessCharacter.RetailSkillClasses</c>). They are spendable, so the floor covers them.</summary>
     public static IReadOnlyList<uint> FreeTrainedSkills { get; } = [ArcaneLore, MagicDefense, Jump, Run, Loyalty, Salvaging];
 
-    /// <summary>The Brawler's extension plan, level 40 to <see cref="MagicLevel"/> (M4 P5a, D33 and D38; the owner: spread the experience as a real character of that level would): the weapon and defence, the three attributes and Quickness (so Run), Run, the vitals, and the three
-    /// magic schools with Focus, Self and Max Mana inside the spread. Percent of the experience between the base plan's spending and the level's; a stat of the base plan buys on from its base ranks. Not retail: Lifestone's test characters' own build; the shares were set so the smallest
-    /// level at which Creature Enchantment and Life Magic reach 182 (level IV) and Item Enchantment 132 (Lifestone Recall at 0.9) is <see cref="MagicLevel"/>, in the order below (the order is the spending order; what a share cannot buy rolls into the next).</summary>
+    /// <summary>
+    /// The Brawler's extension plan, level 40 to <see cref="MagicLevel"/> (M4 D38: spread the experience as a real
+    /// character of that level would): the weapon and defence, the three attributes and Quickness (so Run), Run, the
+    /// vitals, and the three magic schools with Focus, Self and Max Mana inside the spread. Percent of the experience
+    /// between the base plan's spending and the level's; a stat of the base plan buys on from its base ranks. Not
+    /// retail: Lifestone's test characters' own build; the shares were set so the smallest level at which Creature
+    /// Enchantment and Life Magic reach 182 (level IV) and Item Enchantment 132 (Lifestone Recall at 0.9) is
+    /// <see cref="MagicLevel"/>, in the order below (the order is the spending order; what a share cannot buy rolls
+    /// into the next).
+    /// </summary>
     public static FighterShare[] MeleeSpread { get; } =
     [
         new(MageStatKind.Skill, HeavyWeapons, true, 7),
@@ -232,8 +259,9 @@ public sealed class FighterTemplate
     ];
 
     /// <summary>
-    /// "Holtburg Hunter" (plan D1, D13): Heavy Weapons specialised, Missile Weapons, Healing and Melee Defense trained, the Mace and the Shortbow, on
-    /// <c>test</c>; hunts the Low B belt with the Mace unless told otherwise. Its numbers are the ones the remarks of this class explain.
+    /// "Holtburg Hunter": Heavy Weapons specialised, Missile Weapons, Healing and Melee Defense trained, the Mace and
+    /// the Shortbow, on <c>test</c>; hunts the Low B belt with the Mace unless told otherwise. Its numbers are the ones
+    /// the remarks of this class explain.
     /// </summary>
     public static FighterTemplate Hunter { get; } = new(
         "hunter",
@@ -273,9 +301,10 @@ public sealed class FighterTemplate
         HuntGroundChoice.Belt);
 
     /// <summary>
-    /// "Holtburg Brawler" (plan D31): the melee fighter on <c>test-melee</c>. The Hunter's creation attributes and Heavy Weapons specialised, Melee Defense and
-    /// Healing trained, no Missile Weapons and no bow in the kit (so no Missile Weapons share of the experience: its 10% goes to Strength and Coordination, 5% each more).
-    /// Hunts the Low B belt, levels 8 to 20, with the Mace.
+    /// "Holtburg Brawler": the melee fighter on <c>test-melee</c>. The Hunter's creation attributes and Heavy Weapons
+    /// specialised, Melee Defense and Healing trained, no Missile Weapons and no bow in the kit (so no Missile Weapons
+    /// share of the experience: its 10% goes to Strength and Coordination, 5% each more). Hunts the Low B belt, levels
+    /// 8 to 20, with the Mace.
     /// </summary>
     public static FighterTemplate Melee { get; } = new(
         "melee",
@@ -330,8 +359,10 @@ public sealed class FighterTemplate
         MagicLevel);
 
     /// <summary>
-    /// "Holtburg Archer" (plan D31): the missile fighter on <c>test-archer</c>. The Hunter's creation attributes, Missile Weapons specialised, Melee Defense and
-    /// Healing trained, no Heavy Weapons and no Mace in the kit. Hunts the low north forest's creatures of levels 20 to 30 (<see cref="TargetBand"/>) with the Longbow 31092 and Greater Frost Arrows 5307 (M4 P4 arch: DamageMod 2.0 and 14 cold damage an arrow, against the Shortbow's 1.5 and 9 pierce).
+    /// "Holtburg Archer": the missile fighter on <c>test-archer</c>. The Hunter's creation attributes, Missile Weapons
+    /// specialised, Melee Defense and Healing trained, no Heavy Weapons and no Mace in the kit. Hunts the low north
+    /// forest's creatures of levels 20 to 30 (<see cref="TargetBand"/>) with the Longbow 31092 and Greater Frost Arrows
+    /// 5307 (DamageMod 2.0 and 14 cold damage an arrow, against the Shortbow's 1.5 and 9 pierce).
     /// </summary>
     public static FighterTemplate Archer { get; } = new(
         "archer",
@@ -394,25 +425,30 @@ public sealed class FighterTemplate
     /// <summary>The template's key (<c>hunter</c>, <c>melee</c>, <c>archer</c>).</summary>
     public string Key { get; }
 
-    /// <summary>The character's name.</summary>
     public string Name { get; }
 
     /// <summary>The key (in secrets.json) of the account the character lives on.</summary>
     public string AccountKey { get; }
 
-    /// <summary>Skills specialised at creation.</summary>
     public IReadOnlyList<uint> SpecializedAtCreation { get; }
 
     /// <summary>Skills trained at creation (paid from the 52 credits).</summary>
     public IReadOnlyList<uint> TrainedAtCreation { get; }
 
-    /// <summary>Skills trained after creation by <c>TrainSkill</c>: none for the Hunter (D1, D13, D31); Creature Enchantment, Item Enchantment and Life Magic for the Brawler and the Archer (M4 P5a, D33 and D38: 8, 8 and 12 of their 44 credits, <see cref="FighterBuildScenario.TrainCredits"/>).</summary>
+    /// <summary>
+    /// Skills trained after creation by <c>TrainSkill</c>: none for the Hunter; Creature Enchantment, Item Enchantment
+    /// and Life Magic for the Brawler and the Archer (8, 8 and 12 of their 44 credits,
+    /// <see cref="FighterBuildScenario.TrainCredits"/>).
+    /// </summary>
     public IReadOnlyList<uint> TrainedLater { get; }
 
     /// <summary>The experience shares of the extension plan (<see cref="MeleeSpread"/> or <see cref="ArcherSpread"/>; summing to 100), spent on top of <see cref="Shares"/> out of the experience between level 40 and <see cref="Level"/> (plus the base plan's remainder); empty for the Hunter.</summary>
     public IReadOnlyList<FighterShare> MagicShares { get; }
 
-    /// <summary>The level this template's build reaches: 40 for the Hunter, <see cref="MagicLevel"/> for the Brawler and the Archer (D19's <c>level&gt;=40</c> holds).</summary>
+    /// <summary>
+    /// The level this template's build reaches: 40 for the Hunter, <see cref="MagicLevel"/> for the Brawler and the
+    /// Archer (<c>level&gt;=40</c> holds).
+    /// </summary>
     public int Level { get; }
 
     /// <summary>True when the template trains magic (<see cref="TrainedLater"/> is not empty) and so has a buff profile (<c>FighterProfile</c>).</summary>
@@ -440,7 +476,6 @@ public sealed class FighterTemplate
     /// <summary>The experience the plan cannot spend, planned from zero.</summary>
     public ulong XpRemainder { get; }
 
-    /// <summary>The kit.</summary>
     public FighterKit Kit { get; }
 
     /// <summary>The weenie class id of the weapon the build verdict finds wielded (<c>wielded=</c>): the Mace for the Hunter and the Brawler, 0 for the Archer (nothing is wielded at rest: the hunt wields the Shortbow itself and puts it away).</summary>
@@ -452,18 +487,27 @@ public sealed class FighterTemplate
     /// <summary>The ground the hunt goes to when <c>--hunt-ground</c> is not given.</summary>
     public HuntGroundChoice DefaultGround { get; }
 
-    /// <summary>The creature levels the hunt picks for this fighter on its ground, in place of the ground's own band, or null for the ground's band (M4 P4: the Archer
-    /// alone lost to a level-40 Gotrok Lithos of the forest's 30 to 40 band, and the forest's level-30 creatures alone were too few to find in four cells, so it takes
-    /// the forest's levels 20 to 30; still the forest's creatures, never the belt's).</summary>
+    /// <summary>
+    /// The creature levels the hunt picks for this fighter on its ground, in place of the ground's own band, or null
+    /// for the ground's band (the Archer alone lost to a level-40 Gotrok Lithos of the forest's 30 to 40 band, and the
+    /// forest's level-30 creatures alone were too few to find in four cells, so it takes the forest's levels 20 to 30;
+    /// still the forest's creatures, never the belt's).
+    /// </summary>
     public (int Min, int Max)? TargetBand { get; init; }
 
-    /// <summary>The creatures of its ground's table this fighter never picks (none for the melee fighters). M4 P4: the Archer's arrows did about 5 damage a hit on a
-    /// level-30 Shadow against about 11 on a Goldenback Tusker; ACE's world database gives the forest band's undead and golem a low ResistPierce (PropertyFloat 65):
-    /// Skeleton Captain 0.3, Skeleton Warrior 0.4, Shadow and Shadow Child 0.5, Elaniwood Golem 0.8, against 0.9 to 1.0 for the tuskers, the Olthoi Nymph and the Monougas.
-    /// <para><b>M4 P4 arch: the Archer now shoots cold arrows (Greater Frost Arrow 5307, DamageType 8), so the column that matters is ResistCold (PropertyFloat 68 in ACE's enum: ResistSlash 64,
-    /// ResistPierce 65, ResistBludgeon 66, ResistFire 67, ResistCold 68), not ResistPierce.</b> The lead's read-only SELECT of ResistCold (2026-10-23; closes
-    /// TODO(m4-archer-resist-cold)) keeps the list: Shadow and Shadow Child 0.1, Skeleton Captain 0.4, Skeleton Warrior 0.5, Elaniwood Golem 0.77, against 0.75 for the tuskers and the
-    /// Olthoi Nymph and 1.0 for the Monougas (the Golem stays avoided: its pierce 0.8 and cold 0.77 with the most health of the band).</para></summary>
+    /// <summary>
+    /// The creatures of its ground's table this fighter never picks (none for the melee fighters). The Archer's arrows
+    /// did about 5 damage a hit on a level-30 Shadow against about 11 on a Goldenback Tusker; ACE's world database
+    /// gives the forest band's undead and golem a low ResistPierce (PropertyFloat 65): Skeleton Captain 0.3, Skeleton
+    /// Warrior 0.4, Shadow and Shadow Child 0.5, Elaniwood Golem 0.8, against 0.9 to 1.0 for the tuskers, the Olthoi
+    /// Nymph and the Monougas.
+    /// <para><b>The Archer shoots cold arrows (Greater Frost Arrow 5307, DamageType 8), so the column that matters is
+    /// ResistCold (PropertyFloat 68 in ACE's enum: ResistSlash 64, ResistPierce 65, ResistBludgeon 66, ResistFire 67,
+    /// ResistCold 68), not ResistPierce.</b> A read-only SELECT of ResistCold (closes TODO(m4-archer-resist-cold))
+    /// keeps the list: Shadow and Shadow Child 0.1, Skeleton Captain 0.4, Skeleton Warrior 0.5, Elaniwood Golem 0.77,
+    /// against 0.75 for the tuskers and the Olthoi Nymph and 1.0 for the Monougas (the Golem stays avoided: its pierce
+    /// 0.8 and cold 0.77 with the most health of the band).</para>
+    /// </summary>
     public IReadOnlySet<uint> AvoidedTargets { get; init; } = new HashSet<uint>();
 
     /// <summary>The template of an account key (<c>test</c>, <c>test-melee</c>, <c>test-archer</c>; case-insensitive; null or blank is <c>test</c>, the default account), or null for any other key.</summary>
@@ -622,9 +666,9 @@ public sealed class FighterTemplate
 }
 
 /// <summary>
-/// The fighter's spending rule (the mage planner's buying loop generalised to single-stat shares in a fixed priority order; the
-/// mage's planner is untouched). Each share is a percentage of the experience; it buys ranks of its one stat until the next rank
-/// does not fit; what is left rolls into the following share, and the final remainder is recorded.
+/// The fighter's spending rule (the mage planner's buying loop generalised to single-stat shares in a fixed priority
+/// order). Each share is a percentage of the experience; it buys ranks of its one stat until the next rank does not
+/// fit; what is left rolls into the following share, and the final remainder is recorded.
 /// </summary>
 public static class FighterSpendingPlanner
 {
@@ -632,8 +676,11 @@ public static class FighterSpendingPlanner
     public static SpendingPlan Compute(XpTableData table, ulong totalXp) => Compute(table, totalXp, FighterTemplate.Hunter.Shares);
 
     /// <summary>
-    /// Runs the rule over <paramref name="table"/> with <paramref name="totalXp"/> experience to spend, on <paramref name="shares"/> (a template's). With <paramref name="floor"/> (M4 P5a C5, owner rule D40) every stat of the floor first
-    /// gets ranks until its next rank costs at least 0.1% of <paramref name="totalXp"/> (<see cref="FighterTemplate.FloorPerMille"/>), then the shares spend the rest, buying on from the floor's ranks. The targets are the shares' stats in share order, then the floor's other stats.
+    /// Runs the rule over <paramref name="table"/> with <paramref name="totalXp"/> experience to spend, on
+    /// <paramref name="shares"/> (a template's). With <paramref name="floor"/> every stat of the floor first gets ranks
+    /// until its next rank costs at least 0.1% of <paramref name="totalXp"/>
+    /// (<see cref="FighterTemplate.FloorPerMille"/>), then the shares spend the rest, buying on from the floor's ranks.
+    /// The targets are the shares' stats in share order, then the floor's other stats.
     /// </summary>
     public static SpendingPlan Compute(XpTableData table, ulong totalXp, IReadOnlyList<FighterShare> shares, IReadOnlyList<FighterShare>? floor = null)
     {
@@ -705,9 +752,12 @@ public static class FighterSpendingPlanner
     }
 
     /// <summary>
-    /// The whole plan of a template that trains magic (M4 P5a): the base plan (<paramref name="shares"/> over the experience of level 40, with the floor) followed by the extension: the floor again at the new level's experience, then <paramref name="magicShares"/> over the experience
-    /// between the spending so far and the experience of <paramref name="level"/> (so the base plan's remainder rolls in). A stat the extension shares with the base plan buys on from its base ranks (the target keeps its place in the list and
-    /// takes the higher ranks); a stat that is new is appended. With no extension shares it is the base plan at level 40.
+    /// The whole plan of a template that trains magic: the base plan (<paramref name="shares"/> over the experience of
+    /// level 40, with the floor) followed by the extension: the floor again at the new level's experience, then
+    /// <paramref name="magicShares"/> over the experience between the spending so far and the experience of
+    /// <paramref name="level"/> (so the base plan's remainder rolls in). A stat the extension shares with the base plan
+    /// buys on from its base ranks (the target keeps its place in the list and takes the higher ranks); a stat that is
+    /// new is appended. With no extension shares it is the base plan at level 40.
     /// </summary>
     public static SpendingPlan ComputeLevel(XpTableData table, int level, IReadOnlyList<FighterShare> shares, IReadOnlyList<FighterShare> magicShares, IReadOnlyList<FighterShare>? floor = null)
     {
@@ -782,8 +832,10 @@ public static class FighterSpendingPlanner
     }
 
     /// <summary>
-    /// The smallest level above 40 at which <see cref="ComputeLevel(XpTableData, int, FighterTemplate)"/> gives every magic skill of <paramref name="minimums"/> (skill id to minimum value, by <see cref="MagicSkill"/>) at least its minimum, or 0 when no level up to <paramref name="maxLevel"/> does
-    /// (M4 P5a C1c: Creature Enchantment and Life Magic 182, Item Enchantment the Lifestone Recall chance).
+    /// The smallest level above 40 at which <see cref="ComputeLevel(XpTableData, int, FighterTemplate)"/> gives every
+    /// magic skill of <paramref name="minimums"/> (skill id to minimum value, by <see cref="MagicSkill"/>) at least its
+    /// minimum, or 0 when no level up to <paramref name="maxLevel"/> does (Creature Enchantment and Life Magic 182,
+    /// Item Enchantment the Lifestone Recall chance).
     /// </summary>
     public static int SmallestLevel(XpTableData table, FighterTemplate template, IReadOnlyDictionary<uint, uint> minimums, int maxLevel = 100)
     {

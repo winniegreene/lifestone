@@ -100,6 +100,9 @@ public sealed record PlayerDescriptionMsg
     /// <summary>The desired components to rebuy (option flag 0x8): component id to amount, in wire order.</summary>
     public ImmutableArray<DesiredComponentDesc> DesiredComponents { get; init; } = [];
 
+    /// <summary>The desired components table's bucket count (its header's second u16; ACE writes 256); 0 when the option flag 0x8 is absent.</summary>
+    public ushort DesiredComponentBuckets { get; init; }
+
     /// <summary>The timestamp format string (option flag 0x80); null when absent. ACE never sends it.</summary>
     public string? TimestampFormat { get; init; }
 

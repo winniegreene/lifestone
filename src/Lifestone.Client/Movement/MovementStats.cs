@@ -40,6 +40,18 @@ public sealed class MovementStats
     /// <summary>Echoed positions the player was constrained to (the session's SelfEcho verdict).</summary>
     public long Echoes { get; internal set; }
 
+    /// <summary>Echoes held to their step (a steady step's player: <see cref="MovementOptions.EchoDelaySteps"/>).</summary>
+    public long EchoesHeld { get; internal set; }
+
+    /// <summary>Echoes that arrived after their step and constrained at once.</summary>
+    public long EchoesLate { get; internal set; }
+
+    /// <summary>Echoes of no position the player reported (the server moved it, or the report was older than the hold's list): constrained at once.</summary>
+    public long EchoesUnmatched { get; internal set; }
+
+    /// <summary>The most physics steps an echo took to arrive after its report.</summary>
+    public long EchoStepsMax { get; internal set; }
+
     /// <summary>Positions of other objects passed to the controller, which ignores them.</summary>
     public long IgnoredPositions { get; internal set; }
 

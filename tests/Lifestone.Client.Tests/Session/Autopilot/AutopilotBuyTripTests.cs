@@ -121,27 +121,29 @@ public sealed class AutopilotBuyTripTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_buy_trip_that_fails_stops_by_the_audits_own_name_and_is_not_made_again()
+    public void A_buy_trip_that_fails_is_named_is_not_made_again_and_the_climb_goes_on()
     {
         var w = World(Under());
         w.Factory.Script = spec => spec.Kind != StationKinds.BuyTrip ? null : new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => "scarab=Pyreal_Scarab bought=0") { Failure = "buy-trip:purse-short" };
         var autopilot = w.Autopilot(new AutopilotOptions());
 
-        Assert.Equal(ScenarioStatus.Failed, w.Run(autopilot));
-        Assert.StartsWith("logistics-stop:", autopilot.StopName, StringComparison.Ordinal);
+        w.Run(autopilot, a => a.StopName is not null || a.State == AutopilotState.Fight, 20000);
+        Assert.Null(autopilot.StopName); // the owner's ruling of 2026-11-24: a failed buy never stops the climb
         Assert.Single(Kinds(w), "buy-trip");
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot buy-trip: supply-short: the buy-trip failed (", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void A_buy_trip_that_leaves_the_stack_short_is_not_tried_twice_and_the_audit_stops_by_name()
+    public void A_buy_trip_that_leaves_the_stack_short_is_not_tried_twice_and_the_audit_names_it_and_goes_on()
     {
         var w = World(Under());
         w.Factory.Script = spec => spec.Kind != StationKinds.BuyTrip ? null : new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => "scarab=Pyreal_Scarab bought=0");
         var autopilot = w.Autopilot(new AutopilotOptions());
 
-        Assert.Equal(ScenarioStatus.Failed, w.Run(autopilot));
-        Assert.StartsWith("logistics-stop:", autopilot.StopName, StringComparison.Ordinal);
+        w.Run(autopilot, a => a.StopName is not null || a.State == AutopilotState.Fight, 20000);
+        Assert.Null(autopilot.StopName); // the owner's ruling of 2026-11-24: a missing supply never stops the climb
         Assert.Single(Kinds(w), "buy-trip");
+        Assert.Contains(w.Lines, l => l.Contains("none: no stop: the climb goes on with what she holds (supply-short)", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.Contains("ran once this run and the line is still under its stop line", StringComparison.Ordinal));
     }
 }

@@ -64,11 +64,10 @@ public sealed partial class AutopilotScenario
     private string _guardNoRetreatLogged = string.Empty;
     private bool _retreatForMana; // the stop asked is the way out's, until it is taken or the state moves on
     private bool _manaRetreating; // the way home under way is the way out's
-    private WayOutLine? _wayOutLine;
+    private uint? _recallNeed;
     private double _wayOutReadAt = double.NegativeInfinity;
     private double _wayOutAsideUntil = double.NegativeInfinity;
     private string _wayOutArmed = string.Empty;
-    private string _wayOutDecided = string.Empty;
 
     /// <summary>This run's worn memory (never <see cref="WornMemory.Shared"/>).</summary>
     public WornMemory Worn => _worn;
@@ -209,7 +208,8 @@ public sealed partial class AutopilotScenario
 
         var line = RetreatLineNow(session, out var lineWhy, sub?.Ground);
         var share = health * 100.0 / max;
-        var losing = raceLost || (inFight && FightRaceLost(session, health, out _));
+        var raceHeld = false;
+        var losing = raceLost || (inFight && FightRaceLost(session, health, out _, out raceHeld));
         var under = (line > 0 && share < line) || losing;
         if (!under && !_retreatUnder)
         {
@@ -237,7 +237,7 @@ public sealed partial class AutopilotScenario
         }
 
         var read = _hostiles?.Read(_clock) ?? default; // M6 7 Y: the recent hits, the fight's emergency's number
-        var input = new RetreatInput(share, read.PerSecond, heal, nothing, aside, line, _clock) { NextHitKills = read.NextHitKills(health), Finishing = inFight && ((IStoppableFight?)sub ?? StoppableFight()) is FightScenario { FinishingBolt: true }, Losing = losing };
+        var input = new RetreatInput(share, read.PerSecond, heal, nothing, aside, line, _clock) { NextHitKills = read.NextHitKills(health), Finishing = inFight && ((IStoppableFight?)sub ?? StoppableFight()) is FightScenario { FinishingBolt: true }, Losing = losing, RaceHeld = !losing && raceHeld };
         var decided = _retreat.Decide(in input);
         if (_retreat.ChangedSince(in input, in decided))
         {
@@ -280,9 +280,33 @@ public sealed partial class AutopilotScenario
     private (LosingRaceInput Input, LosingRaceAnswer Answer)? GuardRace(IGameSessionView session, double clock) =>
         _state is AutopilotState.Travel or AutopilotState.Death && _guard is { } guard && guard.Race(session, clock, out var input, out var answer) ? (input, answer) : null;
 
-    private bool FightRaceLost(IGameSessionView session, uint health, out string why)
+    /// <summary>
+    /// M6 fight as they come (the owner's ruling of 2026-11-22; docs/session.md section 196): the vitals guard's read of one creature that will catch her anyway (<see cref="AutopilotVitalsGuard.Coming"/>), for a travel leg's walk
+    /// (<see cref="JourneyFacts.ComingRead"/>), in the same states as <see cref="GuardRace"/>; null otherwise or before the guard is built.
+    /// </summary>
+    private ComingCreature? GuardComing(IGameSessionView session, double clock, uint guid, double metres, bool heard, string chase) =>
+        _state is AutopilotState.Travel or AutopilotState.Death && _guard is { } guard ? guard.Coming(session, clock, guid, metres, heard, chase) : null;
+
+    /// <summary>
+    /// The guard's race for the wake rule (<see cref="JourneyFacts.WakeRace"/>): <see cref="GuardRace"/>'s read in the states a walk the rule reads runs in: a travel leg's
+    /// (travel, death) and a quest step's (trip: the quest tasks begin there, <c>BeginRun(AutopilotState.Trip, QuestSpec(...))</c>); null otherwise or before the guard is built.
+    /// </summary>
+    private (LosingRaceInput Input, LosingRaceAnswer Answer)? GuardWakeRace(IGameSessionView session, double clock) =>
+        _state is AutopilotState.Travel or AutopilotState.Death or AutopilotState.Trip && _guard is { } guard && guard.Race(session, clock, out var input, out var answer) ? (input, answer) : null;
+
+    /// <summary>The guard's read of one creature for the wake rule (<see cref="JourneyFacts.WakeRead"/>), in <see cref="GuardWakeRace"/>'s states.</summary>
+    private ComingCreature? GuardWakeComing(IGameSessionView session, double clock, uint guid, double metres, bool heard, string chase) =>
+        _state is AutopilotState.Travel or AutopilotState.Death or AutopilotState.Trip && _guard is { } guard ? guard.Coming(session, clock, guid, metres, heard, chase) : null;
+
+    /// <summary>The fight's race read (<see cref="LosingRace"/>, through the vitals guard): true when it is lost and Lifestone Recall is paid.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="health">Her health now.</param>
+    /// <param name="why">The race in words when it is lost.</param>
+    /// <param name="held">The owner's ruling of 2026-11-22 (retreat on real danger only): true when the race is read and not lost, or the incoming cannot make it lost before her next cast (<see cref="RetreatInput.RaceHeld"/>).</param>
+    private bool FightRaceLost(IGameSessionView session, uint health, out string why, out bool held)
     {
         why = string.Empty;
+        held = false;
         if (_guard is not { } guard || _hostiles is not { } watch || !SurvivalOn())
         {
             return false; // the ladder's job only, as the survival layer: the den's fights keep their order
@@ -292,11 +316,18 @@ public sealed partial class AutopilotScenario
         var biggest = Math.Max(read.BiggestHit, watch.LargestOfAttack(_clock));
         if (read.PerSecond <= 0 || health > biggest + (read.PerSecond * (RecallWayOut.Seconds + MeasuredHeals.DrainSecondsSeed[^1])))
         {
+            held = true;
             return false; // the incoming cannot make the race lost before the next cast: no pick is read
         }
 
-        if (!guard.Race(session, _clock, out var input, out var answer) || !answer.Lost)
+        if (!guard.Race(session, _clock, out var input, out var answer))
         {
+            return false;
+        }
+
+        if (!answer.Lost)
+        {
+            held = true;
             return false;
         }
 
@@ -324,58 +355,33 @@ public sealed partial class AutopilotScenario
     private bool WayOutOn() => _options.Job == AutopilotJob.LevelUp && _options.Task.Kind == AutopilotTaskKind.Job && _rung is not null;
 
     /// <summary>
-    /// M6 7 BE: asks <see cref="ManaWayOut.Decide"/> in the fight's stop decision, each frame, and gives the fight the line it refuses spends by. The book, the tie and the components are read each <see cref="WayOutReadSeconds"/>; the mana every frame. Only the rule's change of mind is logged.
+    /// The way out on the ladder's job (the owner's ruling of 2026-11-24, <c>docs/autopilot-rules.md</c>, "The way out"): no mana reserve, so no retreat is for mana and the fight is armed with no line; it is given what the recall needs
+    /// (<see cref="ManaWayOut.RecallNeed"/>), for its drink before a retreat under the potion rule (<see cref="FightScenario.DrinkForRecall"/>). The book, the tie and the components are read each <see cref="WayOutReadSeconds"/>.
+    /// Always false: the name stays the stop decision's slot.
     /// </summary>
     private bool ManaRetreatDue(IGameSessionView session, IStoppableFight fight, string where = "fight")
     {
+        _ = where;
         var real = fight as FightScenario;
+        real?.ArmWayOut(null);
         if (!WayOutOn() || _clock < _wayOutAsideUntil)
         {
-            real?.ArmWayOut(null);
+            real?.ArmRecall(null);
             return false;
         }
 
         if (_clock >= _wayOutReadAt)
         {
             _wayOutReadAt = _clock + WayOutReadSeconds;
-            _wayOutLine = WayOutLineNow(session);
+            _recallNeed = RecallNeedNow(session);
         }
 
-        real?.ArmWayOut(_wayOutLine);
-        if (_wayOutLine is not { } line || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var max))
-        {
-            return false;
-        }
-
-        var attackers = real?.AttackerOn(session, _clock) ?? (_hostiles is { } watch && _clock - watch.LastHitAt < HostileWatch.AttackQuietSeconds);
-        var refused = real is { WayOutRefused: true };
-        if (!attackers || (mana > line.Line && !refused))
-        {
-            _wayOutDecided = string.Empty;
-            return false; // the frames that decide nothing read no more than this
-        }
-
-        var losing = session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _) && ManaWayOut.IsLosing(health, _hostiles?.IncomingPerSecond(_clock) ?? 0); // M6 8: the third death
-        var input = new WayOutInput(true, mana, line, attackers, real?.WayOutKillPending(session, _clock) ?? false, real?.WayOutPress(session, _clock) ?? false, refused, real?.WayOutPotion(session) ?? false, losing);
-        var decided = ManaWayOut.Decide(in input);
-        if (!string.Equals(_wayOutDecided, decided.Why, StringComparison.Ordinal))
-        {
-            _wayOutDecided = decided.Why;
-            _log.Info(LogCategory, ManaWayOut.DecideLine(in input, in decided));
-        }
-
-        if (!decided.Yes)
-        {
-            return false;
-        }
-
-        _retreatForMana = true;
-        _retreatWhy = string.Create(CultureInfo.InvariantCulture, $"{decided.Why} at mana {mana}/{max}, {ManaWayOut.Named(in line)} ({where})");
-        return true;
+        real?.ArmRecall(_recallNeed);
+        return false;
     }
 
-    /// <summary>The line now, or null when Lifestone Recall is not ready (each reason named once, as the urgent recall names it): under its level she keeps the old order.</summary>
-    private WayOutLine? WayOutLineNow(IGameSessionView session)
+    /// <summary>What the recall needs now (<see cref="ManaWayOut.RecallNeed"/>), or null when Lifestone Recall is not ready (each reason named once, as the urgent recall names it).</summary>
+    private uint? RecallNeedNow(IGameSessionView session)
     {
         string? off = null;
         if (!RecallNeeds(session, out var cost, out var shortOf))
@@ -384,7 +390,7 @@ public sealed partial class AutopilotScenario
         }
         else
         {
-            var (ready, why) = UrgentRecallPayable(session.State.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell), _context.Facts.LifestoneRecallUnavailable, _context.Facts.LifestoneTied, shortOf, manaRead: true, cost, cost); // the mana is the rule's, every frame
+            var (ready, why) = UrgentRecallPayable(session.State.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell), _context.Facts.LifestoneRecallUnavailable, _context.Facts.LifestoneTied, shortOf, manaRead: true, cost, cost);
             off = ready ? null : why;
         }
 
@@ -394,15 +400,9 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        if (!_context.Spells.TryGetValue(FightScenario.EmergencySpellId, out var drain))
-        {
-            NoteWayOutArmed("way out: off: TODO(m6-way-out-drain-row): the spell table holds no Drain Health Other I, so the line cannot be worked out");
-            return null;
-        }
-
-        var line = ManaWayOut.LineOf(cost, GearCasts.ManaCeiling(drain, 0));
-        NoteWayOutArmed(string.Create(CultureInfo.InvariantCulture, $"way out: armed: {ManaWayOut.Named(in line)}: with attackers on her she leaves at it, and no bolt or buff takes the mana under it"));
-        return line;
+        var rule = ManaWayOut.RuleOf(session.State);
+        NoteWayOutArmed(string.Create(CultureInfo.InvariantCulture, $"way out: no mana reserve (the owner's ruling of 2026-11-24): she spends her mana freely; Lifestone Recall needs {cost}; the {(rule == RecallRule.Pound ? "pound rule: no potion kept, the recall is recast until it lands" : "potion rule: one Mana Potion is kept for the recall, drunk before it when the mana is short")} ({ManaWayOut.RecallTag})"));
+        return cost;
     }
 
     private void NoteWayOutArmed(string line)
@@ -481,7 +481,7 @@ public sealed partial class AutopilotScenario
     /// <summary>The way home of a retreat ended: the keeper's pass at home (the heal in place's needs), then the known state.</summary>
     private ScenarioStatus RetreatHome(string how)
     {
-        _retreating = false;
+        (_retreating, _suppliesLeave) = (false, false);
         _retreatHeal = true;
         _upkeepDetail = "the retreat's pass at home";
         _log.Info(LogCategory, $"retreat: home ({how}): the keeper's pass, then the known state goes back out");

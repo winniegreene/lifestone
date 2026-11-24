@@ -1,6 +1,7 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session;
 
@@ -733,5 +734,76 @@ public sealed class VendorTrackerTests
         rig.Tick();
 
         Assert.Equal(ActionOutcomeKind.Refused, handle.Outcome!.Value.Kind);
+    }
+
+    // --- Alternate currency (retail-gap S11) -------------------------------------------------------------------------------------------------------------------------------------------------
+
+    private const uint NoteStack = 0x800010A0;
+    private const uint Tool = 0x800010A1;
+    private const uint ToolRow = 0x80000370;
+    private const uint ReductionRow = 0x80000371;
+    private const uint NoteWcid = 20630;
+    private const string NotePlural = "Trade Notes (250,000)";
+
+    /// <summary>Thelnoth open, then refreshed as an alternate-currency vendor (Ianto's rates 1 and 1, currency 20630; the 0062 carries the held count 3), with three notes in the pack.</summary>
+    private static VendorRig AlternateVendor()
+    {
+        var rig = new VendorRig(10000);
+        rig.OwnCoins(10000);
+        rig.Arrive(NoteStack, "Trade Note (250,000)", NoteWcid, 0x40000, 750_000, stackSize: 3);
+        rig.Put(NoteStack);
+        rig.Opened();
+        AceVendorRow[] rows = [VendorRig.Row(-1, ToolRow, "Armor Layering Tool (Top)", 42724, 0x800, 1, stackSize: 1, maxStack: 100), VendorRig.Row(-1, ReductionRow, "Armor Main Reduction Tool", 42622, 0x800, 50)];
+        rig.R.Raw(AceVendorWriters.ApproachVendor(VendorRig.Player, 7_000, VendorRig.Thelnoth, 0, 0, 100_000, true, 1f, 1f, rows, NoteWcid, 3, NotePlural));
+        rig.Tick();
+        return rig;
+    }
+
+    [Fact]
+    public void An_alternate_currency_buy_is_measured_in_its_currency_and_Confirmed()
+    {
+        var rig = AlternateVendor();
+        Assert.Equal(3, VendorStock.HeldCurrency(rig.State, NoteWcid));
+        var handle = rig.Api.Buy(VendorRig.Thelnoth, [(ToolRow, 1u)], ActionSource.Ui);
+        rig.Tick();
+        Assert.Equal(1, rig.Sent(FakeSendKind.Buy));
+
+        // ACE (Player_Commerce.FinalizeBuyTransaction, TryConsumeFromInventoryWithNetworking): the note stack's 0197 to 2, the tool's 0022 and F745, the refreshed 0062 (held + spent), UseDone 0; no pyreal moves.
+        rig.Stack(NoteStack, 2, 500_000);
+        rig.Put(Tool);
+        rig.Arrive(Tool, "Armor Layering Tool (Top)", 42724, 0x800, 1, stackSize: 1, maxStack: 100);
+        rig.UseDone();
+        rig.Tick();
+
+        var outcome = handle.Outcome!.Value;
+        Assert.Equal(ActionOutcomeKind.Confirmed, outcome.Kind);
+        Assert.Contains("1 " + NotePlural + " paid (as predicted)", outcome.Detail, StringComparison.Ordinal);
+        var result = Assert.IsType<VendorTradeResult>(handle.Result);
+        Assert.Equal((1L, 1L, NoteWcid), (result.Predicted, result.Actual, result.CurrencyWcid));
+        Assert.True(result.Matched);
+        Assert.Equal(10000, rig.State.Self.Qualities.CoinValue);
+    }
+
+    [Fact]
+    public void An_alternate_buy_the_notes_do_not_cover_is_refused_before_the_send()
+    {
+        var rig = AlternateVendor();
+        var handle = rig.Api.Buy(VendorRig.Thelnoth, [(ReductionRow, 1u)], ActionSource.Ui);
+        rig.Tick();
+        var outcome = handle.Outcome!.Value;
+        Assert.Equal((ActionOutcomeKind.Refused, ActionReason.NotEnoughCoin), (outcome.Kind, outcome.Reason));
+        Assert.Contains("not enough " + NotePlural + ": the buy costs 50 and the player holds 3", outcome.Detail, StringComparison.Ordinal);
+        Assert.Equal(0, rig.Sent(FakeSendKind.Buy));
+    }
+
+    [Fact]
+    public void A_pyreal_buy_still_counts_pyreals_and_names_no_currency()
+    {
+        var (rig, handle) = BuyOneKit();
+        KitBought(rig);
+        rig.Arrive(Kit, "Handy Healing Kit", 628, VendorRig.MiscType, 10);
+        rig.Tick();
+        Assert.Equal(0u, handle.Result!.CurrencyWcid);
+        Assert.Contains("14 pyreals paid (as predicted)", handle.Outcome!.Value.Detail, StringComparison.Ordinal);
     }
 }

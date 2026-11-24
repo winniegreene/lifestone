@@ -206,7 +206,7 @@ public sealed class SessionReplayer
             return;
         }
 
-        if (notice.Code is > 0 and <= SessionNotices.LastReducerCode)
+        if (SessionNotices.IsReducerCode(notice.Code))
         {
             _reducer.ApplyLocal(notice);
         }
@@ -217,7 +217,7 @@ public sealed class SessionReplayer
         else
         {
             throw new InvalidDataException(
-                $"local notice code {notice.Code} is not one this build knows (reducer 1-{SessionNotices.LastReducerCode}, actions {ActionNotices.First}-{ActionNotices.Last})");
+                $"local notice code {notice.Code} is not one this build knows (reducer 1-{SessionNotices.LastReducerCode} and {SessionNotices.SecondBlockFirst}-{SessionNotices.SecondBlockLast}, actions {ActionNotices.First}-{ActionNotices.Last})");
         }
     }
 

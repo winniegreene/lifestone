@@ -328,7 +328,7 @@ public sealed class WholeClimbGateTests(ITestOutputHelper output)
 
     private AutopilotScenario LevelUp(ApWorld w, RungBuffRead buffs)
     {
-        var run = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, Minutes = 30 });
+        var run = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, Minutes = 30, LadderQuests = false }); // M6 sprint (m6-errand-first-check): no quest station in this rig, and the run's first check now asks the catalog's ladder errands (level 17)
         run.BuffsForTest = buffs;
         return run;
     }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.World;
 using Lifestone.Data.Magic;
@@ -21,9 +22,10 @@ namespace Lifestone.Client.Session.Actions.Trackers;
 /// <list type="bullet">
 /// <item>a projectile spell (<see cref="SpellVisualResolver.IsProjectileMetaType"/>: <c>SpellInfo.MetaSpellType</c> Projectile, LifeProjectile or EnchantmentProjectile, ACE's
 /// <c>NumProjectiles &gt; 0</c>) is confirmed by the projectile's CreateObject. The wire does not say who cast it (ACE keeps <c>ProjectileSource</c> server-side), so it is the first object
-/// in the Missile physics state created while the cast is in flight that <see cref="RefuseProjectile"/> lets through (M3 1.2 fix R2: its origin within <see cref="ProjectileRangeMetres"/> of the player, its velocity
-/// away from the player and within <see cref="ProjectileAimToleranceDegrees"/> of the aim, its Setup the spell's where the host knows it; an unknown player position refuses, and a self spell is never confirmed
-/// by a projectile, with or without a spell table): <c>TODO(m3-cast-projectile-attribution)</c>, named in the outcome with what is still not proved;</item>
+/// in the Missile physics state created while the cast is in flight that <see cref="RefuseProjectile"/> lets through (M3 1.2 fix R2: its origin within <see cref="ProjectileRangeMetres"/> of the player, its Setup the
+/// spell's where the host knows it, and its heading: since M6 (docs/session.md section 150) at a known target from its own origin, within <see cref="ProjectileAimToleranceDegrees"/> and nearer the target than the
+/// player, as ACE aims it; untargeted, away from the player along her heading; an unknown player position refuses, and a self spell is never confirmed by a projectile, with or without a spell table):
+/// <c>TODO(m3-cast-projectile-attribution)</c>, named in the outcome with what is still not proved;</item>
 /// <item>a self spell (<c>MetaSpellType</c> Enchantment or FellowEnchantment, cast with no target, at the player, or with <c>SpellFlags.SelfTargeted</c>) is confirmed by the
 /// <see cref="EnchantmentChanged"/> that adds or replaces its spell id on the player (the 0x02C2);</item>
 /// <item>any other spell (a buff or debuff on another target, a heal, a portal, a transfer) has no proof on the wire (the target's enchantments and the spell's chat line are not
@@ -119,6 +121,46 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
 
     /// <inheritdoc/>
     internal override void Accepted(ActionApi api) => _targetSeen = target != 0 && api.State.Objects.TryGet(target, out _);
+
+    // The hands wait's bound: the time her links had left when the wait began, plus the busy-chain margin.
+    private double? _handsDeadline;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A cast a program sends, the automation's or a host's own (the buff bot's brain casts as <see cref="ActionSource.Host"/>), waits until the caster's own
+    /// sequence has played its gesture, its return to Ready and any stance change (<see cref="ActionApi.HandsBusySeconds"/>): ACE frees the caster a fixed second after
+    /// the spell lands (<c>FinishCast</c>, "TODO: get actual recoil timing", <c>Player_Magic.cs</c> @95ef426d), and the client plays the next wind-up only after the
+    /// queued links, so a cast sent sooner lands early in its own gesture (docs/session.md section 214). A person's cast is sent at once, as retail's
+    /// <c>ClientMagicSystem::CastSpell</c> (11.6096 0x00568DE0) does. The wait is bounded by the links' length when it began plus
+    /// <see cref="ActionPolicy.BusyChainMarginSeconds"/>; past it the cast goes, with a warning.
+    /// </remarks>
+    internal override string? WaitReason(ActionApi api)
+    {
+        if (Handle.Source == ActionSource.Ui)
+        {
+            return null;
+        }
+
+        var left = api.HandsBusySeconds();
+        if (left <= 0.0)
+        {
+            return null;
+        }
+
+        var now = api.Clock.Now;
+        if (_handsDeadline is not { } deadline)
+        {
+            _handsDeadline = now + left + ActionPolicy.BusyChainMarginSeconds;
+            api.Log.Info(SessionLog.Category, string.Create(CultureInfo.InvariantCulture, $"{Handle.Summary}: waits {left:F3} s for her hands to come back to Ready"));
+        }
+        else if (now >= deadline)
+        {
+            api.Log.Warn(SessionLog.Category, string.Create(CultureInfo.InvariantCulture, $"{Handle.Summary}: her hands are still busy {left:F3} s past the wait's bound (new motions came in); the cast goes"));
+            return null;
+        }
+
+        return "her hands are still coming back to Ready";
+    }
 
     /// <inheritdoc/>
     /// <remarks>M5 7 D141's before-check: in the world; the target, seen when the cast was asked, still in the object table; and the mana the state holds against the spell's cost where the cost is certain (<see cref="ManaRefusal"/>). M6 15: last, the player's rule (<see cref="PlayerRulesGate.CastRefusal"/>).</remarks>
@@ -271,8 +313,9 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
             ActionOutcomeKind.Confirmed,
             0,
             ProjectileDetailPrefix + e.Guid.ToString("X8", CultureInfo.InvariantCulture) + " created (TODO(m3-cast-projectile-attribution): the wire does not name the caster; taken for ours by its origin within "
-            + ActionText.Count((long)ProjectileRangeMetres) + " m of the player, its velocity away from the player and within " + ActionText.Count((long)ProjectileAimToleranceDegrees)
-            + " degrees of the aim, and its Setup where the spell's is known; not proved: a missile another creature launched from the same spot along the same line)"));
+            + ActionText.Count((long)ProjectileRangeMetres) + " m of the player, its heading from there within " + ActionText.Count((long)ProjectileAimToleranceDegrees)
+            + " degrees of the target and nearer it than the player (ACE's aim from the spawn; an untargeted cast: away from the player along her heading), and its Setup where the spell's is known; not proved: a missile"
+            + " another creature launched from the same spot along the same line)"));
     }
 
     /// <summary>The start of a projectile cast's Confirmed detail, <c>projectile 0x&lt;guid&gt; created (...)</c>: the outcome is where the tracker names the Missile object it took, and <see cref="TryReadProjectile"/> reads it back.</summary>
@@ -294,6 +337,13 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
     /// <summary>
     /// Why a Missile object created during a cast is not the cast's projectile, or null when it may be (a pure rule, tested). ACE spawns the player's projectile just in front of the player
     /// and launches it along the aim; another creature's bolt starts at that creature and, aimed at the player, flies toward the player.
+    /// <para>M6 (docs/session.md section 150, <c>m6-own-bolt-aim</c>): a cast with a known target is judged by ACE's own aim, from where the projectile was made. ACE spawns a targeted projectile at the caster's
+    /// server position plus the spell's offset turned toward the target (<c>LaunchSpellProjectiles</c>, WorldObject_Magic.cs 1784-1792 @95ef426d) and gives it the velocity from that spawn to the target
+    /// (<c>CalculateProjectileVelocity</c>: <c>dir = Normalize(endPos - startPos)</c>, 1709-1756). So her bolt flies at her target from its own origin, and a creature's bolt at her flies at her. The old test
+    /// (away from her recorded place, then within the tolerance of the line from her to the target) refused her own landed bolts at point-blank: the spawn can lie past a target that stands within the offset,
+    /// and her recorded place was a metre from the server's (run 11, 2026-11-21 15:07:00.202: the bolt's origin 0.5 m north of her recorded place, its line 19 degrees off the target and 46 degrees off her;
+    /// "You burn Tusker Guard for 149 points with Ilservian's Flame." 1 ms before its create). Runs 5, 6, 9 and 11 refused 15, 87, 81 and 8 casts' projectiles (116 "toward the player", 75 "off the aim"),
+    /// 181 of the 191 with her own damage, resist or kill line within 0.1 s of the create. Untargeted casts keep the old test: ACE launches them along her heading (1703-1707).</para>
     /// </summary>
     /// <param name="player">The player's position, or null (unknown: refused, since nothing could be compared).</param>
     /// <param name="origin">The projectile's position, or null.</param>
@@ -331,35 +381,70 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
             return "it carries no velocity, so its heading is not provable";
         }
 
+        if (targetAt is { } victim)
+        {
+            return RefuseAimedAt(here, from, velocity, victim.ToGlobal());
+        }
+
         var flat = new Vector2(offset.X, offset.Y);
         if (flat.Length() > 0.1f && Vector2.Dot(flat, new Vector2(velocity.X, velocity.Y)) < 0f)
         {
             return "it flies toward the player";
         }
 
-        Vector3 aim;
-        if (targetAt is { } victim)
-        {
-            var goal = victim.ToGlobal();
-            aim = new Vector3((float)(goal.X - here.X), (float)(goal.Y - here.Y), (float)(goal.Z - here.Z));
-        }
-        else
-        {
-            aim = Vector3.Transform(Vector3.UnitY, mine.Orientation);
-        }
-
+        var aim = Vector3.Transform(Vector3.UnitY, mine.Orientation);
         if (aim.LengthSquared() > 1e-6f)
         {
             var cos = Vector3.Dot(Vector3.Normalize(aim), Vector3.Normalize(velocity));
             if (cos < Math.Cos(ProjectileAimToleranceDegrees * Math.PI / 180.0))
             {
-                return "its heading is " + (Math.Acos(Math.Clamp(cos, -1f, 1f)) * 180.0 / Math.PI).ToString("F0", CultureInfo.InvariantCulture)
-                    + " degrees off the aim (" + (targetAt is null ? "the player's heading" : "the target") + ")";
+                return "its heading is " + (Math.Acos(Math.Clamp(cos, -1f, 1f)) * 180.0 / Math.PI).ToString("F0", CultureInfo.InvariantCulture) + " degrees off the aim (the player's heading)";
             }
         }
 
         return null;
     }
+
+    /// <summary>The flat distance under which a point stands on the projectile's origin, so no heading to it is read (the old test's own 0.1 m).</summary>
+    internal const float OnTheOriginMetres = 0.1f;
+
+    /// <summary>
+    /// M6 (section 150, <c>m6-own-bolt-aim</c>): a targeted projectile by ACE's aim (<see cref="RefuseProjectile"/>): from its own origin its flat heading points at the cast's target within
+    /// <see cref="ProjectileAimToleranceDegrees"/>, and more nearly at the target than at the player (ACE aims every spell projectile at its own target from its spawn, so a creature's bolt at her points
+    /// at her). Flat: ACE aims at the target's height times <c>ProjHeight</c> (1724), which the client does not hold, and at point-blank the pitch from a spawn above the feet is most of the angle.
+    /// </summary>
+    private static string? RefuseAimedAt(GlobalPosition player, GlobalPosition origin, Vector3 velocity, GlobalPosition target)
+    {
+        var heading = new Vector2(velocity.X, velocity.Y);
+        var toTarget = new Vector2((float)(target.X - origin.X), (float)(target.Y - origin.Y));
+        if (toTarget.Length() <= OnTheOriginMetres)
+        {
+            return null; // made on the target: ACE's offset put the spawn at it, and its line is a few centimetres
+        }
+
+        if (heading.LengthSquared() < 1e-6f)
+        {
+            return "it flies straight up or down, not at the target";
+        }
+
+        var offTarget = DegreesBetween(heading, toTarget);
+        if (offTarget > ProjectileAimToleranceDegrees)
+        {
+            return "its heading is " + offTarget.ToString("F0", CultureInfo.InvariantCulture) + " degrees off the aim (the target, from where it was made)";
+        }
+
+        var toPlayer = new Vector2((float)(player.X - origin.X), (float)(player.Y - origin.Y));
+        if (toPlayer.Length() > OnTheOriginMetres && DegreesBetween(heading, toPlayer) is var offPlayer && offPlayer < offTarget)
+        {
+            return "it flies at the player, not at her target (" + offPlayer.ToString("F0", CultureInfo.InvariantCulture) + " degrees off the player, " + offTarget.ToString("F0", CultureInfo.InvariantCulture)
+                + " off the target, from where it was made)";
+        }
+
+        return null;
+    }
+
+    private static double DegreesBetween(Vector2 a, Vector2 b) =>
+        Math.Acos(Math.Clamp(Vector2.Dot(Vector2.Normalize(a), Vector2.Normalize(b)), -1f, 1f)) * 180.0 / Math.PI;
 
     /// <inheritdoc/>
     internal override bool OnChat(in ChatReceived e, ActionApi api)

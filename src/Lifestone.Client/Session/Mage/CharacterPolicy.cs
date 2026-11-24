@@ -19,7 +19,6 @@ public sealed class CharacterPolicy
         BuffsByPlay = climber;
         SuppliesScrolls = climber;
         CheatFree = climber;
-        LiesToRest = climber;
         ScenarioMage = climber;
         KeepAsideDefault = climber ? KeepAsideRule.ClimberDefault : null;
     }
@@ -78,9 +77,6 @@ public sealed class CharacterPolicy
     /// place, and a journey with no place in its budget reaches an outdoor ground on foot. Any other character may be granted and placed as its scenario says.
     /// </summary>
     public bool CheatFree { get; }
-
-    /// <summary>She lies down to recharge, where nothing awake is within reach (the owner's ruling, 2026-11-06; <c>VitalsKeeper.CreatureAwakeNear</c>), unless the command line names a posture. Any other character rests as its options say.</summary>
-    public bool LiesToRest { get; }
 
     /// <summary>
     /// The scenarios that act for a mage (the gear and cast-facts character check, the recall-home host) act for her as they do for BSD Mage, with the caster swap left out where she holds no swap kit; any other character (the fighters have their own

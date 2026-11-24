@@ -169,6 +169,34 @@ public sealed class EnumIdMaps
     public string? NameOf(EnumGroup group, uint enumValue) =>
         GroupMap(group) is { } map && TryName(map, enumValue, out var name) ? name : null;
 
+    /// <summary>
+    /// The name the EnumIDMap record <paramref name="mapDid"/> gives <paramref name="key"/> (<c>EnumIDMap::GetName</c>: the <c>m_EnumToName</c>
+    /// table, then the internal one), or null when the record or the key is absent. Retail reads a record by enum this way with
+    /// <c>DBObj::GetByEnum</c> (11.6096 0x00415730), e.g. the material names.
+    /// </summary>
+    public string? NameInMap(uint mapDid, uint key) =>
+        Map(mapDid) is { } map && TryName(map, key, out var name) ? name : null;
+
+    /// <summary>
+    /// <c>EnumIDMap::NameToEnum</c> (11.6096 0x004159D0) then <c>EnumIDMap::EnumToDID</c> on the EnumIDMap record <paramref name="mapDid"/> (names match ignoring case, as NameToEnum's
+    /// <c>_stricmp</c>; each table, then the internal one): the DID of the entry
+    /// named <paramref name="name"/>. False when the record or the name is absent, or the entry maps to 0. Retail reads the chat fonts this way (<c>ChatInterface::RecvNotice_FontSettingsChanged</c>,
+    /// 11.6096 0x004F50C0).
+    /// </summary>
+    public bool TryResolveNameInMap(uint mapDid, string name, out uint did)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (Map(mapDid) is { } map &&
+            (TryFindName(map.ClientEnumToName, name, StringComparison.OrdinalIgnoreCase, out var key) || TryFindName(map.ServerEnumToName, name, StringComparison.OrdinalIgnoreCase, out key)) &&
+            TryLookUp(map, key, out did))
+        {
+            return true;
+        }
+
+        did = InvalidDid;
+        return false;
+    }
+
     /// <summary>The name the master map gives <paramref name="group"/> (e.g. <c>UILAYOUT</c>), or null.</summary>
     public string? GroupName(EnumGroup group) =>
         Map(MasterMapId) is { } master && TryName(master, group.Value, out var name) ? name : null;
@@ -181,7 +209,7 @@ public sealed class EnumIdMaps
     {
         ArgumentNullException.ThrowIfNull(name);
         if (GroupMap(group) is { } map &&
-            (TryFindName(map.ClientEnumToName, name, out enumValue) || TryFindName(map.ServerEnumToName, name, out enumValue)))
+            (TryFindName(map.ClientEnumToName, name, StringComparison.Ordinal, out enumValue) || TryFindName(map.ServerEnumToName, name, StringComparison.Ordinal, out enumValue)))
         {
             return true;
         }
@@ -236,11 +264,11 @@ public sealed class EnumIdMaps
         return false;
     }
 
-    private static bool TryFindName(Dictionary<uint, PStringBase<byte>> names, string name, out uint enumValue)
+    private static bool TryFindName(Dictionary<uint, PStringBase<byte>> names, string name, StringComparison comparison, out uint enumValue)
     {
         foreach (var (key, value) in names)
         {
-            if (string.Equals(value.Value, name, StringComparison.Ordinal))
+            if (string.Equals(value.Value, name, comparison))
             {
                 enumValue = key;
                 return true;

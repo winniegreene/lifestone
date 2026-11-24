@@ -39,8 +39,8 @@ namespace Lifestone.Game.Player;
 /// input router (<see cref="PlayerInput"/>) to the movement controller, whose messages a dry-run sink logs and drops; the camera is retail's chase
 /// camera (<see cref="ChaseCamera"/>) or first person (<c>--player-camera</c>), swept through collision; the character is drawn interpolated
 /// between physics steps (<c>--motion-stepping=retail</c> restores stepping, <c>--physics-overlay</c> shows the physics).</para>
-/// <para><b>Placeholders, labelled on screen:</b> the stand-in character's look, its Run and Jump skills (the walker's), and the run-by-default option
-/// (<c>TODO(g5-run-by-default)</c>: retail's per-character default is not read, so the player runs and Left Shift walks). Each is also a logged
+/// <para><b>Placeholders, labelled on screen:</b> the stand-in character's look and its Run and Jump skills (the walker's). Its run-by-default option is retail's default
+/// word's (<c>PlayerModule::GetDefaultOptionValue</c>: on, so the player runs and Left Shift walks). Each placeholder is also a logged
 /// TODO: this one at install, the first-person turn and the mouse-look preferences when the player first uses them.</para>
 /// <para><b>The spawn</b> is the start location (<c>--start</c>, Holtburg's drop point by default) at its heading: the spot the overview camera
 /// looks at, or the spot <c>--walk</c> stands on. The chase camera is behind it; the character stands in its ready state, lit by the sun
@@ -105,7 +105,10 @@ public static class OfflinePlayerSetup
             spawn,
             OfflinePlayerLook.PlayerGuid,
             new DryRunMovementSink(GodotLogSink.Instance),
-            OfflinePlayerLook.Label));
+            OfflinePlayerLook.Label)
+        {
+            RunByDefault = (Lifestone.Client.RetailUi.Options.PlayerOptionTable.DefaultWord1 & Lifestone.Client.RetailUi.Options.PlayerOptionTable.ToggleRun.Mask) != 0, // retail's default word: the offline player has no description
+        });
         if (rig is null)
         {
             Log.Error("play", "--offline-player: the avatar set refused the stand-in; explore mode stays M1's");

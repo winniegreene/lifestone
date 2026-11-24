@@ -392,8 +392,8 @@ public sealed class GameContainerPanel : UiElement
 
         // M4 2.2 s3 (D4): a held item dropped on the item row or the container's own cell goes into the open container (a put into a chest); both answer with the model's open container, so a window with nothing open takes nothing.
         var drag = context.Manager.Input.Drag;
-        ItemRowDrop = new GameContainerDrop(context, _ => context.Session.State.Containers.ViewedGuid, false);
-        ContainerCellDrop = new GameContainerDrop(context, _ => context.Session.State.Containers.ViewedGuid, true);
+        ItemRowDrop = new GameContainerDrop(context, _ => context.Session.State.Containers.ViewedGuid, false, null, _items, () => context.Session.State.Containers.ViewedGuid); // retail-gap S10: exact placement in the open container
+        ContainerCellDrop = new GameContainerDrop(context, _ => context.Session.State.Containers.ViewedGuid, true, null, _containerCell, () => context.Session.State.Containers.ViewedGuid);
         if (_items is not null)
         {
             drag.RegisterTarget(_items, ItemRowDrop);
@@ -404,7 +404,7 @@ public sealed class GameContainerPanel : UiElement
             drag.RegisterTarget(_containerCell, ContainerCellDrop);
         }
 
-        context.Manager.Services.Log.Warn("retailui", "gmExternalContainerUI: TODO(m4-retail-container-window) address unknown (the window is re-expressed from the gameplay layout, window 0x1000005D in gmFloatyEnvPanelUI); TODO(m4-container-window-subcontainers-title) the row for containers inside the container (a click opens one through OpenContainer) shows only while the container holds one, and then hides the title; TODO(m4-retail-drag)");
+        context.Manager.Services.Log.Warn("retailui", "gmExternalContainerUI: TODO(m4-retail-container-window) address unknown (the window is re-expressed from the gameplay layout, window 0x1000005D in gmFloatyEnvPanelUI); TODO(m4-container-window-subcontainers-title) the row for containers inside the container (a click opens one through OpenContainer) shows only while the container holds one, and then hides the title");
         if (context.Session.State.Containers.Viewed is not null)
         {
             Open();
@@ -676,7 +676,13 @@ public sealed class GameContainerPanel : UiElement
         }
     }
 
-    /// <summary>A double click on an entry: the loot move, into the player's own pack (<see cref="IActionApi.PickUp"/>, <c>TODO(m4-retail-container-window)</c>).</summary>
+    /// <summary>
+    /// Into the pack with the split (<see cref="GameStackWiring.PlaceInBackpack"/>, <c>CPlayerSystem::PlaceInBackpack</c> 11.6096 0x0055E5E0, which the stack wiring sets): the open side pack unless MainPackPreferred, an
+    /// auto-merge first, then the fit chain; null until the wiring is built.
+    /// </summary>
+    public Func<uint, ActionHandle?>? PlaceInBackpack { get; set; }
+
+    /// <summary>A double click on an entry: the loot move (<c>ItemHolder::UseObject</c> 0x005898B0 reaches <c>CPlayerSystem::UsingItem</c> 0x00563D10, which calls <c>PlaceInBackpack</c> for an item on the ground).</summary>
     private void OnItemActivated(UiItemList list, UiItem cell)
     {
         if (_context is null || cell.ItemId == 0 || _context.Session.State.Containers.Viewed is null)
@@ -684,14 +690,18 @@ public sealed class GameContainerPanel : UiElement
             return;
         }
 
-        var self = _context.Session.State.Self;
-        var player = self.Inventory.Owner != 0 ? self.Inventory.Owner : self.Guid;
+        if (PlaceInBackpack is not { } place)
+        {
+            _context.Manager.LogOnce("container:no-placement", LogSeverity.Error, "gmExternalContainerUI: the shell has no stack wiring (GameStackWiring), so a double click on an entry puts nothing into the pack");
+            return;
+        }
+
         PickUps++;
-        LastPickUp = _context.Session.Actions.PickUp(cell.ItemId, player, 0, ActionSource.Ui);
+        LastPickUp = place(cell.ItemId);
         if (!_todoLogged)
         {
             _todoLogged = true;
-            _context.Manager.Services.Log.Info("retailui", "container window: a double click on an entry sends PickUp into the pack (the loot move); the Inventory lane serializes moves");
+            _context.Manager.Services.Log.Info("retailui", "container window: a double click on an entry places it in the pack (PlaceInBackpack: an auto-merge, else a pick-up into the first pack it fits); the Inventory lane serializes moves");
         }
     }
 

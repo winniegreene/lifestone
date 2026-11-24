@@ -65,6 +65,28 @@ reaches them.
 | 5 | Interpolation offset | `InterpolationManager::adjust_offset` (0x00555D30, 0x00556950) writes the clamped offset into the caller's frame | assigns a local, so the step is lost (InterpolationManager.cs:253) | `InterpolationOffsetDiscarded` | avatars AV6 |
 | 6 | Cells near a landblock edge | `CLandCell::add_cell_block` (0x005331D0, 0x00533F10) adds every outdoor cell of the range that is on the map, across landblock edges | skips cells of other landblocks (LandCell.cs:197, "FIXME") | `AddCellBlockSameLandblockOnly` | PH4 (`CellLists.AddCellBlock`; under the switch `PhysicsWorld.Attach` drops the shadows a box search cast across an edge; tested) |
 | 7 | AutonomousPosition interval | 1.0 s: `time_between_position_events`, set by the `CommandInterpreter` constructor (0x006B3E40, 0x006B4D80) and compared strictly (`interval + last < now`) by `ShouldSendPositionEvent` (0x006B45E0, 0x006B5520) | 1.875 s (CommandInterpreter.cs:32) | `PositionEventInterval` | PH7 |
+| 8 | Four-argument slide that cannot slide | `CSphere::slide_sphere` (0x00537440, 0x00538180) answers collided (deviation 3) | OK (Sphere.cs:603) | `SlideSphereGivesUpWithOk` | `PhysSphere.SlideSphere` |
+| 9 | Step down onto a cylinder | `CCylSphere::step_sphere_down` (0x0053A9B0, 0x0053B710) records the contact plane's cell (deviation 5) | leaves it (CylSphere.cs:418) | `CylStepDownLeavesContactCellUnset` | `PhysCylSphere.StepSphereDown` |
+| 10 | Second sphere against a cylinder | `CCylSphere::intersects_sphere` (0x0053B440, 0x0053C1A0) slides it with its own displacement (deviation 6) | the first sphere's (CylSphere.cs:279) | `CylSecondSphereSlidesWithFirstDisplacement` | `PhysCylSphere.IntersectsSphere` |
+| 11 | `check_walkable` corners | `CPolygon::check_walkable` (0x00538E60, 0x00539BA0) refuses only \|dot(N, up)\| below the epsilon and tests every corner (deviation 7) | refuses a polygon facing away, stops at the first outside edge (Polygon.cs:136, 165) | `CheckWalkableStopsAtFirstOutsideEdge` | `PhysPolygon.CheckWalkable` |
+| 12 | Placement push | `CPolygon::adjust_to_placement_poly` (0x00538CE0, 0x00539A20) negates for a solid centre and again behind the plane (deviation 8) | once (Polygon.cs:119) | `PlacementPolyNegatesOnce` | `PhysPolygon.AdjustToPlacementPoly` |
+| 13 | Collision and sliding normals | `COLLISIONINFO::set_collision_normal`, `set_sliding_normal` (0x0050A000, 0x0050A060; 0x0050AAD0, 0x0050AB30) store them normalised (deviation 13) | as given (CollisionInfo.cs:53, 61) | `CollisionNormalsStoredAsGiven` | `CollisionInfo` |
+| 14 | Refused step up | `SPHEREPATH::step_up_slide` (0x0050C3B0, 0x0050CE80) clears `step_up` (deviation 14) | keeps it (SpherePath.cs:309) | `StepUpSlideKeepsStepUp` | `SpherePath.StepUpSlide` |
+| 15 | Edge slide | `CTransition::edge_slide` (0x0050B3D0, 0x0050BEA0) restores the check position, then cliff- or precipice-slides (deviation 15) | slides first; the restore discards the slide (Transition.cs:278, 284) | `EdgeSlideSlidesBeforeRestore` | `Transition.EdgeSlide` |
+| 16 | Placement's hit polygon | `BSPTREE::placement_insert` (0x00539960, 0x0053A6C0) resets the polygon and the radius after each push (deviation 18) | keeps both (BSPTree.cs:267) | `PlacementInsertKeepsHitPolygon` | `PhysicsBspTree.PlacementInsert` |
+| 17 | Placement centre on a splitting plane | `BSPNODE::sphere_intersects_solid_poly` (0x0053CD50, 0x0053DAB0) goes negative first only strictly behind (deviation 19) | on the plane too (BSPNode.cs:309) | `BspCentreOnPlaneGoesNegative` | `PhysicsBspNode.SphereIntersectsSolidPoly` |
+| 18 | Walkable sphere | `SPHEREPATH::check_walkables` (0x0050C3E0, 0x0050CEB0) halves the stored sphere in place (deviation 21) | a copy (SpherePath.cs:213) | `CheckWalkablesHalvesCopy` | `SpherePath.CheckWalkables` |
+| 19 | Sphere cell search | `CObjCell::find_cell_list` (0x0052B4E0, 0x0052C0F0) empties the array, `CLandCell::add_all_outside_cells` (0x00533630, 0x00534370) marks it done, `add_outside_cell` (0x00532EC0, 0x00533C00) keeps an id with no cell (deviation 23) | keeps the cells of the transition's earlier searches, never marks, drops (ObjCell.cs:337, LandCell.cs:84, 217) | `OutsideCellSearchAce` | `CellArray`, `CellLists` |
+| 20 | Placement spiral | `CTransition::find_placement_pos` (0x0050BA50, 0x0050C520): the float 3.1415999 (deviation 26) | `Math.PI` (Transition.cs:384) | `PlacementSpiralUsesMathPi` | `Transition.FindPlacementPos` |
+| 21 | A transition's indoor cells | `CTransition::init` (0x00509DD0, 0x0050A8A0) clears `do_not_load_cells`, so only a static object's search keeps to the visible cells (deviation 27) | the start cell's visible cells, when the current-cell search finds no EnvCell (CellArray.cs:8, ObjCell.cs:381, 387) | `TransitionCellsKeepToVisible` | `CellLists.FindCellList` |
+| 22 | Sunk into a steep terrain plane | `OBJECTINFO::validate_walkable` (0x0050D010, 0x0050DAE0) answers OK unless it raised the sphere (deviation 28) | Adjusted (ObjectInfo.cs:169) | `ValidateWalkableAlwaysAdjustsBelow` | `ObjectInfo.ValidateWalkable` |
+| 23 | Terrain triangle on a diagonal | `CPolygon::point_in_poly2D` (0x00538060, 0x00538DA0) on the x87 stack, exact for terrain (deviation 29) | in float (Polygon.cs:245) | `PointInPoly2DInFloat` | `PhysLandCell.FindTerrainPoly`, `TerrainSampler.PointInPolygon2DFloat` |
+| 24 | Order of a cell's objects | `CObjCell::find_obj_collisions` (0x0052B750, 0x0052C360) from the first (deviation 30) | from the last (ObjCell.cs:166) | `ObjectCollisionsNewestFirst` | `PhysCell.FindObjCollisions` |
+
+Rows 8-24 are the "ACE deviations (fixed here)" of [third-party/physics.md](third-party/physics.md) that a walking body's single
+step reaches, with each row's number there given as its deviation; rows 21-24 were found by the world walk's single-step comparison with ACE
+([session.md](session.md) §198). With all of them on, `HardMoves` (verb `moves`, which runs `PhysicsCompat.Ace`) ends every one
+of the 9,861 steps where ACE's own physics does.
 
 Row 1 is applied by `PhysicsObj.UpdateObject` (PH5), which slices with `PhysicsCompat.MaxQuantum` (its test pins the
 0.2 s and ACE's 0.1 s steps). Rows 4 and 5 are switches for the avatars track's position managers, which do not read
@@ -116,26 +138,31 @@ second or third frame (21 runs in a second, not 30), and at 1/32 s per frame on 
 The ACE deviations fixed here are listed in [third-party/physics.md](third-party/physics.md). None changes a
 decision-table row, so they have no `PhysicsCompat` switch (the ACE oracle that would need one is deferred).
 
-**Arithmetic.** Single precision through System.Numerics, as ACE; times of impact and ray parameters are doubles, as
-retail returns them. Retail's x87 code keeps most intermediates in double registers, so results can differ from retail
-in the last float bits; only `MakePlane` (planes are built once and decide every later test) and `normalize_check_small`
-follow the x87 rounding exactly.
+**Arithmetic.** What the retail oracle has checked ([retail-oracle.md](retail-oracle.md)) computes as the client's x87 code does,
+at the 53-bit precision its start-up sets: each sum in the client's own order, each intermediate the client stores to a float
+stored as a float, every other kept in double. That covers the primitives, the leaf moves, the frames (`AcFrame`: the matrix, the
+transforms in each caller's order, the three `combine` products, `set_rotate`, `grotate`, `subtract1`), `adjust_offset`, `cliff_slide`,
+`precipice_slide`'s test, `BSPTREE::step_sphere_down`, `Plane::localtoglobal` and the placing of objects' parts; the rules are in
+[retail-oracle.md](retail-oracle.md), "What the client computes". Whole steps through `CTransition::find_valid_position` are the client's
+bit for bit on the world walk's moves (the oracle's `steps`). `check_walkable` still computes in single precision; its answers agree.
+
+Times of impact and ray parameters are doubles, as retail returns them.
 
 **Open questions (named TODOs).**
-- `CPolygon::adjust_sphere_to_poly` (0x00538170, 0x00538EB0): the decompile keeps only the flags (less or equal) of the
-  comparison that picks the sign of the contact distance. PH3 reads it as "the start distance is not positive" (contact at
-  `+radius` from in front, `-radius` from behind). It is the only reading under which `BSPTREE::adjust_to_plane` clips a
-  moving sphere to its first contact; reading it as "the movement points along the normal" gives the same time for every
-  sphere that approaches the plane, the only case `adjust_to_plane` meets. ACE's reading (negative when the move is no
-  longer than the radius) sends the camera's viewer sphere, which moves exactly one radius per step, through every wall.
-  `TODO(physics)`: confirm the operands from the 11.6096 machine code at 0x00538EB0.
+- `CPolygon::adjust_sphere_to_poly` (0x00538170, 0x00538EB0), closed 2026-11-22: the 11.6096 machine code compares the
+  stored start distance with 0, so the contact is at `+radius` from in front and `-radius` at or behind the plane, PH3's
+  reading. It is the only reading under which `BSPTREE::adjust_to_plane` clips a moving sphere to its first contact. ACE's
+  reading (negative when the move is no longer than the radius) sends the camera's viewer sphere, which moves exactly one
+  radius per step, through every wall.
 - `BSPTREE::adjust_to_plane` (0x00539BF0, 0x0053A950): the test that ends its contact-time loop early also lost its
   operands (the flags of an equality). It is read as "the contact time is 1" (ACE's constant): `adjust_sphere_to_poly`
   returns exactly 1 when the sphere already touches the plane, and the search then halves the whole path. ACE runs the
-  loop's body only for 1 and gives up otherwise, which no consistent reading of the loop allows. Confirm with the above.
-- Comparisons whose operands the decompile lost, where ACE's reading is kept because the surrounding code makes it the
-  only consistent one: the edge-distance test in `polygon_hits_sphere`, `polygon_hits_sphere_slow_but_sure` and
-  `check_walkable` (`|N x edge|² r² < side²`); the near-zero slide in the seven-argument `CSphere::slide_sphere` (the
+  loop's body only for 1 and gives up otherwise, which no consistent reading of the loop allows. `TODO(physics)`: read it
+  from the 11.6096 machine code at 0x0053A950 with the oracle's BSP stage.
+- Comparisons whose operands the decompile lost: the edge-distance test in `polygon_hits_sphere` and
+  `polygon_hits_sphere_slow_but_sure` is `|N x edge|² r² < side²` in the 11.6096 machine code (0x00539500, 0x00539750; ACE's
+  reading, confirmed 2026-11-22); where ACE's reading is kept because the surrounding code makes it the only consistent
+  one: the same test in `check_walkable`; the near-zero slide in the seven-argument `CSphere::slide_sphere` (the
   five-argument one makes the same test explicitly); the gate of `CGfxObj::find_obj_collisions` (0x00534700: squared
   distance less the squared radius sum below the epsilon); the step-length tests of `find_placement_pos` and
   `find_transitional_position` (a step of at least the epsilon is tried; a squared length below the squared epsilon
@@ -259,11 +286,11 @@ the cell array has grown (`PhysicsAllocationTests`).
 - A step up is a step down by the step-up height onto what was hit (`step_up`, `step_down`).
   `CPolygon::adjust_sphere_to_plane` lets that landing use a walk interpolation down to -0.5, so a physics BSP step up to
   1.5 step-up heights is climbed (0.9 m for the human's 0.6 m); spheres and cylinders compare their heights exactly.
-- Props are stairs, and an edge holds what a step up left on it (on the dats, `RenaldCounterStepDatTests`). Renald the
-  Elder's counter in Holtburg (cell 0xA9B4013F, static 0x02000272, top 0.94 m above the floor) is over 1.5 step-ups, so a
-  walk straight at its face stops on the floor; the 0.5 m box at its west end (static 0x02000121) takes a walker up in two
-  step-ups, 0.53 and 0.41 m (`CTransition::step_up`, 11.4186 0x0050B610, 11.6096 0x0050C0E0). A step up lands with no
-  footprint test (`CTransition::step_down`, 0x0050B2A0 / 0x0050BD70, skips `check_walkable` while it steps up); a step
+- An edge holds what a step up left on it (on the dats, `RenaldCounterStepDatTests`). Renald the Elder's counter in
+  Holtburg (cell 0xA9B4013F, static 0x02000272, top 0.94 m above the floor) is over 1.5 step-ups, so a walk straight at its
+  face stops on the floor, and ACE's walk-to-use MoveTo toward Renald stops on the floor at the counter's west end, by the
+  0.5 m box there (static 0x02000121): the retail client's own body does the same, bit for bit, in the retail oracle's
+  `lockstep-renald` (docs/retail-oracle.md). A step up lands with no footprint test (`CTransition::step_down`, 0x0050B2A0 / 0x0050BD70, skips `check_walkable` while it steps up); a step
   down of an EdgeSlide object needs the walkable it lands on under the sphere's half-radius footprint
   (`CTransition::check_walkable` 0x0050AFF0 / 0x0050BAC0, `BSPLEAF::hits_walkable` 0x0053D670 / 0x0053E3D0 with
   `CPolygon::check_small_walkable` 0x005390B0 / 0x00539DF0). So a walker that stepped up with its centre over the drop
@@ -549,6 +576,26 @@ host must not call `PhysicsWorld.UseTime` as well. Its clock (`Now`) is the late
 player between the 30 Hz steps (D26) it keeps the position before the last step and the times of the last two steps
 (`PreviousPosition`, `PreviousStepTime`, `LastStepTime`).
 
+**The steady step** (`MovementOptions.SteadyStepSeconds`, Lifestone's own, off by default; the session's `--pilot` turns it on). `StepPhysics`
+then gives the world's gate the host's time floored to a multiple of the step (0.034 s, `MovementOptions.SteadyStep`), so every physics step is
+that long whatever the frames are. Retail's gate compares the frames' sum with 1/30 s: at 60 frames a second two frames are 1/30 s to the last
+bit, so the steps come after two frames or three by the clock's rounding, 33 or 50 ms each. The ghost pilot needs the step it planned to be the
+step she takes (docs/wayfinding.md, "The ghost pilot"). The controller's own clock (`Now`, the jump bar) stays the host's. `PhysicsSteps`
+counts the steps. `GhostPilotDatTests` pins it: frames of 12 to 22 ms, every step 0.034 s. Three things follow from it:
+
+- **A long frame is caught up a step at a time.** When the clock is more than a step on, physics still takes one step of the steady length
+  and the frames that follow, which come faster than the step, catch the rest up; a stall of more than 10 steps
+  (`SteadyCatchUpSteps`, 0.34 s) is not caught up and the clock jumps. Before, a frame of two steps' time was one step of twice the
+  length: live, her turn in place came out a whole step further round than its plan (session-log, section 197, 2026-11-23).
+- **The position reports are timed on the physics clock** (`ReportNow`): an AutonomousPosition goes out after the same physics step
+  whatever the frames between the steps were.
+- **The server's echo is held to its step** (`MovementOptions.EchoDelaySteps`, 5 steps for a player a server answers; 0 for the rigs). Retail
+  constrains the player to an echoed position as the echo arrives (`SelfEcho` above). A steady step's player keeps each position it reports
+  and constrains to it `EchoDelaySteps` physics steps after the report, once the echo of that position has arrived; one that arrives later
+  constrains at once (`MovementStats.EchoesHeld`, `EchoesLate`, `EchoesUnmatched`, `EchoStepsMax`). The step the leash is reset on is then
+  known before it is taken. The hold is never shorter than the echo's own delay, so the leash is never looser than retail's on the same
+  network. `GhostPilotLiveDatTests` pins it.
+
 **Keys** (`HandleCommand`, `SetHoldRun`, `SetHoldSidestep`, `ToggleAutoRun`; `CommandInterpreter::HandleKeyboardCommand`,
 11.4186 0x006B3690, 11.6096 0x006B45D0):
 
@@ -599,7 +646,9 @@ jump the charge starts when the player stands still). The level is the time held
 0x0056BE50, settled from the bytes in L10): the level taken before the bar finishes, at least `MIN_JUMP_EXTENT` 0.001;
 `FinishJump` (the bar, and the standing long jump, end); `CMotionInterp::jump`; on success a Jump with the extent, the local
 velocity (`get_local_physics_velocity`) and the position, else a notice for the load, the position or the air. The charge
-does not check for the air; the jump does.
+does not check for the air; the jump does. The bar's begin and end are told to the UI: the controller is an `IPowerBarSource`, and `MoveIntents` publishes
+`JumpBarChanged` for the bound controller, which the floaty power bar draws ([retail-ui.md](retail-ui.md) section 23.8.1).
+Only `--retail-power-bar` lets an attack clear or restart the jump's build (`JumpCharge.StopBuilding`, `Restart`).
 
 **Inferred calls.** The decompile calls the interpreter's own functions through its vtable. Most slots are fixed by the
 function they must be (the callers pass that function's arguments or test its result). Three are identified by name and
@@ -863,3 +912,53 @@ changes what the physics does; the wayfinder asks it questions and presses keys 
 
 The planner, the room graph, the runner, the ladder, the streamer's numbers and the `wayfind` scenario are in
 `docs/wayfinding.md`.
+
+## 17. The ghost of her body
+
+A ghost is an exact copy of the player's body that is stepped ahead of time, so a planner can try a plan of keys before
+she presses one (the one-collision goal). Not retail: Lifestone's own. It is the
+same code that moves her, run on a copy of her state; it adds no model of her motion.
+
+- **The copy.** `PhysicsObj.CopyStateFrom` makes one physics object equal to another: position and cell, the state bits,
+  velocity, acceleration and spin, the contact plane and sliding normal, the object's clock, the collision table, the
+  shadows and the posed parts. With its motion it also copies the motion table's player (`MotionPlayer.CopyStateFrom`:
+  the animation sequence's nodes, first cyclic and current node, frame number, velocity and omega; the manager's pending
+  motions, animation counter and motion state), the interpreter (raw and interpreted states, pending motions, flags), the
+  MoveTo manager, the position managers (interpolation, sticky, constraint) and the target manager. Her speed is the
+  sequence's root motion, so the sequence must copy exactly: a ghost made while she runs keeps running at her pace.
+- **A ghost object** (`PhysicsObj.MakeGhost`) is outside its world's object table, casts no shadow and never waits in the
+  world's lost cell: nothing meets it, and it meets the world as any object does. The ghost of the player answers
+  `IsThePlayer`.
+- **The mirror world.** `GhostWorld` is a second `PhysicsWorld` that attaches the real world's own `LandblockCollision`
+  objects (nothing changes them once built) and holds a frozen copy of every moving object the real world has in a cell,
+  in each cell's own order, with what collisions ask of its weenie read once (`FrozenWeenie`). `Sync` runs on the game
+  thread; after it one other thread may step ghosts in the mirror while the game thread steps the real world. The copies
+  stand where the objects stood at the sync: what moves afterwards is not in the mirror until the next one.
+- **The controller and the clock.** `PlayerMovementController.CopyStateFrom` copies the held keys, the modifiers, autorun,
+  who is in control, the jump bar and the clocks. `PhysicsWorld.ClockState` is the world's time and the 30 Hz gate's last
+  run as a value. `GhostBody` (`Lifestone.Client.Movement`) holds a ghost object, its controller (its messages counted
+  and dropped) and its own copy of the clock, which it sets on the world for each call, so several ghosts at different
+  times share one mirror. `CopyFrom` takes the live state or forks another ghost; `Press`, `SetHoldRun` and `Tick` are
+  the controller's.
+- **Proof** (`GhostBodyDatTests`, on the dats): six ghosts, each copied again every 23 frames wherever she is (running,
+  turning, in the air, against a wall; every third copy from another ghost), take 150 s of seeded key presses beside
+  her and are compared with her after every frame in every field, floats by their bits (`StateCompare`, by reflection,
+  so a field a copy forgot is named). Among Holtburg's buildings with fourteen people standing round her: 9,000 frames,
+  3,305 physics steps, 392 copies, 792 frames against a wall, 27 against a person, 1,763 in the air, 36 cell changes,
+  0 differences. In the Training Academy's rooms: 9,000 frames, 392 copies, 2,164 frames against a wall, 38 room
+  changes, 0 differences. A ghost that is not told of one key press differs on the next frame, and the comparison names
+  the field.
+- **Cost** (Debug, this machine, the same test): a copy 2.1 microseconds; a physics step of a ghost running and turning
+  72 microseconds.
+- **Not copied:** the weenie (the caller gives the ghost one that does not change under it: `PilotWeenie` for a plan made on
+  another thread), the events sink, the target lookup, and the object a transition last met (its kind and normal are kept).
+- **What a step met.** `PhysicsObj.OwnTransitions` counts the transitions the object's own steps ran, so a reader of
+  `LastTransitionObstacle` tells a fresh answer from the one kept over steps that did not move the origin. The pilot reads it
+  after every step of a ghost.
+
+**The leash.** The player is constrained to the last position the server echoed (section 12, `SelfEcho`): past 5 m of travel since the echo
+in an EnvCell, 10 m on the land, her steps are scaled down, to nothing at 20 m and 50 m. A ghost gets no echoes. Its controller
+(`PredictsEchoes`) takes each position it reports to be echoed in time and constrains itself to it on the step the live player will
+(`EchoDelaySteps`), and a copy of the live body arms the echoes she still waits for. Without this a ghost stood still at the leash's end:
+live, on 2026-11-23, no plan longer than the leash was ever made (`GhostPilotLiveDatTests`).
+

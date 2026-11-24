@@ -88,10 +88,12 @@ public sealed class RadarRulesTests
         Assert.True(RadarRules.TryPlace(ahead, 75, 50, 60, 60, out var x, out var y));
         Assert.Equal((60, 46), (x, y));
 
-        // North of that player is on its left.
+        // North of that player is on its left, one pixel up: the client's matrix for the quarter turn (Frame::cache, 11.6096 0x00535B30) keeps
+        // 1 - 2x² - 2z² as 5.96e-8, not 0, so 20 m north is 1.2e-6 m ahead in the player's space (Frame::globaltolocal 0x004526C0, bit for bit
+        // the client's in the retail oracle's frame-g2l), and y = (int)(60 - 0.0000008) = 59.
         var left = RadarRules.ToPlayerSpace(player, At(Outdoor, 100, 120, 50));
         Assert.True(RadarRules.TryPlace(left, 75, 50, 60, 60, out x, out y));
-        Assert.Equal((46, 60), (x, y));
+        Assert.Equal((46, 59), (x, y));
     }
 
     [Fact]
@@ -256,4 +258,35 @@ public sealed class RadarRulesTests
         Assert.Equal(new UiRgbaColor(0f, 1f, 1f, 1f), RadarPalette.Cyan);
         Assert.Equal(new UiRgbaColor(0f, 1f, 0f, 1f), RadarPalette.BrightGreen);
     }
+    // ------------------------------------------------------------------ under the mouse, coordinates, names (S18)
+
+    private static RadarBlip Blip(uint guid, int x, int y) => new(guid, x, y, RadarBlipShape.Cross, 0xFFFFFFFF, false);
+
+    [Fact]
+    public void The_blip_under_the_mouse_is_the_nearest_within_six_pixels_and_a_tie_keeps_the_earlier()
+    {
+        Assert.Equal(-1, RadarRules.UnderMouse([], 10, 10));
+        Assert.Equal(36, RadarRules.TooltipRadiusSquared);
+        Assert.Equal(0, RadarRules.UnderMouse([Blip(1, 16, 10)], 10, 10)); // d2 36: in
+        Assert.Equal(-1, RadarRules.UnderMouse([Blip(1, 16, 11)], 10, 10)); // d2 37: out
+        Assert.Equal(1, RadarRules.UnderMouse([Blip(1, 14, 10), Blip(2, 11, 11), Blip(3, 9, 7)], 10, 10)); // 16, 2, 10: the nearest
+        Assert.Equal(0, RadarRules.UnderMouse([Blip(1, 11, 10), Blip(2, 9, 10)], 10, 10)); // both 1: the earlier
+
+        var seen = new List<int>();
+        Assert.Equal(2, RadarRules.UnderMouse([Blip(1, 14, 10), Blip(2, 30, 30), Blip(3, 11, 10), Blip(4, 12, 10)], 10, 10, seen.Add));
+        Assert.Equal([0, 2], seen); // each improvement in list order: the far one (16), then the near one (1); 4 (4) improves nothing
+    }
+
+    [Theory]
+    [InlineData(33.6, 42.1, "42.1N,33.6E")]
+    [InlineData(-33.6, -42.1, "42.1S,33.6W")]
+    [InlineData(0.0, 0.0, "0.0,0.0")]
+    [InlineData(-0.0, 12.0, "12.0N,0.0")]
+    public void The_coordinates_text_is_north_south_then_east_west_with_no_space_and_no_letter_at_zero(double eastWest, double northSouth, string text)
+    {
+        Assert.Equal(text, RadarRules.CoordinatesText(eastWest, northSouth));
+        Assert.Equal(text.Split(',')[0], RadarRules.NorthSouthText(northSouth));
+        Assert.Equal(text.Split(',')[1], RadarRules.EastWestText(eastWest));
+    }
+
 }

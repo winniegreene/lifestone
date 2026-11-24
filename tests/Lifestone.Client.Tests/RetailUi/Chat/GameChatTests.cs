@@ -71,6 +71,13 @@ public sealed class GameChatTests(DatSetFixture fixture) : IClassFixture<DatSetF
     }
 
     [Fact]
+    public void A_server_popup_is_not_a_chat_window_line()
+    {
+        // Handle_Communication__PopUpString (11.6096 0x00580B90) makes a message box and writes nothing to the chat (ServerPopup shows it).
+        Assert.False(ChatLineText.TryFormat(new ChatLine(0, ChatKind.Popup, 0, null, 0, "Welcome to the server"), 1, out _, out _));
+    }
+
+    [Fact]
     public void Speech_tells_and_emotes_are_formatted_and_typed()
     {
         Assert.True(ChatLineText.TryFormat(new ChatLine(0, ChatKind.Speech, 2, "Bob", 7, "hi [there]"), 1, out var t, out var s));
@@ -81,6 +88,10 @@ public sealed class GameChatTests(DatSetFixture fixture) : IClassFixture<DatSetF
         Assert.Equal((3, "Ann tells you, \"psst\""), (t, s));
         ChatLineText.TryFormat(new ChatLine(0, ChatKind.Emote, 0, "Cy", 4, "waves."), 1, out t, out s);
         Assert.Equal((12, "Cy waves."), (t, s));
+        Assert.True(ChatLineText.TryFormat(new ChatLine(0, ChatKind.SoulEmote, 0, "Cy", 4, "flaps about."), 1, out t, out s));
+        Assert.Equal((12, "Cy flaps about."), (t, s));
+        Assert.False(ChatLineText.TryFormat(new ChatLine(0, ChatKind.SoulEmote, 0, "Me", 1, "flaps about."), 1, out _, out _)); // HearSoulEmote drops the player's own (ACE echoes a pose's)
+        Assert.False(ChatLineText.TryFormatDisplay(new ChatLine(0, ChatKind.SoulEmote, 0, "Me", 1, "flaps about."), 1, out _));
         ChatLineText.TryFormat(new ChatLine(0, ChatKind.System, 99, null, 0, "odd"), 1, out t, out _);
         Assert.Equal(ChatTextTypes.System, t); // a type outside 0 to 33 is system text
     }
@@ -96,7 +107,7 @@ public sealed class GameChatTests(DatSetFixture fixture) : IClassFixture<DatSetF
         var spew = Assert.IsType<GameSpewBox>(chat.Spew);
         Assert.Equal(0x10000016u, screen.SpewBox!.ClassId);
         Assert.IsType<UiListBox>(screen.SpewBox.GetChildRecursive(GameSpewBox.ListBoxId));
-        Assert.Same(spew, rig.Screens.Notices.SpewBox);
+        Assert.Same(chat.SpewSink, rig.Screens.Notices.SpewBox); // S06: type 26 reaches the spew box and the windows whose mask has it
         Assert.Same(chat.ChatSink, rig.Screens.Notices.Chat);
         Assert.DoesNotContain("spew box", screen.Placeholders);
         Assert.DoesNotContain("chat", screen.Placeholders);
@@ -206,11 +217,11 @@ public sealed class GameChatTests(DatSetFixture fixture) : IClassFixture<DatSetF
         Assert.Equal(["hello there"], main.History);
 
         // The Send button does the same.
-        main.TypeIntoEntry("@help");
+        main.TypeIntoEntry("@acehelp"); // '@help' is retail's DoHelp; a name outside the table still goes to the server as Talk
         var send = Assert.IsAssignableFrom<UiElement>(main.Window.GetChildRecursive(GameChatWindow.SendButtonId));
         send.BroadcastElementMessage(UiMessageIds.ButtonClick);
         Assert.Equal(2, chat.TalkSent);
-        Assert.Equal(["hello there", "@help"], main.History);
+        Assert.Equal(["hello there", "@acehelp"], main.History);
 
         // Offline, the action layer refuses the Talk; the chat says so.
         rig.Frame();
@@ -246,7 +257,7 @@ public sealed class GameChatTests(DatSetFixture fixture) : IClassFixture<DatSetF
     }
 
     [RequiresLocalDatsFact]
-    public void A_slash_command_answered_by_name_logs_one_named_todo_and_not_what_was_typed()
+    public void S05_a_room_command_with_no_rooms_says_turbine_chat_is_not_available_and_logs_nothing_typed()
     {
         using var rig = new LoginRig(fixture, liveGame: true);
         var chat = EnterGame(rig).Chat!;
@@ -256,8 +267,8 @@ public sealed class GameChatTests(DatSetFixture fixture) : IClassFixture<DatSetF
         chat.Main.ProcessCommand();
         Assert.Equal(0, chat.TalkSent);
         Assert.Equal(2, chat.CommandsDeclined);
-        Assert.Contains("TODO(g4-chat-channels)", chat.Main.LogText, StringComparison.Ordinal);
-        Assert.Single(rig.Log.Lines, l => l.Contains("TODO(g4-chat-channels)", StringComparison.Ordinal));
+        Assert.Contains("Turbine chat is not available.", chat.Main.LogText, StringComparison.Ordinal); // SendTurbineChat's first test (no rooms on this rig)
+        Assert.DoesNotContain("bob", chat.Main.LogText, StringComparison.Ordinal);
         Assert.DoesNotContain(rig.Log.Lines, l => l.Contains("bob", StringComparison.Ordinal)); // what was typed is not written to the log
     }
 
@@ -311,29 +322,23 @@ public sealed class GameChatTests(DatSetFixture fixture) : IClassFixture<DatSetF
     }
 
     [RequiresLocalDatsFact]
-    public void The_Selected_focus_is_honoured_and_plain_text_with_no_target_says_so()
+    public void S05_the_Selected_row_is_disabled_with_no_target_and_choosing_it_keeps_All()
     {
         using var rig = new LoginRig(fixture, liveGame: true);
         var chat = EnterGame(rig).Chat!;
         var menu = Assert.IsType<UiMenu>(chat.FocusMenu);
+        Assert.False(chat.IsFocusEnabled(TalkFocus.Selected)); // gmMainChatUI::SetSelected: focus 2 is enabled only with a speakable target
         menu.SetSelectedItem(menu.GetItem(2), true); // row 2: "Tell to selected"
-        Assert.Equal(TalkFocus.Selected, chat.Focus);
-        Assert.Equal(0, chat.FocusRefusals);
+        Assert.Equal(TalkFocus.All, chat.Focus);
+        Assert.Equal(1, chat.FocusRefusals);
 
         chat.Main!.TypeIntoEntry("hello you");
         chat.Main.ProcessCommand();
-        Assert.Equal(0, chat.TalkSent);
-        Assert.Contains("select a creature", chat.Main.LogText, StringComparison.Ordinal);
-
-        // A channel is refused and the menu goes back to the Selected row.
-        menu.SetSelectedItem(menu.GetItem(1), true);
-        Assert.Equal(1, chat.FocusRefusals);
-        Assert.Equal(TalkFocus.Selected, chat.Focus);
-        Assert.Equal(menu.GetItem(2), menu.GetItem(menu.SelectedIndex));
+        Assert.Equal(1, chat.TalkSent); // still local speech
     }
 
     [RequiresLocalDatsFact]
-    public void The_talk_focus_menu_lists_retails_rows_and_any_focus_but_All_answers_NotInM2()
+    public void The_talk_focus_menu_lists_retails_rows_and_a_disabled_row_keeps_All()
     {
         using var rig = new LoginRig(fixture, liveGame: true);
         var chat = EnterGame(rig).Chat!;
@@ -344,12 +349,11 @@ public sealed class GameChatTests(DatSetFixture fixture) : IClassFixture<DatSetF
         Assert.True(all.InqProperty(GameChat.TalkFocusProperty, out var value) && value is UiEnumProperty { Value: 1 });
         Assert.DoesNotContain(rig.Log.Lines, l => l.Contains("TODO(g4-chat-strings)", StringComparison.Ordinal));
 
-        // Choose "Monarch" (row 1) as a player would: the menu broadcasts, the chat answers NotInM2 and goes back to All.
+        // Choose "Monarch" (row 1) as a player would: S05, the row is disabled (no allegiance), so the chat goes back to All (gmMainChatUI::HandleSelection ignores a disabled row).
         menu.SetSelectedItem(menu.GetItem(1), true);
         Assert.Equal(1, chat.FocusRefusals);
         Assert.Equal(TalkFocus.All, chat.Focus);
         Assert.Equal(menu.GetItem(menu.SelectedIndex), all);
-        Assert.Contains(rig.Log.Lines, l => l.Contains("is not in Lifestone M2", StringComparison.Ordinal) && l.Contains("Monarch", StringComparison.Ordinal));
 
         // Plain speech still goes.
         chat.Main!.TypeIntoEntry("still local");

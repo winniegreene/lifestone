@@ -39,20 +39,48 @@ public sealed partial class ResupplyRun
     /// <summary>Check (1): what she used and the loot since the last visit ended, logged.</summary>
     private void MeasurePackUse(HuntingGround ground)
     {
-        _packMeasure = PackRoomMemory.For(S.State).Measure(S.Clock.Now, PackWcids(ground), HeldCount);
+        var memory = PackRoomMemory.For(S.State);
+        _packMeasure = memory.Measure(S.Clock.Now, PackWcids(ground), HeldCount);
         Log(_packMeasure is { } m
             ? "pack budget: measured: " + m.Line()
             : "pack budget: measured: nothing yet: this is the session's first visit, so there is no visit to measure her use and the loot from (m6-pack-budget-unmeasured)");
+        if (_packMeasure is { } measured)
+        {
+            Log(memory.NoteUse(ground.Key, S.State.Self.Qualities.Level, measured)); // M6 sprint (m6-session-top-up, section 191): her use on this ground, which the checkpoint carries to the next session
+        }
     }
 
     /// <summary>M6 14: the stamina dance's last reading logged this visit (a change is logged again).</summary>
     private string? _danceLogged;
 
+    /// <summary>M6 sprint (<c>m6-drinks-ditched</c>): this visit's reading of the rule (<see cref="DrinkDitch.Now"/>, read when the budget is planned), or null before it.</summary>
+    private bool? _drinksDitched;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-drinks-ditched</c>): check after: the visit's buy list, once made, holds no drink while the stamina dance covers her mana (the counters suspend every drink line, <see cref="LogisticsCounters.IsSuspended"/>);
+    /// one line; a drink on it is a failed check, counted in the verdict's <c>problems=</c>.
+    /// </summary>
+    private void DrinksCheckAfter()
+    {
+        if (_drinksDitched != true)
+        {
+            return;
+        }
+
+        var kept = Vitals.ManaWayOut.KeptManaPotions(S.State); // the way out's Mana Potion is exempt from the ditch up to its count (the owner's ruling of 2026-11-24)
+        var drinks = _buyList.Where(b => DrinkDitch.IsDrink(b.Line.Wcid) && !(b.Line.Wcid == FighterKit.ManaPotionWcid && b.Count <= kept)).ToList();
+        if (Check(drinks.Count == 0, Text($"potions: check after: the buy list holds {string.Join(", ", drinks.Select(b => Text($"{b.Count} {b.Line.Name}")))} while the stamina dance covers her mana: the rule was not honoured ({DrinkDitch.Tag})")))
+        {
+            Log("potions: check after: the buy list holds no drink: the stamina dance covers her mana (" + DrinkDitch.Tag + ")");
+        }
+    }
+
     /// <summary>Check (2): the visit's budget, planned before the sale walk from her live capacity and burden and the loot <paramref name="sale"/> is about to sell; logged once a visit with every cut.</summary>
     private void PlanPackBudget(HuntingGround ground, LogisticsCounters counters, List<(uint Guid, WorldObject Object)> sale)
     {
-        // M6 14 (the owner, 2026-11-14: at her level the potions go): check before: does the stamina dance cover her mana; logged at each change; while it does no drink is bought or kept
-        var ditch = StaminaDance.Covers(S.State, Context.Spells, out var danceWhy);
+        // M6 14 (the owner, 2026-11-14: at her level the potions go): check before: does the stamina dance cover her mana; logged at each change; while it does no drink is bought or kept. M6 sprint (m6-drinks-ditched): the rule's one read
+        var ditch = DrinkDitch.Now(S.State, Context.Spells, out var danceWhy);
+        _drinksDitched = ditch;
         var memory = PackRoomMemory.For(S.State);
         var said = ditch ? danceWhy : null;
         if (!string.Equals(memory.DrinksDitched, said, StringComparison.Ordinal) || _danceLogged is null)
@@ -113,7 +141,14 @@ public sealed partial class ResupplyRun
                 continue;
             }
 
-            var stacks = PackBudgetRead.Stacks(S.State, wcid, (g, o) => !_memory.KeptAside.Contains(g) && NotSellable(g, o, NoCasters) is null); // the sale would refuse a worn, valueless, attuned or retained stack
+            if (Quartermaster.OrderKeeps.For(S.State).ReasonOf(wcid) is { } keep)
+            {
+                Log(Text($"pack budget: {cut.Line.Name}: {before} held, the cut keep {cut.Target}: kept by an order ({keep}): none offered")); // docs/instructions.md section 4, "Pins and keeps": every stack of a kept weenie stays
+                continue;
+            }
+
+            var pins = Quartermaster.Wardrobe.For(S.State);
+            var stacks = PackBudgetRead.Stacks(S.State, wcid, (g, o) => !_memory.KeptAside.Contains(g) && !pins.IsPinned(g) && NotSellable(g, o, NoCasters) is null); // the sale would refuse a worn, valueless, attuned or retained stack; a pinned one is the owner's
             var offered = new List<string>();
             foreach (var (guid, size, whole) in PackBudgetRead.Whole(stacks, left))
             {
@@ -183,7 +218,7 @@ public sealed partial class ResupplyRun
         var keeps = PackBudget?.Keeps ?? new Dictionary<uint, int>();
         var room = PackRoomMemory.For(S.State);
         var left = room.LoadLeftItems;
-        room.Visited(S.Clock.Now, held, keeps);
+        room.Visited(S.Clock.Now, held, keeps, ground.Key); // M6 sprint (m6-session-top-up): the departure's ground, which the next measure must share to count toward her use
         var load = LootContext.Of(S.State);
         Log(Text($"pack budget: the visit ends: burden {load.Burden} of {load.Capacity}; the measure starts again from {string.Join(", ", held.Where(h => h.Value > 0).OrderBy(h => h.Key).Select(h => Text($"{h.Key} x{h.Value}")))}; the loot record ({left} item(s) left over the load line) is cleared, so the full-pack line waits for the next item the loot leaves; {(keeps.Count == 0 ? "no keep cut" : Text($"the cut keeps {string.Join(", ", keeps.OrderBy(k => k.Key).Select(k => Text($"{k.Key}:{k.Value}")))} stand for the town stock"))}"));
     }

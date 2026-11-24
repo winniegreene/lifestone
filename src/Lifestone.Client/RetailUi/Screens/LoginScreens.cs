@@ -6,7 +6,7 @@ namespace Lifestone.Client.RetailUi.Screens;
 /// The screens of the modes <c>gmUIFlow</c> registers, as far as M2 builds them (m2-plan G2 U3-U4, G3 U5): the data check, the intro (skipped,
 /// D38), character management, character creation (<see cref="CharGenMainScreen"/>, when the application gives the context its CharGen data),
 /// the disconnected screen and the epilogue. The game screen is the in-game shell (<see cref="GamePlayScreen"/>, G4; docs/retail-ui.md §21) and character
-/// creation without CharGen data is a stand-in of <see cref="UiStandInScreens"/>, and the credits have no screen (the Credits button opens a "not in M2" dialog, D38).
+/// creation without CharGen data is a stand-in of <see cref="UiStandInScreens"/>; the credits are <see cref="CreditsScreen"/>.
 /// </summary>
 public static class LoginScreens
 {
@@ -23,6 +23,7 @@ public static class LoginScreens
             UiModes.CharGen when context.CharGen is not null => new CharGenMainScreen(context),
             UiModes.Epilogue => new EpilogueScreen(context),
             UiModes.GamePlay => new GamePlayScreen(context),
+            UiModes.Credits => new CreditsScreen(context),
             _ => UiStandInScreens.Create(context.Manager, mode),
         };
     }

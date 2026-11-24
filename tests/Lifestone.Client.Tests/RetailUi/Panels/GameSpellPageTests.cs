@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.RetailUi.Dialogs;
 using Lifestone.Client.RetailUi.Flow;
+using Lifestone.Client.RetailUi.Input;
 using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.RetailUi.Rendering;
 using Lifestone.Client.RetailUi.Screens;
@@ -17,15 +18,17 @@ using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
 using Lifestone.Net.Dispatch;
 using Lifestone.Net.Messages;
+using Lifestone.Net.Session;
 using Lifestone.Net.Types;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.RetailUi.Panels;
 
 /// <summary>
-/// The spell page (M3 2.2 slice b3): the spellbook tab <see cref="GameSpellbookPage"/> (retail's filter rule and sort over a scripted spellbook, a 247-spell book filled over frames, the filter buttons, a list that waits
-/// for the SpellTable, delete answering NotInM3) and the components tab <see cref="GameComponentsPage"/> (the pack's components by category with summed counts and the desired amounts, live on inventory events, the
-/// buy-rate box answering NotInM3), and the toolbar's spells button opening the page on the spellbook tab. Everything is scripted on the offline stand-in: no server is contacted.
+/// The spell page (M3 2.2 slice b3): the spellbook tab <see cref="GameSpellbookPage"/> (retail's filter rule and sort over a scripted spellbook, a 247-spell book filled over frames, the filter buttons and their send, a list
+/// that waits for the SpellTable, the delete question and the removal; retail gap S09) and the components tab <see cref="GameComponentsPage"/> (the pack's components by category with summed counts and the desired amounts,
+/// live on inventory events, the buy-rate box's send), and the toolbar's spells button opening the page on the spellbook tab. Everything is scripted on the offline stand-in (its world answers the S09 actions as ACE does):
+/// no server is contacted.
 /// </summary>
 public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
@@ -94,7 +97,7 @@ public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper 
         public void Dispose() => rig.Dispose();
     }
 
-    private Game Enter(bool tables = true, bool describe = true, IEnumerable<uint>? spells = null, uint filters = 0x3FFF, ImmutableArray<DesiredComponentDesc> desired = default, IEnumerable<uint>? packed = null, Func<IUiImageSource, IUiImageSource>? wrapImages = null)
+    private Game Enter(bool tables = true, bool describe = true, IEnumerable<uint>? spells = null, uint filters = 0x3FFF, ImmutableArray<DesiredComponentDesc> desired = default, IEnumerable<uint>? packed = null, Func<IUiImageSource, IUiImageSource>? wrapImages = null, bool world = true, UiRetailGlitches glitches = UiRetailGlitches.None, Func<string?>? loginAccount = null)
     {
         IInboundMessageHandler? handler = null;
         var rig = new LoginRig(fixture, h =>
@@ -102,7 +105,7 @@ public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper 
             handler = h;
             StandInSessions.DataCheckThenCharacterSelect(h, TimeSpan.FromSeconds(2));
             StandInSessions.AnswerLocally(h, TimeSpan.FromSeconds(0.6));
-        }, liveGame: true, wrapImages: wrapImages);
+        }, liveGame: true, wrapImages: wrapImages, glitches: glitches, loginAccount: loginAccount);
         if (tables)
         {
             rig.Session.UseSpellsFrom(fixture.Dats);
@@ -110,10 +113,21 @@ public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper 
         }
 
         rig.Run(2.5);
+        if (world)
+        {
+            // Retail gap S09: the filter, delete and buy-rate actions go to the stand-in server in the world (StandInWorld.Spellbook.cs answers them as ACE does).
+            StandInSessions.AnswerWorld(handler!, new StandInVisit(), TimeSpan.FromSeconds(0.1));
+        }
+
         rig.Flow.QueueUIMode(UiModes.GamePlay);
         rig.Frame();
         rig.Frame();
         var screen = Assert.IsType<GamePlayScreen>(rig.Flow.CurrentScreen);
+        if (world)
+        {
+            ((IAcSessionSink)handler!).OnSessionEvent(SessionEvent.PhaseChanged(rig.Time.GetTimestamp(), SessionPhase.CharacterSelect, SessionPhase.InWorld));
+        }
+
         var game = new Game(rig, screen, handler!);
         if (describe)
         {
@@ -284,7 +298,7 @@ public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper 
     }
 
     [RequiresLocalDatsFact]
-    public void The_filter_buttons_show_the_books_word_and_a_click_hides_and_shows_a_school_without_a_server()
+    public void The_filter_buttons_show_the_books_word_and_a_click_sends_the_word_and_the_list_follows()
     {
         var listable = Listable();
         var chosen = listable.GroupBy(static s => s.School).SelectMany(static g => g.Take(12)).ToList();
@@ -302,11 +316,14 @@ public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.Equal(ExpectedOrder(chosen, 0x3FF7), [.. book.ShownSpells]);
         Assert.DoesNotContain(book.ShownSpells, id => (uint)Table.Spells[id].School == 1);
 
-        // Clicking the war button sets its bit again: the war spells are back, in sorted place, and nothing was sent.
+        // Clicking the war button sets its bit again (retail gap S09: UpdateFilter 0x0048B8C0 stores the word in the session and sends GameAction 0x0286): the war spells are back, in sorted place.
         var plans = book.Plans;
         Assert.True(g.Rig.Click(Assert.IsAssignableFrom<UiButton>(g.Host.ElementFor(13)!.GetChildRecursive(WarButton))));
         g.Frames(10);
         Assert.Equal(0x3FFFu, book.Filters);
+        Assert.Equal(0x3FFFu, g.Rig.Session.State.Self.Spellbook.Filters);
+        Assert.Equal(ActionOutcomeKind.Sent, book.LastFilterAction!.Outcome!.Value.Kind);
+        Assert.Equal((Lifestone.Net.Messages.GameActionTypes.SpellbookFilter, 0x3FFFu, 0), StandInSessions.Server(g.Handler).SpellbookSends[^1]);
         Assert.True(book.Plans > plans);
         Assert.Equal(ExpectedOrder(chosen, 0x3FFF), [.. book.ShownSpells]);
 
@@ -319,10 +336,43 @@ public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.Equal(expected.Count, book.List.CellCount);
         Assert.DoesNotContain(book.ShownSpells, id => (uint)Table.Spells[id].School == 4);
         Assert.Equal(PanelPageKind.Built, g.Host.KindOf(13));
+        Assert.Equal(2, StandInSessions.Server(g.Handler).SpellbookSends.Count); // one send a changed word
     }
 
     [RequiresLocalDatsFact]
-    public void A_level_filter_hides_a_level_and_the_book_a_new_word_replaces_the_session_local_one()
+    public void A_filter_click_keeps_the_level_9_bit_no_button_sets()
+    {
+        // IsFilteredOut (0x0048B190) reads bit 0x1000 for level 9, which no button of UpdateFilter sets: only the pressed button's bit changes, so the sent word keeps it as the book holds it.
+        var chosen = Listable().Take(40).ToList();
+        using var g = Enter(spells: chosen.Select(static s => s.Id), filters: 0x3FFF);
+        g.Open();
+        g.Frames(8);
+        Assert.True(g.Rig.Click(Assert.IsAssignableFrom<UiButton>(g.Host.ElementFor(13)!.GetChildRecursive(WarButton))));
+        g.Frames(4);
+        Assert.Equal(0x3FF7u, g.Rig.Session.State.Self.Spellbook.Filters);
+        Assert.Equal(0x1000u, g.Book.Filters & 0x1000u);
+        Assert.Equal((Lifestone.Net.Messages.GameActionTypes.SpellbookFilter, 0x3FF7u, 0), StandInSessions.Server(g.Handler).SpellbookSends[^1]);
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_filter_click_outside_the_world_is_refused_and_the_buttons_show_the_books_word_again()
+    {
+        var chosen = Listable().Take(20).ToList();
+        using var g = Enter(spells: chosen.Select(static s => s.Id), filters: 0x3FFF, world: false);
+        g.Open();
+        g.Frames(8);
+        Assert.True(g.Rig.Click(Assert.IsAssignableFrom<UiButton>(g.Host.ElementFor(13)!.GetChildRecursive(WarButton))));
+        g.Frames(4);
+        Assert.Equal(ActionOutcomeKind.Refused, g.Book.LastFilterAction!.Outcome!.Value.Kind);
+        Assert.Equal(0x3FFFu, g.Rig.Session.State.Self.Spellbook.Filters);
+        Assert.Equal(0x3FFFu, g.Book.Filters);
+        Assert.Equal(UiStateIds.Highlight, g.Book.ButtonFor(0x8)!.State); // the war button shows the book's set bit again
+        Assert.Equal(ExpectedOrder(chosen, 0x3FFF), [.. g.Book.ShownSpells]);
+        Assert.Contains(g.Rig.Log.Lines, static l => l.Contains("the filter change was refused", StringComparison.Ordinal));
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_level_filter_hides_a_level()
     {
         var listable = Listable();
         var chosen = listable.Take(120).ToList();
@@ -500,7 +550,7 @@ public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper 
     }
 
     [RequiresLocalDatsFact]
-    public void A_learned_spell_joins_in_place_selected_and_a_click_selects_a_cell_and_delete_answers_NotInM3()
+    public void A_learned_spell_joins_in_place_selected_and_a_click_selects_a_cell()
     {
         var chosen = Listable().Take(30).ToList();
         var known = chosen.Take(29).ToList();
@@ -526,13 +576,388 @@ public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.Equal(other.SpellId, book.SelectedSpell);
         Assert.True(other.IsSelected);
         Assert.False(cell.IsSelected);
+    }
 
-        // Delete spell is not in M3.
-        var delete = Assert.IsAssignableFrom<UiButton>(g.Host.ElementFor(13)!.GetChildRecursive(GameSpellbookPage.DeleteButtonId));
-        Assert.True(g.Rig.Click(delete));
+    private UiButton DeleteButton(Game g) => Assert.IsAssignableFrom<UiButton>(g.Host.ElementFor(13)!.GetChildRecursive(GameSpellbookPage.DeleteButtonId));
+
+    private static UiItem CellOf(Game g, uint spell) => g.Book.List.Items.OfType<UiItem>().Single(c => c.SpellId == spell);
+
+    [RequiresLocalDatsFact]
+    public void A_right_press_on_a_spell_shows_retails_spell_window_from_the_spell_table()
+    {
+        // UIElement_ItemList::ListenToElementMessage (0x004E59E0) param 8 on a cell with a spell and no object: ClientUISystem::ExamineSpell (0x00565810) -> gmExaminationUI::RecvNotice_ExamineSpell (0x004B75A0): the spell
+        // window (SpellExamineUI::ExamineSpell 0x004B6E30) is filled from the SpellTable and shown, with no server answer.
+        var spell = Listable().First(static s => (uint)s.School == 1 && s.Description.Length > 0 && s.Duration <= 0.0);
+        using var g = Enter(spells: [spell.Id]);
+        g.Open();
+        g.Frames(8);
+        Assert.True(g.Rig.Click(CellOf(g, spell.Id), UiMouseButton.Right));
+        g.Frames(2);
+
+        Assert.Equal(spell.Id, g.Book.SelectedSpell); // the page's own half of the press (gmSpellbookUI 0x0048C2B0) still selects
+        var examine = Assert.IsType<GameExaminePanel>(g.Screen.PanelHost!.Examine);
+        Assert.True(examine.IsOpen);
+        Assert.Equal(ExamineKind.Spell, examine.Kind);
+        Assert.Equal(spell.Id, examine.ShownSpell);
+        Assert.Equal(spell.Name, examine.Title);
+        var field = examine.Window.GetChildRecursive(GameExaminePanel.SpellFieldId)!;
+        Assert.True(field.Visible); // SetActiveExamineUI shows the spell window alone
+        Assert.False(examine.Window.GetChildRecursive(GameExaminePanel.ItemFieldId)!.Visible);
+        Assert.False(examine.Window.GetChildRecursive(GameExaminePanel.CreatureFieldId)!.Visible);
+
+        var page = examine.SpellPage!;
+        string Text(uint id) => Assert.IsType<UiTextElement>(field.GetChildRecursive(id)).Text;
+        Assert.Equal("School: War Magic", Text(GameExaminePanel.SpellSchoolTextId));
+        Assert.Equal(page.Mana, Text(GameExaminePanel.SpellManaTextId));
+        Assert.StartsWith("Mana: " + spell.BaseMana.ToString("N0", System.Globalization.CultureInfo.InvariantCulture), page.Mana, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, Text(GameExaminePanel.SpellDurationTextId)); // a bolt does not last
+        Assert.Equal(page.Range ?? string.Empty, Text(GameExaminePanel.SpellRangeTextId));
+        Assert.Equal(spell.Description, page.Lines[0]);
+
+        // The player holds no War focus and the window has no account name: the components are not named, loudly.
+        Assert.Empty(page.Components);
+        Assert.Contains(g.Rig.Log.Lines, static l => l.Contains("TODO(spell-examine-account-formula)", StringComparison.Ordinal));
+
+        // Given the account, the components are its customised formula (CSpellBase::InqCustomizedSpellFormula 0x00597F70): one line and one icon cell each, under "COMPONENTS:".
+        examine.FormulaAccount = static () => "test";
+        Assert.True(g.Rig.Click(CellOf(g, spell.Id), UiMouseButton.Right));
+        g.Frames(2);
+        page = examine.SpellPage!;
+        var formula = SpellFormulaRules.CustomizeForAccount(spell.Formula, spell.FormulaVersion, "test").Where(static c => c != 0).ToList();
+        var components = SpellComponentTableData.Load(fixture.Dats).Components;
+        Assert.Equal(formula, page.Components.Select(static c => c.Id));
+        Assert.Equal(["", "COMPONENTS:", .. formula.Select(c => "     " + components[c].Name)], page.Lines.Skip(1));
+        var list = Assert.IsAssignableFrom<UiListBox>(field.GetChildRecursive(GameExaminePanel.SpellFormulaListId));
+        Assert.Equal(formula.Count, list.Items.Count);
+        Assert.All(list.Items, static cell => Assert.True(cell.GetChildRecursive(GameExaminePanel.SpellComponentMissingId)?.Visible ?? true)); // none carried: every mark shows (UpdateComponents)
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_examine_target_mode_examines_a_spell_clicked_in_the_book()
+    {
+        // UIElement_ItemList::HandleTargetedUseLeftClick (0x004E3160): a spell cell in the examine mode runs ClientUISystem::ExecuteTargetModeForSpell (0x00565910), which examines it.
+        var spell = Listable().First();
+        using var g = Enter(spells: [spell.Id]);
+        g.Open();
+        g.Frames(8);
+        g.Rig.Manager.TargetMode.Set(UiTargetModeKind.Examine);
+        Assert.True(g.Rig.Click(CellOf(g, spell.Id)));
+        g.Frames(2);
+        var examine = Assert.IsType<GameExaminePanel>(g.Screen.PanelHost!.Examine);
+        Assert.Equal(ExamineKind.Spell, examine.Kind);
+        Assert.Equal(spell.Id, examine.ShownSpell);
+        Assert.Equal(UiTargetModeKind.None, g.Rig.Manager.TargetMode.Mode); // the press ends the mode
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_shells_login_account_names_the_components_lower_cased_and_the_marks_follow_the_pack()
+    {
+        // ClientMagicSystem::GetAppropriateSpellFormula (0x00568AF0) falls back to the account's formula with the player system's account; the shell's login account fills it (hashed lower-case, as ACE stores it).
+        var spell = Listable().First(static s => (uint)s.School == 1 && s.Description.Length > 0);
+        using var g = Enter(spells: [spell.Id], loginAccount: static () => "Test");
+        g.Open();
+        g.Frames(8);
+        Assert.True(g.Rig.Click(CellOf(g, spell.Id), UiMouseButton.Right));
+        g.Frames(2);
+        var examine = Assert.IsType<GameExaminePanel>(g.Screen.PanelHost!.Examine);
+        Assert.Null(examine.FormulaAccount); // nothing set by hand: the shell's account
+        var page = examine.SpellPage!;
+        var formula = SpellFormulaRules.CustomizeForAccount(spell.Formula, spell.FormulaVersion, "test").Where(static c => c != 0).ToList();
+        Assert.Equal(formula, page.Components.Select(static c => c.Id));
+        Assert.Equal(formula.Count, page.FormulaCount);
+        Assert.DoesNotContain(g.Rig.Log.Lines, static l => l.Contains("TODO(spell-examine-account-formula)", StringComparison.Ordinal));
+
+        // SpellExamineUI::UpdateComponents (0x004AC1A0) on a component tracker change (gmExaminationUI::RecvNotice_UpdateSpellComponents 0x004AC3C0): the window stays open while one component is put in the pack.
+        var field = examine.Window.GetChildRecursive(GameExaminePanel.SpellFieldId)!;
+        var list = Assert.IsAssignableFrom<UiListBox>(field.GetChildRecursive(GameExaminePanel.SpellFormulaListId));
+        var cells = list.Items.ToList();
+        var bought = formula[0];
+        UiElement Mark(int i) => Assert.IsAssignableFrom<UiElement>(cells[i].GetChildRecursive(GameExaminePanel.SpellComponentMissingId));
+        Assert.All(Enumerable.Range(0, cells.Count), i => Assert.True(Mark(i).Visible));
+        g.Create(Component(0x80000241, WcidOf(bought), "Bought", 3));
+        g.Put(0x80000241, Player, 0);
+        g.Frames(2);
+        Assert.True(examine.IsOpen);
+        Assert.All(Enumerable.Range(0, cells.Count), i => Assert.Equal(formula[i] != bought, Mark(i).Visible));
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_spell_windows_duration_is_the_spell_types_own()
+    {
+        // CSpellBase::InqDuration through MetaSpell::InqDuration: an enchantment's duration, a portal summon's lifetime (the one body at 11.4186 0x00598C30), -1 for any other type (Spell::InqDuration).
+        var log = new RecordingLogSink();
+        static string Expected(double seconds) => seconds >= 60.0
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Duration: {(ulong)(seconds / 60.0)} min.")
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Duration: {(ulong)seconds} sec.");
+        var portal = Table.Spells[157]; // Summon Primary Portal I
+        Assert.Equal(DatReaderWriter.Enums.SpellType.PortalSummon, portal.MetaSpellType);
+        Assert.Equal(0.0, portal.Duration);
+        Assert.True(portal.PortalLifetime > 0.0);
+        var enchantment = Table.Spells.Values.First(static s => s.MetaSpellType == DatReaderWriter.Enums.SpellType.Enchantment && s.Duration > 0.0);
+        var projectile = Table.Spells.Values.First(static s => s.MetaSpellType == DatReaderWriter.Enums.SpellType.Projectile);
+        foreach (var (spell, expected) in new (SpellInfo, string?)[] { (portal, Expected(portal.PortalLifetime)), (enchantment, Expected(enchantment.Duration)), (projectile, null) })
+        {
+            Assert.Equal(expected, GameExaminePanel.SpellPageOf(spell, 0, null, null, log).Duration);
+        }
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_icon_row_counts_the_formula_and_a_component_the_table_lacks_has_no_line_or_cell()
+    {
+        // SpellExamineUI::ExamineSpell sizes and centres the list on GetNumSpellComponents before its loop skips a component with no table entry or no icon.
+        var log = new RecordingLogSink();
+        var info = Table.Spells.Values.First(static s => s.Description.Length > 0);
+        SpellComponentInfo Entry(uint id, uint icon) => new(id, "Component " + id, 0, icon, default, 0, 0f, string.Empty, 0f);
+        SpellComponentInfo? Lookup(uint id) => id switch { 1 => Entry(1, 0x06001000), 2 => null, 3 => Entry(3, 0), _ => Entry(id, 0x06001004) };
+        var page = GameExaminePanel.SpellPageOf(info, 0, [1, 2, 3, 4], Lookup, log);
+        Assert.Equal(4, page.FormulaCount);
+        Assert.Equal([1u, 4u], page.Components.Select(static c => c.Id));
+        Assert.Equal([info.Description, string.Empty, "COMPONENTS:", "     Component 1", "     Component 4"], page.Lines);
+    }
+
+    [RequiresLocalDatsFact]
+    public void The_spell_windows_focus_is_the_dats_school_map_and_agrees_with_aces_foci()
+    {
+        // SpellComponentTable::SchoolOfMagic2WCID (0x005BD2C0) reads the same record as the component packs; ACE's foci (GearKit.FociWcids, pinned from the world database) are the same five weenies.
+        var maps = ItemEnumMaps.Load(fixture.Dats);
+        Assert.Equal(Lifestone.Client.Session.Mage.LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.WarMagic), maps.SchoolFocus(1));
+        Assert.Equal(Lifestone.Client.Session.Mage.LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.LifeMagic), maps.SchoolFocus(2));
+        Assert.Equal(Lifestone.Client.Session.Mage.LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.ItemEnchantment), maps.SchoolFocus(3));
+        Assert.Equal(Lifestone.Client.Session.Mage.LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.CreatureEnchantment), maps.SchoolFocus(4));
+        Assert.Equal(Lifestone.Client.Session.Mage.LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.VoidMagic), maps.SchoolFocus(5));
+    }
+
+    // SpellExamineUI::ExamineSpell's texts over the dats' SpellTable: the duration in minutes from a minute, the range from the skill with the radar's 75 m cap, the mana per further target.
+    [RequiresLocalDatsFact]
+    public void The_spell_windows_texts_follow_SpellExamineUI()
+    {
+        var log = new RecordingLogSink();
+        var lasting = Table.Spells.Values.First(static s => s.Duration >= 60.0 && s.ManaMod > 0 && s.BaseRangeMod > 0f);
+        var page = GameExaminePanel.SpellPageOf(lasting, 0, null, null, log);
+        Assert.Equal(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Duration: {(ulong)(lasting.Duration / 60.0)} min."), page.Duration);
+        Assert.EndsWith(string.Create(System.Globalization.CultureInfo.InvariantCulture, $" + {lasting.ManaMod} per target"), page.Mana, StringComparison.Ordinal);
+        var range = (lasting.BaseRangeMod * 0) + lasting.BaseRangeConstant;
+        Assert.Equal(range == 0f ? null : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Range: {(Math.Min(range, 75.0) / 0.9144).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)} yds."), page.Range);
+        var far = GameExaminePanel.SpellPageOf(lasting, 100_000, null, null, log);
+        Assert.Equal(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Range: {(75.0 / 0.9144).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)} yds."), far.Range); // RADAR_OUTDOOR_RADIUS above 75 m
+        Assert.Equal([lasting.Description], page.Lines); // no formula: no components
+
+        var brief = Table.Spells.Values.First(static s => s.Duration is > 0.0 and < 60.0);
+        Assert.Equal(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Duration: {(ulong)brief.Duration} sec."), GameExaminePanel.SpellPageOf(brief, 0, null, null, log).Duration);
+        Assert.Equal("None", GameExaminePanel.SchoolName(0));
+    }
+
+    [RequiresLocalDatsFact]
+    public void Delete_asks_retails_question_naming_the_spell_and_yes_removes_it_from_the_book_and_the_list()
+    {
+        // gmSpellbookUI::DeleteSpell (0x0048C030): a Confirmation naming the spell; DeleteSpellDialogCallback (0x0048BEF0): Yes sends GameAction 0x01A8; ACE's GameEvent 0x01A8 answer takes it out of the book (the stand-in answers as ACE).
+        var chosen = Listable().Take(12).ToList();
+        using var g = Enter(spells: chosen.Select(static s => s.Id));
+        g.Open();
+        g.Frames(8);
+        var first = Assert.IsType<UiItem>(g.Book.List.CellAt(1)); // in view
+        Assert.True(g.Rig.Click(first));
+        g.Frames(2);
+        var target = Table.Spells[first.SpellId];
+        Assert.Equal(target.Id, g.Book.SelectedSpell);
+
+        Assert.True(g.Rig.Click(DeleteButton(g)));
+        g.Frames(2);
+        var dialog = Assert.IsType<UiConfirmationDialog>(Assert.Single(g.Rig.Manager.Dialogs.OpenDialogs));
+        Assert.Equal(SpellPageRules.DeleteQuestion(target.Name), Assert.IsType<UiTextElement>(dialog.GetChildRecursive(UiDialog.TextElement)).Text);
+        Assert.Contains(target.Name, SpellPageRules.DeleteQuestion(target.Name), StringComparison.Ordinal);
+
+        // A second click while the question shows asks nothing more.
+        Assert.False(g.Book.DeleteSpell());
+        Assert.Single(g.Rig.Manager.Dialogs.OpenDialogs);
+
+        Assert.True(g.Rig.Click(dialog.GetChildRecursive(UiConfirmationDialog.YesButton)!));
+        g.Frames(2);
+        Assert.Equal(ActionOutcomeKind.Sent, g.Book.LastDeleteAction!.Outcome!.Value.Kind);
+        Assert.Equal((Lifestone.Net.Messages.GameActionTypes.RemoveSpell, target.Id, 0), StandInSessions.Server(g.Handler).SpellbookSends[^1]);
+        g.Rig.Run(0.5); // the stand-in's answer
+        g.Frames(8);
+        Assert.False(g.Rig.Session.State.Self.Spellbook.Knows(target.Id));
+        Assert.DoesNotContain(target.Id, g.Book.ShownSpells);
+        Assert.Equal(0u, g.Book.SelectedSpell); // Lifestone lets go of the removed spell
+        Assert.False(g.Book.DeleteSpell()); // nothing selected: nothing asked
+        Assert.Empty(g.Rig.Manager.Dialogs.OpenDialogs);
+    }
+
+    [RequiresLocalDatsFact]
+    public void No_to_the_delete_question_keeps_the_spell_and_sends_nothing()
+    {
+        var chosen = Listable().Take(8).ToList();
+        using var g = Enter(spells: chosen.Select(static s => s.Id));
+        g.Open();
+        g.Frames(8);
+        var cell = Assert.IsType<UiItem>(g.Book.List.CellAt(0));
+        Assert.True(g.Rig.Click(cell));
+        g.Frames(2);
+        Assert.True(g.Rig.Click(DeleteButton(g)));
         g.Frames(2);
         var dialog = Assert.Single(g.Rig.Manager.Dialogs.OpenDialogs);
-        Assert.Equal(NotInM3.Prefix + "Delete spell", Assert.IsType<UiTextElement>(dialog.GetChildRecursive(UiDialog.TextElement)).Text);
+        Assert.True(g.Rig.Click(dialog.GetChildRecursive(UiConfirmationDialog.NoButton)!));
+        g.Frames(4);
+        Assert.Null(g.Book.LastDeleteAction);
+        Assert.Empty(StandInSessions.Server(g.Handler).SpellbookSends);
+        Assert.True(g.Rig.Session.State.Self.Spellbook.Knows(cell.SpellId));
+        Assert.Equal(cell.SpellId, g.Book.SelectedSpell);
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_selection_a_filter_hides_is_not_asked_about_and_the_rebuilt_list_keeps_its_highlight()
+    {
+        var chosen = Listable().GroupBy(static s => s.School).SelectMany(static x => x.Take(6)).ToList();
+        using var g = Enter(spells: chosen.Select(static s => s.Id));
+        g.Open();
+        g.Frames(10);
+        var (spell, own, other) = SelectFirstShown(g);
+
+        // Another school's filter off rebuilds the list: the selected spell is still shown and still highlighted (retail's AddSpell highlights nothing).
+        Assert.True(g.Rig.Click(other));
+        g.Frames(10);
+        Assert.True(CellOf(g, spell.Id).IsSelected);
+
+        // Its own school off hides it: Delete asks nothing about a spell no cell shows.
+        Assert.True(g.Rig.Click(own));
+        g.Frames(10);
+        Assert.DoesNotContain(spell.Id, g.Book.ShownSpells);
+        Assert.Equal(spell.Id, g.Book.SelectedSpell);
+        Assert.False(g.Book.DeleteSpell());
+        Assert.Empty(g.Rig.Manager.Dialogs.OpenDialogs);
+    }
+
+    /// <summary>Selects the first listed spell by a click; returns it, its school's filter button and another school's that the book also lists.</summary>
+    private (SpellInfo Spell, UiButton Own, UiButton Other) SelectFirstShown(Game g)
+    {
+        var cell = Assert.IsType<UiItem>(g.Book.List.CellAt(0));
+        Assert.True(g.Rig.Click(cell));
+        g.Frames(2);
+        var spell = Table.Spells[cell.SpellId];
+        Assert.Equal(spell.Id, g.Book.SelectedSpell);
+        static uint BitOf(uint school) => school switch { 4 => 0x1u, 3 => 0x2u, 2 => 0x4u, 1 => 0x8u, _ => 0x2000u };
+        var otherSchool = g.Book.ShownSpells.Select(id => (uint)Table.Spells[id].School).First(s => s != (uint)spell.School);
+        return (spell, g.Book.ButtonFor(BitOf((uint)spell.School))!, g.Book.ButtonFor(BitOf(otherSchool))!);
+    }
+
+    [RequiresLocalDatsFact]
+    public void Under_the_retail_flag_the_hidden_selection_is_asked_about_and_a_rebuild_leaves_no_highlight()
+    {
+        // --retail-spellbook-delete: retail's AddSpell (0x0048BA80) highlights no cell after a rebuild and DeleteSpell asks about the stored id, shown or not, a question per click.
+        var chosen = Listable().GroupBy(static s => s.School).SelectMany(static x => x.Take(6)).ToList();
+        using var g = Enter(spells: chosen.Select(static s => s.Id), glitches: UiRetailGlitches.SpellbookDelete);
+        g.Open();
+        g.Frames(10);
+        var (war, own, other) = SelectFirstShown(g);
+        Assert.True(g.Rig.Click(other));
+        g.Frames(10);
+        Assert.False(CellOf(g, war.Id).IsSelected);
+        Assert.True(g.Rig.Click(own));
+        g.Frames(10);
+        Assert.DoesNotContain(war.Id, g.Book.ShownSpells);
+        Assert.True(g.Book.DeleteSpell());
+        Assert.True(g.Book.DeleteSpell()); // a second question queues behind the first
+        g.Frames(2);
+        var first = Assert.Single(g.Rig.Manager.Dialogs.OpenDialogs);
+        Assert.True(g.Rig.Click(first.GetChildRecursive(UiConfirmationDialog.NoButton)!));
+        g.Frames(2);
+        var second = Assert.Single(g.Rig.Manager.Dialogs.OpenDialogs);
+        Assert.NotSame(first, second);
+        Assert.Equal(SpellPageRules.DeleteQuestion(war.Name), Assert.IsType<UiTextElement>(second.GetChildRecursive(UiDialog.TextElement)).Text);
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_learned_spell_the_filter_hides_is_not_selected_and_under_the_retail_flag_a_shown_one_is_highlighted()
+    {
+        // gmSpellbookUI::RecvNotice_SpellAdded (0x0048BBB0): SetSelected (0x0048B820, a highlight) only when !IsFilteredOut.
+        var listable = Listable();
+        var war = listable.Where(static s => (uint)s.School == 1).Take(2).ToList();
+        var creature = listable.Where(static s => (uint)s.School == 4).Take(2).ToList();
+        foreach (var retail in new[] { false, true })
+        {
+            using var g = Enter(spells: [war[0].Id, creature[0].Id], filters: 0x3FF7, glitches: retail ? UiRetailGlitches.SpellbookDelete : UiRetailGlitches.None); // war off
+            g.Open();
+            g.Frames(8);
+            g.Learn(war[1].Id);
+            g.Frames(8);
+            Assert.Equal(0u, g.Book.SelectedSpell);
+            Assert.DoesNotContain(war[1].Id, g.Book.ShownSpells);
+
+            g.Learn(creature[1].Id);
+            g.Frames(8);
+            Assert.Equal(creature[1].Id, g.Book.SelectedSpell);
+            Assert.True(CellOf(g, creature[1].Id).IsSelected);
+            Assert.False(CellOf(g, creature[0].Id).IsSelected);
+        }
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_spell_bar_change_does_not_rebuild_the_book_and_under_the_retail_flag_a_clicked_highlight_survives_it()
+    {
+        // Retail rebuilds the list only in UpdateFromPlayerDesc (0x0048BDD0: a description, a removal, a filter click) and adds in RecvNotice_SpellAdded; a favourite or a buy rate is not the book's.
+        var chosen = Listable().Take(10).ToList();
+        using var g = Enter(spells: chosen.Select(static s => s.Id), glitches: UiRetailGlitches.SpellbookDelete);
+        g.Open();
+        g.Frames(8);
+        var cell = Assert.IsType<UiItem>(g.Book.List.CellAt(1));
+        Assert.True(g.Rig.Click(cell));
+        g.Frames(2);
+        Assert.True(cell.IsSelected);
+        var plans = g.Book.Plans;
+        g.Rig.Session.Actions.AddSpellFavorite(cell.SpellId, 0, 0, ActionSource.Ui);
+        g.Rig.Session.Actions.SetDesiredComponentLevel(WcidOf(1), 25, ActionSource.Ui);
+        g.Frames(4);
+        Assert.Equal(plans, g.Book.Plans);
+        Assert.True(cell.IsSelected);
+    }
+
+    [RequiresLocalDatsFact]
+    public void Two_filter_clicks_before_the_first_send_lands_keep_both_bits()
+    {
+        // UpdateFilter (0x0048B8C0) stores the word in the player module before it sends, so the second click reads the first click's word; here the first send waits for the next pump.
+        var chosen = Listable().GroupBy(static s => s.School).SelectMany(static x => x.Take(4)).ToList();
+        using var g = Enter(spells: chosen.Select(static s => s.Id), filters: 0x3FFF);
+        g.Open();
+        g.Frames(8);
+        var book = g.Book;
+        book.ButtonFor(0x8)!.SetState(UiStateIds.Normal);
+        book.FilterClicked(WarButton);
+        Assert.Equal(0x3FFFu, g.Rig.Session.State.Self.Spellbook.Filters); // queued: the book takes it at the send
+        book.ButtonFor(0x1)!.SetState(UiStateIds.Normal);
+        book.FilterClicked(CreatureButton);
+        g.Frames(10);
+        Assert.Equal(0x3FF6u, g.Rig.Session.State.Self.Spellbook.Filters);
+        Assert.Equal(0x3FF6u, book.Filters);
+        Assert.Equal((Lifestone.Net.Messages.GameActionTypes.SpellbookFilter, 0x3FF6u, 0), StandInSessions.Server(g.Handler).SpellbookSends[^1]);
+        Assert.Equal(ExpectedOrder(chosen, 0x3FF6), [.. book.ShownSpells]);
+        Assert.Equal(UiStateIds.Normal, book.ButtonFor(0x8)!.State);
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_right_press_selects_a_spell_and_a_double_click_offers_it_to_the_spell_bar()
+    {
+        var chosen = Listable().Take(10).ToList();
+        using var g = Enter(spells: chosen.Select(static s => s.Id));
+        var offered = new List<uint>();
+        g.Book.AddToSpellBar = offered.Add;
+        g.Open();
+        g.Frames(8);
+        var pressed = Assert.IsType<UiItem>(g.Book.List.CellAt(1)); // in view
+        g.Rig.Click(pressed, UiMouseButton.Right);
+        g.Frames(2);
+        Assert.Equal(pressed.SpellId, g.Book.SelectedSpell); // ListenToElementMessage param 8: the right press selects too
+        Assert.Empty(offered);
+
+        var activated = Assert.IsType<UiItem>(g.Book.List.CellAt(2));
+        var box = activated.ScreenBox;
+        g.Rig.Run(1.0); // apart from the right press: no double click across buttons
+        g.Rig.Manager.Input.MouseMove((box.X0 + box.X1) / 2, (box.Y0 + box.Y1) / 2);
+        g.Rig.Manager.Input.MouseButton(UiMouseButton.Left, down: true, doubleClick: true);
+        g.Rig.Manager.Input.MouseButton(UiMouseButton.Left, down: false);
+        g.Frames(2);
+        Assert.Equal([activated.SpellId], offered); // param 10: SendNotice_AddSpellShortcut
+        Assert.Equal(activated.SpellId, g.Book.SelectedSpell);
     }
 
     [RequiresLocalDatsFact]
@@ -652,26 +1077,100 @@ public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.Equal("9", page.Rows.Single(r => r.Wcid == herb).Count); // still the old count: drawn when it shows again
     }
 
-    [RequiresLocalDatsFact]
-    public void Typing_a_buy_rate_answers_NotInM3_and_puts_the_amount_back()
+    private (Game G, UiTextElement Box, uint Wcid) BuyRateRig(int desired, UiRetailGlitches glitches = UiRetailGlitches.None, bool world = true)
     {
         var scarab = WcidOf(1);
-        using var g = Enter(desired: [new DesiredComponentDesc(scarab, 50)], packed: [0x80000221]);
+        var g = Enter(desired: [new DesiredComponentDesc(scarab, desired)], packed: [0x80000221], glitches: glitches, world: world);
         g.Create(Component(0x80000221, scarab, "Lead Scarab", 3));
         g.Frames(2);
         g.Open();
         Assert.True(g.Panel.OpenTab(ComponentsTab));
         g.Frames(10);
-        var page = g.Components;
-        var row = Assert.IsAssignableFrom<UiElement>(page.RowOf(scarab));
-        var box = Assert.IsType<UiTextElement>(row.GetChildRecursive(GameComponentsPage.RowBuyRateId));
+        var row = Assert.IsAssignableFrom<UiElement>(g.Components.RowOf(scarab));
+        return (g, Assert.IsType<UiTextElement>(row.GetChildRecursive(GameComponentsPage.RowBuyRateId)), scarab);
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_typed_buy_rate_is_sent_on_every_focus_loss_and_the_book_keeps_it()
+    {
+        // gmSpellComponentUI::ListenToElementMessage (0x0048A700): a number 0 to 5000 sends GameAction 0x0224 (changed or not) and PlayerModule::SetDesiredCompLevel stores it.
+        var (g, box, scarab) = BuyRateRig(50);
+        using var _ = g;
         Assert.Equal("50", box.Text);
+        // UpdateComponents (0x0048ABF0) puts NumberInputFilter (0x00466520, isdigit) on the box: a letter, a sign or a space cannot be typed.
+        var filter = Assert.IsType<Func<char, bool>>(box.Filter);
+        Assert.True(filter('7'));
+        Assert.False(filter('x') || filter('-') || filter('+') || filter(' '));
+        var sends = StandInSessions.Server(g.Handler).SpellbookSends;
         box.SetText("75");
-        page.BuyRateEdited(scarab, "75");
+        Assert.True(g.Components.BuyRateEdited(scarab, box.Text));
         g.Frames(2);
+        Assert.Equal("75", box.Text);
+        Assert.Equal(75, g.Rig.Session.State.Self.Spellbook.DesiredComponentAmount(scarab));
+        Assert.Equal((Lifestone.Net.Messages.GameActionTypes.SetDesiredComponentLevel, scarab, 75), sends[^1]);
+        Assert.Empty(g.Rig.Manager.Dialogs.OpenDialogs); // no NotInM3 any more
+
+        Assert.True(g.Components.BuyRateEdited(scarab, "75")); // unchanged: retail sends again
+        g.Frames(2);
+        Assert.Equal(2, sends.Count);
+
+        box.SetText("0");
+        Assert.True(g.Components.BuyRateEdited(scarab, box.Text));
+        g.Frames(2);
+        Assert.Equal("0", box.Text);
+        Assert.Equal((Lifestone.Net.Messages.GameActionTypes.SetDesiredComponentLevel, scarab, 0), sends[^1]);
+        Assert.Equal(0, g.Rig.Session.State.Self.Spellbook.DesiredComponentAmount(scarab)); // 0 removes the row, as ACE does
+    }
+
+    [RequiresLocalDatsTheory]
+    [InlineData("5001")]
+    [InlineData("-1")]
+    [InlineData("99999999999")]
+    public void A_buy_rate_outside_0_to_5000_puts_the_kept_amount_back_and_sends_nothing(string typed)
+    {
+        var (g, box, scarab) = BuyRateRig(50);
+        using var _ = g;
+        box.SetText(typed);
+        Assert.False(g.Components.BuyRateEdited(scarab, typed));
         Assert.Equal("50", box.Text);
-        var dialog = Assert.Single(g.Rig.Manager.Dialogs.OpenDialogs);
-        Assert.Equal(NotInM3.Prefix + "Component buy rate", Assert.IsType<UiTextElement>(dialog.GetChildRecursive(UiDialog.TextElement)).Text);
+        Assert.Empty(StandInSessions.Server(g.Handler).SpellbookSends);
+        Assert.Equal(50, g.Rig.Session.State.Self.Spellbook.DesiredComponentAmount(scarab));
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_leading_zero_reads_decimal_by_default_and_octal_under_the_retail_flag()
+    {
+        var (g, box, scarab) = BuyRateRig(50);
+        using (g)
+        {
+            box.SetText("050");
+            Assert.True(g.Components.BuyRateEdited(scarab, "050"));
+            g.Frames(2);
+            Assert.Equal(50, StandInSessions.Server(g.Handler).SpellbookSends[^1].Second);
+            Assert.Equal("50", box.Text);
+        }
+
+        var (r, rbox, rscarab) = BuyRateRig(50, UiRetailGlitches.BuyRateParse);
+        using (r)
+        {
+            rbox.SetText("050");
+            Assert.True(r.Components.BuyRateEdited(rscarab, "050"));
+            r.Frames(2);
+            Assert.Equal(40, StandInSessions.Server(r.Handler).SpellbookSends[^1].Second); // wcstol base 0: octal
+            Assert.Equal("050", rbox.Text); // retail leaves the typed text
+        }
+    }
+
+    [RequiresLocalDatsFact]
+    public void A_refused_buy_rate_outside_the_world_puts_the_kept_amount_back()
+    {
+        var (g, box, scarab) = BuyRateRig(50, world: false);
+        using var _ = g;
+        box.SetText("60");
+        Assert.False(g.Components.BuyRateEdited(scarab, "60"));
+        Assert.Equal(ActionOutcomeKind.Refused, g.Components.LastBuyRateAction!.Outcome!.Value.Kind);
+        Assert.Equal("50", box.Text);
+        Assert.Contains(g.Rig.Log.Lines, static l => l.Contains("the buy rate was refused", StringComparison.Ordinal));
     }
 
     [RequiresLocalDatsFact]
@@ -685,6 +1184,13 @@ public sealed class GameSpellPageTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.True(g.Panel.OpenTab(ComponentsTab));
         g.Frames(10);
         Assert.Equal("0", g.Components.Rows.Single(static r => !r.IsTitle).BuyRate);
+
+        // UpdateBuyRates (0x0048A310) repairs the stored level: one send of 0, once per description, however often the page redraws.
+        var sends = StandInSessions.Server(g.Handler).SpellbookSends;
+        Assert.Equal([(Lifestone.Net.Messages.GameActionTypes.SetDesiredComponentLevel, scarab, 0)], sends);
+        g.Components.Refresh();
+        g.Frames(4);
+        Assert.Single(sends);
 
         using var empty = Enter();
         empty.Open();

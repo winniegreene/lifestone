@@ -20,6 +20,9 @@ internal sealed class CollisionInfo
 {
     private PhysicsObj?[] _collideObjects = new PhysicsObj?[4];
 
+    /// <summary>The behaviour switches of the owning transition (<see cref="Transition.Compat"/>); not cleared by <see cref="Init"/>.</summary>
+    public PhysicsCompat Compat = PhysicsCompat.Retail;
+
     /// <summary>True while <see cref="LastKnownContactPlane"/> holds a plane.</summary>
     public bool LastKnownContactPlaneValid;
 
@@ -137,8 +140,20 @@ internal sealed class CollisionInfo
     /// </summary>
     public void SetCollisionNormal(Vector3 normal)
     {
+        TransitionTrace.Sink?.Invoke($"  set_collision_normal {TransitionTrace.V(normal)}");
         CollisionNormalValid = true;
         CollisionNormal = normal;
+        if (Compat.CollisionNormalsStoredAsGiven)
+        {
+            // ACE (CollisionInfo.cs:53): the length test runs on a copy and the vector is kept as given.
+            if (VectorMath.NormalizeCheckSmall(ref normal))
+            {
+                CollisionNormal = Vector3.Zero;
+            }
+
+            return;
+        }
+
         if (VectorMath.NormalizeCheckSmall(ref CollisionNormal))
         {
             CollisionNormal = Vector3.Zero;
@@ -151,8 +166,20 @@ internal sealed class CollisionInfo
     /// </summary>
     public void SetSlidingNormal(Vector3 normal)
     {
+        TransitionTrace.Sink?.Invoke($"  set_sliding_normal {TransitionTrace.V(normal)}");
         SlidingNormalValid = true;
         SlidingNormal = new Vector3(normal.X, normal.Y, 0f);
+        if (Compat.CollisionNormalsStoredAsGiven)
+        {
+            // ACE (CollisionInfo.cs:61): the length test runs on a copy of the whole vector; the horizontal part is kept unnormalised.
+            if (VectorMath.NormalizeCheckSmall(ref normal))
+            {
+                SlidingNormal = Vector3.Zero;
+            }
+
+            return;
+        }
+
         if (VectorMath.NormalizeCheckSmall(ref SlidingNormal))
         {
             SlidingNormal = Vector3.Zero;

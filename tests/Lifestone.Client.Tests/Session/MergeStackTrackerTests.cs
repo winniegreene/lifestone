@@ -86,6 +86,87 @@ public sealed class MergeStackTrackerTests
     }
 
     [Fact]
+    public void A_merge_onto_a_ground_stack_is_sent_and_confirmed_from_the_object_tables_broadcast_size()
+    {
+        const uint GroundStack = 0x80000210;
+        var r = Rig();
+        var basis = ReducerHarness.Create(GroundStack, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD, 12, 12), name: "Hyssop");
+        r.H.R.Reducer.OnCreateObject(r.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.StackSize | WeenieHeaderFlags.MaxStackSize, WeenieClassId = Hyssop, StackSize = 5, MaxStackSize = 100 } }, isUpdate: false);
+        var unseen = 0x80000211u;
+        var hidden = ReducerHarness.Create(unseen, ReducerHarness.Stamps(), null, name: "Hyssop"); // no container, no position: not where ACE looks
+        r.H.R.Reducer.OnCreateObject(r.H.R.Context, hidden with { Weenie = hidden.Weenie with { Header = WeenieHeaderFlags.StackSize | WeenieHeaderFlags.MaxStackSize, WeenieClassId = Hyssop, StackSize = 5, MaxStackSize = 100 } }, isUpdate: false);
+
+        var refused = r.Api.MergeStack(SmallStack, unseen, 10, ActionSource.Ui);
+        var merge = r.Api.MergeStack(SmallStack, GroundStack, 10, ActionSource.Ui);
+        r.Tick();
+        Assert.Equal(ActionReason.NotHeld, refused.Outcome!.Value.Reason);
+        Assert.Single(r.H.Net.Of(FakeSendKind.StackableMerge));
+
+        r.Raw(AceM3Writers.InventoryRemoveObject(SmallStack)); // ACE's whole merge: the held source's 0x0024, then the landblock target's broadcast 0x0197 (DoHandleActionStackableMerge)
+        r.Tick();
+        Assert.False(merge.IsCompleted);
+        r.Raw(AceM3Writers.SetStackSize(++_seq, GroundStack, 15, 0));
+        r.Tick();
+        Assert.Equal(ActionOutcomeKind.Confirmed, merge.Outcome!.Value.Kind);
+        Assert.Contains("now 15", merge.Outcome.Value.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_ground_stack_merges_into_a_held_stack_as_retail_sends_it_and_ACE_takes_it_from_the_landblock()
+    {
+        // Retail's ItemHolder::IsMergeAttemptLegal (11.6096 0x00587D60) tests no ownership; ACE finds the source in LocationsICanMove, the landblock included (Player_Inventory.cs 499, 2861).
+        const uint GroundStack = 0x80000212;
+        var r = Rig();
+        var basis = ReducerHarness.Create(GroundStack, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD, 12, 12), name: "Hyssop");
+        r.H.R.Reducer.OnCreateObject(r.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.StackSize | WeenieHeaderFlags.MaxStackSize, WeenieClassId = Hyssop, StackSize = 5, MaxStackSize = 100 } }, isUpdate: false);
+
+        var merge = r.Api.MergeStack(GroundStack, BigStack, 5, ActionSource.Ui);
+        r.Tick();
+        var sent = Assert.Single(r.H.Net.Of(FakeSendKind.StackableMerge));
+        Assert.Equal((GroundStack, 5, BigStack.ToString("X8")), (sent.Guid, sent.Index, sent.Target));
+
+        // ACE's whole merge from the landblock (DoHandleActionStackableMerge 3094-3123): the source's 0x0024, its Destroy's F747, then the held target's 0x0197.
+        r.Raw(AceM3Writers.InventoryRemoveObject(GroundStack));
+        r.Raw(AceWireWriters.ObjectDelete(GroundStack, 1));
+        r.Tick();
+        Assert.False(merge.IsCompleted);
+        r.Raw(AceM3Writers.SetStackSize(++_seq, BigStack, 20, 0));
+        r.Tick();
+        Assert.Equal(ActionOutcomeKind.Confirmed, merge.Outcome!.Value.Kind);
+        Assert.Contains("now 20", merge.Outcome.Value.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_whole_merge_inside_the_open_chest_is_confirmed_when_the_sources_removal_takes_it_out_of_the_view()
+    {
+        const uint Chest = 0x80000220;
+        const uint ChestSmall = 0x80000221;
+        const uint ChestBig = 0x80000222;
+        var r = Rig();
+        r.H.R.Reducer.OnCreateObject(r.H.R.Context, ReducerHarness.Create(Chest, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD, 14, 14), name: "Chest"), isUpdate: false);
+        r.H.R.Reducer.OnViewContents(r.H.R.Context, new GameEventHeader(Player, 900, GameEventTypes.ViewContents), new ViewContentsEvent(Chest, [new ViewContentsEntry(ChestSmall, 0), new ViewContentsEntry(ChestBig, 0)]));
+        foreach (var (guid, size) in new[] { (ChestSmall, (ushort)4), (ChestBig, (ushort)6) })
+        {
+            var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Hyssop");
+            r.H.R.Reducer.OnCreateObject(r.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.StackSize | WeenieHeaderFlags.MaxStackSize, ContainerId = Chest, WeenieClassId = Hyssop, StackSize = size, MaxStackSize = 100 } }, isUpdate: false);
+        }
+
+        var merge = r.Api.MergeStack(ChestSmall, ChestBig, 4, ActionSource.Ui);
+        r.Tick();
+        Assert.Single(r.H.Net.Of(FakeSendKind.StackableMerge));
+
+        // ACE's whole merge (DoHandleActionStackableMerge 3094-3123): the source's 0x0024 and a Destroy of a contained object, which sends no F747; then the target's 0x0197.
+        r.Raw(AceM3Writers.InventoryRemoveObject(ChestSmall));
+        r.Tick();
+        Assert.DoesNotContain(r.H.State.Containers.Viewed!.Entries, static e => e.Guid == ChestSmall); // retail moves it to container 0, which every item list hears
+        Assert.False(merge.IsCompleted);
+        r.Raw(AceM3Writers.SetStackSize(++_seq, ChestBig, 10, 0));
+        r.Tick();
+        Assert.Equal(ActionOutcomeKind.Confirmed, merge.Outcome!.Value.Kind);
+        Assert.Contains("now 10", merge.Outcome.Value.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_partial_merge_waits_for_both_the_sources_shrunk_size_and_the_targets_summed_size()
     {
         var r = Rig();

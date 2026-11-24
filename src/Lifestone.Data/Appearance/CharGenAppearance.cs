@@ -43,8 +43,8 @@ public sealed record CharGenComposition(
 /// </list>
 /// <para><b>Setup</b> (<c>CharGenState::GetSetupID</c>, 11.4186 0x005C5A90; 11.6096 0x005C6A70): with a hair style, its
 /// <c>AlternateSetup</c> when non-zero, else the sex's Setup. <c>gmCG3DView::Update</c> would also prefer its own
-/// <c>m_alternateSetupID</c>, which its constructor (11.4186 0x004EE680) sets to the null id and no function read sets
-/// otherwise, so it is not modelled. A null result falls back to <see cref="HumanSetupId"/> (no CharGen sex of the
+/// <c>m_alternateSetupID</c>, which its constructor (11.4186 0x004EE680) sets to the null id; only the barber window
+/// (<c>gmBarberUI</c>) sets it, through <see cref="ComposeOnSetup"/>. A null result falls back to <see cref="HumanSetupId"/> (no CharGen sex of the
 /// end-of-retail data has a null Setup).</para>
 /// <para>The view's animations (<c>gmCG3DView::StartAnimation</c> / <c>StopAnimation</c>) and lighting are
 /// <c>CreaturePreview</c>'s, a later step of this track.</para>
@@ -83,6 +83,17 @@ public static class CharGenAppearance
     /// outside its list.</exception>
     public static CharGenComposition Compose(CharGen charGen, in CharGenLook look, IAppearanceDats dats) =>
         Compose(charGen, look, dats, new ObjDescBuilder());
+
+    /// <summary>
+    /// Composes <paramref name="look"/> on <paramref name="setupOverride"/> when it is not the null id: <c>gmCG3DView::Update</c> with its <c>m_alternateSetupID</c> set,
+    /// which replaces <c>CharGenState::GetSetupID</c> for the body and the garments. The barber window sets it (docs/retail-ui.md section 23.22).
+    /// </summary>
+    /// <param name="charGen">The CharGen record (<c>0x0E000002</c>).</param>
+    /// <param name="look">The choices.</param>
+    /// <param name="dats">Where ClothingTables and PaletteSets are read.</param>
+    /// <param name="setupOverride">The view's alternate Setup, or 0 for none.</param>
+    public static CharGenComposition ComposeOnSetup(CharGen charGen, in CharGenLook look, IAppearanceDats dats, uint setupOverride) =>
+        Compose(charGen, look, dats, new ObjDescBuilder(), setupOverride);
 
     /// <summary>The sex record a look uses.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The heritage or sex does not exist.</exception>
@@ -129,7 +140,7 @@ public static class CharGenAppearance
     }
 
     /// <summary>The composition, built into <paramref name="into"/> (tests pass a builder with another duplicate rule).</summary>
-    internal static CharGenComposition Compose(CharGen charGen, in CharGenLook look, IAppearanceDats dats, ObjDescBuilder into)
+    internal static CharGenComposition Compose(CharGen charGen, in CharGenLook look, IAppearanceDats dats, ObjDescBuilder into, uint setupOverride = 0)
     {
         ArgumentNullException.ThrowIfNull(dats);
         ArgumentNullException.ThrowIfNull(into);
@@ -137,7 +148,7 @@ public static class CharGenAppearance
         var group = charGen.HeritageGroups[(uint)look.Heritage];
         var problems = new List<string>();
 
-        var setupId = ResolveViewSetupId(sex, look.HairStyle);
+        var setupId = setupOverride != 0 ? setupOverride : ResolveViewSetupId(sex, look.HairStyle);
 
         into.PaletteId = sex.BasePalette.DataId;
         Add(into, sex.BaseObjDesc);

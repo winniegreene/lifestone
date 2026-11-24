@@ -13,6 +13,9 @@ public enum SaleStep
     /// <summary>Inside a side pack and not one of the three kinds the sale reads there.</summary>
     SidePack,
 
+    /// <summary>A weenie a standing keep protects (<see cref="SaleContext.OrderKept"/>), or a pinned piece (<see cref="SaleContext.OrderPinned"/>): an order fetched or bought it, or the owner keeps or pins it.</summary>
+    OrderKept,
+
     /// <summary>Kept aside: a caster her gear rules need, a keep-aside match, a quest file's item, a kept scroll, a piece for review, a find the loot step noted.</summary>
     KeptAside,
 
@@ -124,6 +127,12 @@ public sealed record SaleContext
     /// </summary>
     public bool OffersRefusedClasses { get; init; }
 
+    /// <summary>Why a standing keep protects a weenie class (<see cref="OrderKeeps.ReasonOf"/>), or null when none does. None by default; <see cref="For"/> reads the session's keeps.</summary>
+    public Func<uint, string?> OrderKept { get; init; } = static _ => null;
+
+    /// <summary>True for a pinned guid (<see cref="Wardrobe.IsPinned"/>, the owner's policy): a pinned piece she does not wear is held from the sale as a kept weenie is. None by default; <see cref="For"/> reads the session's pins.</summary>
+    public Func<uint, bool> OrderPinned { get; init; } = static _ => false;
+
     /// <summary>
     /// The context from the session's state: every part read from <paramref name="state"/>, <paramref name="ground"/> and the session's memories, the costly ones (the gear rules' casters and stones, her book's burns, what she
     /// wears, the every-spell rule's inputs, the pack budget) worked out on the first ask. M6 16 E5c2: the two parts only a trip could say are read here as they stand with no trip under way, each from the place the trip reads
@@ -170,7 +179,14 @@ public sealed record SaleContext
             }
 
             var noCasters = book with { FloorCaster = static _ => false };
-            return PackBudgetRead.SurplusNow(state, ground, spells, TripDesk.For(state).Standing(ground), allFoci.Value, saleBurden, (guid, item) => !book.Memory.KeptAside.Contains(guid) && SaleVerdict.Unsellable(guid, item, noCasters) is null);
+            return PackBudgetRead.SurplusNow(
+                state,
+                ground,
+                spells,
+                TripDesk.For(state).Standing(ground),
+                allFoci.Value,
+                saleBurden,
+                (guid, item) => !book.Memory.KeptAside.Contains(guid) && book.OrderKept(item.Weenie.WeenieClassId) is null && !book.OrderPinned(guid) && SaleVerdict.Unsellable(guid, item, noCasters) is null); // a kept or pinned drink is no surplus: the trip skips its cut too
         });
         plain = new SaleContext
         {
@@ -188,6 +204,8 @@ public sealed record SaleContext
             Packs = packs ?? PackMemory.Shared,
             LeatherKeeps = wcid => LeatherSet.Default is { } set && set.PieceFilledBy(wcid) is not null && leather.Value,
             DrinkSurplus = static _ => false,
+            OrderKept = OrderKeeps.For(state).ReasonOf, // the keeps the run stated at its last safe point
+            OrderPinned = Wardrobe.For(state).IsPinned, // and its pins
             Component = (_, o) =>
             {
                 var wcid = o.Weenie.WeenieClassId;
@@ -200,7 +218,7 @@ public sealed record SaleContext
     }
 
     /// <summary>True when she holds the focus weenie <paramref name="wcid"/>: beside the side packs (ACE lists a focus there as ContainerType 2, <c>WorldObject.cs</c> 453-462 @95ef426d) or as an item of the main pack.</summary>
-    private static bool HoldsFocus(GameState state, uint wcid)
+    internal static bool HoldsFocus(GameState state, uint wcid)
     {
         var inventory = state.Self.Inventory;
         foreach (var side in inventory.SidePacks)
@@ -246,6 +264,7 @@ public sealed record SaleContext
 /// <para><b>The order</b> (the first that matches decides):</para>
 /// <list type="number">
 /// <item><c>side-pack-held</c>: inside a side pack and not a component, a healing kit or an essence.</item>
+/// <item><c>order-protected</c>: a pinned piece (<see cref="SaleContext.OrderPinned"/>), or a weenie a standing keep names (<see cref="SaleContext.OrderKept"/>), whatever it is.</item>
 /// <item>Kept aside. A caster: <c>gear-caster-kept</c> when her gear rules need it, and no other row of this step. Any other item: <c>kept-aside-match</c>, <c>quest-item</c>, <c>scrolls-kept</c>, <c>gear-review</c>,
 /// <c>kept-aside-noted</c>.</item>
 /// <item><c>mana-stones</c>: a stone the keep keeps. A stone it does not keep goes on as shed.</item>
@@ -259,6 +278,9 @@ public sealed record SaleContext
 /// </remarks>
 public static class SaleVerdict
 {
+    /// <summary>The words before a keep's reason in the <c>order-protected</c> row's detail.</summary>
+    public const string OrderKeptPrefix = "kept by an order: ";
+
     /// <summary>ACE's PropertyBool Retained (91): ACE refuses the sale of a retained item (Player_Commerce.cs 268-273 @95ef426d).</summary>
     private const uint RetainedBool = CantripRoom.RetainedBool;
 
@@ -377,6 +399,16 @@ public static class SaleVerdict
         }
 
         var wcid = item.Weenie.WeenieClassId;
+        if (book.OrderPinned(guid))
+        {
+            return Row("order-protected", SaleStep.OrderKept, OrderKeptPrefix + string.Create(System.Globalization.CultureInfo.InvariantCulture, $"pin 0x{guid:X8}")); // the owner's word that the piece is wanted: worn or not, never loot
+        }
+
+        if (book.OrderKept(wcid) is { } keep)
+        {
+            return Row("order-protected", SaleStep.OrderKept, OrderKeptPrefix + keep); // before the caster split and every row that sells: a keep holds every stack
+        }
+
         var caster = (item.ItemType & SelfEquipJudge.CasterType) != 0;
         if (caster)
         {
@@ -506,6 +538,12 @@ public static class SaleVerdict
             Component: component,
             Shed: shed,
             WearReview: book.Packs.WearReview.Contains(guid)));
+        if (verdict.Action == PackAction.Drop && GearScore.Attuned(book.Appraisal(guid)))
+        {
+            // M6 sprint (m6-drop-refused, docs/session.md section 149): no drop row offers an item ACE refuses to drop: an attuned one (Player.HandleActionDropItem, Player_Inventory.cs:1389-1393 @95ef426d, WeenieError 0x0426)
+            return Row("attuned-no-drop", SaleStep.Unsellable, "attuned") with { IsComponent = component is not null };
+        }
+
         if (guard is null)
         {
             return new SaleAnswer(cls, verdict, SaleStep.Table, IsComponent: component is not null);

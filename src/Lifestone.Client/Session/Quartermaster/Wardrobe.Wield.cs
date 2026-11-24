@@ -316,7 +316,7 @@ public sealed partial class Wardrobe
 
     private static ActionHandle Sending(IGameSessionView session, WieldRequest request, WieldResult result, WieldHost? host)
     {
-        var location = request.Valid != 0 ? WieldSlotChoice.Choose(session.State.Self.Inventory, request.Valid) : request.Location;
+        var location = request.Valid != 0 ? WieldSlotChoice.Choose(session.State.Self.Inventory, request.Valid, For(session.State).PinnedMask()) : request.Location;
         result.Location = location;
         host?.Sending?.Invoke(location);
         var handle = session.Actions.Wield(request.Guid, (EquipMask)location, request.Source);

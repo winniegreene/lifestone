@@ -123,6 +123,7 @@ public sealed class AttackSequenceReducerTests
 
             r.OwnMotion(SlashMed, Reedshark);
             Assert.Equal(AttackSequenceState.Started, r.Seq.State);
+            Assert.Equal(swing > 1, r.Seq.Commenced); // retail's attackInProgress: set by the 01B8 alone (ClientCombatSystem::HandleCommenceAttackEvent, 11.6096 0x0056BA60)
             Assert.Equal(swing, r.Seq.Swings);
             Assert.Equal(Reedshark, r.Seq.Target);
             if (swing < 5)
@@ -130,6 +131,7 @@ public sealed class AttackSequenceReducerTests
                 r.Hit("Adult Reedshark"); // 01C0 + 01B1 about 600 ms after the swing
                 r.Done(0);
                 Assert.Equal(AttackSequenceState.SwingOver, r.Seq.State);
+                Assert.False(r.Seq.Commenced); // HandleAttackDoneEvent (0x0056D250) clears it on any code
                 Assert.Equal(0u, r.Seq.LastWeenieError);
             }
         }
@@ -138,6 +140,7 @@ public sealed class AttackSequenceReducerTests
         r.Done(Over);
 
         Assert.Equal(AttackSequenceState.Done, r.Seq.State);
+        Assert.False(r.Seq.Commenced);
         Assert.Equal(5, r.Seq.Swings);
         Assert.Equal(0, r.Seq.Shots);
         Assert.Equal(Over, r.Seq.LastWeenieError);

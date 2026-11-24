@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement.Routes;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Motion;
@@ -74,6 +75,37 @@ public sealed record NavRunnerOptions
     /// </summary>
     public bool PredictiveOutdoors { get; init; }
 
+    /// <summary>
+    /// True (the default since section 193) to turn on the run in a dungeon's rooms past the stand limit (<c>NavRunner.TurnInPlaceDegrees</c>; not by a doorway, where the 30 degree rule stands, nor in the stop's walk
+    /// zone) wherever the turn's arc is clear (<c>NavRunner.RunArcClear</c>): forward stays held. A building's rooms and the land stand and turn as before. False lets forward go for every turn in place. Every walking
+    /// test passes with it on; on the walk bench it changes no verdict and few walks (section 128 put the held run key's longer walks on it). In the world walk's rooms an arc held in the stop's walk zone circled
+    /// the goal at the walk's slower turn and climbed a rung (0x002A 0x014B to 0x0153), so the stop's zone keeps the stand (docs/session.md section 193).
+    /// </summary>
+    public bool TurnOnTheRun { get; init; } = true;
+
+    /// <summary>
+    /// True to run D134's indoor corner round on its arc where that arc is clear (<c>NavRunner.CornerArcBegins</c>): it begins where a turn begun then lands on the next leg's line, from the body's own place, heading
+    /// and speed between its physics moves (section 193). False (the default) keeps D134's stand and turn at every corner. On the walk bench the arcs cut the hubs' stops from 196 to 125 and the dungeons' from 2,645
+    /// to 1,847, and the hub, portal and plate tests and the den's flip gate pass with them; still failing with them on: a trap's reach in the Tusker Armory (0.13 m), the den's turn presses per 4 m (one leg),
+    /// a Redoubt leg's rung, and a Tusker Cave leg's walked share, so it stays off: <c>TODO(m6-arc-walk-tests)</c> (docs/session.md section 193).
+    /// </summary>
+    public bool CornerArcs { get; init; }
+
+    /// <summary>
+    /// True to hold a dungeon doorway's walk for the body's settling time (<c>NavRunner.RunKeyHoldSeconds</c>) and while forward is up (a building keeps the choice made each frame); false (the default)
+    /// chooses afresh each frame, as before. Section 193: the held walk reaches the body's pace, and the run key changed back reaches it only once the motion's queued links play out (0.65 s on the walk to a moved
+    /// standing place in 0x7202, which then ran into its corner at a run under a walk key and climbed a rung, <c>RoomStaticShapesDatTests</c>); on the walk bench the hubs' 40 legs walked 113.5 m where they walked
+    /// 79.5, and stopped 204 times where they stopped 196, so it stays off: <c>TODO(m6-run-key-settle)</c>, a hold timed by the body's own measured response to the key (docs/session.md section 193).
+    /// </summary>
+    public bool HoldRunKey { get; init; }
+
+    /// <summary>
+    /// True (the default since section 193) to run through a building's door on a straight line the physics confirmed, where the next place the body walks again lies far enough beyond it that a walk through
+    /// the door would have run up to its top speed before it anyway (<c>NavRunner.RunsThroughBuildingDoor</c>, <c>NavRunner.DoorRunSettleMetres</c>); false keeps the thin-doorway walk at every building door. Without
+    /// that distance, the walk from Holtburg's lifestone into Thelnoth's cellar 0xA9B40111 ran through the inner door and reached the cellar's door still at a run, two rungs (<c>NavRunnerDatTests</c>; docs/session.md section 193).
+    /// </summary>
+    public bool RunThroughDoors { get; init; } = true;
+
     /// <summary>The clock the run's scars live on (null: the system clock). The world walk gives its simulated time, so a scar's life does not depend on how fast the machine ran (W0).</summary>
     public TimeProvider? ScarClock { get; init; }
 
@@ -96,6 +128,33 @@ public sealed record NavRunnerOptions
 
     /// <summary>How far before a closed door's doorway, in a straight line from where the route crosses it (M5 7 P7l: not along the route, <see cref="DoorCrossings.StepsOf"/>), the body stops to Use it, in metres: inside ACE's door use radius (2 m on the Aluvian house door, <c>weenie_properties_float</c> key 54) so the server does not walk the player to it, and outside contact: a walker stops 0.52 m short of a closed door's panel (the server-object host, docs/physics.md section 10), so a stop beyond the walker's radius plus 0.5 m keeps it from pressing on the panel, where it would stay stuck after the door turns Ethereal. Not retail: Lifestone's own.</summary>
     public float DoorStandOffMetres { get; init; } = 1.3f;
+
+    /// <summary>
+    /// The thinking thread (the owner, 2026-11-22; docs/thinking-thread.md): with one, the plan a run makes while it has no route (its first, and the plans after a wait for tiles or for an NPC in the lane, when
+    /// the body stands) is worked out there and taken up at the first step after it is back; its host must hand the queued jobs over after its frame (<see cref="ThinkingThread.Start"/>), settle them before the next
+    /// (<see cref="ThinkingThread.Pump"/>) and step the runner only while <see cref="ThinkingThread.Computing"/> is false. The replans during a walk stay on the game thread, in the step that needs them (sprint 15:
+    /// 9.3 s of the autopilot's 10.9 s in frames over 50 ms were first plans, 0.14 s replans). Null (the default, every host but the autopilot's): every plan in its step, as before.
+    /// </summary>
+    public ThinkingThread? Thinking { get; init; }
+
+    /// <summary>
+    /// The ghost pilot (docs/wayfinding.md, "The ghost pilot"): with one, a dungeon's indoor route and the land's are planned on the ghost of the body and played back, each frame's
+    /// place checked; the predictive and the ordinary steering take what it leaves (the body in the air, a building's door, no clean plan). Null (the default): no pilot.
+    /// </summary>
+    public GhostPilotHost? Pilot { get; init; }
+
+    /// <summary>
+    /// The host's frame in seconds, for a host that steps the body by a fixed one (the offline rigs: the time each frame adds to its clock). The ghost pilot ticks its ghosts by it,
+    /// so they step physics on the very frames the body will: the 30 Hz gate compares sums of frames with 1/30 s, and at 60 frames a second two frames are 1/30 s to the last bit.
+    /// NaN (the default): the runner measures the frame between its steps (a host on a real clock, whose frames differ anyway).
+    /// </summary>
+    public double FrameSeconds { get; init; } = double.NaN;
+
+    /// <summary>
+    /// The physics steps the ghost pilot may run in one of the runner's steps on a plan made again mid-walk (<see cref="NavRunner.PilotStepBudget"/> by default: the rigs,
+    /// which have no frame to keep). A host that draws frames gives a small one, and the plan goes on in the next step.
+    /// </summary>
+    public long PilotStepsPerStep { get; init; } = NavRunner.PilotStepBudget;
 }
 
 /// <summary>
@@ -488,6 +547,10 @@ public sealed partial class NavRunner : IDisposable
     private NavPath? _path;
     private NavRoute? _route;
     private int _mapVersion;
+    private ThinkingJob<PlanWork>? _planJob; // the thinking thread: the plan out there, taken up at the first step after it is back
+    private QueuedPlan? _planQueued; // what the plan out there was asked with
+    private Vector2? _planFrom; // where the body stood when the plan began: the plan's log lines measure from it on the thinking thread (never the live body)
+    private NavMapLoan? _planLoan; // the map lent to the plan out there; its job's game-thread part returns it
     private bool _confirming;
     private int _confirmFailures;
     private int _refusalsInARow;
@@ -583,7 +646,6 @@ public sealed partial class NavRunner : IDisposable
     private readonly NpcBodies _npcs = new();
     private double _npcLaneUntil = double.NegativeInfinity;
     private bool _npcLaneWaited;
-    private bool _npcIndoorLogged;
     private int[] _sweptTo = new int[16];
 
     /// <summary>The plan's rooms have no way outside: a dungeon, not a building (<see cref="WalksNearDoorway"/>).</summary>
@@ -750,6 +812,30 @@ public sealed partial class NavRunner : IDisposable
     /// <summary>The nearest a hostile creature's centre came to the body at a refresh, in metres (the goal's own left out); null before one was seen. Report-only.</summary>
     public float? CreatureMinMetres { get; private set; }
 
+    /// <summary>The most creatures on the layer at one refresh over the runner's life, every run of it (<see cref="CreaturesMax"/> is the run's). Report-only: the fight's walk line.</summary>
+    public int LifeCreaturesMax { get; private set; }
+
+    /// <summary>The nearest a hostile creature came over the runner's life, every run of it (<see cref="CreatureMinMetres"/> is the run's), in metres; null before one was seen. Report-only.</summary>
+    public float? LifeCreatureMinMetres { get; private set; }
+
+    /// <summary>
+    /// Stops mid-walk (the owner asked on 2026-11-21 for the stops to turn and the stop-start walking to go): forward let go by the steering while the run goes on, then pressed again; a rung's move, a jump, a pause, a yield,
+    /// a door's wait and the end are not stops (they release every key). Report-only; each is logged with the steering that let go and the seconds stood.
+    /// </summary>
+    public int RunStops { get; private set; }
+
+    /// <summary>The seconds of <see cref="RunStops"/>: forward up mid-walk until it was pressed again. Report-only.</summary>
+    public double RunStopSeconds { get; private set; }
+
+    /// <summary>Changes of the run key back within <see cref="RunFlipCountSeconds"/> of the last change (a walk and a run in turn, the flicker by a doorway). Report-only.</summary>
+    public int RunKeyFlips { get; private set; }
+
+    /// <summary>Seconds forward was held at a walk for a doorway (<see cref="WalksNearDoorway"/>; the walk before a stop is not counted). Report-only.</summary>
+    public double DoorwayWalkSeconds { get; private set; }
+
+    /// <summary>A change of the run key within this of the last is a flip (<see cref="RunKeyFlips"/>), in seconds: the forward key's re-press window (<see cref="ForwardRepressCountSeconds"/>).</summary>
+    public const double RunFlipCountSeconds = ForwardRepressCountSeconds;
+
     /// <summary>Plans made (the first and every replan).</summary>
     public int Plans { get; private set; }
 
@@ -826,7 +912,7 @@ public sealed partial class NavRunner : IDisposable
     /// <summary>Whether the plan's rooms are a dungeon's, no way outside (<see cref="WalksNearDoorway"/>: a building keeps the full walk zone).</summary>
     internal bool DungeonRooms => _dungeonRooms;
 
-    internal (NavRoute? Route, int Next, int Aim, int Turn, bool Forward, bool Tracking, int Corner) SteeringState => (_route, _lastNext, _aimVertex, _turn, _forward, _tracking, _cornerActive ? (_cornerTurning ? 2 : 1) : 0);
+    internal (NavRoute? Route, int Next, int Aim, int Turn, bool Forward, bool Tracking, int Corner) SteeringState => (_route, _lastNext, _aimVertex, _turn, _forward, _tracking, _cornerActive ? (_cornerArcing ? 3 : _cornerTurning ? 2 : 1) : 0);
 
     /// <summary>M5 7 P7i: true while a rung's recovery move is under way (the tests' bound on it).</summary>
     internal bool RungActive => _rung != Rung.None;
@@ -837,7 +923,13 @@ public sealed partial class NavRunner : IDisposable
     /// <summary>The steering counters as fields: <c>turn_reversals= turn_flips= in_place= fwd_repress= progress_backs= swings=</c> (D134, report-only).</summary>
     public string SteeringFields() => string.Create(
         CultureInfo.InvariantCulture,
-        $"turn_reversals={TurnReversals} turn_flips={TurnFlips} in_place={InPlacePresses} fwd_repress={ForwardRepresses} progress_backs={ProgressBacks} swings={Swings} corner_turns={CornerTurns} corner_reversals={CornerReversals} predict_keys={PredictKeyChanges} moved_m={MovedMetres:F0} straight10_m={LongStraightMetres:F0} short_taps={ShortTaps} wall_touches={WallTouches} object_touches={ObjectTouches} contact_s={ContactSeconds:F1}");
+        $"turn_reversals={TurnReversals} turn_flips={TurnFlips} in_place={InPlacePresses} fwd_repress={ForwardRepresses} progress_backs={ProgressBacks} swings={Swings} corner_turns={CornerTurns} corner_reversals={CornerReversals} predict_keys={PredictKeyChanges} moved_m={MovedMetres:F0} straight10_m={LongStraightMetres:F0} short_taps={ShortTaps} wall_touches={WallTouches} object_touches={ObjectTouches} contact_s={ContactSeconds:F1} stops={RunStops} stop_s={RunStopSeconds:F1} run_flips={RunKeyFlips} door_walk_s={DoorwayWalkSeconds:F1} arc_turns={ArcTurns} arc_corners={ArcCorners}");
+
+    /// <summary>Turns taken on the run past the stand limit (<see cref="TurnInPlaceDegrees"/>, or <see cref="TurnInPlaceNearDoorwayDegrees"/> by a dungeon's doorway), forward held because the arc was clear (<see cref="RunArcClear"/>). Report-only.</summary>
+    public int ArcTurns { get; private set; }
+
+    /// <summary>Corners of D134 run round on an arc, forward held, instead of the stand and the turn in place (<see cref="StepCorner"/>, <see cref="RunArcClear"/>). Report-only.</summary>
+    public int ArcCorners { get; private set; }
 
     /// <summary>How short a turn press counts as a tap (<see cref="ShortTaps"/>), in seconds: a person's quickest deliberate tap of a key is about a tenth of a second. Not retail: Lifestone's own.</summary>
     public const double ShortTapSeconds = 0.1;
@@ -882,6 +974,16 @@ public sealed partial class NavRunner : IDisposable
     public void Start(NavGoal goal, double now)
     {
         ArgumentNullException.ThrowIfNull(goal);
+        if (_planJob is { IsCompleted: false })
+        {
+            // The thinking thread's rule (docs/thinking-thread.md): a host steps and starts its runners only while nothing it handed over computes; a start now would rewrite what that plan reads.
+            throw new InvalidOperationException($"the run '{Options.Name}' was started again while its plan still runs on the thinking thread (the host stepped it while ThinkingThread.Computing)");
+        }
+
+        _planJob = null;
+        _planQueued = null;
+        _planFrom = null;
+        NoteOptionsOff();
         _goal = goal;
         _path = null;
         _route = null;
@@ -913,7 +1015,6 @@ public sealed partial class NavRunner : IDisposable
         _plateInsideLogged = false;
         _npcLaneUntil = double.NegativeInfinity;
         _npcLaneWaited = false;
-        _npcIndoorLogged = false;
         _tilesWaitSince = null;
         ResetDoorStep();
         _doorSteps = [];
@@ -933,9 +1034,77 @@ public sealed partial class NavRunner : IDisposable
         FailureReason = null;
         State = NavRunState.Running;
         _zoneLogged = false;
+        ResetRunCounters();
         _log.Info(LogCategory, "run started", new LogField("name", Options.Name), new LogField("goal", Describe(goal)));
         ResolveKeepOff();
         OwnPortalCheck(now);
+    }
+
+    /// <summary>
+    /// The run's counters back to nothing (run 6, 2026-11-19 21:57:23 UTC: the fight reuses one runner for every leg, and a <c>run ended</c> line summed every leg before it: 519.8 m, 63 turns and 1,135 key
+    /// changes a minute over 12.5 s, for a leg of 55.3 m, 5 turns and 87 a minute). Each <see cref="Start"/> begins them again, so every count and the <c>run ended</c> line are this run's; the creature layer's
+    /// highs over the runner's life stay in <see cref="LifeCreaturesMax"/> and <see cref="LifeCreatureMinMetres"/> (the fight's walk line).
+    /// </summary>
+    private void ResetRunCounters()
+    {
+        ResetPilotCounters();
+        Plans = 0;
+        Replans = 0;
+        Rungs = 0;
+        RouteMetres = 0f;
+        WalkedMetres = 0f;
+        KeyChanges = 0;
+        MaxKeysPerSecond = 0;
+        _keyTimes.Clear();
+        Turns = 0;
+        TurnReversals = 0;
+        TurnFlips = 0;
+        InPlacePresses = 0;
+        ForwardRepresses = 0;
+        ProgressBacks = 0;
+        StandTurns = 0;
+        CornerTurns = 0;
+        CurveTurns = 0;
+        ReachTurns = 0;
+        CornerReversals = 0;
+        Swings = 0;
+        ShortTaps = 0;
+        WallTouches = 0;
+        ObjectTouches = 0;
+        ContactSeconds = 0.0;
+        CreaturesMax = 0;
+        CreatureReplans = 0;
+        CreatureMinMetres = null;
+        DoorUses = 0;
+        DoorsOpened = 0;
+        DoorsFoundOpen = 0;
+        StalledDoorUses = 0;
+        NpcLaneWaits = 0;
+        YieldsStuck = 0;
+        TileWaits = 0;
+        ThinkingPlans = 0;
+        ThinkingStands = 0;
+        _planStood = false;
+        JumpsTaken = 0;
+        JumpsLanded = 0;
+        PredictKeyChanges = 0;
+        PredictCornerTurns = 0;
+        PredictFallbacks = 0;
+        PredictHandedSteps = 0;
+        PredictGaveUp = 0;
+        PredictFollowed = 0;
+        MovedMetres = 0.0;
+        LongStraightMetres = 0.0;
+        _straightRun = 0f;
+        RunStops = 0;
+        RunStopSeconds = 0.0;
+        RunKeyFlips = 0;
+        DoorwayWalkSeconds = 0.0;
+        ArcTurns = 0;
+        ArcCorners = 0;
+        _stopFrom = double.NaN;
+        _doorwayWalkFrom = double.NegativeInfinity;
+        EndArcTurn();
     }
 
     /// <summary>M6 14: the list this run keeps off (<see cref="KeepOff"/> with the own portal's reach set from the goal's stop, <see cref="PortalKeepOff.WithOwnClearance"/>), read at the start and at each plan.</summary>
@@ -1034,6 +1203,20 @@ public sealed partial class NavRunner : IDisposable
             return State;
         }
 
+        if (_planJob is { IsSettled: false } outThere)
+        {
+            // The thinking thread: the plan is not back (a host that holds its decisions while it computes never steps the runner here). The runner touches nothing the plan reads; one never handed over
+            // within the bound is a host that does not hand over its jobs, named, never a silent wait.
+            if (!outThere.IsHanded && _planQueued is { } asked && now - asked.At > PlanNeverStartedSeconds)
+            {
+                _planLoan?.Return(); // never handed over, so nothing reads the map: it is the game thread's again
+                _planLoan = null;
+                return End(NavRunState.Failed, string.Create(CultureInfo.InvariantCulture, $"TODO(thinking-not-started): the plan was queued for the thinking thread {now - asked.At:F1} s ago and never handed over (the host does not call ThinkingThread.Start)"), now);
+            }
+
+            return State;
+        }
+
         var position = _body.Position;
         var here = NavMap.FromCellFrame(position);
         var global = here.Global;
@@ -1080,6 +1263,10 @@ public sealed partial class NavRunner : IDisposable
             if (_runKey == _move.RunByDefault)
             {
                 WalkedMetres += moved; // the run key inverts the run-by-default option: down with it on, or up with it off, is a walk
+                if (_forward && _doorwayWalk && dt > 0 && dt < 0.25)
+                {
+                    DoorwayWalkSeconds += dt;
+                }
             }
         }
 
@@ -1181,6 +1368,12 @@ public sealed partial class NavRunner : IDisposable
     {
         var goal = _goal!;
 
+        // The thinking thread: a plan back from there is taken up first, as the plan in this step would have been; the step goes on with its route.
+        if (_planJob is { } back && !TakePlan(now, back))
+        {
+            return;
+        }
+
         // M6 14 pits: a jump drives the body from its run-up to its landing (NavRunner.Jumps.cs); nothing else steers meanwhile.
         if (StepJump(now, position, here))
         {
@@ -1221,9 +1414,9 @@ public sealed partial class NavRunner : IDisposable
             return;
         }
 
-        if (_route is null && !Plan(now, position, replan: _npcLaneWaited || _tilesWaitSince is not null, _npcLaneWaited ? "npc-in-lane" : _tilesWaitSince is not null ? "tiles" : "start"))
+        if (_route is null && !PlanOrQueue(now, position, replan: _npcLaneWaited || _tilesWaitSince is not null, _npcLaneWaited ? "npc-in-lane" : _tilesWaitSince is not null ? "tiles" : "start"))
         {
-            return;
+            return; // no plan, or (the thinking thread) a plan out there: taken up at the first step after it is back
         }
 
         if (_confirming && !StepConfirm(now, position))
@@ -1232,7 +1425,7 @@ public sealed partial class NavRunner : IDisposable
         }
 
         var route = _route!;
-        if (route.DistanceFrom(here) > OffRouteMetres)
+        if (route.DistanceFrom(here) > OffRouteMetres && !PilotOnPlan(route))
         {
             if (Plan(now, position, replan: true, "off-route") && (!_confirming || StepConfirm(now, position)))
             {
@@ -1391,9 +1584,11 @@ public sealed partial class NavRunner : IDisposable
         var me = here.Global;
         Creatures.Refresh(_creatureFeed, me, CreatureLookMetres, _goal!.Guid ?? 0);
         CreaturesMax = Math.Max(CreaturesMax, Creatures.Count);
+        LifeCreaturesMax = Math.Max(LifeCreaturesMax, Creatures.Count);
         if (Creatures.Nearest(me, out _, out var nearest))
         {
             CreatureMinMetres = Math.Min(CreatureMinMetres ?? float.MaxValue, nearest);
+            LifeCreatureMinMetres = Math.Min(LifeCreatureMinMetres ?? float.MaxValue, nearest);
         }
 
         if (now - _lastCreatureReplan < CreatureReplanSeconds || (_paths.Planner is null && _rooms is null))
@@ -1669,6 +1864,63 @@ public sealed partial class NavRunner : IDisposable
     }
 
     /// <summary>
+    /// Whether the route crosses <paramref name="step"/>'s doorway on plain land: no doorway or indoor waypoint lies within <see cref="WalkNearDoorwayMetres"/> of the crossing along the route. The doorway rules
+    /// (the thin-doorway walk, the 8 m left to the ordinary steering before a building's door) key on doorway waypoints, so a door in a yard's wall crossed by a lattice leg had none of them: villa 1423's gate
+    /// 0x7CB6401F in 0xCB640124 lies 2.25 m past a 113 degree corner on a 10.2 m leg, and run at her top speed the corner's coast put her on the gate's jamb (docs/wayfinding.md, "Doors on the routes").
+    /// </summary>
+    private bool BareCrossing(NavRoute route, in DoorStep step)
+    {
+        var waypoints = _path!.Waypoints;
+        for (var k = 0; k < waypoints.Count && k < route.Vertices.Count; k++)
+        {
+            if ((waypoints[k].Doorway || waypoints[k].Indoor) && MathF.Abs(route.ArcLengthAt(k) - step.CrossArc) <= WalkNearDoorwayMetres)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The route's arc length at the first door crossing on plain land (<see cref="BareCrossing"/>) past <paramref name="from"/>, or infinity when there is none.</summary>
+    private float BareCrossingAhead(NavRoute route, float from)
+    {
+        if (_path is null)
+        {
+            return float.PositiveInfinity;
+        }
+
+        foreach (var step in _doorSteps)
+        {
+            if (step.CrossArc > from && BareCrossing(route, step))
+            {
+                return step.CrossArc;
+            }
+        }
+
+        return float.PositiveInfinity;
+    }
+
+    /// <summary>Whether the body stands within <see cref="WalkNearDoorwayMetres"/> of a door crossing on plain land (<see cref="BareCrossing"/>), before it or after it: there it walks, as by a doorway vertex.</summary>
+    private bool NearBareCrossing(NavRoute route, NavPoint here)
+    {
+        if (_path is null)
+        {
+            return false;
+        }
+
+        foreach (var step in _doorSteps)
+        {
+            if (here.HorizontalDistance(route.PointAt(step.CrossArc)) <= WalkNearDoorwayMetres && BareCrossing(route, step))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// The door step in front of the body (M5 item 5, d1). An open door is walked through (no Use). A closed one: the body walks to <see cref="DoorStep.StopArc"/>, stops, logs
     /// <c>purpose=door</c> (D47), Uses it and waits (keys released) for its Ethereal state; one more Use after <see cref="NavRunnerOptions.DoorRetrySeconds"/> (a door still animating ignores a
     /// Use: <c>Door.cs:90</c> @95ef426d); no open within <see cref="NavRunnerOptions.DoorOpenSeconds"/> ends the run Blocked <c>door-closed-timeout</c>. A door seen open that closes again
@@ -1939,10 +2191,17 @@ public sealed partial class NavRunner : IDisposable
             return true;
         }
 
+        var rests = _pilotRests;
+        _pilotRests = false;
         var tolerance = Options.Stop ? goal.StopTolerance : goal.PassTolerance;
         if (distance > tolerance || (goal.CellId is { } indoor && !LandDefs.IsOutdoorCell(indoor) && MathF.Abs(here.Z - goal.Point.Z) > ArrivalHeightMetres))
         {
             return false;
+        }
+
+        if (rests)
+        {
+            return false; // the pilot's plan played in the last step brings her to rest here with the run key held: the run ends after its last step (NavRunner.Pilot)
         }
 
         if (Options.Stop)
@@ -2100,7 +2359,118 @@ public sealed partial class NavRunner : IDisposable
             new LogField("at", position.ToString()));
     }
 
+    /// <summary>The plan in this step: <see cref="PreparePlan"/>, <see cref="ComputePlan"/> and <see cref="FinishPlan"/> one after the other, on the game thread (every call site, and the start's without a thinking thread).</summary>
     private bool Plan(double now, in CellFrame position, bool replan, string why)
+    {
+        var rooms = PreparePlan(now, position);
+        _planFrom = null; // the plan's log lines measure from the live body, which does not move within the step
+        return FinishPlan(now, position, replan, why, rooms, ComputePlan(position, why, rooms, fill: true));
+    }
+
+    /// <summary>
+    /// The plan a run makes while it has no route (the body stands): with a thinking thread (<see cref="NavRunnerOptions.Thinking"/>), what reads the game is read here (the creature layer, the NPC bodies' feed, the kept
+    /// portals: <see cref="PreparePlan"/>), the walk map is lent (<see cref="NavMap.Lend"/>) and <see cref="ComputePlan"/> is queued for the thread; false then, and the first step after it is back takes it up
+    /// (<see cref="TakePlan"/>). A plan not back within the frame's budget stands the body (<see cref="PlanSlow"/>). Without one: <see cref="Plan"/>.
+    /// </summary>
+    private bool PlanOrQueue(double now, in CellFrame position, bool replan, string why)
+    {
+        if (Options.Thinking is not { } thinking)
+        {
+            return Plan(now, position, replan, why);
+        }
+
+        if (_planJob is not null)
+        {
+            return false; // out there already
+        }
+
+        var rooms = PreparePlan(now, position);
+        var at = position;
+        var from = NavMap.FromCellFrame(position).Global;
+        if (BodyFeed is { } feed && (_paths.Planner is not null || rooms is not null))
+        {
+            _npcs.Fill(feed, from, NpcFillMetres(from, _goal!.Point.Global)); // the feed reads the game's objects: here, never on the thread (PlanPath rebuilds from this read)
+        }
+
+        _planFrom = from;
+        var loan = _planLoan = _paths.Map?.Lend();
+        _planQueued = new QueuedPlan(now, at, replan, why, rooms);
+        _planJob = thinking.Queue(string.Create(CultureInfo.InvariantCulture, $"plan {Options.Name} {why}"), () => ComputePlan(at, why, rooms, fill: false), afterOnMain: () => loan?.Return(), whenSlow: PlanSlow);
+        _lastProgressTime = now;
+        ThinkingPlans++;
+        return false;
+    }
+
+    /// <summary>
+    /// The thinking thread: a plan back from there taken up (the game thread, the first step after its job settled: the map is back): logged with its times, then <see cref="FinishPlan"/> as the step that asked would
+    /// have; a plan whose work threw ends the run Failed by name. False when the run does not go on with a route this step.
+    /// </summary>
+    private bool TakePlan(double now, ThinkingJob<PlanWork> job)
+    {
+        var asked = _planQueued!.Value;
+        _planJob = null;
+        _planQueued = null;
+        _planLoan = null;
+        _planFrom = null;
+        _log.Info(
+            LogCategory,
+            "the plan came back from the thinking thread",
+            new LogField("name", Options.Name),
+            new LogField("why", asked.Why),
+            new LogField("compute_ms", job.ComputeMilliseconds),
+            new LogField("waited_ms", job.TotalMilliseconds),
+            new LogField("stood", _planStood ? "yes" : "no"));
+        _planStood = false;
+        if (job.Error is { } error)
+        {
+            var root = error.GetBaseException();
+            _log.Error(LogCategory, "the plan failed on the thinking thread", new LogField("name", Options.Name), new LogField("why", asked.Why), new LogField("error", root.GetType().Name), new LogField("message", root.Message), new LogField("stack", root.StackTrace ?? "none"));
+            End(NavRunState.Failed, "no path: the plan failed on the thinking thread: " + root.GetType().Name + ": " + root.Message, now);
+            return false;
+        }
+
+        return FinishPlan(now, asked.Position, asked.Replan, asked.Why, asked.Rooms, job.Result);
+    }
+
+    /// <summary>
+    /// The thinking thread: the plan was not back within the frame's budget (<see cref="ThinkingThread.Start"/>, the game thread, after the frame): every key released, so the body stands while the host's
+    /// decisions wait for it, never a run on keys no step steers. Named once a plan.
+    /// </summary>
+    private void PlanSlow()
+    {
+        if (_planJob is null || IsDone)
+        {
+            return;
+        }
+
+        _planStood = true;
+        ThinkingStands++;
+        ReleaseAll();
+        _log.Info(LogCategory, "the plan is on the thinking thread: the body stands until it is back (the frames go on)", new LogField("name", Options.Name), new LogField("why", _planQueued?.Why ?? "unknown"));
+    }
+
+    private bool _planStood;
+
+    /// <summary>The thinking thread: the plans of this run worked out there.</summary>
+    public int ThinkingPlans { get; private set; }
+
+    /// <summary>The thinking thread: the plans of this run not back within their frame's budget (the body stood for them).</summary>
+    public int ThinkingStands { get; private set; }
+
+    /// <summary>The bound on a plan queued for the thinking thread and never handed over (a host that does not call <see cref="ThinkingThread.Start"/>), in seconds: the run fails by name past it.</summary>
+    public const double PlanNeverStartedSeconds = 5.0;
+
+    /// <summary>What a plan queued for the thinking thread was asked with.</summary>
+    private readonly record struct QueuedPlan(double At, CellFrame Position, bool Replan, string Why, RoomGraph? Rooms);
+
+    /// <summary>What <see cref="ComputePlan"/> worked out: the path, the NPC body in its lane, the map's version it was made on, and the kept portals' failure (null: none).</summary>
+    private sealed record PlanWork(NavPath Path, NavBody? InLane, int MapVersion, string? KeepOffFailure);
+
+    /// <summary>
+    /// What a plan reads of the game, on the game thread: the creature layer refreshed from its feed, the layer and this run's kept portals, jump reach and plate speed set on the shared planner and room graph, a
+    /// plate's spell after the last jump, the scars' kept discs, the creatures the plan knows. Returns the room graph the plan starts with.
+    /// </summary>
+    private RoomGraph? PreparePlan(double now, in CellFrame position)
     {
         var rooms = (_paths as INavRoomSource)?.Rooms;
         if (_creatureFeed is not null && (_paths.Planner is not null || rooms is not null))
@@ -2141,7 +2511,27 @@ public sealed partial class NavRunner : IDisposable
         Scars.SetKeepOff(_keep?.OutdoorDiscs ?? []);
         _planned.Clear();
         _planned.AddRange(Creatures.All);
-        var path = PlanPath(position, out var inLane);
+        return rooms;
+    }
+
+    /// <summary>
+    /// The plan's work, on any thread (the thinking thread with <see cref="NavRunnerOptions.Thinking"/>, the map lent): the path with the NPC bodies on it (<see cref="PlanPath"/>; <paramref name="fill"/> false rebuilds the
+    /// bodies from the feed's read made before it was queued), the plan's map line, the map's version, and the kept portals' check with its plan without the list (<see cref="KeepOffFailure"/>). It reads only the run's own
+    /// layers, the path source and the map, and writes only them.
+    /// </summary>
+    private PlanWork ComputePlan(in CellFrame position, string why, RoomGraph? rooms, bool fill)
+    {
+        var path = PlanPath(position, out var inLane, fill);
+        LogPlanMap(position, path, why);
+        var version = _paths.Map?.Version ?? 0;
+        return new PlanWork(path, inLane, version, KeepOffFailure(path, position, rooms, fill));
+    }
+
+    /// <summary>What a plan does with its work, on the game thread: the counts, the map's version, the named failures and waits, then the route, its doors and the confirm.</summary>
+    private bool FinishPlan(double now, in CellFrame position, bool replan, string why, RoomGraph? rooms, PlanWork work)
+    {
+        var path = work.Path;
+        var inLane = work.InLane;
         Plans++;
         if (replan)
         {
@@ -2149,8 +2539,8 @@ public sealed partial class NavRunner : IDisposable
         }
 
         _audit?.RecordPlan(replan);
-        _mapVersion = _paths.Map?.Version ?? 0;
-        if (KeepOffFailure(path, position, rooms) is { } kept)
+        _mapVersion = work.MapVersion;
+        if (work.KeepOffFailure is { } kept)
         {
             End(NavRunState.Blocked, "no path: " + kept, now);
             return false;
@@ -2335,27 +2725,39 @@ public sealed partial class NavRunner : IDisposable
         return set;
     }
 
-    /// <summary>The landblocks (<c>0xXXYY0000</c>) with no attached tile on the straight line from <paramref name="from"/> to <paramref name="to"/>, in order, walked in land-cell steps.</summary>
+    /// <summary>The landblocks (<c>0xXXYY0000</c>) with no attached tile on the straight line from <paramref name="from"/> to <paramref name="to"/>, in order, walked in land-cell steps (<see cref="NavMap.MissingTilesOnLine"/>).</summary>
     /// <param name="map">The lattice.</param>
     /// <param name="from">The body's global position in metres.</param>
     /// <param name="to">The goal's global position in metres.</param>
-    internal static IReadOnlyList<uint> MissingTiles(NavMap map, Vector2 from, Vector2 to)
-    {
-        var missing = new List<uint>();
-        var length = Vector2.Distance(from, to);
-        for (var s = 0f; ; s += NavMap.LandCellNodes)
-        {
-            var id = NavPoint.FromGlobal(Vector2.Lerp(from, to, length <= 0f ? 1f : MathF.Min(s / length, 1f)), 0f).LandblockId & 0xFFFF0000u;
-            if (!map.TryGetTile(id, out _) && !missing.Contains(id))
-            {
-                missing.Add(id);
-            }
+    internal static IReadOnlyList<uint> MissingTiles(NavMap map, Vector2 from, Vector2 to) => map.MissingTilesOnLine(from, to);
 
-            if (s >= length)
-            {
-                return missing;
-            }
+    /// <summary>
+    /// m6-long-walk-horizon (sprint run 10, 2026-11-21 09:05:16, 09:18:01 and 09:28:03 UTC: the walk from the Barracks drop to the Holding's entry failed <c>no-path</c> in under 0.5 s with the goal's landblock 0xEA7B attached and the tiles
+    /// between missing; what kept 0xEA7B attached is not in the log): one line a plan with the map it was made on: how many landblocks are attached, which, whether the goal's and the body's tiles are among them, and the tiles missing on the
+    /// straight line between. Nothing for a source with no lattice.
+    /// </summary>
+    private void LogPlanMap(in CellFrame position, NavPath path, string why)
+    {
+        if (_paths.Map is not { } map || _goal is not { } goal)
+        {
+            return;
         }
+
+        var here = NavMap.FromCellFrame(position);
+        var missing = map.MissingTilesOnLine(here.Global, goal.Point.Global);
+        var attached = string.Join(' ', map.AttachedLandblocks.OrderBy(id => id).Select(id => "0x" + (id >> 16).ToString("X4", CultureInfo.InvariantCulture)));
+        _log.Info(
+            LogCategory,
+            "the plan's map",
+            new LogField("name", Options.Name),
+            new LogField("why", why),
+            new LogField("status", path.Status.ToString()),
+            new LogField("attached", map.AttachedLandblocks.Count),
+            new LogField("landblocks", attached),
+            new LogField("body_tile", map.TryGetTile(here.LandblockId & 0xFFFF0000u, out _) ? "attached" : "missing"),
+            new LogField("goal_tile", map.TryGetTile(goal.Point.LandblockId & 0xFFFF0000u, out _) ? "attached" : "missing"),
+            new LogField("missing_on_line", missing.Count == 0 ? "none" : string.Join(' ', missing.Select(id => "0x" + (id >> 16).ToString("X4", CultureInfo.InvariantCulture)))),
+            new LogField("horizon_why", path.HorizonNote ?? "none"));
     }
 
     /// <summary>
@@ -2363,25 +2765,38 @@ public sealed partial class NavRunner : IDisposable
     /// are stamped first; a path that meets a body not stamped stamps the bodies within that of the path and plans again (at most <see cref="NpcBodies.MaxPlans"/> plans); a path that
     /// still meets a stamped body, or a plan the bodies closed whose plan without them meets one, names that body in <paramref name="inLane"/>. Without a feed or a lattice: the plan alone.
     /// </summary>
-    private NavPath PlanPath(in CellFrame position, out NavBody? inLane)
+    /// <remarks>
+    /// <paramref name="fill"/> true reads the feed (<see cref="NpcBodies.Refresh"/>, the game thread); false rebuilds the bodies from the feed's last read (<see cref="NpcBodies.Rebuild"/>: the thinking thread, whose read
+    /// <see cref="PlanOrQueue"/> made before it queued the plan), so no line here reads the game.
+    /// </remarks>
+    private NavPath PlanPath(in CellFrame position, out NavBody? inLane, bool fill = true)
     {
         inLane = null;
         var goal = _goal!;
-        if (BodyFeed is not { } feed || _paths.Planner is null)
+        var rooms = (_paths as INavRoomSource)?.Rooms;
+        if (BodyFeed is not { } feed || (_paths.Planner is null && rooms is null))
         {
             Scars.ClearBodies();
+            if (rooms is not null)
+            {
+                rooms.Bodies = [];
+            }
+
             return _paths.Plan(position, goal, Scars);
         }
 
         var start = NavMap.FromCellFrame(position).Global;
         var to = goal.Point.Global;
-        _npcs.Refresh(feed, start, MathF.Max(CreatureLookMetres, Vector2.Distance(start, to) + NpcBodies.RouteMetres), goal.Guid ?? 0, to, _paths.Map);
-        if (_npcs.Indoor > 0 && !_npcIndoorLogged)
+        if (fill)
         {
-            _npcIndoorLogged = true;
-            _log.Warn(LogCategory, "TODO(m6-npc-indoor-bodies): NPC bodies in rooms are not on the plan (the room graph knows no bodies)", new LogField("name", Options.Name), new LogField("bodies", _npcs.Indoor));
+            _npcs.Refresh(feed, start, NpcFillMetres(start, to), goal.Guid ?? 0, to, _paths.Map);
+        }
+        else
+        {
+            _npcs.Rebuild(goal.Guid ?? 0, to, _paths.Map);
         }
 
+        _npcs.StampRooms(rooms); // M6 sprint (solid objects; closes TODO(m6-npc-indoor-bodies)): the bodies in rooms are walls of the room graph's plans
         _npcs.SelectNear(start, to);
         for (var attempt = 1; ; attempt++)
         {
@@ -2389,14 +2804,16 @@ public sealed partial class NavRunner : IDisposable
             var path = _paths.Plan(position, goal, Scars);
             if (path.Status == NavPathStatus.Failed || path.Waypoints.Count == 0)
             {
-                if (_npcs.Stamped.Count == 0)
+                if (_npcs.Stamped.Count == 0 && _npcs.SeenIndoor.Count == 0)
                 {
                     return path;
                 }
 
                 // Did the bodies close the plan? The plan without them: a body it meets stands where no way goes round.
                 Scars.ClearBodies();
+                _npcs.StampRooms(rooms, on: false);
                 var bare = _paths.Plan(position, goal, Scars);
+                _npcs.StampRooms(rooms); // the next plan of this run has them again
                 if (bare.Status == NavPathStatus.Failed || bare.Waypoints.Count == 0)
                 {
                     LogBodies("the plan failed with and without the NPC bodies", attempt + 1);
@@ -2428,7 +2845,7 @@ public sealed partial class NavRunner : IDisposable
     /// M6 7 AI: the named failure of a plan that does not keep clear of the run's portals, or null. A whole plan's line is checked, whichever source made it (a doorway lane or a ramp is no room graph step). A plan the list closed is made once without it: the portal that plan meets stands where no way
     /// goes round; a plan that fails without the list too is its own failure.
     /// </summary>
-    private string? KeepOffFailure(NavPath path, in CellFrame position, RoomGraph? rooms)
+    private string? KeepOffFailure(NavPath path, in CellFrame position, RoomGraph? rooms, bool fill = true)
     {
         if (_keep is not { } keep)
         {
@@ -2451,7 +2868,7 @@ public sealed partial class NavRunner : IDisposable
         }
 
         Scars.SetKeepOff([]);
-        var bare = PlanPath(position, out _);
+        var bare = PlanPath(position, out _, fill);
         if (rooms is not null)
         {
             rooms.KeepOff = keep;
@@ -2463,10 +2880,18 @@ public sealed partial class NavRunner : IDisposable
             return null;
         }
 
+        // m6-hop-own-portal-named (sprint runs 5 and 6: the walk to the Tusker Cave's front from the Facility Hub's drop named the Tusker Barracks, the first portal the plan without the list met, at leg 111, though the walk's own portal closed the way;
+        // the hop's recovery for its own portal reads its name, so it never fired): the walk's own portal is named too when the plan without the list passes inside its reach.
+        var ownNote = keep.Own is { } own && keep.NearestOnLine(bare.Waypoints, own) is { } ownLine && ownLine < keep.OwnClearance
+            ? string.Create(CultureInfo.InvariantCulture, $"; it passes {ownLine:F2} m {OwnPortalPassWords}{own.Name.Replace(' ', '_')}, inside its reach ({keep.OwnClearance:F2} m)")
+            : string.Empty;
         return keep.FirstMeeting(bare.Waypoints) is { } closed
-            ? KeepOffName(keep, closed.Portal, $"no way round it: {path.Reason ?? "no plan"} with the list, and the plan without the list passes within the clearance on leg {closed.Leg}")
+            ? KeepOffName(keep, closed.Portal, $"no way round it: {path.Reason ?? "no plan"} with the list, and the plan without the list passes within the clearance on leg {closed.Leg}") + ownNote
             : string.Create(CultureInfo.InvariantCulture, $"{PortalKeepOffFailure}:none: the plan failed with the list ({path.Reason ?? "no plan"}) and the plan without it meets no portal");
     }
+
+    /// <summary>m6-hop-own-portal-named: the words of a keep-off failure that names the walk's own portal after the first one met (its name follows, spaces as underscores).</summary>
+    public const string OwnPortalPassWords = "from its own portal ";
 
     private static string KeepOffName(PortalKeepOff keep, in KeptPortal portal, string how) =>
         string.Create(CultureInfo.InvariantCulture, $"{PortalKeepOffFailure}:{portal.Name.Replace(' ', '_')}: {how} ({keep.ClearanceOf(portal):F2} m)");
@@ -2517,7 +2942,7 @@ public sealed partial class NavRunner : IDisposable
 
     private void LogBodies(string message, int plans)
     {
-        if (_npcs.Seen.Count == 0 && _npcs.AtGoal == 0 && _npcs.OffLevel == 0)
+        if (_npcs.Seen.Count == 0 && _npcs.AtGoal == 0 && _npcs.OffLevel == 0 && _npcs.Indoor == 0)
         {
             return;
         }
@@ -2533,13 +2958,20 @@ public sealed partial class NavRunner : IDisposable
             new LogField("indoor", _npcs.Indoor),
             new LogField("plans", plans),
             new LogField("stamped_bodies", BodyNames(_npcs.Stamped.Select(b => (b, (float?)null)))),
+            new LogField("room_bodies", BodyNames(_npcs.SeenIndoor.Select(b => (b, (float?)null)))), // M6 sprint (solid objects): the bodies the room graph kept off
             new LogField("off_level_bodies", BodyNames(_npcs.OffLevelBodies.Select(o => (o.Body, (float?)o.Gap)))));
     }
 
-    /// <summary>M6 sprint: the bodies of a log line by guid, name, distance from the body and (off level) the gap to the lattice's ground: which NPC the plan held or left out.</summary>
+    /// <summary>The NPC bodies' feed reads this far from <paramref name="start"/>: the creature look, or the straight line to <paramref name="goal"/> and the bodies' route reach.</summary>
+    private static float NpcFillMetres(Vector2 start, Vector2 goal) => MathF.Max(CreatureLookMetres, Vector2.Distance(start, goal) + NpcBodies.RouteMetres);
+
+    /// <summary>
+    /// M6 sprint: the bodies of a log line by guid, name, distance from the body and (off level) the gap to the lattice's ground: which NPC the plan held or left out. The distance is from where the body stood when a plan
+    /// on the thinking thread began (<c>_planFrom</c>), never the live body read off the game thread.
+    /// </summary>
     private string BodyNames(IEnumerable<(NavBody Body, float? Gap)> bodies)
     {
-        var here = (Vector2?)NavMap.FromCellFrame(_body.Position).Global;
+        var here = _planFrom ?? (Vector2?)NavMap.FromCellFrame(_body.Position).Global;
         var parts = bodies.Select(x => string.Create(CultureInfo.InvariantCulture, $"0x{x.Body.Guid:X8}:{x.Body.Name.Replace(' ', '_')}{(here is { } h ? $"@{Vector2.Distance(h, x.Body.Centre):0.0}m" : string.Empty)}{(x.Gap is { } g ? $":dz={g:+0.0;-0.0}" : string.Empty)}")).ToArray();
         return parts.Length == 0 ? "none" : string.Join(",", parts);
     }
@@ -2718,11 +3150,39 @@ public sealed partial class NavRunner : IDisposable
             next = _cornerLast; // D134: a corner turned is behind the body: the leg after it is the one ahead
         }
 
+        if (ReferenceEquals(route, _cornerRoute) && !_cornerActive && _cornerArcEnded)
+        {
+            // An arc corner cut the corner: the corner's vertices it ran inside of, and those after it on the next leg's line that the arc's landing ran past, are behind it along the next leg (aiming back
+            // at one would be a turn the arc just made: the Facility Hub's 0x8A020121, section 193). Only vertices on that line: a later bend of the route is the route's.
+            var outDir = Direction(_cornerHeading);
+            while (next < waypoints.Count - 1 && Vector2.Dot(route.Vertices[next].Global - here.Global, outDir) <= VertexPassMetres
+                && (next <= _cornerLast + 1 || MathF.Abs(Cross(outDir, route.Vertices[next].Global - _cornerPoint)) <= DoorwayPassMetres))
+            {
+                next++;
+            }
+
+            _cornerArcEnded = next <= _cornerLast;
+        }
+
         // Outdoors over the lattice towards a plain vertex, the straight run (nav-natural-steering); indoors over the rooms towards a room vertex, the same
         // straight run (nav-indoor-steering); outdoors towards a doorway, P5a's pursuit.
         var outdoorStraight = _paths.Map is not null && LandDefs.IsOutdoorCell(position.CellId) && !waypoints[next].Doorway && !waypoints[next].Indoor;
         var indoorStraight = !outdoorStraight && _rooms is not null && !LandDefs.IsOutdoorCell(position.CellId) && waypoints[next].Indoor;
         var straight = outdoorStraight || indoorStraight;
+        // The ghost pilot (NavRunner.Pilot): the keys of a plan run on the ghost of the body, where it has a clean one.
+        if (Options.Pilot is not null && ((indoorStraight && _dungeonRooms) || outdoorStraight))
+        {
+            _pOutdoors = outdoorStraight;
+            _pDriving = true;
+            var piloted = PilotSteer(route, position, next);
+            _pDriving = false;
+            if (piloted)
+            {
+                _predictiveHeld = true;
+                return;
+            }
+        }
+
         // The predictive steering (NavRunnerPredictive); the tracks are swept through the physics: without it a cell test cannot see a thin wall between two rooms of the route.
         if (((Options.PredictiveSteering && indoorStraight && _dungeonRooms) || (Options.PredictiveOutdoors && outdoorStraight)) && _confirmer is not null)
         {
@@ -2769,9 +3229,10 @@ public sealed partial class NavRunner : IDisposable
             aim = goal.Point;
         }
 
-        // D134: at an indoor corner the body runs to the corner point, lets forward go and turns in place to the next leg's heading, then runs on.
+        // D134: at an indoor corner the body runs to the corner point, lets forward go and turns in place to the next leg's heading, then runs on; where the arc tangent to both legs is clear it runs the corner round
+        // on that arc instead, forward held (state 3, session 128).
         var corner = indoorStraight ? StepCorner(route, here, position, s, next) : 0;
-        _steerCorner = corner == 2 ? _cornerSerial : 0;
+        _steerCorner = corner is 2 or 3 ? _cornerSerial : 0;
         if (corner == 1)
         {
             // Along the leg before the corner (its line, snapped to the axis): the point CornerLeadMetres past the body's foot on it, so the heading holds the
@@ -2784,7 +3245,7 @@ public sealed partial class NavRunner : IDisposable
 
         var offset = aim.Global - here.Global;
         var bearing = (Math.Atan2(offset.X, offset.Y) * (180.0 / Math.PI) + 360.0) % 360.0;
-        var error = Normalize((corner == 2 ? _cornerHeading : bearing) - RetailFrames.GetHeading(position.Frame));
+        var error = Normalize((corner is 2 or 3 ? _cornerHeading : bearing) - RetailFrames.GetHeading(position.Frame));
         var magnitude = Math.Abs(error);
 
         var nearDoorway = false;
@@ -2793,7 +3254,8 @@ public sealed partial class NavRunner : IDisposable
         {
             if (waypoints[i].Doorway)
             {
-                nearDoorway |= WalksNearDoorway(route, here, s, i, indoorStraight && corner == 0);
+                nearDoorway |= WalksNearDoorway(route, here, position, s, i, indoorStraight && corner == 0);
+
                 turnsAtDoorway |= _dungeonRooms && here.HorizontalDistance(route.Vertices[i]) <= WalkNearDoorwayMetres && !RunsThroughDoorway(route, i);
             }
 
@@ -2803,6 +3265,7 @@ public sealed partial class NavRunner : IDisposable
             }
         }
 
+        nearDoorway |= NearBareCrossing(route, here);
         var zone = WalkZoneMetres(goal.StopTolerance, _speed, _frameSeconds); // M6 14: the walk zone grows with her live speed and the frame time
         var nearStop = Options.Stop && here.HorizontalDistance(goal.Point) <= zone;
         if (nearStop && !_zoneLogged && zone > WalkNearStopMetres)
@@ -2829,7 +3292,25 @@ public sealed partial class NavRunner : IDisposable
             ? (side == _turn && magnitude > release ? _turn : 0)
             : (magnitude > deadBand && !passing ? side : 0);
         // In a dungeon a doorway is run at, so near one the body turns at it lines up first: a press at the open angle would run it wide of the next doorway (m6-dungeon-run-share).
-        var forward = corner != 2 && magnitude <= (turnsAtDoorway ? TurnInPlaceNearDoorwayDegrees : TurnInPlaceDegrees);
+        // Session 128 (turning on the run): a running body past that limit keeps forward held where the arc of the turn is clear (ArcTurnHolds: the body's run radius, swept against the route's
+        // cells, the statics and the physics); only a blocked arc lets forward go for the turn in place. An arc corner (state 3) holds forward through its turn.
+        var standLimit = turnsAtDoorway ? TurnInPlaceNearDoorwayDegrees : TurnInPlaceDegrees;
+        var forward = corner == 3 || (corner != 2 && magnitude <= standLimit);
+        var arcTurn = false;
+        if (!forward && corner == 0 && _forward && !turnsAtDoorway && !nearStop && ArcTurnHolds(route, position, next, aim, error)) // section 193: not in the stop's walk zone (walked, she turns at the walk's rate, two thirds of the run's, and the arc circles the goal)
+        {
+            forward = true;
+            arcTurn = true;
+        }
+        else if (magnitude <= standLimit || !_forward)
+        {
+            EndArcTurn();
+        }
+
+        if (corner == 3)
+        {
+            turn = _cornerArcHold ? _cornerArcSide : 0; // the arc's turn is held to the next leg's heading, on its own side only: no dead-band, no wait (a late press runs the arc wide), and never the other side's key (StepCorner)
+        }
         // A body standing and turning in place runs off at TurnInPlaceDegrees still turning, and the turn carries it round a curve that bulges off the straight line the plan
         // confirmed: at 7 m/s and 127 degrees a second, 60 degrees off bulges 1.6 m. In a dungeon (and in a building on a run that steers predictively outdoors, whose
         // runs end where the next walk out of the building starts: Dryreach's scrivener, 2026-11-16) it turns on in place while that curve meets a static or leaves the rooms (CurveClear).
@@ -2889,7 +3370,7 @@ public sealed partial class NavRunner : IDisposable
             }
         }
 
-        if (turn != _turn && (turn == 0 || _lastTime - _turnChangedAt >= TurnKeyMinSeconds || magnitude > TurnInPlaceDegrees))
+        if (turn != _turn && (turn == 0 || _lastTime - _turnChangedAt >= TurnKeyMinSeconds || magnitude > TurnInPlaceDegrees || corner == 3 || arcTurn))
         {
             _turnChangedAt = _lastTime;
             SetTurn(turn);
@@ -2897,8 +3378,15 @@ public sealed partial class NavRunner : IDisposable
 
         SetBack(false);
         SetSide(0);
+        if (corner == 3 || arcTurn)
+        {
+            nearDoorway = false; // an arc was swept at the run's radii: a walk now would turn it tighter than it was swept
+        }
+
         // A doorway's walk lasts through the turn in place it was for: forward let go from a walk stops the body in 0.3 m, and the run key pressed before the turn ends glides it on at a run with no forward key (the Lodge's 0x0283, m6-dungeon-run-share).
-        _doorwayWalk = nearDoorway || (_doorwayWalk && _dungeonRooms && !forward);
+        // Session 128: the choice is held for the body's settling time (HeldDoorwayWalk), so the run key no longer flickers by a doorway.
+        var walkWanted = nearDoorway || (_doorwayWalk && _dungeonRooms && !forward);
+        _doorwayWalk = Options.HoldRunKey && _dungeonRooms ? HeldDoorwayWalk(walkWanted, forward) : walkWanted; // a building keeps the walk chosen each frame: held there, a short walk in a shop ran into a rung (RoomStaticShapesDatTests, 0x72020502)
         SetRun(!nearStop && !_doorwayWalk);
         SetForward(forward);
     }
@@ -2910,6 +3398,8 @@ public sealed partial class NavRunner : IDisposable
     /// <see cref="CornerAxisSnapDegrees"/>), within <see cref="CornerApproachMetres"/> of both ends and inside the route's cells at the body's radius, else the
     /// corner is run as before. It is engaged within <see cref="CornerApproachMetres"/> of the point when the straight run does not aim past the corner; forward
     /// goes up at the point (less its coast); the corner ends when the heading is within the turn key's release of the next leg's.
+    /// <para>Session 128 (turning on the run): 3 while the body runs the corner round on its arc, forward held and the turn key held to the next leg's heading. On the way to the point, where the arc
+    /// tangent to both legs begins (<see cref="CornerArcBegins"/>), the arc is swept; clear, the corner is run round, and blocked, the body runs on to the point and stands and turns as before.</para>
     /// </summary>
     private int StepCorner(NavRoute route, NavPoint here, in CellFrame position, float s, int next)
     {
@@ -2917,6 +3407,7 @@ public sealed partial class NavRunner : IDisposable
         {
             _cornerRoute = route;
             _cornerActive = false;
+            _cornerArcing = false;
             _cornerLast = -1;
             _cornerRouteIndoors = true;
             foreach (var waypoint in _path!.Waypoints)
@@ -2940,6 +3431,9 @@ public sealed partial class NavRunner : IDisposable
 
             _cornerActive = true;
             _cornerTurning = false;
+            _cornerArcing = false;
+            _cornerArcRefused = false;
+            _cornerArcEnded = false;
             _cornerSerial++;
             _cornerLast = found.Last;
             _cornerPoint = found.Point;
@@ -2948,6 +3442,23 @@ public sealed partial class NavRunner : IDisposable
         }
 
         var toPoint = _cornerPoint - here.Global;
+        if (_cornerArcing)
+        {
+            // The arc ends within the turn key's release of the next leg's heading or once the heading has passed it (section 193: a physics update that carried the heading past it by more than the
+            // release pressed the other side's key, a reversal inside the arc), or after CornerTurnSeconds, or when forward went up under it (a door's wait, a pause).
+            var arcQuantum = _turnRate * PhysicsGlobals.MinQuantum;
+            var arcAligned = Math.Max(TurnReleaseDegrees, arcQuantum * TurnReleaseQuanta); // the turn key's own release: an arc let go at the dead-band left the straight run a few degrees to take back the other way (a reversal)
+            var arcLeft = Normalize(_cornerHeading - RetailFrames.GetHeading(position.Frame)) * _cornerArcSide;
+            if (!_forward || arcLeft <= arcAligned || _lastTime - _cornerArcFrom >= CornerTurnSeconds)
+            {
+                EndCornerArc(here, arcLeft);
+                return 0;
+            }
+
+            _cornerArcHold = arcLeft > Math.Max(TurnReleaseDegrees, arcQuantum * TurnReleaseQuanta);
+            return 3;
+        }
+
         if (!_cornerTurning)
         {
             if (toPoint.Length() > CornerLookMetres + 1f)
@@ -2955,6 +3466,11 @@ public sealed partial class NavRunner : IDisposable
                 _cornerActive = false; // pushed off the corner (a creature, a slide): the straight run takes over
                 _cornerLast = -1;
                 return 0;
+            }
+
+            if (CornerArcBegins(position, here, next))
+            {
+                return 3;
             }
 
             if (Vector2.Dot(toPoint, _cornerIn) > MathF.Max(CornerStopMetres, CornerBrakeSeconds * _speed))
@@ -3154,9 +3670,9 @@ public sealed partial class NavRunner : IDisposable
     /// leg of the Lodge's) and more than the walk is for: the thin doorway cell is the land's (docs/physics.md section 15), and a sharp turn needs the walk only when forward goes up. So there the body walks only within
     /// <see cref="WalkNearDungeonDoorwayMetres"/> of the doorway, only before it, and not at a doorway its straight run aims past (<paramref name="aimed"/>, <see cref="IndoorStraightAim"/>: the line passes the vertex
     /// within <see cref="DoorwayPassMetres"/> and the cells and the sweep hold it, so the route's bend there is no turn of the body's; a D134 corner in progress does turn, so the caller passes false). A building's
-    /// door and rooms and the land keep the full zone (the door stops and sills that passed live). Allocates nothing.
+    /// door and rooms and the land keep the full zone (the door stops and sills that passed live), except a door the body runs through on a straight line the physics confirmed (<see cref="RunsThroughBuildingDoor"/>, session 128). Allocates nothing.
     /// </summary>
-    private bool WalksNearDoorway(NavRoute route, NavPoint here, float s, int i, bool aimed)
+    private bool WalksNearDoorway(NavRoute route, NavPoint here, in CellFrame position, float s, int i, bool aimed)
     {
         var distance = here.HorizontalDistance(route.Vertices[i]);
         if (distance > WalkNearDoorwayMetres || RunsThroughDoorway(route, i))
@@ -3166,7 +3682,7 @@ public sealed partial class NavRunner : IDisposable
 
         if (!_dungeonRooms || i < 1 || i + 1 >= _path!.Waypoints.Count)
         {
-            return true;
+            return !(Options.RunThroughDoors && RunsThroughBuildingDoor(route, here, position, s, i)); // session 128: a door on a straight line the physics confirmed is run through
         }
 
         return distance <= WalkNearDungeonDoorwayMetres && route.ArcLengthAt(i) >= s && !(aimed && i < _aimVertex);
@@ -3946,7 +4462,7 @@ public sealed partial class NavRunner : IDisposable
         _log.Write(
             state is NavRunState.Blocked or NavRunState.Failed ? LogSeverity.Warning : LogSeverity.Info,
             LogCategory,
-            "run ended " + state + " " + VerdictFields() + " " + SteeringFields(),
+            "run ended " + state + " " + VerdictFields() + " " + SteeringFields() + " " + PilotFields(),
             [new LogField("name", Options.Name), new LogField("why", FailureReason ?? string.Empty), new LogField("keys", KeyChanges), new LogField("keys_per_s_max", MaxKeysPerSecond)]);
         return state;
     }
@@ -3989,6 +4505,24 @@ public sealed partial class NavRunner : IDisposable
                 ForwardRepresses++;
             }
 
+            if (on && !double.IsNaN(_stopFrom))
+            {
+                if (_rung == Rung.None && _jumpRun is null)
+                {
+                    RunStops++;
+                    RunStopSeconds += _lastTime - _stopFrom;
+                    _log.Info(
+                        LogCategory,
+                        "a stop mid-walk: forward let go and pressed again (report-only)",
+                        new LogField("name", Options.Name),
+                        new LogField("steering", _stopBy),
+                        new LogField("stood_s", (_lastTime - _stopFrom).ToString("F2", CultureInfo.InvariantCulture)),
+                        new LogField("at", _body.Position.ToString()));
+                }
+
+                _stopFrom = double.NaN;
+            }
+
             if (!on)
             {
                 EndStraightRun();
@@ -3997,6 +4531,10 @@ public sealed partial class NavRunner : IDisposable
                 {
                     PressedInPlace();
                 }
+
+                // A stop mid-walk begins (RunStops) when the steering lets forward go; every key released at once (an end, a pause, a yield, a door's wait) is no stop, nor is a rung's move or a jump's.
+                _stopFrom = _releasingAll || _rung != Rung.None || _jumpRun is not null || State != NavRunState.Running ? double.NaN : _lastTime;
+                _stopBy = _pDriving ? "predictive" : _cornerActive && _cornerTurning ? "corner" : "ordinary";
             }
 
             _forward = on;
@@ -4112,9 +4650,9 @@ public sealed partial class NavRunner : IDisposable
         {
             PredictCornerTurns++; // the predictive steering's turn onto the next leg (NavRunnerPredictive), not D134's in place
         }
-        else if (_pressCorner != 0)
+        else if (_pressCorner != 0 && !_cornerArcing)
         {
-            CornerTurns++;
+            CornerTurns++; // an arc corner is ArcCorners (counted where it begins)
         }
 
         var gap = _lastTime - _turnReleasedAt;
@@ -4181,7 +4719,7 @@ public sealed partial class NavRunner : IDisposable
             new LogField("next", _lastNext),
             new LogField("aim", _aimVertex),
             new LogField("aim_at", aimAt),
-            new LogField("corner", _cornerActive ? (_cornerTurning ? "turning" : "approach") : "none"),
+            new LogField("corner", _cornerActive ? (_cornerArcing ? "arc" : _cornerTurning ? "turning" : "approach") : "none"),
             new LogField("reversals", TurnReversals),
             new LogField("flips", TurnFlips));
     }
@@ -4211,7 +4749,13 @@ public sealed partial class NavRunner : IDisposable
         var down = run != _move.RunByDefault;
         if (down != _runKey)
         {
+            if (_lastTime - _runKeyChangedAt < RunFlipCountSeconds)
+            {
+                RunKeyFlips++;
+            }
+
             _runKey = down;
+            _runKeyChangedAt = _lastTime;
             Send(_move.SetRun(run, ActionSource.Automation));
         }
     }
@@ -4221,16 +4765,25 @@ public sealed partial class NavRunner : IDisposable
         if (down != _runKey)
         {
             _runKey = down;
+            _runKeyChangedAt = _lastTime;
             Send(_move.HoldRun(down, ActionSource.Automation));
         }
     }
 
     private void ReleaseAll()
     {
+        _releasingAll = true;
         SetForward(false);
         SetBack(false);
         SetTurn(0);
         SetSide(0);
         SetRunKey(false);
+        _releasingAll = false;
+        _stopFrom = double.NaN;
     }
+
+    private bool _releasingAll;
+    private double _stopFrom = double.NaN; // RunStops: when the steering let forward go mid-walk, or NaN
+    private string _stopBy = string.Empty;
+    private double _runKeyChangedAt = double.NegativeInfinity;
 }

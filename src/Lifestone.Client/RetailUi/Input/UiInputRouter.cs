@@ -72,6 +72,7 @@ public sealed partial class UiInputRouter
     private const uint NearbyDown = 0x20;
     private const uint NearbyUp = 0x40;
     private const uint FiresOnPress = 0xA9;
+    private const uint AnalogActivation = 0x80;
     private const uint EventFlag = 0x80000000;
 
     private readonly UiElementManager _manager;
@@ -109,6 +110,16 @@ public sealed partial class UiInputRouter
 
     /// <summary>Where the mouse goes when the UI does not take it (G5's player controller), or null.</summary>
     public IWorldPointerSink? WorldPointer { get; set; }
+
+    /// <summary>
+    /// The key-hit handler (retail's single <c>m_pKeyHitHandler</c>; slice S03): while set, every key, button and wheel event reaches it after the meta keys and the end of a held action
+    /// and before any input map (<c>CInputManager_WIN32::FireInputEvent</c>, 11.6096 0x00689890); what it eats no map hears. Setting it replaces the one set, as
+    /// <c>CInputManager::RegisterInputHandler</c> does; null ends the capture.
+    /// </summary>
+    public IUiKeyHitHandler? KeyHitHandler { get; set; }
+
+    // True when the last FireInputEvent was eaten by the key-hit handler (the mouse path then keeps the button from the world).
+    private bool _keyHitTaken;
 
     /// <summary>
     /// True while a focused text field takes the keyboard (retail's text mode, <c>CInputManager::SetTextMode</c>, 11.4186
@@ -479,16 +490,11 @@ public sealed partial class UiInputRouter
             return false;
         }
 
-        if (down && dik == DikScanCodes.Escape && Drag.Phase == UiDragPhase.Dragging)
+        if (down && dik == DikScanCodes.Escape && KeyHitHandler is null && Drag.Phase == UiDragPhase.Dragging) // a key-hit handler hears every key first (slice S03), Escape included
         {
             DropDragCapture();
             Drag.Cancel("Escape"); // Escape ends the drag and nothing else: the key is taken
             return true;
-        }
-
-        if (down && dik == DikScanCodes.Escape && _metaMode == 0 && !_textMode && _manager.TargetMode.Escape())
-        {
-            return true; // ClientUISystem::OnAction's escape: a target mode ends and the key is taken; a text field with the keyboard has its own escape first, as retail's focused element does
         }
 
         var canonical = DikScanCodes.Canonical(dik);
@@ -526,6 +532,15 @@ public sealed partial class UiInputRouter
             _manager.ShiftKeyDown = down;
         }
 
+        // ClientUISystem::OnAction (11.6096 0x00565930) ends a target mode inside its Escape chain, after the jump and the focus; the shell's world keys (GameWorldKeys) register its map and
+        // decide. FireInputEvent's result is whether a map bound the key, not whether its callback took the action, so a moving Escape the world keys pass on leaves the mode alone. Only when no
+        // registered map binds Escape (a rig without the shell) and no key-hit handler is set does the target mode end here.
+        if (!taken && down && canonical == DikScanCodes.Escape && KeyHitHandler is null && _metaMode == 0 && !_textMode && _manager.TargetMode.Escape())
+        {
+            taken = true;
+            _controls[control.Key] = _controls[control.Key] with { Taken = true };
+        }
+
         return taken || (down ? _textMode : previous.Taken || _textMode);
     }
 
@@ -560,6 +575,20 @@ public sealed partial class UiInputRouter
             && started.Toggle is RetailToggleType.Momentary or RetailToggleType.Continuous or RetailToggleType.AutoRepeat)
         {
             DeactivateActionKey(previous.ActionId, previous.InputMapId, control, previous.MetaMode, previous.Activation, previous.Callback);
+        }
+
+        // CInputManager::CallKeyHitHandler (11.6096 0x00430EA0): before any map is searched. An axis (the wheel) reaches it as retail's analog activation 0x80, which
+        // CInputManager_WIN32::DIDataToActivationType (0x00687250) gives every axis event, so the keyboard window cannot bind it by moving it (slice S03).
+        _keyHitTaken = false;
+        if (KeyHitHandler is { } keyHit)
+        {
+            var hitActivation = (activation & ~EventFlag) | (control.SubControl is 1 or 2 && control.DeviceIndex == RetailKeyBindings.MouseDevice ? AnalogActivation : 0u);
+            if (keyHit.KeyHit(control, mode, hitActivation))
+            {
+                _keyHitTaken = true;
+                _controls[control.Key] = new ControlState(down, mode, activation, 0, 0, null, false, true);
+                return true;
+            }
         }
 
         var found = false;
@@ -761,6 +790,13 @@ public sealed partial class UiInputRouter
         _actionStates[actionId] = state;
         Send(actionId, mapId, callback, start: true, extent, RetailToggleType.Toggle, activation, mode, 0);
     }
+
+    /// <summary>
+    /// Autorun went off outside the router (<c>CommandInterpreter::StopCompletely</c>, a world Escape): the toggle state of action 0x30 is dropped without a send, so the next autorun press
+    /// starts it again. Retail needs no such call because <c>ACCmdInterp::OnAction</c> toggles autorun on every delivery of 0x30 (11.4186 decompile line 435966); Lifestone's
+    /// <c>MovementBindings</c> sets it from the delivery's start flag instead, so the router's toggle must match the body's. True when a toggle was held.
+    /// </summary>
+    public bool ForgetRunLock() => _actionStates.Remove(AutoRun);
 
     /// <summary><c>CInputManager::TurnOffRunLock</c> (11.4186 0x004325E0, 11.6096 0x00432780): autorun (action 0x30) ends.</summary>
     private void TurnOffRunLock()

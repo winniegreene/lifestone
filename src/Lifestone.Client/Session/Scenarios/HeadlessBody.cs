@@ -119,7 +119,9 @@ public sealed class HeadlessBody(DatSet dats, ILogSink log, string category, Fun
         var sink = sinkOf?.Invoke(session) ?? new PresenceGatedMovementSink(session.Actions.Movement, () => session.State.Self.Travel == SelfTravel.Present);
         Audit = new MovementAudit(sink, session.Events, () => session.Clock.Now, category);
         World.SetTime(now);
-        Walker = OfflineWalker.Create(_dats, World, _log, Weenie, geometry, id: self.Guid, sink: Audit);
+        _pilotOn = session.State.Objects.WalkAwareness.GhostPilot;
+        Walker = OfflineWalker.Create(_dats, World, _log, Weenie, geometry, id: self.Guid, sink: Audit, options: new MovementOptions { SteadyStepSeconds = _pilotOn ? MovementOptions.SteadyStep : 0.0, EchoDelaySteps = _pilotOn ? MovementOptions.EchoDelay : 0 });
+        _pilot = null;
         ObjectHost = new ServerObjectPhysicsHost(World, _dats, geometry, _log);
         _objectFeed = new ObjectTableFeed(ObjectHost, session.State.Objects, session.Events, self.Guid); // headless: server positions only, no avatar step, so no transitions (ObjectTableFeed remarks)
         Move = session.Actions.Move; // the human's keys (R2): the runner presses them through IActionApi.Move
@@ -236,7 +238,10 @@ public sealed class HeadlessBody(DatSet dats, ILogSink log, string category, Fun
     /// <param name="name">The runner's name.</param>
     /// <param name="confirmBudgetMilliseconds">The confirmation budget per step.</param>
     public NavRunner NewRunner(INavPathSource source, string name, double confirmBudgetMilliseconds) =>
-        new(Move!, new ControllerNavBody(Walker!.Controller), source, Confirmer, Audit, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = confirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true }, _log, _creatures);
+        new(Move!, new ControllerNavBody(Walker!.Controller), source, Confirmer, Audit, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = confirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true, Pilot = _pilotOn ? _pilot ??= new GhostPilotHost(Walker.Controller) : null }, _log, _creatures);
+
+    private bool _pilotOn;
+    private GhostPilotHost? _pilot;
 
     /// <summary>Feeds the streamer the landblocks ahead on the runner's route; true when the corridor changed.</summary>
     /// <param name="runner">The runner.</param>

@@ -82,7 +82,7 @@ public sealed class AutopilotTripStintTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_stop_line_is_never_held_by_the_stint()
+    public void A_line_under_its_stop_line_stops_nothing_and_is_named()
     {
         var ground = GroundCatalog.Get(Den);
         var stop = ground.Supplies.Stock.First(l => l.StopUnder > 0);
@@ -98,11 +98,10 @@ public sealed class AutopilotTripStintTests(ITestOutputHelper output)
         { MinStintSeconds = TripStint.DefaultSeconds };
         var autopilot = w.Autopilot(new AutopilotOptions());
 
-        var status = w.Run(autopilot);
+        w.Run(autopilot, a => a.StopName is not null || w.Factory.Made.Any(s => s.Kind == StationKinds.Logistics), 20000);
 
-        Assert.Equal(ScenarioStatus.Failed, status); // the den mage's stop line ends the run by name at once, stint or no stint (the ladder's run makes its restocking trip the same way: the stop branch reads no stint)
-        Assert.StartsWith("logistics-stop:", autopilot.StopName, StringComparison.Ordinal);
-        Assert.DoesNotContain(w.Lines, l => l.StartsWith(HeldLine, StringComparison.Ordinal));
-        Assert.Equal(0, autopilot.StintHeld);
+        // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): before it the den mage's stop line ended the run by name; now it is named and the run goes on.
+        Assert.Null(autopilot.StopName);
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot fight: supply-short: " + stop.Name + ": ", StringComparison.Ordinal));
     }
 }

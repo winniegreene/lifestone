@@ -235,7 +235,7 @@ keeping only DIDs in the StringTable range (enum 1, `Language`, names the Langua
 |---|---|
 | Tables | 15: 0x23000001-0x23000010 without 0x2300000F; language 1 each |
 | Strings | 6,899; 109 with variables (variable `i` goes after part `i`); no redirects; no variable-name table |
-| Meta-language | 6,875 render with the subset; 24 use choice blocks, numbered labels (`#1:`) or `{{keepspaces}}` and show their raw text, each reported once |
+| Meta-language | 6,898 render with the subset (retail-gap S15 added numbered labels and choice blocks: the 23 strings that use them render, none is a render error with the census's values); 1 uses `{{keepspaces}}` and shows its raw text, reported once |
 | Layout strings | all 465 StringInfos of the 101 layouts render |
 | M2 tokens | every `ID_CHAR_ERROR_*` token `gmUIFlow::RecvNotice_CharacterError` uses renders, except `ID_CHAR_ERROR_ENTER_GAME_OLD_CHARACTER` (error 17), which no table holds; `ID_DataPatch_PatchRate` is missing too. Retail shows its error text for both, as Lifestone does |
 
@@ -253,8 +253,12 @@ keeping only DIDs in the StringTable range (enum 1, `Language`, names the Langua
   first character, so retail shows the tables' double spaces as single ones). Escapes are undone last: backslash-n is a
   newline, backslash-q a quote. A string variable is escaped when it is set (`AddVariable_String`), so a name with
   brackets shows as typed.
+- **Labels and choice blocks** (retail-gap S15, `StringMeta.Choice.cs`; docs/retail-ui.md section 23.2.2): `#n:` labels,
+  `{alt[flags]|alt}` blocks bound to their variable by ID, a variable's `1` (singular integer, by the LanguageInfo's five
+  singular flags) and `b` (empty) flags, `GetMatchScore` and `ChooseChoice`, and retail's binding errors as render failures.
 - **Not built** (`UiStringStatus.Unsupported`, one `TODO(retailui-data)` line per string through the `todo` callback):
-  choice blocks, numbered labels, `^`, `{{...}}` outside-information blocks. None of the M2 screens' strings uses one.
+  `^`, `{{...}}` outside-information blocks, nested blocks, a variable inside a block, and blocks driven by gender meta
+  letters. One table string uses `{{keepspaces}}`.
 - **Whitespace set.** `PStringBase<unsigned short>::whitespace_string` is static data the decompile does not show; the
   trims use space, tab, CR and LF. The tables hold no literal tab, CR or LF (pinned), so only a variable's text could
   tell. TODO(retailui-data): read `s_WPString_Whitespace` from the 11.6096 binary.
@@ -472,7 +476,7 @@ exactly like retail layouts.
 | `StringTableString::Serialize` | 0x00430480 | 0x00430620 | the variable-name trap |
 | `StringTableMetaLanguage::LoadTokenizer` | 0x0067F020 | 0x00680020 | `StringMeta.Render` |
 | `_stringmeta_lex` | 0x0067EAC0 | 0x0067FAC0 | `StringMeta.Render` (the tokens) |
-| `IsNumberLabel` | 0x0067E630 | 0x0067F630 | the unsupported numbered labels |
+| `IsNumberLabel` | 0x0067E630 | 0x0067F630 | the numbered labels (rendered since retail-gap S15) |
 | `stringmeta_parse` | 0x0067DFE0 | 0x0067EFE0 | (the grammar's node actions) |
 | `StringTableMetaLanguage::r_Text` | 0x0067DA40 | 0x0067EA40 | text nodes |
 | `StringTableMetaLanguage::r_Var` | 0x0067DAB0 | 0x0067EAB0 | variable values and their meta letters |

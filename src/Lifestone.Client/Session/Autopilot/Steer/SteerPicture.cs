@@ -1,7 +1,15 @@
 using System.Text.Json;
+using Lifestone.Client.Session.Autopilot.Commands;
+using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Threat;
+using Lifestone.Client.Session.Travel;
+using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Autopilot.Steer;
 
@@ -18,19 +26,55 @@ namespace Lifestone.Client.Session.Autopilot.Steer;
 /// <param name="SeatedOverlay">The version in force in the scenario running; null before any.</param>
 /// <param name="RunningOrder">The id of an order that has acted and not ended; null when none.</param>
 /// <param name="ObserveOnly">True when this run refuses every order that could change what the character does.</param>
-public readonly record struct SteerStatusInput(IGameSessionView Session, AutopilotHostLogic Logic, DateTimeOffset Utc, long Sequence, string Run, string Build, bool DeskOpen, double RebuffMarginSeconds, int OverlayVersion, int? SeatedOverlay, string? RunningOrder, bool ObserveOnly = false);
+/// <param name="Desk">What the desk itself knows (M7 slice S2: the boot, the queue, the counters, the cursors); null writes those fields with their empty value.</param>
+/// <param name="OrdersOn">True when the run takes the command orders and the instructions (<c>--autopilot-steer-orders=on</c>; M7 slice S3: <c>orders</c>, so a reader knows before it writes one).</param>
+/// <param name="Timers">The quest timers, for the <c>goals</c> block's wand; null when none are known.</param>
+public readonly record struct SteerStatusInput(IGameSessionView Session, AutopilotHostLogic Logic, DateTimeOffset Utc, long Sequence, string Run, string Build, bool DeskOpen, double RebuffMarginSeconds, int OverlayVersion, int? SeatedOverlay, string? RunningOrder, bool ObserveOnly = false, SteerDeskPicture? Desk = null, bool OrdersOn = false, QuestTimers? Timers = null);
+
+/// <summary>The <c>sec</c> counters (M7 slice S2): each rises when the sheet it names would read differently, so a reader knows what changed without asking for it. They start at 0 when the desk opens.</summary>
+/// <param name="Inv">The pack (the <c>inventory</c> sheet).</param>
+/// <param name="Eq">The worn set (<c>equipped</c>, <c>gear</c>).</param>
+/// <param name="Spells">The spellbook (<c>spells</c>).</param>
+/// <param name="Bars">The spell bars and the item hotbar (<c>spellbar</c>).</param>
+/// <param name="Buffs">The enchantments (<c>buffs</c>; a buff timing out by itself publishes nothing, so remaining seconds age without a rise).</param>
+/// <param name="Skills">Skills, attributes and vitals' ranks (<c>skills</c>, <c>attributes</c>).</param>
+/// <param name="Quests">The quest timers (<c>quests</c>).</param>
+public readonly record struct SteerSec(long Inv, long Eq, long Spells, long Bars, long Buffs, long Skills, long Quests);
+
+/// <summary>One desk order not yet final (<c>desk.waiting</c>).</summary>
+/// <param name="Id">The order's id.</param>
+/// <param name="Kind">Its kind.</param>
+/// <param name="Line">The command line it runs.</param>
+/// <param name="Name">Where it stands (<c>queued</c>, <c>waiting</c>, <c>taken</c>, ...).</param>
+public readonly record struct SteerWaiting(string Id, string Kind, string Line, string Name);
+
+/// <summary>What the desk adds to the live picture from its own state (M7 slice S2). Filled by the desk on the game thread for each write.</summary>
+/// <param name="Boot">This process's boot id: the client's start in epoch milliseconds, from the host (constant for the process).</param>
+/// <param name="Orders">The command runner, or null.</param>
+/// <param name="Sec">The counters.</param>
+/// <param name="Waiting">The desk's orders not yet final.</param>
+/// <param name="EventsSeq">The last event's <c>seq</c>.</param>
+/// <param name="Built">The built commands' names.</param>
+/// <param name="Run">The process's run tally; null writes <c>run_tally</c> null.</param>
+public sealed record SteerDeskPicture(long Boot, CommandRunner? Orders, SteerSec Sec, IReadOnlyList<SteerWaiting> Waiting, long EventsSeq, IReadOnlyList<string> Built, SteerRunTally? Run = null);
 
 /// <summary>
 /// The character and the dial as JSON (the steer contract, sections 6 and 8): <c>status.json</c> and the sections of <c>sheet</c>. Read-only over the session's read model: nothing here sends anything. A value the state does not hold yet is <c>null</c>, never a
 /// guess. Fields that belong to later slices are written with their empty value: <c>rung.held</c> false, <c>desk.waiting</c> empty.
 /// </summary>
-public static class SteerPicture
+public static partial class SteerPicture
 {
-    /// <summary>The sections <c>sheet</c> answers.</summary>
-    public static IReadOnlyList<string> Sections { get; } = ["skills", "attributes", "spells", "buffs", "inventory", "equipped", "quests", RecentSection];
+    /// <summary>
+    /// The sections <c>sheet</c> answers. Every one answers <c>done</c> to an order that names only the section (the live play check asks each once that way); <c>since</c> and
+    /// <c>limit</c> are optional (M7 slice S2: <c>queue</c> to <c>vendor</c>, docs/instructions.md section 6).
+    /// </summary>
+    public static IReadOnlyList<string> Sections { get; } = ["skills", "attributes", "spells", "buffs", "inventory", "equipped", "quests", QueueSection, "gear", "spellbar", "nearby", "chat", "actions", "house", "vendor", RecentSection];
 
     /// <summary>The section the desk answers from its own history (<see cref="SteerHistory"/>): the last 15 minutes of game stats.</summary>
     public const string RecentSection = "recent";
+
+    /// <summary>The queue's section; the desk also mirrors its body to <see cref="OrderDesk.QueueFile"/> whenever the queue moved (M7 slice S3).</summary>
+    public const string QueueSection = "queue";
 
     private const uint HealthMax = 1;
     private const uint StaminaMax = 3;
@@ -40,7 +84,7 @@ public static class SteerPicture
     /// <param name="input">Its sources.</param>
     public static string Status(in SteerStatusInput input)
     {
-        var (session, logic, utc, sequence, run, build, deskOpen, margin, overlayVersion, seatedOverlay, runningOrder, observeOnly) = input;
+        var (session, logic, utc, sequence, run, build, deskOpen, margin, overlayVersion, seatedOverlay, runningOrder, observeOnly, desk, ordersOn, timers) = input;
         var state = session.State;
         var self = state.Self;
         var q = self.Qualities;
@@ -55,6 +99,8 @@ public static class SteerPicture
             w.WriteString("run", run);
             w.WriteString("build", build);
             w.WriteBoolean("observe_only", observeOnly);
+            w.WriteBoolean("orders", ordersOn); // M7 slice S3: the run takes command orders and instructions (--autopilot-steer-orders=on)
+            WriteNullable(w, "boot", desk?.Boot);
 
             w.WriteStartObject("character");
             w.WriteString("name", self.Name);
@@ -76,18 +122,25 @@ public static class SteerPicture
             w.WriteBoolean("person_hold", logic.PersonHold);
             w.WriteBoolean("kill_switch", session.Actions.KillSwitch);
             w.WriteEndObject();
+            if (scenario is null)
+            {
+                w.WriteNull("audit_done");
+            }
+            else
+            {
+                w.WriteBoolean("audit_done", scenario.AuditDone);
+            }
 
-            w.WriteStartObject("place");
-            w.WriteString("class", scenario is null ? "unknown" : AutopilotScenario.Classify(state, scenario.Ground).ToString().ToLowerInvariant());
-            w.WriteString("cell", self.Position is { } at ? SteerJson.Guid(at.CellId) : null);
-            w.WriteEndObject();
+            WritePlace(w, state, scenario);
 
             var level = AutopilotHostLogic.LevelOf(session);
             w.WriteNumber("level", level);
+            var goals = SteerRun.Of(logic);
             w.WriteStartObject("xp");
             w.WriteNumber("total", q.TotalExperience);
             w.WriteNumber("unassigned", q.AvailableExperience);
             WriteNullable(w, "to_next", XpToNext(session.XpTable?.CharacterLevelXpList, level, q.TotalExperience));
+            WriteNullable(w, "to_target", XpToTarget(session.XpTable?.CharacterLevelXpList, goals is { StopLevel: > 0 } ? goals.StopLevel : null, q.TotalExperience));
             w.WriteEndObject();
 
             if (q.TryGetVitae(out var vitae))
@@ -110,8 +163,9 @@ public static class SteerPicture
                 w.WriteStartObject("rung");
                 w.WriteString("key", rung.Key);
                 w.WriteString("ground", rung.GroundKey);
-                w.WriteNull("reason");
+                w.WriteString("reason", scenario.RungReason);
                 w.WriteBoolean("held", false);
+                w.WriteString("displaced", scenario.RungDisplaced); // the reason a steer replaced: a due trophy job's job:<quest> under an ordered hunt
                 w.WriteEndObject();
             }
             else
@@ -119,9 +173,10 @@ public static class SteerPicture
                 w.WriteNull("rung");
             }
 
+            WriteGoals(w, session, goals, timers);
             WriteStock(w, state, scenario);
             WriteNullable(w, "burden", self.Inventory.Burden);
-            WriteNullable(w, "free_slots", scenario?.Counters.FreeSlots is { } free and >= 0 ? free : null);
+            WriteNullable(w, "free_slots", self.Inventory is { IsKnown: true, ListsComplete: true } ? PackView.MainPackFree(state) : null); // the pack's own read, with or without a run; null until whole lists arrive (it answers the whole capacity before them, and counts only what it heard when a description's lists could not be read)
             w.WriteNumber("pyreals", q.CoinValue);
 
             CountBuffs(q, session.Clock.Now, margin, out var up, out var due);
@@ -137,19 +192,369 @@ public static class SteerPicture
             w.WriteStartObject("desk");
             w.WriteBoolean("open", deskOpen);
             w.WriteStartArray("waiting");
+            if (desk is not null)
+            {
+                foreach (var waiting in desk.Waiting)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("id", waiting.Id);
+                    w.WriteString("kind", waiting.Kind);
+                    w.WriteString("line", waiting.Line);
+                    w.WriteString("name", waiting.Name);
+                    w.WriteEndObject();
+                }
+            }
+
             w.WriteEndArray();
             w.WriteString("running", runningOrder);
+            w.WriteEndObject();
+
+            WriteQueue(w, desk?.Orders, scenario, state);
+            WriteThreat(w, session, logic);
+            WriteSec(w, desk);
+            if (desk?.Run is { } tally)
+            {
+                tally.Write(w, utc, scenario?.SecondsUsed);
+            }
+            else
+            {
+                w.WriteNull("run_tally");
+            }
+
+            w.WriteStartObject("cursors");
+            WriteNullable(w, "boot", desk?.Boot);
+            WriteNullable(w, "events_seq", desk?.EventsSeq);
+            w.WriteNumber("chat_total", state.Chat.Total);
+            w.WriteNumber("actions_total", session.ActionLog.Total);
+            w.WriteNumber("state_version", state.Version); // rises with every change of the read model, positions included: not a "something she cares about changed" signal (sec and the others are)
+            WriteNullable(w, "queue_version", desk?.Orders?.QueueVersion);
+            w.WriteEndObject();
+
+            w.WriteStartObject("registry");
+            w.WriteNumber("version", InstructionKinds.Version); // M7 slice S3: the instruction registry's own version
+            w.WriteStartArray("built");
+            if (desk is not null)
+            {
+                foreach (var name in desk.Built)
+                {
+                    w.WriteStringValue(name);
+                }
+            }
+
+            w.WriteEndArray();
             w.WriteEndObject();
 
             w.WriteEndObject();
         });
     }
 
+    /// <summary>The place block: the run's class, and where she stands with no run needed (the landblock, the travel file's place, the hunting ground's profile).</summary>
+    private static void WritePlace(Utf8JsonWriter w, GameState state, AutopilotScenario? scenario)
+    {
+        w.WriteStartObject("place");
+        w.WriteString("class", scenario is null ? "unknown" : PlaceClass(AutopilotScenario.Classify(state, scenario.Ground)));
+        if (state.Self.Position is { } at)
+        {
+            var landblock = (ushort)(at.CellId >> 16);
+            var place = TravelRoutes.Default.PlaceAt(landblock);
+            w.WriteString("cell", SteerJson.Guid(at.CellId));
+            w.WriteString("landblock", SteerJson.Landblock(landblock));
+            w.WriteStartArray("xyz");
+            w.WriteNumberValue(Math.Round(at.Origin.X, 2));
+            w.WriteNumberValue(Math.Round(at.Origin.Y, 2));
+            w.WriteNumberValue(Math.Round(at.Origin.Z, 2));
+            w.WriteEndArray();
+            w.WriteBoolean("indoors", !LandDefs.IsOutdoorCell(at.CellId));
+            w.WriteString("place_key", place?.Key);
+            w.WriteString("place_name", place?.Name);
+            w.WriteString("ground_key", GroundAt(at.CellId, scenario?.Ground)?.Key);
+        }
+        else
+        {
+            foreach (var name in PlaceFields)
+            {
+                w.WriteNull(name);
+            }
+        }
+
+        w.WriteEndObject();
+    }
+
+    private static readonly string[] PlaceFields = ["cell", "landblock", "xyz", "indoors", "place_key", "place_name", "ground_key"];
+
+    private static string PlaceClass(AutopilotPlace place) => place switch
+    {
+        AutopilotPlace.Unknown => "unknown",
+        AutopilotPlace.Home => "home",
+        AutopilotPlace.Ground => "ground",
+        AutopilotPlace.Elsewhere => "elsewhere",
+        AutopilotPlace.Dead => "dead",
+        _ => place.ToString().ToLowerInvariant(),
+    };
+
+    private static readonly Lazy<Dictionary<ushort, HuntingGround>> GroundsByLandblock = new(() =>
+    {
+        var table = new Dictionary<ushort, HuntingGround>();
+        foreach (var ground in GroundCatalog.All)
+        {
+            foreach (var landblock in ground.Landblocks)
+            {
+                table.TryAdd(landblock, ground); // the profiles share no landblock today; were two to, the first in key order would answer (the run's own ground is asked first)
+            }
+        }
+
+        return table;
+    });
+
+    /// <summary>The hunting ground whose landblocks hold <paramref name="cell"/>: the run's own ground first, then the profiles in key order; null when none.</summary>
+    /// <param name="cell">A cell id.</param>
+    /// <param name="ground">The run's ground, or null.</param>
+    public static HuntingGround? GroundAt(uint cell, HuntingGround? ground) =>
+        ground is not null && ground.InLandblocks(cell) ? ground : GroundsByLandblock.Value.GetValueOrDefault((ushort)(cell >> 16));
+
+    private static void WriteQueue(Utf8JsonWriter w, CommandRunner? orders, AutopilotScenario? scenario, GameState state)
+    {
+        if (orders is null)
+        {
+            w.WriteNull("queue");
+            return;
+        }
+
+        w.WriteStartObject("queue");
+        w.WriteNumber("version", orders.QueueVersion);
+        w.WriteNumber("edit_version", orders.MembershipVersion); // M7 slice S3: the version a queue edit's expect_version names
+        WriteBrief(w, "active", orders.Active, progress: true);
+        var queued = orders.Queued;
+        w.WriteNumber("queued_n", queued.Count);
+        w.WriteStartArray("next");
+        for (var i = 0; i < queued.Count && i < SteerLimits.QueueNext; i++)
+        {
+            w.WriteStartObject();
+            WriteBriefFields(w, queued[i]);
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
+        WriteBrief(w, "paused", orders.Paused, progress: false);
+        WriteHeld(w, orders);
+        w.WriteNull("default"); // slice S9: the default activity
+        WriteLease(w, orders.Lease, scenario);
+        WritePolicy(w, orders.PolicyStore, scenario, state);
+        w.WriteEndObject();
+    }
+
+    /// <summary>
+    /// The pins and keeps (<c>queue.policy</c>; docs/instructions.md section 4, "Pins and keeps"): the policy's revision, <c>read_revision</c> (the revision the run read at its last safe point, null with no run: a pin or keep is
+    /// in force once it is at least the revision), each pin with its name, whether she wears it and its claimants, each keep with its count, what she holds of it and its claimants, and each piece on the discard list with its
+    /// name, claimants and time (section 4, "The discard list"). Null when none stands.
+    /// </summary>
+    private static void WritePolicy(Utf8JsonWriter w, OrderPolicy? policy, AutopilotScenario? scenario, GameState state)
+    {
+        if (policy is null || (policy.Pins.Count == 0 && policy.Keeps.Count == 0 && policy.Discards.Count == 0))
+        {
+            w.WriteNull("policy");
+            return;
+        }
+
+        w.WriteStartObject("policy");
+        w.WriteNumber("revision", policy.Revision);
+        WriteNullable(w, "read_revision", scenario?.PolicyRead);
+        w.WriteStartArray("pins");
+        foreach (var pin in policy.Pins)
+        {
+            w.WriteStartObject();
+            w.WriteString("guid", SteerJson.Guid(pin.Guid));
+            w.WriteString("name", state.Objects.TryGet(pin.Guid, out var item) ? item.Name : null);
+            w.WriteBoolean("worn", state.Self.Inventory.Find(pin.Guid) is { Held: true, Kind: InventoryPlaceKind.Equipped });
+            w.WriteStartArray("by");
+            foreach (var by in pin.By)
+            {
+                w.WriteStringValue(by);
+            }
+
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
+        w.WriteStartArray("keeps");
+        var scratch = new List<uint>();
+        foreach (var keep in policy.Keeps)
+        {
+            w.WriteStartObject();
+            w.WriteNumber("wcid", keep.Wcid);
+            w.WriteNumber("have", keep.Have);
+            w.WriteNumber("held", GearInventory.CountOf(state, scratch, keep.Wcid));
+            w.WriteStartArray("by");
+            foreach (var by in keep.By)
+            {
+                w.WriteStringValue(by);
+            }
+
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
+        w.WriteStartArray("discards");
+        foreach (var discard in policy.Discards)
+        {
+            w.WriteStartObject();
+            w.WriteString("guid", SteerJson.Guid(discard.Guid));
+            w.WriteString("name", discard.Name);
+            w.WriteStartArray("by");
+            foreach (var by in discard.By)
+            {
+                w.WriteStringValue(by);
+            }
+
+            w.WriteEndArray();
+            w.WriteString("utc", SteerJson.Utc(discard.Utc));
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
+        w.WriteEndObject();
+    }
+
+    /// <summary>
+    /// The ordered hunt (<c>queue.lease</c>): its ground, its end, where it stands, what it counted and the risks it runs past (each warning's token), and <c>due</c>, the trophy job the rung read displaced (<c>job:&lt;quest&gt;</c>), or
+    /// null. Null with no lease.
+    /// </summary>
+    private static void WriteLease(Utf8JsonWriter w, HuntLease? lease, AutopilotScenario? scenario)
+    {
+        if (lease is null)
+        {
+            w.WriteNull("lease");
+            return;
+        }
+
+        var progress = lease.Progress;
+        w.WriteStartObject("lease");
+        w.WriteString("id", lease.Id);
+        w.WriteString("ground", lease.Ground);
+        w.WriteStartObject("until");
+        w.WriteString("kind", lease.Until.Words[..lease.Until.Words.IndexOf(' ', StringComparison.Ordinal)]);
+        w.WriteNumber("n", lease.Until.N);
+        WriteNullable(w, "wcid", lease.Until.Wcid);
+        w.WriteEndObject();
+        w.WriteString("phase", lease.Phase switch { LeasePhase.Armed => "armed", LeasePhase.On => "on", _ => "ended" });
+        w.WriteNumber("kills", progress.Kills);
+        w.WriteNumber("fight_s", progress.FightSeconds);
+        w.WriteString("first_kill_utc", progress.FirstKillUtc is { } first ? SteerJson.Utc(first) : null);
+        w.WriteString("end_asked", progress.EndAsked);
+        w.WriteStartArray("warnings");
+        foreach (var warning in lease.Warnings)
+        {
+            var at = warning.IndexOf(": ", StringComparison.Ordinal);
+            w.WriteStringValue(at < 0 ? warning : warning[..at]);
+        }
+
+        w.WriteEndArray();
+        w.WriteString("due", scenario?.RungDisplaced is { } displaced && displaced.StartsWith(RungOwner.JobPrefix, StringComparison.Ordinal) ? displaced : null);
+        w.WriteEndObject();
+    }
+
+    /// <summary>The held entries by their reason (<c>{"not-running": 2}</c>; M7 slice S3: held, not drained), the reasons in ordinal order.</summary>
+    private static void WriteHeld(Utf8JsonWriter w, CommandRunner orders)
+    {
+        w.WriteStartObject("held");
+        if (orders.Queued.Count > 0)
+        {
+            var held = new Dictionary<string, int>(StringComparer.Ordinal);
+            orders.CountHeld(held);
+            foreach (var (why, n) in held.OrderBy(h => h.Key, StringComparer.Ordinal))
+            {
+                w.WriteNumber(why, n);
+            }
+        }
+
+        w.WriteEndObject();
+    }
+
+    private static void WriteBrief(Utf8JsonWriter w, string name, CommandEntry? entry, bool progress)
+    {
+        if (entry is null)
+        {
+            w.WriteNull(name);
+            return;
+        }
+
+        w.WriteStartObject(name);
+        WriteBriefFields(w, entry);
+        if (progress)
+        {
+            w.WriteNull("progress"); // a hunt's count is queue.lease's; a group's step is not written
+        }
+
+        w.WriteEndObject();
+    }
+
+    private static void WriteBriefFields(Utf8JsonWriter w, CommandEntry entry)
+    {
+        w.WriteString("id", entry.Id);
+        w.WriteString("kind", entry.Spec?.Name ?? entry.Request?.Name);
+        w.WriteString("name", entry.Name);
+    }
+
+    /// <summary>
+    /// The threat block, from the one threat board (no second detector): what is in reach by the run's aggro reach, who is attacking her by the retreat rule's reach and window,
+    /// the hits in that window, and the seconds since the last hit (null before any). A lull is no hit from anyone: read <c>recent_hits</c> and <c>last_hit_s</c>, not a list.
+    /// </summary>
+    private static void WriteThreat(Utf8JsonWriter w, IGameSessionView session, AutopilotHostLogic logic)
+    {
+        var board = ThreatBoard.For(session);
+        var now = session.Clock.Now;
+        var reach = logic.Options.AggroReachMetres;
+        var window = HostileWatch.AttackQuietSeconds;
+        w.WriteStartObject("threat");
+        w.WriteNumber("reach_m", reach);
+        w.WriteNumber("in_reach", board.Ask(session, ThreatQuery.AwakeNear(reach), now).Count);
+        w.WriteNumber("attack_reach_m", HostileReach.DefaultMetres);
+        w.WriteNumber("attackers", board.Ask(session, ThreatQuery.OnHer(HostileReach.DefaultMetres, window), now).Count);
+        w.WriteNumber("window_s", window);
+        w.WriteNumber("recent_hits", board.Window(null, now, window).Hits);
+        var last = board.LastHitAt;
+        if (double.IsNegativeInfinity(last))
+        {
+            w.WriteNull("last_hit_s");
+            w.WriteNull("last_hit_by");
+        }
+        else
+        {
+            w.WriteNumber("last_hit_s", Math.Round(now - last, 1));
+            w.WriteString("last_hit_by", board.LastHitBy.Length == 0 ? null : board.LastHitBy);
+        }
+
+        w.WriteEndObject();
+    }
+
+    private static void WriteSec(Utf8JsonWriter w, SteerDeskPicture? desk)
+    {
+        if (desk is null)
+        {
+            w.WriteNull("sec");
+            return;
+        }
+
+        var s = desk.Sec;
+        w.WriteStartObject("sec");
+        w.WriteNumber("inv", s.Inv);
+        w.WriteNumber("eq", s.Eq);
+        w.WriteNumber("spells", s.Spells);
+        w.WriteNumber("bars", s.Bars);
+        w.WriteNumber("buffs", s.Buffs);
+        w.WriteNumber("skills", s.Skills);
+        w.WriteNumber("quests", s.Quests);
+        w.WriteEndObject();
+    }
+
     /// <summary>One section of the character sheet.</summary>
     /// <param name="section">One of <see cref="Sections"/>.</param>
     /// <param name="session">The session.</param>
     /// <param name="timers">The quest timers, or null when none are known.</param>
-    public static string Sheet(string section, IGameSessionView session, QuestTimers? timers)
+    /// <param name="args">The order's optional arguments and the desk's runner (the <c>queue</c> section reads it).</param>
+    public static string Sheet(string section, IGameSessionView session, QuestTimers? timers, SteerSheetArgs args = default)
     {
         ArgumentNullException.ThrowIfNull(section);
         ArgumentNullException.ThrowIfNull(session);
@@ -162,6 +567,30 @@ public static class SteerPicture
             w.WriteString("at_utc", SteerJson.Utc(utc));
             switch (section)
             {
+                case QueueSection:
+                    WriteQueueSheet(w, args.Orders);
+                    break;
+                case "gear":
+                    WriteGearSheet(w, session.State, args.Orders?.PolicyStore);
+                    break;
+                case "spellbar":
+                    WriteSpellbarSheet(w, session);
+                    break;
+                case "nearby":
+                    WriteNearbySheet(w, session, args);
+                    break;
+                case "chat":
+                    WriteChatSheet(w, session, args, utc);
+                    break;
+                case "actions":
+                    WriteActionsSheet(w, session, args, utc);
+                    break;
+                case "house":
+                    WriteHouseSheet(w, session, utc, timers, args.Run);
+                    break;
+                case "vendor":
+                    WriteVendorSheet(w, session);
+                    break;
                 case "skills":
                     WriteSkills(w, session);
                     break;
@@ -181,7 +610,7 @@ public static class SteerPicture
                     WriteEquipped(w, session.State);
                     break;
                 case "quests":
-                    WriteQuests(w, timers, utc);
+                    WriteQuests(w, session, timers, args.Run, utc);
                     break;
                 default:
                     throw new ArgumentException($"no such section: {section}", nameof(section));
@@ -203,6 +632,21 @@ public static class SteerPicture
         }
 
         return Math.Max(0, (long)levelXp[level + 1] - total);
+    }
+
+    /// <summary>The experience still needed for <paramref name="target"/> by the XpTable's cumulative list; null without a table or a target, past the table's end, or when she is at or past it.</summary>
+    /// <param name="levelXp">The XpTable's <c>CharacterLevelXpList</c>, or null.</param>
+    /// <param name="target">The run's target level (<c>goals.target_level</c>), or null.</param>
+    /// <param name="total">The total experience.</param>
+    public static long? XpToTarget(IReadOnlyList<ulong>? levelXp, int? target, long total)
+    {
+        if (levelXp is null || target is not { } t || t < 1 || t >= levelXp.Count)
+        {
+            return null;
+        }
+
+        var left = (long)levelXp[t] - total;
+        return left > 0 ? left : null;
     }
 
     /// <summary>How many timed enchantments are up and how many are inside the re-buff margin; the permanent ones and the vitae are neither.</summary>
@@ -435,11 +879,15 @@ public static class SteerPicture
         {
             w.WriteString("name", item.Name);
             w.WriteNumber("wcid", item.Weenie.WeenieClassId);
+            WriteNullable(w, "stack_size", item.Weenie.StackSize); // the object's own description (null: it does not stack); "stack" below is the server's later update
+            WriteNullable(w, "max_stack", item.Weenie.MaxStackSize);
         }
         else
         {
             w.WriteNull("name");
             w.WriteNull("wcid");
+            w.WriteNull("stack_size");
+            w.WriteNull("max_stack");
         }
 
         if (state.Self.Inventory.TryGetStack(guid, out var stack, out var value))
@@ -471,29 +919,6 @@ public static class SteerPicture
                 w.WriteNull("wcid");
             }
 
-            w.WriteEndObject();
-        }
-
-        w.WriteEndArray();
-    }
-
-    private static void WriteQuests(Utf8JsonWriter w, QuestTimers? timers, DateTimeOffset utc)
-    {
-        w.WriteBoolean("timers_known", timers is not null);
-        w.WriteStartArray("quests");
-        foreach (var quest in QuestCatalog.All.OrderBy(q => q.Key, StringComparer.Ordinal))
-        {
-            var entry = timers?.Get(quest.Key);
-            w.WriteStartObject();
-            w.WriteString("key", quest.Key);
-            w.WriteString("name", quest.Name);
-            WriteNullable(w, "timer_s", quest.TimerSeconds);
-            w.WriteNumber("completions", entry?.Completions ?? 0);
-            w.WriteString("last_completed_utc", entry is null ? null : SteerJson.Utc(entry.LastCompleted));
-            w.WriteString("next_due_utc", entry?.NextDue is { } due ? SteerJson.Utc(due) : null);
-            w.WriteString("how", entry?.How);
-            w.WriteBoolean("done_once_only", entry is { NextDue: null });
-            w.WriteBoolean("due_now", entry is null || entry.NextDue is { } next && utc >= next);
             w.WriteEndObject();
         }
 

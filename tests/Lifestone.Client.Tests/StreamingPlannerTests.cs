@@ -35,6 +35,32 @@ public sealed class StreamingPlannerTests
     }
 
     [Fact]
+    public void A_new_load_radius_loads_the_new_rings_or_unloads_past_the_hysteresis_at_the_next_update()
+    {
+        // The Config tab's landscape draw distance (SmartBox::set_mid_radius): Low (5) to VeryLow (3) and back, at the same focus.
+        var planner = new StreamingPlanner(new StreamingSettings { LoadRadius = 5, MaxInFlight = 1000 });
+        var focus = At(LandblockCoord.Holtburg);
+        foreach (var coord in planner.Update(focus).ToLoad)
+        {
+            planner.MarkLoaded(coord);
+        }
+
+        Assert.Equal(121, planner.LoadedCount);
+        Assert.False(planner.SetLoadRadius(5));
+        Assert.True(planner.SetLoadRadius(3));
+        Assert.Equal(3, planner.Settings.LoadRadius);
+        var shrink = planner.Update(focus);
+        Assert.Equal(121 - 81, shrink.ToUnload.Count); // ring 5 goes; ring 4 stays inside the one-ring hysteresis
+        Assert.All(shrink.ToUnload, c => Assert.Equal(5, StreamingPlanner.Ring(c, LandblockCoord.Holtburg)));
+        Assert.Empty(shrink.ToLoad);
+
+        Assert.True(planner.SetLoadRadius(5));
+        var grow = planner.Update(focus);
+        Assert.Equal(40, grow.ToLoad.Count);
+        Assert.All(grow.ToLoad, c => Assert.Equal(5, StreamingPlanner.Ring(c, LandblockCoord.Holtburg)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => planner.SetLoadRadius(-1));
+    }
+    [Fact]
     public void The_in_flight_limit_holds_back_far_landblocks_until_slots_free()
     {
         var planner = new StreamingPlanner(new StreamingSettings { LoadRadius = 2, MaxInFlight = 4 });

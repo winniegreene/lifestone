@@ -41,15 +41,19 @@ public static class FramePacing
             : 0;
     }
 
+    private static int? s_engineMaxFps;
+
     /// <summary>
-    /// Main thread, once per process (GameServices, for every scene; a second call would take the first cap for the
-    /// engine's own): applies the vsync mode and its cap, and logs both.
+    /// Main thread: applies the vsync mode and its cap, and logs both. GameServices calls it at start; the Config tab's
+    /// sync to refresh calls it again. The engine's own cap is the one recorded at the first call, so a later call never
+    /// takes an earlier computed cap for it.
     /// </summary>
     public static void Apply(DisplayServer.VSyncMode vsync, int? requested)
     {
+        s_engineMaxFps ??= Engine.MaxFps;
         DisplayServer.WindowSetVsyncMode(vsync);
         var refresh = DisplayServer.ScreenGetRefreshRate();
-        Engine.MaxFps = Cap(vsync, requested, Engine.MaxFps, refresh);
+        Engine.MaxFps = Cap(vsync, requested, s_engineMaxFps.Value, refresh);
         Log.Info("core", "frame pacing", ("vsync", vsync), ("max_fps", Engine.MaxFps == 0 ? "uncapped" : Engine.MaxFps.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("refresh_hz", refresh));
     }
 }

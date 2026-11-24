@@ -134,10 +134,10 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
         public void Dispose() => rig.Dispose();
     }
 
-    private static CreateObjectMsg Item(uint guid, string name, uint icon, uint itemType, uint? container = Player, ushort? stack = null, uint? valid = null)
+    private static CreateObjectMsg Item(uint guid, string name, uint icon, uint itemType, uint? container = Player, ushort? stack = null, uint? valid = null, byte? items = null)
     {
         var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name);
-        return basis with { Weenie = basis.Weenie with { IconId = icon, ItemType = itemType, ContainerId = container, StackSize = stack, ValidLocations = valid } };
+        return basis with { Weenie = basis.Weenie with { IconId = icon, ItemType = itemType, ContainerId = container, StackSize = stack, ValidLocations = valid, ItemsCapacity = items } };
     }
 
     /// <summary>The player with a pack of a sword, a stack of 250 pyreals, a wand and a side pack holding a gem; a corpse on the ground holding a bowl and a smock; the inventory page open.</summary>
@@ -157,13 +157,13 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
         var screen = Assert.IsType<GamePlayScreen>(rig.Flow.CurrentScreen);
         var g = new Game(rig, screen, handler!);
         handler!.OnPlayerCreate(g.Context, new PlayerCreateMsg(Player));
-        g.Create(ReducerHarness.Create(Player, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester"));
+        g.Create(ReducerHarness.WithPlayerCapacity(ReducerHarness.Create(Player, ReducerHarness.Stamps(), ReducerHarness.Position(0x860201AD), state: PhysicsState.Hidden | PhysicsState.Gravity, name: "Tester")));
         g.Create(Item(Sword, "Sword", 0x060011D1, MeleeWeapon, valid: MeleeWeapon));
         g.Create(Item(Pyreal, "Pyreal", 0x060011D3, 0x40, stack: 250));
         g.Create(Item(Wand, "Wand", 0x060011CF, 0x01000000, valid: 0x01000000));
-        g.Create(Item(Pack, "Pack", 0x060011D2, 0x200));
+        g.Create(Item(Pack, "Pack", 0x060011D2, 0x200, items: 24)); // ACE sends every container's ItemsCapacity: a backpack's 24 (ace_world weenie 136, PropertyInt 6)
         g.Create(Item(Gem, "Gem", 0x060011D0, 0x8, container: Pack));
-        g.Create(Item(Corpse, "Corpse of Tusker", 0x060011D2, 0x200, container: null));
+        g.Create(Item(Corpse, "Corpse of Tusker", 0x060011D2, 0x200, container: null, items: 120)); // ACE Corpse.cs sets ItemCapacity 120
         handler.OnPlayerDescription(
             g.Context,
             new GameEventHeader(Player, 1, 0x0013),
@@ -176,7 +176,7 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
         g.Put(Gem, Pack, 0);
         g.View(Corpse, (Bowl, 0), (Smock, 0));
         g.Create(Item(Bowl, "Bowl", 0x060011D0, 0, container: Corpse));
-        g.Create(Item(Smock, "Smock", 0x060011D1, 0x2, container: Corpse));
+        g.Create(Item(Smock, "Smock", 0x060011D1, 0x2, container: Corpse, valid: 0x2)); // a shirt (retail-gap S10: wielded straight from the corpse)
         g.Frames(2);
         g.Open();
         g.Frames(4);
@@ -188,29 +188,41 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
     // ------------------------------------------------------------------ the state machine
 
     [RequiresLocalDatsFact]
-    public void The_drag_icon_is_the_pressed_cells_composed_icon_with_its_underlay_overlay_type_and_effects()
+    public void The_drag_icon_is_retails_drag_graphic_on_element_0x10000345_without_the_type_background_held_at_16_16()
     {
-        // M4 4.1 v4 (m4-drag-icon): the carried icon is a cell of the source list's template shown with the pressed cell's own fields, so it is composed by the same path (IconData::RenderIcons 0x0058DFB0) as the pack's.
+        // Retail-gap S10 (m4-drag-icon): UIElement_UIItem::PostInit (11.6096 0x004E2500) makes element 0x10000345 of the item layout; PrepareDragIcon (0x004E36E0) puts ACCWeenieObject::GetDragIcon (0x0058F490) on it, the drag
+        // graphic of IconData::RenderIcons (0x0058DFB0): the icon, overlay and glow, no type background or underlay; StartDragandDrop holds it at (16, 16).
         using var g = Enter();
-        var sword = Cell(g.Page.PackList, Sword);
+        var sword = g.Page.SidePackList.FindItem(Pack)!; // a pack: its type background (enum 0x10000004 entry 10) is in the cell's picture and not in the drag graphic
         Assert.True(sword.TryGetIcon(out var pressed));
         var from = Game.Center(sword);
         g.MoveTo(from);
         g.Down();
         g.MoveTo((from.X + 40, from.Y + 30));
         g.Frames(3);
-        var icon = Assert.IsType<UiItem>(g.Drag.Icon);
-        Assert.True(icon.TryGetIcon(out var carried));
-        Assert.Equal(pressed.IconId, carried.IconId);
-        Assert.Equal(pressed.UnderlayId, carried.UnderlayId);
-        Assert.Equal(pressed.OverlayId, carried.OverlayId);
-        Assert.Equal(pressed.ItemType, carried.ItemType);
-        Assert.Equal(pressed.UiEffects, carried.UiEffects);
-        Assert.False(icon.IconPending);
-        Assert.NotNull(icon.ComposedIcon);
-        Assert.NotNull(icon.IconElement!.GeneratedImage);
+        var icon = Assert.IsAssignableFrom<UiElement>(g.Drag.Icon);
+        Assert.Equal(UiDrag.DragIconElementId, icon.ElementId);
+        Assert.Equal(Pack, g.Drag.IconItemId);
+        Assert.False(g.Drag.IconPending);
+        var shown = Assert.IsType<Lifestone.Client.RetailUi.Rendering.UiImage>(icon.GeneratedImage);
+        var drag = UiItemIcons.Compose(g.Rig.Manager, pressed, out var pending, dragGraphic: true);
+        var cellPicture = UiItemIcons.Compose(g.Rig.Manager, pressed, out _);
+        Assert.False(pending);
+        Assert.Equal(drag.Pixels, shown.Pixels); // the drag graphic ...
+        Assert.Equal(drag.Pixels.Length, cellPicture.Pixels.Length);
+        var bare = UiItemIcons.Compose(g.Rig.Manager, pressed with { IconId = 0, OverlayId = 0, UiEffects = 0 }, out _, dragGraphic: true); // no icon: the drag graphic is empty ...
+        var bareCell = UiItemIcons.Compose(g.Rig.Manager, pressed with { IconId = 0, OverlayId = 0, UiEffects = 0 }, out _); // ... while the cell still draws the container's type background
+        Assert.All(Enumerable.Range(0, bare.Pixels.Length / 4), i => Assert.Equal(0, bare.Pixels[(i * 4) + 3]));
+        Assert.Contains(Enumerable.Range(0, bareCell.Pixels.Length / 4), i => bareCell.Pixels[(i * 4) + 3] != 0);
+        var (ox, oy) = g.Rig.Manager.DisplayOrigin;
+        Assert.Equal(from.X + 40 - ox - UiDrag.IconHotSpot, icon.Box.X0);
+        Assert.Equal(from.Y + 30 - oy - UiDrag.IconHotSpot, icon.Box.Y0);
+        Assert.Same(sword, g.Drag.Ghosted);
+        var ghost = Assert.IsAssignableFrom<UiElement>(sword.GhostedFrame); // the item layout's ghosted frame 0x10000349
+        Assert.True(ghost.Visible, $"ghost frame: {ghost.Visible} ghosted={g.Drag.Ghosted?.ItemId:X8}"); // SetWaitingState: the source cell is ghosted while it is carried
         Assert.True(g.Input.KeyDown(DikScanCodes.Escape));
         g.Up();
+        Assert.False(ghost.Visible); // and not after a cancel (nothing was sent)
     }
 
     [RequiresLocalDatsFact]
@@ -232,9 +244,9 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
         g.Frames(2);
         Assert.Equal(UiDragPhase.Dragging, g.Drag.Phase);
         Assert.Same(sword, g.Input.DragElement); // UiField's rollover reads it
-        var icon = Assert.IsType<UiItem>(g.Drag.Icon);
+        var icon = Assert.IsAssignableFrom<UiElement>(g.Drag.Icon);
         Assert.True(icon.Visible);
-        Assert.Equal(Sword, icon.ItemId); // the carried item's own icon
+        Assert.Equal(Sword, g.Drag.IconItemId); // the carried item's own icon
         var box = icon.ScreenBox;
         Assert.True(box.X0 <= from.X + 40 && box.X1 >= from.X + 40 && box.Y0 <= from.Y + 30 && box.Y1 >= from.Y + 30, "the icon is under the pointer");
         Assert.NotSame(icon, g.Rig.Manager.HitTest(from.X + 40, from.Y + 30)); // the icon lets the pointer through
@@ -281,7 +293,7 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
     {
         using var g = Enter();
         var mark = g.Mark();
-        var button = g.Screen.Root!.GetChildRecursive(InventoryButton)!; // a toolbar button: UI that takes no item
+        var button = g.Screen.Root!.GetChildRecursive(0x1000019A)!; // the world map button: UI that takes no item (the inventory button takes one since retail-gap S10: into the pack)
         Assert.True(button.Visible);
         g.DragTo(Cell(g.Page.PackList, Sword), button);
         Assert.Equal(UiDragEnd.Cancelled, g.Drag.LastEnd);
@@ -586,7 +598,9 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
         var mark2 = g.Mark();
         g.DragTo(Cell(g.Window.ItemRow!, Bowl), world);
         Assert.Equal(0, g.SentSince(mark2)); // the bowl is not carried: it is already in the world
-        Assert.Equal(UiDragEnd.Refused, g.Drag.LastEnd);
+        Assert.Equal(UiDragEnd.Dropped, g.Drag.LastEnd); // retail-gap S10: the world takes every item drag and ItemHolder::AttemptPlaceIn3D (0x00589430) refuses with its line
+        Assert.Equal(PlaceKind.Refuse, g.Screen.PanelControllers.WorldDrop.LastVerdict!.Value.Kind);
+        Assert.Equal("You must first pick up the Bowl", g.Screen.PanelControllers.WorldDrop.LastVerdict!.Value.Line);
     }
 
     [RequiresLocalDatsFact]
@@ -602,7 +616,7 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
         g.DragTo(side, Cell(g.Page.PackList, Gem)); // on the pack's own contents
         Assert.Equal(0, g.SentSince(mark));
         Assert.Equal(UiDragEnd.Refused, g.Drag.LastEnd);
-        Assert.Contains(g.Rig.Log.Entries.Skip(before), static e => e.Message.Contains("cannot be put in itself", StringComparison.Ordinal));
+        Assert.Contains(g.Rig.Log.Entries.Skip(before), static e => e.Message.Contains("Cannot place container in item list", StringComparison.Ordinal)); // retail-gap S10: AcceptDragObject's line (a pack on an item list)
 
         // The verdicts, directly: a pack in itself, a pack in a container that lies inside it, an ordinary move.
         Assert.Equal(DropVerdict.Self, GameDrops.CheckMove(g.Session, Pack, Pack));
@@ -694,20 +708,26 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
     }
 
     [RequiresLocalDatsFact]
-    public void M4_2_2_fix_R7_the_placement_guess_and_the_wield_from_a_container_refusal_name_their_TODOs_once_each()
+    public void Retail_gap_S10_a_drop_on_a_side_pack_names_no_guess_and_a_corpse_item_on_a_paperdoll_slot_is_wielded_straight_from_there()
     {
+        // Closes TODO(m4-drag-placement) and TODO(m4-drag-wield-from-container) (the M4 2.2 fix R7 test named them): AcceptDragObject (11.6096 0x004E4EE0) puts an item dropped on a pack cell into that pack at 0, and
+        // gmPaperDollUI::AcceptDragObject (0x004A3E80) wields an item that is not held (ACE walks to it and picks it up first).
         using var g = Enter();
         var before = g.Rig.Log.Entries.Count;
-        var slotCell = g.Doll.SlotList(WeaponSlot)!.CellAt(0)!;
-        g.DragTo(Cell(g.Window.ItemRow!, Bowl), slotCell); // an item in the open container onto a paperdoll slot: refused, not carried
-        g.DragTo(Cell(g.Window.ItemRow!, Smock), slotCell); // again: the TODO is not repeated
-        Assert.Equal(UiDragEnd.Refused, g.Drag.LastEnd);
-        g.DragTo(Cell(g.Page.PackList, Wand), g.Page.SidePackList.CellAt(0)!); // a drop that names no slot: placement 0 is a guess
-        g.DragTo(Cell(g.Page.PackList, Sword), g.Page.SidePackList.CellAt(0)!);
+        g.DragTo(Cell(g.Page.PackList, Wand), g.Page.SidePackList.CellAt(0)!);
+        var move = Assert.IsType<ActionHandle>(g.Page.SidePackDrop.LastAction);
+        Assert.Equal($"MoveToPack item=0x{Wand:X8} container=0x{Pack:X8} placement=0", move.Summary, ignoreCase: true);
 
+        var mark = g.Mark();
+        var slotCell = g.Doll.SlotList(0x100001E2)!.CellAt(0)!; // the shirt slot (0x2): the smock's location
+        g.Frames(30);
+        g.DragTo(Cell(g.Window.ItemRow!, Smock), slotCell);
+        Assert.Equal(1, g.SentSince(mark));
+        var wield = Assert.IsType<ActionHandle>(g.Doll.DropOf(0x100001E2)!.LastAction);
+        Assert.Equal((ActionKind.Wield, ActionSource.Ui), (wield.Kind, wield.Source));
+        Assert.Contains($"item=0x{Smock:X8}", wield.Summary, StringComparison.OrdinalIgnoreCase);
         var lines = g.Rig.Log.Entries.Skip(before).Select(static e => e.Message).ToList();
-        Assert.Single(lines, static l => l.Contains("TODO(m4-drag-wield-from-container)", StringComparison.Ordinal));
-        Assert.Single(lines, static l => l.Contains("TODO(m4-drag-placement)", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, static l => l.Contains("TODO(m4-drag-wield-from-container)", StringComparison.Ordinal) || l.Contains("TODO(m4-drag-placement)", StringComparison.Ordinal));
     }
 
     // ------------------------------------------------------------------ #221
@@ -718,10 +738,14 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
         using var g = Enter();
         var mark = g.Mark();
 
-        // The press selects the side pack, which opens it in the pack list (as a click does); the main pack is the player's own cell.
+        // The press selects the side pack, which opens it in the pack list (as a click does); the main pack is the player's own cell. The pack is the player's first container already: dropped on her cell (index 0) it sends
+        // nothing (UIElement_ItemList::AcceptDragObject, 11.6096 0x004E4EE0: the cell's index equals its place in her containers, GetPlaceInContainersList), and above all no move of its contents.
         g.DragTo(g.Page.SidePackList.CellAt(0)!, g.Page.TopContainerList.CellAt(0)!);
-        Assert.Equal(1, g.SentSince(mark));
-        var move = Assert.IsType<ActionHandle>(g.Page.OwnerDrop.LastAction);
+        Assert.Equal(0, g.SentSince(mark));
+        Assert.Equal(PlaceKind.Refuse, g.Page.OwnerDrop.LastVerdict!.Value.Kind);
+
+        // Moved by the Action API as the drop used to, the move names the pack alone.
+        var move = GameDrops.Move(g.Rig.Session, Pack, Player, 0);
         Assert.Equal(ActionKind.MoveToPack, move.Kind);
         Assert.Equal($"MoveToPack item=0x{Pack:X8} container=0x{Player:X8} placement=0", move.Summary, ignoreCase: true);
         Assert.DoesNotContain($"0x{Sword:X8}", move.Summary, StringComparison.OrdinalIgnoreCase);
@@ -904,7 +928,16 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
             Assert.Equal(0, ItemCells(list));
         }
 
-        foreach (var list in outside.Except(shortcuts).Except(spellLists))
+        // The secure trade window's own list takes drops (gmSecureTradeUI::HandleDropRelease, 11.6096 0x004CBA00); the partner's list does not.
+        var tradeLists = outside.Where(static l => l.ElementId is GameSecureTradePanel.SelfListId or GameSecureTradePanel.PartnerListId).ToList();
+        foreach (var list in tradeLists)
+        {
+            Assert.False(list.DragSource, $"trade list 0x{list.ElementId:X8} is a drag source");
+            Assert.Equal(list.ElementId == GameSecureTradePanel.SelfListId, g.Drag.IsTarget(list));
+            Assert.Equal(0, ItemCells(list));
+        }
+
+        foreach (var list in outside.Except(shortcuts).Except(spellLists).Except(tradeLists))
         {
             Assert.False(list.DragSource, $"list 0x{list.ElementId:X8} is a drag source");
             Assert.False(g.Drag.IsTarget(list), $"list 0x{list.ElementId:X8} takes drops");
@@ -932,9 +965,9 @@ public sealed class GameDragTests(DatSetFixture fixture) : IClassFixture<DatSetF
     {
         for (var e = element; e is not null; e = e.Parent)
         {
-            if (e is GameContainerPanel or GameVendorPanel || e.ElementId is 0x100001CD or 0x10000015 or 0x10000061 or 0x100006B5)
+            if (e is GameContainerPanel or GameVendorPanel or GameSalvagePanel || e.ElementId is 0x100001CD or 0x10000015 or 0x10000061 or 0x100006B5)
             {
-                return true; // the container window, the vendor window (M4 3.2 s4b: its shop list is a drag source and a sell/buy target), the paperdoll, the spellcasting window (spell shortcuts) and its floaty
+                return true; // the container window, the vendor window (M4 3.2 s4b: its shop list is a drag source and a sell/buy target), the salvage window (its list is both), the paperdoll, the spellcasting window (spell shortcuts) and its floaty
             }
         }
 

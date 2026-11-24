@@ -14,7 +14,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="RetreatsHere">The retreats counted, for <c>retreat:again:&lt;ground&gt;</c>.</param>
 /// <param name="WatchdogRecoveries">The watchdog recoveries this cycle.</param>
 /// <param name="TripLoop">The trip loop guard's state.</param>
-/// <param name="QuestFailed">The quests whose turn-in failed this run.</param>
+/// <param name="SetAside">The quests and villa steps set aside after a failure, each with its time left and its count; null: none.</param>
 /// <param name="BuyTripTried">The buy-trip was queued once this run.</param>
 public sealed record AutopilotSeatCarry(
     bool LadderChecked,
@@ -27,7 +27,7 @@ public sealed record AutopilotSeatCarry(
     int RetreatsHere,
     int WatchdogRecoveries,
     (int Idle, long HoldUntilKills, int Holds) TripLoop,
-    IReadOnlyDictionary<string, string> QuestFailed,
+    IReadOnlyList<SetAsideCarry>? SetAside,
     bool BuyTripTried);
 
 /// <summary>The scenario's side of a re-seat: the two safe points, and what the fresh scenario must carry.</summary>
@@ -57,7 +57,7 @@ public sealed partial class AutopilotScenario
         _retreatsHere,
         _watchdogs.Recoveries,
         _tripLoop.State,
-        new Dictionary<string, string>(_questFailed, StringComparer.Ordinal),
+        _seatAside ?? _aside.Carry(_clock),
         _buyTripTried);
 
     private void ApplySeat(AutopilotSeatCarry carry)
@@ -67,11 +67,7 @@ public sealed partial class AutopilotScenario
         (_retreatCycle, _retreatGround, _retreatsHere) = (carry.RetreatCycle, carry.RetreatGround, carry.RetreatsHere);
         _watchdogs.RestoreRecoveries(carry.WatchdogRecoveries);
         _tripLoop.Restore(carry.TripLoop);
-        foreach (var (key, stop) in carry.QuestFailed)
-        {
-            _questFailed[key] = stop;
-        }
-
+        _seatAside = carry.SetAside; // taken at the first tick, when the clock is read (AsideSeated)
         _buyTripTried = carry.BuyTripTried;
     }
 

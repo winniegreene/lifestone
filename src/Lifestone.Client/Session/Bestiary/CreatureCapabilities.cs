@@ -191,6 +191,16 @@ public readonly record struct CreatureReward(long? Xp);
 /// <param name="Scale">Its scale (ACE's ObjScale: 1 where the weenie states none). Beside a ground profile's own <see cref="CreatureMovement.Scale"/>, never in its place.</param>
 public readonly record struct CreatureBody(int? CreatureType, uint? Setup, double? Scale);
 
+/// <summary>M7 maps: what ACE's waking and alerting read of a kind (<see cref="Bestiary.Alerting"/>).</summary>
+/// <param name="SightMetres">How near it notices a player, its own range times the server's scale.</param>
+/// <param name="HearingMetres">How near it hears its kind call, its own range (else its sight) times the server's scale.</param>
+/// <param name="Kind">Its CreatureType, or null.</param>
+/// <param name="FriendKind">Its FriendType, or null.</param>
+/// <param name="ToleranceBits">Its Tolerance bits.</param>
+/// <param name="SetupId">Its body's Setup, 0 for none.</param>
+/// <param name="BodyScale">Its scale.</param>
+public readonly record struct CreatureAlerting(float SightMetres, float HearingMetres, int? Kind, int? FriendKind, int ToleranceBits, uint SetupId, float BodyScale);
+
 /// <summary>
 /// M6 16 Q12: the numbers of one creature kind that a ground profile takes by reference (its <c>from_bestiary</c>), as plain values read from the tables (<see cref="Bestiary.TableFactsOf"/>): the profile's loader holds no table row.
 /// </summary>

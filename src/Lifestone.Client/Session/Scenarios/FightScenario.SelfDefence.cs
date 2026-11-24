@@ -18,8 +18,8 @@ namespace Lifestone.Client.Session.Scenarios;
 /// with <see cref="CombatEventKind.DefenseHit"/> or <see cref="CombatEventKind.DefenseEvaded"/>, naming the attacker; <c>Creature_Combat.cs</c> and <c>Player_Combat.cs</c> of ACE @95ef426d), and the Magic-typed chat lines a
 /// creature's spell writes to its target (<c>SpellProjectile.cs</c> 810-845: "&lt;source&gt; &lt;verb&gt; you for &lt;n&gt; points with &lt;spell&gt;." and "&lt;source&gt; casts &lt;spell&gt; and drains ...";
 /// <c>WorldObject_Magic.cs</c> 199: "You resist the spell cast by &lt;source&gt;"; 1429: "&lt;source&gt; casts &lt;spell&gt; on you"), published as <see cref="ChatReceived"/>. ACE also sets the player's CurrentAttacker
-/// (a private update carrying the attacker's guid, not decoded: <c>TODO(m3-autotarget-attacker-id)</c>), so every notice names the attacker, never gives its guid: the attacker is the nearest living creature of that name in
-/// the object table, as the auto-target resolves it (<see cref="WorldObjectTable.NearestLivingCreatureNamed"/>).</para>
+/// (a 0x02D9 the reducer stores, which the fight does not read), so the fight takes each notice's name: the attacker is the nearest living creature of that name in the object table
+/// (<see cref="WorldObjectTable.NearestLivingCreatureNamed"/>).</para>
 /// <para><b>Walking.</b> The fight walks only when no attacker can be cast at from where the player stands (out of range or no clear line, the same line rule as the pick), by the walk it already has. M6 6 B2
 /// (<c>m5-defend-walk-to</c>): the walk goes toward the nearest such attacker: a leg (<see cref="IFightWalk.BeginLegTo"/>) to the spot nearest the mage on the straight line to it (<see cref="IFightWalk.CellsOnLine"/>, the floor's
 /// room middles in those cells, <see cref="IFightWalk.FloorSpots"/>) that is within the cast range of it with a clear line, at most <see cref="MaxDefenceWalksTo"/> legs an attacker. A walk that cannot trace the line or offers no
@@ -823,6 +823,11 @@ public sealed partial class FightScenario
     /// </summary>
     private ScenarioStatus StartDefenceStep(IGameSessionView session, double clock, uint guid)
     {
+        if (_walk is not null && WalkWaitsForAction(session, clock, LegAsk.DefenceStep, "self-defence step", detail: _defenceSpotNote, guid: guid))
+        {
+            return ScenarioStatus.Running; // M6 sprint (m6-walk-after-action): the leg begins at ACE's end of her action
+        }
+
         if (_walk is null || !_walk.BeginLegTo(session, clock, in _defenceSpot, out var leg))
         {
             _log.Info(LogCategory, $"self-defence: the step for 0x{guid:X8} could not be planned ({(_walk is null ? "the fight has no walk" : _walk.Failure ?? "no leg")}); the next pick decides again ({_defenceSpotNote})");
@@ -951,6 +956,11 @@ public sealed partial class FightScenario
 
         if (who is not null && _walkToReady == guid && _walk is not null)
         {
+            if (WalkWaitsForAction(session, clock, LegAsk.DefenceWalk, "self-defence walk to a spot with a line", detail: _walkToNote, guid: guid))
+            {
+                return ScenarioStatus.Running; // M6 sprint (m6-walk-after-action): the leg begins at ACE's end of her action, the spot kept
+            }
+
             _walkToReady = 0;
             if (_walk.BeginLegTo(session, clock, in _walkToSpot, out var leg))
             {

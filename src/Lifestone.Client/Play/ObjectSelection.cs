@@ -40,6 +40,12 @@ public sealed class ObjectSelection : IDisposable
     /// <summary>True when an object is selected.</summary>
     public bool HasSelection => Selected != 0;
 
+    /// <summary>
+    /// The selection before the last change, 0 included (<c>ACCWeenieObject::prevSelectedID</c>: <c>SetSelectedObject</c> 11.6096 0x0058D110 sets it to the old id on every change, so
+    /// selecting from nothing makes it 0 and a clear keeps the cleared id). The keys "Select Previous Selection", "Give Selected Object to Target" and the keyboard searches read it.
+    /// </summary>
+    public uint Previous { get; private set; }
+
     /// <summary>Raised after the selection changed: (previous, current), 0 for none.</summary>
     public event Action<uint, uint>? Changed;
 
@@ -53,6 +59,7 @@ public sealed class ObjectSelection : IDisposable
 
         var previous = Selected;
         Selected = guid;
+        Previous = previous;
         Changed?.Invoke(previous, guid);
         return true;
     }
@@ -60,13 +67,19 @@ public sealed class ObjectSelection : IDisposable
     /// <summary>Clears the selection. Returns true when there was one.</summary>
     public bool Clear() => Select(0);
 
+    /// <summary>A new character session (the host renews the avatar set): the selection clears and <see cref="Previous"/> is forgotten too.</summary>
+    public void Reset()
+    {
+        Clear();
+        Previous = 0;
+    }
+
     /// <summary>Follows the session: the selected object delete and a teleport clear it. Dispose the selection to unsubscribe.</summary>
     public void Attach(IEventBus events)
     {
         ArgumentNullException.ThrowIfNull(events);
         _subscriptions.Add(events.Subscribe<ObjectDeleted>(OnDeleted));
         _subscriptions.Add(events.Subscribe<PlayerTeleportAnnounced>(OnTeleport));
-        _subscriptions.Add(events.Subscribe<AutoTargetRequested>(OnAutoTarget));
     }
 
     /// <inheritdoc/>
@@ -81,13 +94,4 @@ public sealed class ObjectSelection : IDisposable
     }
 
     private void OnTeleport(in PlayerTeleportAnnounced e) => Clear();
-
-    // ClientCombatSystem::AutoTarget (11.6096 0x0056C9D0): the attacker is selected, only when nothing is (the handlers' own test of ACCWeenieObject::selectedID).
-    private void OnAutoTarget(in AutoTargetRequested e)
-    {
-        if (Selected == 0 && e.Attacker != 0)
-        {
-            Select(e.Attacker);
-        }
-    }
 }

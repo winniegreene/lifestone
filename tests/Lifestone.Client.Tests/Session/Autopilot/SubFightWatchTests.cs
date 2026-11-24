@@ -145,7 +145,7 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
                 // the caster's description replaces the player's: the pack the logistics world gave her is put back, without its drinks (the scripted caster answers only its own potion stacks, and these fights are about her spells)
                 var state = made.Trip.View.State;
                 var held = state.Self.Inventory.Pack.Select(e => e.Guid).Where(g => !state.Objects.TryGet(g, out var o) || !Drinks.Any(d => (o.Name ?? string.Empty).Contains(d, StringComparison.Ordinal))).ToList();
-                rig = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, fight: fight, world: made.Trip.Vendor.R) { HitsToKill = 400, TuskerFlags = WorldObjectTable.AttackableFlag };
+                rig = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, fight: fight, world: made.Trip.Vendor.R, manaPotions: 1) { HitsToKill = 400, TuskerFlags = WorldObjectTable.AttackableFlag }; // the way out's kept Mana Potion (the owner's ruling of 2026-11-24): held, so no start trip or start buy is called for it
                 foreach (var guid in held)
                 {
                     made.Trip.Vendor.Put(guid);
@@ -212,6 +212,12 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         var h = x.W.Trip.Vendor.H;
         h.R.Reducer.OnUpdateHealth(h.R.Context, h.Header, new UpdateHealthEvent(x.Run!.Tusker, fraction));
     }
+
+    /// <summary>
+    /// Her health in a fight that is really lost (the owner's ruling of 2026-11-22: retreat on real danger only): 84, under the 50% line of 170, falling by one every second beat, never under 20. A health held level while hits land
+    /// reads as heals keeping pace, which the race read holds, so the line's incoming-beats-heal arm no longer leaves on it.
+    /// </summary>
+    private static uint Falling(ref int beat) => (uint)Math.Max(20, 84 - (beat++ / 2));
 
     /// <summary>Runs to the quest station's fight with its first bolt answered.</summary>
     private void ToTheFight(World x)
@@ -312,44 +318,33 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         Assert.Equal((0, 0), (x.Autopilot.SubFightsKept, x.Autopilot.GuardOverSubFights));
     }
 
+    /// <summary>
+    /// The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "The way out"): no mana reserve in a sub-fight either. At mana 100 (the old line was 96: Lifestone Recall 86, the station's 20% of her 426, and Drain Health Other I 10)
+    /// with her health at 55% and a tusker on her, no heal is refused for the recall and nothing leaves for mana.
+    /// </summary>
     [Fact]
-    public void The_way_outs_reserve_is_armed_in_a_sub_fight_a_heal_that_would_spend_the_recall_is_refused_and_she_leaves_by_the_recall()
+    public void A_sub_fight_keeps_no_mana_reserve_and_leaves_for_no_mana_line()
     {
         var x = Climber();
-        var arrows = new List<AutopilotTransition>();
-        x.Autopilot.StateChanged = arrows.Add;
         ToTheFight(x);
         var from = x.W.Lines.Count();
-
-        // The line is the outer loop's own sum, armed in the fight each frame as in a ground fight: Lifestone Recall needs 86 here (the station's 20% of her 426 mana, over the spell's 50), and one Drain Health Other I 10.
-        Assert.Contains(x.W.Lines, l => l.StartsWith("way out: armed: line=96 (Lifestone Recall 86 + Drain Health Other I 10)", StringComparison.Ordinal));
+        Assert.Contains(x.W.Lines, l => l.StartsWith("way out: no mana reserve (", StringComparison.Ordinal) && l.Contains("Lifestone Recall needs 86", StringComparison.Ordinal));
         Hit(x, 3);
         TuskerHealth(x, 1f);
         x.Rig.Caster.ManaRegenPerSecond = 0;
         x.Rig.Caster.StaminaRegenPerSecond = 0;
-        x.Rig.Caster.SetVitals(100, 0); // over the line by 4: a heal dearer than that spends into the reserve
+        x.Rig.Caster.SetVitals(100, 0);
         x.Rig.Caster.SetHealth(93); // 55% of 170: under the fight's emergency line
 
-        x.W.Run(x.Autopilot, a => a.State != AutopilotState.Trip, 120, _ =>
+        x.W.Run(x.Autopilot, null, 120, _ =>
         {
             Hit(x, 3);
             Pump(x);
         });
 
-        Assert.True(x.Autopilot.State == AutopilotState.Travel, $"state {x.Autopilot.State}: {Tail(x, from)}");
-        Assert.Contains(x.W.Lines.Skip(from), l => l.StartsWith("way out: the heal is refused: mana ", StringComparison.Ordinal) && l.Contains("would leave the recall unpaid (line=96 (Lifestone Recall 86 + Drain Health Other I 10))", StringComparison.Ordinal));
-        Assert.Contains(x.W.Lines.Skip(from), l => l.StartsWith("retreat: mana: decide mana=", StringComparison.Ordinal) && l.EndsWith("-> retreat (mana-line)", StringComparison.Ordinal));
-        Assert.Contains(x.W.Lines.Skip(from), l => l.StartsWith("retreat: mana: check before the recall: mana ", StringComparison.Ordinal) && l.Contains(" of 86 needed", StringComparison.Ordinal));
-        var leave = Assert.Single(x.W.Lines, l => l.StartsWith("survival: trip: leave: mana-line: mana-line at mana ", StringComparison.Ordinal));
-        Assert.Contains("(sub-fight)", leave, StringComparison.Ordinal);
-        Assert.EndsWith($"the quest station ends by name {Named}mana-line; she goes home", leave, StringComparison.Ordinal);
-        var arrow = arrows.Last();
-        Assert.Equal((AutopilotState.Trip, AutopilotState.Travel), (arrow.From, arrow.To));
-        Assert.StartsWith($"retreat: {Named}mana-line: mana-line at mana ", arrow.Why, StringComparison.Ordinal);
-        Assert.Equal(RecallHomeStation.StationName, Kinds(x.W).Last()); // by Lifestone Recall, by name
-        Assert.Equal((1, 1, 1, 0), (x.Autopilot.SubFightLeaves, x.Autopilot.SurvivalLeaves, x.Autopilot.Retreats, x.Autopilot.GuardOverSubFights));
-        Assert.DoesNotContain(x.W.Lines, GuardLine);
-        Assert.True(x.Rig.Mana >= 86, $"mana {x.Rig.Mana}: the recall is still paid when she leaves");
+        Assert.DoesNotContain(x.W.Lines.Skip(from), l => l.StartsWith("way out: the heal is refused", StringComparison.Ordinal));
+        Assert.DoesNotContain(x.W.Lines.Skip(from), l => l.StartsWith("retreat: mana:", StringComparison.Ordinal));
+        Assert.DoesNotContain(x.W.Lines.Skip(from), l => l.Contains("leave: mana-line", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -394,11 +389,12 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         x.Rig.Caster.ManaRegenPerSecond = 0;
         x.Rig.Caster.StaminaRegenPerSecond = 0;
         x.Rig.Caster.SetVitals(60, 0); // under Lifestone Recall's 86: the race has no road and the way out is gone, so the line's own arm decides
+        var beat = 0;
 
         x.W.Run(x.Autopilot, a => a.State != AutopilotState.Trip, 200, _ =>
         {
             Hit(x, 10);
-            x.Rig.Caster.SetHealth(70); // 41%: under the 50% line of the fight's own ground
+            x.Rig.Caster.SetHealth(Falling(ref beat)); // under the 50% line of the fight's own ground, and falling: real danger (the owner's ruling of 2026-11-22: a health held level reads as heals keeping pace)
             // M6 stamina dance (b): the mana is held at 60 each tick, as the health is, so the heal stays payable whatever the bolts' Mana Conversion rolls take. Before, the mana ran down from 60 with the bolts, and
             // whether the heal was still payable at the end hung on the scripted caster's one seeded roll stream (ScriptedCaster.cs:116-117): the old refill's Revitalize Self VI before this block (at 213 of 275 stamina,
             // 62 missing, under VI's top roll of 160; rule b drops it) took one roll, and without it the bolts' rolls shifted, the mana fell under the heal's cost and the retreat came as nothing-payable.
@@ -407,8 +403,8 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         });
 
         Assert.True(x.Autopilot.State == AutopilotState.Travel, $"state {x.Autopilot.State}: {Tail(x, from)}");
-        Assert.Contains(x.W.Lines.Skip(from), l => l.StartsWith("retreat: decide health=41.2% ", StringComparison.Ordinal) && l.Contains(" line=50% -> retreat (sub-fight; why incoming-beats-heal; line: " + FightOptions.DefaultGround + "'s fight.retreat_health_percent", StringComparison.Ordinal)); // the fight's own ground, not the rung's
-        var leave = Assert.Single(x.W.Lines, l => l.StartsWith("survival: trip: leave: incoming-beats-heal: incoming-beats-heal at health 70/170 under the 50% line (sub-fight)", StringComparison.Ordinal));
+        Assert.Contains(x.W.Lines.Skip(from), l => l.StartsWith("retreat: decide health=", StringComparison.Ordinal) && l.Contains(" line=50% -> retreat (sub-fight; why incoming-beats-heal; line: " + FightOptions.DefaultGround + "'s fight.retreat_health_percent", StringComparison.Ordinal)); // the fight's own ground, not the rung's
+        var leave = Assert.Single(x.W.Lines, l => l.StartsWith("survival: trip: leave: incoming-beats-heal: incoming-beats-heal at health ", StringComparison.Ordinal) && l.Contains("/170 under the 50% line (sub-fight)", StringComparison.Ordinal));
         Assert.EndsWith($"the quest station ends by name {Named}incoming-beats-heal; she goes home", leave, StringComparison.Ordinal);
         var arrow = arrows.Last();
         Assert.Equal((AutopilotState.Trip, AutopilotState.Travel), (arrow.From, arrow.To));
@@ -475,8 +471,12 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
 
     private static int Held(World x, uint wcid) => x.W.Trip.View.State.Self.Inventory.Pack.Count(e => x.W.Trip.View.State.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == wcid);
 
+    /// <summary>
+    /// The counters over a quest's hunt (<c>AutopilotScenario.SubFightTripDue</c>): a stock line under its trip line leaves the fight by name, uncounted; the trip runs from home first and the hunt is called again
+    /// after it from what she holds. The scripted trip restocks the line, as the vendor would.
+    /// </summary>
     [Fact]
-    public void A_hunt_left_for_mana_is_called_again_from_home_after_the_keepers_pass_and_what_she_holds_is_kept()
+    public void A_stock_line_under_its_trip_line_in_a_hunt_takes_her_home_for_the_trip_and_the_hunt_again_after_it()
     {
         var x = Climber();
         var arrows = new List<AutopilotTransition>();
@@ -488,46 +488,41 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
             x.W.Trip.Own("Pyreal Mote", 6353, VendorRig.MiscType, 1); // what the hunt has gained so far
         }
 
-        Hit(x, 3);
+        var ground = x.Autopilot.Ground;
+        var low = ground.Supplies.Stock.First(l => !ground.IsCarried(l.Wcid) && l.TripUnder > 0 && Held(x, l.Wcid) > 0);
+        x.W.SetHeld(low.Wcid, Math.Max(low.StopUnder, low.TripUnder - 1));
         TuskerHealth(x, 1f);
-        x.Rig.Caster.ManaRegenPerSecond = 0;
-        x.Rig.Caster.StaminaRegenPerSecond = 0;
-        x.Rig.Caster.SetVitals(100, 0);
-        x.Rig.Caster.SetHealth(93);
-        x.W.Run(x.Autopilot, a => a.State != AutopilotState.Trip, 120, _ =>
-        {
-            Hit(x, 3);
-            Pump(x);
-        });
-        Assert.True(x.Autopilot.State == AutopilotState.Travel && x.Autopilot.SubFightLeaves == 1, $"state {x.Autopilot.State}: {Tail(x, 0)}");
+        x.W.Run(x.Autopilot, a => a.State != AutopilotState.Trip, 120, _ => Pump(x));
+        Assert.True(x.Autopilot.State == AutopilotState.Travel && x.Autopilot.SubFightLeaves == 1, $"state {x.Autopilot.State}: {string.Join(" | ", x.W.Lines.TakeLast(10))}");
+        Assert.Contains(x.W.Lines, l => l.StartsWith($"autopilot quest: key={Key}: the counters say a trip is due in its fight: {low.Name}", StringComparison.Ordinal));
+        Assert.Contains(x.W.Lines, l => l.StartsWith($"autopilot quest: key={Key}: the leave of its fight (supplies) does not fail it", StringComparison.Ordinal) && l.Contains("a leave for a trip is not counted", StringComparison.Ordinal));
         var left = arrows.Count;
+        var made = x.W.Factory.Made.Count;
 
+        var restocked = false;
         x.W.Run(x.Autopilot, a => a.StopName is not null || (a.State == AutopilotState.Trip && !ReferenceEquals(x.Run, first) && x.Run is { Fight: not null }), 4000, _ =>
         {
+            if (!restocked && Kinds(x.W, made).Contains("logistics"))
+            {
+                restocked = true;
+                x.W.SetHeld(low.Wcid, LogisticsCounters.ClearOf(low));
+            }
+
             HomeBars(x);
             Pump(x);
         });
 
+        var after = Kinds(x.W, made);
         Assert.True(x.Autopilot.State == AutopilotState.Trip && !ReferenceEquals(x.Run, first), $"state {x.Autopilot.State}, stop {x.Autopilot.StopName}: {string.Join(" | ", arrows.Skip(left - 1).Select(a => $"{a.From}->{a.To}: {a.Why}"))}");
-        Assert.Contains(x.W.Lines, l => l.StartsWith($"autopilot quest: key={Key}: the leave of its fight (mana-line) does not fail it for the run, as a retreat from a ground fight goes home and back out: it is called again before she next leaves home, after the keeper's pass and her buffs; a leave for mana is not counted", StringComparison.Ordinal));
-        Assert.Contains(x.W.Lines, l => l.StartsWith($"autopilot quest: key={Key}: ", StringComparison.Ordinal) && l.Contains($"the quest {Key} again after the leave of its fight: it goes on from what she holds", StringComparison.Ordinal));
-        Assert.Equal(2, Kinds(x.W).Count(k => k == "quest")); // the same quest, called again this run
-        var after = arrows.Skip(left - 1).ToList();
-        Assert.Equal(AutopilotState.Travel, after[0].To); // the leave: Lifestone Recall
-        Assert.Equal(AutopilotState.Upkeep, after[1].To); // home: the retreat's keeper's pass
-        Assert.StartsWith("retreat: home (", after[1].Why, StringComparison.Ordinal);
-        Assert.Equal(AutopilotState.KnownState, after[2].To);
-        Assert.Equal(AutopilotState.Trip, after[^1].To); // and the quest again, from home
-        Assert.Contains("again after the leave of its fight", after[^1].Why, StringComparison.Ordinal);
-        x.W.Run(x.Autopilot, null, 3, _ => Pump(x)); // the second fight's first frames: the layer stands down over it too
-        Assert.Equal(5, Held(x, 6353)); // what the hunt gained is still hers: the step counts it (QuestStationLapseTests: a hunt-until goes on from what she holds)
-        Assert.Equal((2, 1, 1), (x.Autopilot.SubFightsKept, x.Autopilot.SubFightLeaves, x.Autopilot.Retreats));
+        Assert.True(Array.IndexOf(after, "logistics") >= 0 && Array.IndexOf(after, "logistics") < Array.LastIndexOf(after, "quest"), string.Join(",", after)); // the trip, then the quest again
+        Assert.Equal(2, Kinds(x.W).Count(k => k == "quest"));
+        Assert.Equal(5, Held(x, 6353)); // what the hunt gained is still hers
         Assert.Null(x.Autopilot.StopName);
-        Assert.DoesNotContain(x.W.Lines, l => l.Contains("given up for the run by name", StringComparison.Ordinal));
+        Assert.DoesNotContain(x.W.Lines, l => l.Contains("is set aside for one buff cycle, the ground fight's bound", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void The_second_leave_on_the_fight_line_in_a_cycle_gives_the_quest_up_for_the_run_by_name_as_a_ground_is_given_up()
+    public void The_second_leave_on_the_fight_line_in_a_cycle_sets_the_quest_aside_by_name_as_a_ground_is_given_up()
     {
         var x = Climber(OnALine(50));
         ToTheFight(x);
@@ -535,17 +530,19 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         x.Rig.Caster.ManaRegenPerSecond = 0;
         x.Rig.Caster.StaminaRegenPerSecond = 0;
 
-        // Under the 50% line of the fight's ground with the incoming over the heal she can pay, the recall unpaid: the line's own arm leaves, each time she is in the quest's fight.
+        // Under the 50% line of the fight's ground with the incoming over the heal she can pay and her health falling, the recall unpaid: the line's own arm leaves, each time she is in the quest's fight.
+        var beat = 0;
         void Beat()
         {
             if (x.Autopilot.State == AutopilotState.Trip && x.Run is { Fight: not null, FightSteps: > 4 })
             {
                 x.Rig.Caster.SetVitals(60, 0);
-                x.Rig.Caster.SetHealth(70);
+                x.Rig.Caster.SetHealth(Falling(ref beat));
                 Hit(x, 10);
             }
             else
             {
+                beat = 0;
                 HomeBars(x);
             }
 
@@ -554,19 +551,72 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
 
         x.W.Run(x.Autopilot, a => a.SubFightLeaves == 1, 400, _ => Beat());
         Assert.True(x.Autopilot.SubFightLeaves == 1, $"state {x.Autopilot.State}: {Tail(x, 0)}");
-        Assert.Contains(x.W.Lines, l => l.StartsWith($"autopilot quest: key={Key}: the leave of its fight (incoming-beats-heal) does not fail it for the run", StringComparison.Ordinal) && l.Contains("leave 1 of 1 on the fight line for this quest in cycle ", StringComparison.Ordinal));
+        Assert.Contains(x.W.Lines, l => l.StartsWith($"autopilot quest: key={Key}: the leave of its fight (incoming-beats-heal) does not fail it", StringComparison.Ordinal) && l.Contains("leave 1 of 1 on the fight line for this quest in cycle ", StringComparison.Ordinal));
         Assert.Single(x.W.Lines, l => l.StartsWith("survival: trip: leave: incoming-beats-heal: ", StringComparison.Ordinal) && l.EndsWith($"the quest station ends by name {Named}incoming-beats-heal; she goes home", StringComparison.Ordinal));
 
         x.W.Run(x.Autopilot, a => a.StopName is not null || a.SubFightLeaves == 2, 6000, _ => Beat());
         Assert.True(x.Autopilot.SubFightLeaves == 2, $"state {x.Autopilot.State}, stop {x.Autopilot.StopName}: {Tail(x, 0)}");
-        Assert.Contains(x.W.Lines, l => l.StartsWith($"autopilot quest: key={Key}: the leave 2 of its fight on the fight line in cycle ", StringComparison.Ordinal) && l.Contains("the quest is given up for the run by name, the ground fight's bound (retreat:again:<ground> at the retreat 2 from one ground in one cycle)", StringComparison.Ordinal));
+        Assert.Contains(x.W.Lines, l => l.StartsWith($"autopilot quest: key={Key}: the leave 2 of its fight on the fight line in cycle ", StringComparison.Ordinal) && l.Contains("the quest fails by name and is set aside for one buff cycle, the ground fight's bound (retreat:again:<ground> at the retreat 2 from one ground in one cycle)", StringComparison.Ordinal));
         Assert.Single(x.W.Lines, l => l.StartsWith("survival: trip: leave: incoming-beats-heal: ", StringComparison.Ordinal) && l.EndsWith($"the quest station ends by name {Named}again:incoming-beats-heal; she goes home", StringComparison.Ordinal));
 
-        // Given up: home, and the ladder goes on without the quest (its fight on the rung's ground), with no third call and no stop of the run.
+        // Set aside: home, and the ladder goes on without the quest (its fight on the rung's ground), with no third call and no stop of the run.
         x.W.Run(x.Autopilot, a => a.StopName is not null || a.State == AutopilotState.Fight, 6000, _ => Beat());
         Assert.True(x.Autopilot.State == AutopilotState.Fight && x.Autopilot.StopName is null, $"state {x.Autopilot.State}, stop {x.Autopilot.StopName}");
         Assert.Equal(2, Kinds(x.W).Count(k => k == "quest"));
         Assert.Equal((2, 2), (x.Autopilot.SubFightLeaves, x.Autopilot.Retreats));
         Assert.DoesNotContain(x.W.Lines, l => l.Contains(AutopilotScenario.RetreatAgainPrefix + x.W.Ground.Key, StringComparison.Ordinal)); // the rung's own count is untouched
+        Assert.True(x.Autopilot.HandOver.SetAside?.Any(a => a.Key == Key && a.SecondsLeft > 0) == true); // a call that gained nothing at the bound: a failure, set aside for one buff cycle
+    }
+
+    [Fact]
+    public void At_the_bound_a_hunt_that_gained_in_its_call_is_held_for_the_cycle_and_not_set_aside()
+    {
+        // Live, sprint 15 (2026-11-22 08:59:25): the Atlan wand's second leave came at 15 of 16 Pyreal Motes, gained from 5 in that call, and the quest was given up for the run.
+        var x = Climber(OnALine(50));
+        ToTheFight(x);
+        TuskerHealth(x, 1f);
+        x.Rig.Caster.ManaRegenPerSecond = 0;
+        x.Rig.Caster.StaminaRegenPerSecond = 0;
+        var gave = false;
+        var beat = 0;
+
+        void Beat()
+        {
+            if (x.Autopilot.State == AutopilotState.Trip && x.Run is { Fight: not null, FightSteps: > 4 })
+            {
+                if (x.Autopilot.SubFightLeaves == 1 && !gave)
+                {
+                    x.W.Trip.Own("Pyreal Mote", 6353, 0x80, 10); // the second call's hunt gains one mote
+                    gave = true;
+                }
+
+                x.Rig.Caster.SetVitals(60, 0);
+                x.Rig.Caster.SetHealth(Falling(ref beat));
+                Hit(x, 10);
+            }
+            else
+            {
+                beat = 0;
+                HomeBars(x);
+            }
+
+            Pump(x);
+        }
+
+        x.W.Run(x.Autopilot, a => a.SubFightLeaves == 1, 400, _ => Beat());
+        Assert.True(x.Autopilot.SubFightLeaves == 1, $"state {x.Autopilot.State}: {Tail(x, 0)}");
+
+        x.W.Run(x.Autopilot, a => a.StopName is not null || a.SubFightLeaves == 2, 6000, _ => Beat());
+        Assert.True(gave && x.Autopilot.SubFightLeaves == 2, $"gave {gave}, state {x.Autopilot.State}, stop {x.Autopilot.StopName}: {Tail(x, 0)}");
+        Assert.Contains(x.W.Lines, l => l.StartsWith($"autopilot quest: key={Key}: the leave 2 of its fight on the fight line in cycle ", StringComparison.Ordinal)
+            && l.Contains("reached the ground fight's bound with its hunt gained in this call (0 -> 1 of its hunted items held): it is held for the rest of this cycle, not set aside", StringComparison.Ordinal));
+        Assert.Single(x.W.Lines, l => l.StartsWith("survival: trip: leave: incoming-beats-heal: ", StringComparison.Ordinal) && l.EndsWith($"the quest station ends by name {Named}held:incoming-beats-heal; she goes home", StringComparison.Ordinal));
+        Assert.DoesNotContain(x.W.Lines, l => l.Contains("is set aside for one buff cycle, the ground fight's bound", StringComparison.Ordinal));
+
+        // Held, not failed: home, and the ladder goes on without it this cycle; no third call, no stop, and nothing set aside.
+        x.W.Run(x.Autopilot, a => a.StopName is not null || a.State == AutopilotState.Fight, 6000, _ => Beat());
+        Assert.True(x.Autopilot.State == AutopilotState.Fight && x.Autopilot.StopName is null, $"state {x.Autopilot.State}, stop {x.Autopilot.StopName}");
+        Assert.Equal(2, Kinds(x.W).Count(k => k == "quest"));
+        Assert.True(x.Autopilot.HandOver.SetAside?.Any(a => a.Key == Key) != true, string.Join(", ", x.Autopilot.HandOver.SetAside?.Select(a => a.Key) ?? []));
     }
 }

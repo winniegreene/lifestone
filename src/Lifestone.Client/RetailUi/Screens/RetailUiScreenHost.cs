@@ -1,5 +1,6 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.RetailUi.Core;
+using Lifestone.Client.RetailUi.Dialogs;
 using Lifestone.Client.RetailUi.Flow;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Ui;
@@ -49,6 +50,7 @@ public sealed class RetailUiScreenHost : IDisposable
         Notices = new UiNoticeRouter(manager.Services.Log);
         _context = context = new UiLoginContext(manager, session, Gm.Flow, host, retailDisconnect, charGen, liveGame, Notices, stageShell);
         _subscriptions.Add(Gm.Attach(session.Events));
+        _subscriptions.Add(session.Events.Subscribe<ChatReceived>(OnChat));
         if (startMode is { } start)
         {
             if (start == UiModes.Disconnected)
@@ -74,6 +76,9 @@ public sealed class RetailUiScreenHost : IDisposable
     /// <summary>What the screens share.</summary>
     public UiLoginContext Context => _context;
 
+    /// <summary>How many server pop-ups the host showed outside the world.</summary>
+    public int PopupsShown { get; private set; }
+
     /// <summary><c>UIFlow::Update</c>: the current screen's frame. The host calls it once a frame, after the element runtime's update.</summary>
     public void Update()
     {
@@ -97,6 +102,27 @@ public sealed class RetailUiScreenHost : IDisposable
 
         _subscriptions.Clear();
         Gm.Dispose();
+    }
+
+    // Retail shows a pop-up on whatever screen is current (Handle_Communication__PopUpString 11.6096 0x00580B90 through DialogFactory::MakeDialogInCurrentUI 0x00478810). In the world the shell's
+    // ServerPopup shows it (and replays the entry's earlier ones once built), so the host shows only the ones that arrive on another screen; the flow's next mode change resets the dialogs with the
+    // screen, as UIFlow's does. ACE sends one there only for its dat warning (DDDHandler.cs 265, show_dat_warning).
+    private void OnChat(in ChatReceived e)
+    {
+        if (e.Line.Kind != ChatKind.Popup || _disposed || Gm.Flow.CurrentScreen is GamePlayScreen)
+        {
+            return;
+        }
+
+        if (Gm.Flow.CurrentScreen is CharacterManagementScreen { EnteringWorldDialog: not 0 })
+        {
+            return; // entering the world: the game screen's ServerPopup shows the entry's earlier pop-ups when it is built
+        }
+
+        if (ServerPopup.MakeBox(_context.Manager, e.Line.Text) != 0)
+        {
+            PopupsShown++;
+        }
     }
 
     /// <summary>

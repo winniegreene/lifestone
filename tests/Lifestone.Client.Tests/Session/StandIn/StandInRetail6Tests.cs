@@ -81,6 +81,19 @@ public sealed class StandInRetail6Tests
     }
 
     [Fact]
+    public void A_scripted_popup_reaches_the_session_as_0x0004()
+    {
+        using var rig = new Rig();
+        rig.Server.SendPopup();
+        rig.Run(0.5);
+
+        Assert.Equal(1, rig.Server.PopupsSent);
+        var line = Assert.Single(Enumerable.Range(0, rig.Session.State.Chat.Count).Select(i => rig.Session.State.Chat[i]), static l => l.Kind == ChatKind.Popup);
+        Assert.Equal(StandInServer.PopupText, line.Text);
+        Assert.Contains("0004", rig.World.AnswerLog);
+    }
+
+    [Fact]
     public void An_unanswered_question_is_closed_by_a_0276_after_thirty_seconds_with_ACEs_line()
     {
         using var rig = new Rig();
@@ -159,19 +172,23 @@ public sealed class StandInRetail6Tests
     }
 
     [Fact]
-    public void An_applied_option_tells_its_readers_again_when_the_model_takes_the_words_so_the_vitals_window_can_follow()
+    public void A_set_option_is_in_the_model_at_once_so_the_vitals_window_follows_and_the_saved_block_keeps_it()
     {
         using var rig = new Rig();
         using var options = new GameOptions(rig.Session, rig.Log);
         var seen = new List<string>();
         options.Changed += o => seen.Add(o.Name);
         Assert.True(options.TrySet(PlayerOptionTable.SideBySideVitals, true));
-        Assert.Contains(PlayerOptionTable.SideBySideVitals.Name, seen); // at the Apply, the words still pending
-        Assert.False(rig.Session.State.Self.Qualities.SideBySideVitals);
-        seen.Clear();
-        rig.Run(0.5); // the tick sends the words; the stand-in takes them and the model holds them
+        Assert.Equal([PlayerOptionTable.SideBySideVitals.Name], seen); // told once, with the model already holding it: the shell's vitals window reads the model
         Assert.True(rig.Session.State.Self.Qualities.SideBySideVitals);
-        Assert.Contains(PlayerOptionTable.SideBySideVitals.Name, seen); // told again, now that the model agrees: the shell's vitals window reads the model
+        rig.Run(0.5);
+        Assert.Equal(0, rig.Server.OptionBlocks); // it waits for the block
+
+        Assert.True(options.SaveToServer(force: false));
+        rig.Run(0.5); // the stand-in stores the words; the model holds them as the server's
+        Assert.Equal(1, rig.Server.OptionBlocks);
+        Assert.True(rig.Session.State.Self.Qualities.SideBySideVitals);
+        Assert.Single(seen);
     }
 
     [Fact]

@@ -78,6 +78,22 @@ public sealed partial class AutopilotHost : Node
     private QuestTimers? _fileTimers;
     private readonly Lifestone.Client.Session.Hosting.LegFaultGuard _guard = new("AutopilotHost", LogCategory, GodotLogSink.Instance);
 
+    /// <summary>
+    /// The thinking thread (the owner, 2026-11-22; docs/thinking-thread.md): a leg's first plan is worked out there, at a low priority; while one computes the autopilot's decisions wait and the frames go on
+    /// (<see cref="_Process"/>). Its thread starts with the first plan.
+    /// </summary>
+    private readonly Lifestone.Client.Scheduling.ThinkingThread _thinking = new(GodotLogSink.Instance);
+
+    /// <summary>
+    /// The most the game thread waits after the autopilot's frame for the plans it handed over, in milliseconds: a plan back by then is taken up in the next frame with no stand; a slower one stands the body and the
+    /// decisions wait for it with the frames going on. Half of the 60 Hz frame (16.7 ms), so a frame that waits stays a frame. Not retail: Lifestone's own.
+    /// </summary>
+    public const double ThinkingWaitMilliseconds = 8.0;
+
+    private long _holdStarted; // the thinking thread: when the decisions began to wait (Stopwatch ticks), 0 while they do not
+    private int _holdFrames;
+    private string? _holdJob;
+
     /// <summary>The logic the node ticks (the checks read its mode).</summary>
     public AutopilotHostLogic Logic => _logic;
 
@@ -117,6 +133,9 @@ public sealed partial class AutopilotHost : Node
         }
 
         var store = new UserDataCheckpointStore(ProjectSettings.GlobalizePath("user://autopilot/" + AutopilotHostOptions.CheckpointFileName(plan.Character)));
+        Lifestone.Client.Session.Mage.LootTableStore.Use(new LootTableFolder(System.IO.Path.Combine(Lifestone.Game.Diagnostics.ScreenshotWriter.RepositoryRoot, Lifestone.Client.Session.Mage.LootTableStore.Directory))); // the fight's loot rule reads the ground tables (docs/loot-table.md)
+        // M7 slice S4 (docs/instructions.md section 5): the character's order book beside her checkpoint, its path made absolute here on the game thread (the book's own thread never asks Godot).
+        var book = new OrderBookFile(ProjectSettings.GlobalizePath("user://autopilot/" + AutopilotHostOptions.OrderBookFileName(plan.Character)));
         var node = new AutopilotHost { Name = "AutopilotHost" };
         node._loadsNeeded = true;
         node._kit = null;
@@ -135,7 +154,7 @@ public sealed partial class AutopilotHost : Node
         var questFile = ProjectSettings.GlobalizePath("user://" + QuestTimers.FileName(plan.Character));
         var jobs = AutopilotJobSource.For(logic, options.Job, () => host.Session, () => node.TimersNow(plan.Character, questFile), TimeProvider.System, GodotLogSink.Instance);
         node._steerTimers = () => node.TimersNow(plan.Character, questFile);
-        node.Setup(host, ui, logic, hostOptions, AutopilotHostLogic.RequiredCharacter(options), options.Errors.Count == 0 && hostOptions.Errors.Count == 0, jobs);
+        node.Setup(host, ui, logic, hostOptions, AutopilotHostLogic.RequiredCharacter(options), options.Errors.Count == 0 && hostOptions.Errors.Count == 0, jobs, book, plan.Character);
         (node._jobOptions, node._plan, node._dats, node._mode, node._services, node._arguments, node._account, node._store) = (options, plan, dats, mode, services, arguments, host.Options.Account, store);
         if (levelUp)
         {
@@ -154,7 +173,10 @@ public sealed partial class AutopilotHost : Node
             "autopilot host installed: the dial is off; /auto and /stop in the chat are its controls (M5 7 D145; Num Lock no longer is), and the tools panel (F7) has an Autopilot button (a placeholder retail never had); the first /auto reads the spell table and the den's rooms on workers",
             ("options", options.ToString()),
             ("hand_off", hostOptions.ToString()),
-            ("checkpoint", store.Describe));
+            ("checkpoint", store.Describe),
+            ("orders_book", book.Describe),
+            ("orders_book_held", node._bookFile is not null), // M7 slice S4 (the review): false when another client of this character holds the book (said once in the log and the chat)
+            ("desk_closed", node._orders?.DeskClosed ?? "no")); // M7 slice S4 (the review): why a book's desk items wait held:desk-closed in this run (no desk, or no command orders)
         return node;
     }
 
@@ -176,8 +198,14 @@ public sealed partial class AutopilotHost : Node
         return node;
     }
 
-    private void Setup(SessionHost host, RetailUiLayer? ui, AutopilotHostLogic logic, AutopilotHostOptions hostOptions, string? requiredCharacter, bool enabled, AutopilotJobSource jobs)
+    /// <summary>
+    /// The host's wiring, shared by the play host and the play checks. M7 slice S4: <paramref name="book"/> is the character's order book (the play host's; null for the play checks, which run with none), which the runner reads at
+    /// its construction and writes on change, and <paramref name="bookCharacter"/> the name it must carry (the plan's character, the checkpoint stem's).
+    /// </summary>
+    private void Setup(SessionHost host, RetailUiLayer? ui, AutopilotHostLogic logic, AutopilotHostOptions hostOptions, string? requiredCharacter, bool enabled, AutopilotJobSource jobs, OrderBookFile? book = null, string? bookCharacter = null)
     {
+        // M7 slice S4: this process's boot, first and with or without a desk (it was the desk's alone, set only with a steer folder): the order book records it, and the desk stamps it on the picture and the events.
+        _steerClientStarted = DateTimeOffset.UtcNow;
         ProcessPriority = 60; // after the session host (-900), play mode (-800), the retail UI and the re-buff driver (50): it reads what they did this frame
         _host = host;
         _ui = ui;
@@ -190,8 +218,9 @@ public sealed partial class AutopilotHost : Node
         _startByOption = enabled && hostOptions.StartAtLogin;
         _unattendedRun = _startByOption;
         SetupStopFile(hostOptions);
-        SetupOrders(logic);
+        SetupOrders(logic, book, bookCharacter);
         SetupSteer(hostOptions);
+        TellStartPending(); // M7 slice S4 (the review): an unattended start is pending from the setup on
         _closeGate = new WindowCloseGate(() => _logic.Mode, why => _logic.Stop(why), message => Log.Info(LogCategory, message));
         host.CloseDeferral = () => _closeGate.Request() == CloseDecision.Wait; // M5 7 F18: a window close during a run recalls home first (SessionHost._Notification)
         if (hostOptions.HasHandOff)
@@ -231,10 +260,12 @@ public sealed partial class AutopilotHost : Node
         using var framePhase = Lifestone.Game.Diagnostics.FramePhases.Autopilot(); // M6 16 Eperf2: this call's share of a long frame
         if (_closeGate.Tick(delta))
         {
+            FlushBook(); // M7 slice S4: the order book's last state lands before the quit (Godot's exit order is not verified, so it does not wait for _ExitTree)
             _host.QuitGame("the window was closed during an autopilot run, which has ended or timed out"); // M5 7 F18
             return;
         }
 
+        _thinking.Pump(); // the thinking thread: the game-thread part of each job that ended (the walk map back to the game)
         if (_host.Session is not { } session)
         {
             return;
@@ -246,9 +277,19 @@ public sealed partial class AutopilotHost : Node
             return;
         }
 
+        if (_thinking.Computing)
+        {
+            // The thinking thread: a plan computes there over the walk map and the room graphs, so nothing of the autopilot runs (it would touch them): its decisions wait, as they waited through the plan's
+            // frame before (the owner, 2026-11-22), while this frame and the next are drawn, the network read and the physics stepped. The body stands (the plan's own slow rule).
+            HoldForThinking();
+            return;
+        }
+
+        EndHoldForThinking();
         try
         {
             WireShell(_ui, new DialControls(() => StopHere(), Auto, task => RunTask(task), ChatOrder), PressButton, _logic, ref _wiredScreen, new MenuWiring(_jobs, ChooseFromMenu, StopFromMenu));
+            ShowBookNote();
             RefreshJobs(session, force: false);
             if (_loads is { } loads && _kit is null)
             {
@@ -277,6 +318,7 @@ public sealed partial class AutopilotHost : Node
             TickSteer(session, delta);
             _handOff?.Tick(delta, _logic);
             _logic.Tick(session, PortalSpaceSetup.Now());
+            TellStartPending(); // M7 slice S4 (the review): what this frame left of an unattended start (pressed, waiting for the kit, run, refused or given up)
             _orders?.Tick(); // the command registry: after the dial, it reads what the dial did this frame (a safe point, a taken order, an end)
             if (_drill is { Finished: false } drill)
             {
@@ -290,11 +332,42 @@ public sealed partial class AutopilotHost : Node
         {
             // As the re-buff driver: reported once, the dial is stopped for this run and the game keeps running (the logic's scenario is released).
             _guard.Catch("_Process", e);
+            FlushBook(); // M7 slice S4: the order book's last state lands before the dial is released (guarded: a second throw cannot skip the disposal)
             _logic.Dispose(); // D145: it unlocks the movement keys too
             Log.Error(LogCategory, "autopilot: the autopilot is stopped for this run after the fault above (the game keeps running)");
             ShowChat(_ui, "Lifestone: the autopilot stopped after a fault (see the log); the controls are yours.");
             BeginFaultEnd("the host faulted");
         }
+        finally
+        {
+            _thinking.Start(ThinkingWaitMilliseconds); // after the autopilot's frame, never in it: the plans it queued go to the thinking thread (a short one is back before the next frame)
+        }
+    }
+
+    /// <summary>The thinking thread: a frame whose decisions wait for it (the first names the job).</summary>
+    private void HoldForThinking()
+    {
+        if (_holdStarted == 0)
+        {
+            _holdStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            _holdFrames = 0;
+            _holdJob = _thinking.Oldest?.Name;
+        }
+
+        _holdFrames++;
+    }
+
+    /// <summary>The thinking thread: the wait is over; one line with its length and the frames drawn meanwhile (the proof that the plan held no frame).</summary>
+    private void EndHoldForThinking()
+    {
+        if (_holdStarted == 0)
+        {
+            return;
+        }
+
+        var ms = System.Diagnostics.Stopwatch.GetElapsedTime(_holdStarted).TotalMilliseconds;
+        _holdStarted = 0;
+        Log.Info(LogCategory, "autopilot: the decisions waited for the thinking thread; the frames went on", ("ms", ms), ("frames", _holdFrames), ("job", _holdJob ?? "unknown"), ("stats", _thinking.StatsLine()));
     }
 
     /// <summary>M5 7 G3: the panels a person would keep open by the dial's state (<see cref="AutopilotPanelDirector"/>), over the play screen's panel host; nothing without a game screen.</summary>
@@ -313,22 +386,6 @@ public sealed partial class AutopilotHost : Node
         }
 
         var running = _logic.Mode is AutopilotMode.Running or AutopilotMode.Stopping;
-        _levelWatch.Tick(running, session.State.Self.Qualities, session.XpTable?.CharacterLevelXpList, now); // M6 hero video: a near level-up shows on the attributes page
-        if (_levelWatch.WantsPage && _look is not { Busy: true })
-        {
-            if (!host.IsOpen || host.CurrentPanel != AutopilotPanelDirector.AttributesPanel)
-            {
-                var surface = new PlayPanelSurface(host);
-                if (!surface.Open(AutopilotPanelDirector.AttributesPanel) && !_levelPageRefusedLogged)
-                {
-                    _levelPageRefusedLogged = true;
-                    Log.Warn(LogCategory, "level-up watch: the attributes page did not open");
-                }
-            }
-
-            return; // the look and the director wait
-        }
-
         _look?.Tick(running, session.State, id => session.Spell(id)?.Name, now); // --video-cantrip-look (videos only): a look holds the panels while it runs
         if (_look is { Busy: true })
         {
@@ -345,10 +402,6 @@ public sealed partial class AutopilotHost : Node
         : null;
 
     private CantripLook? _look;
-
-    private readonly LevelUpWatch _levelWatch = new(line => Log.Info(LogCategory, line));
-
-    private bool _levelPageRefusedLogged;
 
     /// <summary>The panel host and its examine window as the cantrip look's surface: the examine is the inventory page's own (a person's examine, <see cref="ActionSource.Ui"/>).</summary>
     private sealed class PlayLookSurface(GamePanelHost host) : ICantripLookSurface
@@ -382,8 +435,11 @@ public sealed partial class AutopilotHost : Node
     public override void _ExitTree()
     {
         CloseSteer();
+        FlushBook(); // M7 slice S4: after the desk's last picture, before the dial is released
+        CloseBook();
         _logic?.Dispose();
         _kit?.Dispose();
+        _thinking.Dispose();
     }
 
     /// <summary>
@@ -658,7 +714,7 @@ public sealed partial class AutopilotHost : Node
     {
         KitLoads? loads = null;
         var plan = _plan!;
-        loads = new KitLoads(_dats!, plan, ground, () => _kit = new AutopilotKit(plan, () => _host.Session, _mode!, _services!, _dats!, _arguments!, _account, _jobOptions!, ground, loads!, _store!, scenario => OnScenario(scenario)), spells);
+        loads = new KitLoads(_dats!, plan, ground, () => _kit = new AutopilotKit(plan, () => _host.Session, _mode!, _services!, _dats!, _arguments!, _account, _jobOptions!, ground, loads!, _store!, scenario => OnScenario(scenario), _thinking), spells);
         return loads;
     }
 
@@ -710,6 +766,7 @@ public sealed partial class AutopilotHost : Node
             return false;
         };
 
+        screen.AutopilotHud?.Wire(new AutopilotHudFeed(logic, () => SessionHost.Instance?.Session)); // the HUD down the left of the screen (docs/session.md section 212)
         if (screen.Inspector is { } inspector)
         {
             inspector.Autopilot = logic;
@@ -819,7 +876,7 @@ internal sealed class KitLoads(DatSet dats, JourneyPlan plan, HuntingGround grou
         }
         else if (plan.Ground == StationWhere.Den)
         {
-            _den = Task.Factory.StartNew(() => GroundRooms.Load(dats, ground), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default); // a next rung's dungeon: its rooms, the table already read
+            _den = Lifestone.Client.Scheduling.LowPriorityWork.Run("rung-rooms", () => GroundRooms.Load(dats, ground)); // a next rung's dungeon: its rooms, the table already read (under the game's threads: docs/thinking-thread.md)
         }
     }
 
@@ -851,13 +908,14 @@ internal sealed class AutopilotKit : IDisposable
     private readonly KitLoads _loads;
     private readonly IAutopilotCheckpointStore _store;
     private readonly Action<AutopilotScenario>? _onCreated;
+    private readonly Lifestone.Client.Scheduling.ThinkingThread? _thinking;
     private GodotJourneyRunnerHost? _runners;
     private int _ownReconnects;
 
-    /// <summary>A kit over the loaded spell table and den.</summary>
-    public AutopilotKit(JourneyPlan plan, Func<GameSession?> session, PlayMode mode, GameServices services, DatSet dats, IReadOnlyList<string> arguments, string? account, AutopilotOptions options, HuntingGround ground, KitLoads loads, IAutopilotCheckpointStore store, Action<AutopilotScenario>? onCreated)
+    /// <summary>A kit over the loaded spell table and den; <paramref name="thinking"/> is the host's thinking thread (the legs' first plans), held by the host while it computes.</summary>
+    public AutopilotKit(JourneyPlan plan, Func<GameSession?> session, PlayMode mode, GameServices services, DatSet dats, IReadOnlyList<string> arguments, string? account, AutopilotOptions options, HuntingGround ground, KitLoads loads, IAutopilotCheckpointStore store, Action<AutopilotScenario>? onCreated, Lifestone.Client.Scheduling.ThinkingThread? thinking = null)
     {
-        (_plan, _session, _mode, _services, _dats, _arguments, _account, _options, _ground, _loads, _store, _onCreated) = (plan, session, mode, services, dats, arguments, account, options, ground, loads, store, onCreated);
+        (_plan, _session, _mode, _services, _dats, _arguments, _account, _options, _ground, _loads, _store, _onCreated, _thinking) = (plan, session, mode, services, dats, arguments, account, options, ground, loads, store, onCreated, thinking);
     }
 
     /// <summary>The runner host of the scenario made last (its streamer stats), or null.</summary>
@@ -875,7 +933,7 @@ internal sealed class AutopilotKit : IDisposable
         ArgumentNullException.ThrowIfNull(carry);
         var game = _session() ?? throw new InvalidOperationException("the autopilot needs the game session");
         _runners?.Dispose();
-        var (factory, context, runners) = JourneyLegRunner.BuildParts(_plan, game, _loads.Spells, _arguments, _dats, _account, _mode, _services, _loads.Den, _ground, observer: null, windows: null);
+        var (factory, context, runners) = JourneyLegRunner.BuildParts(_plan, game, _loads.Spells, _arguments, _dats, _account, _mode, _services, _loads.Den, _ground, observer: null, windows: null, thinking: _thinking);
         _runners = runners;
         Context = context;
         var session = new OwnTryCountingSession(new GameSessionAutopilotSession(game, _plan.Character, owner => _mode.Flow.HoldAutoEnter(owner)), () => game.Reconnects, tries => _ownReconnects += tries);

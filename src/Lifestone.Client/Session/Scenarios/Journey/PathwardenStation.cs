@@ -64,7 +64,7 @@ public sealed class PathwardenRun : StationLeg
         var all = planned.Aggregate(coverage, (a, c) => a | c);
         foreach (var w in WornNow())
         {
-            if ((w.Coverage & all) != 0 && !_questWcids.Contains(w.Wcid) && S.State.Objects.TryGet(w.Guid, out var o) && o.Weenie.Burden is { } b)
+            if ((w.Coverage & all) != 0 && !_questWcids.Contains(w.Wcid) && HeldFromDrop(w.Guid) is null && S.State.Objects.TryGet(w.Guid, out var o) && o.Weenie.Burden is { } b)
             {
                 shed += b;
             }
@@ -91,6 +91,9 @@ public sealed class PathwardenRun : StationLeg
         _quest = quest;
         PieceCount = quest.Steps.Count(s => s.Kind == QuestStepKind.PickUp);
     }
+
+    /// <summary>The quest file's block the run reads as the armour form: <see cref="ArmourSet.Block"/>; a test sets <see cref="ArmourSet.PlateOffBlock"/> to run the plate form the file keeps off.</summary>
+    internal string ArmourBlock { get; init; } = ArmourSet.Block;
 
     /// <summary>The quest's timers for the character: the completion is recorded here.</summary>
     public QuestTimers Timers => Context.QuestTimersInUse;
@@ -242,7 +245,7 @@ public sealed class PathwardenRun : StationLeg
         // M6 item 14 (the owner: armour instead of the robe): the quest file's armour block. The forecast (ArmourForm.Choose on the burden, the worn pieces the set replaces and the Strength, raw and now) is logged with its numbers; the state
         // decides: the set's pieces, in its order, then the quest's other pieces (the trinket), each lifted and worn before the next (the hauberk's Strength line raises the capacity for the rest). A first piece ACE would not let her lift
         // is the named fallback: the quest's own pieces (the robe form), as before this item.
-        var armour = ArmourSet.Of(_quest.Key);
+        var armour = ArmourSet.OfBlock(_quest.Key, ArmourBlock);
         _ = ChooseForm(armour);
         if (armour is not null)
         {
@@ -397,7 +400,7 @@ public sealed class PathwardenRun : StationLeg
 
         // M6 0 lead (live probe 3: the climber stood at 164% of a Strength-10 capacity, the Academy Coat 600 and the starter boots 420 among it): the shed. Clothing the quest's pieces replaced
         // is dropped: every piece the wear plan took off, and every piece of clothing in the pack whose coverage overlaps a quest piece now worn (it cannot be worn beside it, ACE
-        // Creature_Equipment.cs:50-58, 93-101 @95ef426d). Check (in the pack, not worn, not a quest piece), act (Drop, GameAction 0x001B), check (no longer in the pack).
+        // Creature_Equipment.cs:50-58, 93-101 @95ef426d). Check (in the pack, not worn, not a quest piece, no pin or keep holds it: ShedOne), act (Drop, GameAction 0x001B), check (no longer in the pack).
         Stage = "shed";
         var questCoverage = WornNow().Where(w => questWcids.Contains(w.Wcid)).Aggregate(0u, (a, w) => a | w.Coverage);
         var shed = _takenOff.Where(g => !IsEquipped(g)).ToList();
@@ -454,7 +457,15 @@ public sealed class PathwardenRun : StationLeg
     {
         var wcid = piece.Wcid!.Value;
         _wearLeftOff = false;
-        var plan = PathwardenWear.Plan(guid, WornNow(), PathwardenWear.CoverageOf(S.State, guid), S.State.Objects.TryGet(guid, out var held) ? held.Weenie.ValidLocations ?? 0u : 0u, questWcids);
+        var plan = PathwardenWear.Plan(guid, WornNow(), PathwardenWear.CoverageOf(S.State, guid), S.State.Objects.TryGet(guid, out var held) ? held.Weenie.ValidLocations ?? 0u : 0u, questWcids, Quartermaster.Wardrobe.For(S.State).IsPinned);
+        if (plan.Blocker is { } pinned && plan.Pinned.Contains(pinned))
+        {
+            BlockedCount++;
+            _wearLeftOff = true;
+            Warn("wear", $"{piece.Name} ({wcid}) is left in the pack: {pinned.Name} (guid 0x{pinned.Guid:X8}, wcid {pinned.Wcid}) is pinned (policy): never taken off", guid); // docs/instructions.md section 4, "Pins and keeps"
+            yield break;
+        }
+
         if (plan.Blocker is { } blocker)
         {
             BlockedCount++;
@@ -528,7 +539,12 @@ public sealed class PathwardenRun : StationLeg
         }
     }
 
-    /// <summary>The drop of one piece the quest's pieces replaced: check (in the pack, not worn), act (Drop, GameAction 0x001B), check (no longer in the pack).</summary>
+    /// <summary>Why a pin or a keep holds the piece from the drop for room (<c>pin 0x&lt;guid&gt;</c>, or the keep's reason), worn or not; null when neither names it (docs/instructions.md section 4, "Pins and keeps").</summary>
+    private string? HeldFromDrop(uint g) =>
+        Quartermaster.Wardrobe.For(S.State).IsPinned(g) ? string.Create(CultureInfo.InvariantCulture, $"pin 0x{g:X8}")
+        : S.State.Objects.TryGet(g, out var o) ? Quartermaster.OrderKeeps.For(S.State).ReasonOf(o.Weenie.WeenieClassId) : null;
+
+    /// <summary>The drop of one piece the quest's pieces replaced: check (in the pack, not worn, no pin or keep holds it), act (Drop, GameAction 0x001B), check (no longer in the pack).</summary>
     private IEnumerable<ActionHandle?> ShedOne(uint g, string why)
     {
         var name = S.State.Objects.TryGet(g, out var so) ? so.Name : "?";
@@ -536,6 +552,12 @@ public sealed class PathwardenRun : StationLeg
         if (IsEquipped(g) || !S.State.Self.Inventory.Pack.Any(e => e.Guid == g))
         {
             Log($"shed: {name} (0x{g:X8}) is worn or not in the pack: kept");
+            yield break;
+        }
+
+        if (HeldFromDrop(g) is { } held)
+        {
+            Warn("shed", $"{name} (0x{g:X8}) is kept by an order ({held}): held from the drop for room (shed-held), burden {burden} stays", g);
             yield break;
         }
 
@@ -609,7 +631,7 @@ public sealed class PathwardenRun : StationLeg
     private IEnumerable<ActionHandle?> BotFirst()
     {
         var (raw, now) = StrengthRead();
-        var plan = ArmourForm.BotFirst(ArmourSet.Of(_quest.Key), Context.Facts.BuffBotOn?.Invoke() == true, raw, now);
+        var plan = ArmourForm.BotFirst(ArmourSet.OfBlock(_quest.Key, ArmourBlock), Context.Facts.BuffBotOn?.Invoke() == true, raw, now);
         BotFirstField = plan.Field;
         Log(plan.Why);
         if (plan.Kind != BotFirstKind.Stop)
@@ -648,8 +670,8 @@ public sealed class PathwardenRun : StationLeg
         {
             HashSet<uint> own = [.. armour.Pieces.Select(p => p.Wcid), .. armour.InsteadOf];
             var first = PathwardenWear.ShedFirst(HeldNow(), armour.Coverage, own);
-            shed = first.Sum(h => h.Burden);
-            Log($"forecast: the shed before the first lift: {(first.Count == 0 ? "nothing" : string.Join(", ", first.Select(h => $"{h.Name} ({(h.Worn ? "worn" : "in the pack")}, burden {h.Burden})")))}: {shed} in all");
+            shed = first.Where(h => HeldFromDrop(h.Guid) is null).Sum(h => h.Burden); // a pinned or kept piece stays: its burden is not freed
+            Log($"forecast: the shed before the first lift: {(first.Count == 0 ? "nothing" : string.Join(", ", first.Select(h => $"{h.Name} ({(h.Worn ? "worn" : "in the pack")}, burden {h.Burden}{(HeldFromDrop(h.Guid) is { } held ? ", held: " + held : string.Empty)})")))}: {shed} in all");
         }
 
         var choice = ArmourForm.Choose(armour, load.Burden, shed, raw, now);
@@ -689,7 +711,8 @@ public sealed class PathwardenRun : StationLeg
     }
 
     /// <summary>
-    /// The armour form's pick-ups: the worn pieces the set replaces are taken off and dropped first (the Academy Coat and the starter boots: their burden is what lets a Strength of 10 lift the hauberk under ACE's limit), then each piece in the
+    /// The armour form's pick-ups: the worn pieces the set replaces are taken off and dropped first (the Academy Coat and the starter boots: their burden is what lets a Strength of 10 lift the hauberk under ACE's limit; a pinned or kept
+    /// piece is held from the drop, <see cref="ShedOne"/>), then each piece in the
     /// set's order is lifted and worn before the next: check before (it is in the chest; the burden, its own burden and ACE's limit of <see cref="ArmourForm.LiftLimit"/> x the capacity now, waited for once when the capacity trails the last
     /// wield), act (PickUp, Wield), check after (in the pack, then worn; the load logged). A piece ACE would not let her lift is left in the chest by name and counted <see cref="BlockedCount"/>; the done check then fails the station by name.
     /// </summary>
@@ -698,6 +721,12 @@ public sealed class PathwardenRun : StationLeg
         Stage = "shed-first";
         foreach (var surplus in PathwardenWear.ShedFirst(HeldNow(), armour.Coverage, _questWcids))
         {
+            if (surplus.Worn && Quartermaster.Wardrobe.For(S.State).IsPinned(surplus.Guid))
+            {
+                Warn("shed", $"{surplus.Name} (0x{surplus.Guid:X8}) is pinned (policy): never taken off, so it is not shed; the set's piece it covers is left in the pack", surplus.Guid); // docs/instructions.md section 4, "Pins and keeps"
+                continue;
+            }
+
             if (surplus.Worn)
             {
                 var worn = WornNow().FirstOrDefault(w => w.Guid == surplus.Guid);
@@ -711,6 +740,11 @@ public sealed class PathwardenRun : StationLeg
             {
                 var before = LootContext.Of(S.State).Burden;
                 foreach (var h in ShedOne(surplus.Guid, $"replaced by the armour set (coverage 0x{armour.Coverage:X}), {(surplus.Worn ? "taken off" : "in the pack")}, dropped before the first piece is lifted")) { yield return h; }
+
+                if (HeldFromDrop(surplus.Guid) is not null)
+                {
+                    continue; // held by name in ShedOne: no drop, so no burden to wait for
+                }
 
                 foreach (var h in BurdenSettles(before, lighter: true, $"the drop of {surplus.Name}")) { yield return h; }
 
@@ -1071,8 +1105,12 @@ public static class PathwardenWear
     /// <summary>What to do before wearing a piece.</summary>
     /// <param name="Coverage">The piece's own ClothingPriority (0 for jewellery).</param>
     /// <param name="TakeOff">Worn pieces in the way that are not the quest's: to be taken off into the pack first.</param>
-    /// <param name="Blocker">A worn piece of the quest's own in the way (the piece is then left in the pack), or null.</param>
-    public sealed record WearPlan(uint Coverage, IReadOnlyList<WornPiece> TakeOff, WornPiece? Blocker);
+    /// <param name="Blocker">A worn piece in the way that does not come off: the quest's own, else the first pinned one (the piece is then left in the pack), or null.</param>
+    public sealed record WearPlan(uint Coverage, IReadOnlyList<WornPiece> TakeOff, WornPiece? Blocker)
+    {
+        /// <summary>The pinned pieces in the way, in the worn set's order (docs/instructions.md section 4, "Pins and keeps"): never in <see cref="TakeOff"/>; a person's own wear takes them off, named.</summary>
+        public IReadOnlyList<WornPiece> Pinned { get; init; } = [];
+    }
 
     /// <summary>A piece she holds, worn or in the main pack, as the shed reads it.</summary>
     /// <param name="Guid">Its object id.</param>
@@ -1098,6 +1136,25 @@ public static class PathwardenWear
         return [.. held.Where(h => (h.Coverage & coverage) != 0 && !questWcids.Contains(h.Wcid)).OrderByDescending(h => h.Worn)]; // the worn ones first: each is taken off, then dropped
     }
 
+    /// <summary>
+    /// M7 S5 (moved from the quest step leg, no change of behaviour): everything worn now, for <see cref="Plan"/>: each equipped entry with its weenie class, its name (<c>?</c> when the object table lacks it or it has none), its
+    /// location and its coverage (the entry's priority, else the header's, else 0). One read for the quest station's wear and an errand order's check before.
+    /// </summary>
+    /// <param name="state">The game state.</param>
+    public static List<WornPiece> WornOf(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var list = new List<WornPiece>();
+        foreach (var e in state.Self.Inventory.Equipped)
+        {
+            list.Add(state.Objects.TryGet(e.Guid, out var o)
+                ? new WornPiece(e.Guid, o.Weenie.WeenieClassId, o.Name ?? "?", e.Location, e.Priority != 0 ? e.Priority : o.Weenie.Priority ?? 0)
+                : new WornPiece(e.Guid, 0, "?", e.Location, e.Priority));
+        }
+
+        return list;
+    }
+
     /// <summary>The piece's ClothingPriority from the object model (0 when the header carries none or the object is unknown).</summary>
     public static uint CoverageOf(GameState state, uint guid)
     {
@@ -1107,22 +1164,30 @@ public static class PathwardenWear
 
     /// <summary>
     /// The plan to wear <paramref name="item"/> (coverage <paramref name="coverage"/>, valid locations <paramref name="valid"/>) with <paramref name="worn"/> on: a worn piece whose coverage overlaps (for a piece with coverage), or
-    /// whose location overlaps the valid locations (for a piece with none), is in the way; one whose weenie class is in <paramref name="questWcids"/> is the blocker, the others are taken off.
+    /// whose location overlaps the location the wield will use (for a piece with none), is in the way; one whose weenie class is in <paramref name="questWcids"/> is the blocker, a pinned one is kept on
+    /// (<see cref="WearPlan.Pinned"/>, the blocker when no quest piece is), the others are taken off.
+    /// <para>The side: for a ring or a bracelet (both sides of the pair valid) only the side the wield will use is in the way, by the wield's one rule (<see cref="WieldSlotChoice.Pick"/>): the right if free, else the left if free,
+    /// else the side not pinned, else the right. So one ring's wear takes off one ring, never both.</para>
     /// </summary>
-    public static WearPlan Plan(uint item, IReadOnlyCollection<WornPiece> worn, uint coverage, uint valid, ISet<uint> questWcids)
+    /// <param name="item">The piece to wear.</param>
+    /// <param name="worn">The pieces worn now.</param>
+    /// <param name="coverage">Its coverage, or 0.</param>
+    /// <param name="valid">Its valid locations.</param>
+    /// <param name="questWcids">The quest's own pieces: a blocker, never taken off.</param>
+    /// <param name="pinned">True for a pinned worn piece, or null: none.</param>
+    public static WearPlan Plan(uint item, IReadOnlyCollection<WornPiece> worn, uint coverage, uint valid, ISet<uint> questWcids, Func<uint, bool>? pinned = null)
     {
         ArgumentNullException.ThrowIfNull(worn);
         ArgumentNullException.ThrowIfNull(questWcids);
+        bool IsPinned(WornPiece w) => pinned?.Invoke(w.Guid) == true;
+        var others = worn.Where(w => w.Guid != item).ToList();
+        var at = coverage != 0 ? valid : WieldSlotChoice.Pick(valid, side => others.Any(w => (w.Location & side) != 0), others.Where(IsPinned).Aggregate(0u, (m, w) => m | w.Location));
         var takeOff = new List<WornPiece>();
+        var kept = new List<WornPiece>();
         WornPiece? blocker = null;
-        foreach (var w in worn)
+        foreach (var w in others)
         {
-            if (w.Guid == item)
-            {
-                continue;
-            }
-
-            var inTheWay = coverage != 0 ? (w.Coverage & coverage) != 0 : (w.Location & valid) != 0;
+            var inTheWay = coverage != 0 ? (w.Coverage & coverage) != 0 : (w.Location & at) != 0;
             if (!inTheWay)
             {
                 continue;
@@ -1132,12 +1197,16 @@ public static class PathwardenWear
             {
                 blocker ??= w;
             }
+            else if (IsPinned(w))
+            {
+                kept.Add(w);
+            }
             else
             {
                 takeOff.Add(w);
             }
         }
 
-        return new WearPlan(coverage, takeOff, blocker);
+        return new WearPlan(coverage, takeOff, blocker ?? kept.FirstOrDefault()) { Pinned = kept };
     }
 }

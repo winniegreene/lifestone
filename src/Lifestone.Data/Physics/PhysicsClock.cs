@@ -21,7 +21,7 @@ public sealed class PhysicsClock
     }
 
     /// <summary>When physics last ran (or when the clock was last reset), in the host's seconds.</summary>
-    public double LastUpdate { get; private set; }
+    public double LastUpdate { get; internal set; }
 
     /// <summary>
     /// The frame's gate: true when physics runs now, which moves <see cref="LastUpdate"/> to <paramref name="now"/>.

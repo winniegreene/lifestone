@@ -1,4 +1,6 @@
+using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.RetailUi.Widgets;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Ui;
 
 namespace Lifestone.Client.RetailUi.Panels;
@@ -46,6 +48,16 @@ public sealed partial class GamePaperDoll
     {
         var (empty, worn) = SlotTips[index];
         return name is null ? empty : $"{name} ({(worn ? "worn" : "wielded")})\nDouble-click to {(worn ? "take off" : "unwield")}";
+    }
+
+    /// <summary>
+    /// The item's name in its slot's tooltip: <c>ACCWeenieObject::GetObjectNameWide(item, NAME_APPROPRIATE)</c> (11.6096 0x0058F8E0), <see cref="RetailObjectName.Appropriate(Session.Contracts.WorldObject, int, Func{uint, string?}?)"/>:
+    /// the plural for a stack, the material in front, an admin '+' dropped.
+    /// </summary>
+    private string SlotName(WorldObject obj)
+    {
+        var stack = _context.Session.State.Self.Inventory.TryGetStack(obj.Guid, out var size, out _) ? (int)size : obj.ItemFields().StackSize;
+        return RetailObjectName.Appropriate(obj, stack, _context.Manager.Services.MaterialName);
     }
 
     /// <summary><c>UpdateItemSlotTooltip</c>: the slot cell's tooltip for what it shows now.</summary>

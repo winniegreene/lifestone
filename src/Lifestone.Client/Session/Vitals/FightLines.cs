@@ -7,23 +7,30 @@ using Lifestone.Net.Messages;
 namespace Lifestone.Client.Session.Vitals;
 
 /// <summary>
-/// M6 14 next grounds (the owner, 2026-11-13: a ground profile holds facts; every number about how a character fights is computed from her live state and the creatures' facts; <c>docs/milestones/m6-derived-rules.md</c>): the fight's
-/// retreat line, derived. A profile's <c>fight.retreat_health_percent</c> was sized for one character at one level (the Abode's 45 for a projected 136 health at level 40 and the Cave's live hits); this rule reads instead what she holds now
-/// (her maximum health, the damage factor of her armour and protections) and the place's facts (the hardest hitter's DVal, DVar and Strength, the pack it sends). Pure. M6 14 holding safety wires it (<see cref="LiveFightLine"/>): the
-/// autopilot's retreat line and health floor and the travel legs' retreat read it on her live state wherever the place's targets carry their attack's facts, and the derived line wins over a profile's hand-sized one.
+/// The fight's retreat line, derived (<c>docs/milestones/m6-derived-rules.md</c>): a ground profile holds facts, and
+/// every number about how a character fights is computed from her live state and the creatures' facts. A profile's
+/// <c>fight.retreat_health_percent</c> was sized for one character at one level (the Abode's 45 for a projected 136
+/// health at level 40 and the Cave's live hits); this rule reads instead what she holds now (her maximum health, the
+/// damage factor of her armour and protections) and the place's facts (the hardest hitter's DVal, DVar and Strength,
+/// the pack it sends). Pure. <see cref="LiveFightLine"/> wires it: the autopilot's retreat line and health floor and
+/// the travel legs' retreat read it on her live state wherever the place's targets carry their attack's facts, and the
+/// derived line wins over a profile's hand-sized one.
 /// </summary>
 /// <remarks>
-/// <para><b>The loss while she leaves</b>: the pack's hits a second (<c>pack x hit x factor x hits a second</c>, the hit ACE's mean uncritical hit, <see cref="LadderHitter.Hit"/>; M6 14 attack timing: the hits a second the creature's own, derived from
-/// ACE's attack loop and the dats, <see cref="AttackTiming"/>, the 2.75 s fallback only where they cannot be read, named) over <see cref="LeaveSeconds"/>, plus one critical of the largest
-/// hit (<see cref="CriticalFactor"/>). The line is that loss as a share of her maximum health, rounded up to <see cref="RoundToPercent"/>, at least <see cref="MinPercent"/> and at most <see cref="MaxPercent"/>.</para>
+/// <para><b>The loss while she leaves</b>: the pack's hits a second (<c>pack x hit x factor x hits a second</c>, the
+/// hit ACE's mean uncritical hit, <see cref="LadderHitter.Hit"/>; the hits a second the creature's own, derived from
+/// ACE's attack loop and the dats, <see cref="AttackTiming"/>, the 2.75 s fallback only where they cannot be read,
+/// named) over <see cref="LeaveSeconds"/>, plus one critical of the largest hit (<see cref="CriticalFactor"/>). The
+/// line is that loss as a share of her maximum health, rounded up to <see cref="RoundToPercent"/>, at least
+/// <see cref="MinPercent"/> and at most <see cref="MaxPercent"/>.</para>
 /// <para><b>The factor</b> is what reaches her of an unarmoured hit: <see cref="Mage.ArmorReport"/>'s on the pieces she wears and the levels standing, times any vulnerability on her (Tusker's Gift's x2.85 lifts the line to the top: she leaves).
 /// Live, the Abode's Redeemers under the buff bot's 28 lines (factor 0.049) landed 1,060 hits of mean 2.04 (normal 1 to 3, criticals 4 to 7; <c>cache/m6/14/live/abode7</c>) against this model's 4.0 mean: the model is the safe side.</para>
 /// </remarks>
 public static class FightLines
 {
     /// <summary>
-    /// The seconds she takes to leave: Lifestone Recall's cast and ACE's recall delay (<see cref="RecallWayOut.Seconds"/>, M6 14 the losing race: the live casts' median and ACE's <c>HandleCastSpell_PortalRecall</c>; before it, the Cave's
-    /// measured way out of about 4 s).
+    /// The seconds she takes to leave: Lifestone Recall's cast and ACE's recall delay
+    /// (<see cref="RecallWayOut.Seconds"/>: the live casts' median and ACE's <c>HandleCastSpell_PortalRecall</c>).
     /// </summary>
     public const double LeaveSeconds = RecallWayOut.Seconds;
 
@@ -40,7 +47,6 @@ public static class FightLines
     public const int MaxPercent = 95;
 
     /// <summary>ACE's largest uncritical unarmoured hit of <paramref name="hitter"/>: its DVal times the attribute modifier (<see cref="LadderHitter.Hit"/>'s terms with no variance).</summary>
-    /// <param name="hitter">The creature.</param>
     public static double MaxHit(LadderHitter hitter)
     {
         ArgumentNullException.ThrowIfNull(hitter);
@@ -48,14 +54,14 @@ public static class FightLines
     }
 
     /// <summary>ACE's critical of <paramref name="hitter"/>, unarmoured: its largest hit times its critical factor (<see cref="LadderHitter.CriticalFactor"/>: 2 with no weapon, 3 for a coconut's CriticalMultiplier of 2).</summary>
-    /// <param name="hitter">The creature.</param>
     public static double CriticalHit(LadderHitter hitter) => MaxHit(hitter) * hitter.CriticalFactor;
 
     /// <summary>
-    /// M6 14 the losing race: ACE's mean unarmoured hit with its criticals counted: the uncritical mean (<see cref="LadderHitter.Hit"/>) the share of the time it is not a critical, the critical (<see cref="CriticalHit"/>) the share it is
-    /// (<see cref="LadderHitter.CriticalChance"/>, ACE's <c>GetWeaponCriticalChance</c>; her critical resistance rating is not read, the safe side).
+    /// ACE's mean unarmoured hit with its criticals counted: the uncritical mean (<see cref="LadderHitter.Hit"/>) the
+    /// share of the time it is not a critical, the critical (<see cref="CriticalHit"/>) the share it is
+    /// (<see cref="LadderHitter.CriticalChance"/>, ACE's <c>GetWeaponCriticalChance</c>; her critical resistance rating
+    /// is not read, the safe side).
     /// </summary>
-    /// <param name="hitter">The creature.</param>
     public static double MeanHit(LadderHitter hitter)
     {
         ArgumentNullException.ThrowIfNull(hitter);
@@ -67,8 +73,10 @@ public static class FightLines
     /// <param name="hitter">The place's hardest hitter.</param>
     /// <param name="pack">The attackers at once (a fact of the place's spawns; at least 1).</param>
     /// <param name="damageFactor">What reaches her of an unarmoured hit (1: no armour).</param>
-    /// <param name="timing">M6 14 attack timing: the hitter's attack timing (<see cref="AttackTiming"/>); null: the named 2.75 s fallback (<see cref="TimingOrFallback"/>).</param>
-    /// <param name="spellPerSecond">M6 14 attack timing: the damage a second one of it deals her with its spells (<see cref="AttackTiming.SpellPerSecond(Func{uint, double}?)"/>), 0 when none is priced.</param>
+    /// <param name="timing">The hitter's attack timing (<see cref="AttackTiming"/>); null: the named 2.75 s fallback
+    /// (<see cref="TimingOrFallback"/>).</param>
+    /// <param name="spellPerSecond">The damage a second one of it deals her with its spells
+    /// (<see cref="AttackTiming.SpellPerSecond(Func{uint, double}?)"/>), 0 when none is priced.</param>
     public static double LossWhileLeaving(LadderHitter hitter, int pack, double damageFactor, AttackTiming? timing = null, double spellPerSecond = 0)
     {
         ArgumentNullException.ThrowIfNull(hitter);
@@ -78,11 +86,10 @@ public static class FightLines
     }
 
     /// <summary>
-    /// M6 14 attack timing: <paramref name="timing"/>, or the hitter's named fallback when none is given (<see cref="AttackTiming.Underived"/>: one hit every <see cref="AttackTimings.UnderivedSwingSeconds"/>,
+    /// <paramref name="timing"/>, or the hitter's named fallback when none is given
+    /// (<see cref="AttackTiming.Underived"/>: one hit every <see cref="AttackTimings.UnderivedSwingSeconds"/>,
     /// <c>TODO(f11-swing-seconds)</c>, with the creature named).
     /// </summary>
-    /// <param name="hitter">The hitter.</param>
-    /// <param name="timing">Its timing, or null.</param>
     public static AttackTiming TimingOrFallback(LadderHitter hitter, AttackTiming? timing)
     {
         ArgumentNullException.ThrowIfNull(hitter);
@@ -95,7 +102,7 @@ public static class FightLines
     /// <param name="pack">The attackers at once.</param>
     /// <param name="damageFactor">What reaches her of an unarmoured hit.</param>
     /// <param name="why">The line's numbers.</param>
-    /// <param name="timing">M6 14 attack timing: the hitter's attack timing, or null (the named fallback).</param>
+    /// <param name="timing">The hitter's attack timing, or null (the named fallback).</param>
     public static int RetreatPercent(uint healthMax, LadderHitter hitter, int pack, double damageFactor, out string why, AttackTiming? timing = null)
     {
         ArgumentNullException.ThrowIfNull(hitter);
@@ -112,12 +119,14 @@ public static class FightLines
     /// <summary>The line of a loss that is <paramref name="share"/> percent of her maximum health: rounded up to <see cref="RoundToPercent"/>, inside <see cref="MinPercent"/> to <see cref="MaxPercent"/> (an unread health, infinity, is the top).</summary>
     internal static int LineOf(double share) => double.IsInfinity(share) || double.IsNaN(share) ? MaxPercent : (int)Math.Clamp(Math.Ceiling(share / RoundToPercent) * RoundToPercent, MinPercent, MaxPercent);
 
-    // ------------------------------------------------------------------------------------------------ M6 14 retreat attackers: the line from the creatures present
+    // ------------------------------------------------------------------------------------------------ the line from the creatures present
 
     /// <summary>
-    /// M6 14 retreat attackers: the line an attacker with no facts gives (rule 2): the conservative general fallback, the autopilot's general retreat default before the line was derived (<c>AutopilotScenario.HealthFloorPercent</c>, 50;
-    /// the run leg read it until the Holding's merge, and the live leg would have left the Infected Assailers at about 98 health on it). M6 14 the losing race: every creature of the world database has its attack in the creature table
-    /// (<see cref="Grounds.CreatureTable"/>), so only a weenie missing from it is unknown, named on its line (<see cref="UnknownTodo"/>).
+    /// The line an attacker with no facts gives (rule 2): the conservative general fallback, the autopilot's general
+    /// retreat default (<c>AutopilotScenario.HealthFloorPercent</c>, 50; the live leg would have left the Infected
+    /// Assailers at about 98 health on it). Every creature of the world database has its attack in the creature table
+    /// (<see cref="Grounds.CreatureTable"/>), so only a weenie missing from it is unknown, named on its line
+    /// (<see cref="UnknownTodo"/>).
     /// </summary>
     public const int GeneralFallbackPercent = 50;
 
@@ -125,8 +134,9 @@ public static class FightLines
     public const string UnknownTodo = "TODO(m6-creature-attack-unknown)";
 
     /// <summary>
-    /// M6 14 retreat attackers (rule 3): the line the measured hits alone say: the damage a second this fight or fight-back has seen over the seconds she needs to leave (<see cref="LeaveSeconds"/>) plus the largest hit seen, as a share of her
-    /// maximum health (<see cref="LineOf"/>); <see cref="MinPercent"/> with nothing measured. No line is ever under it.
+    /// The line the measured hits alone say (rule 3): the damage a second this fight or fight-back has seen over the
+    /// seconds she needs to leave (<see cref="LeaveSeconds"/>) plus the largest hit seen, as a share of her maximum
+    /// health (<see cref="LineOf"/>); <see cref="MinPercent"/> with nothing measured. No line is ever under it.
     /// </summary>
     /// <param name="healthMax">Her maximum health (0: unread, the top).</param>
     /// <param name="perSecond">The measured damage a second.</param>
@@ -138,12 +148,18 @@ public static class FightLines
     }
 
     /// <summary>
-    /// M6 14 retreat attackers (rule 1; live 2026-11-14 10:59:16 UTC: the run leg's line was 10%, the Holding's Rampager in bludgeon under the bot's protection, while two Infected Assailers took her from 163 to 15 in eleven seconds): the
-    /// retreat line from the creatures attacking her now. Each known attacker (<see cref="AttackerRead.Fact"/>) hits for its own mean hit through its own factor (her armour and her live resistance against its own damage type) at its own
-    /// hits a second (M6 14 attack timing: <see cref="AttackerRead.Timing"/>, ACE's attack loop over the dats; the named 2.75 s fallback without one), and its priced spells (<see cref="AttackerRead.SpellPerSecond"/>) join it: their sum a second is the model; the critical is the largest of theirs; the measured hits (<paramref name="measuredPerSecond"/>, <paramref name="biggestHit"/>) count in their place when larger
-    /// (rule 3). The loss over <see cref="LeaveSeconds"/> is the line (<see cref="LineOf"/>). An attacker with no facts lifts it to at least <see cref="GeneralFallbackPercent"/> (rule 2), named; so does a fight with no attacker read.
-    /// M6 14 the losing race: the mean hit counts the attacker's criticals at ACE's chance (<see cref="MeanHit"/>) and the critical is its weapon's (<see cref="CriticalHit"/>); the way out's seconds are the recall's
-    /// (<see cref="RecallWayOut.Seconds"/>). Pure.
+    /// The retreat line from the creatures attacking her now (rule 1; live 2026-11-14 10:59:16 UTC: the run leg's line
+    /// was 10%, the Holding's Rampager in bludgeon under the bot's protection, while two Infected Assailers took her
+    /// from 163 to 15 in eleven seconds). Each known attacker (<see cref="AttackerRead.Fact"/>) hits for its own mean
+    /// hit through its own factor (her armour and her live resistance against its own damage type) at its own hits a
+    /// second (<see cref="AttackerRead.Timing"/>, ACE's attack loop over the dats; the named 2.75 s fallback without
+    /// one), and its priced spells (<see cref="AttackerRead.SpellPerSecond"/>) join it: their sum a second is the
+    /// model; the critical is the largest of theirs; the measured hits (<paramref name="measuredPerSecond"/>,
+    /// <paramref name="biggestHit"/>) count in their place when larger (rule 3). The loss over
+    /// <see cref="LeaveSeconds"/> is the line (<see cref="LineOf"/>). An attacker with no facts lifts it to at least
+    /// <see cref="GeneralFallbackPercent"/> (rule 2), named; so does a fight with no attacker read. The mean hit counts
+    /// the attacker's criticals at ACE's chance (<see cref="MeanHit"/>) and the critical is its weapon's
+    /// (<see cref="CriticalHit"/>); the way out's seconds are the recall's (<see cref="RecallWayOut.Seconds"/>). Pure.
     /// </summary>
     /// <param name="healthMax">Her maximum health now (0: unread, the top).</param>
     /// <param name="attackers">The attackers read.</param>
@@ -176,12 +192,18 @@ public static class FightLines
     }
 
     /// <summary>
-    /// M6 14 the walk's line (live ladder51 2026-11-17 03:48:30.997 UTC: three Dark Wisps priced at the table's 6.6 a second each, every one of their spells landing, read the line to 95% against a measured 3.1 a second, and she left a fight
-    /// her heal outpaced at 142 of 191; the same fault as the losing race's of 2026-11-16, <c>AutopilotVitalsGuard.IncomingNow</c>): one attacker's damage a second and its one largest hit. Its table rate (its mean hit with criticals
-    /// through her armour and resistance at its own hits a second, and its priced spells) prices only the part of the hits' window (<see cref="RecentHits.AverageSeconds"/>) its kind was not yet heard in; the part it was heard in is its kind's
-    /// measured hits there, split among the ones of it present (<see cref="AttackerRead.Measure"/>): a kind heard over the whole window is its measured hits alone, never the table's rate added on top. With no measure the table prices it
-    /// whole (the earlier protections: the 2026-11-14 10:59:16 Infected Assailers arriving on the Holding's approach). The largest hit is one hit, the way out's margin: a kind heard over the whole window gives its largest measured hit; a kind
-    /// still partly priced by the table keeps the table's largest (ACE's critical of its hit or its largest spell), as one newly arrived can land it in the way out.
+    /// One attacker's damage a second and its one largest hit (live ladder51 2026-11-17 03:48:30.997 UTC: three Dark
+    /// Wisps priced at the table's 6.6 a second each, every one of their spells landing, read the line to 95% against a
+    /// measured 3.1 a second, and she left a fight her heal outpaced at 142 of 191). Its table rate (its mean hit with
+    /// criticals through her armour and resistance at its own hits a second, and its priced spells) prices only the
+    /// part of the hits' window (<see cref="RecentHits.AverageSeconds"/>) its kind was not yet heard in; the part it
+    /// was heard in is its kind's measured hits there, split among the ones of it present
+    /// (<see cref="AttackerRead.Measure"/>): a kind heard over the whole window is its measured hits alone, never the
+    /// table's rate added on top. With no measure the table prices it whole (the earlier protections: the 2026-11-14
+    /// 10:59:16 Infected Assailers arriving on the Holding's approach). The largest hit is one hit, the way out's
+    /// margin: a kind heard over the whole window gives its largest measured hit; a kind still partly priced by the
+    /// table keeps the table's largest (ACE's critical of its hit or its largest spell), as one newly arrived can land
+    /// it in the way out.
     /// </summary>
     private static (double PerSecond, double Largest) Priced(in AttackerRead a, CreatureFact fact)
     {
@@ -198,11 +220,13 @@ public static class FightLines
         return (measured + (table * (1 - heard)), heard >= 1 ? Math.Max(0, m.Biggest) : Math.Max(tableLargest, m.Biggest));
     }
 
-    /// <summary>M6 14 the walk's line: one attacker's damage a second and largest hit as the line prices it (<see cref="Priced"/>), for the words; (0, 0) with no facts.</summary>
-    /// <param name="a">The attacker.</param>
+    /// <summary>
+    /// One attacker's damage a second and largest hit as the line prices it (<see cref="Priced"/>), for the words;
+    /// (0, 0) with no facts.
+    /// </summary>
     public static (double PerSecond, double Largest) PricedOf(in AttackerRead a) => a.Fact is { } fact ? Priced(a, fact) : (0, 0);
 
-    // ------------------------------------------------------------------------------------------------ M6 14 holding safety: the line on her live state
+    // ------------------------------------------------------------------------------------------------ the line on her live state
 
     /// <summary>ACE's EnchantmentTypeFlags.Float (the enchantment changes a float property: a resistance, a bane).</summary>
     public const uint FloatKind = 0x8;
@@ -261,7 +285,6 @@ public static class FightLines
     /// The body armour her registry adds (Armor Self's, less an Imperil's): every additive body-armour enchantment, the strongest of each spell category standing, summed: the body armour ACE adds to every part of the body
     /// (Monster_Melee.cs:428-452 @95ef426d, as <c>Mage.ArmorReport</c> reads it). Allocation-free.
     /// </summary>
-    /// <param name="enchantments">Her registry.</param>
     public static double BodyArmour(ImmutableArray<EnchantmentDesc> enchantments)
     {
         if (enchantments.IsDefaultOrEmpty)
@@ -330,7 +353,7 @@ public static class FightLines
     }
 }
 
-/// <summary>What <see cref="FightLines.Derive"/> reads at one moment (M6 14 holding safety).</summary>
+/// <summary>What <see cref="FightLines.Derive"/> reads at one moment.</summary>
 /// <param name="Ground">The ground's key, for the words.</param>
 /// <param name="HealthMax">Her maximum health now (0: unread, the line is then the top).</param>
 /// <param name="Hitter">The place's hardest hitter (<see cref="HuntingGround.HardestHitter"/>), or null when the place names no creature's attack facts.</param>
@@ -360,17 +383,19 @@ public readonly record struct FightLineInput(string Ground, uint HealthMax, Ladd
     /// <summary>A word on the armour's damage type when it is not bludgeon's (the armour is then read as none, the safe side), else null.</summary>
     public string? ArmourNote { get; init; }
 
-    /// <summary>M6 14 attack timing: the hitter's attack timing (<see cref="AttackTiming"/>), or null: the named 2.75 s fallback.</summary>
+    /// <summary>The hitter's attack timing (<see cref="AttackTiming"/>), or null: the named 2.75 s fallback.</summary>
     public AttackTiming? Timing { get; init; }
 
-    /// <summary>M6 14 attack timing: the damage a second one hitter deals her with its priced spells (her resistance applied), 0 with none.</summary>
+    /// <summary>
+    /// The damage a second one hitter deals her with its priced spells (her resistance applied), 0 with none.
+    /// </summary>
     public double SpellPerSecond { get; init; }
 
-    /// <summary>M6 14 attack timing: the hitter's largest spell hit on her (0 with none).</summary>
+    /// <summary>The hitter's largest spell hit on her (0 with none).</summary>
     public double LargestSpellHit { get; init; }
 }
 
-/// <summary>The derived line and every number it was made of (M6 14 holding safety; <see cref="FightLines.Derive"/>).</summary>
+/// <summary>The derived line and every number it was made of (<see cref="FightLines.Derive"/>).</summary>
 /// <param name="Percent">The line in percent of her maximum health (0 when not derived).</param>
 /// <param name="Derived">False when the place names no creature's attack facts: the caller's own line stands.</param>
 /// <param name="Loss">The health she loses while she leaves.</param>
@@ -400,7 +425,10 @@ public readonly record struct DerivedLine(int Percent, bool Derived, double Loss
     }
 }
 
-/// <summary>One creature attacking her, as the line from the attackers present reads it (M6 14 retreat attackers; <see cref="FightLines.DeriveAttackers"/>).</summary>
+/// <summary>
+/// One creature attacking her, as the line from the attackers present reads it
+/// (<see cref="FightLines.DeriveAttackers"/>).
+/// </summary>
 /// <param name="Guid">Its guid.</param>
 /// <param name="Wcid">Its weenie class id.</param>
 /// <param name="Name">Its name.</param>
@@ -413,30 +441,36 @@ public readonly record struct AttackerRead(uint Guid, uint Wcid, string Name, Cr
     /// <summary>What reaches her of its unarmoured hit: the armour's factor times the resistance.</summary>
     public double Factor => Math.Max(0, Armour) * Math.Max(0, Resistance);
 
-    /// <summary>M6 14 attack timing: its attack timing (<see cref="AttackTiming"/>), or null: the named 2.75 s fallback.</summary>
+    /// <summary>Its attack timing (<see cref="AttackTiming"/>), or null: the named 2.75 s fallback.</summary>
     public AttackTiming? Timing { get; init; }
 
-    /// <summary>M6 14 attack timing: the damage a second its priced spells deal her (her resistance to each element applied), 0 with none.</summary>
+    /// <summary>
+    /// The damage a second its priced spells deal her (her resistance to each element applied), 0 with none.
+    /// </summary>
     public double SpellPerSecond { get; init; }
 
-    /// <summary>M6 14 attack timing: its largest spell hit on her (0 with none).</summary>
+    /// <summary>Its largest spell hit on her (0 with none).</summary>
     public double LargestSpellHit { get; init; }
 
     /// <summary>
-    /// M6 14 the derived incoming: the share of its strikes that land on her, ACE's evade roll of its attack skill against her defence (<see cref="AttackTiming.StrikesLand"/>); 1 when not read. Its spells' landing share is in
+    /// The share of its strikes that land on her, ACE's evade roll of its attack skill against her defence
+    /// (<see cref="AttackTiming.StrikesLand"/>); 1 when not read. Its spells' landing share is in
     /// <see cref="SpellPerSecond"/> already.
     /// </summary>
     public double StrikesLand { get; init; } = 1;
 
-    /// <summary>M6 14 the walk's line: its kind's measured attacks and hits (<see cref="KindMeasure"/>), or null: not measured, the table prices it whole.</summary>
+    /// <summary>
+    /// Its kind's measured attacks and hits (<see cref="KindMeasure"/>), or null: not measured, the table prices it
+    /// whole.
+    /// </summary>
     public KindMeasure? Measure { get; init; }
 
-    /// <summary>M6 14 the walk's line: the ones of its kind present (its kind's measured hits are split among them); at least 1.</summary>
+    /// <summary>The ones of its kind present (its kind's measured hits are split among them); at least 1.</summary>
     public int KindPresent { get; init; } = 1;
 }
 
 /// <summary>
-/// M6 14 the walk's line: one kind's attacks as the walk's watch heard them in this attack (<c>AttackWatch.Measure</c>).
+/// One kind's attacks as the walk's watch heard them in this attack (<c>AttackWatch.Measure</c>).
 /// </summary>
 /// <param name="Since">The seconds since its first attack in this attack.</param>
 /// <param name="Attacks">Its attacks heard (hits and attacks that took nothing alike).</param>
@@ -448,7 +482,9 @@ public readonly record struct KindMeasure(double Since, int Attacks, double Dama
     public double Heard => Math.Clamp(Since / RecentHits.AverageSeconds, 0, 1);
 }
 
-/// <summary>The line from the attackers present and every number it was made of (M6 14 retreat attackers; <see cref="FightLines.DeriveAttackers"/>).</summary>
+/// <summary>
+/// The line from the attackers present and every number it was made of (<see cref="FightLines.DeriveAttackers"/>).
+/// </summary>
 /// <param name="Percent">The line in percent of her maximum health: the loss's line, lifted to <see cref="FightLines.GeneralFallbackPercent"/> by an attacker with no facts or by no attacker read.</param>
 /// <param name="LossPercent">The loss's own line, before the fallback.</param>
 /// <param name="Loss">The health she loses while she leaves.</param>
@@ -481,7 +517,10 @@ public readonly record struct AttackersLine(int Percent, int LossPercent, double
         return string.Create(c, $"retreat {Percent}% from the attackers present: {who}; their hits a second are {ModelPerSecond:0.##}/s, measured {MeasuredPerSecond:0.##}/s; the larger for {FightLines.LeaveSeconds:0.##} s and a critical of {Critical:0.#}: {Loss:0.#} of {HealthMax} health ({share}){lifted}");
     }
 
-    /// <summary>M6 14 the walk's line: how the attacker is priced, in words (its kind's measure and what the table still prices), or empty when it is not measured.</summary>
+    /// <summary>
+    /// How the attacker is priced, in words (its kind's measure and what the table still prices), or empty when it is
+    /// not measured.
+    /// </summary>
     private static string MeasureWords(in AttackerRead a)
     {
         if (a.Measure is not { } m)

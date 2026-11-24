@@ -64,8 +64,10 @@ public enum UiCaretSelection
 /// <b>Text</b> becomes glyphs in the current font and colour (<c>UIElement_Text::InqGlyphs</c>, 11.4186 0x00468EA0,
 /// 11.6096 0x00469130); a character outside the font's range (<see cref="IUiFont.ContainsChar"/>) falls back to the fonts
 /// of FONT enums 20 and 22, as <c>Glyph::SetFont</c> (11.4186 0x004749A0, 11.6096 0x00474D60) does, and one inside it
-/// that the font lacks draws as the font's glyph 0, as retail. Text tags (<c>&lt;Tell:...&gt;</c>, chat links)
-/// are not parsed yet: a loud TODO, and the text shows as written.
+/// that the font lacks draws as the font's glyph 0, as retail. Text tags (<c>&lt;Tell:IIDString:id:name&gt;name&lt;\Tell&gt;</c>,
+/// the chat's player names) are parsed as retail's scan does (<see cref="UiTextTag"/>): the tags draw nothing, the glyphs
+/// between carry the tag and a Tell tag's take the tag colour, and a click on one raises the manager's
+/// <see cref="UiElementManager.TextTagClicked"/> (docs/retail-ui.md section 21.2.1).
 /// </para>
 /// <para>
 /// <b>Layout</b> happens when the text is dirty (<c>UIElement_Text::RecalculateGlyphList</c>, 11.4186 0x00468420, 11.6096
@@ -109,6 +111,7 @@ public class UiTextElement : UiScrollable, IUiTickTarget
     private bool _caretOn = true;
     private bool _selecting;
     private bool _mouseSelecting;
+    private bool _keepTextOnFontReset;
 
     /// <summary>
     /// The text element of <paramref name="init"/> (<c>UIElement_Text::UIElement_Text</c>, 11.4186 0x00468570, 11.6096
@@ -170,6 +173,9 @@ public class UiTextElement : UiScrollable, IUiTickTarget
 
     /// <summary>True when accepting the input takes the focus away (property 0xCC).</summary>
     public bool LoseFocusOnAcceptInput { get; private set; }
+
+    /// <summary>Escape reached the focused element (<see cref="OnAction"/>), raised before the focus goes when the element gives it up on Escape (property 0xCB).</summary>
+    public event Action<UiTextElement>? EscapeTaken;
 
     /// <summary>The input filter (<c>m_filter</c>), or null for none: a typed character is taken only when it returns true (<see cref="TextFilters"/>).</summary>
     public Func<char, bool>? Filter { get; set; }
@@ -384,8 +390,35 @@ public class UiTextElement : UiScrollable, IUiTickTarget
     {
         SetFontIndex(0);
         SetFontColorIndex(0);
+        if (_keepTextOnFontReset)
+        {
+            return;
+        }
+
         var text = Text;
         SetText(text);
+    }
+
+    /// <summary>
+    /// A chat log's font change (<c>ChatInterface::RecvNotice_FontSettingsChanged</c>, 11.6096 0x004F50C0): <c>UIElement_Text::ChangeExistingTextToNewFont</c> (0x00467000), every glyph in
+    /// <paramref name="font"/> with its colour and tag kept, laid out again; then <c>SetFontDIDWithoutChangingExistingText</c> (0x00466FE0), the font list (property 0x1A) becomes the font alone, so new
+    /// text is set in it.
+    /// </summary>
+    public void ChangeFont(IUiFont font)
+    {
+        ArgumentNullException.ThrowIfNull(font);
+        _glyphs.ChangeGlyphs(g => MakeGlyph(g.Char, g.Color, font) with { Tag = g.Tag });
+        _keepTextOnFontReset = true;
+        try
+        {
+            SetProperty(new UiArrayProperty(UiPropertyIds.TextFonts, [new UiDataIdProperty(UiPropertyIds.TextFont, font.Did)]));
+        }
+        finally
+        {
+            _keepTextOnFontReset = false;
+        }
+
+        SetDirty();
     }
 
     /// <summary><c>UIElement_Text::SetFontDIDNum</c> through <c>SetFontDIDHelper</c> (11.4186 0x00466960, 11.6096 0x00466A90).</summary>
@@ -460,12 +493,18 @@ public class UiTextElement : UiScrollable, IUiTickTarget
     /// <c>UIElement_Text::AppendTextWithFont</c> (11.4186 0x00469D70, 11.6096 0x0046A000): adds text at the end in font
     /// <paramref name="fontIndex"/> and colour <paramref name="colorIndex"/> of the element's lists (chat runs).
     /// </summary>
-    public void AppendTextWithFont(string text, int fontIndex, int colorIndex)
+    public void AppendTextWithFont(string text, int fontIndex, int colorIndex) => AppendTextWithFont(text, fontIndex, colorIndex, parseTags: true);
+
+    /// <summary>
+    /// <see cref="AppendTextWithFont(string, int, int)"/>; with <paramref name="parseTags"/> false, the text's <c>&lt;...&gt;</c> are drawn as written (Lifestone's chat draws a player's message
+    /// so: <c>--retail-chat-message-tags</c>, docs/retail-ui.md section 21.2.1).
+    /// </summary>
+    public void AppendTextWithFont(string text, int fontIndex, int colorIndex, bool parseTags)
     {
         ArgumentNullException.ThrowIfNull(text);
         SetFontIndex(fontIndex);
         SetFontColorIndex(colorIndex);
-        AddTextInternal(text, keepSelection: true, append: true);
+        AddTextInternal(text, keepSelection: true, append: true, parseTags);
     }
 
     /// <summary><c>UIElement_Text::SetStringInfo</c> (11.4186 0x0046A0C0, 11.6096 0x0046A350): replaces the text with a string reference's.</summary>
@@ -513,7 +552,7 @@ public class UiTextElement : UiScrollable, IUiTickTarget
     /// selection; the text becomes glyphs, inserted at the caret (which moves past them) or appended; the element resizes
     /// to its text when it fits to it.
     /// </summary>
-    private void AddTextInternal(string text, bool keepSelection, bool append)
+    private void AddTextInternal(string text, bool keepSelection, bool append, bool parseTags = true)
     {
         if (text.Length == 0)
         {
@@ -529,7 +568,7 @@ public class UiTextElement : UiScrollable, IUiTickTarget
             SetSelecting(false);
         }
 
-        var count = InqGlyphs(text);
+        var count = InqGlyphs(text, parseTags);
         var glyphs = _scratch.AsSpan(0, count);
         if (append)
         {
@@ -550,35 +589,140 @@ public class UiTextElement : UiScrollable, IUiTickTarget
         SetDirty();
     }
 
-    /// <summary>The glyphs of <paramref name="text"/> in the current font and colour, into the scratch array; returns how many.</summary>
-    private int InqGlyphs(string text)
+    /// <summary>
+    /// <c>UIElement_Text::InqGlyphs</c> (11.6096 0x00469130): the glyphs of <paramref name="text"/> in the current font and colour, into the scratch array; returns how many. With
+    /// <paramref name="parseTags"/>, retail's tag scan: at a <c>&lt;</c>, the characters up to and including the next <c>&gt;</c> are a candidate. With a tag open, the candidate closes it
+    /// whatever it says (retail hands it to <c>TextTag::ParseEndTag</c>, 0x00479630, and drops the answer) and makes no glyph; with none open, a candidate <c>TextTagFactory::MakeTag</c>
+    /// takes makes no glyph and opens its tag, and one it does not take draws its <c>&lt;</c> and the scan goes on. After a tag (opening or closing), the next character is a glyph without the
+    /// <c>&lt;</c> test, as retail's index arithmetic makes it, so a tag written right after another is drawn as text. A glyph made under an open tag carries it, and a Tell tag's takes the tag colour.
+    /// </summary>
+    private int InqGlyphs(string text, bool parseTags = true)
     {
         if (_scratch.Length < text.Length)
         {
             _scratch = new UiGlyph[Math.Max(text.Length, _scratch.Length * 2)];
         }
 
-        if (text.Contains('<', StringComparison.Ordinal) && text.Contains('>', StringComparison.Ordinal))
+        if (!parseTags || !text.Contains('<', StringComparison.Ordinal))
         {
-            Manager.LogOnce("text:tags", LogSeverity.Warning, $"TODO(retailui-runtime): text tags (TextTagFactory::MakeTag) are not parsed yet; '<...>' shows as written in {Desc.Describe()}");
+            for (var i = 0; i < text.Length; i++)
+            {
+                _scratch[i] = MakeGlyph(text[i], FontColor);
+            }
+
+            return text.Length;
         }
 
+        var names = Manager.Services.EnumNames;
+        if (names is null)
+        {
+            Manager.LogOnce("text:tags:names", LogSeverity.Warning, "no enum names are wired (EnumMapper 0x18 comes from the dats, which this host lacks); text tags show as written");
+        }
+
+        var count = 0;
+        UiTextTag? open = null;
+        var afterTag = false;
         for (var i = 0; i < text.Length; i++)
         {
-            _scratch[i] = MakeGlyph(text[i], FontColor);
+            var c = text[i];
+            if (c == '<' && names is not null && !afterTag)
+            {
+                var close = text.IndexOf('>', i + 1);
+                if (close >= 0)
+                {
+                    var candidate = text.Substring(i, close - i + 1);
+                    if (open is not null)
+                    {
+                        open = null; // the candidate closes the tag whatever it is, and draws nothing
+                        i = close;
+                        afterTag = true;
+                        continue;
+                    }
+
+                    if (UiTextTagParser.TryMakeTag(candidate, names, out var tag))
+                    {
+                        open = tag;
+                        i = close;
+                        afterTag = true;
+                        continue;
+                    }
+                }
+            }
+
+            afterTag = false;
+            var glyph = MakeGlyph(c, open is { Type: UiTextTagParser.TellType } ? TagFontColor : FontColor);
+            _scratch[count++] = open is null ? glyph : glyph with { Tag = open };
         }
 
-        return text.Length;
+        return count;
     }
+
+    /// <summary>
+    /// <c>UIElement_Text::GetPreParsedText</c> (11.6096 0x004668A0; <c>GlyphList::InqText</c> with the hidden text, 0x00473920 and 0x00474130): the text with every tag rebuilt around its glyphs,
+    /// the start tag before the first (<see cref="UiTextTagParser.BuildStartTag"/>, so an id comes back as <c>0x%08X</c>) and the end tag after the last (what the chat entry sends and keeps in its
+    /// history). <see cref="Text"/> is the shown text.
+    /// </summary>
+    public string PreParsedText
+    {
+        get
+        {
+            var glyphs = _glyphs.Glyphs;
+            var any = false;
+            for (var i = 0; i < glyphs.Count && !any; i++)
+            {
+                any = glyphs[i].Tag is not null;
+            }
+
+            if (!any)
+            {
+                return Text;
+            }
+
+            var names = Manager.Services.EnumNames;
+            var builder = new System.Text.StringBuilder(glyphs.Count + 64);
+            UiTextTag? open = null;
+            for (var i = 0; i < glyphs.Count; i++)
+            {
+                var tag = glyphs[i].Tag;
+                if (!ReferenceEquals(tag, open))
+                {
+                    if (open is not null)
+                    {
+                        builder.Append(EndTagText(open, names));
+                    }
+
+                    if (tag is not null)
+                    {
+                        builder.Append(names is null ? tag.StartText : UiTextTagParser.BuildStartTag(tag, names));
+                    }
+
+                    open = tag;
+                }
+
+                builder.Append(glyphs[i].Char);
+            }
+
+            if (open is not null)
+            {
+                builder.Append(EndTagText(open, names));
+            }
+
+            return builder.ToString();
+        }
+    }
+
+    private static string EndTagText(UiTextTag tag, Lifestone.Data.Dat.EnumMapperNames? names) => names is null ? string.Empty : UiTextTagParser.BuildEndTag(tag, names);
 
     /// <summary>
     /// <c>Glyph::Glyph</c> with <c>Glyph::SetFont</c>: the current font when its range holds the character (or it is a
     /// newline), else the FONT enum 22 font when it does, else the enum 20 font when it does, else none; the glyph's
     /// advance and height in that font.
     /// </summary>
-    private UiGlyph MakeGlyph(char c, UiRgbaColor color)
+    private UiGlyph MakeGlyph(char c, UiRgbaColor color) => MakeGlyph(c, color, CurrentFont);
+
+    // Glyph::SetFont (11.6096 0x00474D60): the font when it has the character (or the character is a newline), else the missing-glyph fonts.
+    private UiGlyph MakeGlyph(char c, UiRgbaColor color, IUiFont? font)
     {
-        var font = CurrentFont;
         if (font is not null && !font.ContainsChar(c) && c != '\n')
         {
             var fonts = Manager.Services.Fonts;
@@ -1596,6 +1740,7 @@ public class UiTextElement : UiScrollable, IUiTickTarget
                 DeleteBackward();
                 return true;
             case TextActions.Escape:
+                EscapeTaken?.Invoke(this); // before the focus goes (retail-gap S10: the stack entry box restores its amount first, gmToolbarUI::ListenToGlobalMessage 0x004BF170)
                 if (LoseFocusOnEscape)
                 {
                     RelinquishFocus();
@@ -1614,6 +1759,31 @@ public class UiTextElement : UiScrollable, IUiTickTarget
                 return false;
         }
     }
+
+    /// <summary>
+    /// A screen point inside the glyph at <paramref name="position"/> that <see cref="DeterminePositionFromXY"/> maps back to it (the inverse of that function's arithmetic: the margins, the line's
+    /// justification and the scroll), for the checks' clicks on a glyph. False when the position has no line.
+    /// </summary>
+    public bool TryGetGlyphScreenPoint(int position, out int x, out int y)
+    {
+        RecalculateGlyphList();
+        x = y = 0;
+        if (!_glyphs.FindXYFromPosition(position, out var gx, out var gy) || !_glyphs.FindCurrentLine(position, out var line, out _))
+        {
+            return false;
+        }
+
+        var screen = ScreenBox;
+        x = screen.X0 + _marginLeft + CalcJustification(LineWidth(line), true) + gx - ScrollX + 1;
+        y = screen.Y0 + _marginTop + gy - ScrollY + 1;
+        return true;
+    }
+
+    /// <summary>The view to the text's start (the chat entry's Ctrl+Home scrolls the log so: <c>ChatInterface::OnChildAction</c>, 11.6096 0x004F61F0).</summary>
+    public void ScrollToStart() => ScrollToPosition(0);
+
+    /// <summary><c>UIElement_Text::ScrollPage</c> for a caller (the chat entry's Page Up and Page Down move the log, not the entry).</summary>
+    public void ScrollPageBy(bool up) => ScrollPage(up);
 
     /// <summary>
     /// <c>UIElement_Text::ScrollPage</c> (11.4186 0x00466440, 11.6096 0x00466570) with <c>MoveCursor</c>'s page directions:
@@ -1675,15 +1845,29 @@ public class UiTextElement : UiScrollable, IUiTickTarget
         }
     }
 
-    /// <summary><c>UIElement_Text::MouseUp</c> (11.4186 0x004694F0, 11.6096 0x00469780): a mouse selection ends where the button came up.</summary>
+    /// <summary>
+    /// <c>UIElement_Text::MouseUp</c> (11.4186 0x004694F0, 11.6096 0x00469780): a mouse selection ends where the button came up; when the button went down on this element, the glyph at the
+    /// caret position under the point (<see cref="DeterminePositionFromXY"/>, <c>GlyphList::InqGlyph</c> 0x004737F0) hands the click to its tag (<c>TextTag_IIDString::HandleClick</c>, 0x00478C40).
+    /// </summary>
     public override void MouseUp(int x, int y, uint button)
     {
+        var wentDownHere = IsMouseDown(button); // read before the base forgets it, as retail reads its mouse-down table first
         base.MouseUp(x, y, button);
         if (_mouseSelecting)
         {
             var (px, py) = ToTextPoint(x, y);
             SetCursorPosition(DeterminePositionFromXY(px, py));
             _mouseSelecting = false;
+        }
+
+        if (wentDownHere)
+        {
+            var (tx, ty) = ToTextPoint(x, y);
+            var position = DeterminePositionFromXY(tx, ty);
+            if (position >= 0 && position < _glyphs.Count && _glyphs.Glyphs[position].Tag is { } tag)
+            {
+                Manager.RaiseTextTagClicked(tag, button);
+            }
         }
     }
 

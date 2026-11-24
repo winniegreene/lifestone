@@ -149,6 +149,20 @@ public sealed class PrimitiveTests
     }
 
     [Fact]
+    public void An_offset_across_a_landblock_corner_sums_in_the_clients_order()
+    {
+        // Position::get_offset (11.6096 0x0050AA30) keeps the x sum (the block offset plus the target's x) unrounded and stores the y sum
+        // as a float before subtracting: 192 + 0.3f is 192.300003 as a float, which the y keeps and the x does not.
+        var southwest = new CellFrame(0xA9B4003F, new AcFrame(new Vector3(191.5f, 191.5f, 0f), Quaternion.Identity));
+        var northeast = new CellFrame(0xAAB50001, new AcFrame(new Vector3(0.3f, 0.3f, 0f), Quaternion.Identity));
+
+        var offset = southwest.GetOffset(northeast);
+
+        Assert.Equal(0.8f, offset.X);
+        Assert.Equal(0.8000030517578125f, offset.Y);
+    }
+
+    [Fact]
     public void Positions_carry_points_and_offsets_across_landblocks()
     {
         var west = new CellFrame(0xA9B40038, new AcFrame(new Vector3(180, 100, 10), Quaternion.Identity));

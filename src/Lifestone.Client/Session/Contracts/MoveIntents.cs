@@ -28,10 +28,11 @@ namespace Lifestone.Client.Session.Contracts;
 /// <para><b>The human's key wins (R6).</b> The play host reports every movement key a person presses through
 /// <see cref="ReportHumanKey"/>; a runner subscribes to <see cref="HumanKey"/> and gives the player back.</para>
 /// </remarks>
-public sealed class MoveIntents : IRunByDefaultSource
+public sealed partial class MoveIntents : IRunByDefaultSource
 {
     private readonly ActionApi _api;
     private readonly HashSet<uint> _heldByAutomation = [];
+    private readonly Dictionary<IPlayerMovementIntents, bool> _runByDefaultSince = new(ReferenceEqualityComparer.Instance);
     private IPlayerMovementIntents? _controller;
     private bool _runHeldByAutomation;
     private bool _sidestepHeldByAutomation;
@@ -72,6 +73,9 @@ public sealed class MoveIntents : IRunByDefaultSource
     /// <summary>True while a movement controller is bound.</summary>
     public bool IsBound => _controller is not null;
 
+    /// <summary>True when <paramref name="controller"/> is the bound one (false while a scenario's lease holds another).</summary>
+    public bool IsBoundTo(IPlayerMovementIntents controller) => ReferenceEquals(_controller, controller);
+
     /// <summary>
     /// M5 7 P7p (D141): the server MoveTos the bound controller's stuck rule has ended (<see cref="IPlayerMovementIntents.ServerMoveToStuckEnds"/>), 0 while nothing is bound. A scenario reads it before and after an
     /// open: a rise means ACE's walk-to-use ended stuck in between (<c>TODO(m5-moveto-stuck)</c>).
@@ -92,6 +96,21 @@ public sealed class MoveIntents : IRunByDefaultSource
     /// The cast's check before (<see cref="Casting.CastAttempt"/>): ACE refuses a cast in the air with 0x04EB (<c>Player_Magic.cs</c>:105-109 @95ef426d).
     /// </summary>
     public bool InTheAir => _controller?.InTheAir == true;
+
+    /// <summary>
+    /// The bound body's ground contact (<see cref="IPlayerMovementIntents.InContact"/>), which the retail UI's log off reads (<c>EndSessionRules</c>); true while nothing is bound, so a headless
+    /// session logs off.
+    /// </summary>
+    public bool InContact => _controller?.InContact != false;
+
+    /// <summary>Whether the bound body is placed in a cell (<see cref="IPlayerMovementIntents.Placed"/>); true while nothing is bound.</summary>
+    public bool Placed => _controller?.Placed != false;
+
+    /// <summary>
+    /// The bound controller's own body frame (<see cref="IPlayerMovementIntents.Position"/>: the client's simulation of her body, ahead of the server's echo of it, which ACE sends a round trip later, Player_Tick.cs 505-516
+    /// @95ef426d), or null while nothing is bound.
+    /// </summary>
+    public Lifestone.Data.World.CellFrame? BodyPosition => _controller?.Position;
 
     /// <summary>The motion command <see cref="EndServerMove"/> taps: TurnRight (a turn moves the player nowhere).</summary>
     public const uint EndServerMoveCommand = Lifestone.Data.Animation.MotionCommands.TurnRight;
@@ -143,6 +162,11 @@ public sealed class MoveIntents : IRunByDefaultSource
     public void Bind(IPlayerMovementIntents? controller, bool runByDefault)
     {
         _api.CheckThread("MoveIntents.Bind");
+        if (controller is not null)
+        {
+            _runByDefaultSince.Remove(controller); // the option given here is the controller's latest
+        }
+
         if (ReferenceEquals(controller, _controller))
         {
             RunByDefault = controller is not null && runByDefault;
@@ -150,6 +174,7 @@ public sealed class MoveIntents : IRunByDefaultSource
         }
 
         _controller = controller;
+        RebindPowerBar(controller);
         RunByDefault = controller is not null && runByDefault;
         _heldByAutomation.Clear();
         _runHeldByAutomation = false;
@@ -205,10 +230,21 @@ public sealed class MoveIntents : IRunByDefaultSource
         ArgumentNullException.ThrowIfNull(lease);
         if (!ReferenceEquals(_controller, lease.Controller))
         {
+            if (lease.Before is not null)
+            {
+                _runByDefaultSince.Remove(lease.Before); // that controller is not bound again by this lease
+            }
+
             return false;
         }
 
-        Bind(lease.Before, lease.Before is not null && lease.BeforeRunByDefault);
+        var runByDefault = lease.BeforeRunByDefault;
+        if (lease.Before is not null && _runByDefaultSince.Remove(lease.Before, out var since))
+        {
+            runByDefault = since;
+        }
+
+        Bind(lease.Before, lease.Before is not null && runByDefault);
         if (lease.Before is not null)
         {
             _api.Log.Info(SessionLog.Category, "movement intents: the controller bound before the scenario's own is bound again");
@@ -216,6 +252,35 @@ public sealed class MoveIntents : IRunByDefaultSource
 
         return true;
     }
+
+    /// <summary>
+    /// The player's run-by-default option changed on <paramref name="controller"/> (the ToggleRun option, <c>ACCmdInterp::RecvNotice_PlayerOptionChanged</c> 0x0058C100). The bound controller's
+    /// binding takes it now; a controller a scenario's lease is bound over takes it when the lease gives the movement back (<see cref="Release"/>), so the give-back carries the option of that
+    /// moment, not the one the lease was taken with. The scenario's own controller keeps its own option.
+    /// </summary>
+    /// <returns>True when <paramref name="controller"/> is the bound one.</returns>
+    /// <remarks>With nothing bound no lease is live, so nothing is kept: the next <see cref="Bind"/> gives the controller's option of that moment.</remarks>
+    public bool UpdateRunByDefault(IPlayerMovementIntents controller, bool runByDefault)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        _api.CheckThread("MoveIntents.UpdateRunByDefault");
+        if (ReferenceEquals(controller, _controller))
+        {
+            RunByDefault = runByDefault;
+            _runByDefaultSince.Remove(controller);
+            return true;
+        }
+
+        if (_controller is not null)
+        {
+            _runByDefaultSince[controller] = runByDefault;
+        }
+
+        return false;
+    }
+
+    /// <summary>How many controllers' run options wait for a lease to give the movement back.</summary>
+    internal int RunOptionsWaiting => _runByDefaultSince.Count;
 
     /// <summary>Starts or stops a motion command (forward, backward, turn, sidestep; full 32-bit retail motion ids).</summary>
     /// <param name="motionCommand">The motion command, e.g. WalkForward 0x45000005.</param>
@@ -253,6 +318,18 @@ public sealed class MoveIntents : IRunByDefaultSource
 
     /// <summary>Jumps with the charge so far (the jump key released).</summary>
     public ActionHandle Jump(ActionSource source) => Accept(MoveIntent.Jump, 0, true, 1f, source, null);
+
+    /// <summary><c>CommandInterpreter::IsStandingStill</c> of the bound controller (true when nothing is bound): Escape's chain reads it.</summary>
+    public bool IsStandingStill => _controller?.IsStandingStill ?? true;
+
+    /// <summary>The bound controller's jump bar is charging (false when nothing is bound).</summary>
+    public bool JumpCharging => _controller?.JumpCharging == true;
+
+    /// <summary>The player stops completely (<c>CommandInterpreter::StopCompletely</c> 11.6096 0x006B4A90): a world Escape while moving.</summary>
+    public ActionHandle StopCompletely(ActionSource source) => Accept(MoveIntent.StopCompletely, 0, true, 1f, source, null);
+
+    /// <summary>The pending jump finishes without a jump (<c>ACCmdInterp::FinishJump</c> 0x0058C000): a world Escape while the bar charges.</summary>
+    public ActionHandle AbortJumpCharge(ActionSource source) => Accept(MoveIntent.AbortJumpCharge, 0, true, 1f, source, null);
 
     /// <summary>
     /// Hands <paramref name="tracker"/>'s intent to the bound controller (the Action API calls it when the intent's turn
@@ -297,6 +374,12 @@ public sealed class MoveIntents : IRunByDefaultSource
                 break;
             case MoveIntent.ChargeJump:
                 controller.CommenceJump(frameTime);
+                break;
+            case MoveIntent.StopCompletely:
+                controller.StopCompletely();
+                break;
+            case MoveIntent.AbortJumpCharge:
+                controller.AbortJumpCharge();
                 break;
             default:
                 controller.DoJump(frameTime);

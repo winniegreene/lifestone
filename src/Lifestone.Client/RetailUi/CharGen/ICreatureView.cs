@@ -28,4 +28,27 @@ public interface ICreatureView
 
     /// <summary>The backdrop's Setup, or 0.</summary>
     uint BackdropSetupId { get; }
+
+    /// <summary>The view's vertical field of view in radians: creature mode's own π/4 (<see cref="CreatureModeRules.FieldOfViewRadians"/>) unless a view says otherwise (only portal space uses the SmartBox's).</summary>
+    float FieldOfViewRadians => CreatureModeRules.FieldOfViewRadians;
+
+    /// <summary>True for a sharp view (<c>CreatureMode::UseSharpMode</c>): its surfaces draw at mip LOD bias <see cref="CreatureModeRules.SharpMipBias"/>.</summary>
+    bool SharpMode => false;
+
+    /// <summary>
+    /// The translucency every part of <see cref="Preview"/> draws with (<c>CPartArray::SetTranslucencyInternal</c>; <see cref="PartTranslucencyRules"/>): 0 opaque, 1 not drawn, anything between a part
+    /// material of alpha 1 − t. 0 unless a view copies one.
+    /// </summary>
+    float Translucency => 0f;
+
+    /// <summary>
+    /// The selection lighting of part <paramref name="part"/> of <see cref="Preview"/> (<c>CPhysicsPart::SetLighting</c>, 11.6096 0x0050EED0: the part's material with its emissive and diffuse replaced), or false when the
+    /// part draws with its own material.
+    /// </summary>
+    bool TryGetPartLighting(int part, out float luminosity, out float diffuse)
+    {
+        luminosity = 0f;
+        diffuse = 1f;
+        return false;
+    }
 }

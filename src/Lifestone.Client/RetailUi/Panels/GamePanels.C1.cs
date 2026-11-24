@@ -15,10 +15,9 @@ public sealed partial class GamePanels
         registry.Register(GameCombatPanel.RetailClassId, static (in UiElementInit init) => new GameCombatPanel(init)); // gmCombatUI::Register (11.6096 0x004CD000)
         registry.Register(GamePowerBar.RetailClassId, static (in UiElementInit init) => new GamePowerBar(init)); // gmPowerbarUI::Register (11.6096 0x004DB190)
 
-        // gmFloatyCombatPanelUI (0x10000054, Register 11.6096 0x004D5CE0) holds the combat window and the spellcasting window (pb's): it shows while one of them does. gmFloatyPowerBarUI (0x10000053) is the
-        // movable floaty of the advanced combat UI; the gameplay layout has no window of its class, so a plain container only keeps the registry quiet.
+        // gmFloatyCombatPanelUI (0x10000054, Register 11.6096 0x004D5CE0) holds the combat window and the spellcasting window (pb's): it shows while one of them does. gmFloatyPowerBarUI (0x10000053) is
+        // registered in GamePanels.S22.cs.
         registry.Register(UiFloatyCombatPanel.RetailClassId, static (in UiElementInit init) => new UiFloatyCombatPanel(init));
-        registry.Register(0x10000053, static (in UiElementInit init) => new UiElement(init));
     }
 
     // One Queue call per controller; each is built in a staged unit of its own (under 8 ms), after the shell's other controllers.

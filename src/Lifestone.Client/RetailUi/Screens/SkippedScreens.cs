@@ -44,10 +44,9 @@ public sealed class IntroSkippedScreen(UiLoginContext context) : IUiScreen
 }
 
 /// <summary>
-/// The epilogue (retail's <c>gmEpilogueUI</c>, layout 0x10000037 root 0x10000399: the closing movie, which ends the game when it ends or
-/// a key action starts): every way out of the game queues it. A live session is ended first (<c>CPlayerSystem::LogOffCharacter</c>
-/// in the constructor; here <see cref="IActionApi.Quit"/>), then the application closes (<c>Device::Done</c>). The movie is skipped (the
-/// media machine skips movies, TODO(retailui-runtime)), so the epilogue ends the application at once.
+/// The epilogue (retail's <c>gmEpilogueUI</c>, layout enum 0x10000037 root 0x10000399, which ends the game on the field's message 0x10000002 or global message 1): every way out of the game queues it.
+/// A live session is ended first (<c>CPlayerSystem::LogOffCharacter</c> in the constructor; here <see cref="IActionApi.Quit"/>), then the application closes (<c>Device::Done</c>) at once. The
+/// end-of-retail dats give the field no movie (docs/retail-ui.md section 18, "Movies").
 /// </summary>
 public sealed class EpilogueScreen : IUiScreen
 {
@@ -82,7 +81,7 @@ public sealed class EpilogueScreen : IUiScreen
         }
 
         _exited = true;
-        _context.Manager.Services.Log.Info(UiElementManager.Category, "epilogue: the closing movie is skipped (M2) and the application closes");
+        _context.Manager.Services.Log.Info(UiElementManager.Category, "epilogue: the application closes");
         _context.Host.Exit();
     }
 

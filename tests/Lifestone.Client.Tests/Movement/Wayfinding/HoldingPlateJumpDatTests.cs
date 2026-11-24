@@ -258,6 +258,7 @@ public sealed class HoldingPlateJumpDatTests(DatSetFixture fixture, ITestOutputH
         var (arrived, failed, nearest, where) = (0, new List<string>(), float.PositiveInfinity, string.Empty);
         var boxMargin = BoxMargin();
         var (box, boxPlate, boxAt) = (float.PositiveInfinity, string.Empty, string.Empty);
+        var (taken, landed) = (0, 0); // the round's: each leg's start begins the runner's counts again (session 128)
         for (var leg = 0; leg < ground.Tour.Count; leg++)
         {
             if (!legs.Begin(runner, walker.Position, now, now, out var description))
@@ -280,6 +281,8 @@ public sealed class HoldingPlateJumpDatTests(DatSetFixture fixture, ITestOutputH
                 }
             }
 
+            taken += runner.JumpsTaken;
+            landed += runner.JumpsLanded;
             if (runner.PlateNearestMetres < nearest)
             {
                 (nearest, where) = (runner.PlateNearestMetres, runner.PlateNearestWhere ?? string.Empty);
@@ -296,9 +299,9 @@ public sealed class HoldingPlateJumpDatTests(DatSetFixture fixture, ITestOutputH
         }
 
         var chord = ChordMargin(sink.Calls, graph.Plates!.Plates);
-        var line = string.Create(CultureInfo.InvariantCulture, $"{arrived} of {ground.Tour.Count} legs arrived in {now:0} s; jumps taken {legs.Runner!.JumpsTaken}, landed {legs.Runner.JumpsLanded}; nearest a plate on the ground {nearest:0.00} m ({where}); the reports' chords {chord:0.00} m outside the touch; her spheres {box:0.00} m from the nearest plate's box ({boxPlate}: {boxAt})");
+        var line = string.Create(CultureInfo.InvariantCulture, $"{arrived} of {ground.Tour.Count} legs arrived in {now:0} s; jumps taken {taken}, landed {landed}; nearest a plate on the ground {nearest:0.00} m ({where}); the reports' chords {chord:0.00} m outside the touch; her spheres {box:0.00} m from the nearest plate's box ({boxPlate}: {boxAt})");
         line += string.Concat(failed.Select(f => Environment.NewLine + "  failed: " + f));
-        return new RoundResult(failed, legs.Runner.JumpsTaken, legs.Runner.JumpsLanded, nearest, chord, box, boxPlate, log.Lines, line);
+        return new RoundResult(failed, taken, landed, nearest, chord, box, boxPlate, log.Lines, line);
     }
 
     /// <summary>

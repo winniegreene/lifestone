@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -31,7 +32,8 @@ public static class CoinFloat
 
     /// <summary>
     /// The trip's own spend at the profile's prices: every home stock line a vendor sells, under its keep, to its keep (an account formula's line is left out while every focus is held: <see cref="FociComponents"/>), and every town stock
-    /// line under its trip line to its keep (bought on the way out, from the same purse). The scrolls and the leather set are not in it: they wait on the sale's coin (D123), and a note changed for them is named at the buy.
+    /// line under its trip line to its keep (bought on the way out, from the same purse). The scrolls and the leather set are not in it: they wait on the sale's coin (D123), and a note changed for them is named at the buy. The buff bot's
+    /// fee ware is not in it either (its keep of 100, <see cref="BuffBotFee.BaseKeep"/>, is 1,550,000 pyreals at Uziz, 62 coin stacks): a buy of it is paid from the trade notes, changed at the counter.
     /// </summary>
     /// <param name="ground">The ground.</param>
     /// <param name="held">The count the pack holds of a weenie.</param>
@@ -58,9 +60,9 @@ public static class CoinFloat
         foreach (var line in ground.TownStock)
         {
             var have = held(line.Wcid);
-            if (line.FeeOnly && level < line.FeeFromLevel)
+            if (line.Wcid == ServerTools.BuffBotWire.FeeWcid || (line.FeeOnly && level < line.FeeFromLevel))
             {
-                continue; // under the bot's fee level nothing asks for its line
+                continue; // the fee's ware is paid from the notes; under the bot's fee level nothing asks for its line
             }
 
             if (have < line.TripUnder && line.Price > 0)
@@ -174,6 +176,9 @@ public sealed partial class ResupplyRun
     /// <summary>The items the pack rules dropped this trip.</summary>
     public int JunkDropped { get; private set; }
 
+    /// <summary>M6 sprint (<c>m6-drop-refused</c>): the wait for a drop candidate's appraisal before its drop (Lifestone's own: an IdentifyObject is answered in one round trip, ACE's <c>Player.HandleActionIdentifyObject</c>, Player.cs:252 @95ef426d).</summary>
+    private const double DropAppraisalSeconds = 3;
+
     /// <summary>
     /// M6 14 pack rules: the main pack's items the rules drop (<c>value-zero-drop</c>, <c>tinkering-tool</c>): check (still held, not worn, not dropped before), act (Drop: ACE puts it on the ground at her feet, where it rots in 5
     /// minutes, WorldObject_Decay.cs:18 @95ef426d), check (gone from the pack). One that stays (ACE refused it: an attuned piece, Player_Inventory.cs:1389-1393) is named and never tried again.
@@ -211,6 +216,27 @@ public sealed partial class ResupplyRun
                 continue;
             }
 
+            if (!S.TryGetAppraisal(guid, out _))
+            {
+                // M6 sprint (m6-drop-refused, docs/session.md section 149): check before: ACE refuses the drop of an attuned item (Player.HandleActionDropItem, Player_Inventory.cs:1389-1393 @95ef426d), and only the appraisal
+                // reads PropertyInt 114, so an item not appraised is appraised first and the rule book is asked again with it; one whose appraisal does not come is kept this visit, never dropped on a guess
+                Log(Text($"pack rule {rule}: check before the drop: '{name}' 0x{guid:X8} has no appraisal, and ACE refuses the drop of an attuned item, which only the appraisal reads: it is appraised first (m6-drop-refused)"));
+                yield return S.Actions.Identify(guid, ActionSource.Host);
+                foreach (var h in Until(() => S.TryGetAppraisal(guid, out _), DropAppraisalSeconds)) { yield return h; }
+
+                if (!S.TryGetAppraisal(guid, out _) || !S.State.Objects.TryGet(guid, out var again))
+                {
+                    Log(Text($"pack rule {rule}: '{name}' 0x{guid:X8}: its appraisal did not come within {DropAppraisalSeconds:0} s: kept this visit, not dropped (m6-drop-refused)"));
+                    continue;
+                }
+
+                if (SaleVerdict.Of(guid, again, false, book) is { Action: not PackAction.Drop } now)
+                {
+                    Log(Text($"pack rule {rule}: '{name}' 0x{guid:X8}: its appraisal reads it {now.Rule}: kept, not dropped (m6-drop-refused)"));
+                    continue;
+                }
+            }
+
             _memory.Dropped.Add(guid);
             var drop = S.Actions.Drop(guid, ActionSource.Automation);
             yield return drop;
@@ -223,6 +249,72 @@ public sealed partial class ResupplyRun
             }
 
             Log(Text($"pack rule {rule}: drop '{name}' 0x{guid:X8} at the home: {Describe(drop)}; check after: {(gone ? "gone from the pack" : "still held (ACE refused the drop): kept, not tried again this session")}"));
+        }
+    }
+
+    /// <summary>The pieces on the discard list this trip dropped at the home.</summary>
+    public int DiscardsDropped { get; private set; }
+
+    /// <summary>
+    /// The discard list (docs/instructions.md section 4, "The discard list"): each piece the owner's discard order took out of the villa's chests is dropped at the home, where it rots in 5 minutes (WorldObject_Decay.cs:18
+    /// @95ef426d). Check before: held, not worn, not pinned and its weenie not kept (a pin or a keep holds it: the discard waits for the owner's unpin, named); appraised, since ACE refuses the drop of an attuned piece
+    /// (Player_Inventory.cs:1389-1393 @95ef426d), which only the appraisal reads. An attuned piece is struck, named as a warning; one no longer held is struck. Act: the drop. Check after: gone from her packs, then struck
+    /// (<see cref="OrderKeeps.EndDiscard"/>); one still held is struck too, named, never tried again.
+    /// </summary>
+    private IEnumerable<ActionHandle?> DropDiscards()
+    {
+        var keeps = OrderKeeps.For(S.State);
+        var pins = Wardrobe.For(S.State);
+        foreach (var (guid, reason) in keeps.Discards.ToList())
+        {
+            var name = S.State.Objects.TryGet(guid, out var o) ? o.Name : "?";
+            if (!S.State.Self.Inventory.Contains(guid))
+            {
+                Log(Text($"discard: '{name}' 0x{guid:X8} ({reason}) is no longer in her packs: struck from the list"));
+                keeps.EndDiscard(guid, "not-held");
+                continue;
+            }
+
+            if (S.State.Self.Inventory.TryGetEquipped(guid, out _))
+            {
+                Log(Text($"discard: '{name}' 0x{guid:X8} ({reason}) is worn: not dropped; it stays on the list"));
+                continue;
+            }
+
+            if ((pins.IsPinned(guid) ? $"pin 0x{guid:X8}" : o is null ? null : keeps.ReasonOf(o.Weenie.WeenieClassId)) is { } held)
+            {
+                Log(Text($"discard: '{name}' 0x{guid:X8} ({reason}) is held by the policy ({held}): not dropped; the discard waits until the owner ends it (/unpin or /unkeep)"));
+                continue;
+            }
+
+            if (!S.TryGetAppraisal(guid, out _))
+            {
+                Log(Text($"discard: check before the drop: '{name}' 0x{guid:X8} has no appraisal, and ACE refuses the drop of an attuned item, which only the appraisal reads: it is appraised first"));
+                yield return S.Actions.Identify(guid, ActionSource.Automation);
+                foreach (var h in Until(() => S.TryGetAppraisal(guid, out _), DropAppraisalSeconds)) { yield return h; }
+
+                if (!S.TryGetAppraisal(guid, out _))
+                {
+                    Log(Text($"discard: '{name}' 0x{guid:X8}: its appraisal did not come within {DropAppraisalSeconds:0} s: kept this visit, not dropped; it stays on the list"));
+                    continue;
+                }
+            }
+
+            if (S.TryGetAppraisal(guid, out var appraisal) && GearScore.Attuned(appraisal))
+            {
+                Context.Log.Warn("station", Text($"[live {Name} t={S.Clock.Now:0.0}] discard: '{name}' 0x{guid:X8} is attuned: ACE refuses its drop (Player_Inventory.cs:1389-1393 @95ef426d): struck from the list, kept in her packs"));
+                keeps.EndDiscard(guid, "attuned");
+                continue;
+            }
+
+            var discard = S.Actions.Drop(guid, ActionSource.Automation);
+            yield return discard;
+            foreach (var h in Until(() => !S.State.Self.Inventory.Contains(guid), 2)) { yield return h; }
+
+            var gone = !S.State.Self.Inventory.Contains(guid);
+            DiscardsDropped += gone ? 1 : 0;
+            keeps.EndDiscard(guid, gone ? OrderKeeps.Dropped : "refused");
+            Log(Text($"discard: drop '{name}' 0x{guid:X8} ({reason}) at the home: {Describe(discard)}; check after: {(gone ? "gone from her packs: struck from the list" : "still held (ACE refused the drop): struck from the list, kept, not tried again")}"));
         }
     }
 

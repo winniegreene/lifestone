@@ -28,6 +28,58 @@ public sealed class ManaWayOutTests
         Assert.Equal("line=60 (Lifestone Recall 50 + Drain Health Other I 10)", ManaWayOut.Named(in Lodge));
     }
 
+    /// <summary>
+    /// The way out (the owner's rulings of 2026-11-24, docs/autopilot-rules.md "The way out"): no mana reserve; from level 32 with Mana Conversion trained she pounds the recall, else one Mana Potion is kept for it and drunk before it.
+    /// Both sides of 32 and of Mana Conversion.
+    /// </summary>
+    [Theory]
+    [InlineData(31, true, RecallRule.Potion)]
+    [InlineData(32, true, RecallRule.Pound)]
+    [InlineData(80, true, RecallRule.Pound)]
+    [InlineData(32, false, RecallRule.Potion)]
+    [InlineData(80, false, RecallRule.Potion)]
+    [InlineData(10, false, RecallRule.Potion)]
+    public void The_rule_is_the_pound_from_level_32_with_mana_conversion_trained_else_the_potion(int level, bool trained, RecallRule rule)
+    {
+        Assert.Equal(32, ManaWayOut.PoundLevel);
+        Assert.Equal(rule, ManaWayOut.RuleFor(level, trained));
+    }
+
+    /// <summary>
+    /// The recall's mana (Lifestone Recall's base mana 50, the live log of 2026-11-24 20:47:46 UTC; a Mana Potion gives 25: SELECT value FROM weenie_properties_int WHERE object_Id = 379 AND type = 90): paid, it is cast;
+    /// short under the potion rule, a drink first, and with none held the old order; under the pound rule it is cast whatever the mana.
+    /// </summary>
+    [Fact]
+    public void Short_of_the_recall_the_potion_rule_drinks_and_the_pound_rule_casts()
+    {
+        Assert.Equal(RecallMana.Cast, ManaWayOut.ForRecall(RecallRule.Potion, 50, 50, drinkHeld: false));
+        Assert.Equal(RecallMana.Drink, ManaWayOut.ForRecall(RecallRule.Potion, 30, 50, drinkHeld: true));
+        Assert.Equal(RecallMana.Short, ManaWayOut.ForRecall(RecallRule.Potion, 30, 50, drinkHeld: false));
+        Assert.Equal(RecallMana.Cast, ManaWayOut.ForRecall(RecallRule.Pound, 30, 50, drinkHeld: false));
+    }
+
+    /// <summary>The pound's bound: the fizzles her mana pays at ACE's 5 a fizzle (Player.CalculateManaUsage, Player_Magic.cs 566-583 @95ef426d), at least one try; the potion rule keeps the recall's five fizzles.</summary>
+    [Fact]
+    public void The_pound_is_bounded_by_the_fizzles_her_mana_pays()
+    {
+        Assert.Equal(1, ManaWayOut.PoundTries(0));
+        Assert.Equal(1, ManaWayOut.PoundTries(9));
+        Assert.Equal(10, ManaWayOut.PoundTries(50));
+        var pound = ManaWayOut.RecallCastRules(RecallRule.Pound, 50);
+        Assert.Equal((10, 10), (pound.MaxFizzles, pound.MaxManaTries));
+        var potion = ManaWayOut.RecallCastRules(RecallRule.Potion, 50);
+        Assert.Equal((Lifestone.Client.Session.Fighter.RecallHome.MaxFizzles, 0), (potion.MaxFizzles, potion.MaxManaTries));
+    }
+
+    /// <summary>What the recall needs: its base mana, or the recall station's 20% of her maximum when that is more.</summary>
+    [Fact]
+    public void The_recalls_need_is_its_cost_or_the_stations_share()
+    {
+        var recall = WorldActionRig.Spell(Lifestone.Client.Session.Fighter.RecallHome.LifestoneRecallSpell, DatReaderWriter.Enums.SpellType.Enchantment) with { Name = "Lifestone Recall", BaseMana = 50 };
+        Assert.Equal(50u, ManaWayOut.RecallNeed(recall, 166)); // the live maximum: 20% is 33.2
+        Assert.Equal(80u, ManaWayOut.RecallNeed(recall, 400));
+    }
+
     [Theory]
     [InlineData(60u)]
     [InlineData(59u)]

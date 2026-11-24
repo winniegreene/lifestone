@@ -29,6 +29,7 @@ return options.Verb switch
 {
     "compare" => Compare.Run(options),
     "map" => MapPage.Run(options),
+    "spots" => SpotRun.Run(options),
     _ => Driver.Run(options),
 };
 
@@ -43,10 +44,15 @@ internal static class Driver
         using var store = new RunStore(options.Out);
         using var limits = new MachineLimits(store.Folder, options.IgnoreClimb, store.Note);
         using var dats = DatSet.Open(options.DatDir);
-        var context = new WalkContext(dats) { PredictiveSteering = options.PredictiveSteering, TraceLeg = options.TraceLeg, TraceFolder = store.Folder };
+        var context = new WalkContext(dats) { PredictiveSteering = options.PredictiveSteering, Pilot = options.Pilot, TraceLeg = options.TraceLeg, TraceFolder = store.Folder };
         if (options.Verb == "graph")
         {
             return WorldGraph.Run(options, store, limits, context);
+        }
+
+        if (options.Verb == "maps")
+        {
+            return MapRun.Run(options, store, limits, context);
         }
 
         var clock = Stopwatch.StartNew();

@@ -205,4 +205,6 @@ The scenarios themselves (`RoutePlay`, `HoltburgLapsScenario`, `AcademyExitScena
 name ACE@95ef426d and AGPL-3.0). ACE (AGPL, v1.78.4816 @95ef426d) was otherwise read only for what it sends and accepts (the Academy
 portal rows of its world database, its position handling; for the fight scenario, the range rule of `Player_Magic.cs` 495-505 and the
 spell-damage line forms of `SpellProjectile.cs` 810-845, which `FightScenario` and `FightTally` state as constants and parse) and
-nothing else was copied.
+nothing else was copied. `StandInWorld.Books.cs` (retail-gap S12) also re-expresses ACE's `Book.cs` and `Player_Book.cs` (ACE@95ef426d, AGPL-3.0; its header names them): the stand-in's
+answers to the five book requests. `StandInAceCommands.cs` lists the command words ACE@95ef426d registers (its `[CommandHandler]` attributes), split
+at AccessLevel.Player: names only, read for what the server accepts; `StandInAceCommandsTests` compares them with the source.

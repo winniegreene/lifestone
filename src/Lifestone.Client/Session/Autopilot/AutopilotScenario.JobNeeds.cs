@@ -9,7 +9,7 @@ namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
 /// M6 14 the Atlan wand (the owner, 2026-11-16): what the jobs she is about to take need, read at each cycle's start of the level up job (<see cref="LadderJobNeeds"/>). The jobs are the ladder errands of her band (D118: a quest file's
-/// <c>ladder</c> band holds her level, it was never recorded done, the run's quest selection runs it and it has not failed this run). Two needs, both from the quest files' facts:
+/// <c>ladder</c> band holds her level, it was never recorded done, and the run's quest selection runs it; one set aside after a failure is still a job). Two needs, both from the quest files' facts:
 /// <list type="bullet">
 /// <item>the skill a roll needs (a recipe step's <see cref="QuestStep.RecipeSkill"/>: the Atlan wand's Alchemy): the credit order's need (D136, <see cref="SkillCreditPlan.OrderOf"/>), so the level-up spend trains it from her banked credits
 /// (closes <c>TODO(m6-credit-need)</c>);</item>
@@ -25,9 +25,9 @@ public sealed partial class AutopilotScenario
     private string _jobNeedsText = string.Empty;
     private readonly HashSet<string> _jobLearnWaited = new(StringComparer.Ordinal);
 
-    /// <summary>The quests whose ladder band holds <paramref name="level"/>, never recorded done, run by the selection and not failed this run.</summary>
+    /// <summary>The quests whose ladder band holds <paramref name="level"/>, never recorded done and run by the selection. One set aside after a failure is still a job: it is weighed again, and its needs are bought meanwhile.</summary>
     private IReadOnlyList<Quest> LadderJobs(int level) =>
-        [.. QuestCatalog.All.Where(q => q.Ladder is { } band && level >= band.FromLevel && level < band.BeforeLevel && !LadderQuestDone(q.Key) && _options.Quests.Allows(q.Key) && !_questFailed.ContainsKey(q.Key))];
+        [.. QuestCatalog.All.Where(q => q.Ladder is { } band && level >= band.FromLevel && level < band.BeforeLevel && !LadderQuestDone(q.Key) && _options.Quests.Allows(q.Key))];
 
     /// <summary>
     /// M6 14 (the Atlan wand's ingot): true when a quest station's <c>fail=</c> is a lost roll (<c>combine:failed-roll</c> or <c>apply:failed-roll</c>, <see cref="RecipeOutcomes.FailedRoll"/>): the roll's sources are gone and ACE's fail result is in
@@ -37,8 +37,8 @@ public sealed partial class AutopilotScenario
     internal static bool RecipeRollLost(string? fail) => fail is not null && fail.EndsWith(":" + RecipeOutcomes.FailedRoll, StringComparison.Ordinal);
 
     /// <summary>
-    /// M6 14 (the lead's ruling after live ladder42 20:20:15 UTC: the Atlan errand's first walk retreated by recall and the errand was failed for the run): the walk steps of a ladder errand that may fail in one run before the errand is
-    /// failed for the run (Lifestone's own bound: three tries, as the fight's misses before it walks); until then a failed walk leaves it callable at the next way home.
+    /// M6 14 (the lead's ruling after live ladder42 20:20:15 UTC: the Atlan errand's first walk retreated by recall and the errand was failed for the run): the walk steps of a ladder errand that may fail before the errand is
+    /// set aside (Lifestone's own bound: three tries, as the fight's misses before it walks); until then a failed walk leaves it callable at the next way home.
     /// </summary>
     public const int LadderErrandWalkTries = 3;
 
@@ -56,7 +56,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>M6 14: how many of the items <paramref name="key"/>'s hunt-until steps hunt she holds now (0 with no session or no such step).</summary>
     private int HuntHeld(string key) =>
-        _session is { } session && (TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => q.Key == key) is { } quest
+        _session is { } session && QuestOf(key) is { } quest // M7 S5 (B16): the order quest book first (a compiled errand hunts nothing, so it reads 0)
             ? quest.Steps.Where(s => s.Kind == QuestStepKind.HuntUntil && s.Item?.Wcid is not null).Sum(s => QuestCombineChain.HuntHeld(quest, s, w => GearInventory.CountOf(session.State, _huntScratch, w))) // M6 14 combine3: the equivalents along the no-roll chain
             : 0;
 
@@ -92,9 +92,16 @@ public sealed partial class AutopilotScenario
             : null;
     }
 
-    /// <summary>M6 audit (fix 10): the level-up spend's read of the roll a ladder errand of her band makes (<see cref="RecipeSpend"/>), or null.</summary>
+    /// <summary>
+    /// Her skill as it will stand at a roll she has not walked to yet: the current value plus what the Mastery Self she knows adds when the quest station casts it before the roll (<see cref="RollMastery.Gain"/>); null
+    /// while the skill is untrained or unread.
+    /// </summary>
+    private uint? SkillAtRoll(IGameSessionView session, uint skill) =>
+        CurrentSkill(session, skill) is { } current ? current + (uint)RollMastery.Gain(session.State.Self.Spellbook, session.State.Self.Qualities, skill) : null;
+
+    /// <summary>M6 audit (fix 10): the level-up spend's read of the roll a ladder errand of her band makes (<see cref="RecipeSpend"/>), on her skill as it will stand at the roll (<see cref="SkillAtRoll"/>), or null.</summary>
     private RecipeSpendFacts? LadderRecipeFacts() =>
-        JobRoll() is { } roll && _session is { } session && CurrentSkill(session, roll.Skill) is { } current ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) : null;
+        JobRoll() is { } roll && _session is { } session && SkillAtRoll(session, roll.Skill) is { } current ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) : null;
 
     private readonly HashSet<string> _rollWaitNoted = new(StringComparer.Ordinal);
 
@@ -104,16 +111,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private bool ErrandWaitsForRoll(string key)
     {
-        if (_session is not { } session || QuestCatalog.All.FirstOrDefault(q => q.Key == key) is not { } quest || quest.Steps.FirstOrDefault(s => s.RecipeSkill is not null && s.RecipeDifficulty is not null) is not { } step)
-        {
-            return false;
-        }
-
-        var skill = step.RecipeSkill!.Value;
-        var difficulty = step.RecipeDifficulty!.Value;
-        var current = CurrentSkill(session, skill);
-        var chance = current is { } v ? RecipeChance.Of(v, difficulty) : 0;
-        if (chance >= RecipeChance.RollFloor)
+        if (ErrandRoll(key)?.Wait is not { } wait || _session is not { } session)
         {
             return false;
         }
@@ -121,11 +119,34 @@ public sealed partial class AutopilotScenario
         var level = session.State.Self.Qualities.Level;
         if (_rollWaitNoted.Add(key + ":" + level.ToString(CultureInfo.InvariantCulture)))
         {
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={key}: the errand waits for its roll (m6-audit-roll-floor): {MageTemplate.SkillName(skill)} {(current is { } c ? c.ToString(CultureInfo.InvariantCulture) : "untrained")} against {difficulty} is a chance of {chance:0.000}, under {RecipeChance.RollFloor:0.00} (skill {RecipeChance.SkillFor(difficulty, RecipeChance.RollFloor)}); the level-up spend buys toward it"));
+            _log.Info(LogCategory, $"autopilot quest: key={key}: the errand waits for its roll (m6-audit-roll-floor): {wait}; the level-up spend buys toward it");
         }
 
         return true;
     }
+
+    /// <summary>The roll the ladder errand <paramref name="key"/> waits for (<see cref="ErrandWaitsForRoll"/>): its skill, and the wait in words with its numbers; null when it has no roll or her chance is at the floor. It logs nothing: the finish rule reads it too.</summary>
+    private (uint Skill, string Wait)? ErrandRoll(string key)
+    {
+        if (_session is not { } session || (TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => q.Key == key) is not { } quest || quest.Steps.FirstOrDefault(s => s.RecipeSkill is not null && s.RecipeDifficulty is not null) is not { } step)
+        {
+            return null;
+        }
+
+        var skill = step.RecipeSkill!.Value;
+        var difficulty = step.RecipeDifficulty!.Value;
+        var current = SkillAtRoll(session, skill);
+        var chance = current is { } v ? RecipeChance.Of(v, difficulty) : 0;
+        return chance >= RecipeChance.RollFloor
+            ? null
+            : (skill, string.Create(CultureInfo.InvariantCulture, $"{MageTemplate.SkillName(skill)} {(current is { } c ? c.ToString(CultureInfo.InvariantCulture) + MasteryWords(session, skill) : "untrained")} against {difficulty} is a chance of {chance:0.000}, under {RecipeChance.RollFloor:0.00} (skill {RecipeChance.SkillFor(difficulty, RecipeChance.RollFloor)})"));
+    }
+
+    /// <summary>The Mastery Self counted in <see cref="SkillAtRoll"/>, for a log line; empty when none is.</summary>
+    private static string MasteryWords(IGameSessionView session, uint skill) =>
+        RollMastery.Gain(session.State.Self.Spellbook, session.State.Self.Qualities, skill) is > 0 and var gain && RollMastery.Known(session.State.Self.Spellbook, skill) is [var best, ..]
+            ? string.Create(CultureInfo.InvariantCulture, $" (with +{gain} from {best.Name}, cast before the roll)")
+            : string.Empty;
 
     /// <summary>True when a job she will take needs <paramref name="skill"/> trained (the credit order's need, D136).</summary>
     private bool JobNeedsSkill(uint skill) => _jobSkills.Contains(skill);

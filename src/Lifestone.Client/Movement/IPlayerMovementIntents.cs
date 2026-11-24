@@ -68,6 +68,15 @@ public interface IPlayerMovementIntents
     bool InTheAir => !OnGround;
 
     /// <summary>
+    /// Retail's transient state Contact (bit 0x1) alone, true on walkable and unwalkable ground alike: what <c>gmGamePlayUI::UseTime</c> (11.6096 0x004EB030) reads to refuse a log off in the
+    /// air. The default is <see cref="OnGround"/> (a body with no contact of its own to tell).
+    /// </summary>
+    bool InContact => OnGround;
+
+    /// <summary>True while the body is placed in a cell (not waiting on a placement). The default is true (a body with no placement of its own to tell).</summary>
+    bool Placed => true;
+
+    /// <summary>
     /// M5 7 P7p (D141): the server MoveTos the controller's stuck rule ended (<c>PlayerMovementController.ServerMoveToStuckEnds</c>, <c>TODO(m5-moveto-stuck)</c>), so a caller can read before and after an
     /// action whether ACE's walk-to-use ended stuck in between. 0 for a body with no such rule.
     /// </summary>
@@ -91,4 +100,20 @@ public interface IPlayerMovementIntents
 
     /// <summary>M6 14: what the movement stack believes the player is doing, in one line for a log (<c>PlayerMovementController.DescribeMotion</c>), or null when this body does not say.</summary>
     string? MotionText => null;
+
+    /// <summary><c>CommandInterpreter::IsStandingStill</c> (11.6096 0x006B4BE0): no motion the keys asked for is under way. True for a body that does not say.</summary>
+    bool IsStandingStill => true;
+
+    /// <summary>The jump bar is charging (<c>ClientCombatSystem::GetJumpPowerLevel</c> 0x0056BD90 above 0, while a jump is pending).</summary>
+    bool JumpCharging => false;
+
+    /// <summary>Escape's first step: the pending jump finishes without jumping (<c>ACCmdInterp::FinishJump</c> 0x0058C000).</summary>
+    void AbortJumpCharge()
+    {
+    }
+
+    /// <summary><c>CommandInterpreter::StopCompletely</c> (0x006B4A90): every held command dropped, autorun off, the body stopped.</summary>
+    void StopCompletely()
+    {
+    }
 }

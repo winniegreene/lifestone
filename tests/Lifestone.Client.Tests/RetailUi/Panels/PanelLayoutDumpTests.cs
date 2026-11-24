@@ -17,7 +17,7 @@ namespace Lifestone.Client.Tests.RetailUi.Panels;
 public sealed class PanelLayoutDumpTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
     /// <summary>The pages a section 4.6 slice builds.</summary>
-    private static readonly uint[] Pages = [11, 4, 5, 15, 7, 13];
+    private static readonly uint[] Pages = [11, 4, 5, 15, 7, 13, 25, 16, 12, 9];
 
     /// <summary>The retail classes each page's subtree holds (the page itself included), by panel id: pinned from the dump.</summary>
     private static readonly Dictionary<uint, uint[]> PinnedClasses = new()
@@ -28,6 +28,10 @@ public sealed class PanelLayoutDumpTests(DatSetFixture fixture) : IClassFixture<
         [15] = [0x01, 0x03, 0x0C, 0x10000020], // gmVitaeUI; no item list
         [7] = [0x01, 0x03, 0x07, 0x0B, 0x0C, 0x0D, 0x10000021, 0x10000022, 0x10000023, 0x10000024, 0x10000031], // the inventory page holds UIElement_ItemList (0x10000031); UIElement_UIItem (0x10000032) is made by the item list at run time
         [13] = [0x01, 0x03, 0x05, 0x08, 0x0B, 0x0C, 0x1000002E, 0x1000002F, 0x10000031], // the spell page holds UIElement_ItemList (0x10000031)
+        [25] = [0x01, 0x03, 0x05, 0x08, 0x0B, 0x0C, 0x10000048, 0x10000049, 0x1000004B], // the quest page: gmJournalUI, gmPageListUI and gmContractsUI tabs; no item list
+        [16] = [0x01, 0x03, 0x05, 0x08, 0x0C, 0x10000025, 0x10000026], // the map page: gmMapUI and gmHouseUI tabs; no item list
+        [12] = [0x01, 0x03, 0x05, 0x08, 0x0B, 0x0C, 0x1000002C, 0x1000002D, 0x10000035, 0x10000045, 0x10000047], // the social page: gmAllegianceUI, gmFellowshipUI, gmFriendsUI and gmSquelchUI tabs (the fellow row's meters, 0x07, are in its list template); retail-gap S07/S08
+        [9] = [0x01, 0x03, 0x05, 0x0C, 0x1000001E], // the mini-game page: gmMiniGameUI, its board list box; the 64 cells are made at run time
     };
 
     private static string CacheFolder()
@@ -304,7 +308,7 @@ public sealed class PanelLayoutDumpTests(DatSetFixture fixture) : IClassFixture<
         }
     }
 
-    private static void Dump(UiLayouts layouts, UiElementDesc local, int depth, StringBuilder into)
+    internal static void Dump(UiLayouts layouts, UiElementDesc local, int depth, StringBuilder into)
     {
         var d = layouts.RequireFullDesc(local);
         var b = d.BaseState;

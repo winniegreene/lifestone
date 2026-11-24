@@ -156,7 +156,7 @@ public sealed class GameFightWalk : IFightWalk
                 new RoomPathSource(_planner),
                 _confirmer,
                 null,
-                new NavRunnerOptions { Name = "ground-walk", ConfirmBudgetMilliseconds = ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true },
+                new NavRunnerOptions { Name = "ground-walk", ConfirmBudgetMilliseconds = ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true }, // TODO(pilot-fight-walks): no ghost pilot here yet: this walk has no thinking thread to make its plan on (TODO(thinking-stage-2))
                 _log,
                 new HostileCreatureFeed(session.State.Objects, session.State.Self.Guid, _log, _setupRadius))
             {

@@ -63,6 +63,7 @@ public sealed class ReducerSpellbookTests
         Assert.Equal(30, book.DesiredComponents.Length);
         Assert.Equal(new DesiredComponentDesc(1, 10), book.DesiredComponents[0]);
         Assert.Equal(new DesiredComponentDesc(30, 300), book.DesiredComponents[29]);
+        Assert.Equal(256, book.DesiredComponentBuckets);
         var changed = Assert.Single(h.Of<SpellbookChanged>());
         Assert.Equal(new SpellbookChanged(SpellbookChange.Description, 0, 400, true), changed);
     }
@@ -156,5 +157,68 @@ public sealed class ReducerSpellbookTests
         Assert.Equal(0, book.Count);
         Assert.Empty(book.SpellBars);
         Assert.False(h.State.Self.Qualities.IsKnown);
+    }
+
+    [Fact]
+    public void The_desired_components_walk_in_the_hash_tables_bucket_order_newest_first_in_a_bucket()
+    {
+        // PackableHashTable::UnPack (11.6096 0x005D5E40) takes the description's bucket count; PackableHashTable::add (11.4186 0x0052D370) puts a new key at its bucket's head; the iterator walks the
+        // buckets from 0 (gmVendorUI::FillComponentList 0x004C5130). With 16 buckets: 33 and 17 share bucket 1 (17 newer), 2 is bucket 2, 20 is bucket 4.
+        var h = Rig();
+        h.EnterWorld();
+        h.Reducer.OnPlayerDescription(h.Context, new GameEventHeader(Player, 1, GameEventTypes.PlayerDescription), new PlayerDescriptionMsg
+        {
+            DesiredComponents = [new DesiredComponentDesc(20, 1), new DesiredComponentDesc(33, 2), new DesiredComponentDesc(2, 3), new DesiredComponentDesc(17, 4)],
+            DesiredComponentBuckets = 16,
+        });
+        var book = h.State.Self.Spellbook;
+        Assert.Equal([20u, 33u, 2u, 17u], book.DesiredComponents.Select(static d => d.ComponentId)); // the description's order stays the book's
+        Assert.Equal([17u, 33u, 2u, 20u], book.DesiredComponentsInWalkOrder().Select(static d => d.Wcid));
+
+        // A component set to 0 keeps its key: raised again, it walks at its old place. A new one in bucket 1 goes first in it.
+        h.Reducer.ApplyDesiredComponentLevel(33, 0);
+        h.Reducer.ApplyDesiredComponentLevel(33, 5);
+        h.Reducer.ApplyDesiredComponentLevel(49, 6);
+        Assert.Equal([49u, 17u, 33u, 2u, 20u], book.DesiredComponentsInWalkOrder().Select(static d => d.Wcid));
+
+        // The clear deletes the table; the client's next set makes one of 256 buckets (PlayerModule::SetDesiredCompLevel 0x005D5A90).
+        h.Reducer.ApplyDesiredComponentLevel(0, Spellbook.ClearDesiredComponentsAmount);
+        Assert.Equal(0, book.DesiredComponentBuckets);
+        h.Reducer.ApplyDesiredComponentLevel(300, 1);
+        h.Reducer.ApplyDesiredComponentLevel(10, 1);
+        Assert.Equal(Spellbook.ClientDesiredComponentBuckets, book.DesiredComponentBuckets);
+        Assert.Equal([10u, 300u], book.DesiredComponentsInWalkOrder().Select(static d => d.Wcid)); // bucket 10 before 300 % 256 = 44
+    }
+
+    [Fact]
+    public void A_0_is_a_key_the_walk_passes_with_its_0_and_the_clear_deletes_it_with_the_table()
+    {
+        // PlayerModule::SetDesiredCompLevel (11.6096 0x005D5A90) adds any amount from 0 to 5000 as a key or stores it in place; PlayerModule::ClearDesiredCompList (0x005D3A00) deletes the table
+        // whatever it holds. With 16 buckets, 20 and 276 share bucket 4; with 256, bucket 20.
+        var h = Rig();
+        h.EnterWorld();
+        h.Reducer.OnPlayerDescription(h.Context, new GameEventHeader(Player, 1, GameEventTypes.PlayerDescription), new PlayerDescriptionMsg
+        {
+            DesiredComponents = [new DesiredComponentDesc(20, 1)],
+            DesiredComponentBuckets = 16,
+        });
+        var book = h.State.Self.Spellbook;
+
+        h.Reducer.ApplyDesiredComponentLevel(276, 0); // never held: a key holding 0, no row
+        Assert.Equal([20u], book.DesiredComponents.Select(static d => d.ComponentId));
+        Assert.Equal([(276u, 0), (20u, 1)], book.DesiredComponentsInWalkOrder());
+
+        h.Reducer.ApplyDesiredComponentLevel(20, 0); // held: the row goes, the key stays with 0
+        Assert.Empty(book.DesiredComponents);
+        Assert.Equal([(276u, 0), (20u, 0)], book.DesiredComponentsInWalkOrder());
+
+        // The clear deletes the table with no row held; the next sets make a new one, so the keys are new: 20, set last, walks first in its bucket.
+        h.Reducer.ApplyDesiredComponentLevel(0, Spellbook.ClearDesiredComponentsAmount);
+        Assert.Equal(0, book.DesiredComponentBuckets);
+        Assert.Empty(book.DesiredComponentsInWalkOrder());
+        h.Reducer.ApplyDesiredComponentLevel(276, 3);
+        h.Reducer.ApplyDesiredComponentLevel(20, 2);
+        Assert.Equal(Spellbook.ClientDesiredComponentBuckets, book.DesiredComponentBuckets);
+        Assert.Equal([(20u, 2), (276u, 3)], book.DesiredComponentsInWalkOrder());
     }
 }

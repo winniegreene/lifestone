@@ -119,6 +119,13 @@ Lower-level pieces, for other uses (e.g. M2 driving a character from server mess
 - **Emitters:** at most one particle per update when due (per-second: `now − last > birthrate`; per-metre:
   `|Δpos|² > birthrate²`, checked against the emitter position, read from the exe); `InitialParticles` are emitted
   at creation; `TotalParticles`/`TotalSeconds` stop emission; an emitter disappears when stopped and empty.
+- **Emitter ids are per object, not per script:** one `ParticleManager` holds every emitter on a body, whoever's spell
+  or gesture made it. A hook with a non-zero emitter id first destroys the emitter holding that id
+  (`ParticleManager::CreateParticleEmitter`, 11.6096 0x0051C1F0); a zero id is allocated and never collides. The
+  human table's AttribUp, SkillUp, HealthUp and RegenUp scripts and the talisman cast gestures' hand sparks all use
+  id 1, so on one body the next of them removes the last at once: another caster's creature buff on her is cut by
+  her own gesture or her own creature buff, exactly as her own are. The life shells (ShieldUp) use allocated ids and
+  play out. Kept as retail (M5 D100); `BuffEmitterIdTests` pins it on the real data.
 - **Randomness:** one generator (ran2-style), drawn in a fixed order per particle (see `IEffectRandom`).
 
 ## 4. Particle kernels (retail `Particle::Update`, t = lifetime, P = parent frame, O = birth offset)

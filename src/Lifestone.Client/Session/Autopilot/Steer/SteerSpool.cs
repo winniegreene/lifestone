@@ -80,6 +80,31 @@ public enum SteerWriteKind
     SetAside,
 }
 
+/// <summary>
+/// M7 slice S4 (the review): what a closed spool hands the reopen's spool (<see cref="SteerSpool.Unwritten"/>): the writes it never made, in order, whether its start sweep ran, and the keep list that sweep used.
+/// </summary>
+public sealed class SteerSpoolCarry
+{
+    private static readonly IReadOnlySet<string> NoIds = new HashSet<string>(StringComparer.Ordinal);
+
+    internal SteerSpoolCarry(IReadOnlyList<SteerWrite> writes, bool swept, IReadOnlySet<string> keep)
+    {
+        (Writes, Swept, Keep) = (writes ?? throw new ArgumentNullException(nameof(writes)), swept, keep ?? throw new ArgumentNullException(nameof(keep)));
+    }
+
+    /// <summary>Nothing carried: no writes, the sweep made (a reopen's spool makes none), no keep list.</summary>
+    public static SteerSpoolCarry None { get; } = new([], true, NoIds);
+
+    /// <summary>The writes never made, the one under way first, in the order they were asked for.</summary>
+    public IReadOnlyList<SteerWrite> Writes { get; }
+
+    /// <summary>True when the closed spool's start sweep ran (or it had none to run).</summary>
+    public bool Swept { get; }
+
+    /// <summary>The keep list of the closed spool's sweep (used when <see cref="Swept"/> is false).</summary>
+    public IReadOnlySet<string> Keep { get; }
+}
+
 /// <summary>One write, in the order it was asked for.</summary>
 /// <param name="Kind">What to do.</param>
 /// <param name="Target">The relative path, or for <see cref="SteerWriteKind.Take"/> the inbox file's name.</param>
@@ -92,7 +117,11 @@ public readonly record struct SteerWrite(SteerWriteKind Kind, string Target, str
 /// </summary>
 /// <param name="disk">The files.</param>
 /// <param name="clientStarted">When the client started: an inbox file older than this answers <c>restarted</c>, unread.</param>
-public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted)
+/// <param name="keep">M7 slice S4: ids whose unfinished reports the start sweep leaves (the order book's desk ids; the desk posts their current report); null: none.</param>
+/// <param name="seen">M7 slice S4: ids already answered in this process (a reopen): their inbox files are duplicates; null: none.</param>
+/// <param name="recover">M7 slice S4: false for a reopen: no start sweep.</param>
+/// <param name="carry">M7 slice S4 (the review): a closed spool's <see cref="Unwritten"/>, for a reopen's spool: its writes go first, and its sweep runs if the closed spool never made it; null: nothing carried.</param>
+public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted, IReadOnlySet<string>? keep = null, IReadOnlySet<string>? seen = null, bool recover = true, SteerSpoolCarry? carry = null)
 {
     /// <summary>The largest order read, in bytes; a bigger file is refused unread.</summary>
     public const long MaxOrderBytes = 64 * 1024;
@@ -109,25 +138,81 @@ public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted)
     /// <summary>The live picture's file.</summary>
     public const string StatusFile = "status.json";
 
+    /// <summary>
+    /// The live picture as it last was while she was in the world (the same body as <see cref="StatusFile"/>): after a log off <see cref="StatusFile"/> shows character select with nothing of her, and this keeps her last
+    /// real picture for a reader while the game is not running.
+    /// </summary>
+    public const string InWorldStatusFile = "status-in-world.json";
+
     /// <summary>The event stream's file.</summary>
     public const string EventsFile = "events.ndjson";
 
+    private static readonly IReadOnlySet<string> NoIds = new HashSet<string>(StringComparer.Ordinal);
+
     private readonly ISteerDisk _disk = disk ?? throw new ArgumentNullException(nameof(disk));
     private readonly ConcurrentQueue<SteerInbound> _inbound = new();
-    private readonly ConcurrentQueue<SteerWrite> _writes = new();
-    private readonly HashSet<string> _inFlight = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+
+    // M7 slice S4 (the review): a reopen's spool starts with its closed predecessor's unwritten writes, in their order, so they land before any write its own desk asks for (the newer reports land last and win), and the inbox
+    // files their takes are for stay in flight until those takes land (a poll meanwhile must not read one again, nor call it a duplicate and take it twice).
+    private readonly ConcurrentQueue<SteerWrite> _writes = new((carry ?? SteerSpoolCarry.None).Writes);
+    private readonly HashSet<string> _inFlight = new((carry ?? SteerSpoolCarry.None).Writes.Where(static w => w.Kind == SteerWriteKind.Take).Select(static w => w.Target), StringComparer.Ordinal);
+    private readonly HashSet<string> _seen = new(seen ?? NoIds, StringComparer.Ordinal); // M7 slice S4: a reopen's spool starts knowing the ids its closed desk answered
     private readonly Dictionary<string, int> _fileTries = new(StringComparer.Ordinal);
     private SteerWrite? _head;
-    private bool _recovered;
+
+    // M7 slice S4: a reopen makes no start sweep, unless (the review) its carry says the closed spool never made one: then it makes it, with the carried keep list.
+    private bool _recovered = !recover && (carry ?? SteerSpoolCarry.None).Swept;
     private string? _status;
+    private string? _inWorldStatus;
     private volatile string? _fault;
+    private volatile bool _handedOver;
     private string _lastError = string.Empty;
     private double _nextPoll = double.NegativeInfinity;
     private double _failingSince = double.NaN;
 
     /// <summary>Why the spool gave up; null while it works. Safe to read from the game thread.</summary>
     public string? Fault => _fault;
+
+    /// <summary>
+    /// M7 slice S4: the ids its start sweep leaves (<c>keep</c>): their unfinished reports stand, and the desk posts each one's current report. The review: with them, a carry's keep list when the closed spool never swept.
+    /// </summary>
+    internal IReadOnlySet<string> KeepIds { get; } = (carry ?? SteerSpoolCarry.None).Swept ? keep ?? NoIds : new HashSet<string>([.. keep ?? NoIds, .. carry!.Keep], StringComparer.Ordinal);
+
+    /// <summary>M7 slice S4: the ids answered before it in this process (<c>seen</c>): an inbox file with one of them is a duplicate, unread.</summary>
+    internal IReadOnlySet<string> SeenIds { get; } = seen ?? NoIds;
+
+    /// <summary>M7 slice S4: false for a reopen's spool, which makes no start sweep (<c>recover</c>) unless its carry says the closed spool never made it: the inbox is read from its first turn.</summary>
+    internal bool RecoverAtStart { get; } = recover || !(carry ?? SteerSpoolCarry.None).Swept;
+
+    /// <summary>M7 slice S4 (the review): what a closed spool handed this one (<c>carry</c>); <see cref="SteerSpoolCarry.None"/> when nothing was.</summary>
+    internal SteerSpoolCarry Carried { get; } = carry ?? SteerSpoolCarry.None;
+
+    /// <summary>
+    /// M7 slice S4 (the review, desk-spool#6): the kept ids whose report the start sweep found already final on the disk (a group's item that ended before the restart): the desk posts nothing over such a report and tells its
+    /// end no second time. Null until the sweep ran: a desk handed orders waits for it before it posts their reports (no write lands ahead of the sweep anyway). Empty for a spool that makes no sweep. Written once on the spool's
+    /// thread, read on the game thread.
+    /// </summary>
+    internal IReadOnlySet<string>? Standing => _standing;
+
+    private volatile IReadOnlySet<string>? _standing = !recover && (carry ?? SteerSpoolCarry.None).Swept ? NoIds : null;
+
+    /// <summary>
+    /// M7 slice S4 (the review): every write this spool was asked for and has not made (the one under way first, then the queue, in order), whether its start sweep ran, and its keep list: what a reopen's spool carries
+    /// (<c>carry</c>) so no report or take is lost with a dead spool. Read it only once the spool's thread has stopped. From then on the spool is handed over: a later turn writes nothing (its writes are the reopen's to make,
+    /// and an older report must never land over a newer one).
+    /// </summary>
+    public SteerSpoolCarry Unwritten()
+    {
+        _handedOver = true;
+        var writes = new List<SteerWrite>();
+        if (_head is { } head)
+        {
+            writes.Add(head);
+        }
+
+        writes.AddRange(_writes); // a snapshot, in the order asked
+        return new SteerSpoolCarry(writes, _recovered, KeepIds);
+    }
 
     /// <summary>Gives the spool up from outside, when its thread cannot go on; the desk reads it and closes.</summary>
     /// <param name="why">Why.</param>
@@ -143,20 +228,36 @@ public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted)
 
     /// <summary>Offers the live picture (game thread). Only the newest offer is written, so a slow disk never builds a queue of old pictures.</summary>
     /// <param name="json">The picture.</param>
-    public void PostStatus(string json) => Interlocked.Exchange(ref _status, json);
+    /// <param name="inWorld">True while she is in the world: the picture is also offered as <see cref="InWorldStatusFile"/>, newest only too.</param>
+    public void PostStatus(string json, bool inWorld = false)
+    {
+        if (inWorld)
+        {
+            Interlocked.Exchange(ref _inWorldStatus, json);
+        }
+
+        Interlocked.Exchange(ref _status, json);
+    }
 
     /// <summary>One turn of the pump (the spool's thread): the writes, the picture, and the inbox when a poll is due.</summary>
     /// <param name="now">Seconds on any steady clock.</param>
     public void Step(double now)
     {
-        if (_fault is not null)
+        if (_fault is not null || _handedOver)
         {
             return;
         }
 
         var healthy = _recovered || (_recovered = RecoverUnfinished());
-        healthy &= DrainWrites();
-        healthy &= WriteStatus();
+        var picture = Interlocked.Exchange(ref _status, null); // taken before the writes: the game thread posts a frame's events before its picture, so every event this picture counts is drained first
+        var inWorld = Interlocked.Exchange(ref _inWorldStatus, null);
+
+        // M7 slice S4: nothing is written ahead of the start sweep. The desk posts the order book's reports on its first frame, which may come before this turn; a report that landed while the sweep kept failing would
+        // be rewritten restarted when the sweep ran.
+        var drained = _recovered && DrainWrites();
+        healthy &= drained;
+        healthy &= drained ? WritePicture(StatusFile, ref _status, picture) : Keep(ref _status, picture);
+        healthy &= drained ? WritePicture(InWorldStatusFile, ref _inWorldStatus, inWorld) : Keep(ref _inWorldStatus, inWorld);
         if (_recovered && now >= _nextPoll)
         {
             _nextPoll = now + PollSeconds;
@@ -177,13 +278,27 @@ public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted)
         }
     }
 
-    /// <summary>After a restart every unfinished order answers <c>restarted</c>: nothing is replayed, and the harness decides again from fresh status.</summary>
+    /// <summary>
+    /// After a restart every unfinished order answers <c>restarted</c>, and the harness decides again from fresh status. M7 slice S4: except the kept ids (the order book's desk ids, <see cref="KeepIds"/>), whose orders resume from
+    /// the book: their reports stand until the desk posts each one's current report.
+    /// </summary>
     private bool RecoverUnfinished()
     {
         try
         {
+            var standing = new HashSet<string>(StringComparer.Ordinal);
             foreach (var id in _disk.ReportIds())
             {
+                if (KeepIds.Contains(id))
+                {
+                    if (EndedReport(id))
+                    {
+                        standing.Add(id); // M7 slice S4 (the review): its end is already on the disk, with its own detail and evidence
+                    }
+
+                    continue;
+                }
+
                 if (!UnfinishedKind(_disk.ReadReport(id), out var kind))
                 {
                     continue;
@@ -192,11 +307,30 @@ public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted)
                 _disk.Replace($"outbox/{id}.json", new SteerReport(id, kind, SteerState.Refused, "restarted", "the client restarted before this order ended: decide again from fresh status", clientStarted, 0, null, 0).ToJson());
             }
 
+            _standing = standing;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             _lastError = "recovering the unfinished orders: " + e.GetType().Name;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// M7 slice S4 (the review): true when a kept id's report reads as ended (a whole object whose <c>state</c> is a string other than <c>running</c>). A torn, malformed or unreadable one reads false, and the desk posts it again:
+    /// it never stops the sweep.
+    /// </summary>
+    private bool EndedReport(string id)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(_disk.ReadReport(id));
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String && state.GetString() is { Length: > 0 } s && s != SteerState.Running;
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
             return false;
         }
     }
@@ -276,20 +410,31 @@ public sealed class SteerSpool(ISteerDisk disk, DateTimeOffset clientStarted)
         }
     }
 
-    private bool WriteStatus()
+    private bool WritePicture(string path, ref string? slot, string? json)
     {
-        if (Interlocked.Exchange(ref _status, null) is not { } json)
+        if (json is null)
         {
             return true;
         }
 
-        if (Attempt(new SteerWrite(SteerWriteKind.Replace, StatusFile, json)))
+        if (Attempt(new SteerWrite(SteerWriteKind.Replace, path, json)))
         {
             return true;
         }
 
-        Interlocked.CompareExchange(ref _status, json, null); // tried again next turn, unless a newer picture came first
+        Keep(ref slot, json);
         return false;
+    }
+
+    /// <summary>Puts a picture back in its slot for the next turn, unless a newer one came first (M7 slice S2: a picture is never written ahead of the event lines it counts).</summary>
+    private static bool Keep(ref string? slot, string? json)
+    {
+        if (json is not null)
+        {
+            Interlocked.CompareExchange(ref slot, json, null);
+        }
+
+        return json is null;
     }
 
     private bool Poll()

@@ -71,7 +71,7 @@ public enum AvatarNoticeKind
 /// <param name="Kind">What happened.</param>
 /// <param name="Guid">The object.</param>
 /// <param name="Detail">Why, for failures and problems.</param>
-/// <param name="Name">The object's name for a Created, Recreated or Deleted notice (M5 7 F17: the host's object lines), else null.</param>
+/// <param name="Name">The object's name for a Created, Recreated or Deleted notice, else null.</param>
 /// <param name="Distance">The metres from the player at that moment for those notices, or <see cref="UnknownDistance"/> (no player yet, or the object has no place).</param>
 public readonly record struct AvatarNotice(AvatarNoticeKind Kind, uint Guid, string? Detail = null, string? Name = null, float Distance = AvatarNotice.UnknownDistance)
 {
@@ -82,16 +82,12 @@ public readonly record struct AvatarNotice(AvatarNoticeKind Kind, uint Guid, str
 /// <summary>Counters of the avatar set; every unknown and every ignored message is counted, never silently dropped.</summary>
 public sealed class AvatarStats
 {
-    /// <summary>Avatars created.</summary>
     public long Created { get; internal set; }
 
-    /// <summary>Creates that failed.</summary>
     public long CreateFailures { get; internal set; }
 
-    /// <summary>Avatars replaced by a recreate.</summary>
     public long Recreated { get; internal set; }
 
-    /// <summary>Avatars deleted.</summary>
     public long Deleted { get; internal set; }
 
     /// <summary>Server positions applied to remote objects.</summary>
@@ -103,7 +99,6 @@ public sealed class AvatarStats
     /// <summary>The player's own positions left to the player body.</summary>
     public long SelfMovesLeftToBody { get; internal set; }
 
-    /// <summary>Movements applied.</summary>
     public long Motions { get; internal set; }
 
     /// <summary>The player's autonomous motion echoes, ignored as retail does.</summary>
@@ -118,25 +113,19 @@ public sealed class AvatarStats
     /// <summary>The player's server movements that found no player body with a movement manager.</summary>
     public long PlayerMotionsWithoutBody { get; internal set; }
 
-    /// <summary>State changes.</summary>
     public long StateChanges { get; internal set; }
 
     /// <summary>Hidden changes (scripts played).</summary>
     public long HiddenChanges { get; internal set; }
 
-    /// <summary>Parent events applied.</summary>
     public long ParentEvents { get; internal set; }
 
-    /// <summary>Parent events that failed.</summary>
     public long ParentFailures { get; internal set; }
 
-    /// <summary>Pickups.</summary>
     public long Pickups { get; internal set; }
 
-    /// <summary>ObjDesc changes.</summary>
     public long DescChanges { get; internal set; }
 
-    /// <summary>Appearance problems reported.</summary>
     public long AppearanceProblems { get; internal set; }
 
     /// <summary>Events for objects the set does not have.</summary>
@@ -169,22 +158,24 @@ public sealed class AvatarStats
 
     /// <summary>
     /// F755 scripts played (<see cref="ServerScriptsPlayed"/> sense: the type was in the body's table) on the player, or on the cast's target when the host named one
-    /// (<see cref="AvatarSet.CastTarget"/>), while a cast window was open. M3 2.1 s2b; the judged counter of spec section 2 DoD 7.
+    /// (<see cref="AvatarSet.CastTarget"/>), while a cast window was open.
     /// </summary>
     public long CastScripts { get; internal set; }
 
     /// <summary>
-    /// Voices that <b>started</b> ("sounded", M3 1.3 fix B: <see cref="Lifestone.Client.Audio.ISoundVoiceCounter"/>, the router's hook and server voices) from the player's body, or the cast target's when the
+    /// Voices that <b>started</b> ("sounded": <see cref="Lifestone.Client.Audio.ISoundVoiceCounter"/>, the router's hook and server voices) from the player's body, or the cast target's when the
     /// host named one, while a cast window was open: the gesture animations' sound hooks, the scripts' sound hooks and the server's F750 sounds. 0 when the effect sink counts no voices (no sound player).
     /// </summary>
     public long CastSounds { get; internal set; }
 
-    /// <summary>Projectiles created: objects the server made in the Missile state (a spell's bolt), counted once each (M3 3.1 lane fc).</summary>
+    /// <summary>Projectiles created: objects the server made in the Missile state (a spell's bolt), counted once each.</summary>
     public long ProjectilesCreated { get; internal set; }
 
     /// <summary>
-    /// Projectiles shown on at least one frame, counted once each (3.1-R6: named "shown", not "drawn", because a projectile with no drawable part, like the Flame Bolt, counts without its particles being checked): the draw layer calls <see cref="AvatarSet.NoteDrawn"/> for every avatar it draws, so a projectile whose meshes were not ready is not counted until
-    /// the frame it appears in (M3 3.1 lane fc).
+    /// Projectiles shown on at least one frame, counted once each. Named "shown", not "drawn": a projectile with no drawable
+    /// part, like the Flame Bolt, counts without its particles being checked. The draw layer calls
+    /// <see cref="AvatarSet.NoteDrawn"/> for every avatar it draws, so a projectile whose meshes were not ready is not
+    /// counted until the frame it appears in.
     /// </summary>
     public long ProjectilesShown { get; internal set; }
 
@@ -209,7 +200,7 @@ public sealed class AvatarStats
     /// <summary>Server objects drawn somewhere and back on consecutive frames, by position or by pose (the hero takes' flicker, <see cref="AvatarJumpWatch"/>).</summary>
     public long CreatureFlips { get; internal set; }
 
-    /// <summary>Blips (the interpolation manager gave up on a server position and the body was placed there) caused by a player's object holding the body back (M5 item 5 F4; the blip counters by cause).</summary>
+    /// <summary>Blips (the interpolation manager gave up on a server position and the body was placed there) caused by a player's object holding the body back.</summary>
     public long BlipsByPlayer { get; internal set; }
 
     /// <summary>Blips after another creature held the body back.</summary>
@@ -248,7 +239,7 @@ public sealed class AvatarStats
     /// <summary>Whether the last advance stepped every avatar before its deadline.</summary>
     public bool LastFrameComplete { get; internal set; } = true;
 
-    /// <summary>Server-object transitions run by the last advance (M5 item 5, D45: one per hosted object whose origin moved, per step).</summary>
+    /// <summary>Server-object transitions run by the last advance (one per hosted object whose origin moved, per step).</summary>
     public int TransitionsLastFrame { get; internal set; }
 
     /// <summary>Server-object transitions run since the set was made.</summary>
@@ -279,7 +270,7 @@ public sealed class AvatarStats
     public long TransitionTicks { get; internal set; }
 
     /// <summary>
-    /// Sliding placements through the host's objects in the last advance (M5 item 5 F1, 5-R6): the avatars' teleports, far positions and blips
+    /// Sliding placements through the host's objects in the last advance: the avatars' teleports, far positions and blips
     /// (refused ones too: a blocked creature's blip is asked again every frame, as retail's <c>InterpolationManager::UseTime</c> asks), and the creates passed to the host (its
     /// <c>enter_world</c>, or nothing for an object without collision) since the advance before.
     /// </summary>
@@ -320,7 +311,7 @@ public sealed class AvatarStats
 }
 
 /// <summary>
-/// The avatars' physics cost (M5 item 5 F1, 5-R6 and the lead's #9): the server-object transitions and the sliding placements, the last frame's,
+/// The avatars' physics cost: the server-object transitions and the sliding placements, the last frame's,
 /// the most in any frame and the mean per frame (milliseconds), with the refused placements and the jump watch's counts, read in one call
 /// (<see cref="AvatarStats.PhysicsCost"/>).
 /// </summary>
@@ -350,7 +341,8 @@ public readonly record struct AvatarPhysicsCost(
     long CreatureFlips,
     AvatarBlipCauses Blips = default);
 
-/// <summary>Blips since the set was made, by what held the body back in the transitions before it (M5 item 5 F4; a body blipped with no short transition before it is <paramref name="None"/>).</summary>
+/// <summary>Blips since the set was made, by what held the body back in the transitions before it. A body blipped with
+/// no short transition before it is <paramref name="None"/>.</summary>
 /// <param name="Player">A player's object.</param>
 /// <param name="Creature">Another creature.</param>
 /// <param name="Object">Another object (a door, a lifestone).</param>
@@ -382,10 +374,8 @@ public sealed class Avatar
         _sortCenters = new Vector3[body.Setup.Parts.Count];
     }
 
-    /// <summary>The object id.</summary>
     public uint Guid => Body.Guid;
 
-    /// <summary>The body.</summary>
     public AvatarBody Body { get; }
 
     /// <summary>The description it was created from.</summary>
@@ -426,7 +416,7 @@ public sealed class Avatar
 }
 
 /// <summary>
-/// Every server object as an avatar (AV8): creates, deletes, positions, motions, states, vectors, parents, pickups and
+/// Every server object as an avatar: creates, deletes, positions, motions, states, vectors, parents, pickups and
 /// visual descriptions as the state track's reducer classified them, applied with retail's object semantics
 /// (<c>SmartBox</c> and <c>CPhysicsObj</c>, re-expressed from the 11.4186 decompile; names and addresses cited, nothing
 /// copied; addresses are 11.4186 / 11.6096), then stepped and drawn every frame (<see cref="Advance"/>,
@@ -444,7 +434,7 @@ public sealed class Avatar
 /// state, scale, translucency, vectors, default script), the ObjDesc (<c>DoObjDescChanges</c>), the children it names and
 /// its parent; then it enters the world at its position when it has one and no parent. A recreate replaces the avatar
 /// and re-parents the children it names.</para>
-/// <para><b>The player</b> (AV10) has an avatar like any object (appearance, children, Hidden, scripts, draw output);
+/// <para><b>The player</b> has an avatar like any object (appearance, children, Hidden, scripts, draw output);
 /// its position and animation are the player body's (<see cref="PlayerBody"/>, the physics track's player object).
 /// Until one is bound the set places the player at each of its accepted positions.</para>
 /// <para>Not thread-safe; the frame thread owns it.</para>
@@ -501,7 +491,7 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
     public AvatarSources Sources { get; }
 
     /// <summary>
-    /// The dynamic light list (M3 4.1 s0): the viewer light and the Setup lights of the non-static objects here (a projectile's, a creature's), kept by
+    /// The dynamic light list: the viewer light and the Setup lights of the non-static objects here (a projectile's, a creature's), kept by
     /// <see cref="Advance"/> (<c>Render::add_dynamic_light</c>, <c>SmartBox::set_viewer</c>). Set <see cref="DynamicLightList.ViewerLightEnabled"/> from <c>--viewer-light</c>.
     /// </summary>
     public DynamicLightList DynamicLights { get; } = new();
@@ -537,7 +527,7 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
     public IGroundProbe? GroundProbe { get; set; }
 
     /// <summary>
-    /// The server-object physics host the set feeds (M5 D70): creates, moves (the server's and the avatars' own steps),
+    /// The server-object physics host the set feeds: creates, moves (the server's and the avatars' own steps),
     /// state changes, parenting, pickups and deletes, so doors, lifestones, NPCs and creatures stop the player's
     /// transitions; null is off (nothing is fed). Set before the first create.
     /// </summary>
@@ -553,8 +543,8 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
 
     /// <summary>
     /// The avatars' steps and placements run retail's transitions through <see cref="ServerObjects"/> when it offers them
-    /// (<see cref="IAvatarTransitions"/>, M5 item 5, D45), so creatures collide with each other, the player, doors and
-    /// lifestones; false is the path without collision (D24), for before-and-after measures
+    /// (<see cref="IAvatarTransitions"/>), so creatures collide with each other, the player, doors and
+    /// lifestones; false is the path without collision, for before-and-after measures
     /// (<c>--server-object-transitions=off</c>, <see cref="AvatarsOptions.ServerObjectTransitions"/>; a diagnostics switch,
     /// not a glitch flag). Default on.
     /// </summary>
@@ -573,13 +563,13 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
 
     /// <summary>
     /// Called with the PhysicsScriptTable (0x34xxxxxx) of every body created that has one, so the host can prepare the table's particle meshes off the frame thread
-    /// before the server plays a script from it (M3 1.3 s1); null does nothing. Not per frame.
+    /// before the server plays a script from it; null does nothing. Not per frame.
     /// </summary>
     public Action<uint>? ScriptTableSeen { get; set; }
 
     /// <summary>
     /// Called with the sound table (0x20xxxxxx) of the player's body when it is made, so the host can prefetch the table's waves off the frame thread before the arrival
-    /// plays them (M3 1.3 s1); null does nothing. Not per frame.
+    /// plays them; null does nothing. Not per frame.
     /// </summary>
     public Action<uint>? PlayerSoundTableSeen { get; set; }
 
@@ -599,7 +589,7 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
     public AvatarStats Stats { get; } = new();
 
     /// <summary>
-    /// Opens the cast window (M3 2.1 s2b): the player's words (HearSpeech, chat type Spellcasting) or its first cast gesture (ACE's UpdateMotion in the Magic stance) came in. Opening an open window only
+    /// Opens the cast window: the player's words (HearSpeech, chat type Spellcasting) or its first cast gesture (ACE's UpdateMotion in the Magic stance) came in. Opening an open window only
     /// cancels a pending close.
     /// </summary>
     public void OpenCastWindow()
@@ -627,7 +617,7 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
     private int _liveProjectiles;
 
     /// <summary>
-    /// True while any projectile lives (M3 3.1 lane fc): from the CreateObject of an object in the Missile state to its F747, the five seconds ACE keeps a bolt after its hit included. Beside
+    /// True while any projectile lives: from the CreateObject of an object in the Missile state to its F747, the five seconds ACE keeps a bolt after its hit included. Beside
     /// <see cref="CastWindowOpen"/>: the fight leg samples its worst frame over both.
     /// </summary>
     public bool ProjectileWindowOpen => _liveProjectiles > 0;
@@ -686,7 +676,7 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
     public bool TryGet(uint guid, [NotNullWhen(true)] out Avatar? avatar) => _avatars.TryGetValue(guid, out avatar);
 
     /// <summary>
-    /// M6 item 14 (<c>m6-live-position</c>): the body of <paramref name="guid"/> as the screen draws it, for the session's <see cref="LivePositions"/>: its position, whether it stands in a cell of its own, whether it is
+    /// The body of <paramref name="guid"/> as the screen draws it, for the session's <see cref="LivePositions"/>: its position, whether it stands in a cell of its own, whether it is
     /// Hidden, and whether it is known not to have taken the server's last position (<see cref="AvatarBody.ServerPositionPending"/>). A lookup; allocates nothing.
     /// </summary>
     public bool TryGetBody(uint guid, out LiveBody body)
@@ -986,7 +976,7 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
         if (create.MotionTableId != 0 && setup.Spheres.Count == 0)
         {
             // A creature or object with a motion table and no spheres never moves (AvatarBody: CPartArray::GetNumSphere 0 keeps the old origin), so its
-            // walking would not show. Counted for every one, named once per Setup (dod-6-7-10).
+            // walking would not show. Counted for every one, named once per Setup.
             Stats.SpherelessMotionObjects++;
             if (_spherelessSetupsLogged.Add(create.SetupId))
             {
@@ -1242,6 +1232,39 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
     }
 
     /// <summary>
+    /// The barber's local effects at Apply (<c>gmBarberUI::ListenToElementMessage</c>, 11.6096 0x004DFEF0, the Apply button), on <paramref name="guid"/>'s avatar before the FinishBarber goes out: a new motion
+    /// table (<c>CPhysicsObj::SetMotionTableID</c> 0x00513280, an Empyrean's bound or float one), or the particles destroyed (<c>destroy_particle_manager</c> 0x00511820) and the Setup's script played
+    /// (<c>CPhysicsObj::play_script</c> by id; 0 plays none). ACE sends neither a Setup nor a motion table the avatar applies, so without this the flame, crown or levitation stays until the next login.
+    /// The motion table is not swapped: the player's pose is driven by the walker's interpreter, built once on the avatar's part array (<c>OfflineWalker.Create</c> from the play rig), and a new table needs
+    /// that interpreter made again (retail's <c>MakeMovementManager</c>), so it is logged loudly (<c>TODO(barber-player-motion-table)</c>) and the server's table applies at the next login.
+    /// </summary>
+    /// <param name="guid">The player's guid.</param>
+    /// <param name="motionTableId">The motion table to give the object, or 0 for none.</param>
+    /// <param name="destroyParticles">Whether the object's particles are destroyed first.</param>
+    /// <param name="scriptId">The physics script to play after, or 0.</param>
+    public AvatarApply BarberLocalEffects(uint guid, uint motionTableId, bool destroyParticles, uint scriptId)
+    {
+        if (!_avatars.TryGetValue(guid, out var avatar))
+        {
+            return DropServerEffect(guid, "barber effects");
+        }
+
+        if (motionTableId != 0 && _log.IsEnabled(LogSeverity.Warning))
+        {
+            Log(LogSeverity.Warning, guid, string.Create(CultureInfo.InvariantCulture, $"TODO(barber-player-motion-table): the barber gives motion table 0x{motionTableId:X8}; the player's walker hosts its interpreter on the part array it was built with, so the table is not swapped until the next login"));
+        }
+
+        var destroyed = destroyParticles ? avatar.Body.DestroyParticleManager() : 0;
+        var played = scriptId != 0 && avatar.Body.Effects.PlayScriptId(scriptId);
+        if (_log.IsEnabled(LogSeverity.Info))
+        {
+            Log(LogSeverity.Info, guid, string.Create(CultureInfo.InvariantCulture, $"barber Apply: {destroyed} emitters destroyed{(destroyParticles ? string.Empty : " (none asked)")}, script 0x{scriptId:X8} {(scriptId == 0 ? "none" : played ? "played" : "did not load")}"));
+        }
+
+        return scriptId != 0 && !played ? AvatarApply.Failed : AvatarApply.Applied;
+    }
+
+    /// <summary>
     /// F750 Sound (<c>SmartBox::HandleSoundEvent</c>, 11.6096 0x00452000, then <c>CPhysicsObj::play_sound</c>): queues a sound-table event of <paramref name="soundType"/> at
     /// <paramref name="volume"/> on the body (<see cref="ServerSoundTableHook"/>, with the body's sound table); the next <see cref="Advance"/> hands it to <see cref="EffectEvents"/> with the object's other
     /// hook events, or counts it dropped when there is no sink. Counted as played when it is mapped.
@@ -1459,8 +1482,7 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
     /// Where a body's sound comes from, relative to the viewer: <see cref="SoundOrigin.Between"/>, which carries retail's
     /// bearing (the compass heading from the <b>source to the listener</b> minus the listener's heading:
     /// <c>SoundManager::PlaySoundInternal(SoundBufRef*, Position*, float, int)</c> 11.6096 0x00550D80 over
-    /// <c>Position::heading(source, listener)</c> 0x005AA5D0). The M3 1.3 s1 fix: this method used to measure the
-    /// listener-to-source bearing, which mirrored every positioned sound left to right.
+    /// <c>Position::heading(source, listener)</c> 0x005AA5D0).
     /// </summary>
     private static SoundOrigin SoundOriginOf(AvatarBody body, in CellFrame listener)
     {
@@ -1472,7 +1494,7 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
         return SoundOrigin.Between(listener, body.Position);
     }
 
-    // ----- dynamic lights (M3 4.1 s0) -----
+    // ----- dynamic lights -----
 
     /// <summary>
     /// A non-static object whose Setup has a light adds a dynamic entry (<c>CPartArray::InitLights</c> 0x00519730 gives it a LIGHTLIST; a Static one's lights are static and belong
@@ -1497,7 +1519,7 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
     }
 
     /// <summary>
-    /// Whether the body's lights are in a cell. An object on its own: in the world. A held object (M4 4.1 v1): while it is drawn, because retail adds a child's lights to the cell it is changed
+    /// Whether the body's lights are in a cell. An object on its own: in the world. A held object: while it is drawn, because retail adds a child's lights to the cell it is changed
     /// into (<c>CPhysicsObj::set_parent</c> 11.6096 0x00516590 -> <c>change_cell</c> 0x00513E90 -> <c>enter_cell</c> 0x005119A0 -> <c>CPartArray::AddLightsToCell</c> 0x005189D0; the holder's
     /// <c>enter_cell</c> does the same for each child) and moves them with it (<c>UpdateChild</c> 0x00513850 -> <c>set_frame</c> -> <c>LIGHTLIST::set_frame</c> 0x00518790), and takes them out
     /// at <c>leave_cell</c> 0x00511A20 (<c>RemoveLightsFromCell</c> 0x00518A20). It goes dark when its holder is Hidden (the child gets NoDraw); the first-person fade does not put it out, since
@@ -1684,12 +1706,12 @@ public sealed class AvatarSet : ITargetWorld, ILiveBodies
         AddNotice(new AvatarNotice(AvatarNoticeKind.ParentFailed, child, detail));
     }
 
-    /// <summary>The most notices kept for <see cref="DrainNotices"/>; the oldest are dropped past it. A host drains them every frame (play mode does, M5 item 7: <c>AvatarNoticeTally</c>); a host that never does fills the list and gets one overflow warning.</summary>
+    /// <summary>The most notices kept for <see cref="DrainNotices"/>; the oldest are dropped past it. A host drains them every frame (play mode does: <c>AvatarNoticeTally</c>); a host that never does fills the list and gets one overflow warning.</summary>
     public const int MaxNotices = 1024;
 
     private bool _loggedNoticeOverflow;
 
-    // The metres from the player's body to this one (M5 7 F17, the host's object lines), or the unknown distance when either has no place yet or the player is this body.
+    // The metres from the player's body to this one, or the unknown distance when either has no place yet or the player is this body.
     private float DistanceToPlayer(AvatarBody body)
     {
         var player = _playerBody?.Position ?? Player?.Body.Position;

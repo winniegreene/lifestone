@@ -15,7 +15,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// Bludgeon Protection VII), her own pass put Armor Self I up (her book holds no higher), and at 04:55:43 the way out read every gate from the Holding's to the Burrow's shut ("read_at=9": the gate walk's held level) and she hunted
 /// the outskirts for 93 minutes. The gates still hold her (D135: no gate is overridden); proved here: the way out names that the gates read shut only for want of armour lines she can buy or have the bot cast, and which of them
 /// a town trip's scrolls answer (<see cref="RungOwner.ArmourWant"/>), once per set of lines in the process (<see cref="GateArmourTrips"/>); a gate shut on anything else names nothing; a rung far below her level is never
-/// chosen without a loud line (report-only); and the grounds held at launch are read by every check, so a fresh start with the bot's lines standing picks the Quarters, not the Holding.
+/// chosen without a loud line (report-only); and the grounds held at launch are read by every check, so a fresh start with the bot's lines standing picks the Quarters, not the Holding. M6 barracks and armory (the owner's decision,
 /// </summary>
 public sealed class RungGateArmourTests
 {
@@ -83,19 +83,19 @@ public sealed class RungGateArmourTests
         var choice = RungOwner.Decide(L, ask);
 
         // D135 stands: every gate read shut, the walk holds her at 9
-        Assert.Equal(("outskirts", LadderStepKind.Moved, 9, "gate-held:holding"), (choice.Decision.Rung?.Key, choice.Decision.Kind, choice.HeldLevel, choice.Reason));
-        Assert.Equal(["holding", "quarters", "abode", "cave", "lodge", "burrow"], choice.Gates.Select(g => g.Gate.Rung));
-        Assert.EndsWith("level=79 read_at=9 cell=0xA9B30006 run_ground=tusker-holding leaving=yes buffs=live named=none -> rung=outskirts ground=none reason=gate-held:holding", choice.Line("the way out", ask), StringComparison.Ordinal);
+        Assert.Equal(("outskirts", LadderStepKind.Moved, 9, "gate-held:armory"), (choice.Decision.Rung?.Key, choice.Decision.Kind, choice.HeldLevel, choice.Reason)); // M6 barracks and armory: the Armory's gate first
+        Assert.Equal(["armory", "barracks", "abode", "cave", "lodge", "burrow"], choice.Gates.Select(g => g.Gate.Rung));
+        Assert.EndsWith("level=79 read_at=9 cell=0xA9B30006 run_ground=tusker-holding leaving=yes buffs=live named=none -> rung=outskirts ground=none reason=gate-held:armory", choice.Line("the way out", ask), StringComparison.Ordinal);
 
         // and the outskirts are far below 79: a warning, by name (report-only)
-        Assert.StartsWith("ladder: rung: far below her level: rung outskirts (Holtburg's outskirts and the Redoubt, levels 5-9) at level 79: its band's top 9 is under half her level; chosen by reason=gate-held:holding", choice.FarBelow, StringComparison.Ordinal);
+        Assert.StartsWith("ladder: rung: far below her level: rung outskirts (Holtburg's outskirts and the Redoubt, levels 5-9) at level 79: its band's top 9 is under half her level; chosen by reason=gate-held:armory", choice.FarBelow, StringComparison.Ordinal);
         var logged = new List<(LogSeverity, string)>();
         RungOwner.WarnLoud(choice, new Sink(logged), "autopilot");
         // M6 redoubt: and at 79 the Redoubt's portal (levels 1 to 20) does not admit her, so the rung's outdoor ground stands in its place, by name: the second loud line
         Assert.Equal(2, logged.Count);
         Assert.Equal((LogSeverity.Warning, choice.FarBelow), logged[0]);
         Assert.Equal(("holtburg-outskirts", "gate:entry:holtburg-redoubt:79>20"), (choice.Alternate, choice.EntryRefused));
-        Assert.StartsWith("ladder: rung: entry refused: gate:entry:holtburg-redoubt:79>20: the rung outskirts's own ground is entered by a portal that does not admit her, so she hunts its outdoor ground holtburg-outskirts in its place (reason=gate-held:holding", logged[1].Item2, StringComparison.Ordinal);
+        Assert.StartsWith("ladder: rung: entry refused: gate:entry:holtburg-redoubt:79>20: the rung outskirts's own ground is entered by a portal that does not admit her, so she hunts its outdoor ground holtburg-outskirts in its place (reason=gate-held:armory", logged[1].Item2, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class RungGateArmourTests
         Assert.NotNull(want);
         Assert.Equal(["Armor Self", "Bludgeon Protection Self"], want!.Lines);
         Assert.Equal(["Armor Self", "Bludgeon Protection Self"], want.Unlearned); // a scrivener sells both; her book holds neither at the gates' levels
-        Assert.StartsWith("the gates read shut (holding, quarters, abode, cave, lodge, burrow) only for want of armour lines she can buy or have the bot cast: ", want.Why, StringComparison.Ordinal);
+        Assert.StartsWith("the gates read shut (armory, barracks, abode, cave, lodge, burrow) only for want of armour lines she can buy or have the bot cast: ", want.Why, StringComparison.Ordinal);
         Assert.Contains("Armor Self: a scrivener sells it, the buff bot casts it", want.Why, StringComparison.Ordinal);
         Assert.Contains("Bludgeon Protection Self: a scrivener sells it, the buff bot casts it", want.Why, StringComparison.Ordinal);
     }
@@ -134,7 +134,7 @@ public sealed class RungGateArmourTests
         Assert.Null(RungOwner.ArmourWantOf(L, choice));
 
         // and an open way out wants nothing
-        var open = RungOwner.Decide(L, new RungAsk(64, null, Her(), static (_, _) => true, new RungBuffRead(static _ => 8, static _ => 4)) { RunGround = Quarters, Leaving = true });
+        var open = RungOwner.Decide(L, new RungAsk(64, null, Her(), static (_, _) => true, new RungBuffRead(static _ => 8, static _ => 4)) { RunGround = Armory, Leaving = true }); // M6 barracks and armory: at 64 the Armory is her rung
         Assert.Null(RungOwner.ArmourWantOf(L, open));
     }
 
@@ -155,18 +155,18 @@ public sealed class RungGateArmourTests
     // ------------------------------------------------------------------------------------------------ the grounds held at launch
 
     [Fact]
-    public void A_fresh_start_with_the_bots_lines_standing_reads_the_launch_holds_and_picks_the_Quarters_not_the_Holding()
+    public void A_fresh_start_with_the_bots_lines_standing_reads_the_launch_holds_and_picks_the_rung_before_the_held_ground()
     {
         // ladder47, ladder51: the bot's lines stood, the gates read open, the start picked the Holding (held at launch) and only the way out moved her on
         var stands = new GateStartRead(static (line, level) => !ArmourOwn.Contains(line) && level <= 7 ? "stands by the buff bot's spell (level VII)" : null, static line => ArmourOwn.Contains(line) ? "on the worn pieces" : null);
         RungAsk Start(ApproachHolds? holds) => new(79, TownCell, Her(), Book, null) { StartRead = stands, AheadHeld = holds is null ? null : holds.IsHeld };
 
         var unheld = RungOwner.Decide(L, Start(null));
-        Assert.Equal(("holding", "start-pick:holding", 79), (unheld.Decision.Rung?.Key, unheld.Reason, unheld.HeldLevel)); // nothing held: the Holding, as before
+        Assert.Equal(("armory", "start-pick:armory", 79), (unheld.Decision.Rung?.Key, unheld.Reason, unheld.HeldLevel)); // nothing held: the Armory, her rung from 50 (M6 barracks and armory; the Holding before)
 
         var held = RungOwner.Decide(L, Start(LaunchHolds()));
-        Assert.Equal(("quarters", Quarters, "approach-session:holding"), (held.Decision.Rung?.Key, held.Ground?.Key, held.Reason));
-        Assert.Contains($"{Armory} held by its approach this session", held.Why, StringComparison.Ordinal); // the Armory, held at launch too, is named and passed over
+        Assert.Equal(("barracks", "tusker-barracks", "approach-session:armory"), (held.Decision.Rung?.Key, held.Ground?.Key, held.Reason)); // the Armory held at launch: the rung before it
+        Assert.Contains($"{Holding} held by its approach this session", held.Why, StringComparison.Ordinal); // the Holding, the Armory's alternate held at launch too, is named and passed over
         Assert.Null(held.FarBelow);
     }
 
@@ -177,7 +177,7 @@ public sealed class RungGateArmourTests
         Assert.True(holds.IsHeld(Holding));
         Assert.True(holds.IsHeld(Armory));
         Assert.False(holds.IsHeld(Quarters));
-        Assert.False(holds.IsHeld("holding")); // a rung's key is held by a way out's approach hold, not by the launch
+        Assert.False(holds.IsHeld("armory")); // a rung's key is held by a way out's approach hold, not by the launch
         Assert.False(holds.Release(Holding));
         Assert.True(holds.IsHeld(Holding));
     }
@@ -189,7 +189,7 @@ public sealed class RungGateArmourTests
         var ask = new RungAsk(79, TownCell, Her(), Book, null) { AheadHeld = LaunchHolds().IsHeld };
         var choice = RungOwner.Decide(L, ask);
 
-        Assert.Equal(("outskirts", 9, "gate-held:holding"), (choice.Decision.Rung?.Key, choice.HeldLevel, choice.Reason));
+        Assert.Equal(("outskirts", 9, "gate-held:armory"), (choice.Decision.Rung?.Key, choice.HeldLevel, choice.Reason));
         Assert.NotNull(choice.FarBelow);
     }
 

@@ -12,7 +12,7 @@ using Lifestone.ServerTools;
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// M4's level-40 fighter (<c>--scenario=fighter-build</c>, spec 5.10, plan 4.1 s2, owner decision D1): find the test account's
+/// The fighter build (<c>--scenario=fighter-build</c>): find the test account's
 /// <see cref="FighterTemplate.Name"/> or create it with <see cref="FighterTemplate.CreationIntent"/>, enter the world as that character and
 /// nobody else, and bring it to the template, the kit and Holtburg. Idempotent and resumable on <see cref="MageBuildScenario"/>'s rule: every step is
 /// sent only if the read model still shows it is needed, so a ready fighter is only verified and a half-built one gets just the missing steps, in order.
@@ -20,27 +20,27 @@ namespace Lifestone.Client.Session.Scenarios;
 /// </summary>
 /// <remarks>
 /// <para><b>Stages</b> (<see cref="Stage"/>): <c>login</c>, <c>choosing</c>, <c>creating</c> (only when the name is absent), <c>entering</c>, <c>arriving</c>,
-/// <c>status</c> (the access level must be Player, D11, and the mod must report <c>xp</c> and <c>item</c>), <c>building</c>, <c>refilling</c> and <c>purging</c> (only with <c>freshCharacter</c>), <c>placing</c>,
+/// <c>status</c> (the access level must be Player, and the mod must report <c>xp</c> and <c>item</c>), <c>building</c>, <c>refilling</c> and <c>purging</c> (only with <c>freshCharacter</c>), <c>placing</c>,
 /// <c>logging-off</c>, <c>quitting</c>, <c>done</c>; <c>recreate-logoff</c>, <c>recreate-delete</c> and <c>recreate-verify</c> are the re-creation's (<c>recreate</c>, or <c>freshCharacter</c> without the first). The scenario never selects, deletes or enters another character; an absent name with no free slot fails the
 /// run, and the entered character's name is checked against the template's before every step that acts on it (<see cref="NameCheck"/>).</para>
-/// <para><b>Fresh character</b> (<c>freshCharacter</c>, <c>--fresh-character</c>, M4 fresh B1, owner decisions D44 and D45): the live gate's re-create. The template's live character, when the list shows it, is never entered: it is deleted from the character list through the retail delete,
+/// <para><b>Fresh character</b> (<c>freshCharacter</c>, <c>--fresh-character</c>): the live gate's re-create. The template's live character, when the list shows it, is never entered: it is deleted from the character list through the retail delete,
 /// the build waits for the list to show that guid pending, creates the template's character and builds it as usual; with no live copy it only creates it. After the build has ended met, and before the placing, <see cref="FreshRefill"/> fills the vitals by ACE's own level-up rule (the build grants its experience first, so its raises lifted
-/// the maxima over the current values; M4 fresh F1, the item's gate round 1 finding), then <see cref="FreshPurge"/> asks the server mod to purge the old copies of the name
+/// the maxima over the current values), then <see cref="FreshPurge"/> asks the server mod to purge the old copies of the name
 /// (the one just deleted and any older pending or expired ones) until the verb answers <c>unknown-character</c>, so a failed build leaves the old copy restorable. A re-created character whose old copy was not purged fails the run. The verdict gains <c>fresh=recreated|created purged=&lt;n&gt; refill=none|level-up:&lt;a&gt;-&gt;&lt;b&gt;|failed</c>
-/// (the gate's judge reads <c>fresh=</c> and <c>purged=</c> on the same line). The refill is one level-up: <b>a fresh Brawler or Archer ends one level above its template's (56), its extra experience unspent</b> (owner decisions D44, D45; the template's level check is <c>&gt;=</c>, so the journey's embedded build-verify accepts it).</para>
-/// <para><b>Building</b>, in this order, each only if still needed: (a) the mod's <c>xp</c> for exactly <see cref="XpTableData.XpForLevel"/>(<see cref="FighterTemplate.Level"/>: 40 for the Hunter, 55 for the Brawler and the Archer since M4 P5a, D33 and D38) minus
+/// (the gate's judge reads <c>fresh=</c> and <c>purged=</c> on the same line). The refill is one level-up: <b>a fresh Brawler or Archer ends one level above its template's (56), its extra experience unspent</b> (the template's level check is <c>&gt;=</c>, so the journey's embedded build-verify accepts it).</para>
+/// <para><b>Building</b>, in this order, each only if still needed: (a) the mod's <c>xp</c> for exactly <see cref="XpTableData.XpForLevel"/>(<see cref="FighterTemplate.Level"/>: 40 for the Hunter, 55 for the Brawler and the Archer) minus
 /// <see cref="PlayerQualities.TotalExperience"/> (never when the fighter is at or past it, except that the shortfall of the plan's remaining raises is granted too); (b) <see cref="IActionApi.TrainSkill"/> for each template skill
-/// the read model shows untrained, with <see cref="TrainCredits"/> (<c>TODO(m4-healing-minlevel)</c>: s0 found Healing has MinLevel 2 in the SkillTable; the
+/// the read model shows untrained, with <see cref="TrainCredits"/> (<c>TODO(m4-healing-minlevel)</c>: the SkillTable gives Healing a MinLevel of 2; the
 /// creation asks for it trained, and if ACE refuses that the creation fails by name and the remedy is this train step, so the creation moves Healing to
 /// <see cref="FighterTemplate.TrainedLater"/>; the live build proves which); (c) the raise of each <see cref="FighterTemplate.Targets"/> entry in plan order
 /// with <see cref="StatTarget.XpRemaining"/> (for the Brawler and the Archer: the base plan's stats first, then Quickness, Run, Focus, Self, the three schools and Max Mana; a stat already at or above its rank is left, so a rerun only adds); (c2) <see cref="PlayerTools.LearnSpells"/> of the fighter's
-/// <see cref="FighterProfile.SpellsToLearn"/> in chunks (M4 P5a, owner decision D33: the Hunter has no profile and learns nothing; a ready fighter's chunks all answer known and teach nothing); (d) the kit, one <see cref="PlayerTools.SpawnItem"/> at a time over <see cref="FighterKit.Items"/> (it does not
+/// <see cref="FighterProfile.SpellsToLearn"/> in chunks (the Hunter has no profile and learns nothing; a ready fighter's chunks all answer known and teach nothing); (d) the kit, one <see cref="PlayerTools.SpawnItem"/> at a time over <see cref="FighterKit.Items"/> (it does not
 /// stack, so the two healing kits are two grants; a stack line is topped up by the missing count, and a top-up is not merged: the count is what is judged; with a SpellTable and an account the kit also holds the spell components of the profile's spells,
 /// <see cref="FighterComponents"/>, so a rerun grants exactly what casts have burned since: the build only adds, and <c>kit=</c> names a short component as <c>Name:held/needed</c>);
 /// (e) the Mace wielded and the five leather pieces worn by <see cref="IActionApi.Wield"/> on <see cref="GearScenario"/>'s pattern (a worn piece that is not a
 /// kit line and covers the slots goes to the pack first); (e3) only when asked (<c>rechargeGear</c>: the journey's build-verify), the magic gear's mana, appraised and recharged with the kit's mana charge when a piece runs low (<see cref="GearRecharge"/>;
 /// it runs alone until it ends, never fails the build, and its fields <c>gear_mana_min= recharged=</c> follow <c>spells_active=</c>); (f) <see cref="PlayerTools.Place"/> to Holtburg's point of interest when the player is not in its
-/// landblock (no bind: item 1.2's hunt binds). Every action waits for its outcome; anything but Confirmed fails the run naming the step and the outcome.
+/// landblock (no bind: the hunt binds). Every action waits for its outcome; anything but Confirmed fails the run naming the step and the outcome.
 /// A precondition the read model has not caught up with is waited for <see cref="SettleSeconds"/> on the session clock per reason, then fails by name;
 /// nothing is ever sent twice.</para>
 /// <para><b>The verdict</b> (<see cref="VerdictFields"/>, logged as <c>[fighter] verdict ...</c>):
@@ -63,14 +63,14 @@ public sealed class FighterBuildScenario : IScenario
     /// <summary>How long the teleport to Holtburg may take, in seconds on the session clock.</summary>
     public const double PlaceSeconds = 30;
 
-    /// <summary>The mod verbs the build uses (the experience grant, the item grant and, since M4 P5a, the spellbook), which the status stage requires the mod to report.</summary>
+    /// <summary>The mod verbs the build uses (the experience grant, the item grant and the spellbook), which the status stage requires the mod to report.</summary>
     internal static readonly string[] RequiredVerbs = [ToolVerbs.Xp, ToolVerbs.Item, ToolVerbs.Spell + " " + ToolVerbs.SpellLearn];
 
     /// <summary>The most spell ids one <c>spell learn</c> carries.</summary>
     public const int SpellChunk = PlayerTools.MaxSpellIds;
 
     /// <summary>
-    /// The SkillTable's trained cost (credits) of each skill the template trains, Aluvian (<c>FighterTemplateDatTests</c> and <c>FighterMagicDatTests</c> pin them against the dats): Melee Defense 10, Missile Weapons 6, Healing 6, Creature Enchantment 8, Item Enchantment 8, Life Magic 12, Mana Conversion 6 (M4 P5a C7; the same 6 as the mage's, pinned by <c>MageTemplateDatTests</c> and <c>FighterMagicDatTests</c>).
+    /// The SkillTable's trained cost (credits) of each skill the template trains, Aluvian (<c>FighterTemplateDatTests</c> and <c>FighterMagicDatTests</c> pin them against the dats): Melee Defense 10, Missile Weapons 6, Healing 6, Creature Enchantment 8, Item Enchantment 8, Life Magic 12, Mana Conversion 6 (the same 6 as the mage's, pinned by <c>MageTemplateDatTests</c> and <c>FighterMagicDatTests</c>).
     /// ACE refuses any other number. Heavy Weapons (12) is specialised at creation and cannot be specialised later.
     /// </summary>
     public static IReadOnlyDictionary<uint, int> TrainCredits { get; } = new Dictionary<uint, int>
@@ -141,21 +141,20 @@ public sealed class FighterBuildScenario : IScenario
     private uint _wielded;
     private int _worn;
 
-    /// <summary>The fighter build.</summary>
     /// <param name="table">The XpTable (<see cref="XpTableData.Load"/>).</param>
     /// <param name="retailClasses"><see cref="HeadlessCharacter.RetailSkillClasses"/> of the dats (for the creation).</param>
     /// <param name="log">Where the scenario logs.</param>
     /// <param name="arrivalSeconds">The limit on the arrival.</param>
     /// <param name="template">The fighter to build (default <see cref="FighterTemplate.Hunter"/>).</param>
     /// <param name="spells">
-    /// The SpellTable's spells (<see cref="Lifestone.Data.Magic.SpellTableData.Spells"/>) and <paramref name="account"/> the account's name as the server stores it (M4 P5a fix F-abil): given together, a fighter that has a spell profile (the Brawler and the Archer)
+    /// The SpellTable's spells (<see cref="Lifestone.Data.Magic.SpellTableData.Spells"/>) and <paramref name="account"/> the account's name as the server stores it: given together, a fighter that has a spell profile (the Brawler and the Archer)
     /// is also granted the spell components its spells burn (<see cref="FighterComponents"/>, in the formula that account casts; the name is hashed and never stored or logged). Given neither, the kit has no components and a TODO is logged.
     /// </param>
     /// <param name="account">The account's name (see <paramref name="spells"/>).</param>
-    /// <param name="endSession">True (the headless host's): log in, build, place in Holtburg, log off and quit. False (M4 P5b J3b, the journey's <c>build-verify</c> station): the session already holds the character in the world, so the scenario skips the login, never places (the journey puts the character where the station needs it) and never logs off, and ends at <c>done</c> in the world. Not with <paramref name="recreate"/>.</param>
+    /// <param name="endSession">True (the headless host's): log in, build, place in Holtburg, log off and quit. False (the journey's <c>build-verify</c> station): the session already holds the character in the world, so the scenario skips the login, never places (the journey puts the character where the station needs it) and never logs off, and ends at <c>done</c> in the world. Not with <paramref name="recreate"/>.</param>
     /// <param name="rechargeGear">True (the journey's <c>build-verify</c> station; closes <c>TODO(m4-gear-mana)</c>): after the kit is worn and packed, appraise the magic gear's mana and use the kit's mana charge when a piece runs low (<see cref="GearRecharge"/>, step (e3)); the verdict adds <c>gear_mana_min= recharged=</c>. For a template with gear only; report-only, it never fails the build.</param>
-    /// <param name="recreate">M4 P5a C5 (owner decision D40): when the entered character's innate attributes differ from the template's, delete it through the client's retail character delete (ACE frees the name once it is pending deletion), wait for the list to show it pending, create the template's character and build that; the mod's purge is never used. Without it a mismatch fails the build (<c>template=mismatch:...</c>) before anything is bought. For the Brawler and the Archer only.</param>
-    /// <param name="freshCharacter">M4 fresh B1 (owner decisions D44, D45): delete the template's live character from the character list (never entering it), create the template's and build it, then refill the vitals by one level-up (M4 fresh F1: the character ends one level above the template's) and purge the old copies of the name with the mod before the placing; the verdict gains <c>fresh=recreated|created purged=&lt;n&gt; refill=none|level-up:&lt;a&gt;-&gt;&lt;b&gt;|failed</c>. For the Brawler and the Archer only, with <paramref name="endSession"/> and not with <paramref name="recreate"/>.</param>
+    /// <param name="recreate">When the entered character's innate attributes differ from the template's, delete it through the client's retail character delete (ACE frees the name once it is pending deletion), wait for the list to show it pending, create the template's character and build that; the mod's purge is never used. Without it a mismatch fails the build (<c>template=mismatch:...</c>) before anything is bought. For the Brawler and the Archer only.</param>
+    /// <param name="freshCharacter">Delete the template's live character from the character list (never entering it), create the template's and build it, then refill the vitals by one level-up (the character ends one level above the template's) and purge the old copies of the name with the mod before the placing; the verdict gains <c>fresh=recreated|created purged=&lt;n&gt; refill=none|level-up:&lt;a&gt;-&gt;&lt;b&gt;|failed</c>. For the Brawler and the Archer only, with <paramref name="endSession"/> and not with <paramref name="recreate"/>.</param>
     public FighterBuildScenario(XpTableData table, IReadOnlyList<uint> retailClasses, ILogSink log, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, FighterTemplate? template = null, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo>? spells = null, string? account = null, bool recreate = false, bool endSession = true, bool rechargeGear = false, bool freshCharacter = false)
     {
         _endSession = endSession;
@@ -266,7 +265,7 @@ public sealed class FighterBuildScenario : IScenario
     /// <remarks>Always 0: the scenario sends no movement.</remarks>
     public long Unmatched => 0;
 
-    /// <summary>The kit the build grants: the template's, with the spell components of the profile's spells when the scenario was given a SpellTable and an account (M4 P5a fix F-abil).</summary>
+    /// <summary>The kit the build grants: the template's, with the spell components of the profile's spells when the scenario was given a SpellTable and an account.</summary>
     public FighterKit Kit => _gear;
 
     /// <summary>The verdict fields (no character name, no account).</summary>
@@ -290,18 +289,18 @@ public sealed class FighterBuildScenario : IScenario
 
         var magic = _profile is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" magic={_magic} spells={SpellsAccounted}/{_profile.SpellsToLearn.Count}");
         var recreated = _recreated ? " recreated=yes old=pending-deletion" : string.Empty;
-        // M4 fresh B1: fresh=recreated|created purged=<n> (fresh=none before the run decided; the gate's pass needs recreated or created). M4 fresh F1: refill=none|level-up:<a>-><b>|failed last (none until the refilling stage has ended).
+        // fresh=recreated|created purged=<n> (fresh=none before the run decided; the gate's pass needs recreated or created). refill=none|level-up:<a>-><b>|failed last (none until the refilling stage has ended).
         var fresh = _fresh ? string.Create(CultureInfo.InvariantCulture, $" fresh={_freshHow ?? "none"} purged={_purge?.Purged ?? 0} refill={_refill?.Field ?? "none"}") : string.Empty;
-        // M4 P5a C6: the gear (report-only in its first gate): gear=<in place>/<pieces> gear_magic=on|off|n/a spells_active=<active>/<wanted> pack=<main-pack items>/102.
+        // The gear: gear=<in place>/<pieces> gear_magic=on|off|n/a spells_active=<active>/<wanted> pack=<main-pack items>/102.
         var gear = _template.Kit.Gear is null ? string.Empty : _gearReading is { } g ? string.Create(CultureInfo.InvariantCulture, $" gear={g.Worn}/{g.Total} gear_magic={g.Magic} spells_active={g.SpellsField}") : " gear=not_entered";
         var pack = _pack < 0 || _template.Kit.Gear is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" pack={_pack}/{GearKit.PackCapacity}");
-        // The gear's mana (closes TODO(m4-gear-mana); report-only in its first gate): gear_mana_min=<the lowest piece's percent after the recharge> recharged=<charges used>[:<problem>], only when the caller asked for the recharge.
+        // The gear's mana (closes TODO(m4-gear-mana)): gear_mana_min=<the lowest piece's percent after the recharge> recharged=<charges used>[:<problem>], only when the caller asked for the recharge.
         var mana = _recharge?.VerdictFields() ?? string.Empty;
         return string.Create(CultureInfo.InvariantCulture, $"fighter={state} level={_level} {template} kit={_kit} wielded={_wielded} worn={_worn}{magic}{gear}{mana}{pack}{recreated}{fresh}");
     }
 
     /// <summary>
-    /// Where the kit's caster is after the last snapshot (M4 P5a C1b): <c>pack</c> (the build keeps it there; <see cref="CasterSwap"/> wields it for a pass), <c>hand</c> (the build fails: it takes it off first), <c>none</c> (<c>kit=</c> names it as short),
+    /// Where the kit's caster is after the last snapshot: <c>pack</c> (the build keeps it there; <see cref="CasterSwap"/> wields it for a pass), <c>hand</c> (the build fails: it takes it off first), <c>none</c> (<c>kit=</c> names it as short),
     /// <c>n/a</c> for a template with no caster (the Hunter) or <c>not_entered</c> before the inventory is known. Not part of the verdict line.
     /// </summary>
     public string Caster => _caster;
@@ -525,7 +524,7 @@ public sealed class FighterBuildScenario : IScenario
 
                 if (_fresh && !_freshDecided)
                 {
-                    // M4 fresh B1 (D44): the live copy is never entered. It is deleted from the list through the retail delete (the same as C5's, without the log off), and the new copy purges it once built (D45).
+                    // The live copy is never entered. It is deleted from the list through the retail delete (the same as the recreate's, without the log off), and the new copy purges it once built.
                     _freshDecided = true;
                     _oldGuid = c.Guid;
                     _log.Warn(LogCategory, "fresh-character: deleting the live " + _template.Name + " from the character list through the retail character delete (it is not entered); the new copy purges it after the build");
@@ -652,7 +651,7 @@ public sealed class FighterBuildScenario : IScenario
 
         var actions = session.Actions;
 
-        // M4 P5a C5 (owner decision D40): a character created with another attribute split than the template's gets nothing bought on top.
+        // A character created with another attribute split than the template's gets nothing bought on top.
         _mismatch = InnateMismatch(q);
         if (_mismatch is not null)
         {
@@ -669,7 +668,7 @@ public sealed class FighterBuildScenario : IScenario
             return Go("recreate-logoff");
         }
 
-        // (a) experience to the target level, once; and, for a fighter built to an earlier plan (one of its stats may sit above this plan's rank), what the plan's raises still cost beyond the experience it has to spend (M4 P5a C1c: only adds, never resets).
+        // (a) experience to the target level, once; and, for a fighter built to an earlier plan (one of its stats may sit above this plan's rank), what the plan's raises still cost beyond the experience it has to spend (only adds, never resets).
         var wanted = _template.LevelXp(_table);
         var total = (ulong)Math.Max(0, q.TotalExperience);
         var grant = total < wanted ? wanted - total : 0UL;
@@ -803,7 +802,7 @@ public sealed class FighterBuildScenario : IScenario
             return wield;
         }
 
-        // (e2) the component stacks into the side packs, so the main pack keeps its headroom (M4 P5a C6, D41).
+        // (e2) the component stacks into the side packs, so the main pack keeps its headroom.
         if (PackStep(session) is { } packed)
         {
             return packed;
@@ -824,7 +823,7 @@ public sealed class FighterBuildScenario : IScenario
 
         if (_purge is not null && !_purged)
         {
-            // M4 fresh B1 (D45): the old copies are purged only once the build has ended met (the same checks as the end of the run), so a failed build leaves the old copy restorable. M4 fresh F1: the vitals are refilled first (the build's raises lifted the maxima over the current values).
+            // The old copies are purged only once the build has ended met (the same checks as the end of the run), so a failed build leaves the old copy restorable. The vitals are refilled first (the build's raises lifted the maxima over the current values).
             if (EndChecks(session) is { } notMet)
             {
                 return notMet;
@@ -841,7 +840,7 @@ public sealed class FighterBuildScenario : IScenario
     {
         if (!_endSession && !InHoltburg(session))
         {
-            // A journey's station never places by itself (P5b contract 5): the journey put the character where the station's needs say.
+            // A journey's station never places by itself: the journey put the character where the station's needs say.
             _log.Warn(LogCategory, "the fighter is not in Holtburg; an embedded build does not place (the journey's travel does)");
         }
 
@@ -860,7 +859,7 @@ public sealed class FighterBuildScenario : IScenario
     }
 
     /// <summary>
-    /// M4 fresh F1: fills the vitals after the build by ACE's own level-up rule (<see cref="FreshRefill"/>: one grant of exactly the experience to the next level, only when a vital is below its maximum, never twice). The name check comes before the grant. Runs after the build has ended met and before the purge.
+    /// Fills the vitals after the build by ACE's own level-up rule (<see cref="FreshRefill"/>: one grant of exactly the experience to the next level, only when a vital is below its maximum, never twice). The name check comes before the grant. Runs after the build has ended met and before the purge.
     /// </summary>
     private ScenarioStatus Refilling(IGameSessionView session)
     {
@@ -887,7 +886,7 @@ public sealed class FighterBuildScenario : IScenario
     }
 
     /// <summary>
-    /// M4 fresh B1 (D45): asks the mod to purge the old copies of the template's name until it answers <c>unknown-character</c> (<see cref="FreshPurge"/>). The name check comes before every ask. A re-created character whose old copy was not purged fails the run.
+    /// Asks the mod to purge the old copies of the template's name until it answers <c>unknown-character</c> (<see cref="FreshPurge"/>). The name check comes before every ask. A re-created character whose old copy was not purged fails the run.
     /// </summary>
     private ScenarioStatus Purging(IGameSessionView session)
     {
@@ -985,7 +984,7 @@ public sealed class FighterBuildScenario : IScenario
         return Go("logging-off");
     }
 
-    /// <summary>The checks the build must pass to finish (the kit, the gear, the caster, the launcher), or the failure; null when it may finish. Changes nothing, so M4 fresh B1 runs it before the purge as well.</summary>
+    /// <summary>The checks the build must pass to finish (the kit, the gear, the caster, the launcher), or the failure; null when it may finish. Changes nothing, so it runs before the purge as well.</summary>
     private ScenarioStatus? EndChecks(IGameSessionView session)
     {
         Snapshot(session);
@@ -1132,7 +1131,7 @@ public sealed class FighterBuildScenario : IScenario
     }
 
     /// <summary>
-    /// M4 3.1 fix2, the repair tool for a hunter a half-done weapon swap left wielding the Shortbow: ACE refuses the Mace (<c>CheckWeaponCollision</c>, <c>Player_Inventory.cs:1878-2056</c> at ACE 95ef426d, the melee branch from 1962: WeenieError 0) while a launcher is wielded, so a wielded
+    /// Repair for a hunter a half-done weapon swap left wielding the Shortbow: ACE refuses the Mace (<c>CheckWeaponCollision</c>, <c>Player_Inventory.cs:1878-2056</c> at ACE 95ef426d, the melee branch from 1962: WeenieError 0) while a launcher is wielded, so a wielded
     /// ammunition stack and then a wielded launcher are taken off into the pack, one at a time and each waited for (the ammunition first, as the hunt's restore does), before the Mace is wielded. The build ends with no launcher and
     /// no ammunition wielded. Nothing is sent when none is wielded, so a ready character still costs no step. Returns Running (a step sent, or a loud failure) or null when the slots are clear.
     /// </summary>
@@ -1150,7 +1149,7 @@ public sealed class FighterBuildScenario : IScenario
             return TakeOff(session, launcher.Guid, $"the wielded launcher '{launcher.Name}'");
         }
 
-        // M4 P5a C1b: a buff pass that stopped half-way (CasterSwap) can leave the kit's caster in the hand, and ACE refuses the Mace while a Held item is wielded (CheckWeaponCollision, Player_Inventory.cs:1979-1997 at ACE 95ef426d).
+        // A buff pass that stopped half-way (CasterSwap) can leave the kit's caster in the hand, and ACE refuses the Mace while a Held item is wielded (CheckWeaponCollision, Player_Inventory.cs:1979-1997 at ACE 95ef426d).
         if (_template.Kit.HasCaster && FighterItems.Find(state, _scratch, _template.Kit.CasterWcid, out var caster, out var casterWielded) && casterWielded)
         {
             return TakeOff(session, caster, "the wielded caster");
@@ -1191,12 +1190,12 @@ public sealed class FighterBuildScenario : IScenario
         return 0;
     }
 
-    // ------------------------------------------------------------------------------------------------ the side packs and the gear's check (M4 P5a C6)
+    // ------------------------------------------------------------------------------------------------ the side packs and the gear's check
 
     /// <summary>
     /// Merges the next component stack into its line's stack in a side pack, or moves it into a side pack with room (<see cref="IActionApi.MoveToPack"/>), and returns Running, or null when every line is one stack in a side pack. The kit grants the packs before the components
-    /// (<see cref="FighterKit.Items"/> order). M4 P5a fix r4: the item tool creates a top-up as a new stack ("created Gold Scarab ... in your pack"), so a rerun's top-up is merged into the line's stack in a side pack (<see cref="IActionApi.MergeStack"/>, GameAction 0x0054)
-    /// instead of taking a slot of its own; round 4's Brawler had filled three packs of 24 with its 44 lines and the reruns' fragments. A fragment already in a side pack is merged the same way, so a character built before this fix is tidied by its next build.
+    /// (<see cref="FighterKit.Items"/> order). The item tool creates a top-up as a new stack ("created Gold Scarab ... in your pack"), so a rerun's top-up is merged into the line's stack in a side pack (<see cref="IActionApi.MergeStack"/>, GameAction 0x0054)
+    /// instead of taking a slot of its own; a Brawler's 44 lines and the reruns' fragments had filled three packs of 24. A fragment already in a side pack is merged the same way.
     /// A ready character sends nothing. A pack with no room, or a merge or move the model does not show, fails by name.
     /// </summary>
     private ScenarioStatus? PackStep(IGameSessionView session)
@@ -1249,7 +1248,7 @@ public sealed class FighterBuildScenario : IScenario
     }
 
     /// <summary>
-    /// M4 P5a fix r4: merges a component stack (in the main pack or a side pack) whole into another stack of its weenie that lies in a side pack and has room for it (the lowest guid first, so every rerun picks the same keeper), and returns Running, or null when no two stacks of a line can merge.
+    /// Merges a component stack (in the main pack or a side pack) whole into another stack of its weenie that lies in a side pack and has room for it (the lowest guid first, so every rerun picks the same keeper), and returns Running, or null when no two stacks of a line can merge.
     /// ACE merges a whole stack only within its MaxStackSize (<c>Player_Inventory.cs</c> <c>HandleActionStackableMerge</c>, ACE 95ef426d); a pair that would pass it stays two stacks.
     /// </summary>
     private ScenarioStatus? MergeStep(IGameSessionView session, HashSet<uint> componentWcids)
@@ -1306,7 +1305,7 @@ public sealed class FighterBuildScenario : IScenario
 
     /// <summary>
     /// The end checks of the gear and the pack: every piece in place (a named list otherwise), the main pack inside <see cref="GearKit.PackCapacity"/> minus <see cref="FighterKit.MainPackHeadroom"/> (the loot, a bought kit and the caster swap's unwield need the slots: a full pack
-    /// refused all of them in live round 2), and the silent pieces named (a worn piece none of whose wearer spells is active: its mana ran out or it never activated; the journey's build-verify recharges the gear and wears such a piece again, <see cref="GearRecharge"/>). Null when the build may finish.
+    /// refused all of them), and the silent pieces named (a worn piece none of whose wearer spells is active: its mana ran out or it never activated; the journey's build-verify recharges the gear and wears such a piece again, <see cref="GearRecharge"/>). Null when the build may finish.
     /// </summary>
     private ScenarioStatus? FinishGear(IGameSessionView session)
     {
@@ -1373,7 +1372,7 @@ public sealed class FighterBuildScenario : IScenario
             _check = _template.IsMet(q);
             if (_template.HasMagic)
             {
-                // M4 P5a C1c (D38): the verdict names the schools the character has trained, in skill id order (creature, item, life).
+                // The verdict names the schools the character has trained, in skill id order (creature, item, life).
                 var trained = _template.TrainedLater.Where(id => q.TryGetSkill(id, out var skill) && skill.AdvancementClass >= HeadlessCharacter.TrainedSkill).ToArray();
                 _magic = (trained.Length == _template.TrainedLater.Count ? "trained" : "short") + ":" + (trained.Length == 0 ? "none" : string.Join('+', trained.Select(SchoolShortName)));
             }

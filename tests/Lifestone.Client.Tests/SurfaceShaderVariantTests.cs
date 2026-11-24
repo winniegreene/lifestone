@@ -21,6 +21,33 @@ public sealed class SurfaceShaderVariantTests(DatSetFixture fixture) : IClassFix
             (type & (SurfaceType.Base1Image | SurfaceType.Base1ClipMap)) != 0),
     };
 
+    [Fact]
+    public void The_multi_pass_alpha_second_pass_blends_an_alpha_tested_surface_untested_without_depth_or_detail()
+    {
+        // D3DPolyRender::SetSurface under FlushAlphaList's clip-map override: SRCALPHA/INVSRCALPHA, SRCALPHA/ONE when additive, no alpha test.
+        var clip = SurfaceShaderVariant.For(Material(SurfaceType.Base1ClipMap), passingTexelsBlend: false, TextureAddressMode.Wrap);
+        Assert.True(clip.AlphaTest);
+        var second = clip.MultiPassAlphaSecondPass();
+        Assert.Equal((SurfaceBlend.Mix, false, false, SurfaceDetail.None), (second.Blend, second.AlphaTest, second.DepthWrite, second.Detail));
+        Assert.Equal((clip.Cull, clip.Addressing, clip.Textured, clip.Fog, clip.Lighting), (second.Cull, second.Addressing, second.Textured, second.Fog, second.Lighting));
+
+        var additive = SurfaceShaderVariant.For(Material(SurfaceType.Base1ClipMap | SurfaceType.Additive), passingTexelsBlend: false, TextureAddressMode.Clamp);
+        Assert.Equal(SurfaceBlend.AddSourceAlpha, additive.MultiPassAlphaSecondPass().Blend);
+        Assert.NotEqual(clip.Name, second.Name); // its own shader
+        Assert.NotEqual(second, clip with { Blend = SurfaceBlend.Mix, AlphaTest = false, DepthWrite = false }); // not a blended surface's shader
+    }
+
+    [Fact]
+    public void Only_a_cell_mesh_s_second_pass_steps_aside_while_detail_textures_are_on()
+    {
+        // RenderDeviceD3D::DrawEnvCell keeps the environment detail surface current around DrawMesh, which then defers nothing to the alpha list.
+        var clip = SurfaceShaderVariant.For(Material(SurfaceType.Base1ClipMap), passingTexelsBlend: false, TextureAddressMode.Wrap);
+        var skips = new[] { SurfaceLighting.Object, SurfaceLighting.DynamicObject, SurfaceLighting.EnvCell, SurfaceLighting.CellObject, SurfaceLighting.DynamicCellObject }
+            .Select(l => (l, clip.WithLighting(l).MultiPassAlphaSecondPass().MultiPassSkipsWithDetail))
+            .ToArray();
+        Assert.Equal([(SurfaceLighting.Object, false), (SurfaceLighting.DynamicObject, false), (SurfaceLighting.EnvCell, true), (SurfaceLighting.CellObject, false), (SurfaceLighting.DynamicCellObject, false)], skips);
+        Assert.False(clip.WithLighting(SurfaceLighting.EnvCell).MultiPassSkipsWithDetail); // the first pass always draws
+    }
     [Theory]
     [InlineData(SurfaceType.Base1Image, SurfaceBlend.Opaque, false, true, true)]
     [InlineData(SurfaceType.Base1ClipMap, SurfaceBlend.Opaque, true, true, true)] // cut-out: no passing texel blends

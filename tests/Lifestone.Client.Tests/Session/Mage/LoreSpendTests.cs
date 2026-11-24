@@ -27,9 +27,9 @@ public sealed class LoreSpendTests(ITestOutputHelper output)
     private const long Pool = 7_000;
     private const double Rate = 9_000;
 
-    private static readonly XpTableData Table = Rising();
+    internal static readonly XpTableData Table = Rising();
 
-    private static Ladder L => LadderLoader.WarMage;
+    internal static Ladder L => LadderLoader.WarMage;
 
     /// <summary>The caster spend's table: a rank costs k x (2i + 1) (attributes 20, vitals 12, trained skills 15, specialised 10), the level list <see cref="LevelStep"/> a level.</summary>
     private static XpTableData Rising()
@@ -67,7 +67,7 @@ public sealed class LoreSpendTests(ITestOutputHelper output)
         return XpTableData.Decode(stream.ToArray());
     }
 
-    private static Server Make(ActionHarness h, Func<StatTarget, (int Ranks, bool Untrained)> start) => new(
+    private static Server Make(ActionHarness h, Func<StatTarget, (int Ranks, bool Untrained)> start, IReadOnlyList<uint>? trainedSkills = null) => new(
         h,
         Total,
         Pool,
@@ -75,20 +75,22 @@ public sealed class LoreSpendTests(ITestOutputHelper output)
         ints: new Dictionary<uint, int> { [PlayerQualities.LevelProperty] = 62, [PlayerInventory.EncumbranceProperty] = 0 },
         table: Table,
         classOf: t => t.Kind == S && t.Id == MageTemplate.MeleeDefense ? 1u : t.Id is MageTemplate.WarMagic or MageTemplate.LifeMagic ? 3u : 2u,
-        attributeStart: MageTemplate.CreationValue);
+        attributeStart: MageTemplate.CreationValue,
+        trainedSkills: trainedSkills);
 
-    /// <summary>Qwinnie at level 62 with every stat at the plan of her total (the climber's split, the health floor, the caps); Arcane Lore trained, no rank of it (the climber's split gives it none).</summary>
-    private static (ActionHarness H, Server Server) Qwinnie62()
+    /// <summary>Qwinnie at level 62 with every stat at the plan of her total (the climber's split, the health floor, the caps); Arcane Lore trained, no rank of it (the climber's split gives it none); <paramref name="trainedSkills"/> held trained with no rank.</summary>
+    /// <param name="trainedSkills">Skills off the plan held trained (<see cref="RecipeSpendWalkTests"/>: Alchemy), or null.</param>
+    internal static (ActionHarness H, Server Server) Qwinnie62(IReadOnlyList<uint>? trainedSkills = null)
     {
         var control = new ActionHarness();
         control.Present();
-        _ = Make(control, t => (0, t.Kind == S && t.Id == MageTemplate.MeleeDefense));
+        _ = Make(control, t => (0, t.Kind == S && t.Id == MageTemplate.MeleeDefense), trainedSkills);
         var probe = new XpSpendRule(Table, control.R.Log, maxRaises: 100_000, maxSeconds: 100_000, followLevel: true, healthLadder: L);
         probe.Begin(new View(control));
         var plan = probe.Plan!;
         var h = new ActionHarness();
         h.Present();
-        var server = Make(h, t => (t.Kind == S && t.Id == MageTemplate.MeleeDefense ? 0 : plan.Targets.Where(p => p.Kind == t.Kind && p.Id == t.Id).Select(p => p.Ranks).DefaultIfEmpty(0).Max(), t.Kind == S && t.Id == MageTemplate.MeleeDefense));
+        var server = Make(h, t => (t.Kind == S && t.Id == MageTemplate.MeleeDefense ? 0 : plan.Targets.Where(p => p.Kind == t.Kind && p.Id == t.Id).Select(p => p.Ranks).DefaultIfEmpty(0).Max(), t.Kind == S && t.Id == MageTemplate.MeleeDefense), trainedSkills);
         return (h, server);
     }
 
@@ -245,6 +247,43 @@ public sealed class LoreSpendTests(ITestOutputHelper output)
         Assert.Equal(lore + 2, Lore(h));
         Assert.Contains(h.Log.Lines, l => l.Contains("xp: lore: buy first: 'Shoes' 0x8000C7B0: ItemDifficulty ", StringComparison.Ordinal) && l.Contains("she wears it with its spells off: a re-wield at that lore lights them", StringComparison.Ordinal));
         Assert.Null(WearScore.SpellsOff(shoes.Appraisal!, new QualitiesSkills(h.State.Self.Qualities)));
+    }
+
+    /// <summary>
+    /// Live 2026-11-24 01:20:22 (level 76): the loot step asked the spend for the worn 'Gloves' 0x80000B03 (ItemDifficulty 272 over her Arcane Lore 231, Arcane Lore trained), and the spend's facts read no piece, because no visit had
+    /// made a wear pick that run. Both now read one owner (<see cref="LoreSpend.WornWant"/>, <see cref="LoreSpend.Facts"/>): with no trip's pick the facts judge by the session's judge, the loot step's. Worn gloves of Major War Magic
+    /// Aptitude 40 points over her lore (40, not the live 41: on the rising table 41 ranks cost 25,215, past the 25,000 this allocation and the next two level-ups bring her): the loot step's reading and the facts' agree, and the spend
+    /// plans the 40 ranks of Arcane Lore (15 x 40 x 40 = 24,000) and buys them first.
+    /// </summary>
+    [Fact]
+    public void A_worn_piece_the_loot_step_asks_for_is_a_want_of_the_spend_with_no_trips_pick_and_its_lore_is_planned()
+    {
+        const uint Gloves = 0x80000B03;
+        var (h, server) = Qwinnie62();
+        var lore = Lore(h);
+        Assert.True(h.State.Self.Qualities.TryGetSkill(MageTemplate.ArcaneLore, out var held) && held.AdvancementClass >= SkillRules.TrainedClass);
+        var gloves = new WornPiece(Gloves, "Gloves", 0x2, 0x20, 0x8000, Appraised(Gloves, new() { [5] = 90, [107] = 800, [108] = 800, [109] = lore + 40 }, MajorWarMagicAptitude));
+        var judge = Judge();
+        LoreSpendFacts Read() => LoreSpend.Facts(h.State.Self.Qualities, _ => false, tripPick: null, () => judge, [], [gloves], Rate, "the test's rate");
+
+        var asked = LoreSpend.WornWant(judge, [gloves], gloves, new QualitiesSkills(h.State.Self.Qualities));
+        var facts = Read();
+        output.WriteLine(facts.Lore);
+        Assert.NotNull(asked);
+        var want = Assert.Single(facts.Wants);
+        Assert.Equal((Gloves, lore + 40, true), (want.Guid, want.Difficulty, want.Worn));
+        Assert.Equal(asked, want);
+        Assert.Contains("judged by the session's wear judge on the ground (no visit has made a pick this run)", facts.Lore, StringComparison.Ordinal);
+
+        var rule = Spend(h, server, Read);
+        Assert.Null(rule.Failure);
+        var decision = rule.LoreDecision!;
+        output.WriteLine(decision.Line + " | " + string.Join(" | ", decision.Others));
+        Assert.Equal(Gloves, decision.Chosen!.Guid);
+        Assert.Equal(new StatTarget(S, MageTemplate.ArcaneLore, "Arcane Lore", false, 40), decision.Target);
+        Assert.Equal(24_000, decision.Cost);
+        Assert.NotEmpty(server.Raised);
+        Assert.All(server.Raised, r => Assert.Equal((S, MageTemplate.ArcaneLore), (r.Kind, r.Id))); // the pool of 7,000 buys 21 of the 40 first, and no share after
     }
 
     [Fact]

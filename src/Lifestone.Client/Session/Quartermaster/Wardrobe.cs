@@ -108,6 +108,46 @@ public sealed partial class Wardrobe
     /// </summary>
     public CasterHeldBack HeldBack { get; } = new();
 
+    /// <summary>The pinned pieces in force for the session, by guid (docs/instructions.md section 4, "Pins and keeps"): empty until the run states them at a safe point. Every judge the wardrobe builds reads them (<see cref="SelfEquipJudge.Pinned"/>).</summary>
+    public IReadOnlySet<uint> Pins { get; private set; } = new HashSet<uint>();
+
+    /// <summary>The policy revision <see cref="Pins"/> were stated from; 0 before the first statement.</summary>
+    public long PinsRevision { get; private set; }
+
+    /// <summary>True when <paramref name="guid"/> is pinned.</summary>
+    /// <param name="guid">The piece.</param>
+    public bool IsPinned(uint guid) => Pins.Contains(guid);
+
+    /// <summary>The locations her worn pinned pieces hold (<see cref="WieldSlotChoice.Choose"/>'s blocked sides), or 0.</summary>
+    public uint PinnedMask()
+    {
+        var mask = 0u;
+        if (Pins.Count == 0)
+        {
+            return mask;
+        }
+
+        foreach (var e in _state.Self.Inventory.Equipped)
+        {
+            if (Pins.Contains(e.Guid))
+            {
+                mask |= e.Location;
+            }
+        }
+
+        return mask;
+    }
+
+    /// <summary>States the pins in force, replacing the ones before; the set is copied.</summary>
+    /// <param name="pins">The pinned guids.</param>
+    /// <param name="revision">The policy revision they were read at.</param>
+    internal void StatePins(IReadOnlySet<uint> pins, long revision)
+    {
+        ArgumentNullException.ThrowIfNull(pins);
+        Pins = new HashSet<uint>(pins);
+        PinsRevision = revision;
+    }
+
     /// <summary>The wear judge of the session on <paramref name="ground"/> (see the class): the one answer, whoever asks.</summary>
     /// <param name="ground">The ground (its keep-aside block, its plan, its creatures' damage types).</param>
     /// <param name="spells">The SpellTable's spells (the cantrips' names, the bolt's row).</param>
@@ -223,13 +263,13 @@ public sealed partial class Wardrobe
     private static Func<uint, string?> Names(IReadOnlyDictionary<uint, SpellInfo> spells) => id => spells.TryGetValue(id, out var s) ? s.Name : null;
 
     /// <summary>
-    /// The one construction of the wear judge. Every judge of a session reads what is lit on her and the session's held-back memory, and carries the keep-great-cantrips rule as a guard (<see cref="SelfEquipJudge.UsefulGreat"/>): a worn piece that casts a great cantrip useful to her is never taken
+    /// The one construction of the wear judge. Every judge of a session reads what is lit on her, the session's held-back memory and its pins (<see cref="Pins"/>), and carries the keep-great-cantrips rule as a guard (<see cref="SelfEquipJudge.UsefulGreat"/>): a worn piece that casts a great cantrip useful to her is never taken
     /// off for a piece that casts none, asked of the piece itself (<see cref="CantripRoom.IsUsefulGreatPiece(GameState, uint, Func{uint, string}, CantripPlan, Action{string}, string)"/>), not of the list's names.
     /// E5e5: that read answers "is this a keeper"; with what is lit on her and her numbers the judge answers the second question from it, "does its great cantrip count for her on her body" (<see cref="GreatOnBody"/>),
     /// and the guard holds only for a piece that does.
     /// </summary>
     private SelfEquipJudge Make(IEnumerable<string> useful, uint element, Func<uint, string?> names, IReadOnlyList<uint>? damage, GearScoreNotes? notes, CasterTerms? terms) =>
-        new SelfEquipJudge(useful, element, names, damage, notes, terms) { LitBy = LitOnHer, HeldBack = HeldBack, UsefulGreat = guid => CantripRoom.IsUsefulGreatPiece(_state, guid, names) };
+        new SelfEquipJudge(useful, element, names, damage, notes, terms) { LitBy = LitOnHer, HeldBack = HeldBack, UsefulGreat = guid => CantripRoom.IsUsefulGreatPiece(_state, guid, names), Pinned = IsPinned };
 
     private bool LitOnHer(uint guid) => WearScore.LitOn(_state.Self.Qualities, guid);
 }

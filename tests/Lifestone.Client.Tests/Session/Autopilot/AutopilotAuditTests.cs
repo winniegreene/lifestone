@@ -133,7 +133,7 @@ public sealed class AutopilotAuditTests(ITestOutputHelper output)
     [Theory]
     [InlineData(Den)]
     [InlineData(Temple)]
-    public void Under_a_tapers_stop_line_the_trip_restocks_and_a_short_carried_line_stops_by_the_counters_name(string key)
+    public void Under_a_tapers_stop_line_the_trip_restocks_and_a_short_carried_line_is_named_and_stops_nothing(string key)
     {
         var ground = GroundCatalog.Get(key);
         var w = new ApWorld(key, output, held: l => l.Name == "Prismatic Taper" ? l.StopUnder - 1 : l.Keep) { Prime = c => Proven(c, key) };
@@ -147,11 +147,12 @@ public sealed class AutopilotAuditTests(ITestOutputHelper output)
         }
 
         var c = new ApWorld(key, output, held: l => l.Wcid == carried.Wcid ? l.StopUnder - 1 : l.Keep) { Prime = x => Proven(x, key) };
-        var stopped = c.Autopilot(new AutopilotOptions());
-        Assert.Equal(ScenarioStatus.Failed, c.Run(stopped));
-        Assert.Equal("logistics-stop:stop:" + carried.Name.Replace(' ', '_'), stopped.StopName);
-        Assert.Empty(Kinds(c));
-        Assert.Contains("kit=gap", stopped.LastAudit, StringComparison.Ordinal);
+        var goesOn = c.Autopilot(new AutopilotOptions());
+        c.Run(goesOn, a => a.StopName is not null || a.State == AutopilotState.Fight, 20000);
+        Assert.Null(goesOn.StopName); // the owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb")
+        Assert.Equal(AutopilotState.Fight, goesOn.State);
+        Assert.Contains("kit=gap", goesOn.LastAudit, StringComparison.Ordinal);
+        Assert.Contains(c.Lines, l => l.Contains("carried lines under their stop line: " + carried.Name, StringComparison.Ordinal));
     }
 
     [Theory]

@@ -4,7 +4,7 @@ using Lifestone.Data.Ui;
 namespace Lifestone.Client.RetailUi.Dialogs;
 
 /// <summary>
-/// The answer to a retail feature M2 does not build (the Credits button, D38; the gameplay panels, G4): retail's own
+/// The answer to a retail feature M2 does not build (the gameplay panels, G4): retail's own
 /// message dialog with a Lifestone literal ("Not in Lifestone M2: ..."), logged as a placeholder so it is never mistaken
 /// for retail behaviour.
 /// </summary>

@@ -318,16 +318,30 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     {
     }
 
+    /// <summary>
+    /// True when the step's item <paramref name="wcid"/> held now is enough, so its floor pick-up (and a go to it) is not made: one in a pack or worn, by default (the Academy's floor pieces; the Atlan wand's stone, M6 14). The quest
+    /// station says no for the quest's own done item (<c>m6-villa-held-stone</c>, docs/session.md section 148): the run fetches one more of it.
+    /// </summary>
+    /// <param name="wcid">The item's weenie class.</param>
+    protected virtual bool HeldEnough(uint wcid) => InPack(wcid).Count > 0 || WornWcid(wcid);
+
     protected IEnumerable<ActionHandle?> PickUpFloor(QuestStep step)
     {
         var item = step.Item!.Wcid!.Value;
-        if (InPack(item).Count > 0 || WornWcid(item))
+        var before = CountHeld(item); // M6 sprint (m6-villa-held-stone): the pick-up is checked by the count held, so one more arrives even with one held
+        bool Arrived() => CountHeld(item) > before || (before == 0 && WornWcid(item));
+        if (HeldEnough(item))
         {
             Log($"pick-up: {step.Item.Name} ({item}) is held already");
         }
         else
         {
-            for (var attempt = 0; attempt < 2 && InPack(item).Count == 0; attempt++)
+            if (before > 0)
+            {
+                Log(string.Create(CultureInfo.InvariantCulture, $"pick-up: check before: {before} {step.Item.Name} ({item}) held; the step picks up one more (m6-villa-held-stone)"));
+            }
+
+            for (var attempt = 0; attempt < 2 && !Arrived(); attempt++)
             {
                 if (attempt == 1)
                 {
@@ -343,16 +357,20 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 var take = S.Actions.PickUp(floor, 0, 0, ActionSource.Host);
                 yield return take;
                 Log($"pick-up: {step.Item.Name} (0x{floor:X8}): {Describe(take)}");
-                foreach (var h in Until(() => InPack(item).Count > 0, AfterSeconds)) { yield return h; }
+                foreach (var h in Until(Arrived, AfterSeconds)) { yield return h; }
 
-                if (InPack(item).Count == 0)
+                if (!Arrived())
                 {
                     PickUpRefusedCheck(step, mark);
                     Warn(Stage, $"pick-up: {step.Item.Name} is not in the pack after the PickUp ({Describe(take)})", floor, mark);
                 }
             }
 
-            Require(Verify(InPack(item).Count > 0 || WornWcid(item), $"pick-up: {step.Item.Name} ({item}) is not in the pack after the recovery"), "pick-up: not taken");
+            Require(Verify(Arrived(), $"pick-up: {step.Item.Name} ({item}) is not in the pack after the recovery"), "pick-up: not taken");
+            if (before > 0)
+            {
+                Log(string.Create(CultureInfo.InvariantCulture, $"pick-up: check after: {step.Item.Name} arrived: held {before} -> {CountHeld(item)}"));
+            }
         }
 
         foreach (var h in Wear(step.Item)) { yield return h; }
@@ -703,15 +721,23 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
     }
 
-    /// <summary>Kills the living attackers (M5 D88), then goes back to peace; nothing when none attacked.</summary>
+    /// <summary>Kills the living attackers (M5 D88) and, in the quest's hunt, the creatures she sees (QuestStepLeg.Hunt.cs), then goes back to peace; nothing when there are none.</summary>
     protected IEnumerable<ActionHandle?> DefendIfAttacked()
     {
-        if (LiveAttacker() == 0)
+        if (LiveAttacker() != 0)
+        {
+            LastSightAt = S.Clock.Now;
+            Log($"defend: attacked by {string.Join(", ", _attackers.Keys)} (M5 D88: the character fights back)");
+        }
+        else if (SeenTarget() is var seen and not 0)
+        {
+            Log($"defend: {NameOf(seen)} (0x{seen:X8}) is in sight with a clear line: she hunts what she sees in this dungeon (the quest's hunt)");
+        }
+        else
         {
             yield break;
         }
 
-        Log($"defend: attacked by {string.Join(", ", _attackers.Keys)} (M5 D88: the character fights back)");
         var nobody = new Victim();
         var here = S.State.Self.Position!.Value;
         foreach (var h in KillOne(0, "the attackers", here.CellId, here.Origin, nobody)) { yield return h; }
@@ -733,6 +759,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     Recoveries++;
                     var other = CombatModeGuard.Read(S.State).Other;
                     Log($"recovery=unwield-then-wield: the caster is not held after the Wield; unwielding {other?.Name ?? "nothing"} first");
+                    if (other is not null && Quartermaster.Wardrobe.For(S.State).IsPinned(other.Guid))
+                    {
+                        // a reflex: her hands must hold a caster to fight, so it acts; the pin stays (docs/instructions.md section 4, "Pins and keeps"; owner ruling 5 keeps her reflexes on)
+                        Warn(Stage, $"gear: '{other.Name}' 0x{other.Guid:X8} is pinned, but the caster recovery takes it off: her reflexes stay on (owner ruling 5); the pin stays", other.Guid);
+                    }
+
                     if (other is not null)
                     {
                         var off = Quartermaster.Wardrobe.SendTakeOff(S, new Quartermaster.WieldBlocker(other.Guid, other.Name) { Source = ActionSource.Host }); // M6 16 E5e1: the wear service's take-off
@@ -771,6 +803,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
     }
 
+    /// <summary>
+    /// Peace, check, act, check: before, the mode; the act, one SetCombatMode NonCombat; after, the mode NonCombat within <see cref="AfterSeconds"/>. M6 sprint (<c>m6-peace-asked-again</c>, docs/session.md section 148; run 8
+    /// 2026-11-20 18:46:50: the peace was confirmed 8 -> 1 at 50.247, the vitals guard entered the magic mode for Heal Self at 50.814, and the check failed the errand at 18:47:02.015): when the check after finds another mode
+    /// and another's SetCombatMode came after this one (<see cref="StanceChangedSince"/>: a guard's), the wait ends at once, the lanes are let go (<see cref="IActionApi.ActionBusyReason"/>), and peace is asked once more by
+    /// name (<c>recovery=peace-again</c>); only a mode no one else changed, or a second ask that fails, is the failed check.
+    /// </summary>
     protected IEnumerable<ActionHandle?> PeaceMode()
     {
         if (S.State.Self.Qualities.CombatMode == CombatModes.NonCombat)
@@ -778,11 +816,50 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             yield break;
         }
 
-        var mode = S.Actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Host);
-        yield return mode;
-        foreach (var h in Until(() => S.State.Self.Qualities.CombatMode == CombatModes.NonCombat, AfterSeconds)) { yield return h; }
+        ActionHandle mode = null!;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            mode = S.Actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Host);
+            yield return mode;
+            var ours = mode;
+            foreach (var h in Until(() => S.State.Self.Qualities.CombatMode == CombatModes.NonCombat || StanceChangedSince(ours) is not null, AfterSeconds)) { yield return h; }
+
+            if (S.State.Self.Qualities.CombatMode == CombatModes.NonCombat || attempt == 1 || StanceChangedSince(ours) is not { } other)
+            {
+                break;
+            }
+
+            Recoveries++;
+            Log($"peace: recovery=peace-again: peace was asked ({Describe(ours)}) and then {other} changed the stance: the combat mode is {S.State.Self.Qualities.CombatMode}; once its action ends, peace is asked once more (m6-peace-asked-again)");
+            foreach (var h in Until(() => S.Actions.ActionBusyReason is null, AfterSeconds)) { yield return h; }
+        }
 
         Verify(S.State.Self.Qualities.CombatMode == CombatModes.NonCombat, $"peace: the combat mode is {S.State.Self.Qualities.CombatMode} after asking for peace ({Describe(mode)})");
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-peace-asked-again</c>): the latest confirmed SetCombatMode in the action log asked after <paramref name="ours"/> (another's: the vitals guard's magic mode for a heal), in words, or null. The log holds
+    /// the completed actions in the order they ended, and the ids rise in the order they were asked, so the newest entries are read back to this leg's own.
+    /// </summary>
+    /// <param name="ours">This leg's own SetCombatMode.</param>
+    private string? StanceChangedSince(ActionHandle ours)
+    {
+        var log = S.ActionLog;
+        for (var i = log.Count - 1; i >= 0; i--)
+        {
+            var e = log[i];
+            if (e.Id == ours.Id)
+            {
+                break;
+            }
+
+            if (e.Id > ours.Id && e.Kind == ActionKind.SetCombatMode && e.Outcome.Kind == ActionOutcomeKind.Confirmed)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"action #{e.Id} SetCombatMode ({e.Source}: {e.Outcome.Detail ?? e.Summary})");
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -1035,28 +1112,46 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             yield break;
         }
 
-        for (var fights = 0; ; fights++)
+        Wake.Begin($"the quest walk to {what}"); // the walk is one leg of the wake rule (QuestStepLeg.WakeReach.cs)
+        try
         {
-            foreach (var h in TravelTo(request, what, optional, AttackerStopsWalk)) { yield return h; }
-
-            if (TravelInterrupted is not { } stopped)
+            var fights = 0;
+            while (true)
             {
-                if (fights > 0)
+                foreach (var h in TravelTo(request, what, optional, AttackerStopsWalk)) { yield return h; }
+
+                if (TravelInterrupted is not { } stopped)
                 {
-                    Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back: check after: the walk to {what} went on after {fights} fight-back(s): {(LastTravelFailure is null ? "it arrived" : "the walker refused it: " + LastTravelFailure)}, cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
+                    if (fights > 0)
+                    {
+                        Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back: check after: the walk to {what} went on after {fights} fight-back(s): {(LastTravelFailure is null ? "it arrived" : "the walker refused it: " + LastTravelFailure)}, cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
+                    }
+
+                    yield break;
                 }
 
-                yield break;
+                if (Wake.TakeReroute(stopped))
+                {
+                    // another way round a group she does not take at once: the same walk again, no fight, not counted toward the cap
+                    Log(string.Create(CultureInfo.InvariantCulture, $"aggro: reroute: the walk to {what} is walked again from cell 0x{S.State.Self.Position?.CellId ?? 0:X8} with the group's discs avoided harder (M6 aggro reach)"));
+                    continue;
+                }
+
+                Require(Verify(fights < MaxWalkFightBacks, $"walk: fight-back-cap: the walk to {what} was stopped by attackers {fights + 1} times (at most {MaxWalkFightBacks}): {stopped}"), "walk: fight-back cap");
+                WalkFightBacks++;
+                var teleportsBefore = Teleports;
+                Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: check before: the walk to {what} is stopped: {stopped}; health {(S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var hp, out var hpMax) ? $"{hp}/{hpMax}" : "?")}, mana {Mana()}, cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
+                var pulling = Wake.Pulling is not null; // a stop at a group's spot is a pull: the walk's fight is the pull's
+                foreach (var h in AsWalkFailure(pulling ? PullFight() : DefendIfAttacked())) { yield return h; } // M6 14 the quest kill: a fight-back that fails is a failed walk (go:walk-fight:...), the errand's walk rule
+
+                Require(Verify(Teleports == teleportsBefore, $"walk: moved-in-fight: the server moved the player during the fight-back on the walk to {what} (a death's respawn or a portal): the walk is not resumed from there"), "walk: moved in the fight");
+                Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: {(pulling ? "the pull is over" : "no attacker left")}; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
+                fights++;
             }
-
-            Require(Verify(fights < MaxWalkFightBacks, $"walk: fight-back-cap: the walk to {what} was stopped by attackers {fights + 1} times (at most {MaxWalkFightBacks}): {stopped}"), "walk: fight-back cap");
-            WalkFightBacks++;
-            var teleportsBefore = Teleports;
-            Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: check before: the walk to {what} is stopped: {stopped}; health {(S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var hp, out var hpMax) ? $"{hp}/{hpMax}" : "?")}, mana {Mana()}, cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
-            foreach (var h in AsWalkFailure(DefendIfAttacked())) { yield return h; } // M6 14 the quest kill: a fight-back that fails is a failed walk (go:walk-fight:...), the errand's walk rule
-
-            Require(Verify(Teleports == teleportsBefore, $"walk: moved-in-fight: the server moved the player during the fight-back on the walk to {what} (a death's respawn or a portal): the walk is not resumed from there"), "walk: moved in the fight");
-            Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: no attacker left; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
+        }
+        finally
+        {
+            _wake?.End();
         }
     }
 
@@ -1066,7 +1161,19 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// </summary>
     private string? AttackerStopsWalk()
     {
-        if (_killing > 0 || _attackers.Count == 0 || S.State.Self.Travel != SelfTravel.Present || (S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _) && health == 0))
+        if (_killing > 0 || S.State.Self.Travel != SelfTravel.Present || (S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _) && health == 0))
+        {
+            return null;
+        }
+
+        // with no attacker to stop for, a creature she sees in the quest's hunt (QuestStepLeg.Hunt.cs); else a group the route cannot keep out of is pulled on purpose at its spot, or walked round (QuestStepLeg.WakeReach.cs)
+        return AttackerOnTheWalk() ?? SeenStopsWalk() ?? WakeStops();
+    }
+
+    /// <summary>The walk's own attacker rule (see <see cref="AttackerStopsWalk"/>): the stop's words for an attacker the fight-back would take, or null.</summary>
+    private string? AttackerOnTheWalk()
+    {
+        if (_attackers.Count == 0)
         {
             return null;
         }
@@ -1178,16 +1285,35 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         Verify(held, $"{QuestStepKinds.Word(step.Kind)}: the quest stamp {stamp} is not held {AfterSeconds:0} s after the act");
     }
 
-    protected IEnumerable<ActionHandle?> Wear(QuestThing piece)
+    /// <summary>
+    /// Wears <paramref name="piece"/>, check, act, check: worn already is done at once; else the first held copy of its weenie class (any pack, the worn set included), the pieces in its way taken off (<see cref="PathwardenWear.Plan"/>),
+    /// then up to two wields (<c>recovery=wear-again</c>). A piece that is no piece to wear, or blocked by one of the station's own pieces, is left in the pack by name and the caller's check after stops.
+    /// <para>With <paramref name="named"/> (an order's compiled step, <see cref="QuestStep.ItemGuid"/>) that copy is the one worn and the one read: worn already is that guid worn, and a named copy she no longer
+    /// holds is named and nothing is sent (the quest station stops <c>wear:not-held</c> before it asks).</para>
+    /// <para>A pinned piece in the way (docs/instructions.md section 4, "Pins and keeps") takes the blocker's road: the piece is left in the pack, named pinned. A person's own wear (<paramref name="personWear"/>) takes it off,
+    /// and the pin stays.</para>
+    /// </summary>
+    /// <param name="piece">The piece (its weenie class).</param>
+    /// <param name="named">The held copy to wear (an order's take named it), or 0: the first held copy of the class.</param>
+    /// <param name="source">Who sends the take-offs and the wields: the host for a file quest; an order's compiled step sends them as the automation, so the kill switch and dry run stop them (<c>ActionApi.Accept</c>).</param>
+    /// <param name="personWear">True for a person's own wear (<see cref="QuestStep.PersonWear"/>): a pinned piece in the way comes off.</param>
+    protected IEnumerable<ActionHandle?> Wear(QuestThing piece, uint named = 0, ActionSource source = ActionSource.Host, bool personWear = false)
     {
         var wcid = piece.Wcid!.Value;
-        if (WornWcid(wcid))
+        bool On() => named != 0 ? WornGuid(named) : WornWcid(wcid);
+        if (On())
         {
             WornCount++;
             yield break;
         }
 
-        var guid = InPack(wcid).FirstOrDefault();
+        var guid = named != 0 ? (InPack(wcid).Contains(named) ? named : 0) : InPack(wcid).FirstOrDefault();
+        if (named != 0 && guid == 0)
+        {
+            Log($"wear: {piece.Name} ({wcid}): the named copy 0x{named:X8} is not held: nothing is sent");
+            yield break;
+        }
+
         var valid = S.State.Objects.TryGet(guid, out var held) ? held.Weenie.ValidLocations ?? 0u : 0u;
         if (guid == 0 || valid == 0)
         {
@@ -1195,22 +1321,30 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             yield break;
         }
 
-        var plan = PathwardenWear.Plan(guid, WornNow(), PathwardenWear.CoverageOf(S.State, guid), valid, OwnPieces);
+        var plan = PathwardenWear.Plan(guid, WornNow(), PathwardenWear.CoverageOf(S.State, guid), valid, OwnPieces, Quartermaster.Wardrobe.For(S.State).IsPinned);
+        if (personWear && plan.Pinned.Count > 0)
+        {
+            Warn("wear", $"{piece.Name} ({wcid}): a person's wear takes off the pinned {string.Join(", ", plan.Pinned.Select(p => $"{p.Name} (0x{p.Guid:X8})"))}; the pin stays", guid);
+            plan = plan with { TakeOff = [.. plan.TakeOff.Concat(plan.Pinned)], Blocker = plan.Blocker is { } b && plan.Pinned.Contains(b) ? null : plan.Blocker, Pinned = [] };
+        }
+
         if (plan.Blocker is { } blocker)
         {
-            Warn("wear", $"{piece.Name} ({wcid}) is left in the pack: {blocker.Name} (0x{blocker.Guid:X8}), one of the Academy's own pieces, covers its parts 0x{plan.Coverage:X}", guid);
+            Warn("wear", plan.Pinned.Contains(blocker)
+                ? $"{piece.Name} ({wcid}) is left in the pack: {blocker.Name} (0x{blocker.Guid:X8}) is pinned (policy): never taken off"
+                : $"{piece.Name} ({wcid}) is left in the pack: {blocker.Name} (0x{blocker.Guid:X8}), one of the Academy's own pieces, covers its parts 0x{plan.Coverage:X}", guid);
             yield break;
         }
 
         foreach (var inTheWay in plan.TakeOff)
         {
-            var off = Quartermaster.Wardrobe.SendTakeOff(S, new Quartermaster.WieldBlocker(inTheWay.Guid, inTheWay.Name) { Source = ActionSource.Host }); // M6 16 E5e1: the wear service's take-off
+            var off = Quartermaster.Wardrobe.SendTakeOff(S, new Quartermaster.WieldBlocker(inTheWay.Guid, inTheWay.Name) { Source = source }); // M6 16 E5e1: the wear service's take-off
             yield return off;
             Log($"wear: Unwield {inTheWay.Name} (0x{inTheWay.Guid:X8}, covers 0x{inTheWay.Coverage:X}) to free {piece.Name}: {Describe(off)}");
             foreach (var h in Until(() => !S.State.Self.Inventory.TryGetEquipped(inTheWay.Guid, out var e) || e.Location == 0, AfterSeconds)) { yield return h; }
         }
 
-        for (var attempt = 0; attempt < 2 && !WornWcid(wcid); attempt++)
+        for (var attempt = 0; attempt < 2 && !On(); attempt++)
         {
             if (attempt == 1)
             {
@@ -1227,34 +1361,27 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 Sending = _ => mark = S.State.Chat.Total,
                 Answered = r => Log($"wear: Wield {piece.Name} (0x{guid:X8}) at 0x{r.Location:X8} of valid 0x{valid:X8}: {r.Outcome(Describe)}"),
             };
-            foreach (var h in Quartermaster.Wardrobe.PutOn(S, new Quartermaster.WieldRequest(guid) { Name = piece.Name, Valid = valid, Source = ActionSource.Host, WornSeconds = AfterSeconds, Worn = () => WornWcid(wcid) }, wield, host)) { yield return h; }
+            foreach (var h in Quartermaster.Wardrobe.PutOn(S, new Quartermaster.WieldRequest(guid) { Name = piece.Name, Valid = valid, Source = source, WornSeconds = AfterSeconds, Worn = On }, wield, host)) { yield return h; }
 
-            if (!WornWcid(wcid))
+            if (!On())
             {
                 Warn("wear", $"{piece.Name} is not worn after the Wield (attempt {attempt + 1}, {wield.Outcome(Describe)})", guid, mark);
             }
         }
 
-        if (Verify(WornWcid(wcid), $"wear: {piece.Name} ({wcid}) is not worn", guid))
+        if (Verify(On(), $"wear: {piece.Name} ({wcid}{(named != 0 ? $", the named copy 0x{named:X8}" : string.Empty)}) is not worn", guid))
         {
             WornCount++;
         }
     }
 
-    protected List<PathwardenWear.WornPiece> WornNow()
-    {
-        var list = new List<PathwardenWear.WornPiece>();
-        foreach (var e in S.State.Self.Inventory.Equipped)
-        {
-            list.Add(S.State.Objects.TryGet(e.Guid, out var o)
-                ? new PathwardenWear.WornPiece(e.Guid, o.Weenie.WeenieClassId, o.Name ?? "?", e.Location, e.Priority != 0 ? e.Priority : o.Weenie.Priority ?? 0)
-                : new PathwardenWear.WornPiece(e.Guid, 0, "?", e.Location, e.Priority));
-        }
-
-        return list;
-    }
+    protected List<PathwardenWear.WornPiece> WornNow() => PathwardenWear.WornOf(S.State);
 
     protected bool WornWcid(uint wcid) => HeldOf(wcid).Any(g => S.State.Self.Inventory.TryGetEquipped(g, out var e) && e.Location != 0);
+
+    /// <summary>True when the copy <paramref name="guid"/> is worn (an equipped entry at a location), the "already" of a named wear.</summary>
+    /// <param name="guid">The copy.</param>
+    protected bool WornGuid(uint guid) => S.State.Self.Inventory.TryGetEquipped(guid, out var e) && e.Location != 0;
 
     protected bool IsCreature(uint guid) => S.State.Objects.TryGet(guid, out var o) && (o.ItemType & CreatureItemType) != 0;
 
@@ -1279,27 +1406,8 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     protected double Distance(uint guid) =>
         S.State.Self.Position is { } here && S.State.Objects.TryGet(guid, out var o) && ((o.ItemType & CreatureItemType) != 0 ? S.Live.At(o) : o.Position) is { } p && p.CellId >> 16 == here.CellId >> 16 ? Vector3.Distance(p.Origin, here.Origin) : double.MaxValue;
 
-    /// <summary>The world object (not in a container) of <paramref name="wcid"/> nearest <paramref name="at"/> in <paramref name="cell"/>'s landblock within <paramref name="metres"/>, or 0.</summary>
-    protected uint WorldObjectNear(uint wcid, uint cell, Vector3 at, double metres)
-    {
-        uint best = 0;
-        var bestDistance = double.MaxValue;
-        foreach (var o in S.State.Objects.All)
-        {
-            if (o.Weenie.WeenieClassId != wcid || o.Position is not { } p || p.CellId >> 16 != cell >> 16 || (o.ContainerId is { } c && c != 0))
-            {
-                continue;
-            }
-
-            var d = Vector3.Distance(p.Origin, at);
-            if (d < bestDistance)
-            {
-                (best, bestDistance) = (o.Guid, d);
-            }
-        }
-
-        return bestDistance <= metres ? best : 0;
-    }
+    /// <summary>The world object (not in a container) of <paramref name="wcid"/> nearest <paramref name="at"/> in <paramref name="cell"/>'s landblock within <paramref name="metres"/>, or 0 (the stations' one lookup, <see cref="StationItems.WorldObjectNear"/>).</summary>
+    protected uint WorldObjectNear(uint wcid, uint cell, Vector3 at, double metres) => StationItems.WorldObjectNear(S.State, wcid, cell, at, metres);
 
     protected uint NearestOfWcid(uint wcid) =>
         S.State.Self.Position is { } here ? WorldObjectNear(wcid, here.CellId, here.Origin, double.MaxValue - 1) : 0;

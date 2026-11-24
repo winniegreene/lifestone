@@ -169,7 +169,7 @@ public sealed class TownStockScarabTests
         Assert.Equal((TownStockKind.HeldBack, 0, "purse"), (poor[0].Kind, poor[0].Count, poor[0].Token));
         Assert.Equal(TownStockKind.Due, TownStock.Plan(Uziz, [0, 0], 31_000, 2_000, 17_400, 110, NoFailure, OnlyGold)[0].Kind); // 40 for 31,000: the trip line is reached
 
-        // A stop given up for the run is not planned again; it never stops anything.
+        // A stop given up for one buff cycle is not planned again; it never stops anything.
         var failed = TownStock.Plan(Uziz, [0, 0], 900_000, 2_000, 17_400, 110, w => w == Gold ? "hop:network-to-uziz: no teleport; 3 stops failed, the bound 3" : null, OnlyGold);
         Assert.Equal([TownStockKind.Failed, TownStockKind.NotNeeded], failed.Select(v => v.Kind));
     }

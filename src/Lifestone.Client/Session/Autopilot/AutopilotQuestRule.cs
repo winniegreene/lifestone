@@ -53,7 +53,7 @@ public sealed record TrophyQuestCall(Quest Quest, uint Item, int Count, bool Due
 /// <param name="Quest">The quest (it has a <see cref="Quest.Ladder"/>).</param>
 /// <param name="Due">The quest is due by the timers.</param>
 /// <param name="From"><see cref="JourneyPlans.FromHome"/> when the station runs, else null.</param>
-/// <param name="Refusal">The refusal's name when it does not run (<c>level-out-of-band</c>, <c>done-once</c>, <c>not-due</c>, <c>failed-this-run</c>, <c>no-route</c>), else null.</param>
+/// <param name="Refusal">The refusal's name when it does not run (<c>level-out-of-band</c>, <c>done-once</c>, <c>not-due</c>, <c>set-aside</c>, <c>no-route</c>), else null.</param>
 /// <param name="Why">The decision in one clause, with its inputs.</param>
 /// <param name="Missed">True when the level has passed the band and the quest was never recorded done (<c>TODO(m6-ladder-errand-missed)</c>): it is not run, a late attempt would walk into a refused portal.</param>
 public sealed record LadderErrandCall(Quest Quest, bool Due, string? From, string? Refusal, string Why, bool Missed = false)
@@ -202,15 +202,16 @@ public static class AutopilotQuestRule
 
     /// <summary>
     /// M6 item 8 (D118): the decision for each quest that has a <c>ladder</c> object, the band that closes first first (then catalog order), so a late climber takes the errand she is about to lose. It runs <c>from=home</c> when the level is in the band, it is due by the timers (and, with
-    /// <c>once</c>, was never recorded done), it has not failed this run and the body's place and the first place of the quest give a route; else a named refusal.
+    /// <c>once</c>, was never recorded done), it is not set aside after a failure and the body's place and the first place of the quest give a route; else a named refusal.
     /// </summary>
     /// <param name="input">The inputs (<see cref="TrophyQuestInput.GroundKey"/> is not read).</param>
-    /// <param name="failed">The quests that failed this run: key to the failure's stop name.</param>
-    public static IReadOnlyList<LadderErrandCall> LadderCalls(TrophyQuestInput input, IReadOnlyDictionary<string, string> failed)
+    /// <param name="aside">The quests set aside now after a failure: key to the set-aside in words (<see cref="SetAside.Text"/>).</param>
+    /// <param name="held">The quests held for the rest of this cycle (a hunt that gained when its fight's bound was reached, <c>AutopilotScenario.SubFightWatch.cs</c>): key to why; null for none.</param>
+    public static IReadOnlyList<LadderErrandCall> LadderCalls(TrophyQuestInput input, IReadOnlyDictionary<string, string> aside, IReadOnlyDictionary<string, string>? held = null)
     {
         ArgumentNullException.ThrowIfNull(input);
-        ArgumentNullException.ThrowIfNull(failed);
-        return [.. input.Quests.Where(q => q.Ladder is not null).OrderBy(q => q.Ladder!.BeforeLevel).Select(q => DecideLadder(input, q, failed))];
+        ArgumentNullException.ThrowIfNull(aside);
+        return [.. input.Quests.Where(q => q.Ladder is not null).OrderBy(q => q.Ladder!.BeforeLevel).Select(q => DecideLadder(input, q, aside, held))];
     }
 
     /// <summary>The first ladder errand that runs, or null.</summary>
@@ -293,7 +294,16 @@ public static class AutopilotQuestRule
             : new(quest, item, count, due, held, JourneyPlans.FromHome, null, string.Create(c, $"the way home from {hunt.Ground} (route {plan}) does not start with an exit into {goalPlace}: a trip of its own to {place.Name}"));
     }
 
-    private static LadderErrandCall DecideLadder(TrophyQuestInput input, Quest quest, IReadOnlyDictionary<string, string> failed)
+    /// <summary>
+    /// The refusal of a ladder errand held for the rest of the cycle: at its fight's bound (the second leave on the fight line in one cycle) its hunt had gained in that call, so it is no failure (live, sprint 15,
+    /// 2026-11-22 08:59:25: the Atlan wand's hunt at 15 of 16 Pyreal Motes was given up for the whole run).
+    /// </summary>
+    public const string HeldThisCycle = "held-this-cycle";
+
+    /// <summary>The refusal of a quest set aside after a failure: not called until its buff cycle has passed (docs/session.md section 213).</summary>
+    public const string SetAsideRefusal = "set-aside";
+
+    private static LadderErrandCall DecideLadder(TrophyQuestInput input, Quest quest, IReadOnlyDictionary<string, string> aside, IReadOnlyDictionary<string, string>? held)
     {
         var c = CultureInfo.InvariantCulture;
         var band = quest.Ladder!;
@@ -318,9 +328,14 @@ public static class AutopilotQuestRule
             return Refuse("not-due", next is { } n ? string.Create(c, $"next due {n:yyyy-MM-ddTHH:mm:ssZ} (the timer {quest.TimerSeconds?.ToString(c) ?? "none"} s after the last completion)") : "done once and recorded");
         }
 
-        if (failed.TryGetValue(quest.Key, out var stop))
+        if (aside.TryGetValue(quest.Key, out var stop))
         {
-            return Refuse("failed-this-run", $"it failed this run ({stop}): not called again until the next run");
+            return Refuse(SetAsideRefusal, $"it failed ({stop})");
+        }
+
+        if (held is not null && held.TryGetValue(quest.Key, out var why))
+        {
+            return Refuse(HeldThisCycle, $"{why}: called again in the next cycle");
         }
 
         var place = FirstPlace(quest);

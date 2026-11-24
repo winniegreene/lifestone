@@ -1789,12 +1789,11 @@
     "pull_full_percent": 100,
     "pull_health_percent": 70,
     "pull_rest_until_percent": 90,
-    "pull_rest_posture": "lie",
     "pull_rest_potions": 1,
     "pull_potion_mana_percent": 75,
     "pull_potion_stamina_percent": 15,
     "pull_aggro_metres": 24,
-    "source": "M6 7 lead (the rehearsal r3, level 10): a retreat from this ground below Lifestone Recall is a walk of about 190 m through tuskers to the exit and then the island; a body at 17 of 48 with the tusker at half health dies on that walk with its mana spent. It stands and fights: Heal Self I out-heals one tusker's hits under Armor and Bludgeon Protection II, and the fight's emergency keeps the heal; the upkeep health stop is off (0 = never). M6 7 AB: the rest before the next pull, as the Burrow: pull_mana_percent 50: at level 15 about 3 casts of Flame Bolt II or III at 10 to 15 mana plus 2 heals over a bigger pool (a planning value: the Lodge is not yet measured); pull_aggro_metres 24: VisualAwarenessRange (PropertyFloat 31) of Male Tusker 11. M6 7 AN (the owner, 2026-11-06): only enter the dungeon and only pull the next pack with full stamina and mana: pull_full_percent 100 is that bar, read before the entry portal and before every pull, each with a named check; she lies down to recharge (ACE GetStanceMod x3 lying, x2.5 sitting, mana x1): pull_rest_posture lie."
+    "source": "M6 7 lead (the rehearsal r3, level 10): a retreat from this ground below Lifestone Recall is a walk of about 190 m through tuskers to the exit and then the island; a body at 17 of 48 with the tusker at half health dies on that walk with its mana spent. It stands and fights: Heal Self I out-heals one tusker's hits under Armor and Bludgeon Protection II, and the fight's emergency keeps the heal; the upkeep health stop is off (0 = never). M6 7 AB: the rest before the next pull, as the Burrow: pull_mana_percent 50: at level 15 about 3 casts of Flame Bolt II or III at 10 to 15 mana plus 2 heals over a bigger pool (a planning value: the Lodge is not yet measured); pull_aggro_metres 24: VisualAwarenessRange (PropertyFloat 31) of Male Tusker 11. M6 7 AN (the owner, 2026-11-06): only enter the dungeon and only pull the next pack with full stamina and mana: pull_full_percent 100 is that bar, read before the entry portal and before every pull, each with a named check; she waits standing to recharge (the owner, 2026-11-23: she never sits or lies down to recharge; ACE GetStanceMod 1 standing in peace, mana x1)."
   },
   "hunt": {
     "keep_out": [],

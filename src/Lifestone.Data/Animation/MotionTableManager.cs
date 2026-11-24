@@ -41,6 +41,22 @@ public sealed class MotionTableManager(MotionTableData table)
     /// <summary>Pending (motion, remaining animation count) pairs, oldest first.</summary>
     public IEnumerable<(uint Motion, uint NumAnims)> Pending => _pending.Select(p => (p.Motion, p.NumAnims));
 
+    /// <summary>
+    /// Makes this manager equal to <paramref name="source"/>, which plays the same motion table: its state, its pending motions
+    /// and its animation counter (the physics ghost's copy). No <see cref="MotionDone"/> is raised.
+    /// </summary>
+    internal void CopyStateFrom(MotionTableManager source)
+    {
+        State.CopyStateFrom(source.State);
+        _pending.Clear();
+        for (var node = source._pending.First; node is not null; node = node.Next)
+        {
+            _pending.AddLast(new PendingMotion(node.Value.Motion, node.Value.NumAnims));
+        }
+
+        _animationCounter = source._animationCounter;
+    }
+
     /// <summary>Retail <c>initialize_state</c>: default style/substate, queued as a Ready motion.</summary>
     public void InitializeState(AnimSequence sequence)
     {

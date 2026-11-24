@@ -5,7 +5,9 @@
 // fixes (docs/third-party/physics.md): the sphere search marks the outside cells added (ACE does not), a cell whose
 // landblock is not attached is still listed with its id (ACE drops it), add_cell_block crosses landblock edges (decision
 // table row 6: ACE keeps to one landblock; PhysicsWorld reproduces ACE when asked), and the parts search starts from the
-// first part's cell as retail's does (ACE repeats it for every part).
+// first part's cell as retail's does (ACE repeats it for every part). A transition's search does not keep to the start
+// EnvCell's visible cells (retail clears do_not_load_cells; ACE's transitions never load, deviation 27). Test-only
+// switches restore ACE's search (PhysicsCompat rows 19, 21, 23; docs/physics.md §2).
 
 using System.Numerics;
 using Lifestone.Data.Physics.Primitives;
@@ -66,6 +68,11 @@ internal static class CellLists
 
         if (visible is null || spheres.Length == 0)
         {
+            if (path is not null && path.Compat.TransitionCellsKeepToVisible && (position.CellId & 0xFFFF) >= 0x100 && visible is PhysEnvCell)
+            {
+                KeepToVisibleAce(cellArray, (PhysEnvCell)visible);
+            }
+
             return;
         }
 
@@ -74,6 +81,7 @@ internal static class CellLists
             cellArray.CellAt(i)?.FindTransitCells(cells, position, spheres, cellArray, path);
         }
 
+        var foundEnvCell = false;
         if (wantCurrCell)
         {
             currCell = null;
@@ -86,7 +94,9 @@ internal static class CellLists
                 }
 
                 var localPoint = spheres[0].Center - LandDefs.GetBlockOffset(position.CellId, cell.Id);
-                if (cell.PointInCell(localPoint))
+                if (path is not null && path.Compat.PointInPoly2DInFloat && cell is PhysLandCell land
+                    ? land.FindTerrainPoly(localPoint, aceFloat: true) is not null
+                    : cell.PointInCell(localPoint))
                 {
                     currCell = cell;
                     if ((cell.Id & 0xFFFF) >= 0x100)
@@ -96,13 +106,21 @@ internal static class CellLists
                             path.HitsInteriorCell = true;
                         }
 
+                        foundEnvCell = true;
                         break;
                     }
                 }
             }
         }
 
-        if (cellArray.DoNotLoadCells && (position.CellId & 0xFFFF) >= 0x100 && visible is PhysEnvCell start)
+        // ACE returns from find_cell_list once its current-cell search finds an EnvCell (ObjCell.cs:381), so its filter runs only for a search that wanted no current cell or found none indoors.
+        var aceFilter = path is not null && path.Compat.TransitionCellsKeepToVisible;
+        if (aceFilter && (position.CellId & 0xFFFF) >= 0x100 && !foundEnvCell && visible is PhysEnvCell)
+        {
+            KeepToVisibleAce(cellArray, (PhysEnvCell)visible);
+        }
+
+        if (!aceFilter && cellArray.DoNotLoadCells && (position.CellId & 0xFFFF) >= 0x100 && visible is PhysEnvCell start)
         {
             var index = 0;
             while (index < cellArray.Count)
@@ -116,6 +134,28 @@ internal static class CellLists
                 {
                     cellArray.RemoveAt(index);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// ACE's indoor filter (ObjCell.cs:387-412) as every ACE transition runs it (<see cref="PhysicsCompat.TransitionCellsKeepToVisible"/>,
+    /// test-only): the cells other than the start cell that are not in its visible list are removed; cells with no cell
+    /// object stay.
+    /// </summary>
+    private static void KeepToVisibleAce(CellArray cellArray, PhysEnvCell start)
+    {
+        var index = 0;
+        while (index < cellArray.Count)
+        {
+            var cell = cellArray.CellAt(index);
+            if (cell is null || cell.Id == start.Id || start.IsVisible(cell.Id))
+            {
+                index++;
+            }
+            else
+            {
+                cellArray.RemoveAt(index);
             }
         }
     }
@@ -169,7 +209,8 @@ internal static class CellLists
             return;
         }
 
-        cellArray.AddedOutside = true;
+        // ACE never marks the sphere search done (LandCell.cs:84), so a later caller in the same search repeats it.
+        cellArray.AddedOutside = !cellArray.AceKeepsCells;
         if (spheres.Length == 0)
         {
             var cellId = position.CellId;
@@ -300,7 +341,14 @@ internal static class CellLists
         }
 
         var id = LandDefs.LandCoordToCellId(x, y);
-        cellArray.Add(id, cells.GetCell(id));
+        var cell = cells.GetCell(id);
+        if (cell is null && cellArray.AceKeepsCells)
+        {
+            // ACE drops a cell whose landblock is not loaded (LandCell.cs:217).
+            return;
+        }
+
+        cellArray.Add(id, cell);
     }
 
     /// <summary>

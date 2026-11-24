@@ -1,0 +1,152 @@
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Data.Magic;
+using Lifestone.ServerTools;
+using Lifestone.Tests.Shared.Net;
+
+namespace Lifestone.Client.Tests.Session.Mage;
+
+/// <summary>
+/// The owner's ruling of 2026-11-23 (docs/autopilot-rules.md, "Buffs and spells"): once she casts every spell the buff bot casts on her, she buffs herself. <see cref="SelfBuffRule"/> is the one owner of that
+/// question; these rows prove each of its reads on the scripted ACE of <see cref="ScriptedCaster"/>, whose table holds her own lines of the bot's 28 and the bot's Other spells in their categories. The
+/// last test runs her pass on the same character and proves it casts every line of the set in place.
+/// </summary>
+public sealed class SelfBuffRuleTests
+{
+    /// <summary>Her lines that stand under the bot's lines of <c>all</c>, one each.</summary>
+    private static IReadOnlyList<ProfileLine> Hers { get; } = [.. BuffBotWire.All.Lines.Select(l => BuffProfiles.Climber.LineNamed(l.Line) ?? throw new InvalidOperationException("her profile has no " + l.Line))];
+
+    private sealed class Rig
+    {
+        public Rig(Func<ProfileLine, IEnumerable<ProfileSpell>>? known = null, uint mana = 400)
+        {
+            R = new WorldActionRig();
+            var lines = Hers.Concat(ArenaProfile.Lines.Where(l => l.IsManaLine)).DistinctBy(l => l.Name).ToList();
+            Known = [.. Hers.SelectMany(l => known?.Invoke(l) ?? [l.Spells[6]]).Select(s => s.Id)];
+            Caster = new ScriptedCaster(R, mana, 200, lines: lines, known: Known) { ManaRegenPerSecond = 40 };
+            Table = new Dictionary<uint, SpellInfo>(Caster.Table);
+            foreach (var bot in BuffBotWire.All.Lines)
+            {
+                var her = Table[BuffProfiles.Climber.LineNamed(bot.Line)!.Spells[6].Id];
+                Table[bot.SpellId] = her with { Id = bot.SpellId, Name = bot.Spell, Flags = her.Flags & ~SpellFlags.SelfTargeted }; // the bot's Other spell: the line's category, level VII (power 300)
+            }
+
+            R.Tick();
+        }
+
+        public WorldActionRig R { get; }
+
+        public uint[] Known { get; }
+
+        public ScriptedCaster Caster { get; }
+
+        public Dictionary<uint, SpellInfo> Table { get; }
+
+        public GameState State => R.H.State;
+
+        public string? Account { get; set; }
+
+        public Func<uint, bool> Buyable { get; set; } = _ => false;
+
+        public SelfBuffVerdict Read() => SelfBuffRule.Read(new SelfBuffInput(BuffBotWire.All, State, Table, BuffProfiles.Climber, Lifestone.Client.Session.Grounds.LadderLoader.WarMage.PlanBuffChance, Account, Buyable));
+    }
+
+    private static SelfBuffLine Line(SelfBuffVerdict v, string name) => v.Lines.Single(l => l.Bot.Line == name);
+
+    [Fact]
+    public void Every_line_covered_holds_and_each_way_short_does_not()
+    {
+        // All covered: her level VII of each of the 28 lines, landed on the scripted mage's skills.
+        var all = new Rig().Read();
+        Assert.Null(all.Doubt);
+        Assert.True(all.Holds, all.Missing);
+        Assert.Equal((28, 28), (all.Covered, all.Total));
+        Assert.All(all.Lines, l => Assert.Equal(BuffProfiles.Climber.LineNamed(l.Bot.Line)!.Spells[6].Id, l.CoveredBy));
+        Assert.Equal("buff: she casts every spell the bot does (28 of 28): the bot is no longer visited for buffs", SelfBuffRule.OnLine(all));
+
+        // One spell a level short: Focus Self at VI, where the bot casts VII.
+        var shortOne = new Rig(l => l.Name == "Focus Self" ? [l.Spells[5]] : [l.Spells[6]]).Read();
+        Assert.False(shortOne.Holds);
+        Assert.Equal(27, shortOne.Covered);
+        var focus = Line(shortOne, "Focus Self");
+        Assert.Equal(SelfBuffMiss.LevelShort, focus.Miss);
+        Assert.Contains("her book's highest of its family is " + BuffProfiles.Climber.LineNamed("Focus Self")!.Spells[5].Name + ", level VI; the bot casts level VII", focus.Why, StringComparison.Ordinal);
+        Assert.StartsWith("buff: she does not cast every spell the bot does (27 of 28): the stop at the bot stays as before; missing: Focus Self (Calming Gaze): level-short: ", SelfBuffRule.NotLine(shortOne), StringComparison.Ordinal);
+
+        // A spell she knows but cannot land: Life Magic with no ranks, so her own skill in it misses power 300 at the bar; her Creature lines stand.
+        var weak = new Rig();
+        var q = weak.State.Self.Qualities;
+        Assert.True(q.TryGetSkill(MageTemplate.LifeMagic, out var life));
+        q.Skills[MageTemplate.LifeMagic] = life with { Ranks = 0 };
+        var cannot = weak.Read();
+        Assert.False(cannot.Holds);
+        var armor = Line(cannot, "Armor Self");
+        Assert.Equal(SelfBuffMiss.CannotLand, armor.Miss);
+        Assert.Contains("under the bar 0.75", armor.Why, StringComparison.Ordinal);
+        Assert.All(cannot.Lines.Where(l => !l.Covered), l => Assert.Equal(MageTemplate.LifeMagic, Lifestone.Client.Session.Scenarios.GearCasts.SkillOf(BuffProfiles.Climber.LineNamed(l.Bot.Line)!.School)));
+        Assert.Equal(SelfBuffMiss.None, Line(cannot, "Focus Self").Miss);
+
+        // No components and none buyable: her Focus Self VII burns a Platinum Scarab (component 112, weenie 8897) the pack does not hold; a shop that sells it makes the line hers again.
+        var poor = new Rig { Account = "account" };
+        var vii = BuffProfiles.Climber.LineNamed("Focus Self")!.Spells[6].Id;
+        poor.Table[vii] = poor.Table[vii] with { Formula = [112], FormulaVersion = 0 };
+        var none = poor.Read();
+        Assert.False(none.Holds);
+        var paid = Line(none, "Focus Self");
+        Assert.Equal(SelfBuffMiss.NoComponents, paid.Miss);
+        Assert.Contains("needs Platinum Scarab 8897, which the pack does not hold, and no shop of her ground sells it", paid.Why, StringComparison.Ordinal);
+        Assert.Equal(27, none.Covered);
+        poor.Buyable = w => w == 8897;
+        Assert.True(poor.Read().Holds);
+    }
+
+    [Fact]
+    public void The_bots_own_spells_on_her_are_not_counted_in_her_skill()
+    {
+        // The bot's Creature Enchantment Mastery VII (Adja's Boon) on her: her own skill is read without it, and with her own mastery VII added as her pass would cast it.
+        var t = new Rig();
+        var mastery = BuffProfiles.Climber.LineNamed("Creature Enchantment Mastery Self")!;
+        var boon = BuffBotWire.All.Lines.Single(l => l.Line == mastery.Name);
+        var mod = BuffStatMods.BySpell[mastery.Spells[6].Id];
+        var category = (ushort)t.Table[boon.SpellId].Category;
+        t.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)boon.SpellId, 1, category, 0, 300, 0.0, 3600, BuffBotWire.Guid, 0f, 0f, 0.0, mod.Type, mod.Key, (float)mod.Value, 0)));
+        t.R.Tick();
+        var q = t.State.Self.Qualities;
+        Assert.Contains(q.Enchantments, e => e.SpellId == boon.SpellId);
+        var input = new SelfBuffInput(BuffBotWire.All, t.State, t.Table, BuffProfiles.Climber, 0.75, null, _ => false);
+        var own = SelfBuffRule.OwnEnchantments(input);
+        Assert.DoesNotContain(own, e => BuffBotWire.All.Lines.Any(l => l.SpellId == e.SpellId));
+        Assert.Contains(own, e => e.SpellId == mastery.Spells[6].Id);
+        Assert.True(Lifestone.Client.Session.Scenarios.GearCasts.TryCurrentSkillOver(q, MageTemplate.CreatureEnchantment, [], out var bare, out _));
+        Assert.True(Lifestone.Client.Session.Scenarios.GearCasts.TryCurrentSkillOver(q, MageTemplate.CreatureEnchantment, own, out var withHers, out _));
+        Assert.True(withHers > bare, $"{withHers} over {bare}");
+    }
+
+    [Fact]
+    public void When_the_rule_holds_her_own_pass_casts_every_line_of_the_set_where_she_stands()
+    {
+        var t = new Rig();
+        Assert.True(t.Read().Holds);
+
+        var ledger = new ArmourBuffLedger();
+        ledger.MarkSeeded();
+        var cycle = new BuffCycle(t.R.Api, t.State, t.Caster.Table, new BuffOptions(), t.R.H.Log, ledger, null, BuffProfiles.Climber);
+        Assert.Null(cycle.LeftToBot); // no round to leave lines to
+        Assert.True(cycle.Start(t.R.H.R.Clock.Now));
+        var status = BuffStatus.Running;
+        var end = t.R.H.R.Clock.Now + 1800; // a named bound: 28 casts and their mana at 40 a second
+        while (status == BuffStatus.Running && t.R.H.R.Clock.Now < end)
+        {
+            t.R.Tick(0.25);
+            t.Caster.Pump();
+            t.R.Tick();
+            status = cycle.Step(t.R.H.R.Clock.Now);
+        }
+
+        Assert.Equal(BuffStatus.Done, status);
+        var landed = t.Caster.Landed.ToHashSet();
+        Assert.All(Hers, l => Assert.Contains(l.Spells[6].Id, landed));
+        var now = t.R.H.R.Clock.Now;
+        Assert.All(Hers, l => Assert.Equal(7, cycle.ActiveLevel(l.Name, now)));
+    }
+}

@@ -19,13 +19,15 @@ namespace Lifestone.Client.RetailUi.Widgets;
 /// <param name="ItemType">The item type word (<c>WeenieDesc.ItemType</c>); its lowest set bit picks the background.</param>
 /// <param name="UiEffects">The UI effects word (<c>WeenieDesc.UiEffects</c>; Magical is bit 0); its lowest set bit picks the glow texture. 0 for none.</param>
 /// <param name="StackSize">The stack size; a number is drawn for a stack of more than one.</param>
-/// <param name="Name">The name for the tooltip, or null.</param>
-/// <param name="PluralName">The plural name the tooltip uses for a stack, or null (the name is used).</param>
+/// <param name="Name">The object's name, or null: no tooltip.</param>
+/// <param name="PluralName">The plural name the description sent, or null (the tooltip then adds the plural ending, <see cref="RetailObjectName.Plural"/>).</param>
 /// <param name="ItemsCapacity">A container's capacity in items, or 0: the capacity bar shows only for a container with one.</param>
 /// <param name="Contained">How many items the container holds now (the capacity bar's level over <paramref name="ItemsCapacity"/>).</param>
 /// <param name="Structure">The remaining structure.</param>
 /// <param name="MaxStructure">The full structure, or 0 for an object without one (no structure bar).</param>
-public readonly record struct UiItemIcon(uint IconId, uint UnderlayId, uint OverlayId, uint ItemType, uint UiEffects, int StackSize = 1, string? Name = null, string? PluralName = null, int ItemsCapacity = 0, int Contained = 0, int Structure = 0, int MaxStructure = 0)
+/// <param name="MaterialType">The material (PropertyInt 131), which the tooltip's name puts in front, or 0.</param>
+/// <param name="DescriptionFlags">The object description flags, whose hidden-admin bit the tooltip's name reads.</param>
+public readonly record struct UiItemIcon(uint IconId, uint UnderlayId, uint OverlayId, uint ItemType, uint UiEffects, int StackSize = 1, string? Name = null, string? PluralName = null, int ItemsCapacity = 0, int Contained = 0, int Structure = 0, int MaxStructure = 0, uint MaterialType = 0, uint DescriptionFlags = 0)
 {
     /// <summary>The fields that change the picture (the stack and the names do not).</summary>
     internal (uint, uint, uint, uint, uint) Key => (IconId, UnderlayId, OverlayId, ItemType, UiEffects);
@@ -52,19 +54,22 @@ public readonly record struct UiItemIcon(uint IconId, uint UnderlayId, uint Over
 /// </para>
 /// <para>
 /// <b>Selected and ghosted.</b> <see cref="SetSelected"/> shows the selected frame (<c>SetSelectedState</c> 0x004E1ED0; a cell that is not selectable ignores a select; see <see cref="SelectedFrameShown"/>); <see cref="SetGhosted"/> shows the ghosted frame (the waiting
-/// state, <c>SetWaitingState</c> 0x004E1E40). The sell mark is built (<see cref="SetSellState"/>, M4 3.2 s4b). Not built: the trade mark (<c>TODO(m3-uiitem-extras)</c>).
+/// state, <c>SetWaitingState</c> 0x004E1E40). The sell mark is built (<see cref="SetSellState"/>, M4 3.2 s4b), and the trade mark (<see cref="SetTradeState"/>).
 /// </para>
 /// <para>
-/// <b>The shortcut number and the cooldown overlay</b> (M4 3.2 h2; the share of <c>TODO(m3-uiitem-extras)</c> the hotbar needed). <see cref="SetShortcutNumber"/> is <c>UIElement_UIItem::SetShortcutNum</c> (11.6096 0x004E2220): the child 0x1000034A shows the image
+/// <b>The shortcut number and the cooldown overlay.</b> <see cref="SetShortcutNumber"/> is <c>UIElement_UIItem::SetShortcutNum</c> (11.6096 0x004E2220): the child 0x1000034A shows the image
 /// that slot picks from an array property of its own, 0x10000042 for a cell with an item, 0x10000043 for a ghosted one, 0x1000005E for an empty cell; the dats name the art (nine digit images and nine blanks per array), nothing is a placeholder. An empty cell shows no corner number: the toolbar template has no empty array (0x1000005E), so retail's lookup changes nothing, and the number of an empty slot is
 /// baked into that slot's empty-cell art (a large numeral in each list's own template). <see cref="SetCooldown"/>
-/// is <c>UpdateCooldownDisplay</c> (0x004E2AB0): ten stacked images 0x1000054F to 0x10000558, the one for the phase (a tenth of the cooldown left, 1 to 10) shows. Retail takes the phase from the item's cooldown in the enchantment registry; here the owner sets it
-/// (<c>TODO(m4-shortcut-cooldown-source)</c>).
+/// is <c>UpdateCooldownDisplay</c> (0x004E2AB0): ten stacked images 0x1000054F to 0x10000558, the one for the phase (a tenth of the cooldown left, 1 to 10) shows. Every cell that shows an object takes both from the object
+/// when it is shown (<see cref="UpdateExtras"/>, <c>UIItem_Update</c> 0x004E2E60: the object's shortcut slot and ghost, <see cref="UiElementManager.ItemShortcutOf"/>; its shared cooldown, <see cref="UiElementManager.ItemCooldownPhaseOf"/>),
+/// so a pack's cell shows the number of the hotbar slot its object is on. Retail updates a cell only when its object changes (<c>GenItemHolder::ItemAttributesChanged_s</c>), not on a timer, so a list's cooldown step stands until
+/// the list draws again. The hotbar's own cells keep its use's overlay (<c>TODO(m4-shortcut-cooldown-source)</c>).
 /// </para>
 /// <para>
 /// <b>Drag.</b> A cell of a list that is a drag source (<see cref="UiItemList.DragSource"/>) is taken on a press and carried by <see cref="UiDrag"/> (M4 2.2 s3). A cell under the dragged item shows the
-/// drag-accept frame (<see cref="DragAcceptId"/>, 0x1000045A) when the target takes the item, and the field's own drag-rollover states (9 accept, 10 reject) when the cell's desc has them
-/// (<see cref="ShowDragRollover"/>, <see cref="ClearDragRollover"/>; <c>TODO(m4-retail-drag)</c>, address unknown).
+/// drag-accept frame (<see cref="DragAcceptId"/>, 0x1000045A) when the target takes the item, in the state the target chooses (<see cref="DragAcceptState"/>, <see cref="DragRejectState"/>, <see cref="DragIntoContainerState"/>:
+/// <c>UIElement_ItemList::ItemList_DragOver</c> 11.6096 0x004E4090 over <c>SetDragAcceptState</c> 0x004E1F20; the frame hides when the drag moves on), and the field's own
+/// drag-rollover states (9 accept, 10 reject) when the cell's desc has them (<see cref="ShowDragRollover"/>, <see cref="ClearDragRollover"/>).
 /// </para>
 /// </remarks>
 public class UiItem : UiField
@@ -127,14 +132,34 @@ public class UiItem : UiField
     /// <summary>The drag-accept frame (0x1000045A): shown over a cell that takes the item being dragged over it.</summary>
     public const uint DragAcceptId = 0x1000045A;
 
+    /// <summary>The drag-accept frame's rest state (<c>UIElement_ItemList::InternalCreateItem</c>: a new or reused cell takes it; the layout's frame starts in it).</summary>
+    public const uint DragAcceptRestState = 0x1000003F;
+
+    /// <summary>The drag-accept frame's accept state (<c>ItemList_DragOver</c> 0x004E4090).</summary>
+    public const uint DragAcceptState = 0x10000040;
+
+    /// <summary>The drag-accept frame's reject state (<c>ItemList_DragOver</c>).</summary>
+    public const uint DragRejectState = 0x10000041;
+
+    /// <summary>The drag-accept frame's state for an item over a container cell with a free item slot in a container list (<c>ItemList_DragOver</c>).</summary>
+    public const uint DragIntoContainerState = 0x10000046;
+
     /// <summary>
     /// The sell mark (0x10000437; 11.4186 <c>UIElement_UIItem::PostInit</c> finds it as <c>m_elem_Icon_SellState</c>, and <c>UIItem_Update</c> 0x004E2E60's sell-state branch shows it while the object's sell state is not 0: M4 3.2 s4b).
     /// The vendor window sets the state of the items in its sell list (<c>gmVendorUI::VendorItemSetSellState</c> 11.6096 0x004C0FA0 over <c>ACCWeenieObject::SetSellState</c>, which re-draws every cell of the object).
     /// </summary>
     public const uint SellMarkId = 0x10000437;
 
+    /// <summary>
+    /// The trade mark (0x10000438; <c>UIElement_UIItem::PostInit</c> finds it as <c>m_elem_Icon_TradeState</c>, beside the sell mark, and <c>UIItem_Update</c> 0x004E2E60 shows it while the object's trade state is not 0, 11.6096
+    /// 0x004E2500 and 0x004E2E60; shared with the salvage window). The salvage and secure trade windows set the object's state (<c>ACCWeenieObject::SetTradeState</c> 11.6096 0x0058CF70, which re-draws every cell of the object).
+    /// </summary>
+    public const uint TradeMarkId = 0x10000438;
+
     private UiElement? _sellMark;
     private bool _sellState;
+    private UiElement? _tradeMark;
+    private bool _tradeState;
     private UiElement? _dragAccept;
     private UiElement? _icon;
     private UiElement? _overlays;
@@ -153,6 +178,7 @@ public class UiItem : UiField
     private (uint, uint, uint, uint, uint) _composedKey;
     private bool _composed;
     private int _quantityShown = -1;
+    private int? _quantityOverride;
     private (UiItemIcon Icon, bool Has) _lastIcon;
     private UiSpellIcon? _pendingSpell;
 
@@ -195,6 +221,9 @@ public class UiItem : UiField
     /// <summary>What a drag over this cell says: nothing, accept or reject (<see cref="ShowDragRollover"/>).</summary>
     public UiDragRollover DragRollover { get; private set; }
 
+    /// <summary>The drag-accept state the target chose for the drag over this cell (0: none chosen, or no drag over it).</summary>
+    public uint DragAcceptStateShown { get; private set; }
+
     /// <summary>The icon the cell shows now (the fields <see cref="ShowItem"/> was given), or false for an empty cell or a spell.</summary>
     public bool TryGetIcon(out UiItemIcon icon)
     {
@@ -223,6 +252,9 @@ public class UiItem : UiField
 
     /// <summary>The image the shortcut number shows now (0 for none).</summary>
     public uint ShortcutNumberImage { get; private set; }
+
+    /// <summary>True when the shortcut number was last drawn ghosted (<see cref="SetShortcutNumber"/>).</summary>
+    public bool ShortcutGhosted { get; private set; }
 
     /// <summary>The shortcut number child, or null when the template has none.</summary>
     public UiElement? ShortcutNumberElement => _shortcutNumber;
@@ -258,6 +290,8 @@ public class UiItem : UiField
         _dragAccept?.SetVisible(false);
         _sellMark = GetChildRecursive(SellMarkId);
         _sellMark?.SetVisible(false);
+        _tradeMark = GetChildRecursive(TradeMarkId);
+        _tradeMark?.SetVisible(false);
         _quantity = GetChildRecursive(QuantityTextId) as UiTextElement;
         _nameText = GetChildRecursive(NameTextId) as UiTextElement;
         _capacityBar = GetChildRecursive(CapacityBarId) as UiMeter;
@@ -283,6 +317,7 @@ public class UiItem : UiField
             return;
         }
 
+        ShortcutGhosted = slot >= 0 && ghosted;
         if (slot < 0)
         {
             ShortcutNumber = -1;
@@ -314,8 +349,49 @@ public class UiItem : UiField
     }
 
     /// <summary>
-    /// <c>UpdateCooldownDisplay</c> (11.6096 0x004E2AB0): the cooldown image for <paramref name="phase"/> shows (1 to 10, a tenth of the cooldown per step; 10 and above are the last), the others hide; 0 hides all. Retail reads the phase from the item's cooldown in the
-    /// enchantment registry (<c>CEnchantmentRegistry::OnCooldown</c> 0x00595230); the owner sets it here.
+    /// <c>UpdateCooldownDisplay</c>'s step (11.6096 0x004E2AB0): for an object on cooldown with <paramref name="secondsLeft"/> of its <paramref name="duration"/> left, the integer part of a tenth of the per cent left plus one;
+    /// 0 when it is not on cooldown or has no duration. A step above 10 (the whole cooldown left) matches no image, so retail shows none: 0 here.
+    /// </summary>
+    public static int CooldownStep(double? secondsLeft, double duration)
+    {
+        if (secondsLeft is not { } left || duration <= 0.0)
+        {
+            return 0;
+        }
+
+        var phase = (long)((left / duration * 100.0 * 0.1) + 1.0);
+        return phase is >= 1 and <= CooldownSteps ? (int)phase : 0;
+    }
+
+    /// <summary>
+    /// <c>UIItem_Update</c>'s shortcut and cooldown half (11.6096 0x004E2E60): the cell's object's shortcut number and ghost (<see cref="UiElementManager.ItemShortcutOf"/>; <c>SetShortcutNum</c> runs only when they changed) and,
+    /// when the cell has a structure bar as retail's test asks (<c>m_elem_Icon_StructureBar</c>), its cooldown step (<see cref="UiElementManager.ItemCooldownPhaseOf"/>). A cell with no object, or a manager with no lookup, keeps what it shows.
+    /// </summary>
+    public void UpdateExtras()
+    {
+        if (ItemId == 0)
+        {
+            return;
+        }
+
+        if (Manager.ItemShortcutOf is { } shortcutOf)
+        {
+            var (slot, ghosted) = shortcutOf(ItemId);
+            if (slot != ShortcutNumber || (slot >= 0 && ghosted != ShortcutGhosted))
+            {
+                SetShortcutNumber(slot, ghosted);
+            }
+        }
+
+        if (_structureBar is not null && Manager.ItemCooldownPhaseOf is { } phaseOf)
+        {
+            SetCooldown(phaseOf(ItemId));
+        }
+    }
+
+    /// <summary>
+    /// <c>UpdateCooldownDisplay</c> (11.6096 0x004E2AB0): the cooldown image for <paramref name="phase"/> shows (1 to 10, a tenth of the cooldown per step; 10 and above are the last), the others hide; 0 hides all. A pack's cell takes the phase from
+    /// the object's shared cooldown (<see cref="UpdateExtras"/>); the hotbar sets its own cells'.
     /// </summary>
     public void SetCooldown(int phase)
     {
@@ -344,9 +420,21 @@ public class UiItem : UiField
         IconPending = false;
         _icon?.ClearImage();
         SetCellState(EmptyState);
+        _quantityOverride = null;
         ShowQuantity(-1);
         SetTooltip(null);
         SetSellState(false); // an emptied cell carries no sell mark
+        SetTradeState(false); // nor a trade mark
+        if (ShortcutNumber >= 0 && Manager.ItemShortcutOf is not null)
+        {
+            SetShortcutNumber(-1, false); // nor its object's shortcut number (the hotbar draws its own empty slots' numbers after)
+        }
+
+        if (CooldownPhase != 0)
+        {
+            SetCooldown(0);
+        }
+
         UpdateMouseVisibility();
     }
 
@@ -358,27 +446,36 @@ public class UiItem : UiField
     {
         if (ItemId == itemId && SpellId == 0 && _lastIcon.Has && _lastIcon.Icon == icon && !IconPending)
         {
+            UpdateExtras(); // UIItem_Update runs its shortcut and cooldown half on every update of the cell
             return;
+        }
+
+        if (ItemId != itemId)
+        {
+            SetTradeState(itemId != 0 && Manager.ItemTradeStateOf?.Invoke(itemId) == true); // a reused cell never shows the previous object's trade mark
         }
 
         ItemId = itemId;
         SpellId = 0;
         SetCellState(OccupiedState);
         Compose(icon);
-        ShowQuantity(icon.StackSize > 1 ? icon.StackSize : -1);
+        ShowQuantity(_quantityOverride ?? (icon.StackSize > 1 ? icon.StackSize : -1));
         ShowBars(icon);
-        var name = icon.Name;
-        if (name is null)
-        {
-            SetTooltip(null);
-        }
-        else
-        {
-            var shown = icon.StackSize > 1 ? string.Create(CultureInfo.InvariantCulture, $"{icon.StackSize} {icon.PluralName ?? name}") : name;
-            SetTooltip(UiStringRef.FromLiteral(shown));
-        }
+        SetTooltip(icon.Name is null ? null : UiStringRef.FromLiteral(TooltipOf(icon, Manager.Services.MaterialName)));
 
+        UpdateExtras();
         UpdateMouseVisibility();
+    }
+
+    /// <summary>
+    /// <c>UIElement_UIItem::UpdateTooltip</c> (11.6096 0x004E2940): the object's name of type 2 less one for a stack above one (<c>GetObjectNameWide</c>: the plural, else the appropriate name), through the one owner of
+    /// the rule (<see cref="RetailObjectName"/>, material and plural ending included), and for a stack "%d %s" with the count in front.
+    /// </summary>
+    internal static string TooltipOf(in UiItemIcon icon, Func<uint, string?>? materialName)
+    {
+        var stack = icon.StackSize > 1;
+        var name = RetailObjectName.Build(icon.Name, icon.PluralName, icon.StackSize, icon.MaterialType, icon.DescriptionFlags, stack ? RetailNameType.Plural : RetailNameType.Appropriate, materialName);
+        return stack ? string.Create(CultureInfo.InvariantCulture, $"{icon.StackSize} {name}") : name;
     }
 
     /// <summary>
@@ -505,19 +602,30 @@ public class UiItem : UiField
 
     /// <summary>
     /// A dragged item is over this cell (<see cref="UiDrag"/>): <paramref name="accept"/> shows the drag-accept frame and the field's accept state; a reject shows the reject state only (the states are the cell's desc's; a state the desc
-    /// lacks is the base state, which the cell then restores, so the cell never loses its picture).
+    /// lacks is the base state, which the cell then restores, so the cell never loses its picture). A non-zero <paramref name="acceptState"/> also puts the drag-accept frame in that state and shows it (retail's frame shows the
+    /// reject state too).
     /// </summary>
-    public void ShowDragRollover(bool accept)
+    public void ShowDragRollover(bool accept, uint acceptState = 0)
     {
         var rollover = accept ? UiDragRollover.Accept : UiDragRollover.Reject;
-        if (DragRollover == rollover)
+        if (DragRollover == rollover && DragAcceptStateShown == acceptState)
         {
             return;
         }
 
         ClearDragRollover();
         DragRollover = rollover;
-        if (accept)
+        DragAcceptStateShown = acceptState;
+        if (acceptState != 0 && _dragAccept is { } frame)
+        {
+            if (frame.State != acceptState)
+            {
+                frame.SetState(acceptState); // SetDragAcceptState: a state the frame's desc lacks is its base state
+            }
+
+            frame.SetVisible(true);
+        }
+        else if (accept)
         {
             _dragAccept?.SetVisible(true);
         }
@@ -538,6 +646,7 @@ public class UiItem : UiField
         }
 
         DragRollover = UiDragRollover.None;
+        DragAcceptStateShown = 0; // the frame hides and keeps its state, so a pointer going back and forth sets no state again (SetState allocates); it shows only with a state set anew
         _dragAccept?.SetVisible(false);
         if (LeaveDragRollover())
         {
@@ -586,6 +695,30 @@ public class UiItem : UiField
 
     /// <summary>True while the sell mark is drawn.</summary>
     public bool SellMarkShown => _sellMark?.Visible == true;
+
+    /// <summary>
+    /// The trade mark: shows the cell's item as one being traded or salvaged (<c>UIItem_Update</c>'s trade-state branch, 11.6096 0x004E2E60). Does nothing when the state is as it was; a template without the mark
+    /// element draws none (<see cref="HasTradeMark"/> reads false).
+    /// </summary>
+    public void SetTradeState(bool trading)
+    {
+        if (_tradeState == trading)
+        {
+            return;
+        }
+
+        _tradeState = trading;
+        _tradeMark?.SetVisible(trading);
+    }
+
+    /// <summary>The trade state last set (the cell's item is being traded or salvaged).</summary>
+    public bool TradeState => _tradeState;
+
+    /// <summary>True when the cell's template has the trade mark element.</summary>
+    public bool HasTradeMark => _tradeMark is not null;
+
+    /// <summary>True while the trade mark is drawn.</summary>
+    public bool TradeMarkShown => _tradeMark?.Visible == true;
 
     /// <inheritdoc/>
     protected override bool GetShouldBeMouseVisible() => base.GetShouldBeMouseVisible() || !IsEmpty;
@@ -649,6 +782,23 @@ public class UiItem : UiField
                 structure.SetVisible(false);
             }
         }
+    }
+
+    /// <summary>
+    /// <c>UIElement_UIItem::SetQuantity</c> (11.6096 0x004E1F50): the cell's count is <paramref name="quantity"/> (hidden when negative, <c>UpdateQuantityDisplay</c> 0x004E2A30) until <see cref="ClearQuantity"/> or <see cref="Clear"/>,
+    /// whatever stack a later <see cref="ShowItem"/> names (retail's <c>m_quantity</c> is set only here; the vendor's shop list is its one caller, retail-gap S11). A cell no one sets keeps Lifestone's pack count.
+    /// </summary>
+    public void SetQuantity(int quantity)
+    {
+        _quantityOverride = quantity;
+        ShowQuantity(quantity);
+    }
+
+    /// <summary>Drops the count <see cref="SetQuantity"/> set; the cell shows no count until the next <see cref="ShowItem"/>.</summary>
+    public void ClearQuantity()
+    {
+        _quantityOverride = null;
+        ShowQuantity(-1);
     }
 
     private void ShowQuantity(int quantity)
@@ -790,17 +940,18 @@ internal static class UiItemIcons
 
     /// <summary>
     /// Composes the picture of <paramref name="icon"/>. <paramref name="pending"/> is true when an image is still decoding (nothing is returned and the caller asks again later). A missing image is left out, as retail
-    /// leaves out a surface it cannot get, and logged once.
+    /// leaves out a surface it cannot get, and logged once. With <c>dragGraphic</c> it is <c>ACCWeenieObject::GetDragIcon</c>'s picture (11.6096 0x0058F490; retail-gap S10): the icon, overlay and glow alone, no type
+    /// background or underlay.
     /// </summary>
-    internal static UiImage Compose(UiElementManager manager, in UiItemIcon icon, out bool pending)
+    internal static UiImage Compose(UiElementManager manager, in UiItemIcon icon, out bool pending, bool dragGraphic = false)
     {
         var images = manager.Services.Images;
         pending = false;
         var iconImage = Get(manager, images, icon.IconId, ref pending);
         var overlay = Get(manager, images, icon.OverlayId, ref pending);
-        var underlay = Get(manager, images, icon.UnderlayId, ref pending);
+        var underlay = dragGraphic ? null : Get(manager, images, icon.UnderlayId, ref pending);
         var maps = manager.Services.EnumMaps;
-        var background = maps is not null && maps.TryResolve(new EnumGroup(TypeBackgrounds), (uint)EntryFor(icon.ItemType), out var bgDid) ? Get(manager, images, bgDid, ref pending) : null;
+        var background = !dragGraphic && maps is not null && maps.TryResolve(new EnumGroup(TypeBackgrounds), (uint)EntryFor(icon.ItemType), out var bgDid) ? Get(manager, images, bgDid, ref pending) : null;
         UiImage? effect = null;
         if (maps is not null)
         {
@@ -833,6 +984,11 @@ internal static class UiItemIcons
         if (effect is not null)
         {
             ReplaceWhite(front, effect);
+        }
+
+        if (dragGraphic)
+        {
+            return new UiImage(icon.IconId, Size, Size, UiPixelFormat.Argb, front.Pixels); // GetDragIcon's m_pDragIcon: the front alone
         }
 
         // The cell's picture: the type background, the custom underlay, then the front.

@@ -170,8 +170,7 @@ public sealed class LoginScreenDataTests(DatSetFixture fixture) : IClassFixture<
         foreach (var mode in UiModes.RetailOrder)
         {
             using var screen = LoginScreens.Create(context, mode);
-            var expectsScreen = mode is not UiModes.Credits;
-            Assert.True(expectsScreen == (screen is not null), $"{UiModes.NameOf(mode)}: screen {(screen is null ? "missing" : "made")}");
+            Assert.True(screen is not null, $"{UiModes.NameOf(mode)}: screen missing"); // every mode has a screen since the credits (CreditsScreen)
             Assert.Equal(LoginScreens.IsStandIn(screen, mode), mode is UiModes.CharGen); // this host gives no CharGen data, so character creation is the stand-in; the game mode is the in-game shell (GamePlayScreen)
         }
     }

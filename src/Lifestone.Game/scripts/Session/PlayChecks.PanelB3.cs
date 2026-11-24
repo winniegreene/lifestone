@@ -77,7 +77,7 @@ public sealed partial class PlayChecks
 
         // The components tab: the pack's components by category, counts summed over the stacks (derived here from the model, not from the page).
         var panel = shell.PanelHost?.ElementFor(GameComponentsPage.Page) as UiPanel;
-        var switched = panel is not null && panel.OpenTab(0x100002AA);
+        var switched = panel is not null && panel.OpenTab(GameComponentsPage.TabButtonId);
         await Frames(6);
         var built = await WaitFor(() => !components.IsBuilding, 10.0);
         var expectedCounts = new SortedDictionary<uint, int>();
@@ -100,12 +100,16 @@ public sealed partial class PlayChecks
             switched && built && granted && expectedCounts.Count >= 3 && countsMatch && titles == categories && categories >= 3 && wcids.All(shownCounts.ContainsKey),
             $"tab_switched={switched} built={built} kit_granted={granted} classes_in_pack={expectedCounts.Count} rows={shownCounts.Count} titles={titles} categories={categories} counts_match={countsMatch} counts=[{string.Join(",", shownCounts.Select(static kv => $"{kv.Key}:{kv.Value}"))}] (icons are the stand-in's placeholder 0x06000001)");
 
+        // The panel keeps its tab while hidden: the Spellbook tab goes back while the page is open.
+        var tabBack = await RestoreSpellbookTabAsync(panel);
+        await WaitFor(() => !book.IsFilling, 10.0);
+
         // Closed: the page does nothing while hidden.
         await ClosePanelAsync(shell, GameSpellbookPage.Page);
         var plans = book.Plans;
         var redraws = components.Redraws;
         await Frames(6);
-        Check(closeName, !shell.PanelHost!.IsOpen && book.Plans == plans && components.Redraws == redraws, $"open={shell.PanelHost.IsOpen} plans={plans}->{book.Plans} redraws={redraws}->{components.Redraws}");
+        Check(closeName, !shell.PanelHost!.IsOpen && book.Plans == plans && components.Redraws == redraws, $"open={shell.PanelHost.IsOpen} plans={plans}->{book.Plans} redraws={redraws}->{components.Redraws} {tabBack}");
     }
 
     private static uint WcidOfComponent(uint componentId) => ComponentWeenies.TryGetByComponent(componentId, out var c) ? c.Wcid : 0u;

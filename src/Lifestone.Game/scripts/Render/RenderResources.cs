@@ -43,7 +43,7 @@ public sealed class RenderResources
         Shaders = new SurfaceShaders();
         var resident = new ConcurrentDictionary<TextureKey, TextureInfo>();
         Caches = new RenderResourceCaches<ImageTexture, ShaderMaterial, ArrayMesh>(
-            new GodotRenderResourceHost(key => resident.TryRemove(key, out _)),
+            new GodotRenderResourceHost(key => resident.TryRemove(key, out _), material => Materials?.Forget(material)),
             textureBudgetBytes,
             DefaultMaterialBudget,
             meshBudgetBytes);
@@ -318,10 +318,14 @@ public sealed class RenderResources
     }
 
     /// <summary>Binds and frees Godot resources for the chained caches. Main thread.</summary>
-    private sealed class GodotRenderResourceHost(Action<TextureKey> textureFreed) : IRenderResourceHost<ImageTexture, ShaderMaterial, ArrayMesh>
+    private sealed class GodotRenderResourceHost(Action<TextureKey> textureFreed, Action<ShaderMaterial> materialFreed) : IRenderResourceHost<ImageTexture, ShaderMaterial, ArrayMesh>
     {
-        public void BindTexture(ShaderMaterial material, ImageTexture? texture) =>
-            material.SetShaderParameter(MaterialFactory.Names.Texture, texture is null ? default : Variant.From(texture)); // cached StringName (wave-3 perf)
+        public void BindTexture(ShaderMaterial material, ImageTexture? texture)
+        {
+            var value = texture is null ? default : Variant.From(texture);
+            material.SetShaderParameter(MaterialFactory.Names.Texture, value); // cached StringName (wave-3 perf)
+            MaterialFactory.BindSecondPassTexture(material, value);
+        }
 
         public void BindMaterials(ArrayMesh mesh, IReadOnlyList<ShaderMaterial>? materials)
         {
@@ -340,7 +344,11 @@ public sealed class RenderResources
             texture.Dispose();
         }
 
-        public void FreeMaterial(MaterialKey key, ShaderMaterial material) => material.Dispose();
+        public void FreeMaterial(MaterialKey key, ShaderMaterial material)
+        {
+            materialFreed(material);
+            material.Dispose();
+        }
 
         public void FreeMesh(string key, ArrayMesh mesh) => mesh.Dispose();
     }

@@ -76,8 +76,8 @@ public static class WeenieErrorText
     /// <summary>
     /// M5 7 D124 (S1b, the owner: a line retail never prints is not retail): true when the 11.6096 client prints a chat line for <paramref name="code"/>. <c>ClientCommunicationSystem::HandleFailureEvent</c> (11.6096 0x00572760)
     /// is a switch on the code; a code with no case of its own goes to the shared exit (0x0057621A), which only releases the function's locals and returns, so nothing reaches the chat. The cases were read off the switch for
-    /// every code 0x0000 to 0x06FF: every code of the table has a case except 0x0426, 0x04DC and 0x051D (<see cref="NoRetailCase"/>); four codes have a case and no text here (<see cref="RetailTextUnknown"/>); every other code
-    /// (0x003B, 0x003C and 0x042C among them) has none. A code the client does not print is shown nothing; the log keeps it (<c>ChatLogTap</c>).
+    /// every code 0x0000 to 0x06FF: every code of the table has a case except 0x0426, 0x04DC and 0x051D (<see cref="NoRetailCase"/>); one code has a case and no text here (<see cref="RetailTextUnknown"/>); the case of
+    /// 0x04B8 to 0x04BA prints nothing and answers the abuse page instead (<see cref="IsAbuseReportAnswer"/>); every other code (0x003B, 0x003C and 0x042C among them) has none. A code the client does not print is shown nothing; the log keeps it (<c>ChatLogTap</c>).
     /// </summary>
     /// <param name="code">The WeenieError code.</param>
     public static bool RetailShows(uint code) => (Table.ContainsKey(code) && !NoRetailCase.Contains(code)) || RetailTextUnknown.Contains(code);
@@ -89,8 +89,19 @@ public static class WeenieErrorText
     /// <summary>The codes of the table that <c>HandleFailureEvent</c> (11.6096 0x00572760) has no case for: their summaries in ACE are no client text (0x04DC is a note on its use).</summary>
     private static readonly HashSet<uint> NoRetailCase = [0x0426, 0x04DC, TurbineChatIsEnabled];
 
-    /// <summary>The codes <c>HandleFailureEvent</c> has a case for and the table no text: 0x0049 (ACE CantJumpLoadedDown, a string the client builds at run time) and 0x04B8 to 0x04BA (no summary in ACE).</summary>
-    private static readonly HashSet<uint> RetailTextUnknown = [0x0049, 0x04B8, 0x04B9, 0x04BA];
+    /// <summary>The code <c>HandleFailureEvent</c> has a case for and the table no text: 0x0049 (ACE CantJumpLoadedDown, a string the client builds at run time).</summary>
+    private static readonly HashSet<uint> RetailTextUnknown = [0x0049];
+
+    /// <summary>ACE's AbuseNoSuchCharacter (0x04B8), AbuseReportedSelf (0x04B9) and AbuseComplaintHandled (0x04BA), <c>WeenieError.cs</c> 782-784 (ACE never sends them).</summary>
+    public const uint AbuseNoSuchCharacter = 0x04B8, AbuseReportedSelf = 0x04B9, AbuseComplaintHandled = 0x04BA;
+
+    /// <summary>
+    /// True for the abuse report's three answers (0x04B8 to 0x04BA): <c>HandleFailureEvent</c> (11.6096 0x00572760) prints no line for them and hands them to
+    /// <c>CM_Character::SendNotice_AbuseReportResponse</c> (0x006A32D0), which the abuse page hears (<c>gmAbuseUI::RecvNotice_AbuseReportResponse</c> 0x004BCE40).
+    /// <see cref="RetailShows"/> is false for them; the session still raises the line as a <see cref="ChatKind.WeenieError"/> event, for the page.
+    /// </summary>
+    /// <param name="code">The WeenieError code.</param>
+    public static bool IsAbuseReportAnswer(uint code) => code is AbuseNoSuchCharacter or AbuseReportedSelf or AbuseComplaintHandled;
 
     /// <summary>"You have entered the {0} channel." (ACE <c>WeenieErrorWithString.YouHaveEnteredThe_Channel</c>, WeenieErrorWithString.cs:319 @95ef426d).</summary>
     public const uint ChannelEntered = 0x051B;

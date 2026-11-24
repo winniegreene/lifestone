@@ -57,8 +57,8 @@ public interface IKeepShell
 /// to the character list (which writes the layout, <c>GamePlayScreen</c>'s log-off save); login 2 enters again, waits for the new PlayerDescription and the applied layout, reads the option bit and
 /// the window's place, puts the option back, and logs off. The verdict line is <c>keep options_kept=&lt;yes|no&gt; layout_kept=&lt;yes|no&gt; option=&lt;name&gt; window=&lt;tag&gt;</c>, report-only (a new judge).
 /// <para>
-/// <b>The option</b> is <see cref="OptionName"/> (<c>DisplayTimeStamps</c>, word 2, ACE <c>CharacterOptions2</c> 0x40): a chat-display preference that ACE only stores and that no Lifestone code reads, so
-/// flipping it changes nothing in the world. The bit is flipped from whatever login 1 reads (a leftover of a run that died between the flip and the put-back is read as the starting value and flipped again),
+/// <b>The option</b> is <see cref="OptionName"/> (<c>DisplayTimeStamps</c>, word 2, ACE <c>CharacterOptions2</c> 0x40): a chat-display preference that ACE only stores; Lifestone's chat reads it (the
+/// time stamps, docs/retail-ui.md section 21.2.1, for the length of the check), so flipping it changes nothing in the world. The bit is flipped from whatever login 1 reads (a leftover of a run that died between the flip and the put-back is read as the starting value and flipped again),
 /// and login 2 always sends the starting value back before it logs off. The character is created when absent (the way the loopback tests do) and is left on the list.
 /// </para>
 /// <para>

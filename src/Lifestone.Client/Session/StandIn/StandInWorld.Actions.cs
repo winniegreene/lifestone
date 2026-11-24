@@ -166,13 +166,87 @@ internal sealed partial class StandInWorld
     internal OutboundTicket ChangeCombatMode(uint mode)
     {
         Later(sink => EnterMode(sink, (CombatMode)mode)); // M4 4.1 v3: the stance motion by weapon first, then the 02CD (StandInWorld.Stance.cs)
+        TradeOnCombatMode(mode); // ACE closes a trade on a change away from peace (StandInWorld.Trade.cs)
         return Ticket();
     }
 
     /// <summary>A GetAndWieldItem (0x001A).</summary>
     internal OutboundTicket GetAndWield(uint item, uint mask)
     {
+        if ((mask & 0x8007FFF) != 0)
+        {
+            // Clothing, armour or a cloak (the paperdoll's wear locations, AcceptPaperDollDragObject 11.6096 0x004A4DE0). ACE sends each its ClothingPriority (WorldObject_Networking.cs:142 and 772).
+            NotePlaceholder("paperdoll-standin-priority", "the stand-in sends no clothing priority for a wearable, so the paperdoll's wear legality (AutoWearIsLegal) finds every wearable legal offline: no 'already being worn' or 'must remove' line");
+        }
+
+        if (!_reducer.State.Self.Inventory.Find(item).Held && TryPickupSource(item, out _, out _))
+        {
+            return WieldFromWorld(item, mask); // retail-gap S10: ACE's world branch picks the item up and wields it (Player_Inventory.cs 1568-1645 @95ef426d)
+        }
+
         Later(sink => WieldNow(sink, item, mask));
+        return Ticket();
+    }
+
+    /// <summary>
+    /// A GetAndWieldItem of an item on the ground or in the open container (retail-gap S10; ACE <c>HandleActionGetAndWieldItem</c> 1568-1645 and <c>DoHandleActionGetAndWieldItem</c> 1651-1866): in a combat mode 02EB "Cannot pick
+    /// that up and wield it while not at peace!" and 0x00A0; else the pick-up's chain (own F748 and F74C, the pickup motion), then the item leaves its place and is wielded with the wield's answers and the return stance.
+    /// </summary>
+    private OutboundTicket WieldFromWorld(uint item, uint mask)
+    {
+        var mode = _reducer.State.Self.Qualities.CombatMode;
+        if (mode is not (0 or CombatModes.NonCombat))
+        {
+            Later(sink =>
+            {
+                AnswerLog.Add("02EB");
+                sink.OnTransientString(Context(sink), Header(0x02EB), new TransientStringEvent("Cannot pick that up and wield it while not at peace!"));
+                Failed(sink, item);
+            });
+            return Ticket();
+        }
+
+        if (Busy)
+        {
+            return Refused(item, busy: true);
+        }
+
+        TryPickupSource(item, out _, out var from);
+        var motion = from is null ? PickupGroundSeconds : PickupContainerSeconds;
+        BeginChain(motion);
+        var start = _reducer.Clock.Now + DelaySeconds;
+        _reducer.StandIn!.At(start, sink =>
+        {
+            PlayerPositionNow(sink);
+            PickupMotion(sink);
+        });
+        _reducer.StandIn!.At(start + motion, sink =>
+        {
+            if (!TryPickupSource(item, out var entry, out var source))
+            {
+                Failed(sink, item);
+                return;
+            }
+
+            if (source is null)
+            {
+                _ground.Remove(item);
+            }
+            else
+            {
+                source.Items.RemoveAll(i => i.Guid == item);
+            }
+
+            _wielded[item] = entry;
+            _wieldMasks[item] = mask;
+            ParentEventNow(sink, item, mask);
+            SendLook(sink, entry.Worn);
+            Zeros(sink, item);
+            AnswerLog.Add("0023");
+            sink.OnWieldObject(Context(sink), new GameEventHeader(_reducer.State.Self.Guid, 0, 0x0023), new WieldObjectEvent(item, mask));
+            BurdenNow(sink, UnitBurden(entry.Wcid) * entry.Stack);
+            ReturnStance(sink, SoundPickUp);
+        });
         return Ticket();
     }
 
@@ -525,9 +599,11 @@ internal sealed partial class StandInWorld
 
     private void StackSize(IAcSessionSink sink, uint item, int size)
     {
-        // The stack's value is 0: the stand-in has no weenie values (TODO(m3-standin-weenies)).
+        // ACE's GameMessageSetStackSize carries the stack's new Value: one unit's (the model's object, else the vendor catalogue's) times the new size; 0 for an item the stand-in knows no value of (TODO(m3-standin-weenies)).
+        var at = _pack.FindIndex(e => e.Guid == item);
+        var unitValue = at >= 0 ? UnitValueAndBurden(item, _pack[at]).Value : 0u;
         AnswerLog.Add("0197");
-        sink.OnSetStackSize(Context(sink), new SetStackSizeMsg(NextSequence(item, StackSizeTag), item, (uint)size, 0));
+        sink.OnSetStackSize(Context(sink), new SetStackSizeMsg(NextSequence(item, StackSizeTag), item, (uint)size, unitValue * (uint)Math.Max(0, size)));
     }
 
     private const uint ContainerProperty = 2;

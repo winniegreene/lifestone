@@ -75,7 +75,7 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
         var log = new RecordingLogSink();
         var lines = GameExaminePanel.ItemLines(Answered(KitAnswer(), Kit), log);
         Assert.Equal(
-            ["Value: 1,200", "Burden: 20", "Bonus to Healing Skill: 10", "Restoration Bonus: 125%", "Number of uses remaining: 24", "A kit of bandages."],
+            ["Value: 1,200", "Burden: 20", "", "", "Bonus to Healing Skill: 10", "Restoration Bonus: 125%", "Number of uses remaining: 24", "", "A kit of bandages."], // the blank rows: Appraisal_ShowSpecialProperties (0x004B07E0) and Appraisal_ShowDescription (0x004B75B0) each begin with an empty AddItemInfo, and the healing bonus is double-spaced (AddItemInfo 0x004AE020)
             lines);
     }
 
@@ -93,7 +93,7 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
     public void A_weapon_shows_the_skill_the_damage_range_with_its_type_the_speed_and_what_it_takes_to_wield()
     {
         var log = new RecordingLogSink();
-        var lines = GameExaminePanel.ItemLines(Answered(MaceAnswer(), Mace), log);
+        var lines = GameExaminePanel.ItemLines(Answered(MaceAnswer(), Mace), log, context: ExamineItemContext.Empty with { ValidLocations = 0x100000 }); // the melee slot: weapon lines need the item's slots
         Assert.Equal("Value: 450", lines[0]);
         Assert.Equal("Workmanship: Nearly flawless (6)", lines[2]); // Appraisal_ShowTinkeringInfo's "Workmanship: %s (%d)", right after the burden (M5 7 S4)
         Assert.Contains(lines, l => l.StartsWith("Skill: ", StringComparison.Ordinal));
@@ -125,13 +125,13 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
             Ints = new Dictionary<uint, int> { [AppraisalIds.Value] = 1, [AppraisalIds.Workmanship] = 6, [265] = 13, [370] = 3, [372] = 2, [379] = 10, [AppraisalIds.WeaponSkill] = 44 },
             Weapon = new AceWeaponProfile(4, 40, 44, 12, 0.25, 1.1, 0, 0, 1, 0),
         };
-        var lines = GameExaminePanel.ItemLines(Answered(info, Kit), new RecordingLogSink()).ToList();
+        var lines = GameExaminePanel.ItemLines(Answered(info, Kit), new RecordingLogSink(), context: ExamineItemContext.Empty with { ValidLocations = 0x100000 }).ToList();
         var set = lines.IndexOf("Set: Soldier's");
         Assert.True(set > lines.FindIndex(static l => l.StartsWith("Workmanship", StringComparison.Ordinal)));
         Assert.Equal(["Set: Soldier's", "Ratings: Dam 3, Crit 2.", "This item adds 10 Vitality.", string.Empty, string.Empty], lines.Skip(set).Take(5));
         Assert.True(lines.FindIndex(static l => l.StartsWith("Skill:", StringComparison.Ordinal)) > set + 4);
 
-        var detailed = GameExaminePanel.ItemLines(Answered(info, Kit), new RecordingLogSink(), setDetails: ["Pieces worn: 2"]).ToList();
+        var detailed = GameExaminePanel.ItemLines(Answered(info, Kit), new RecordingLogSink(), setDetails: ["Pieces worn: 2"], context: ExamineItemContext.Empty with { ValidLocations = 0x100000 }).ToList();
         Assert.Equal("Pieces worn: 2", detailed[detailed.IndexOf("Set: Soldier's") + 1]);
     }
 
@@ -277,7 +277,6 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
         var lines = GameExaminePanel.ItemLines(Answered(info, Kit), log, Names);
         Assert.Contains("Spells: Major War Magic Aptitude, Minor Mana Conversion Prowess", lines);
         Assert.DoesNotContain(log.Lines, l => l.Contains("TODO(m5-examine-spell-name)", StringComparison.Ordinal));
-        Assert.DoesNotContain(lines, l => l.Contains("not in Lifestone M4", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -320,7 +319,8 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
         var lines = GameExaminePanel.ItemLines(Answered(info, Kit), log, Names).ToList();
         var first = lines.IndexOf("Bonus to Mana Conversion: +5%.");
         Assert.True(first > 0);
-        Assert.Equal(["Damage bonus for Fire spells:", " vs. Monsters: +3.0%.", " vs. Players: +1.5%."], lines.Skip(first + 1).Take(3));
+        Assert.Equal(string.Empty, lines[first - 1]); // both bonuses are double-spaced (AddItemInfo 0x004AE020); the two lines under the damage bonus are not
+        Assert.Equal(["", "Damage bonus for Fire spells:", " vs. Monsters: +3.0%.", " vs. Players: +1.5%."], lines.Skip(first + 1).Take(4));
         Assert.DoesNotContain(log.Lines, l => l.Contains("TODO(m5-examine-caster-wording)", StringComparison.Ordinal));
 
         // Retail needs the element (PropertyInt 45) to name the bonus: without it there is no damage bonus line.
@@ -350,9 +350,9 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
         var lines = GameExaminePanel.ItemLines(Answered(info, Kit), log, Names);
         Assert.Equal(
             [
-                "Value: 2,500", "Burden: 50", "Workmanship: Exquisitely crafted (4)", "Spells: Major War Magic Aptitude, Minor Mana Conversion Prowess", "Activation requires Arcane Lore: 120", "Spellcraft: 150.", "Mana: 1180 / 1500.",
-                "Mana Cost: 1 point per 30 seconds.", "Spell Descriptions:", "~ Major War Magic Aptitude: Increases the caster's War Magic skill by 15 points.",
-                "~ Minor Mana Conversion Prowess: Increases the caster's Mana Conversion skill by 5 points.", "A wand.",
+                "Value: 2,500", "Burden: 50", "Workmanship: Exquisitely crafted (4)", "", "Spells: Major War Magic Aptitude, Minor Mana Conversion Prowess", "", "Activation requires Arcane Lore: 120", "Spellcraft: 150.", "Mana: 1180 / 1500.",
+                "Mana Cost: 1 point per 30 seconds.", "", "Spell Descriptions:", "~ Major War Magic Aptitude: Increases the caster's War Magic skill by 15 points.",
+                "~ Minor Mana Conversion Prowess: Increases the caster's Mana Conversion skill by 5 points.", "", "A wand.",
             ],
             lines);
         Assert.DoesNotContain(log.Lines, l => l.Contains("TODO(", StringComparison.Ordinal));
@@ -400,7 +400,7 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
             Floats = new Dictionary<uint, double> { [87] = 0.5, [137] = 0.25 },
         };
         var lines = GameExaminePanel.ItemLines(Answered(info, Kit), new RecordingLogSink(), Names);
-        Assert.Equal(["Stored Mana: 3000", "Efficiency: 50%", "Chance of Destruction: 25%"], lines.Skip(2).Take(3));
+        Assert.Equal(["Stored Mana: 3000", "Efficiency: 50%", "Chance of Destruction: 25%"], lines.Skip(3).Take(3)); // after the value, the burden and the special properties' empty row
         Assert.DoesNotContain(lines, l => l.StartsWith("Mana:", StringComparison.Ordinal));
     }
 

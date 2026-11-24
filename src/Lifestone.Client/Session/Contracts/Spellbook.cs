@@ -11,11 +11,25 @@ namespace Lifestone.Client.Session.Contracts;
 /// </summary>
 /// <remarks>
 /// Read by the spellbook and favourites panels and by the spell-bar and cast trackers. Mutated only by the reducer. The collections are immutable snapshots: a reader may keep one.
-/// <c>TODO(m3-spell-removal)</c>: retail also takes a GameEvent that removes a spell (<c>Handle_Magic__RemoveSpell</c>, 0x00567890 / 0x00568630); net does not decode it and ACE sends it only
-/// for a spell the player deletes through the spellbook.
+/// GameEvent 0x01A8 MagicRemoveSpell takes a spell out (<c>ClientMagicSystem::Handle_Magic__RemoveSpell</c>, 11.6096 0x00568630, which asks <c>CACQualities::RemoveSpell</c> 0x005900B0; ACE sends it
+/// for a spell the player deletes through the spellbook; retail gap S09). The filter word and the desired components change at the send too (GameAction 0x0286 and 0x0224), as retail's player
+/// module stores them when the page sends them (<c>gmSpellbookUI::UpdateFilter</c> 0x0048B8C0, <c>PlayerModule::SetDesiredCompLevel</c> 0x005D5A90); ACE answers neither, and the next description
+/// carries what it stored.
 /// </remarks>
 public sealed class Spellbook
 {
+    /// <summary>
+    /// The largest desired component amount (retail gap S09): the bound <c>gmSpellComponentUI::ListenToElementMessage</c> (11.6096 0x0048A700) checks before it sends and <c>PlayerModule::SetDesiredCompLevel</c>
+    /// (0x005D5A90) checks before it stores, both 0 to 5000.
+    /// </summary>
+    public const int MaxDesiredComponentLevel = 5000;
+
+    /// <summary>
+    /// The amount of retail's "clear the list" send, GameAction 0x0224 {0, -1}: <c>ClientCommunicationSystem::DoFillComponents</c> (11.6096 0x00570B20) sends it for <c>/fillcomps clear</c>, then
+    /// <c>PlayerModule::ClearDesiredCompList</c> (0x005D3A00) empties the client's table. The weenie class is 0 (the global <c>i_wcid</c> the decompile reads, never set).
+    /// </summary>
+    public const int ClearDesiredComponentsAmount = -1;
+
     /// <summary>An empty spellbook. Only the session creates one.</summary>
     internal Spellbook()
     {
@@ -52,11 +66,24 @@ public sealed class Spellbook
     /// <param name="bar">The bar's index.</param>
     public ImmutableArray<uint> Bar(int bar) => bar >= 0 && bar < SpellBars.Length && !SpellBars[bar].IsDefault ? SpellBars[bar] : [];
 
-    /// <summary>The spellbook's filter word (retail's default 0x3FFF when the description omits it; 0 until the description arrives).</summary>
+    /// <summary>The spellbook's filter word (retail's default 0x3FFF when the description omits it; 0 until the description arrives), changed at once when the client sends GameAction 0x0286 (retail gap S09).</summary>
     public uint Filters { get; private set; }
 
     /// <summary>The components the character wants to rebuy: component id to amount, in the description's order. Empty until the description arrives.</summary>
     public ImmutableArray<DesiredComponentDesc> DesiredComponents { get; private set; } = [];
+
+    /// <summary>
+    /// The size of the player module's desired-components hash table: the description's (<c>PackableHashTable::UnPack</c>, 11.6096 0x005D5E40, reads it from the table's header; ACE writes 256), the
+    /// <see cref="ClientDesiredComponentBuckets"/> of a table the client made, or 0 while there is no table (none in the description, or cleared).
+    /// </summary>
+    public int DesiredComponentBuckets { get; private set; }
+
+    /// <summary>The bucket count of a table the client makes at its first set (<c>PlayerModule::SetDesiredCompLevel</c> 0x005D5A90 builds <c>PackableHashTable(0x100)</c>).</summary>
+    public const int ClientDesiredComponentBuckets = 0x100;
+
+    // Every key the table holds, oldest first: the description's in wire order, then each component the client added. A key with no row holds 0: retail stores a 0 in place, and adds a key for a
+    // 0 set on a component it never held (PlayerModule::SetDesiredCompLevel 0x005D5A90 adds whatever the amount).
+    private ImmutableArray<uint> _desiredKeys = [];
 
     /// <summary>Replaces everything with the description's spellbook, bars, filters and desired components.</summary>
     internal void ApplyDescription(PlayerDescriptionMsg message)
@@ -65,7 +92,42 @@ public sealed class Spellbook
         SpellBars = message.SpellBars.IsDefault ? [] : message.SpellBars;
         Filters = message.SpellbookFilters;
         DesiredComponents = message.DesiredComponents.IsDefault ? [] : message.DesiredComponents;
+        DesiredComponentBuckets = message.DesiredComponentBuckets;
+        _desiredKeys = [.. DesiredComponents.Select(static d => d.ComponentId).Distinct()];
         IsKnown = true;
+    }
+
+    /// <summary>
+    /// The desired components in the order the player module's hash table walks them (<c>gmVendorUI::FillComponentList</c>, 11.6096 0x004C5130, iterates <c>PlayerModule::GetDesiredCompHashStart</c>
+    /// 0x005D5490): bucket by bucket from the lowest (a component's bucket is its weenie class modulo <see cref="DesiredComponentBuckets"/>), and within a bucket the newest key first, as
+    /// <c>PackableHashTable::add</c> (11.4186 0x0052D370) puts a new key at its bucket's head. Every key the table holds, a component set to 0 with the amount 0: the fill tests its limit before each.
+    /// </summary>
+    public IReadOnlyList<(uint Wcid, int Amount)> DesiredComponentsInWalkOrder()
+    {
+        var buckets = DesiredComponentBuckets;
+        var order = new List<(uint Bucket, int Age, uint Wcid, int Amount)>(_desiredKeys.Length);
+        for (var age = 0; age < _desiredKeys.Length; age++)
+        {
+            var wcid = _desiredKeys[age];
+            var amount = 0;
+            foreach (var row in DesiredComponents)
+            {
+                if (row.ComponentId == wcid)
+                {
+                    amount = row.Amount;
+                    break;
+                }
+            }
+
+            order.Add((buckets <= 0 ? 0 : wcid % (uint)buckets, age, wcid, amount));
+        }
+
+        if (buckets > 0)
+        {
+            order.Sort(static (a, b) => a.Bucket != b.Bucket ? a.Bucket.CompareTo(b.Bucket) : b.Age.CompareTo(a.Age));
+        }
+
+        return [.. order.Select(static o => (o.Wcid, o.Amount))];
     }
 
     /// <summary>
@@ -134,6 +196,103 @@ public sealed class Spellbook
         return true;
     }
 
+    /// <summary>
+    /// Takes a removed spell out of the book (GameEvent 0x01A8; retail gap S09), as <c>CACQualities::RemoveSpell</c> (11.6096 0x005900B0) does. The bars are left as they are: retail's spell bars clean
+    /// themselves and tell the server (<c>SpellCastSubMenu::UpdateFromPlayerModule</c> 0x004C7160). Returns true when the book held the spell.
+    /// </summary>
+    internal bool Forget(uint spellId)
+    {
+        if (!Spells.ContainsKey(spellId))
+        {
+            return false;
+        }
+
+        Spells = Spells.Remove(spellId);
+        return true;
+    }
+
+    /// <summary>Sets the filter word the client sent (GameAction 0x0286; retail's player module takes it in <c>gmSpellbookUI::UpdateFilter</c> 0x0048B8C0). Returns true when it changed.</summary>
+    internal bool SetFilters(uint filters)
+    {
+        if (Filters == filters)
+        {
+            return false;
+        }
+
+        Filters = filters;
+        return true;
+    }
+
+    /// <summary>
+    /// Deletes the desired components' table (<c>PlayerModule::ClearDesiredCompList</c>, 11.6096 0x005D3A00) after the client sent retail's clear: the rows, the keys a 0 left and the size. Returns true
+    /// when there was a table.
+    /// </summary>
+    internal bool ClearDesiredComponents()
+    {
+        if (DesiredComponents.IsEmpty && _desiredKeys.IsEmpty && DesiredComponentBuckets == 0)
+        {
+            return false;
+        }
+
+        DesiredComponents = [];
+        DesiredComponentBuckets = 0;
+        _desiredKeys = [];
+        return true;
+    }
+
+    /// <summary>
+    /// Sets the amount of one desired component the client sent (GameAction 0x0224; <c>PlayerModule::SetDesiredCompLevel</c> 0x005D5A90): an existing row is replaced in place, a new component is added
+    /// at the end, and 0 removes the row, as ACE's <c>HandleSetDesiredComponentLevel</c> removes it and its next description leaves it out; the key stays, with the amount 0. Returns true when the rows
+    /// changed.
+    /// </summary>
+    internal bool SetDesiredComponent(uint wcid, int amount)
+    {
+        var index = -1;
+        for (var i = 0; i < DesiredComponents.Length; i++)
+        {
+            if (DesiredComponents[i].ComponentId == wcid)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        if (index < 0)
+        {
+            if (DesiredComponentBuckets == 0)
+            {
+                DesiredComponentBuckets = ClientDesiredComponentBuckets;
+            }
+
+            if (!_desiredKeys.Contains(wcid))
+            {
+                _desiredKeys = _desiredKeys.Add(wcid);
+            }
+
+            if (amount == 0)
+            {
+                return false; // a key holding 0, no row
+            }
+
+            DesiredComponents = DesiredComponents.Add(new DesiredComponentDesc(wcid, amount));
+            return true;
+        }
+
+        if (amount == 0)
+        {
+            DesiredComponents = DesiredComponents.RemoveAt(index);
+            return true;
+        }
+
+        if (DesiredComponents[index].Amount == amount)
+        {
+            return false;
+        }
+
+        DesiredComponents = DesiredComponents.SetItem(index, new DesiredComponentDesc(wcid, amount));
+        return true;
+    }
+
     /// <summary>Forgets everything (the player left the world, or the session was reset).</summary>
     internal void Clear()
     {
@@ -142,5 +301,7 @@ public sealed class Spellbook
         SpellBars = [];
         Filters = 0;
         DesiredComponents = [];
+        DesiredComponentBuckets = 0;
+        _desiredKeys = [];
     }
 }

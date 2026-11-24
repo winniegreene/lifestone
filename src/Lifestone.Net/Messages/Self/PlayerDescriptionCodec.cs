@@ -198,11 +198,12 @@ internal static class PlayerDescriptionCodec
         }
 
         ImmutableArray<DesiredComponentDesc> components = [];
+        ushort componentBuckets = 0;
         var spellbookFilters = DefaultSpellbookFilters;
         var options2 = DefaultOptions2;
         string? timestampFormat = null;
         GenericQualitiesDesc? optionsData = null;
-        if (((optionFlags & OptionDesiredComps) != 0 && !TryReadDesiredComponents(ref reader, out components))
+        if (((optionFlags & OptionDesiredComps) != 0 && !TryReadDesiredComponents(ref reader, out components, out componentBuckets))
             || ((optionFlags & OptionSpellbookFilters) != 0 && !reader.TryReadU32(out spellbookFilters))
             || ((optionFlags & OptionCharacterOptions2) != 0 && !reader.TryReadU32(out options2))
             || ((optionFlags & OptionTimestampFormat) != 0 && !TryReadString(ref reader, out timestampFormat))
@@ -256,6 +257,7 @@ internal static class PlayerDescriptionCodec
             Shortcuts = shortcuts,
             SpellBars = bars.MoveToImmutable(),
             DesiredComponents = components,
+            DesiredComponentBuckets = componentBuckets,
             TimestampFormat = timestampFormat,
             OptionsData = optionsData,
             GameplayOptions = gameplayOptions,
@@ -712,13 +714,18 @@ internal static class PlayerDescriptionCodec
         return true;
     }
 
-    private static bool TryReadDesiredComponents(ref WireReader reader, out ImmutableArray<DesiredComponentDesc> components)
+    private static bool TryReadDesiredComponents(ref WireReader reader, out ImmutableArray<DesiredComponentDesc> components, out ushort buckets)
     {
         components = [];
+        buckets = 0;
+        var start = reader;
         if (!TryReadTableHeader(ref reader, 8, out var count))
         {
             return false;
         }
+
+        start.TryReadU16(out _);
+        start.TryReadU16(out buckets); // the header's second word: PackableHashTable::UnPack's table size (11.6096 0x005D5E40)
 
         var builder = ImmutableArray.CreateBuilder<DesiredComponentDesc>(count);
         for (var i = 0; i < count; i++)

@@ -148,6 +148,10 @@ public sealed partial class LadderErrandTests
         timers = t;
         autopilot.FreeSlotsForTest = 0;
         NoLearnTrip(w);
+        autopilot.TrophyQuests = []; // the way-home path: the errand comes due once the fight runs (DueInTheFight's shape, after the rig's own setup)
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight, 20000);
+        Assert.Empty(Quests(w));
+        autopilot.TrophyQuests = [quest];
         w.Run(autopilot, a => a.LadderErrands > 0 && a.State == AutopilotState.KnownState, 20000);
         autopilot.RequestStop("test");
         w.Run(autopilot, null, 20000);

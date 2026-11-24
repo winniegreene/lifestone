@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
@@ -22,7 +23,7 @@ public sealed class VillaMemory
     /// <summary>True when the last hand-in ended on the Agent's first-stone line (<c>half_pending=yes</c>). Lost with the session: a stone given then is only a new first stone, never a loss.</summary>
     public bool HalfPending { get; set; }
 
-    /// <summary>True once this session sent its HouseQuery.</summary>
+    /// <summary>True once this session sent its HouseQuery. A re-login clears it: leaving the world drops the house status (<c>GameStateReducer.DropHouseForLeave</c>).</summary>
     public bool Queried { get; set; }
 }
 
@@ -34,7 +35,7 @@ public sealed class VillaMemory
 /// <item>At the logistics trip's end, after a ladder errand that waited for the sale (<see cref="VillaErrand"/>): the schedule's one step, logged with every step it weighed; a station step runs in the Trip state (<c>_villaActive</c>), a stone fetch is
 /// a ladder errand of the quest station on the cave's file (<see cref="StartErrand"/>: from home, ready and buffed as an errand starts). Each step at most once a boundary; after each, the schedule is asked again, so a fetch can be followed
 /// by its hand-in and the lockpick by the purchase.</item>
-/// <item>A step's end (<see cref="VillaStepEnded"/>): check after by the station's own verdict line; a failure is remembered for the run (never a loop) and she goes home by the recovery's way, as after a failed ladder errand.</item>
+/// <item>A step's end (<see cref="VillaStepEnded"/>): check after by the station's own verdict line; a failure sets the step aside for one buff cycle (never a loop) and she goes home by the recovery's way, as after a failed ladder errand.</item>
 /// <item>The cycle line's <c>villa=</c> (<see cref="VillaMarker"/>): the switch, the phase, the writs against their goal, the stones, the half pair, the money against the price and its trend an hour over the run.</item>
 /// </list>
 /// </summary>
@@ -43,18 +44,28 @@ public sealed partial class AutopilotScenario
     /// <summary>The seconds of the run the money's trend waits for before it is printed (Lifestone's own: under a quarter hour one sale swings it).</summary>
     public const double VillaTrendSeconds = 900;
 
-    private readonly HashSet<VillaStep> _villaFailed = [];
     private readonly HashSet<VillaStep> _villaBoundary = [];
     private readonly List<uint> _villaScratch = [];
+    private readonly HashSet<string> _villaStoreHeldNoted = new(StringComparer.Ordinal);
     private bool _villaActive; // the Trip state runs a villa station
     private VillaStep _villaStep;
     private string? _villaFetchKey; // the quest errand running is the villa's stone fetch
+    private Func<ScenarioStatus?>? _villaThenErrand; // the errand that waits for the chests' quest materials to be fetched (VillaFetchFirst)
+    private int _villaFetchStonesBefore = -1; // the minor stones held when that fetch began
     private int _villaBoundaryFetches; // the fetches this boundary started (open or behind: one a walkable cave)
     private int _villaFetchesRun;
     private int _villaStepsRun;
     private double _villaMoneyAt = double.NaN;
     private long _villaMoney0;
     private bool _villaUnreadLogged;
+    private ScenarioOrder? _villaOrder; // the villa order taken, whose step runs now
+    private string? _villaOrderFetch; // the stone fetch that order runs
+    private string? _villaOrderFetchWhy; // the quest station's reason when that fetch ended not done
+    private (string Step, DateTimeOffset Utc)? _villaLastStep; // the last villa step that ended well this run, on the session clock
+    private readonly Dictionary<string, VillaVerdictRead> _villaVerdicts = new(StringComparer.Ordinal); // by order id
+    private readonly Dictionary<string, List<string>> _villaOrderSteps = new(StringComparer.Ordinal); // the steps each villa order ran this run, by order id
+    private GameState? _chestState; // the read model the chests' carried views were put in
+    private List<CheckpointChest>? _chestsCarried; // the chests' views last read from or written to the checkpoint
 
     /// <summary>The time the villa track reads as now (null: the session's clock); a test sets it.</summary>
     internal DateTimeOffset? VillaNowForTest { get; set; }
@@ -65,10 +76,170 @@ public sealed partial class AutopilotScenario
     /// <summary>M6 villa: the stone fetches that ended with the stone this run.</summary>
     public int VillaFetches => _villaFetchesRun;
 
+    /// <summary>The villa order whose step runs now, or null (the HUD reads it).</summary>
+    internal ScenarioOrder? VillaOrderTaken => _villaOrder;
+
+    /// <summary>
+    /// A villa order's check now (<see cref="VillaOrderRule.Judge"/> over the schedule's read, the boundary as it stands), read by its owner before the take and by the take itself: the switch off refuses <see cref="VillaOrderRule.Off"/>,
+    /// another job or task <see cref="VillaOrderRule.NotLevelUp"/>. Cached on what the read depends on, and logged only when the answer changes.
+    /// </summary>
+    /// <param name="id">The order's id, for the log.</param>
+    /// <param name="ask">The order's ask.</param>
+    internal VillaOrderVerdict VillaVerdict(string id, VillaAsk ask)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(ask);
+        if (!_options.Villa)
+        {
+            return VillaVerdictSay(id, new(VillaOrderAnswer.Refuse, VillaOrderRule.Off, "the villa schedule is off (--autopilot-villa=off)", VillaStep.None));
+        }
+
+        if (_options.Job != AutopilotJob.LevelUp || _options.Task.Kind != AutopilotTaskKind.Job)
+        {
+            var job = _options.Job.ToString().ToLowerInvariant();
+            return VillaVerdictSay(id, new(VillaOrderAnswer.Refuse, VillaOrderRule.NotLevelUp, $"the villa schedule runs only under --autopilot-job=level-up (the job is {job}{(_options.Task.Kind == AutopilotTaskKind.Job ? string.Empty : ", with the task " + _options.Task.Name)})", VillaStep.None));
+        }
+
+        if (_session is not { } session)
+        {
+            return VillaVerdictSay(id, new(VillaOrderAnswer.Hold, VillaOrderRule.StatusUnread, "nothing is read yet: the run has no session", VillaStep.None));
+        }
+
+        var running = _villaActive || _villaFetchKey is not null;
+        var key = new VillaVerdictKey(session.State.Version, _villaStepsRun, _villaFetchesRun, string.Join(",", QuestsAside.Keys.Order(StringComparer.Ordinal)), _villaBoundary.Count, _villaBoundaryFetches, running, _questTripActive, TripsMade, VillaNowForTest, ask);
+        if (_villaVerdicts.TryGetValue(id, out var read) && read.Key == key)
+        {
+            return read.Verdict;
+        }
+
+        var verdict = VillaOrderRule.Judge(VillaSchedule.Decide(VillaRead(session)), ask, session.State.HouseStatus == HouseOwnership.Owned, _villaLastStep, running);
+        if (verdict is { Answer: VillaOrderAnswer.Refuse, Token: VillaOrderRule.PurchaseToken } && _villaOrderSteps.TryGetValue(id, out var ran))
+        {
+            verdict = verdict with { Detail = verdict.Detail + "; the order ran before it: " + string.Join(", ", ran) };
+        }
+
+        return VillaVerdictSay(id, verdict, key);
+    }
+
+    /// <summary>Keeps <paramref name="verdict"/> for order <paramref name="id"/> and logs it when its answer or token changed; the purchase's refusal also logs its TODO as a warning.</summary>
+    private VillaOrderVerdict VillaVerdictSay(string id, VillaOrderVerdict verdict, VillaVerdictKey? key = null)
+    {
+        var was = _villaVerdicts.GetValueOrDefault(id)?.Verdict;
+        _villaVerdicts[id] = new VillaVerdictRead(key, verdict);
+        if (was is not null && was.Answer == verdict.Answer && was.Token == verdict.Token)
+        {
+            return verdict;
+        }
+
+        _log.Info(LogCategory, $"villa: order {id}: {verdict.Answer.ToString().ToLowerInvariant()} {verdict.Token}: {verdict.Detail}");
+        if (verdict is { Answer: VillaOrderAnswer.Refuse, Token: VillaOrderRule.PurchaseToken })
+        {
+            _log.Warn(LogCategory, $"villa: order {id}: TODO({VillaOrderRule.PurchaseTodo}): the schedule's next step is the purchase, which no model's order runs: refused {VillaOrderRule.PurchaseToken}; nothing was done");
+        }
+
+        return verdict;
+    }
+
+    /// <summary>What a villa order's cached check depends on: the state, the track's counts and flight, the objectives set aside now (villa steps and writ caves, by key), the trips, the test's clock and the ask.</summary>
+    private sealed record VillaVerdictKey(long Version, int Steps, int Fetches, string Aside, int Boundary, int BoundaryFetches, bool Running, bool QuestTrip, int Trips, DateTimeOffset? NowForTest, VillaAsk Ask);
+
+    private sealed record VillaVerdictRead(VillaVerdictKey? Key, VillaOrderVerdict Verdict);
+
+    /// <summary>
+    /// A villa order at the home known state, check, act, check: its check again (<see cref="VillaVerdict"/>); done and refused end it at once; a hold ends it <see cref="ScenarioOrder.Again"/> (its owner queues it again); a run takes
+    /// it and starts the schedule's step with the boundary as it stands (<c>boundary: false</c>: a new boundary would clear the steps already run at this one). A step that does not start ends it again, <c>villa-pace:not-started</c>.
+    /// </summary>
+    private ScenarioStatus? VillaOrderTake(ScenarioOrder order)
+    {
+        var verdict = VillaVerdict(order.Id, order.Villa!);
+        OrderTake(order, "known-state");
+        switch (verdict.Answer)
+        {
+            case VillaOrderAnswer.Done:
+                OrderEnd(order, ok: true, verdict.Token, "check before at home: " + verdict.Detail);
+                return null;
+            case VillaOrderAnswer.Refuse:
+                OrderEnd(order, ok: false, "refused:" + verdict.Token, "check before at home: " + verdict.Detail);
+                return null;
+            case VillaOrderAnswer.Hold:
+                order.Again = true;
+                OrderEnd(order, ok: true, VillaOrderRule.HoldName(verdict.Token), "check before at home: " + verdict.Detail);
+                return null;
+        }
+
+        _villaOrder = order;
+        var started = VillaErrand("order " + order.Id, boundary: false);
+        if (order.Ended)
+        {
+            return started; // the errand's own check ended it (the purchase for a model)
+        }
+
+        if (!_villaActive && _villaFetchKey is null)
+        {
+            _villaOrder = null;
+            order.Again = true;
+            OrderEnd(order, ok: true, VillaOrderRule.HoldName(VillaOrderRule.NotStarted), "check after at home: the villa step did not start (a stop due, a quest trip, or the run taken by another; the lines above name it)");
+            return started;
+        }
+
+        _villaOrderFetch = _villaFetchKey;
+        order.Detail = $"the villa step {VillaSchedule.Name(_villaFetchKey is null ? _villaStep : VillaStep.WritFetch)} runs";
+        return started;
+    }
+
+    /// <summary>The taken villa order's step ended: done by <c>villa:&lt;step&gt;</c> (again for <see cref="VillaUntil.Owned"/>), or failed by <paramref name="outcome"/>, a cut when <paramref name="cut"/>.</summary>
+    private void VillaOrderEnded(string step, bool ok, string outcome, string detail, bool cut = false)
+    {
+        if (_storageOrder is not null && !ok)
+        {
+            StorageOrderFailed(outcome, detail, cut); // a retrieve's or discard's storage trip ends by the same roads
+            return;
+        }
+
+        if (_villaOrder is not { } order)
+        {
+            return;
+        }
+
+        _villaOrder = null;
+        _villaOrderFetch = null;
+        _villaOrderFetchWhy = null;
+        if (ok)
+        {
+            if (!_villaOrderSteps.TryGetValue(order.Id, out var ran))
+            {
+                ran = [];
+                _villaOrderSteps[order.Id] = ran;
+            }
+
+            ran.Add(step);
+            order.Again = order.Villa?.Until == VillaUntil.Owned;
+        }
+
+        order.Cut = cut;
+        OrderEnd(order, ok, outcome, detail);
+    }
+
+    /// <summary>
+    /// Each frame with a villa order's stone fetch taken: a fetch that ended with no <see cref="VillaFetchEnded"/> (it failed, was cut, or a death, a leave or a drop took it) ends the order by the quest station's own reason
+    /// (<see cref="OrderQuestEnded"/> keeps it); a death, a cut or a leave is a cut (taken again once).
+    /// </summary>
+    private void VillaOrderFetchWatch()
+    {
+        if (_villaOrderFetch is not { } key || _villaFetchKey == key || _villaOrder is not { Ended: false })
+        {
+            return;
+        }
+
+        var why = _villaOrderFetchWhy ?? "dropped";
+        var name = VillaSchedule.Name(VillaStep.WritFetch);
+        VillaOrderEnded(name, ok: false, "failed:villa:" + name + ":" + JourneyVerdict.Token(why), $"check after: the stone fetch {key} ended without its stone ({why})", cut: IsCut(why));
+    }
+
     /// <summary>True when the villa track runs: the switch, the level up job's own loop (not a task, not the den run).</summary>
     private bool VillaOn => _options.Villa && _options.Job == AutopilotJob.LevelUp && _options.Task.Kind == AutopilotTaskKind.Job;
 
-    /// <summary>Each tick: with the track on and the house status unread, the session's one HouseQuery (the answer is read at the next boundary; an unanswered one is named there).</summary>
+    /// <summary>Each tick: with the track on and the house status unread, the one HouseQuery of this stay in the world (the answer is read at the next boundary; an unanswered one is named there).</summary>
     private void VillaWatch(IGameSessionView session)
     {
         if (!VillaOn)
@@ -93,7 +264,9 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>The schedule's inputs from the live state.</summary>
-    private VillaInput VillaRead(IGameSessionView session)
+    /// <param name="session">The session.</param>
+    /// <param name="newBoundary">M6 sprint (<c>m6-trip-owes-home</c>): true for the read at a trip's end, before its boundary is opened (<see cref="HomeErrandAtTripEnd"/>): the steps and fetches of the boundary before are not counted, as <see cref="VillaErrand"/> clears them at a new one.</param>
+    private VillaInput VillaRead(IGameSessionView session, bool newBoundary = false)
     {
         var state = session.State;
         var owned = state.HouseStatus == HouseOwnership.Owned ? state.House : null;
@@ -117,26 +290,34 @@ public sealed partial class AutopilotScenario
             VillaReads.Stones(state, _villaScratch),
             VillaMemory.For(state).HalfPending,
             _context.QuestTimersInUse,
-            [.. WritFacts.Caves.Where(c => !_questFailed.ContainsKey(c.QuestKey))],
+            [.. WritFacts.Caves.Where(c => !AsideNow(c.QuestKey))],
             VillaStoreList(state).Count,
             PackTally.FreeReview,
-            StorageTripStation.HousePortalWalkEstablished,
-            _villaFailed,
-            _villaBoundary,
-            _villaBoundaryFetches)
+            StorageTripStation.WalkEstablished(owned is null ? null : VillaFacts.HouseAt(owned.Position.CellId >> 16)),
+            VillaAside(),
+            newBoundary ? new HashSet<VillaStep>() : _villaBoundary,
+            newBoundary ? 0 : _villaBoundaryFetches)
         {
+            FromLevel = VillaFromLevelForTest ?? VillaMinLevelForTest ?? VillaSchedule.FromLevel,
             // M6 16 E5a2: the lockpick step is judged on what the Merchant's counter can pay with: every note held, unless his mask is known to take none
             LockpickNotes = merchantTakes == false ? 0 : notes,
             LockpickNotesSay = PurseView.CounterSays(notes, "the Merchant", NoteMasks.Of(LockpickFacts.Merchant.Wcid)),
+            ChestFetch = StorageRule.FetchDue(OwnedVilla(state), VillaChestMemory.For(state), VillaQuestMaterials(), lookUnread: false) is { May: true } fetch ? fetch.Why : null,
         };
     }
 
-    /// <summary>The storage trip's items: held, not worn, not a pack or a focus, not rotation gear; a great-cantrip piece or a kept-aside find (the owner, 2026-11-16: the review pack holds the great-cantrip pieces).</summary>
+    /// <summary>
+    /// The storage trip's items: held, not worn, not a pack or a focus, not rotation gear; a great-cantrip piece or a kept-aside find (the owner, 2026-11-16: the review pack holds the great-cantrip pieces). A pinned piece and
+    /// a kept weenie stay with her (<see cref="VillaSchedule.StoreList"/>), each named once in the log.
+    /// </summary>
     private IReadOnlyList<uint> VillaStoreList(GameState state)
     {
         var held = new List<uint>();
         GearInventory.Collect(state, held);
-        var rows = new List<(uint, bool, bool, bool)>();
+        var pins = Wardrobe.For(state);
+        var keeps = OrderKeeps.For(state);
+        var materials = VillaQuestMaterials();
+        var rows = new List<(uint, bool, bool, bool, string?)>();
         foreach (var guid in held)
         {
             if (!state.Objects.TryGet(guid, out var o) || (o.ItemType & StoreContainerType) != 0 || GearKit.FociWcids.Contains(o.Weenie.WeenieClassId) || PackMemory.Shared.Rotation.Contains(guid))
@@ -145,13 +326,94 @@ public sealed partial class AutopilotScenario
             }
 
             // TODO(villa-useful-cantrips): the owner, 2026-11-16, keeps only the useful cantrips; m6/14-useful-cantrips routes CantripRoom.IsGreatPiece to that rule, so this call takes it with no change here
-            rows.Add((guid, state.Self.Inventory.TryGetEquipped(guid, out _), CantripRoom.IsGreatPiece(state, guid, _context.Spells), SaleMemory.Shared.KeptAside.Contains(guid)));
+            var quest = materials.QuestOf(o.Weenie.WeenieClassId);
+            var heldBack = pins.IsPinned(guid) ? string.Create(CultureInfo.InvariantCulture, $"pin 0x{guid:X8}") : keeps.ReasonOf(o.Weenie.WeenieClassId) ?? (quest is null ? null : $"the quest {quest} uses it");
+            var worn = state.Self.Inventory.TryGetEquipped(guid, out _);
+            var great = CantripRoom.IsGreatPiece(state, guid, _context.Spells);
+            var keptAside = SaleMemory.Shared.KeptAside.Contains(guid);
+            if (heldBack is not null && !worn && (great || keptAside) && _villaStoreHeldNoted.Add(string.Create(CultureInfo.InvariantCulture, $"{guid:X8}|{heldBack}")))
+            {
+                _log.Info(LogCategory, quest is not null && !pins.IsPinned(guid) && keeps.ReasonOf(o.Weenie.WeenieClassId) is null
+                    ? $"storage: '{o.Name}' stays in the packs: the quest {quest} uses it"
+                    : string.Create(CultureInfo.InvariantCulture, $"villa: storage: 0x{guid:X8} '{o.Name}' stays with her: {heldBack} (a pin or a keep is never banked)"));
+            }
+
+            rows.Add((guid, worn, great, keptAside, heldBack));
         }
 
         return VillaSchedule.StoreList(rows);
     }
 
     private const uint StoreContainerType = 0x200;
+
+    /// <summary>
+    /// The quest materials she keeps (<see cref="QuestMaterials"/>): what the quests she may still run use. Those are the run's quests the ladder's selection allows that are a ladder errand or a trophy turn-in and are not done for
+    /// good (<see cref="QuestMaterials.StillToRun"/>), then every errand on her order book.
+    /// </summary>
+    private QuestMaterials VillaQuestMaterials()
+    {
+        var timers = _context.QuestTimersInUse;
+        var ladder = _options.LadderQuests
+            ? (TrophyQuests ?? QuestCatalog.All).Where(q => _options.Quests.Allows(q.Key) && (q.Ladder is not null || q.Steps.Any(st => st.Kind == QuestStepKind.HuntUntil && st.Ground is not null)) && QuestMaterials.StillToRun(q, timers))
+            : [];
+        return QuestMaterials.Of(ladder.Concat(_context.OrderQuests.All));
+    }
+
+    /// <summary>The owned house this file knows, or null.</summary>
+    private static VillaHouse? OwnedVilla(GameState state) => state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId >> 16) : null;
+
+    /// <summary>
+    /// Before a ladder errand (or its resume) starts: when her packs are short of what the errand's quest needs from where it would start, and the villa's chests hold materials it uses, or a chest is unseen this session
+    /// (<see cref="StorageRule.FetchDue"/> with the look and the cover check), the storage trip fetches
+    /// them first as a step of its own, and the errand starts when it ends well (<see cref="VillaStepEnded"/>), so its resume and its hunt read the fetched count in her packs. Null: the errand goes on now.
+    /// </summary>
+    /// <param name="key">The errand's quest key.</param>
+    /// <param name="start">Starts the errand again (the same call, after the fetch).</param>
+    private ScenarioStatus? VillaFetchFirst(string key, Func<ScenarioStatus?> start)
+    {
+        if (!VillaOn || _villaActive || _session is not { } session || _villaFetchKey == key || QuestOf(key) is not { } quest)
+        {
+            return null;
+        }
+
+        var prefix = $"villa: fetch before the errand {key}:";
+        if (VillaAside().TryGetValue(VillaStep.Storage, out var aside))
+        {
+            _log.Info(LogCategory, $"{prefix} the storage trip is set aside ({aside}): the errand goes on with what her packs hold");
+            return null;
+        }
+
+        var state = session.State;
+        var decision = StorageRule.FetchDue(OwnedVilla(state), VillaChestMemory.For(state), QuestMaterials.Of([quest]), lookUnread: true, quest, w => GearInventory.CountOf(state, _huntScratch, w));
+        if (!decision.May)
+        {
+            if (decision.Token == "packs-cover")
+            {
+                _log.Info(LogCategory, $"{prefix} not needed: her packs cover it ({decision.Why})");
+            }
+            else if (decision.Token is not ("no-house" or "no-quest-material"))
+            {
+                _log.Info(LogCategory, $"{prefix} {decision.Token}: {decision.Why}");
+            }
+
+            return null;
+        }
+
+        var spec = VillaStations.Spec(VillaStep.Storage, items: [], materials: VillaQuestMaterials(), fetch: true);
+        _log.Info(LogCategory, $"{prefix} {decision.Token}: {decision.Why}: the {spec.Name} station first, then the errand");
+        _villaActive = true;
+        _villaStep = VillaStep.Storage;
+        _tripPending = false;
+        _villaThenErrand = start;
+        var started = BeginRun(AutopilotState.Trip, spec, $"{prefix} the villa step {spec.Name} ({decision.Token})");
+        if (_spec is null || !ReferenceEquals(_spec, spec))
+        {
+            _villaActive = false; // a stop or the factory took the run instead
+            _villaThenErrand = null;
+        }
+
+        return started;
+    }
 
     /// <summary>
     /// A town trip's boundary (see the class): the schedule's step, or null when none runs (the caller goes on). Not with the track off, a stop due, or a station or errand already running; the first call of a boundary clears its
@@ -203,14 +465,28 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
+        if (_villaOrder is { Villa.ByPerson: false } && call.Step == VillaStep.Purchase)
+        {
+            _log.Warn(LogCategory, $"villa: {why}: TODO({VillaOrderRule.PurchaseTodo}): the next step is the purchase, which no model's order runs: no step starts");
+            VillaOrderEnded(VillaSchedule.Name(call.Step), ok: false, "refused:" + VillaOrderRule.PurchaseToken, "check before the step: " + VillaOrderRule.PurchaseDetail);
+            return null;
+        }
+
+        if (call.Step != VillaStep.WritFetch && WaitsForVitae(SetAsides.VillaKey(VillaSchedule.Name(call.Step))))
+        {
+            return null; // her last failure of the step was her death and vitae is still on her (a fetch's own start reads the same of its cave)
+        }
+
         _villaBoundary.Add(call.Step);
         if (call.Step == VillaStep.WritFetch)
         {
             var key = call.Cave!.QuestKey;
             _log.Info(LogCategory, $"villa: {why}: step {VillaSchedule.Name(call.Step)} ({call.Token}): the quest station on {key} from={JourneyPlans.FromHome}: {call.Why}");
             _villaFetchKey = key;
+            _villaFetchStonesBefore = VillaReads.Stones(session.State, _villaScratch); // the fetch's check after reads the stones risen (m6-villa-held-stone)
             _villaBoundaryFetches++;
-            var fetch = StartErrand(QuestThen.Home, forced: false, key, JourneyPlans.FromHome, ladder: true, $"{why}: the villa's writ run: {key} ({call.Token})");
+            var writs = new QuestReason(QuestPurpose.VillaWrit, WritsHeld: Math.Max(0, call.Pace.Target - call.Pace.WritsShort), WritsWanted: call.Pace.Target, WritGoal: call.Pace.Goal);
+            var fetch = StartErrand(QuestThen.Home, forced: false, key, JourneyPlans.FromHome, ladder: true, writs, $"{why}: the villa's writ run: {key} ({call.Token})");
             if (fetch is null)
             {
                 _villaFetchKey = null;
@@ -220,7 +496,8 @@ public sealed partial class AutopilotScenario
             return fetch;
         }
 
-        var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, call.Step == VillaStep.Storage ? VillaStoreList(session.State) : null, _options.VillaOpensAt);
+        var storage = call.Step == VillaStep.Storage;
+        var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, storage ? VillaStoreList(session.State) : null, _options.VillaOpensAt, storage ? VillaQuestMaterials() : null, storage && input.ChestFetch is not null);
         _log.Info(LogCategory, $"villa: {why}: step {VillaSchedule.Name(call.Step)} ({call.Token}): the {spec.Name} station: {call.Why}");
         _villaActive = true;
         _villaStep = call.Step;
@@ -234,11 +511,35 @@ public sealed partial class AutopilotScenario
         return started;
     }
 
-    /// <summary>A villa station ended (the Trip state with <c>_villaActive</c>): check after by its line; well, the schedule is asked again; failed, the step is not called again this run and she goes home by the recovery's way.</summary>
+    /// <summary>
+    /// M6 sprint (<c>m6-trip-owes-home</c>, <c>JourneyFacts.HomeErrandDue</c>, docs/session.md section 149): read by the logistics trip at home, after its buys and the buff bot, before the way back. The errand the trip's end starts
+    /// from home (<see cref="TripEnded"/>: the quest errand that waited for the sale from home, else the villa schedule's step of the new boundary, the same read <see cref="VillaErrand"/> makes with the boundary opened), or null.
+    /// Named, the trip makes no way back, so the errand starts where she stands. Run 8 (2026-11-20 18:57:57 and 19:17:13 UTC): the way back ran into the Quarters (79.9 s, 76.9 s) and the villa step recalled her home at once
+    /// (14.3 s, 11.4 s). Only the order is this rule's; the step's own checks are the villa schedule's.
+    /// </summary>
+    private string? HomeErrandAtTripEnd(IGameSessionView session)
+    {
+        if (_errandRoomPending is { } room && string.Equals(room.From, JourneyPlans.FromHome, StringComparison.Ordinal))
+        {
+            return $"the quest errand {room.Key} that waited for the sale starts from home";
+        }
+
+        if (!VillaOn || _villaActive || _questTripActive || StopDue() is not null)
+        {
+            return null;
+        }
+
+        var call = VillaSchedule.Decide(VillaRead(session, newBoundary: true));
+        return call.Token == "status-unread" || !call.Runs ? null : $"the villa step {VillaSchedule.Name(call.Step)} ({call.Token}) starts from home after the trip";
+    }
+
+    /// <summary>A villa station ended (the Trip state with <c>_villaActive</c>): check after by its line; well, the schedule is asked again; failed, the step is set aside for one buff cycle and she goes home by the recovery's way.</summary>
     private ScenarioStatus VillaStepEnded(bool ok, string? why, string fields)
     {
         _villaActive = false;
         _tripPending = false;
+        var thenErrand = _villaThenErrand;
+        _villaThenErrand = null;
         var name = VillaSchedule.Name(_villaStep);
         var reason = Token(fields, "reason") ?? "?";
         if (_villaStep == VillaStep.WritHandIn && Token(fields, "half_pending") is { } half && _session is { } s)
@@ -247,24 +548,46 @@ public sealed partial class AutopilotScenario
         }
 
         _log.Info(LogCategory, $"villa: ended step={name} ok={(ok ? "yes" : "no")} reason={reason}{(why is null ? string.Empty : " why=" + JourneyVerdict.Token(why))}: {fields}");
+        var ended = $"villa: ended step={name} ok={(ok ? "yes" : "no")} reason={reason}";
         if (_deathSeen)
         {
-            _villaFailed.Add(_villaStep);
-            _log.Warn(LogCategory, $"villa: step {name} ended in a death: not called again this run; the death station first");
+            var died = VillaSetAside(_villaStep, "failed:villa:" + name + ":death");
+            _log.Warn(LogCategory, $"villa: step {name} ended in a death: the death station first; {died.Text(_clock)}");
+            VillaOrderEnded(name, ok: false, "failed:villa:" + name + ":death", "check after: " + ended + "; a death", cut: true);
             return UnscriptedDeath();
         }
 
         _recalledHome = false;
         if (!ok)
         {
-            _villaFailed.Add(_villaStep);
             FoldInFlight();
             var stop = "failed:villa:" + name + ":" + JourneyVerdict.Token(reason != "?" && reason != "none" ? reason : why ?? "failed");
-            _log.Warn(LogCategory, $"villa: step failed: {stop}: not called again this run; the climb goes on by the recovery's way home");
+            var aside = VillaSetAside(_villaStep, stop);
+            _log.Warn(LogCategory, $"villa: step failed: {aside.Text(_clock)}; the climb goes on by the recovery's way home");
+            VillaOrderEnded(name, ok: false, stop, "check after: " + ended);
             return RecoverTo("recovery after the villa step " + name);
         }
 
+        if (_storageOrder is { } storage)
+        {
+            StorageOrderDone(fields); // not a step of her villa track: neither counted nor a step an ordered villa step reads as run
+            return EnterKnown($"after the {storage.KindToken} order's trip to the villa's chests"); // an order's trip never chains into a villa step
+        }
+
         _villaStepsRun++;
+        _villaLastStep = (name, VillaClockNow());
+        if (thenErrand is not null)
+        {
+            _log.Info(LogCategory, $"villa: the fetch before the errand ended well ({reason}): the errand starts now, its count read from her packs");
+            return thenErrand() ?? EnterKnown("after the villa step " + name);
+        }
+
+        if (_villaOrder is not null)
+        {
+            VillaOrderEnded(name, ok: true, VillaOrderRule.DonePrefix + name, "check after: " + ended);
+            return EnterKnown("after the ordered villa step " + name); // an order's step never chains into the next
+        }
+
         return VillaErrand("after the villa step " + name, boundary: false) ?? EnterKnown("after the villa step " + name);
     }
 
@@ -272,12 +595,16 @@ public sealed partial class AutopilotScenario
     private ScenarioStatus VillaStepCut()
     {
         _villaActive = false;
+        _villaThenErrand = null;
         _log.Warn(LogCategory, $"villa: the step {VillaSchedule.Name(_villaStep)} was cut: not run again at this boundary (the next town trip weighs it again)");
+        VillaOrderEnded(VillaSchedule.Name(_villaStep), ok: false, "failed:villa:" + VillaSchedule.Name(_villaStep) + ":cut", "check after: the villa station was cut (a reconnect, a watchdog or a hand-back)", cut: true);
         return EnterKnown("after the cut villa step " + VillaSchedule.Name(_villaStep));
     }
 
-    /// <summary>The survival layer's leave or a death took the villa station: the step is not called again this run.</summary>
-    private void VillaStepLeft(string what)
+    /// <summary>The survival layer's leave or a death took the villa station: the step is set aside for one buff cycle.</summary>
+    /// <param name="what">What took it, for the log.</param>
+    /// <param name="death">A death took it: the stop ends <c>:death</c>, so the step waits for her vitae once its cycle has passed (<see cref="AsideWaitsForVitae"/>).</param>
+    private void VillaStepLeft(string what, bool death)
     {
         if (!_villaActive)
         {
@@ -285,8 +612,64 @@ public sealed partial class AutopilotScenario
         }
 
         _villaActive = false;
-        _villaFailed.Add(_villaStep);
-        _log.Warn(LogCategory, $"villa: step {VillaSchedule.Name(_villaStep)}: {what}: not called again this run");
+        var name = VillaSchedule.Name(_villaStep);
+        var aside = VillaSetAside(_villaStep, "failed:villa:" + name + ":" + (death ? "death" : JourneyVerdict.Token(what)));
+        _log.Warn(LogCategory, $"villa: step {name}: {what}: {aside.Text(_clock)}");
+        VillaOrderEnded(name, ok: false, "failed:villa:" + name + (death ? ":death" : ":left"), "check after: " + what, cut: true);
+    }
+
+    /// <summary>The session's clock (the one an order's acceptance is stamped by), not the villa track's test clock.</summary>
+    private DateTimeOffset VillaClockNow() => _session?.Clock.Time.GetUtcNow() ?? DateTimeOffset.MinValue;
+
+    /// <summary>Read before the checkpoint's load, as the bank is: the chests' last views are the character's, not the run's. They go into the session's memory as an earlier session's views.</summary>
+    private void RecallChests()
+    {
+        _chestsCarried = AutopilotCheckpoint.ReadChests(_checkpoints!, _context.Character, _characterGuid, out var note);
+        if (note is not null)
+        {
+            _log.Info(LogCategory, note);
+        }
+
+        if (_session is { } session)
+        {
+            _chestState = session.State;
+            CarryChests(session.State);
+        }
+    }
+
+    /// <summary>A new read model (a reconnect) starts with no chest seen: the views last written are carried into it as an earlier session's, so the next write keeps them.</summary>
+    private void BindChests(IGameSessionView session)
+    {
+        if (ReferenceEquals(_chestState, session.State))
+        {
+            return;
+        }
+
+        _chestState = session.State;
+        CarryChests(session.State);
+    }
+
+    private void CarryChests(GameState state)
+    {
+        var memory = VillaChestMemory.For(state);
+        foreach (var chest in _chestsCarried ?? [])
+        {
+            memory.Recall(chest.Guid, chest.ToView()); // a chest this session has opened keeps its own view
+        }
+    }
+
+    /// <summary>Every chest's last view for the checkpoint: this session's at their times, else an earlier session's.</summary>
+    private List<CheckpointChest>? ChestsForCheckpoint()
+    {
+        if (_session is not { } session || !ReferenceEquals(session.State, _chestState))
+        {
+            return _chestsCarried; // the read model is not bound yet: what was last carried or written stands
+        }
+
+        var now = session.Clock.Now;
+        var utc = session.Clock.Time.GetUtcNow();
+        _chestsCarried = CheckpointChest.From(VillaChestMemory.For(session.State).Views(at => utc.AddSeconds(at - now)));
+        return _chestsCarried;
     }
 
     /// <summary>
@@ -301,8 +684,47 @@ public sealed partial class AutopilotScenario
             _villaFetchesRun++;
         }
 
-        _log.Info(LogCategory, $"villa: check after the fetch {key}: done={(done ? "yes" : "no")}; stones held {(_session is { } s ? VillaReads.Stones(s.State, _villaScratch) : -1)}");
+        var after = _session is { } s ? VillaReads.Stones(s.State, _villaScratch) : -1;
+        var line = $"villa: check after the fetch {key}: done={(done ? "yes" : "no")}; stones held {_villaFetchStonesBefore} -> {after}";
+        if (done && after <= _villaFetchStonesBefore)
+        {
+            _log.Warn(LogCategory, line + ": the fetch says done and no stone was gained (m6-villa-held-stone)");
+        }
+        else
+        {
+            _log.Info(LogCategory, line);
+        }
+
+        _villaFetchStonesBefore = -1;
+        var name = VillaSchedule.Name(VillaStep.WritFetch);
+        if (done)
+        {
+            _villaLastStep = (name, VillaClockNow());
+        }
+
+        if (_villaOrder is not null)
+        {
+            VillaOrderEnded(name, done, done ? VillaOrderRule.DonePrefix + name : "failed:villa:" + name + ":not-done", "check after: " + line);
+            return null; // an order's step never chains into the next: QuestEnded's QuestThenStep takes her home by the errand's own way (QuestThenHome), as her own fetch with no step after it
+        }
+
         return VillaErrand("after the stone fetch " + key, boundary: false);
+    }
+
+    /// <summary>
+    /// The quest station of a villa order's stone fetch ended done, but <see cref="QuestEnded"/> leaves by an earlier road than <see cref="VillaFetchEnded"/> (a death seen in its last frame, the recall before a stop): the order
+    /// ends by the station's own result, <c>done:villa:writ-fetch</c>, before that road is taken.
+    /// </summary>
+    private void VillaOrderFetchDone(string key, string fields)
+    {
+        if (_villaOrderFetch != key || _villaOrder is not { Ended: false })
+        {
+            return;
+        }
+
+        var name = VillaSchedule.Name(VillaStep.WritFetch);
+        _villaLastStep = (name, VillaClockNow());
+        VillaOrderEnded(name, ok: true, VillaOrderRule.DonePrefix + name, $"check after: the stone fetch {key} ended done=yes (timer={Token(fields, "timer") ?? "?"}){(_deathSeen ? "; a death followed it" : string.Empty)}");
     }
 
     /// <summary>The cycle line's <c>villa=</c> (see <see cref="VillaSchedule.Marker"/>).</summary>
@@ -313,10 +735,14 @@ public sealed partial class AutopilotScenario
             return VillaSchedule.Marker(VillaOn, null, null);
         }
 
-        var input = VillaRead(session);
-        double? perHour = !double.IsNaN(_villaMoneyAt) && _clock - _villaMoneyAt >= VillaTrendSeconds ? (input.Held.Money - _villaMoney0) * 3600.0 / (_clock - _villaMoneyAt) : null;
-        return VillaSchedule.Marker(true, input, perHour);
+        return VillaSchedule.Marker(true, VillaRead(session), VillaMoneyPerHour(session));
     }
+
+    /// <summary>The run's money trend in pyreals an hour, against the money at its start; null until <see cref="VillaTrendSeconds"/> have passed or while the pack is unread.</summary>
+    private double? VillaMoneyPerHour(IGameSessionView session) =>
+        VillaOn && session.State.Self.Inventory.IsKnown && !double.IsNaN(_villaMoneyAt) && _clock - _villaMoneyAt >= VillaTrendSeconds
+            ? (VillaReads.Price(session.State, _villaScratch).Money - _villaMoney0) * 3600.0 / (_clock - _villaMoneyAt)
+            : null;
 
     /// <summary>M6 14 (the every-spell rule): the cycle line's <c>every_spell=</c>: <c>off</c>, or the switch and the last trip's numbers (<see cref="EverySpellMemory.Marker"/>), from the trips' session memory.</summary>
     private string EverySpellMarker() => EverySpellMemory.For(SaleMemory.Shared).Marker(_context.Facts.EverySpell);

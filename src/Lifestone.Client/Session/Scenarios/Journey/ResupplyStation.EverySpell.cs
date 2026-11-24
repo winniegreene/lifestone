@@ -201,7 +201,7 @@ public sealed partial class ResupplyRun
 
         var planned = listed + town + saving + leather;
         var why = string.Create(c, $"this trip's list {listed} ({buys.Count} line(s): the spell plan's scrolls and the focus), the plan's town learns {town}, the scrolls it saves for {saving}, the leather set's missing pieces {leather}");
-        return EverySpellPlan.ReserveOf(ground, S.State.Self.Qualities.Level, Context.Facts.BuffBotOn?.Invoke() ?? false, Context.Facts.EverySpellVilla, S.State.HouseStatus, planned, why, PackRoomMemory.For(S.State).DrinksDitched is not null); // M6 audit (fix 6)
+        return EverySpellPlan.ReserveOf(ground, S.State.Self.Qualities.Level, Context.Facts.BuffBotOn?.Invoke() ?? false, Context.Facts.EverySpellVilla, S.State.HouseStatus, planned, why, DrinkDitch.Now(S.State, Context.Spells, out _), BuffBotFee.LotOf(BuffBotFee.KeepFor(ground, S.State, Context.Facts, Context.Spells).Keep, GearInventory.CountOf(S.State, [], ServerTools.BuffBotWire.FeeWcid))); // M6 audit (fix 6); M6 sprint (m6-drinks-ditched): the rule read live, not the resupply's memory; the fee's term is what the next lot costs (BuffBotFee.LotOf)
     }
 
     /// <summary>

@@ -5,7 +5,7 @@ using Lifestone.Data.Ui;
 namespace Lifestone.Client.RetailUi.Radar;
 
 // 11.4186 addresses. Cited at 11.6096 in the comments below because this file was re-expressed against the 11.6096 symbol-table pin; the same
-// functions in 11.4186 (the decompile symbols) are at: gmRadarUI::DrawChildren 0x004D9720.
+// functions in 11.4186 (the decompile symbols) are at: gmRadarUI::DrawChildren 0x004D9720, ::MoveTo 0x004D81A0.
 /// <summary>Draws the radar's blips and the player's marker into <paramref name="painter"/> (what <c>gmRadarUI::DrawObjects</c> and the marker code of <c>DrawChildren</c> do).</summary>
 /// <param name="painter">Where to draw.</param>
 /// <param name="self">The radar's box in surface coordinates.</param>
@@ -28,6 +28,21 @@ public sealed class UiRadarElement : UiElement
 
     /// <summary>What draws over the children; null until a <see cref="GameRadar"/> binds the element.</summary>
     public RadarDrawHandler? Painter { get; set; }
+
+    /// <summary>
+    /// <c>gmRadarUI::MoveTo</c> (11.6096 0x004D8E00): the place is kept inside the parent (x at most the parent's width less the radar's, then not below 0; the same for y). Retail then writes the
+    /// place to the per-window options 0x10000086/87; Lifestone keeps it in the layout file (<see cref="ScreenLayoutFile"/>, M5 6 D33).
+    /// </summary>
+    public override void MoveTo(int x, int y)
+    {
+        if (Parent is { } parent)
+        {
+            x = Math.Max(Math.Min(x, parent.Box.Width - Box.Width), 0);
+            y = Math.Max(Math.Min(y, parent.Box.Height - Box.Height), 0);
+        }
+
+        base.MoveTo(x, y);
+    }
 
     /// <inheritdoc/>
     public override void DrawOverChildren(IUiPainter painter, UiBox self, UiBox clip, ReadOnlySpan<UiBox> dirty) => Painter?.Invoke(painter, self, clip, dirty);

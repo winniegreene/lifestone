@@ -22,6 +22,9 @@ public sealed class GameState
     /// <summary>The session's phase (the network session's phases; an offline session reports the phase of its stand-in data).</summary>
     public SessionPhase Phase { get; internal set; } = SessionPhase.Idle;
 
+    /// <summary>True while a character is in the world (<see cref="Phase"/> is InWorld): what the retail UI reads, since it names no Lifestone.Net type.</summary>
+    public bool IsInWorld => Phase == SessionPhase.InWorld;
+
     /// <summary>Why the session failed, once <see cref="Phase"/> is <see cref="SessionPhase.Failed"/>; else null.</summary>
     public SessionFailure? Failure { get; internal set; }
 
@@ -77,11 +80,22 @@ public sealed class GameState
     /// <summary>What is known of the player's own house (M6 villa): unknown until a HouseData or a HouseStatus arrives this session.</summary>
     public HouseOwnership HouseStatus { get; internal set; }
 
+    /// <summary>The last StartBarber (GameEvent 0x0075) of this world entry, or null: the barber window opens on it (docs/retail-ui.md section 23.22).</summary>
+    public BarberStart? BarberStart { get; internal set; }
+
     /// <summary>The house the player or the account owns (the last GameEvent 0x0225 HouseData), or null (M6 villa).</summary>
     public OwnedHouse? House { get; internal set; }
 
     /// <summary>Rises with every HouseData (0x0225) or HouseStatus (0x0226) applied: a house query's answer is a rise after its send (M6 villa).</summary>
     public long HouseInfoRevision { get; internal set; }
+
+    // Retail-gap S07 (allegiance).
+
+    /// <summary>The player's allegiance profile (the last GameEvent 0x0020 AllegianceUpdate), or null before the first this session (retail-gap S07; docs/retail-ui.md section 23.18.1).</summary>
+    public AllegianceProfile? Allegiance { get; internal set; }
+
+    /// <summary>Rises with every 0x0020 applied: an update request's answer is a rise after its send (retail-gap S07).</summary>
+    public long AllegianceRevision { get; internal set; }
 
     /// <summary>The access list of each house object the server described (GameEvent 0x0248; M6 villa).</summary>
     public IReadOnlyDictionary<uint, Lifestone.Net.Messages.HouseRestrictionsMsg> HouseRestrictions => _houseRestrictions;
@@ -93,6 +107,21 @@ public sealed class GameState
     /// <summary>The last AvailableHouses list (GameEvent 0x0271; <c>/house available</c>), or null (M6 villa).</summary>
     public Lifestone.Net.Messages.AvailableHousesMsg? AvailableHouses { get; internal set; }
 
+    /// <summary>S05: the TurbineChat room ids of the last GameEvent 0x0295 this world entry (<see cref="ChatRooms.Unknown"/> before one).</summary>
+    public ChatRooms ChatRooms { get; internal set; } = ChatRooms.Unknown;
+
+    /// <summary>S05: the squelch database of the last GameEvent 0x01F4 this world entry (empty before one).</summary>
+    public SquelchState Squelches { get; internal set; } = SquelchState.Empty;
+
+    /// <summary>The server's last word on books (the five book answers with their revisions); never null, forgotten when the world is left.</summary>
+    public BookExchange Books { get; internal set; } = new();
+
+    /// <summary>The secure trade the player is in, retail's <c>ClientTradeSystem</c>: open from a RegisterTrade to a CloseTrade.</summary>
+    public TradeState Trade { get; } = new();
+
+    /// <summary>What the server last said about the player's chess game (the six chess game events; the mini-game page). Emptied when the world is left.</summary>
+    public MiniGameState MiniGame { get; } = new();
+
     private readonly Dictionary<uint, uint> _vendorMasks = [];
 
     /// <summary>
@@ -103,6 +132,48 @@ public sealed class GameState
 
     /// <summary>Remembers the mask a vendor of <paramref name="weenieClassId"/> sent.</summary>
     internal void RememberVendorMask(uint weenieClassId, uint mask) => _vendorMasks[weenieClassId] = mask;
+
+    /// <summary>The player's character titles (retail-gap S15; GameEvent 0x0029 and 0x002B, emptied with the world). <see cref="CharacterTitlesChanged"/> follows each change.</summary>
+    public CharacterTitleTable Titles { get; } = new();
+
+    private readonly Dictionary<uint, ContractTracker> _contracts = [];
+
+    /// <summary>
+    /// The contracts the player holds, by contract id (quest page e1): replaced by GameEvent 0x0314 SendClientContractTrackerTable at world entry, one added, changed or removed by
+    /// GameEvent 0x0315 SendClientContractTracker, as retail's <c>CPlayerSystem</c> keeps its table (<c>UpdateContractTrackerTable</c> 11.6096 0x0055FE30, <c>UpdateContractTracker</c> 0x0055FF00);
+    /// emptied with the world. <see cref="ContractsChanged"/> follows each change.
+    /// </summary>
+    public IReadOnlyDictionary<uint, ContractTracker> Contracts => _contracts;
+
+    /// <summary>Rises by one with every change of <see cref="Contracts"/> (a cheap "did the table change" check; the abandon action's answer is a rise after its send).</summary>
+    public long ContractsRevision { get; internal set; }
+
+    /// <summary>The reducer's table (game thread only).</summary>
+    internal Dictionary<uint, ContractTracker> MutableContracts => _contracts;
+
+    /// <summary>
+    /// The player's fellowship (retail-gap S08), or null when the player is in none: replaced by GameEvent 0x02BE FellowshipFullUpdate, changed by 0x02C0, 0x00A3 and 0x00A4, dropped by 0x02BF and the
+    /// world exit. <see cref="FellowshipChanged"/> follows each change.
+    /// </summary>
+    public FellowshipState? Fellowship { get; internal set; }
+
+    /// <summary>Rises by one with every change of <see cref="Fellowship"/>.</summary>
+    public long FellowshipRevision { get; internal set; }
+
+    /// <summary>The player's friends list (retail-gap S08): GameEvent 0x0021 FriendsListUpdate; <see cref="FriendsState.Unknown"/> before the world entry's full list. <see cref="FriendsChanged"/> follows each change.</summary>
+    public FriendsState Friends { get; internal set; } = FriendsState.Unknown;
+
+    /// <summary>Rises by one with every change of <see cref="Friends"/>.</summary>
+    public long FriendsRevision { get; internal set; }
+
+    /// <summary>The last GameEvent 0x02B4 SalvageOperationsResult this session, or null.</summary>
+    public SalvageResults? LastSalvage { get; internal set; }
+
+    /// <summary>Rises with every 0x02B4 applied: a salvage's answer is a rise after its send.</summary>
+    public long SalvageRevision { get; internal set; }
+
+    /// <summary>The client-side trade state of objects (retail's <c>ACCWeenieObject</c> trade state; the salvage window's and the secure trade's lock).</summary>
+    public ItemTradeStates TradeStates { get; } = new();
 
     private readonly List<PendingConfirmation> _confirmations = [];
 

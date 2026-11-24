@@ -87,7 +87,20 @@ public static class ManaDrinks
     /// <param name="drink">The picked drink.</param>
     /// <param name="fits">True when the pick fits whole in the missing mana.</param>
     /// <param name="heldAll">How many mana drinks are held, of every kind.</param>
-    public static bool Find(GameState state, List<uint> scratch, out uint guid, out ManaDrink drink, out bool fits, out int heldAll)
+    /// <remarks>The Mana Potions the way out keeps for the recall (<see cref="ManaWayOut.KeptManaPotions"/>) are neither offered nor counted: only <see cref="FindForRecall"/> spends them.</remarks>
+    public static bool Find(GameState state, List<uint> scratch, out uint guid, out ManaDrink drink, out bool fits, out int heldAll) =>
+        FindKeeping(state, scratch, ManaWayOut.KeptManaPotions(state), out guid, out drink, out fits, out heldAll);
+
+    /// <summary>The way out's drink for the recall (<see cref="ManaWayOut.ForRecall"/>): as <see cref="Find"/>, the kept Mana Potion included. The recall's own steps alone call it (a repository test holds the callers).</summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="scratch">A reusable list.</param>
+    /// <param name="guid">The stack to drink from.</param>
+    /// <param name="drink">The picked drink.</param>
+    /// <param name="heldAll">How many mana drinks are held, of every kind.</param>
+    public static bool FindForRecall(GameState state, List<uint> scratch, out uint guid, out ManaDrink drink, out int heldAll) =>
+        FindKeeping(state, scratch, 0, out guid, out drink, out _, out heldAll);
+
+    private static bool FindKeeping(GameState state, List<uint> scratch, int keptPotions, out uint guid, out ManaDrink drink, out bool fits, out int heldAll)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(scratch);
@@ -120,6 +133,10 @@ public static class ManaDrinks
             heldAll += stack;
         }
 
+        var potion = IndexOf(FighterKit.ManaPotionWcid);
+        var kept = Math.Min(keptPotions, counts[potion]);
+        counts[potion] -= kept;
+        heldAll -= kept;
         var missing = state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var max) && max > mana ? max - mana : 0u;
         var pick = Fitting(counts, missing);
         fits = pick >= 0;

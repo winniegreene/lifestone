@@ -292,7 +292,7 @@ public sealed record HuntingGround(
     public int? FightRetreatHealthPercent { get; init; }
 
     /// <summary>
-    /// M6 7 AB: the rest before the next pull (the profile's optional <c>fight.pull_mana_percent</c>, <c>pull_health_percent</c>, <c>pull_rest_until_percent</c>, <c>pull_rest_posture</c>, <c>pull_aggro_metres</c>; <see cref="Vitals.GroundPullRest"/>).
+    /// M6 7 AB: the rest before the next pull (the profile's optional <c>fight.pull_mana_percent</c>, <c>pull_health_percent</c>, <c>pull_rest_until_percent</c>, <c>pull_aggro_metres</c>; <see cref="Vitals.GroundPullRest"/>).
     /// Null (the fields are absent): no rest rule; the den at level 80 is fed by the dance (D88) and keeps its numbers.
     /// </summary>
     public Vitals.GroundPullRest? PullRest { get; init; }

@@ -106,6 +106,8 @@ public sealed partial class UiElementManager
         Cursor = new UiCursorController(this);
         Busy = new UiBusyCount(services.Log);
         TargetMode = new UiTargetMode(this);
+        CursorState = new UiCursorState(this);
+        Busy.Crossed = CursorState.Update; // IncrementBusyCount / DecrementBusyCount call UpdateCursorState on a 0/1 crossing
         Dialogs = new DialogFactory(this);
         SpellIcons = new Widgets.UiSpellIcons(this);
         RootElement = CreateHollowElement();
@@ -130,6 +132,12 @@ public sealed partial class UiElementManager
 
     /// <summary>The target mode (<c>ClientUISystem::targetMode</c>, M5 7 S6): the toolbar's Examine and Use with nothing selected ask for the object the next click names.</summary>
     public UiTargetMode TargetMode { get; }
+
+    /// <summary>The pointer's owner (<c>ClientUISystem::UpdateCursorState</c>; docs/retail-ui.md, "Using one item on another"): busy, target mode, combat mode and the object under the pointer.</summary>
+    public UiCursorState CursorState { get; }
+
+    /// <summary>The game's item use (<c>ItemHolder</c>), attached by the game shell while the game runs; null outside it.</summary>
+    public IUiItemUse? ItemUse { get; set; }
 
     /// <summary>The dialogs (<c>DialogFactory</c>; R15).</summary>
     public DialogFactory Dialogs { get; }
@@ -178,6 +186,24 @@ public sealed partial class UiElementManager
 
     /// <summary>True while Shift is held (the input router keeps it current); a caret move then extends the selection.</summary>
     public bool ShiftKeyDown { get; set; }
+
+    /// <summary>
+    /// The client trade state of an object, read by an item cell when it takes a new object (<c>UIElement_UIItem::UIItem_Update</c>, 11.6096 0x004E2E60, compares the cell's state with the object's on every update):
+    /// true shows the trade mark. Null shows none. The shell sets it from the session's store (<c>GameState.TradeStates</c>).
+    /// </summary>
+    public Func<uint, bool>? ItemTradeStateOf { get; set; }
+
+    /// <summary>
+    /// The shortcut slot an object is on and whether its number is ghosted (<c>ACCWeenieObject::shortcutNum</c> and <c>m_bShortcutGhosted</c>, which <c>UIElement_UIItem::UIItem_Update</c> 11.6096 0x004E2E60 hands to
+    /// <c>SetShortcutNum</c> 0x004E2220 on every update of a cell); -1 for none. Null: no cell shows a number but the hotbar's own. The hotbar sets it (<c>GameHotbar.ShortcutOf</c>).
+    /// </summary>
+    public Func<uint, (int Slot, bool Ghosted)>? ItemShortcutOf { get; set; }
+
+    /// <summary>
+    /// The cooldown step an object's cell shows, 0 to 10 (<c>UIElement_UIItem::UpdateCooldownDisplay</c> 11.6096 0x004E2AB0 over <c>CEnchantmentRegistry::OnCooldown</c> 0x00595230; <see cref="Widgets.UiItem.CooldownStep"/>).
+    /// Null: no cell shows one but the hotbar's own. The shell sets it from the player's enchantments.
+    /// </summary>
+    public Func<uint, int>? ItemCooldownPhaseOf { get; set; }
 
     /// <summary>Every element created and not yet deleted, in creation order (<c>m_elementList</c>).</summary>
     public IReadOnlyList<UiElement> Elements => _elements;
@@ -235,6 +261,8 @@ public sealed partial class UiElementManager
         Now = now;
         Input.UseTime(now);
         TargetMode.UseTime(); // ClientUISystem::UseTime: a mode a press marked to end ends after that press was handled
+        CursorState.UseTime(); // Global_Loop's UIElement_SmartBoxWrapper::FindObject: the object under the pointer, and the pointer when it changed
+        Input.Drag.StepGhost(); // a dragged cell's waiting ghost clears when its move is answered
         var count = _ticks.Count;
         if (count != 0)
         {
@@ -521,6 +549,34 @@ public sealed partial class UiElementManager
 
     /// <summary>The activation order, oldest first (the root element first).</summary>
     public IReadOnlyList<UiElement> ActivationOrder => _activatable;
+
+    /// <summary>
+    /// A click on a glyph under a text tag of the IIDString format (<c>ECM_UI::SendNotice_TextTag_IIDStringClick</c>, 11.6096 0x00693710, sent by <c>TextTag_IIDString::HandleClick</c> 0x00478C40):
+    /// the tag and the mouse button. Its one listener in retail is the main chat (<c>gmMainChatUI::RecvNotice_TextTag_IIDStringClick</c>, 0x004CDA80; Lifestone's <c>GameChat</c>).
+    /// </summary>
+    public event Action<Text.UiTextTag, uint>? TextTagClicked;
+
+    /// <summary>
+    /// <c>TextTag::HandleClick</c> for a clicked tag: an IIDString tag raises <see cref="TextTagClicked"/>. The DID, IID and IIDEnum formats' notices (<c>ECM_UI::SendNotice_TextTag_DIDClick</c>
+    /// 0x00693620, <c>IIDClick</c> 0x00693670, <c>IIDEnumClick</c> 0x006936C0) have no listener in retail, so nothing happens; the first click of each format is noted once.
+    /// </summary>
+    internal void RaiseTextTagClicked(Text.UiTextTag tag, uint button)
+    {
+        if (tag.Format == Text.UiTextTagParser.FormatIidString)
+        {
+            TextTagClicked?.Invoke(tag, button);
+            return;
+        }
+
+        var format = tag.Format switch
+        {
+            Text.UiTextTagParser.FormatDid => "DID",
+            Text.UiTextTagParser.FormatIid => "IID",
+            Text.UiTextTagParser.FormatIidEnum => "IIDEnum",
+            _ => tag.Format.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        LogOnce($"text-tag-click:{tag.Format}", LogSeverity.Info, $"a click on a text tag of the {format} format has no listener in retail (ECM_UI::SendNotice_TextTag_{format}Click); nothing happens");
+    }
 
     /// <summary>Logs <paramref name="message"/> once per <paramref name="key"/> (loud TODOs that would otherwise repeat every frame).</summary>
     public void LogOnce(string key, LogSeverity severity, string message)

@@ -3,11 +3,12 @@ using System.Text;
 namespace Lifestone.Data.Ui;
 
 /// <summary>
-/// The part of retail's string meta-language (<c>StringTableMetaLanguage</c>, ENGINE/metalanguage) that the M2 screens
-/// need: escapes, variables, the space trimming every rendered string goes through, and <c>StripMetaLetters</c>. Any
-/// other construct (a choice block <c>{...|...}</c>, a capitalisation mark <c>^</c>, a numbered label <c>#n:</c>, an
-/// outside-information block <c>{{...}}</c>) is reported as unsupported, never guessed at; retail's own syntax errors
-/// (a variable's meta letters without <c>]</c>, or with text after it) are reported as render failures, as retail does.
+/// The part of retail's string meta-language (<c>StringTableMetaLanguage</c>, ENGINE/metalanguage) that the screens
+/// need: escapes, variables, numbered labels <c>#n:</c> and choice blocks <c>{...|...}</c> (retail-gap S15, <c>StringMeta.Choice.cs</c>), the space trimming
+/// every rendered string goes through, and <c>StripMetaLetters</c>. The other constructs (a capitalisation mark <c>^</c>, an
+/// outside-information block <c>{{...}}</c>, a choice block driven by gender or treasure meta letters) are reported as unsupported, never guessed at;
+/// retail's own errors (a variable's meta letters without <c>]</c>, or with text after it, and the choice blocks' binding errors) are reported as render
+/// failures, as retail does.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -54,7 +55,7 @@ namespace Lifestone.Data.Ui;
 /// hold no literal tab, CR or LF (StringTests pins it), so only a variable's text could show the difference.
 /// </para>
 /// </remarks>
-public static class StringMeta
+public static partial class StringMeta
 {
     /// <summary>The character that opens and closes a variable's value in the tokenizer's input.</summary>
     internal const char VariableMark = '\u0001';
@@ -215,77 +216,6 @@ public static class StringMeta
         }
 
         return -1;
-    }
-
-    /// <summary>
-    /// Renders a table string's parts and variable values the way retail's meta-language does for the supported subset
-    /// (the class remarks): the text is returned with its escapes (unescaping is the caller's last step).
-    /// </summary>
-    /// <param name="parts">The string's text parts (<c>StringTableString::m_strings</c>).</param>
-    /// <param name="values">The value of each variable, in the string's variable order (escaped meta text).</param>
-    /// <param name="problem">Why the string was not rendered, or null.</param>
-    /// <param name="syntaxError">
-    /// True when <paramref name="problem"/> is one of retail's own syntax errors (a variable's meta letters), which retail
-    /// reports as a render failure; false when it is a construct the subset does not render.
-    /// </param>
-    /// <returns>The rendered text, or null when it was not rendered.</returns>
-    internal static string? Render(IReadOnlyList<string> parts, IReadOnlyList<string> values, out string? problem, out bool syntaxError)
-    {
-        syntaxError = false;
-        var input = LoadTokenizer(parts, values);
-        var result = new StringBuilder(input.Length);
-        var i = 0;
-        while (i < input.Length)
-        {
-            var c = input[i];
-            if (c == VariableMark)
-            {
-                var end = input.IndexOf(VariableMark, i + 1);
-                end = end < 0 ? input.Length : end;
-                if (!TryRenderVariable(input.AsSpan(i + 1, end - i - 1), result, out problem))
-                {
-                    syntaxError = true;
-                    return null;
-                }
-
-                i = end + 1;
-                continue;
-            }
-
-            if (c == '{' && i + 1 < input.Length && input[i + 1] == '{')
-            {
-                problem = $"an outside-information block '{{{{...}}}}' at {i}";
-                return null;
-            }
-
-            if (c is '{' or '^')
-            {
-                problem = c == '{' ? $"a choice block '{{' at {i}" : $"a capitalisation mark '^' at {i}";
-                return null;
-            }
-
-            if (IsNumberLabel(input, i))
-            {
-                problem = $"a numbered label '#n:' at {i}";
-                return null;
-            }
-
-            // Text: up to a variable, a special character or a label; an escape keeps its backslash and the next character.
-            while (i < input.Length && input[i] != VariableMark && input[i] is not ('{' or '^') && !IsNumberLabel(input, i))
-            {
-                if (input[i] == '\\' && i + 1 < input.Length && IsEscapeChar(input[i + 1]))
-                {
-                    result.Append('\\');
-                    i++;
-                }
-
-                result.Append(input[i]);
-                i++;
-            }
-        }
-
-        problem = null;
-        return TrimExcessSpaces(result.ToString());
     }
 
     /// <summary><c>StringTableMetaLanguage::LoadTokenizer</c>: the parts with each variable's value between two marks.</summary>

@@ -51,11 +51,11 @@ public enum VillaStep
 /// <param name="Stones">The minor stones held (any of the four).</param>
 /// <param name="HalfPending">True when the last hand-in left a first stone at the Agent.</param>
 /// <param name="Timers">The character's quest timers.</param>
-/// <param name="Caves">The stone caves, in the order to try (failed ones left out by the caller).</param>
+/// <param name="Caves">The stone caves, in the order to try (those set aside after a failure left out by the caller).</param>
 /// <param name="StoreItems">The kept finds the storage trip would be asked to put away.</param>
 /// <param name="ReviewFree">The review pack's free slots last published, or -1.</param>
-/// <param name="StorageWalkReady">True when the walk to the house portal is established (<see cref="StorageTripStation.HousePortalWalkEstablished"/>).</param>
-/// <param name="Failed">The steps that failed this run (not called again until the next run).</param>
+/// <param name="StorageWalkReady">True when the owned house's walk to its house portal is established (<see cref="StorageTripStation.WalkEstablished"/>).</param>
+/// <param name="Aside">The steps set aside now after a failure, each with the set-aside in words (the stop name, the minutes until it is weighed again).</param>
 /// <param name="Done">The steps this boundary has run already (each once a boundary, but the fetch: see <paramref name="BoundaryFetches"/>).</param>
 /// <param name="BoundaryFetches">The stone fetches this boundary has started: while the pace is <c>open</c> or <c>behind</c>, one a walkable cave a boundary (the caves' timers are the limit); else one.</param>
 public sealed record VillaInput(
@@ -78,7 +78,7 @@ public sealed record VillaInput(
     int StoreItems,
     long ReviewFree,
     bool StorageWalkReady,
-    IReadOnlySet<VillaStep> Failed,
+    IReadOnlyDictionary<VillaStep, string> Aside,
     IReadOnlySet<VillaStep> Done,
     int BoundaryFetches = 0)
 {
@@ -88,8 +88,14 @@ public sealed record VillaInput(
     /// </summary>
     public long LockpickNotes { get; init; }
 
+    /// <summary>The level the villa's steps start at while no house is owned (<see cref="VillaSchedule.FromLevel"/>; a rig may lower it to drive the schedule on a low character).</summary>
+    public int FromLevel { get; init; } = VillaSchedule.FromLevel;
+
     /// <summary>M6 16 E5a2: what the lockpick step says of the notes it counted or left out (<see cref="Quartermaster.PurseView.CounterSays"/>), or empty.</summary>
     public string LockpickNotesSay { get; init; } = string.Empty;
+
+    /// <summary>Why the storage trip should fetch quest materials from the chests (<see cref="StorageRule.FetchDue"/>'s yes), or null when it need not.</summary>
+    public string? ChestFetch { get; init; }
 }
 
 /// <summary>
@@ -132,7 +138,7 @@ public sealed record VillaCall(VillaStep Step, string Token, string Why, StoneCa
 /// <item>the Crude Lockpick (<see cref="LockpickRule"/>), while no house is owned and none is held: once, before the purchase;</item>
 /// <item>the hand-in at Holtburg's Agent: two stones or more, or one with a half pair at the Agent (<see cref="WritRule.PlanHandIn"/>);</item>
 /// <item>one stone fetch when the pace says so (<see cref="Pace"/>) and a walkable cave is due by its timer (<see cref="WritRule.NextFetch"/>);</item>
-/// <item>the storage trip with a house owned and kept finds held (<c>TODO(villa-house-portal-walk)</c> holds it while the walk is not established).</item>
+/// <item>the storage trip with a house owned and kept finds held, or quest materials seen in a chest (<see cref="VillaInput.ChestFetch"/>; <c>TODO(villa-house-portal-walk)</c> holds it while the owned house's walk is not established).</item>
 /// </list>
 /// Nothing runs while the house status is unread: the caller asks the server first (HouseQuery) and the next boundary reads the answer.
 /// </summary>
@@ -143,6 +149,12 @@ public static class VillaSchedule
 
     /// <summary>How long before the period's end the rent is paid (Lifestone's own: three days, three days of town trips to pay it in).</summary>
     public static readonly TimeSpan RentMargin = TimeSpan.FromDays(3);
+
+    /// <summary>
+    /// The level the villa's steps start at while no house is owned (the owner, 2026-11-24: the villa is not turned on until level 50 at the least, so a fresh climber's first town trips buy no Crude Lockpick and fetch no writ
+    /// stones). A house already owned keeps its rent and storage steps at any level.
+    /// </summary>
+    public const int FromLevel = 50;
 
     /// <summary>The weigh order.</summary>
     public static IReadOnlyList<VillaStep> Order { get; } = [VillaStep.Rent, VillaStep.Purchase, VillaStep.LockpickBuy, VillaStep.WritHandIn, VillaStep.WritFetch, VillaStep.Storage];
@@ -253,12 +265,19 @@ public static class VillaSchedule
             return new(VillaStep.None, "status-unread", unread, null, pace, lines);
         }
 
+        if (input.Level < input.FromLevel && input.Status != HouseOwnership.Owned)
+        {
+            var early = string.Create(CultureInfo.InvariantCulture, $"level {input.Level} is under {input.FromLevel}, the level the villa starts at, and no house is owned: no villa step");
+            lines.Add("villa: weigh all: under-level: " + early);
+            return new(VillaStep.None, "under-level", early, null, pace, lines);
+        }
+
         foreach (var step in Order)
         {
             var name = Name(step);
-            if (input.Failed.Contains(step))
+            if (input.Aside.TryGetValue(step, out var aside))
             {
-                lines.Add($"villa: weigh {name}: failed-this-run: it failed this run and is not called again until the next run");
+                lines.Add($"villa: weigh {name}: set-aside: it failed ({aside})");
                 continue;
             }
 
@@ -279,10 +298,13 @@ public static class VillaSchedule
         return new(VillaStep.None, "nothing-due", "no villa step is due at this boundary", null, pace, lines);
     }
 
-    /// <summary>The storage trip's items: the held, unworn finds that are great-cantrip pieces or kept aside, in pack order.</summary>
-    /// <param name="held">The held items: guid, worn, great-cantrip piece, kept aside.</param>
-    public static IReadOnlyList<uint> StoreList(IEnumerable<(uint Guid, bool Worn, bool GreatPiece, bool KeptAside)> held) =>
-        [.. (held ?? throw new ArgumentNullException(nameof(held))).Where(h => !h.Worn && (h.GreatPiece || h.KeptAside)).Select(h => h.Guid).Distinct()];
+    /// <summary>
+    /// The storage trip's items: the held, unworn finds that are great-cantrip pieces or kept aside, in pack order. A pinned piece or a kept weenie is never one: the villa's chests take it out of her packs as a bank
+    /// does, and a pin or a keep is never banked (docs/autopilot-rules.md, "Pins and keeps").
+    /// </summary>
+    /// <param name="held">The held items: guid, worn, great-cantrip piece, kept aside, and why a pin or a keep holds it back (null when none does).</param>
+    public static IReadOnlyList<uint> StoreList(IEnumerable<(uint Guid, bool Worn, bool GreatPiece, bool KeptAside, string? HeldBack)> held) =>
+        [.. (held ?? throw new ArgumentNullException(nameof(held))).Where(h => !h.Worn && h.HeldBack is null && (h.GreatPiece || h.KeptAside)).Select(h => h.Guid).Distinct()];
 
     /// <summary>The cycle line's villa field: <c>off</c>, or <c>on,&lt;phase&gt;,writs:h/t,stones:n,half:yes|no,pyreals:held/price,per_h:+n|n/a</c> (one token, no spaces).</summary>
     /// <param name="on">The switch and the job: false prints <c>off</c>.</param>
@@ -372,18 +394,19 @@ public static class VillaSchedule
                     return (false, "no-house", "the account owns no house yet", null);
                 }
 
-                if (input.StoreItems == 0)
+                if (input.StoreItems == 0 && input.ChestFetch is null)
                 {
-                    return (false, "nothing-to-store", "no great-cantrip piece or kept-aside find is held off the body", null);
+                    return (false, "nothing-to-store", "no great-cantrip piece or kept-aside find is held off the body, and no quest material is seen in a chest", null);
                 }
 
                 var full = input.ReviewFree == 0 ? "the review pack is full" : input.ReviewFree < 0 ? "the review pack's room is unread" : string.Create(c, $"the review pack has {input.ReviewFree} free");
+                var what = input.StoreItems == 0 ? "quest materials to fetch (" + input.ChestFetch + ")" : string.Create(c, $"{input.StoreItems} finds to store ({full})") + (input.ChestFetch is null ? string.Empty : "; quest materials to fetch (" + input.ChestFetch + ")");
                 if (!input.StorageWalkReady)
                 {
-                    return (false, "walk-missing", string.Create(c, $"{input.StoreItems} finds to store ({full}), but TODO(villa-house-portal-walk): no plan reaches the house portal's room, so the trip would stop at storage:house-portal-walk"), null);
+                    return (false, "walk-missing", what + ", but TODO(villa-house-portal-walk): no plan reaches the owned house's portal room, so the trip would stop at storage:house-portal-walk", null);
                 }
 
-                return (true, input.ReviewFree == 0 ? "review-full" : "town-trip", string.Create(c, $"{input.StoreItems} finds to store at the town trip ({full})"), null);
+                return (true, input.StoreItems == 0 ? "fetch" : input.ReviewFree == 0 ? "review-full" : "town-trip", what + " at the town trip", null);
             }
 
             default:
@@ -476,6 +499,15 @@ public static class VillaStations
     /// <summary>The storage trip's argument: the items, hex guids separated by commas.</summary>
     public const string ItemsArgument = "items";
 
+    /// <summary>The storage trip's argument: the quest materials she keeps (<see cref="QuestMaterials.Text"/>).</summary>
+    public const string MaterialsArgument = "quest-materials";
+
+    /// <summary>The storage trip's argument: <c>yes</c> when it is asked to fetch quest materials.</summary>
+    public const string FetchArgument = "fetch";
+
+    /// <summary>The storage trip's argument: the pieces an order takes out of the chests, hex guids separated by commas.</summary>
+    public const string TakeArgument = "take";
+
     /// <summary>The seconds a villa station is expected to take (the purchase's walk of about 2.5 km from Holtburg each way is the longest; the quest station's errand's own figure).</summary>
     public const double ExpectedSeconds = 900;
 
@@ -484,7 +516,10 @@ public static class VillaStations
     /// <param name="halfPending">The hand-in's half pair.</param>
     /// <param name="items">The storage trip's items.</param>
     /// <param name="opensAt">The purchase's opening (null: <see cref="VillaFacts.ClimberAccountOpensVillas"/>).</param>
-    public static StationSpec Spec(VillaStep step, bool halfPending = false, IReadOnlyList<uint>? items = null, DateTimeOffset? opensAt = null)
+    /// <param name="materials">The storage trip's quest materials (null: none).</param>
+    /// <param name="fetch">True when the storage trip is asked to fetch them.</param>
+    /// <param name="take">The pieces an order takes out of the chests (null: none).</param>
+    public static StationSpec Spec(VillaStep step, bool halfPending = false, IReadOnlyList<uint>? items = null, DateTimeOffset? opensAt = null, QuestMaterials? materials = null, bool fetch = false, IReadOnlyList<uint>? take = null)
     {
         var args = new Dictionary<string, string>(StringComparer.Ordinal) { [StepArgument] = VillaSchedule.Name(step) };
         switch (step)
@@ -500,6 +535,21 @@ public static class VillaStations
                 break;
             case VillaStep.Storage:
                 args[ItemsArgument] = string.Join(',', (items ?? []).Select(g => g.ToString("X8", CultureInfo.InvariantCulture)));
+                if (materials is { Count: > 0 })
+                {
+                    args[MaterialsArgument] = materials.Text();
+                }
+
+                if (fetch)
+                {
+                    args[FetchArgument] = "yes";
+                }
+
+                if (take is { Count: > 0 })
+                {
+                    args[TakeArgument] = string.Join(',', take.Select(g => g.ToString("X8", CultureInfo.InvariantCulture)));
+                }
+
                 break;
             case VillaStep.WritFetch or VillaStep.None:
                 throw new ArgumentException($"the villa step {VillaSchedule.Name(step)} has no villa station", nameof(step));
@@ -519,14 +569,20 @@ public static class VillaStations
             WritHandInStation.StationName => new WritHandInStation(spec.Arguments.TryGetValue(HalfPendingArgument, out var half) && half == "yes"),
             LockpickBuyStation.StationName => new LockpickBuyStation(),
             VillaPurchaseStation.StationName => new VillaPurchaseStation(VillaFacts.Block1401, spec.Arguments.TryGetValue(OpensAtArgument, out var at) ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : VillaFacts.ClimberAccountOpensVillas),
-            StorageTripStation.StationName => new StorageTripStation(Items(spec)),
+            StorageTripStation.StationName => new StorageTripStation(
+                Items(spec),
+                materials: QuestMaterials.Parse(spec.Arguments.GetValueOrDefault(MaterialsArgument)),
+                fetch: spec.Arguments.GetValueOrDefault(FetchArgument) == "yes",
+                take: Guids(spec, TakeArgument)),
             RentStation.StationName => new RentStation(TimeSpan.FromHours(spec.Arguments.TryGetValue(MarginHoursArgument, out var h) ? double.Parse(h, CultureInfo.InvariantCulture) : VillaSchedule.RentMargin.TotalHours)),
             _ => throw new NotSupportedException($"TODO(villa-station-step): the villa station has no step '{step}' (station '{spec.Name}')"),
         };
     }
 
-    private static List<uint> Items(StationSpec spec) =>
-        spec.Arguments.TryGetValue(ItemsArgument, out var items) && items.Length > 0
+    private static List<uint> Items(StationSpec spec) => Guids(spec, ItemsArgument);
+
+    private static List<uint> Guids(StationSpec spec, string argument) =>
+        spec.Arguments.TryGetValue(argument, out var items) && items.Length > 0
             ? [.. items.Split(',').Select(g => uint.Parse(g, NumberStyles.HexNumber, CultureInfo.InvariantCulture))]
             : [];
 }

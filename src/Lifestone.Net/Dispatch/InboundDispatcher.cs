@@ -23,6 +23,9 @@ namespace Lifestone.Net.Dispatch;
 /// <para>M5 6 w1 adds the game events 0x0274 and 0x0276 (the confirmation dialog) and 0x0021, 0x0029 and 0x0295 (the login notices), and the
 /// property updates GM 0x02D0, 0x02D1, 0x02D2, 0x02D4, 0x02D6, 0x02D7, 0x02D8, 0x02D9 and 0x02DB (<c>OnConfirmationRequest</c> ...
 /// <c>OnPrivatePosition</c>). GM 0x02D3 and 0x02D5 are named in <see cref="MessageOpcodes"/> and still arrive unknown: ACE never sends them.</para>
+/// <para>The quest page (slice e1) adds the game events 0x0314 SendClientContractTrackerTable and 0x0315 SendClientContractTracker (<c>OnContractTrackerTable</c>,
+/// <c>OnContractTracker</c>).</para>
+/// <para>The retail-gap slice S09 adds the game event 0x01A8 MagicRemoveSpell (<c>OnMagicRemoveSpell</c>).</para>
 /// <para>A message is decoded only when its parser read every byte (<see cref="MessageCodec"/>): a truncated message,
 /// one with trailing bytes, or an opcode-only signal that carries a body is malformed, with a reason naming the message
 /// (for a game event, the envelope's opcode and the event type).</para>
@@ -465,6 +468,15 @@ public static class InboundDispatcher
 
                 return Malformed(context, opcode, body, handler, "EA60 AdminEnvirons: not exactly one u32 environ id");
 
+            case MessageOpcodes.TurbineChat:
+                if (TurbineChatCodec.TryParse(body, out var turbineChat))
+                {
+                    handler.OnTurbineChat(context, turbineChat!);
+                    return Decoded(opcode);
+                }
+
+                return Malformed(context, opcode, body, handler, "F7DE TurbineChat: not an event or a response blob that fits the message");
+
             default:
                 handler.OnUnknown(context, opcode, body);
                 return new DispatchResult(DispatchOutcome.Unknown, opcode);
@@ -697,6 +709,15 @@ public static class InboundDispatcher
 
                 return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x02C1 MagicUpdateSpell: not exactly a u16 spell and a u16 layer");
 
+            case GameEventTypes.MagicRemoveSpell: // retail gap S09
+                if (MagicCodecs.TryParseRemoveSpell(body, out var magicRemoveSpell))
+                {
+                    handler.OnMagicRemoveSpell(context, header, magicRemoveSpell);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x01A8 MagicRemoveSpell: not exactly a u16 spell and a u16 layer");
+
             case GameEventTypes.MagicUpdateEnchantment:
                 if (MagicCodecs.TryParseUpdateEnchantment(body, out var magicUpdateEnchantment))
                 {
@@ -798,6 +819,33 @@ public static class InboundDispatcher
 
                 return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0295 SetTurbineChatChannels: not exactly ten u32");
 
+            case GameEventTypes.ChannelBroadcast:
+                if (ChatEventCodecs.TryParseChannelBroadcast(body, out var channelBroadcast))
+                {
+                    handler.OnChannelBroadcast(context, header, channelBroadcast!);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0147 ChannelBroadcast: not exactly a u32 and two String16L");
+
+            case GameEventTypes.QueryAgeResponse:
+                if (ChatEventCodecs.TryParseQueryAgeResponse(body, out var ageResponse))
+                {
+                    handler.OnQueryAgeResponse(context, header, ageResponse!);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x01C3 QueryAgeResponse: not exactly two String16L");
+
+            case GameEventTypes.SetSquelchDb:
+                if (ChatEventCodecs.TryParseSquelchDb(body, out var squelchDb))
+                {
+                    handler.OnSetSquelchDb(context, header, squelchDb!);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x01F4 SetSquelchDB: not two hash tables and a SquelchInfo within the bounds");
+
             case GameEventTypes.CharacterTitle:
                 if (GameEventCodecs.TryParseCharacterTitle(body, out var characterTitle))
                 {
@@ -807,6 +855,15 @@ public static class InboundDispatcher
 
                 return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0029 CharacterTitle: not exactly a u32 marker, a u32 title, a count and that many u32");
 
+            case GameEventTypes.AddOrSetCharacterTitle: // retail-gap S15
+                if (TitleCodecs.TryParseAddOrSetCharacterTitle(body, out var addOrSetTitle, out var addOrSetTitleReason))
+                {
+                    handler.OnAddOrSetCharacterTitle(context, header, addOrSetTitle);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x002B AddOrSetCharacterTitle: " + addOrSetTitleReason);
+
             case GameEventTypes.FriendsListUpdate:
                 if (GameEventCodecs.TryParseFriendsListUpdate(body, out var friendsList))
                 {
@@ -815,6 +872,76 @@ public static class InboundDispatcher
                 }
 
                 return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0021 FriendsListUpdate: not a count of friends and an update type");
+
+            // Retail-gap S07 (allegiance): the allegiance events.
+
+            case GameEventTypes.AllegianceUpdate:
+                if (AllegianceCodecs.TryParseAllegianceUpdate(body, out var allegianceUpdate, out var allegianceUpdateReason))
+                {
+                    handler.OnAllegianceUpdate(context, header, allegianceUpdate);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0020 AllegianceUpdate: " + allegianceUpdateReason);
+
+            case GameEventTypes.AllegianceUpdateAborted:
+                if (AllegianceCodecs.TryParseUpdateAborted(body, out var allegianceAborted))
+                {
+                    handler.OnAllegianceUpdateAborted(context, header, allegianceAborted);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0003 AllegianceUpdateAborted: not exactly one u32 error");
+
+            case GameEventTypes.AllegianceUpdateDone:
+                if (AllegianceCodecs.TryParseUpdateDone(body, out var allegianceDone))
+                {
+                    handler.OnAllegianceUpdateDone(context, header, allegianceDone);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x01C8 AllegianceAllegianceUpdateDone: not exactly one u32 error");
+
+            case GameEventTypes.AllegianceLoginNotification:
+                if (AllegianceCodecs.TryParseLoginNotification(body, out var allegianceLogin))
+                {
+                    handler.OnAllegianceLoginNotification(context, header, allegianceLogin);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x027A AllegianceLoginNotificationEvent: not exactly two u32");
+
+            case GameEventTypes.AllegianceInfoResponse:
+                if (AllegianceCodecs.TryParseAllegianceInfoResponse(body, out var allegianceInfo, out var allegianceInfoReason))
+                {
+                    handler.OnAllegianceInfoResponse(context, header, allegianceInfo);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x027C AllegianceInfoResponse: " + allegianceInfoReason);
+
+            // The support pages: the link page's ping answer and the portal storm (docs/retail-ui.md section 23.23).
+
+            case GameEventTypes.PingResponse:
+                if (SupportEventCodecs.TryParsePingResponse(body))
+                {
+                    handler.OnPingResponse(context, header);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x01EA PingResponse: carries a payload");
+
+            case GameEventTypes.PortalStormBrewing:
+            case GameEventTypes.PortalStormImminent:
+            case GameEventTypes.PortalStorm:
+            case GameEventTypes.PortalStormSubsided:
+                if (SupportEventCodecs.TryParsePortalStorm(header.EventType, body, out var portalStorm))
+                {
+                    handler.OnPortalStorm(context, header, portalStorm);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, $"F7B0 GameEvent 0x{header.EventType:X4} portal storm: not one f32 extent (0x02C9, 0x02CA) or not empty (0x02CB, 0x02CC)");
 
             // M6 villa: the housing events.
 
@@ -844,6 +971,15 @@ public static class InboundDispatcher
                 }
 
                 return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0226 HouseStatus: not exactly one u32 notice");
+
+            case GameEventTypes.StartBarber:
+                if (BarberCodecs.TryParseStartBarber(body, out var startBarber, out var startBarberReason))
+                {
+                    handler.OnStartBarber(context, header, startBarber);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0075 StartBarber: " + startBarberReason);
 
             case GameEventTypes.UpdateRentTime:
                 if (HouseCodecs.TryParseUpdateRentTime(body, out var rentTime))
@@ -889,6 +1025,289 @@ public static class InboundDispatcher
                 }
 
                 return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0271 AvailableHouses: " + availableHousesReason);
+
+            // Retail-gap S12: the books page's answers (BookCodecs).
+
+            case GameEventTypes.BookDataResponse:
+                if (BookCodecs.TryParseBookData(body, out var bookData, out var bookDataReason))
+                {
+                    handler.OnBookData(context, header, bookData);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x00B4 BookDataResponse: " + bookDataReason);
+
+            case GameEventTypes.BookModifyPageResponse:
+                if (BookCodecs.TryParsePageAnswer(body, out var bookModify, out var bookModifyReason))
+                {
+                    handler.OnBookModifyPageResponse(context, header, bookModify);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x00B5 BookModifyPageResponse: " + bookModifyReason);
+
+            case GameEventTypes.BookAddPageResponse:
+                if (BookCodecs.TryParsePageAnswer(body, out var bookAdd, out var bookAddReason))
+                {
+                    handler.OnBookAddPageResponse(context, header, bookAdd);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x00B6 BookAddPageResponse: " + bookAddReason);
+
+            case GameEventTypes.BookDeletePageResponse:
+                if (BookCodecs.TryParsePageAnswer(body, out var bookDelete, out var bookDeleteReason))
+                {
+                    handler.OnBookDeletePageResponse(context, header, bookDelete);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x00B7 BookDeletePageResponse: " + bookDeleteReason);
+
+            case GameEventTypes.BookPageDataResponse:
+                if (BookCodecs.TryParseBookPageData(body, out var bookPage, out var bookPageReason))
+                {
+                    handler.OnBookPageData(context, header, bookPage);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x00B8 BookPageDataResponse: " + bookPageReason);
+
+            // Chess (the mini-game page): the six game events (docs/protocol.md section 5.9).
+
+            case GameEventTypes.JoinGameResponse:
+                if (ChessCodecs.TryParseJoinGameResponse(body, out var chessJoin, out var chessJoinReason))
+                {
+                    handler.OnChessJoinResponse(context, header, chessJoin);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0281 JoinGameResponse: " + chessJoinReason);
+
+            case GameEventTypes.StartGame:
+                if (ChessCodecs.TryParseStartGame(body, out var chessStart, out var chessStartReason))
+                {
+                    handler.OnChessStartGame(context, header, chessStart);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0282 StartGame: " + chessStartReason);
+
+            case GameEventTypes.MoveResponse:
+                if (ChessCodecs.TryParseMoveResponse(body, out var chessMove, out var chessMoveReason))
+                {
+                    handler.OnChessMoveResponse(context, header, chessMove);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0283 MoveResponse: " + chessMoveReason);
+
+            case GameEventTypes.OpponentTurn:
+                if (ChessCodecs.TryParseOpponentTurn(body, out var chessTurn, out var chessTurnReason))
+                {
+                    handler.OnChessOpponentTurn(context, header, chessTurn);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0284 OpponentTurn: " + chessTurnReason);
+
+            case GameEventTypes.OpponentStalemateState:
+                if (ChessCodecs.TryParseOpponentStalemate(body, out var chessStalemate, out var chessStalemateReason))
+                {
+                    handler.OnChessOpponentStalemate(context, header, chessStalemate);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0285 OpponentStalemateState: " + chessStalemateReason);
+
+            case GameEventTypes.GameOver:
+                if (ChessCodecs.TryParseGameOver(body, out var chessOver, out var chessOverReason))
+                {
+                    handler.OnChessGameOver(context, header, chessOver);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x028C GameOver: " + chessOverReason);
+
+            // Quest page e1: the contract trackers.
+
+            case GameEventTypes.SendClientContractTrackerTable:
+                if (ContractCodecs.TryParseTrackerTable(body, out var contractTable, out var contractTableReason))
+                {
+                    handler.OnContractTrackerTable(context, header, contractTable);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0314 SendClientContractTrackerTable: " + contractTableReason);
+
+            case GameEventTypes.SendClientContractTracker:
+                if (ContractCodecs.TryParseTracker(body, out var contractTracker, out var contractTrackerReason))
+                {
+                    handler.OnContractTracker(context, header, contractTracker);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0315 SendClientContractTracker: " + contractTrackerReason);
+
+            // Retail-gap S08: the fellowship (docs/protocol.md section 5.8).
+
+            case GameEventTypes.FellowshipFullUpdate:
+                if (SocialCodecs.TryParseFullUpdate(body, out var fellowshipFull, out var fellowshipFullReason))
+                {
+                    handler.OnFellowshipFullUpdate(context, header, fellowshipFull);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x02BE FellowshipFullUpdate: " + fellowshipFullReason);
+
+            case GameEventTypes.FellowshipUpdateFellow:
+                if (SocialCodecs.TryParseUpdateFellow(body, out var fellowUpdate, out var fellowUpdateReason))
+                {
+                    handler.OnFellowshipUpdateFellow(context, header, fellowUpdate);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x02C0 FellowshipUpdateFellow: " + fellowUpdateReason);
+
+            case GameEventTypes.FellowshipDisband:
+                if (SocialCodecs.TryParseEmpty(body, out var disbandReason))
+                {
+                    handler.OnFellowshipDisband(context, header);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x02BF FellowshipDisband: " + disbandReason);
+
+            case GameEventTypes.FellowshipQuit:
+                if (SocialCodecs.TryParseMember(body, out var fellowQuit, out var fellowQuitReason))
+                {
+                    handler.OnFellowshipQuit(context, header, fellowQuit);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x00A3 FellowshipQuit: " + fellowQuitReason);
+
+            case GameEventTypes.FellowshipDismiss:
+                if (SocialCodecs.TryParseMember(body, out var fellowDismiss, out var fellowDismissReason))
+                {
+                    handler.OnFellowshipDismiss(context, header, fellowDismiss);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x00A4 FellowshipDismiss: " + fellowDismissReason);
+
+            case GameEventTypes.FellowshipFellowUpdateDone:
+            case GameEventTypes.FellowshipFellowStatsDone:
+                if (SocialCodecs.TryParseUpdateDone(body, out _, out var updateDoneReason))
+                {
+                    handler.OnFellowshipUpdateDone(context, header, header.EventType);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, (header.EventType == GameEventTypes.FellowshipFellowUpdateDone ? "F7B0 GameEvent 0x01C9 FellowUpdateDone: " : "F7B0 GameEvent 0x01CA FellowStatsDone: ") + updateDoneReason);
+
+            // The salvage window's result.
+
+            case GameEventTypes.SalvageOperationsResult:
+                if (SalvageCodecs.TryParseSalvageResults(body, out var salvageResults, out var salvageReason))
+                {
+                    handler.OnSalvageResults(context, header, salvageResults);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x02B4 SalvageOperationsResult: " + salvageReason);
+
+            // Secure trade.
+
+            case GameEventTypes.RegisterTrade:
+                if (TradeCodecs.TryParseRegisterTrade(body, out var registerTrade, out var registerTradeReason))
+                {
+                    handler.OnRegisterTrade(context, header, registerTrade);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x01FD RegisterTrade: " + registerTradeReason);
+
+            case GameEventTypes.OpenTrade:
+                if (TradeCodecs.TryParseSource(body, out var tradeOpenTrade, out var tradeOpenTradeReason))
+                {
+                    handler.OnOpenTrade(context, header, tradeOpenTrade);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x01FE OpenTrade: " + tradeOpenTradeReason);
+
+            case GameEventTypes.CloseTrade:
+                if (TradeCodecs.TryParseCloseTrade(body, out var closeTrade, out var closeTradeReason))
+                {
+                    handler.OnCloseTrade(context, header, closeTrade);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x01FF CloseTrade: " + closeTradeReason);
+
+            case GameEventTypes.AddToTrade:
+                if (TradeCodecs.TryParseAddToTrade(body, out var addToTrade, out var addToTradeReason))
+                {
+                    handler.OnAddToTrade(context, header, addToTrade);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0200 AddToTrade: " + addToTradeReason);
+
+            case GameEventTypes.RemoveFromTrade:
+                if (TradeCodecs.TryParseRemoveFromTrade(body, out var removeFromTrade, out var removeFromTradeReason))
+                {
+                    handler.OnRemoveFromTrade(context, header, removeFromTrade);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0201 RemoveFromTrade: " + removeFromTradeReason);
+
+            case GameEventTypes.AcceptTrade:
+                if (TradeCodecs.TryParseSource(body, out var tradeAcceptTrade, out var tradeAcceptTradeReason))
+                {
+                    handler.OnAcceptTrade(context, header, tradeAcceptTrade);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0202 AcceptTrade: " + tradeAcceptTradeReason);
+
+            case GameEventTypes.DeclineTrade:
+                if (TradeCodecs.TryParseSource(body, out var tradeDeclineTrade, out var tradeDeclineTradeReason))
+                {
+                    handler.OnDeclineTrade(context, header, tradeDeclineTrade);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0203 DeclineTrade: " + tradeDeclineTradeReason);
+
+            case GameEventTypes.ResetTrade:
+                if (TradeCodecs.TryParseSource(body, out var tradeResetTrade, out var tradeResetTradeReason))
+                {
+                    handler.OnResetTrade(context, header, tradeResetTrade);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0205 ResetTrade: " + tradeResetTradeReason);
+
+            case GameEventTypes.TradeFailure:
+                if (TradeCodecs.TryParseTradeFailure(body, out var tradeFailure, out var tradeFailureReason))
+                {
+                    handler.OnTradeFailure(context, header, tradeFailure);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0207 TradeFailure: " + tradeFailureReason);
+
+            case GameEventTypes.ClearTradeAcceptance:
+                if (TradeCodecs.TryParseEmpty(body, out var clearAcceptanceReason))
+                {
+                    handler.OnClearTradeAcceptance(context, header);
+                    return DecodedEvent(header);
+                }
+
+                return MalformedEvent(context, body, header, handler, "F7B0 GameEvent 0x0208 ClearTradeAcceptance: " + clearAcceptanceReason);
 
             default:
                 handler.OnGameEvent(context, header, body[GameEventEnvelope.HeaderSize..]);

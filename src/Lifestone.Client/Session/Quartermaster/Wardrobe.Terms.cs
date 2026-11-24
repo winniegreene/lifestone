@@ -77,7 +77,7 @@ public sealed partial class Wardrobe
 
     /// <summary>
     /// M6 16 Q10d, moved here by Q10c: for the wear pick's burden term, whether a worn piece stays in her pack once it is taken off: the sale verdict (<see cref="SaleVerdict.Of"/>, read-only) keeps it before the table is
-    /// reached (a kept-aside match, a quest piece, a review or noted piece, rotation gear, a leather-set piece, a caster her gear rules need). The table's own rows are not asked: a worn piece reads <c>gear-worn</c> there
+    /// reached (a weenie a standing keep names, a kept-aside match, a quest piece, a review or noted piece, rotation gear, a leather-set piece, a caster her gear rules need). The table's own rows are not asked: a worn piece reads <c>gear-worn</c> there
     /// whatever it would be off. Asking changes nothing she holds.
     /// </summary>
     /// <param name="makeBook">The verdict's context, made at the first ask.</param>
@@ -85,7 +85,7 @@ public sealed partial class Wardrobe
     {
         SaleContext? book = null;
         return piece => _state.Objects.TryGet(piece.Guid, out var o)
-            && SaleVerdict.Of(piece.Guid, o, false, book ??= makeBook()).Step is SaleStep.KeptAside or SaleStep.Rotation or SaleStep.Leather or SaleStep.StoneKept;
+            && SaleVerdict.Of(piece.Guid, o, false, book ??= makeBook()).Step is SaleStep.OrderKept or SaleStep.KeptAside or SaleStep.Rotation or SaleStep.Leather or SaleStep.StoneKept;
     }
 
     /// <summary>

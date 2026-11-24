@@ -8,7 +8,13 @@ namespace Lifestone.Client.Session.Housing;
 /// <param name="Name">The name the server sends.</param>
 /// <param name="Cell">The stored cell.</param>
 /// <param name="Point">The landblock-local point.</param>
-public readonly record struct PlacedThing(uint Guid, uint Wcid, string Name, uint Cell, Vector3 Point);
+/// <param name="Generated">
+/// M6 sprint (<c>m6-villa-agent-class</c>, docs/session.md section 148): true for a generator's child. Its landblock_instance_link row names a generator as its parent, and ACE makes a generator's links into generator profiles
+/// (<c>WorldObject.ActivateLinks</c> calls <c>AddGeneratorLinks</c> for a generator, WorldObject_Links.cs 20-27 and WorldObject_Generators.cs 589-625 @95ef426d); a profile spawns it with a new dynamic guid
+/// (GeneratorProfile.cs 252, <c>WorldObjectFactory.CreateNewWorldObject</c>, WorldObjectFactory.cs 353-355 and 369). So <see cref="Guid"/> is never sent: the step finds it by <see cref="Wcid"/> near <see cref="Point"/>.
+/// A house's links (its guardian, its portal, its chests) are not a generator's: they keep their landblock_instance guids (ActivateLinks' own path, <c>new ObjectGuid(link.Guid)</c>, WorldObject_Links.cs 38).
+/// </param>
+public readonly record struct PlacedThing(uint Guid, uint Wcid, string Name, uint Cell, Vector3 Point, bool Generated = false);
 
 /// <summary>A point a step arrives at (a portal's destination row).</summary>
 /// <param name="Cell">The cell.</param>
@@ -25,7 +31,11 @@ public readonly record struct HousePoint(uint Cell, Vector3 Point);
 /// <param name="HousePortal">The house portal inside the dwelling (into the basement).</param>
 /// <param name="BasementArrival">Where the house portal lands (the house's <c>house_portal</c> row in the basement's landblock).</param>
 /// <param name="Chests">The basement's storage chests (wcid 9687), the basement house object's linked children.</param>
-public sealed record VillaHouse(uint HouseId, PlacedThing House, PlacedThing Guardian, PlacedThing HousePortal, HousePoint BasementArrival, IReadOnlyList<PlacedThing> Chests);
+/// <param name="PortalWalkTodo">
+/// The named TODO of a walk from the guardian to the house portal that no plan reaches on the dats (<c>TownNetworkWalkDatTests.Villa</c> pins it), or null when the walk is planned and confirmed there: the storage trip runs only
+/// for a house with null (<see cref="StorageTripStation.WalkEstablished"/>).
+/// </param>
+public sealed record VillaHouse(uint HouseId, PlacedThing House, PlacedThing Guardian, PlacedThing HousePortal, HousePoint BasementArrival, IReadOnlyList<PlacedThing> Chests, string? PortalWalkTodo = null);
 
 /// <summary>A dwelling's price: the guardian's buy rows (create-list destination 16).</summary>
 /// <param name="Pyreals">The money line (pyreals; trade notes pay it too).</param>
@@ -101,8 +111,10 @@ public static class VillaFacts
     public const int ChestPacks = 1;
 
     /// <summary>
-    /// The block slumlordvilla1401-1440 (40 villas), the two houses of its nearest landblock 0x9DAF (about 2.5 km WSW of Holtburg): housevilla1425 (house id 1425) and housevilla1426 (1426), each with its basement
-    /// (0x038B and 0x038C) and two storage chests. The other 38 are not listed yet (<c>TODO(villa-more-houses)</c>: a purchase that finds both owned stops by that name).
+    /// The block slumlordvilla1401-1440 (40 villas), three of its houses in the purchase's order. First housevilla1423 at Mire Hill (0xCB64, by the Town Network, Sawato and the Mire Hill Portal: the travel file's
+    /// <c>network-to-sawato</c> and <c>sawato-to-mire-hill</c>). All 570 villas are one building, and the survey of every villa through the leg planner ranks 1423 first: its walk to the house portal plans (74.9 m), and it
+    /// stands 346.1 m from the Incunabula Vault's entrance (cache/m6/villa/survey/survey.md). Then the two of landblock 0x9DAF, about 2.5 km WSW of Holtburg: housevilla1426, and housevilla1425, whose walk to the house portal
+    /// no plan reaches. Each has its basement and two storage chests. The other 37 are not listed (<c>TODO(villa-more-houses)</c>: a purchase that finds all three owned stops by that name).
     /// </summary>
     public static VillaBlock Block1401 { get; } = new(
         "slumlordvilla1401-1440",
@@ -112,14 +124,14 @@ public static class VillaFacts
         MinLevel,
         [
             new VillaHouse(
-                1425,
-                new PlacedThing(0x79DAF038, 13049, "Villa", 0x9DAF0112, new Vector3(115.626f, 138.524f, 144.005f)),
-                new PlacedThing(0x79DAF037, VillaGuardianWcid, "Villa", 0x9DAF0000, new Vector3(97.4746f, 135.875f, 144.005f)),
-                new PlacedThing(0x79DAF039, 11730, "House Portal", 0x9DAF0118, new Vector3(105.399f, 134.327f, 139.205f)),
-                new HousePoint(0x038B011F, new Vector3(20f, -50f, -5.995f)),
+                1423,
+                new PlacedThing(0x7CB64052, 13047, "Villa", 0xCB640127, new Vector3(39.4607f, 36.9193f, 8.005f)),
+                new PlacedThing(0x7CB64058, VillaGuardianWcid, "Villa", 0xCB640000, new Vector3(47.453f, 42.1666f, 8.005f)),
+                new PlacedThing(0x7CB64056, 11730, "House Portal", 0xCB640137, new Vector3(35.6446f, 45.3793f, 3.205f)),
+                new HousePoint(0x0389011F, new Vector3(20f, -50f, -5.995f)),
                 [
-                    new PlacedThing(0x7038B000, StorageWcid, "Storage", 0x038B0100, new Vector3(0.023f, -43.404f, -5.995f)),
-                    new PlacedThing(0x7038B001, StorageWcid, "Storage", 0x038B0100, new Vector3(-3.608f, -39.98f, -5.995f)),
+                    new PlacedThing(0x70389000, StorageWcid, "Storage", 0x03890100, new Vector3(0.023f, -43.404f, -5.995f)),
+                    new PlacedThing(0x70389001, StorageWcid, "Storage", 0x03890100, new Vector3(-3.608f, -39.98f, -5.995f)),
                 ]),
             new VillaHouse(
                 1426,
@@ -131,6 +143,17 @@ public static class VillaFacts
                     new PlacedThing(0x7038C000, StorageWcid, "Storage", 0x038C0100, new Vector3(0.023f, -43.404f, -5.995f)),
                     new PlacedThing(0x7038C001, StorageWcid, "Storage", 0x038C0100, new Vector3(-3.608f, -39.98f, -5.995f)),
                 ]),
+            new VillaHouse(
+                1425,
+                new PlacedThing(0x79DAF038, 13049, "Villa", 0x9DAF0112, new Vector3(115.626f, 138.524f, 144.005f)),
+                new PlacedThing(0x79DAF037, VillaGuardianWcid, "Villa", 0x9DAF0000, new Vector3(97.4746f, 135.875f, 144.005f)),
+                new PlacedThing(0x79DAF039, 11730, "House Portal", 0x9DAF0118, new Vector3(105.399f, 134.327f, 139.205f)),
+                new HousePoint(0x038B011F, new Vector3(20f, -50f, -5.995f)),
+                [
+                    new PlacedThing(0x7038B000, StorageWcid, "Storage", 0x038B0100, new Vector3(0.023f, -43.404f, -5.995f)),
+                    new PlacedThing(0x7038B001, StorageWcid, "Storage", 0x038B0100, new Vector3(-3.608f, -39.98f, -5.995f)),
+                ],
+                "TODO(villa-house-portal-walk): from the guardian the plan finds no path into the portal's room 0x9DAF0118, a floor 4.8 m under the guardian's"),
         ]);
 
     /// <summary>The house of <paramref name="block"/> whose guardian is <paramref name="guardian"/>, or null.</summary>
@@ -170,7 +193,10 @@ public static class LockpickFacts
 /// <param name="StoneWcid">The stone's weenie.</param>
 /// <param name="StoneName">The stone's name.</param>
 /// <param name="QuestRow">The stone's Quest string (the pick-up timer: one hour, max solves -1).</param>
-/// <param name="StoneGuid">The stone's landblock_instance guid (a 25 s item generator's child).</param>
+/// <param name="StoneGuid">
+/// The stone's landblock_instance guid. Each is a generator's child (landblock_instance_link: 0x7A66C010, 0x7BA60023, 0x7BDB400A and 0x7DD3400C, weenie 5085 <c>linkitemgen25seconds</c>; read-only SELECT, 2026-11-21), so the live
+/// stone has a dynamic guid (<see cref="PlacedThing.Generated"/>'s rule) and no step looks it up by this guid: the quest station finds it by its weenie class (<c>QuestStepLeg.NearestFloor</c>).
+/// </param>
 /// <param name="StoneCell">The stone's cell.</param>
 /// <param name="StonePoint">The stone's point.</param>
 /// <param name="DropEdge">The travel edge (travel-routes.json) whose destination the run to the stone starts from.</param>
@@ -195,8 +221,13 @@ public static class WritFacts
     /// <summary>The Agent's Tell on the second stone: the quest cannot be solved again, so the QuestFailure set (category 13) gives one Writ of Refuge, Tells this line and erases <c>MinorStoneWrit</c>.</summary>
     public const string WritLine = "Here, take this as a reward.";
 
-    /// <summary>Holtburg's Agent of the Arcanum (landblock_instance guid 0x7A9B4038, cell 0xA9B40172, 82.0 m east of the lifestone 0x7A9B404F at (81.330, 11.797), bearing 94 degrees, the same landblock).</summary>
-    public static PlacedThing HoltburgAgent { get; } = new(0x7A9B4038, AgentWcid, "Agent of the Arcanum", 0xA9B40172, new Vector3(163.152f, 5.80392f, 94.005f));
+    /// <summary>
+    /// Holtburg's Agent of the Arcanum (landblock_instance 0x7A9B4038, cell 0xA9B40172, 82.0 m east of the lifestone 0x7A9B404F at (81.330, 11.797), bearing 94 degrees, the same landblock). He is a generator's child
+    /// (<see cref="PlacedThing.Generated"/>): landblock_instance_link makes 0x7A9B4038 the child of 0x7A9B4052, weenie 7923 <c>linkmonstergen3minutes</c> (its generator row: delay 180 s, init 1, max 1, where 4 Specific, so he
+    /// stands at this point), read-only SELECTs on ace_world, 2026-11-21. The server sends him with a dynamic guid (runs 8 to 11: 0x800095FF, 0x8000A3D4, 0x8000C688, 0x80003ECD), and the hand-in finds him by his weenie class.
+    /// The sign 0x7A9B403B beside him, named "Agent of the Arcanum " (weenie 12304 <c>arcanumagentsign</c>), is another weenie and is never taken for him.
+    /// </summary>
+    public static PlacedThing HoltburgAgent { get; } = new(0x7A9B4038, AgentWcid, "Agent of the Arcanum", 0xA9B40172, new Vector3(163.152f, 5.80392f, 94.005f), Generated: true);
 
     /// <summary>
     /// The four caves, the nearest run first from Holtburg's lifestone (the Shivering Stone's portal stands in Holtburg's place; the Stinging Stone's is the Facility Hub's; Smoldering and Sparking are two hops past the Network).

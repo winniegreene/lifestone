@@ -436,6 +436,63 @@ public sealed class CycleLoad
         (_incomingSum, _incomingSamples) = (0, 0);
         (_floorRead, _floor, _lowest, _lowestMax, _floorAtLowest, _breached, _breachHealth, _breachFloor, RacesLost) = (false, 0u, uint.MaxValue, 0u, 0u, false, 0u, 0u, 0);
         RampEndClock = clock + (settings.Minutes * 60);
+        CorpsesPlanned = 0;
+    }
+
+    /// <summary>The corpses the fight's loot step planned this cycle (<see cref="NoteCorpse"/>): the cycle's own corpse rate.</summary>
+    public int CorpsesPlanned { get; private set; }
+
+    /// <summary>Notes one corpse planned by the loot step.</summary>
+    public void NoteCorpse() => CorpsesPlanned++;
+
+    /// <summary>The fewest corpses, and the fewest seconds, before the cycle's corpse rate is read for the loot table's floor: Lifestone's own bounds, so a first lucky minute does not set the rate.</summary>
+    public const int TableFloorMinCorpses = 10;
+
+    /// <inheritdoc cref="TableFloorMinCorpses"/>
+    public const double TableFloorMinSeconds = 300;
+
+    /// <summary>
+    /// The loot table's floor now (<see cref="LootTable.FloorFor"/>): the room is the line at the ramp's end (<see cref="LineAt"/> then: the top on a comfortable ground, else the base line) less the burden now, and the main pack's free
+    /// slots; the corpses left are the cycle's own rate so far times the seconds to the ramp's end (the hour, or the buff bot's trip when it comes first). Null with why when the cycle has not begun, its rate is not read yet, or the ramp
+    /// has ended.
+    /// </summary>
+    /// <param name="table">The ground's table.</param>
+    /// <param name="clock">The session clock.</param>
+    /// <param name="burden">The burden now.</param>
+    /// <param name="capacity">The capacity now.</param>
+    /// <param name="freeSlots">The main pack's free slots now.</param>
+    /// <param name="basePercent">The loot's own line (its thresholds').</param>
+    /// <param name="hasJumps">True when the ground's walk takes a running jump.</param>
+    /// <param name="why">The numbers, for the log.</param>
+    public LootTableFloor? TableFloor(LootTable table, double clock, int burden, int capacity, int freeSlots, int basePercent, bool hasJumps, out string why)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        var elapsed = Elapsed(clock);
+        if (!Begun || !Settings.On || capacity <= 0)
+        {
+            why = "no table floor: the cycle's load is not running";
+            return null;
+        }
+
+        if (CorpsesPlanned < TableFloorMinCorpses || elapsed < TableFloorMinSeconds)
+        {
+            why = string.Create(CultureInfo.InvariantCulture, $"no table floor yet: the cycle's corpse rate is read after {TableFloorMinCorpses} corpses and {TableFloorMinSeconds:0} s ({CorpsesPlanned} in {elapsed:0} s)");
+            return null;
+        }
+
+        var left = (double.IsNaN(RampEndClock) ? StartClock + (Settings.Minutes * 60) : RampEndClock) - clock;
+        if (left <= 0)
+        {
+            why = "no table floor: the cycle's ramp has ended";
+            return null;
+        }
+
+        var rate = CorpsesPlanned / elapsed;
+        var endLine = LineAt(basePercent, hasJumps, clock + left);
+        var room = endLine <= 0 ? long.MaxValue / 4 : ((long)capacity * endLine / 100) - burden;
+        var floor = table.FloorFor(room, freeSlots, rate * left);
+        why = string.Create(CultureInfo.InvariantCulture, $"table floor {(floor is null ? "none: everything this ground drops fits" : floor.Price)}: {CorpsesPlanned} corpses in {elapsed:0} s, {left:0} s to the ramp's end, room to the line {(endLine <= 0 ? "unlimited" : endLine + "%")} then: burden {(endLine <= 0 ? "unlimited" : room.ToString(CultureInfo.InvariantCulture))}, {freeSlots} slot(s)");
+        return floor;
     }
 
     /// <summary>The cycle ends (a trip, a death, a stop): the next fight frame begins a new one.</summary>

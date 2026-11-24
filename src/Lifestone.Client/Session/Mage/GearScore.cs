@@ -164,6 +164,13 @@ public sealed record GearContext(IGearSkills Skills, uint Element, IReadOnlyList
     /// </summary>
     public Func<uint, bool>? UsefulGreat { get; init; }
 
+    /// <summary>True for a pinned piece (<see cref="SelfEquipJudge.Pinned"/>), or null: not read. The wear pick never displaces one (<see cref="WearScore.Judge"/>).</summary>
+    public Func<uint, bool>? Pinned { get; init; }
+
+    /// <summary>True when <see cref="Pinned"/> names <paramref name="guid"/>.</summary>
+    /// <param name="guid">The piece.</param>
+    public bool IsPinned(uint guid) => Pinned?.Invoke(guid) == true;
+
     /// <summary>
     /// M6 16 E5e5 (the owner's decision of 2026-11-18: she wears what works): the second question, "does this piece's great cantrip count for her on her body" (<see cref="GreatOnBody"/>): a keeper
     /// (<see cref="UsefulGreat"/>) that is lit on her (<see cref="LitBy"/>), that ACE would light at a wield now, or that cannot light yet; a keeper that can never light for her does not hold a slot. With

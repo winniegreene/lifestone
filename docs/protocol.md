@@ -347,7 +347,7 @@ Lifestone should do both:
 | 11 | C→S | F7C8 CharacterEnterWorldRequest (opcode only) | |
 | 12 | S→C | F7DF EnterWorld ServerReady (opcode only) | |
 | 13 | C→S | F657 CharacterEnterWorld: u32 GUID, String16L account | State moves to `WorldConnected` (`CharacterHandler.CharacterEnterWorld`) |
-| 14 | S→C | GameEvent 0x0013 PlayerDescription, 0x0029 CharacterTitle, 0x0021 FriendsListUpdate; **F746 PlayerCreate** (u32 GUID); **F745 CreateObject(self)**, whose PhysicsDesc carries the spawn Position; F745 for each inventory and wielded item plus GameEvent 0x0196 ViewContents; GameEvent 0x0314 ContractTrackerTable; TurbineChat notices (GameEvent 0x028A WeenieError, 0x0295 SetTurbineChatChannels; `use_turbine_chat` is true by default) | `Player_Networking.cs` `PlayerEnterWorld` and `SendSelf`. Lifestone's session phase becomes `InWorld` on F746 PlayerCreate; `EnteringWorld` covers F657 up to it |
+| 14 | S→C | GameEvent 0x0013 PlayerDescription, 0x0029 CharacterTitle, 0x0021 FriendsListUpdate; **F746 PlayerCreate** (u32 GUID); **F745 CreateObject(self)**, whose PhysicsDesc carries the spawn Position; F745 for each inventory and wielded item plus GameEvent 0x0196 ViewContents; GameEvent 0x0314 ContractTrackerTable (decoded and reduced since the quest page, section 5.7); TurbineChat notices (GameEvent 0x028A WeenieError, 0x0295 SetTurbineChatChannels; `use_turbine_chat` is true by default) | `Player_Networking.cs` `PlayerEnterWorld` and `SendSelf`. Lifestone's session phase becomes `InWorld` on F746 PlayerCreate; `EnteringWorld` covers F657 up to it |
 | 15 | S→C | F745 CreateObject for every object the player's ObjMaint can see (landblock statics, NPCs, creatures); GameEvent 0x0004 PopupString (welcome, first login); F7E0 ServerMessage (MOTD) | `WorldManager.DoPlayerEnterWorld`, `LandblockManager.AddObject` |
 | 16 | C→S | **GameAction 0x00A1 LoginComplete** (no payload), sent when the client leaves portal space | **Until this arrives the player is `Teleporting` and every MoveToState or AutonomousPosition position is ignored** (`SetRequestedLocation` is skipped). The server then materialises the player: F74B SetState with Hidden and IgnoreCollisions cleared (`GameActionLoginComplete.cs`, `Player_Location.OnTeleportComplete`) |
 | 17 | C↔S | Movement loop (§5.4, §6) | |
@@ -733,7 +733,12 @@ not decoded. ACE references are @95ef426d; retail addresses are 11.6096 ("unknow
 |---|---|---|---|---|---|
 | GE 0x0274 | CharacterConfirmationRequest | u32 ConfirmationType, u32 context, String16L text | `Network/GameEvent/Events/GameEventConfirmationRequest.cs:10-12` | `CM_Character::DispatchUI_ConfirmationRequest` 0x006A3BB0 | reduced: `GameState.PendingConfirmation` (`GameStateReducer.Confirmations.cs`) |
 | GE 0x0276 | CharacterConfirmationDone | u32 ConfirmationType, u32 context | `GameEventConfirmationDone.cs:10-11` | `CM_Character::DispatchUI_ConfirmationDone` 0x006A1C40 | reduced: closes the question (the same file) |
-| GE 0x0295 | SetTurbineChatChannels | ten u32: allegiance, General 2, Trade 3, LFG 4, Roleplay 5, Olthoi 10, society, Celestial Hand 7, Eldrytch Web 8, Radiant Blood 9 | `GameEventSetTurbineChatChannels.cs:10-19`; values `Entity/TurbineChatChannel.cs:5-18` | unknown | decoded and ignored (`LoginNoticeEvents.cs`) |
+| GE 0x0295 | SetTurbineChatChannels | ten u32: allegiance, General 2, Trade 3, LFG 4, Roleplay 5, Olthoi 10, society, Celestial Hand 7, Eldrytch Web 8, Radiant Blood 9 | `GameEventSetTurbineChatChannels.cs:10-19`; values `Entity/TurbineChatChannel.cs:5-18` | `ChatRoomTracker::UnPack` 0x005CE640 | reduced (S05): `GameState.ChatRooms` (`LoginNoticeEvents.cs`, `ChatRooms.cs`) |
+| GE 0x0147 | ChannelBroadcast | u32 channel, String16L sender (empty for the speaker's own echo), String16L text | `GameEventChannelBroadcast.cs` | `Handle_Communication__ChannelBroadcast` 0x00571960 | reduced (S05): a `ChatKind.ChannelBroadcast` line (`ChatEventCodecs.cs`) |
+| GE 0x01C3 | QueryAgeResponse | String16L target, String16L age | `GameEventQueryAgeResponse.cs` | `Handle_Character__QueryAgeResponse` 0x00571FA0 | reduced (S05): the age line |
+| GE 0x01F4 | SetSquelchDB | u16 count, u16 buckets, count x {String16L, u32} (always empty from ACE); u16 count, u16 buckets, count x {u32 guid, SquelchInfo}; SquelchInfo globals. SquelchInfo = i32 n, n x u32 mask, String16L name, u32 account | `Structure/SquelchDB.cs`, `SquelchInfo.cs`, `PackableHashTable.WriteHeader` | `Handle_Communication__SetSquelchDB` 0x0056F940 | reduced (S05): `GameState.Squelches` |
+| F7DE | TurbineChat (top level, both ways) | u32 size (ACE writes it 8 too many), u32 blob type (1 event, 3 request, 5 response), u32 dispatch (ACE writes 1, the client 2), u32 1, four u32 header words, u32 size; event: u32 room, packed-length UTF-16 name and text, u32 0x0C, u32 speaker, i32 hResult, u32 chat type; request: u32 context, u32 2, u32 2, u32 room, packed text, u32 0x0C, u32 sender, u32 0, u32 chat type; response: u32 context, u32 2, u32 2, i32 hResult | `Handlers/TurbineChatHandler.cs`, `GameMessageTurbineChat.cs` | `SendTurbineChat` 0x0057E820, `OnSendToRoom` 0x0058B3C0 | S05: `TurbineChatCodec.cs`; events are `ChatKind.TurbineChat` lines, responses `TurbineChatAnswered` |
+| GA 0x0147, 0x0005 and the chat command rows | ChatChannel {u32, String16L}, SetSingleCharacterOption {u32, u32} and the 58 other command-only messages (squelch, allegiance, house, consent, permit, PK, age, birth, channel admin) | each `GameAction<Name>.cs` reader (row comments) | the `Do*` command of each row | S05: `CommandActionCodecs.cs`, one allow-list |
 | GE 0x0029 | CharacterTitle | u32 1 (marker), u32 current title id, u32 count, count x u32 title id | `GameEventCharacterTitle.cs:10-18` | unknown | decoded and ignored |
 | GE 0x0021 | FriendsListUpdate | u32 count; per friend: u32 id, u32 online, u32 0, String16L name, u32 n + n x u32, u32 n + n x u32; then u32 update type (0 FullList, 1 Added, 2 Removed, 4 StatusChanged) | `GameEventFriendsListUpdate.cs:12-19, 65-98` (ACE writes both inner lists empty: TODOs at lines 88 and 93) | unknown | decoded and ignored |
 | GM 0x02D0 | PublicUpdatePropertyInt64 | u8 sequence, u32 object, u32 key, i64 value | `Network/GameMessages/Messages/GameMessagePublicUpdatePropertyInt64.cs:19-22` | `CM_Qualities::DispatchUI_UpdateInt64` 0x006B0050 | reduced: `WorldObject.Properties` |
@@ -758,7 +763,7 @@ and key (`GameMessagePublicUpdatePropertyBool.cs:20` and its siblings); an older
 |---|---|---|---|---|---|
 | GA 0x0275 | ConfirmationResponse | i32 type, u32 context, i32 accepted (1 yes, 0 no) | `Network/GameAction/Actions/GameActionConfirmationResponse.cs:11-13` | `CM_Character::Event_ConfirmationResponse` 0x006A2030 | sent (`RespondToConfirmation`) |
 | GA 0x01A1 | SetCharacterOptions | flags u32, options1 i32, [0x1 shortcuts: u32 n, n x (i32 index, u32 object, u32 spell)], first spell bar (u32 n + ids), [0x4: 4 bars], [0x10: 6 bars], [0x400: 7 bars], [0x8 desired components: u32 (count \| buckets<<16), n x (u32 id, i32 amount)], [0x20 spellbook filters u32], [0x40 options2 i32], [0x80 timestamp String16L], [0x100 generic qualities, never written], [0x200 gameplay options: raw bytes to the end] | `GameActionSetCharacterOptions.cs:45-190` (ignored before FirstEnterWorldDone, lines 25-35; ACE stores only options1, options2 and the gameplay bytes) | `CM_Character::Event_CharacterOptionsEvent` 0x006A1EE0 | sent: both words, the filters, bars, shortcuts and components from the read model; no timestamp format and no gameplay options (`TODO(m5-options-block-gameplayoptions)`, `TODO(m5-options-block-genericqualities)`, `TODO(m5-options-block-flags)`) |
-| GA 0x0005 | SetSingleCharacterOption | u32 option (ACE `CharacterOption`), u32 value | `GameActionSetSingleCharacterOption.cs:11-12` | `CM_Character::Event_PlayerOptionChangedEvent` 0x006A2330 | written by the codec; no send method (no caller) |
+| GA 0x0005 | SetSingleCharacterOption | u32 option (ACE `CharacterOption`), u32 value | `GameActionSetSingleCharacterOption.cs:11-12` | `CM_Character::Event_PlayerOptionChangedEvent` 0x006A2330 | sent (`SetCharacterOption`, `IAcSession.SendSetSingleCharacterOption`) |
 | GA 0x0063 | TeleToLifestone | none | `GameActionTeleToLifestone.cs` | `CM_Character::Event_TeleToLifestone` 0x006A29B0 | sent (`RecallLifestone`) |
 | GA 0x028D | TeleToMarketPlace | none | `GameActionTeleToMarketPlace.cs` | `CM_Character::Event_TeleToMarketplace` 0x006A2A40 | sent (`RecallMarketplace`) |
 | GA 0x01DF | Emote | String16L | `GameActionEmote.cs:10` | `CM_Communication::Event_Emote` 0x006A4F40 | sent (`Emote`) |
@@ -806,6 +811,16 @@ the read model is docs/session.md section 116.
 | GA 0x021F | AbandonHouse | none | `GameActionHouseAbandon.cs` | written by the codec; no send method (nothing abandons a house) |
 | GA 0x0258 | QueryLord | u32 guardian | `GameActionHouseQueryLord.cs` (ACE reads it and does nothing) | written by the codec; no send method |
 
+The support pages (retail-ui.md section 23.23):
+
+| Opcode | Name | Layout | ACE | Lifestone |
+|---|---|---|---|---|
+| GA 0x01E9 | PingRequest | none (`CM_Character::Event_RequestPing`, 11.6096 0x006A27C0) | `GameActionPingRequest.cs`: answers GE 0x01EA at once | sent (`IActionApi.RequestPing`, the link status page) |
+| GE 0x01EA | PingResponse | none | `GameEventPingResponse.cs` | reduced: `PingReturned` (the link page times it) |
+| GA 0x0140 | AbuseLogRequest | String16L name (ASCII: not the last field), u32 status (retail 1), String16L complaint (`CM_Character::Event_AbuseLogRequest` 0x006A3850) | **no handler**: `InboundMessageManager.HandleGameAction` logs it unhandled; WeenieError 0x04B8 to 0x04BA are never sent | sent (`IActionApi.ReportAbuse`, the abuse page) |
+| GE 0x02C9 / 0x02CA | PortalStormBrewing / PortalStormImminent | f32 extent | `GameEventPortalStormBrewing.cs`, `...Imminent.cs` (defaults 0.4, 0.6); sent only by the developer command `/portalstorm` | reduced: the line, the player's PS_PortalStorm script, `PortalStormChanged` |
+| GE 0x02CB / 0x02CC | PortalStorm / PortalStormSubsided | none | `GameEventPortalStorm.cs`, `...Subsided.cs`; `/portalstorm` only | reduced: the line, `PortalStormChanged` at level 0 |
+
 **What ACE answers a purchase or a payment.** Buy: the lines "You already own a house!" or the 15-day line (a transient string and a
 system line), WeenieErrorWithString 0x0488 (level) or 0x048B (rank), WeenieError 0x048A (monarch) or 0x0532 (30-day rule); items that do
 not cover the price, and a guardian not on the landblock, are refused SILENTLY (`VerifyPurchase` logs only); success is "Congratulations!
@@ -813,6 +828,64 @@ You now own this dwelling." (two spaces), the deed, then 3 s later HouseData, th
 or "Maintenance partially paid.", after the fresh profile and HouseData; "The maintenance has already been paid for this period." and the
 several-houses line refuse. ACE takes from the placed stacks only what each line needs, smallest stacks first, trade notes after coins
 (`HousePayment.GetConsumeItems`).
+
+### 5.7 Contracts (the quest page, slice e1)
+
+The quest page's Contracts tab (docs/retail-ui.md section 23.14.1) reads the player's contract trackers. Layouts are ACE's writers and readers (@95ef426d), and retail's
+unpack agrees (`CContractTracker::UnPack` 11.6096 0x0059A1E0, `CContractTrackerTable::UnPack` 0x005D2040). Decoded by `ContractCodecs`; the read model is
+`GameState.Contracts` (`GameStateReducer.Contracts.cs`).
+
+| Opcode | Name | Layout (little-endian) | ACE | Retail (11.6096) | Lifestone |
+|---|---|---|---|---|---|
+| GE 0x0314 | SendClientContractTrackerTable | u16 count, u16 buckets (ACE: 32), count x {u32 key, tracker}; a tracker is u32 version, u32 contract id, u32 stage (1 Available, 2 InProgress, 3 DoneOrPendingRepeat, 4 + n the counter), f64 seconds until the timer is done, f64 seconds until it repeats | `GameEventSendClientContractTrackerTable.cs`, `ContractManager.cs:255-271`, `ContractTracker.cs:168-179` (sent at world entry, `Player_Networking.cs:268`) | `ClientUISystem::Handle_Social__SendClientContractTrackerTable` 0x00565030, `CPlayerSystem::UpdateContractTrackerTable` 0x0055FE30 | reduced: the table is replaced, each tracker stamped with its arrival |
+| GE 0x0315 | SendClientContractTracker | tracker, u32 delete, u32 set as display (ACE never sets it) | `GameEventSendClientContractTracker.cs:13-15` (after an AddContract emote, a watched quest flag, an abandon or an erase) | `..._SendClientContractTracker` 0x005654F0, `CPlayerSystem::UpdateContractTracker` 0x0055FF00 | reduced: added, updated in place or removed by the delete word |
+| GA 0x0316 | AbandonContract | u32 contract id | `GameActionAbandonContract.cs:16`; `ContractManager.Erase` answers a 0x0315 with the delete word | `CM_Social::Event_AbandonContract` 0x006A6450 | sent (`IActionApi.AbandonContract`, the tab's Abandon button) |
+
+### 5.8 Fellowship and friends (the social page, retail-gap S08)
+
+The social page's fellowship and friends tabs (docs/retail-ui.md sections 23.18.2 and 23.18.3). Layouts are ACE's writers and readers (@95ef426d), and retail's unpack agrees (`Fellowship::UnPack`
+11.6096 0x005BA630, `Fellow::UnPack` 0x005BAC10). Decoded by `SocialCodecs` (`Lifestone.Net/Messages/Social/`), which reads every byte and names why it refuses; the read models are
+`GameState.Fellowship` and `GameState.Friends` (`GameStateReducer.Fellowship.cs`).
+
+| Opcode | Name | Layout (little-endian) | ACE | Retail (11.6096) |
+|---|---|---|---|---|
+| GE 0x02BE | FellowshipFullUpdate | u16 count, u16 buckets (ACE 16), count x {u32 guid, fellow}; String16L name; u32 leader, share XP, even split, open, locked; departed table (u16 count, u16 buckets 32, {u32 guid, i32 time}); ACE then a lock table (u16 count, u16 buckets 32, {String16L name, five u32}), accepted present or absent | `GameEventFellowshipFullUpdate.cs`, `FellowshipLockData.cs` | `CM_Fellowship::DispatchUI_FullUpdate` 0x006A7800 |
+| | fellow | u32 cp cache, u32 lum cache, u32 level, u32 max health, stamina, mana, u32 current health, stamina, mana, u32 share loot (ACE 0x10 here, `shareLoot << 1` in 0x02C0), String16L name | `WriteFellow` | `Fellow::UnPack` 0x005BAC10 |
+| GE 0x02C0 | FellowshipUpdateFellow | u32 guid, fellow, u32 type (1 full, 2 stats, 3 vitals) | `GameEventFellowshipUpdateFellow.cs` | `DispatchUI_UpdateFellow` 0x006A7660 |
+| GE 0x02BF | FellowshipDisband | empty | `GameEventFellowshipDisband.cs` | `DispatchUI_Disband` 0x006A6DE0 |
+| GE 0x00A3 / 0x00A4 | FellowshipQuit / FellowshipDismiss | u32 guid | `GameEventFellowshipQuit.cs`, `...Dismiss.cs` | `DispatchUI_Quit` 0x006A6EA0, `DispatchUI_Dismiss` 0x006A6E10 |
+| GE 0x01C9 / 0x01CA | FellowUpdateDone / FellowStatsDone | ACE writes nothing; retail reads one word: accepted empty or with one word, logged once | `GameEventFellowshipFellowUpdateDone.cs` | `DispatchUI_FellowUpdateDone` 0x006A6E70, `..StatsDone` 0x006A6E40 |
+| GE 0x0021 | FriendsListUpdate | u32 count, count x {u32 id, u32 online, u32 appear offline, String16L name, two u32-counted id lists}, u32 type (0 full, 1 added, 2 removed, 3 silent remove, 4 status) | `GameEventFriendsListUpdate.cs` | `gmFriendsUI::RecvNotice_UpdateFriendsList` 0x0048E550 |
+| GA 0x00A2 | FellowshipCreate | String16L name, u32 share XP | `GameActionFellowshipCreate.cs` | `CM_Fellowship::Event_Create` 0x006A7700 |
+| GA 0x00A3 | FellowshipQuit | u32 disband | `GameActionFellowshipQuit.cs` | `Event_Quit` 0x006A7140 |
+| GA 0x00A4 / 0x00A5 | FellowshipDismiss / FellowshipRecruit | u32 guid | `...Dismiss.cs`, `...Recruit.cs` (online players only) | `Event_Dismiss` 0x006A7070, `Event_Recruit` 0x006A7210 |
+| GA 0x00A6 | FellowshipUpdateRequest | u32 panel open | `...UpdateRequest.cs` (a FullUpdate when open in a fellowship) | `Event_UpdateRequest` 0x006A72E0 |
+| GA 0x0290 / 0x0291 | FellowshipAssignNewLeader / FellowshipChangeOpenness | u32 guid / u32 open | `...AssignNewLeader.cs`, `...ChangeOpenness.cs` | `Event_AssignNewLeader` 0x006A6ED0, `Event_ChangeFellowOpeness` 0x006A6FA0 |
+| GA 0x0018 | AddFriend | String16L name | `GameActionAddFriend.cs` (trims) | `CM_Social::Event_AddFriend` 0x006A6B70 |
+| GA 0x0017 | RemoveFriend | u32 id | `GameActionRemoveFriend.cs` | `CM_Social::Event_RemoveFriend` 0x006A65B0 |
+| GA 0x0025 | RemoveAllFriends | empty (ACE answers nothing) | `GameActionRemoveAllFriends.cs` | `CM_Social::Event_ClearFriends` 0x006A6520 |
+| 0xF7CD | FriendsOld (top level, control queue 2) | u32 command, String16L player; `/friends old` sends command 0 and an empty name (`SocialCodecs.WriteFriendsOld`) | `FriendsOldHandler.cs` (reads nothing; answers the Broadcast line "That command is not used in the emulator.") | `Proto_UI::SendFriendsCommand` 0x00547810 |
+| GA 0x0005 | SetSingleCharacterOption | u32 PlayerOption, u32 value (the auto-save options; ACE's only path to AppearOffline's friend notice) | `GameActionSetSingleCharacterOption.cs` | `CM_Character::Event_PlayerOptionChangedEvent` 0x006A2330 |
+
+### 5.9 Chess (the mini-game page)
+
+The mini-game page (docs/retail-ui.md section 23.24) plays chess at a game board. Layouts are ACE's writers and readers (`Network/GameEvent/Events/GameEvent{JoinGameResponse,StartGame,MoveResponse,
+OpponentTurn,OpponentStalemate,GameOver}.cs`, `Network/GameAction/Actions/GameActionChess*.cs`), and retail's `CM_Game` packs and unpacks the same words. Decoded by `ChessCodecs`; the read model is
+`GameState.MiniGame` (`GameStateReducer.Chess.cs`). Every event is on the UI queue.
+
+| Opcode | Name | Layout (little-endian) | ACE | Retail (11.6096) | Lifestone |
+|---|---|---|---|---|---|
+| GA 0x0269 | ChessJoin | u32 board, i32 team (retail sends -1; ACE reads and ignores it) | `GameActionChessJoin.cs`, `Player_Chess.HandleActionChessJoin` (walks the player to the board, then `ChessMatch.Join`) | `CM_Game::Event_Join` 0x006A9950 | sent (`IActionApi.ChessJoin`) |
+| GA 0x026A | ChessQuit | none | `GameActionChessQuit.cs`, `ChessMatch.QuitDelayed` | `Event_Quit` 0x006A9C80 | sent (`IActionApi.ChessQuit`) |
+| GA 0x026B | ChessMove | i32 x from, i32 y from, i32 x to, i32 y to | `GameActionChessMove.cs` (two `ChessPieceCoord`), `ChessMatch.MoveDelayed` | `Event_Move` 0x006A9A60 | sent (`IActionApi.ChessMove`) |
+| GA 0x026D | ChessMovePass | none | `GameActionChessMovePass.cs` (does nothing) | `Event_MovePass` 0x006A9BF0 | sent (`IActionApi.ChessMovePass`; the page's Pass button is hidden) |
+| GA 0x026E | ChessStalemate | i32 on | `GameActionChessStalemate.cs`, `ChessMatch.StalemateDelayed` | `Event_Stalemate` 0x006A9D10 | sent (`IActionApi.ChessStalemate`) |
+| GE 0x0281 | JoinGameResponse | u32 board, i32 team (-1 refused) | `GameEventJoinGameResponse.cs` | `DispatchUI_Recv_JoinGameResponse` 0x006A9880 | reduced and published (`ChessJoinAnswered`) |
+| GE 0x0282 | StartGame | u32 board, i32 team to move | `GameEventStartGame.cs` | `..._StartGame` 0x006A9920 | reduced and published (`ChessGameStarted`) |
+| GE 0x0283 | MoveResponse | u32 board, i32 result | `GameEventMoveResponse.cs` | `..._MoveResponse` 0x006A98B0 | reduced and published (`ChessMoveAnswered`) |
+| GE 0x0284 | OpponentTurn | u32 board, i32 team, then GameMoveData: u32 type, u32 player, and by type 4 x, y; 5 x from, y from, x to, y to; 6 the piece's guid; else nothing | `GameEventOpponentTurn.cs`, `ChessMoveData.Write` (ACE sends type 5) | `..._OpponentTurn` 0x006A9DE0, `GameMoveData::UnPack` 0x006B8680 | reduced and published (`ChessOpponentMoved`) |
+| GE 0x0285 | OpponentStalemateState | u32 board, i32 team, i32 on | `GameEventOpponentStalemate.cs` | `..._OppenentStalemateState` 0x006A98E0 | reduced and published (`ChessOpponentStalemate`) |
+| GE 0x028C | GameOver | u32 board, i32 winner (-1 a stalemate, -2 no game) | `GameEventGameOver.cs` (`ChessMatch.Finish`; no GameOver(0, -2) follows, as the legacy path's did) | `..._GameOver` 0x006A9850 | reduced and published (`ChessGameOver`) |
 
 ---
 

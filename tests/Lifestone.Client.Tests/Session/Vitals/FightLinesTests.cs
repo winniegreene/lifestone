@@ -31,8 +31,8 @@ public sealed class FightLinesTests
     }
 
     [Theory]
-    [InlineData("quarters", 200, 4, 25)]
-    [InlineData("quarters", 200, 1, 15)]
+    [InlineData("barracks", 200, 4, 25)] // M6 barracks and armory (2026-11-21): the Barracks' Tusker Guard hits as the Quarters' Slave did (DVal 60, variance 0.75, Strength 210)
+    [InlineData("barracks", 200, 1, 15)]
     public void The_Quarters_at_60_under_the_bot(string rung, uint health, int pack, int line)
     {
         var slave = HitterOf(rung);

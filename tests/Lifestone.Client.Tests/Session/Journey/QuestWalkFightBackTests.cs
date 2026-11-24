@@ -121,7 +121,7 @@ public sealed class QuestWalkFightBackTests
     public void A_dropped_attacker_that_comes_close_is_back_and_is_fought()
     {
         var rig = Rig();
-        rig.OwnKillLoop = true; // M6 16 Q8: the old loop's shot drop (the skirmish checks no shot on a defence)
+        rig.OwnKillLoop = true; // M6 16 Q8: the old loop's shot drop
         rig.R.Api.UseShots(new FixedCheck(Blocked, Clear));
         var walks = 0;
         rig.Travel.RunningSteps = r =>

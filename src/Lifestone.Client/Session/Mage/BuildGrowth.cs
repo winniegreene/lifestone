@@ -1,0 +1,230 @@
+using System.Globalization;
+using System.Text.Json;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Data.CharacterCreation;
+using Lifestone.Net.Messages;
+
+namespace Lifestone.Client.Session.Mage;
+
+/// <summary>
+/// dungeon-fit (docs/dungeon-fit.md, "A build at any level"): a character build. These are her six starting attributes, the values ACE's character creation sets (<c>PlayerFactory.Create</c>: <c>StartingValue</c> from the
+/// creation's abilities, PlayerFactory.cs:146-151 @95ef426d), on the climber's skills, credits and spending. Everything after creation is grown by the climber's own rules (<see cref="BuildGrowth"/>). The base character
+/// (<paramref name="Base"/>) gives what a build does not: her heritage, the skills she chose at creation, her spell book, what she wears and wields.
+/// </summary>
+/// <param name="Name">The build's name, for the report.</param>
+/// <param name="Base">The saved character the build stands on, or null for the simulator's default.</param>
+/// <param name="Start">Each attribute's starting value, by id (<see cref="MageTemplate.Strength"/> to <see cref="MageTemplate.Self"/>).</param>
+public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictionary<uint, uint> Start)
+{
+    /// <summary>ACE's bounds on one starting attribute (PlayerFactory.ValidateAttributeCredits, PlayerFactory.cs:622 @95ef426d).</summary>
+    public const uint LowestStart = 10, HighestStart = 100;
+
+    /// <summary>The attributes by the names a build file uses, in ACE's order.</summary>
+    public static IReadOnlyList<(string Name, uint Id)> AttributeNames { get; } =
+        [("Strength", MageTemplate.Strength), ("Endurance", MageTemplate.Endurance), ("Coordination", MageTemplate.Coordination), ("Quickness", MageTemplate.Quickness), ("Focus", MageTemplate.Focus), ("Self", MageTemplate.Self)];
+
+    /// <summary>
+    /// Reads a build file: <c>{"name": "...", "base": "Qwinnie", "start": {"Strength": 10, "Endurance": 10, ...}}</c>. Every attribute must be given; "Willpower" is read as Self (the attribute's retail name).
+    /// </summary>
+    /// <param name="json">The file's text.</param>
+    public static CharacterBuild Parse(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var name = root.TryGetProperty("name", out var n) ? n.GetString() ?? "a build" : "a build";
+        var baseName = root.TryGetProperty("base", out var b) ? b.GetString() : null;
+        if (!root.TryGetProperty("start", out var start) || start.ValueKind != JsonValueKind.Object)
+        {
+            throw new FormatException("a build file needs \"start\": the six starting attributes, e.g. {\"Strength\": 10, \"Endurance\": 100, ...}");
+        }
+
+        var values = new Dictionary<uint, uint>();
+        foreach (var p in start.EnumerateObject())
+        {
+            var key = p.Name.Equals("Willpower", StringComparison.OrdinalIgnoreCase) ? "Self" : p.Name;
+            var match = AttributeNames.FirstOrDefault(a => a.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (match.Name is null)
+            {
+                throw new FormatException($"the build's start names '{p.Name}', which is not an attribute ({string.Join(", ", AttributeNames.Select(a => a.Name))})");
+            }
+
+            values[match.Id] = p.Value.GetUInt32();
+        }
+
+        var missing = AttributeNames.Where(a => !values.ContainsKey(a.Id)).Select(a => a.Name).ToArray();
+        if (missing.Length > 0)
+        {
+            throw new FormatException("the build's start lacks " + string.Join(", ", missing));
+        }
+
+        return new CharacterBuild(name, baseName, values);
+    }
+
+    /// <summary>
+    /// Why ACE would refuse this creation, or null when it would take it: each attribute 10 to 100, and their sum no more than the heritage's attribute credits (PlayerFactory.ValidateAttributeCredits, PlayerFactory.cs:606-631,
+    /// called with the heritage group's AttributeCredits at PlayerFactory.cs:141 @95ef426d).
+    /// </summary>
+    /// <param name="attributeCredits">The heritage's attribute credits (the CharGen dat's).</param>
+    public string? Invalid(uint attributeCredits)
+    {
+        foreach (var (attribute, id) in AttributeNames)
+        {
+            if (Start[id] is < LowestStart or > HighestStart)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"{attribute} {Start[id]} is outside ACE's {LowestStart} to {HighestStart}");
+            }
+        }
+
+        var total = Start.Values.Aggregate(0u, (a, v) => a + v);
+        return total > attributeCredits ? string.Create(CultureInfo.InvariantCulture, $"the starting attributes sum to {total}, over the heritage's {attributeCredits}") : null;
+    }
+
+    /// <summary>The start line of a report: each attribute's starting value.</summary>
+    public string StartLine => string.Join(", ", AttributeNames.Select(a => string.Create(CultureInfo.InvariantCulture, $"{a.Name} {Start[a.Id]}")));
+}
+
+/// <summary>
+/// A build grown to a level (<see cref="BuildGrowth.Grow"/>): the skills its credits train, the plan of its experience, and the floors and pushes the climber's rules put into that plan.
+/// </summary>
+/// <param name="Level">The level.</param>
+/// <param name="TotalXp">The XpTable's total experience for the level.</param>
+/// <param name="Plan">The spend: each stat's target ranks, the experience they cost and what is left.</param>
+/// <param name="Credits">The skill credits she has by the level: what the creation left and the levels' (2 up to it).</param>
+/// <param name="Trained">The skills the credits train by the level, in the climber's order.</param>
+/// <param name="Untrained">The climber's later skills the credits do not reach by the level.</param>
+/// <param name="Health">The health floor as bought on her way to the level.</param>
+/// <param name="StrengthFloorRanks">The Strength floor's ranks over her start.</param>
+/// <param name="Pushes">The buff pushes the plan raised first.</param>
+public sealed record GrownBuild(int Level, ulong TotalXp, SpendingPlan Plan, int Credits, IReadOnlyList<uint> Trained, IReadOnlyList<uint> Untrained, HealthBuy Health, int StrengthFloorRanks, IReadOnlyList<SkillPush> Pushes)
+{
+    /// <summary>The target ranks of a stat, or 0 when the plan does not raise it.</summary>
+    /// <param name="kind">The stat's kind.</param>
+    /// <param name="id">Its id.</param>
+    public int RanksOf(MageStatKind kind, uint id) => Plan.Targets.FirstOrDefault(t => t.Kind == kind && t.Id == id)?.Ranks ?? 0;
+}
+
+/// <summary>
+/// dungeon-fit: a build grown to any level by the climber's own rules, offline. It is the same projection the ladder already makes of the climber (<see cref="SpellPlan"/>'s planned War Magic), for a build of any starting attributes:
+/// <list type="bullet">
+/// <item>the experience is the XpTable's total for the level;</item>
+/// <item>the credits are what the creation left and the levels' (<see cref="SkillCreditPlan"/>), spent on the climber's order (<see cref="SkillCreditPlan.OrderOf"/>), each skill trained once the credits cover it;</item>
+/// <item>the spend is <see cref="MageSpendingPlanner.Compute"/> with the climber's shares, the ladder's caps, the traditional build, the Strength floor, the health floor bought on her way to the level (<see cref="ClimberHealthRule"/>,
+/// from the build's own Endurance start), and the buff pushes of the skills the plan reaches (<see cref="BuffReach.Push"/>).</item>
+/// </list>
+/// The live spend (<see cref="XpSpendRule"/>) chases that plan one rank at a time. What it adds and this does not: the running caps of each allocation (a stat is not caught up to its cap in one go), and the Arcane Lore, caster and
+/// recipe rules that read what she holds (<c>TODO(dungeon-fit-build-held-rules)</c>): their experience stays in the shares here.
+/// </summary>
+public static class BuildGrowth
+{
+    /// <summary>Grows <paramref name="build"/> to <paramref name="level"/>.</summary>
+    /// <param name="table">The XpTable.</param>
+    /// <param name="ladder">The ladder whose shares, caps, health needs and buff bar the climber spends by.</param>
+    /// <param name="build">The build.</param>
+    /// <param name="level">The level.</param>
+    /// <param name="creation">The creation: the credits it left and the climber's lines it did not pay (<see cref="MageTemplate.PlanClimberCreation"/>).</param>
+    /// <param name="strengthWant">The base Strength her load needs (<see cref="StrengthFloor"/>'s want): the floor buys the ranks from the build's start to it.</param>
+    /// <param name="knows">Whether she knows a buff line's level (her spell book), for the pushes.</param>
+    /// <param name="creditNeeded">Whether a skill the creation's last lines hold is needed (the ladder's own test); null: none of them.</param>
+    public static GrownBuild Grow(XpTableData table, Ladder ladder, CharacterBuild build, int level, MageTemplate.ClimberCreationPlan creation, int strengthWant, Func<string, int, bool> knows, Func<uint, bool>? creditNeeded = null)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(ladder);
+        ArgumentNullException.ThrowIfNull(build);
+        ArgumentNullException.ThrowIfNull(creation);
+        ArgumentNullException.ThrowIfNull(knows);
+        ArgumentOutOfRangeException.ThrowIfLessThan(level, 1);
+
+        // The credits: what the creation left and each level's from 2 up (ACE adds the XpTable's entry at each level a gain crosses, Player_Xp.cs:295-296 @95ef426d), spent on the order while they cover its next line.
+        var credits = creation.Left + (int)table.SkillCreditsThroughLevel(level, 1);
+        var left = credits;
+        var trained = new List<uint>();
+        foreach (var line in SkillCreditPlan.OrderOf(creation, creditNeeded))
+        {
+            if (line.Cost > left)
+            {
+                break; // the live spend waits for the credits to cover the next line
+            }
+
+            trained.Add(line.Skill);
+            left -= line.Cost;
+        }
+
+        var untrained = MageTemplate.TrainedLater.Where(id => creation.ClassOf(id) is null && !trained.Contains(id)).ToArray();
+        var total = table.XpForLevel(level);
+        var health = HealthOnTheWay(table, ladder, build.Start[MageTemplate.Endurance], level);
+        var floor = StrengthFloor.Ranks(strengthWant, build.Start[MageTemplate.Strength]);
+        SpendingPlan Plan(IReadOnlyList<SkillPush>? push) => MageSpendingPlanner.Compute(
+            table, total, untrained, MageTemplate.SharesFor(level, ladder.StatCap is not null), MageBuild.Traditional, floor, health, push, ladder.StatCap);
+
+        // The pushes read the skills the plan reaches, as the live spend reads her skills at a level-up.
+        var first = Plan(null);
+        var pushes = BuffReach.Push(Qualities(build, level, total, first, creation, trained), ladder.PlanBuffChance, knows);
+        var plan = pushes.Count > 0 ? Plan(pushes) : first;
+        return new GrownBuild(level, total, plan, credits, trained, untrained, health, floor, pushes);
+    }
+
+    /// <summary>
+    /// The health floor of a climber who bought it at each level on her way to <paramref name="level"/>, from <paramref name="enduranceStart"/>: <see cref="ClimberHealthRule.ProjectedBuy"/>'s walk with the build's own Endurance
+    /// start in place of the traditional climber's.
+    /// </summary>
+    /// <param name="table">The XpTable.</param>
+    /// <param name="ladder">The ladder.</param>
+    /// <param name="enduranceStart">The build's starting Endurance.</param>
+    /// <param name="level">The level.</param>
+    public static HealthBuy HealthOnTheWay(XpTableData table, Ladder ladder, uint enduranceStart, int level)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(ladder);
+        var buy = HealthBuy.None;
+        for (var l = 1; l <= Math.Min(level, ladder.TopLevel); l++)
+        {
+            if (ClimberHealthRule.NeedAt(ladder, l) is { } need)
+            {
+                buy = ClimberHealthRule.Buy(table, need.Want, enduranceStart, buy.EnduranceRanks, buy.HealthRanks, ladder.StatCap?.Aim(table.XpForLevel(l)) ?? ClimberHealthRule.Budget(table.XpForLevel(l), need.PayPercent));
+            }
+        }
+
+        return buy;
+    }
+
+    /// <summary>
+    /// The read model of the build at the plan's ranks, for the rules that read a character (<see cref="BuffReach"/>): the starting attributes and their ranks, each planned skill in its class (a skill specialised at creation
+    /// starts at ACE's InitLevel 10, <see cref="SpellPlan.SpecializedInitLevel"/>; one trained later at 0), the vitals' ranks, the level and the experience. No enchantment stands on it.
+    /// </summary>
+    /// <param name="build">The build.</param>
+    /// <param name="level">The level.</param>
+    /// <param name="total">The total experience.</param>
+    /// <param name="plan">The plan.</param>
+    /// <param name="creation">The creation (its specialisations).</param>
+    /// <param name="trained">The skills the credits trained.</param>
+    internal static PlayerQualities Qualities(CharacterBuild build, int level, ulong total, SpendingPlan plan, MageTemplate.ClimberCreationPlan creation, IReadOnlyList<uint> trained)
+    {
+        var q = new PlayerQualities();
+        q.Ints[PlayerQualities.LevelProperty] = level;
+        q.Int64s[PlayerQualities.TotalExperienceProperty] = (long)total;
+        q.Int64s[PlayerQualities.AvailableExperienceProperty] = (long)plan.Remainder;
+        foreach (var (_, id) in CharacterBuild.AttributeNames)
+        {
+            var ranks = (uint)(plan.Targets.FirstOrDefault(t => t.Kind == MageStatKind.Attribute && t.Id == id)?.Ranks ?? 0);
+            q.Attributes[id] = new AttributeDesc(id, ranks, build.Start[id], 0);
+        }
+
+        foreach (var target in plan.Targets)
+        {
+            if (target.Kind == MageStatKind.Vital)
+            {
+                q.Vitals[target.Id] = new VitalDesc(target.Id, (uint)target.Ranks, 0, 0, 0);
+            }
+            else if (target.Kind == MageStatKind.Skill)
+            {
+                var specialised = creation.ClassOf(target.Id) == HeadlessCharacter.SpecializedSkill;
+                var held = specialised || creation.ClassOf(target.Id) is not null || trained.Contains(target.Id);
+                q.Skills[target.Id] = new SkillDesc(target.Id, (ushort)target.Ranks, 1, held ? (specialised ? (uint)HeadlessCharacter.SpecializedSkill : (uint)HeadlessCharacter.TrainedSkill) : (uint)HeadlessCharacter.UntrainedSkill, 0, specialised ? SpellPlan.SpecializedInitLevel : 0, 0, 0);
+            }
+        }
+
+        return q;
+    }
+}

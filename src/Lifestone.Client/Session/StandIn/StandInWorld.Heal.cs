@@ -24,11 +24,20 @@ internal sealed partial class StandInWorld
     /// <summary>The weenie class id of the Handy Healing Kit (Healer, ItemType 0x80, 20 uses, BoostValue 50; the world database).</summary>
     internal const uint HandyKitWcid = 628;
 
+    /// <summary>ACE world weenie 628's ItemUseable, 0x220008 (SourceContainedTargetRemoteOrSelf; weenie_properties_int type 16, read-only SELECT 2026-11-22).</summary>
+    internal const uint HandyKitUsable = 0x220008;
+
+    /// <summary>ACE world weenie 628's TargetType, 0x10 (Creature; weenie_properties_int type 94, read-only SELECT 2026-11-22).</summary>
+    internal const uint HandyKitTargetType = 0x10;
+
     /// <summary>The weenie class id of the Potion of Healing (Food, ItemType 0x80, stack limit 100, BoostValue 25).</summary>
     internal const uint HealingPotionWcid = 377;
 
     /// <summary>The name of the Handy Healing Kit and of the Potion of Healing (the announced items; a held item of the same class id keeps the name it came with).</summary>
     internal const string HandyKitName = "Handy Healing Kit", HealingPotionName = "Potion of Healing";
+
+    /// <summary>The Potion of Healing's plural name (weenie_properties_string type 20 of weenie 377 in the world database).</summary>
+    internal const string HealingPotionPlural = "Potions of Healing";
 
     /// <summary>The guid of the kit the player is announced with, and of its stack of potions (the stand-in's own range).</summary>
     internal const uint HealKitGuid = 0x80070000, HealPotionGuid = 0x80070001;
@@ -132,7 +141,7 @@ internal sealed partial class StandInWorld
             kitPhysics,
             StandInWeenieArt.Apply(new WeenieDesc
             {
-                Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden | WeenieHeaderFlags.Structure | WeenieHeaderFlags.MaxStructure,
+                Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden | WeenieHeaderFlags.Structure | WeenieHeaderFlags.MaxStructure | WeenieHeaderFlags.Usable | WeenieHeaderFlags.TargetType,
                 Name = HandyKitName,
                 WeenieClassId = HandyKitWcid,
                 IconId = StandInWeenieArt.PlaceholderIcon,
@@ -143,6 +152,8 @@ internal sealed partial class StandInWorld
                 Burden = HandyKitBurden,
                 Structure = HandyKitUses,
                 MaxStructure = HandyKitUses,
+                Usable = HandyKitUsable, // the kit's use rules, so the UI asks for its target
+                TargetType = HandyKitTargetType,
             }, null));
         var potions = new CreateObjectMsg(
             HealPotionGuid,
@@ -150,8 +161,9 @@ internal sealed partial class StandInWorld
             potionPhysics,
             StandInWeenieArt.Apply(new WeenieDesc
             {
-                Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden | WeenieHeaderFlags.StackSize | WeenieHeaderFlags.MaxStackSize,
+                Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden | WeenieHeaderFlags.StackSize | WeenieHeaderFlags.MaxStackSize | WeenieHeaderFlags.PluralName,
                 Name = HealingPotionName,
+                PluralName = HealingPotionPlural,
                 WeenieClassId = HealingPotionWcid,
                 IconId = StandInWeenieArt.PlaceholderIcon,
                 ItemType = HealItemType,

@@ -64,7 +64,7 @@ public sealed partial class PlayChecks
         var armed = drag.Phase == UiDragPhase.Pressed && drag.ItemId == item;
         input.MouseMove(from.X + 14, from.Y + 6);
         await Frames(2);
-        var carried = drag.Phase == UiDragPhase.Dragging && ReferenceEquals(input.DragElement, itemCell) && drag.Icon is { Visible: true } icon && icon.ItemId == item;
+        var carried = drag.Phase == UiDragPhase.Dragging && ReferenceEquals(input.DragElement, itemCell) && drag.Icon is { Visible: true } && drag.IconItemId == item;
         var escaped = input.KeyDown(DikScanCodes.Escape);
         input.MouseButton(UiMouseButton.Left, false);
         await Frames(2);

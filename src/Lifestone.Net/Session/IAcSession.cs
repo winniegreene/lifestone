@@ -377,6 +377,18 @@ public interface IAcSession : IDisposable
     /// <param name="bar">The bar (0 to 7).</param>
     OutboundTicket SendRemoveSpellFavorite(uint spellId, uint bar);
 
+    /// <summary>Sends GameAction 0x01A8 RemoveSpell {u32 spell} (in world only), retail <c>CM_Magic::Event_RemoveSpell</c> (11.6096 0x006A4040; retail gap S09). ACE answers GameEvent 0x01A8 when the character knew the spell, nothing otherwise.</summary>
+    OutboundTicket SendRemoveSpell(uint spellId) =>
+        throw new NotSupportedException("IAcSession.SendRemoveSpell is not implemented by this session (retail gap S09)");
+
+    /// <summary>Sends GameAction 0x0286 SpellbookFilter {u32 filters} (in world only), retail <c>CM_Character::Event_SpellbookFilterEvent</c> (11.6096 0x006A2850; retail gap S09). ACE stores the word and answers nothing.</summary>
+    OutboundTicket SendSpellbookFilter(uint filters) =>
+        throw new NotSupportedException("IAcSession.SendSpellbookFilter is not implemented by this session (retail gap S09)");
+
+    /// <summary>Sends GameAction 0x0224 SetDesiredComponentLevel {u32 wcid, i32 amount} (in world only), retail <c>CM_Character::Event_SetDesiredComponentLevel</c> (11.6096 0x006A3170; retail gap S09). ACE answers nothing.</summary>
+    OutboundTicket SendSetDesiredComponentLevel(uint wcid, int amount) =>
+        throw new NotSupportedException("IAcSession.SendSetDesiredComponentLevel is not implemented by this session (retail gap S09)");
+
     /// <summary>Sends GameAction 0x0015 Talk (in world only). The text is the message's last field, so any Windows-1252
     /// character may be sent.</summary>
     /// <exception cref="ArgumentException">A character Windows-1252 lacks, or a text over 65,535 bytes; nothing is sent.</exception>
@@ -426,6 +438,13 @@ public interface IAcSession : IDisposable
     OutboundTicket SendSetCharacterOptions(CharacterOptionsBlock block) =>
         throw new NotSupportedException("IAcSession.SendSetCharacterOptions is not implemented by this session (M5 6)");
 
+    /// <summary>
+    /// Sends GameAction 0x0005 SetSingleCharacterOption {option, value} (in world only), retail's <c>CM_Character::Event_PlayerOptionChangedEvent</c> (11.6096 0x006A2330), which retail sends
+    /// at once for an auto-save option. ACE's <c>GameActionSetSingleCharacterOption</c> stores the bit and runs its side effects (the look, the chat rooms, appear offline); it answers nothing.
+    /// </summary>
+    OutboundTicket SendSetSingleCharacterOption(uint option, bool value) =>
+        throw new NotSupportedException("IAcSession.SendSetSingleCharacterOption is not implemented by this session");
+
     /// <summary>Sends GameAction 0x0063 TeleToLifestone (no payload; in world only), retail <c>CM_Character::Event_TeleToLifestone</c> (11.6096 0x006A29B0).</summary>
     OutboundTicket SendTeleToLifestone() =>
         throw new NotSupportedException("IAcSession.SendTeleToLifestone is not implemented by this session (M5 6)");
@@ -447,13 +466,164 @@ public interface IAcSession : IDisposable
     OutboundTicket SendRentHouse(uint guardian, IReadOnlyList<uint> items) =>
         throw new NotSupportedException("IAcSession.SendRentHouse is not implemented by this session (M6 villa)");
 
+    // Retail-gap S07 (allegiance): the allegiance tab's sends.
+
+    /// <summary>Sends GameAction 0x001D SwearAllegiance {u32 target} (in world only; retail-gap S07): ACE asks the target, then answers 0x0020 on acceptance.</summary>
+    OutboundTicket SendSwearAllegiance(uint target) =>
+        throw new NotSupportedException("IAcSession.SendSwearAllegiance is not implemented by this session (retail-gap S07)");
+
+    /// <summary>Sends GameAction 0x001E BreakAllegiance {u32 target} (in world only; retail-gap S07): the patron or a vassal.</summary>
+    OutboundTicket SendBreakAllegiance(uint target) =>
+        throw new NotSupportedException("IAcSession.SendBreakAllegiance is not implemented by this session (retail-gap S07)");
+
+    /// <summary>Sends GameAction 0x001F AllegianceUpdateRequest {u32 on} (in world only; retail-gap S07): ACE answers 0x0020 then 0x01C8.</summary>
+    OutboundTicket SendAllegianceUpdateRequest(bool on) =>
+        throw new NotSupportedException("IAcSession.SendAllegianceUpdateRequest is not implemented by this session (retail-gap S07)");
+
     /// <summary>Sends GameAction 0x021E HouseQuery (no payload; in world only; M6 villa): ACE answers HouseData 0x0225 or HouseStatus 0x0226.</summary>
     OutboundTicket SendHouseQuery() =>
         throw new NotSupportedException("IAcSession.SendHouseQuery is not implemented by this session (M6 villa)");
 
+    /// <summary>Sends GameAction 0x01E9 PingRequest (no payload; in world only), retail <c>CM_Character::Event_RequestPing</c> (11.6096 0x006A27C0): ACE answers GameEvent 0x01EA at once.</summary>
+    OutboundTicket SendPingRequest() =>
+        throw new NotSupportedException("IAcSession.SendPingRequest is not implemented by this session");
+
+    /// <summary>
+    /// Sends GameAction 0x0140 AbuseLogRequest {name, status, complaint} (in world only), retail <c>CM_Character::Event_AbuseLogRequest</c> (11.6096 0x006A3850), the abuse page's
+    /// Continue. ACE has no handler for it and answers nothing.
+    /// </summary>
+    /// <exception cref="ArgumentException">An empty or non-ASCII name, a complaint with no CP1252 byte for a character, or a string too long; nothing is sent.</exception>
+    OutboundTicket SendAbuseLogRequest(ReadOnlySpan<char> name, uint status, ReadOnlySpan<char> complaint) =>
+        throw new NotSupportedException("IAcSession.SendAbuseLogRequest is not implemented by this session");
+
+    /// <summary>
+    /// Sends GameAction 0x0311 FinishBarber {16 u32} (in world only; the barber window's Apply, retail <c>CM_Character::Event_FinishBarber</c>, 11.6096 0x006A2CE0). ACE applies a valid
+    /// request and broadcasts F625 ObjDescEvent; it drops an invalid one, or one with no StartBarber before it, without an answer (<c>Player_Character.cs</c> 404-596).
+    /// </summary>
+    OutboundTicket SendFinishBarber(in BarberAppearance appearance) =>
+        throw new NotSupportedException("IAcSession.SendFinishBarber is not implemented by this session (the barber window)");
+
+    /// <summary>
+    /// Sends GameAction 0x0316 AbandonContract {u32 contract id} (in world only; quest page e1), retail <c>CM_Social::Event_AbandonContract</c> (11.6096 0x006A6450), the Contracts tab's
+    /// Abandon button. ACE erases the contract and answers GameEvent 0x0315 with the delete flag set (<c>ContractManager.Erase</c>, <c>WorldObjects/Managers/ContractManager.cs</c> 191-207, @95ef426d);
+    /// a contract it does not hold gets no answer.
+    /// </summary>
+    /// <param name="contractId">The contract to abandon.</param>
+    OutboundTicket SendAbandonContract(uint contractId) =>
+        throw new NotSupportedException("IAcSession.SendAbandonContract is not implemented by this session (quest page e1)");
+
+    /// <summary>
+    /// Sends GameAction 0x002C SetDisplayCharacterTitle {u32 title} (in world only; retail-gap S15), retail <c>CM_Social::Event_SetDisplayCharacterTitle</c> (11.6096 0x006A6680), the
+    /// character titles tab's button. ACE's <c>Player.HandleActionSetTitle</c> calls <c>AddTitle(title, true)</c> and answers GameEvent 0x002B (title, 1) for a held title that is not the
+    /// display title; it also GRANTS a defined title the player lacks (<c>WorldObjects/Player_Character.cs</c> 326-370, @95ef426d), so callers send only a title the table holds.
+    /// </summary>
+    /// <param name="title">The title to display.</param>
+    OutboundTicket SendSetDisplayCharacterTitle(uint title) =>
+        throw new NotSupportedException("IAcSession.SendSetDisplayCharacterTitle is not implemented by this session (retail-gap S15)");
+
+    // The social page's fellowship and friends tabs (docs/protocol.md section 5.8).
+
+    /// <summary>Sends GameAction 0x00A2 FellowshipCreate {String16L name, u32 share XP} (<c>CM_Fellowship::Event_Create</c>, 11.6096 0x006A7700; ACE <c>Player.FellowshipCreate</c>) (in world only; retail-gap S08).</summary>
+    OutboundTicket SendFellowshipCreate(string name, bool shareXp) =>
+        throw new NotSupportedException("IAcSession.SendFellowshipCreate is not implemented by this session (retail-gap S08)");
+
+    /// <summary>Sends GameAction 0x00A3 FellowshipQuit {u32 disband} (<c>CM_Fellowship::Event_Quit</c>, 11.6096 0x006A7140; ACE <c>Player.FellowshipQuit</c>) (in world only; retail-gap S08).</summary>
+    OutboundTicket SendFellowshipQuit(bool disband) =>
+        throw new NotSupportedException("IAcSession.SendFellowshipQuit is not implemented by this session (retail-gap S08)");
+
+    /// <summary>Sends GameAction 0x00A4 FellowshipDismiss {u32 guid} (<c>CM_Fellowship::Event_Dismiss</c>, 11.6096 0x006A7070; ACE <c>Player.FellowshipDismissPlayer</c>) (in world only; retail-gap S08).</summary>
+    OutboundTicket SendFellowshipDismiss(uint guid) =>
+        throw new NotSupportedException("IAcSession.SendFellowshipDismiss is not implemented by this session (retail-gap S08)");
+
+    /// <summary>Sends GameAction 0x00A5 FellowshipRecruit {u32 guid} (<c>CM_Fellowship::Event_Recruit</c>, 11.6096 0x006A7210; ACE <c>Player.FellowshipRecruit</c>, online players only) (in world only; retail-gap S08).</summary>
+    OutboundTicket SendFellowshipRecruit(uint guid) =>
+        throw new NotSupportedException("IAcSession.SendFellowshipRecruit is not implemented by this session (retail-gap S08)");
+
+    /// <summary>Sends GameAction 0x00A6 FellowshipUpdateRequest {u32 panel open} (<c>CM_Fellowship::Event_UpdateRequest</c>, 11.6096 0x006A72E0; ACE <c>Player.HandleFellowshipUpdateRequest</c>) (in world only; retail-gap S08).</summary>
+    OutboundTicket SendFellowshipUpdateRequest(bool panelOpen) =>
+        throw new NotSupportedException("IAcSession.SendFellowshipUpdateRequest is not implemented by this session (retail-gap S08)");
+
+    /// <summary>Sends GameAction 0x0290 FellowshipAssignNewLeader {u32 guid} (<c>CM_Fellowship::Event_AssignNewLeader</c>, 11.6096 0x006A6ED0; ACE <c>Player.FellowshipNewLeader</c>) (in world only; retail-gap S08).</summary>
+    OutboundTicket SendFellowshipAssignNewLeader(uint guid) =>
+        throw new NotSupportedException("IAcSession.SendFellowshipAssignNewLeader is not implemented by this session (retail-gap S08)");
+
+    /// <summary>Sends GameAction 0x0291 FellowshipChangeOpenness {u32 open} (<c>CM_Fellowship::Event_ChangeFellowOpeness</c>, 11.6096 0x006A6FA0; ACE <c>Player.FellowshipSetOpen</c>) (in world only; retail-gap S08).</summary>
+    OutboundTicket SendFellowshipChangeOpenness(bool open) =>
+        throw new NotSupportedException("IAcSession.SendFellowshipChangeOpenness is not implemented by this session (retail-gap S08)");
+
+    /// <summary>Sends GameAction 0x0018 AddFriend {String16L name} (<c>CM_Social::Event_AddFriend</c>, 11.6096 0x006A6B70; ACE <c>Player.HandleActionAddFriend</c>) (in world only; retail-gap S08).</summary>
+    OutboundTicket SendAddFriend(string name) =>
+        throw new NotSupportedException("IAcSession.SendAddFriend is not implemented by this session (retail-gap S08)");
+
+    /// <summary>Sends GameAction 0x0017 RemoveFriend {u32 id} (<c>CM_Social::Event_RemoveFriend</c>, 11.6096 0x006A65B0; ACE <c>Player.HandleActionRemoveFriend</c>) (in world only; retail-gap S08).</summary>
+    OutboundTicket SendRemoveFriend(uint friendId) =>
+        throw new NotSupportedException("IAcSession.SendRemoveFriend is not implemented by this session (retail-gap S08)");
+
+    /// <summary>Sends GameAction 0x0025 RemoveAllFriends (no payload; <c>CM_Social::Event_ClearFriends</c>, 11.6096 0x006A6520; ACE <c>Player.HandleActionRemoveAllFriends</c>, which answers nothing) (in world only; retail-gap S08).</summary>
+    OutboundTicket SendRemoveAllFriends() =>
+        throw new NotSupportedException("IAcSession.SendRemoveAllFriends is not implemented by this session (retail-gap S08)");
+
     /// <summary>Sends GameAction 0x0262 TeleToHouse (no payload; in world only; <c>/house recall</c>; M6 villa; <c>Player_Location.HandleActionTeleToHouse</c>).</summary>
     OutboundTicket SendTeleToHouse() =>
         throw new NotSupportedException("IAcSession.SendTeleToHouse is not implemented by this session (M6 villa)");
+
+    /// <summary>
+    /// Sends GameAction 0x027D CreateTinkeringTool {tool, the listed items} (in world only), retail
+    /// <c>CM_Inventory::Event_CreateTinkeringTool</c> (11.6096 0x006AC790), the salvage window's Salvage button. ACE salvages each item it
+    /// finds in the packs (<c>Player_Crafting.HandleSalvaging</c>) and answers GameEvent 0x02B4 per skill used.
+    /// </summary>
+    /// <exception cref="ArgumentException">An empty list; nothing is sent.</exception>
+    OutboundTicket SendCreateTinkeringTool(uint tool, IReadOnlyList<uint> items) =>
+        throw new NotSupportedException("IAcSession.SendCreateTinkeringTool is not implemented by this session");
+
+    // Secure trade (ACE WorldObjects/Player_Trade.cs).
+
+    /// <summary>Sends GameAction 0x01F6 OpenTradeNegotiations {u32 partner} (in world only): ACE walks the player to the partner and answers RegisterTrade 0x01FD, or a WeenieError (0x044C-0x0455), or nothing for a partner that is no online player.</summary>
+    OutboundTicket SendOpenTradeNegotiations(uint partner) =>
+        throw new NotSupportedException("IAcSession.SendOpenTradeNegotiations is not implemented by this session (the secure trade)");
+
+    /// <summary>Sends GameAction 0x01F7 CloseTradeNegotiations (no payload; in world only): ACE answers CloseTrade 0x01FF and WeenieError 0x0451 while the partner is online, else nothing.</summary>
+    OutboundTicket SendCloseTradeNegotiations() =>
+        throw new NotSupportedException("IAcSession.SendCloseTradeNegotiations is not implemented by this session (the secure trade)");
+
+    /// <summary>Sends GameAction 0x01F8 AddToTrade {u32 item, u32 slot} (in world only): ACE answers AddToTrade 0x0200 (side 1) or TradeFailure 0x0207.</summary>
+    OutboundTicket SendAddToTrade(uint item, uint slot) =>
+        throw new NotSupportedException("IAcSession.SendAddToTrade is not implemented by this session (the secure trade)");
+
+    /// <summary>Sends GameAction 0x01FA AcceptTrade {the packed trade} (in world only): ACE answers AcceptTrade 0x0202 and, once both sides accepted, the finalize.</summary>
+    OutboundTicket SendAcceptTrade(TradeAcceptBlock block) =>
+        throw new NotSupportedException("IAcSession.SendAcceptTrade is not implemented by this session (the secure trade)");
+
+    /// <summary>Sends GameAction 0x01FB DeclineTrade (no payload; in world only): ACE answers DeclineTrade 0x0203.</summary>
+    OutboundTicket SendDeclineTrade() =>
+        throw new NotSupportedException("IAcSession.SendDeclineTrade is not implemented by this session (the secure trade)");
+
+    /// <summary>Sends GameAction 0x0204 ResetTrade (no payload; in world only): ACE answers ResetTrade 0x0205 while the partner is online, else nothing.</summary>
+    OutboundTicket SendResetTrade() =>
+        throw new NotSupportedException("IAcSession.SendResetTrade is not implemented by this session (the secure trade)");
+
+    /// <summary>
+    /// Sends GameAction 0x0269 ChessJoin {u32 board, i32 -1} (in world only), retail <c>CM_Game::Event_Join</c> (11.6096 0x006A9950). ACE walks the player to the board and answers
+    /// JoinGameResponse 0x0281, or nothing when the board is not on the player's landblock (<c>Player_Chess.HandleActionChessJoin</c>).
+    /// </summary>
+    OutboundTicket SendChessJoin(uint board) =>
+        throw new NotSupportedException("IAcSession.SendChessJoin is not implemented by this session (chess)");
+
+    /// <summary>Sends GameAction 0x026A ChessQuit (no payload; in world only), retail <c>CM_Game::Event_Quit</c> (0x006A9C80); ACE ends a game the player is in (<c>ChessMatch.QuitDelayed</c>).</summary>
+    OutboundTicket SendChessQuit() =>
+        throw new NotSupportedException("IAcSession.SendChessQuit is not implemented by this session (chess)");
+
+    /// <summary>Sends GameAction 0x026B ChessMove {i32 x0, y0, x1, y1} (in world only), retail <c>CM_Game::Event_Move</c> (0x006A9A60); ACE answers MoveResponse 0x0283 (<c>ChessMatch.MoveDelayed</c>).</summary>
+    OutboundTicket SendChessMove(int x0, int y0, int x1, int y1) =>
+        throw new NotSupportedException("IAcSession.SendChessMove is not implemented by this session (chess)");
+
+    /// <summary>Sends GameAction 0x026D ChessMovePass (no payload; in world only), retail <c>CM_Game::Event_MovePass</c> (0x006A9BF0); ACE does nothing with it.</summary>
+    OutboundTicket SendChessMovePass() =>
+        throw new NotSupportedException("IAcSession.SendChessMovePass is not implemented by this session (chess)");
+
+    /// <summary>Sends GameAction 0x026E ChessStalemate {i32 on} (in world only), retail <c>CM_Game::Event_Stalemate</c> (0x006A9D10); ACE ends the game when both sides offer (<c>ChessMatch.StalemateDelayed</c>).</summary>
+    OutboundTicket SendChessStalemate(bool on) =>
+        throw new NotSupportedException("IAcSession.SendChessStalemate is not implemented by this session (chess)");
 
     /// <summary>Sends GameAction 0x01DF Emote {String16L text} (in world only), retail <c>CM_Communication::Event_Emote</c> (11.6096 0x006A4F40).</summary>
     /// <exception cref="ArgumentException">A character Windows-1252 lacks, or a text that is too long; nothing is sent.</exception>
@@ -465,6 +635,29 @@ public interface IAcSession : IDisposable
     OutboundTicket SendSetInscription(uint item, ReadOnlySpan<char> inscription) =>
         throw new NotSupportedException("IAcSession.SendSetInscription is not implemented by this session (M5 7)");
 
+    // Retail-gap S12: the books page's requests (retail CM_Writing; ACE Player_Book.cs, Book.cs; docs/retail-ui.md section 23.19).
+
+    /// <summary>Sends GameAction 0x00AA BookData {u32 book} (in world only), retail <c>CM_Writing::Event_BookData</c> (11.6096 0x006AA260). ACE answers a BookDataResponse for a book in the pack or the last-used hook, else nothing.</summary>
+    OutboundTicket SendBookData(uint book) =>
+        throw new NotSupportedException("IAcSession.SendBookData is not implemented by this session (retail-gap S12)");
+
+    /// <summary>Sends GameAction 0x00AB BookModifyPage {u32 book, i32 page, String16L text} (in world only), retail <c>CM_Writing::Event_BookModifyPage</c> (11.6096 0x006AA6E0). ACE answers BookModifyPageResponse true always.</summary>
+    /// <exception cref="ArgumentException">A character Windows-1252 lacks, or a text that is too long; nothing is sent.</exception>
+    OutboundTicket SendBookModifyPage(uint book, int page, ReadOnlySpan<char> text) =>
+        throw new NotSupportedException("IAcSession.SendBookModifyPage is not implemented by this session (retail-gap S12)");
+
+    /// <summary>Sends GameAction 0x00AC BookAddPage {u32 book} (in world only), retail <c>CM_Writing::Event_BookAddPage</c> (11.6096 0x006AA190). ACE answers BookAddPageResponse, or nothing for a full book.</summary>
+    OutboundTicket SendBookAddPage(uint book) =>
+        throw new NotSupportedException("IAcSession.SendBookAddPage is not implemented by this session (retail-gap S12)");
+
+    /// <summary>Sends GameAction 0x00AD BookDeletePage {u32 book, i32 page} (in world only), retail <c>CM_Writing::Event_BookDeletePage</c> (11.6096 0x006AA330). ACE answers BookDeletePageResponse.</summary>
+    OutboundTicket SendBookDeletePage(uint book, int page) =>
+        throw new NotSupportedException("IAcSession.SendBookDeletePage is not implemented by this session (retail-gap S12)");
+
+    /// <summary>Sends GameAction 0x00AE BookPageData {u32 book, i32 page} (in world only), retail <c>CM_Writing::Event_BookPageData</c> (11.6096 0x006AA440). ACE answers BookPageDataResponse when the page exists.</summary>
+    OutboundTicket SendBookPageData(uint book, int page) =>
+        throw new NotSupportedException("IAcSession.SendBookPageData is not implemented by this session (retail-gap S12)");
+
     /// <summary>
     /// Sends GameAction 0x0032 TalkDirect {String16L message, u32 target} (in world only; M6 14): a tell to an object by its id, the message first, as ACE's
     /// <c>GameActionTalkDirect</c> reads it (<c>GameActionTalkDirect.cs:18-19</c>, @95ef426d). Retail's sender is the <c>Event_TalkDirect</c> docs/retail-ui.md names; its body and address were not read.
@@ -475,6 +668,19 @@ public interface IAcSession : IDisposable
     OutboundTicket SendTalkDirect(uint target, ReadOnlySpan<char> text) =>
         throw new NotSupportedException("IAcSession.SendTalkDirect is not implemented by this session (M6 14)");
 
+    /// <summary>
+    /// S05 chat-commands: sends one allow-listed chat command action (in world only; <see cref="CommandActions.Table"/>: the squelch, allegiance, house, consent, age and channel messages the
+    /// <c>/</c> commands send, the group channel line 0x0147 and the option change 0x0005).
+    /// </summary>
+    /// <exception cref="ArgumentException">The opcode is not a row of the table, the fields do not match its shape, or a string is not allowed (<see cref="CommandActions.Problem"/>); nothing is sent.</exception>
+    OutboundTicket SendCommandAction(CommandAction action) =>
+        throw new NotSupportedException("IAcSession.SendCommandAction is not implemented by this session (S05)");
+
+    /// <summary>S05 chat-commands: sends the TurbineChat request 0xF7DE (in world only; <see cref="TurbineChatCodec"/>): a line to the chat room <paramref name="room"/>.</summary>
+    /// <exception cref="ArgumentException">The text is too long; nothing is sent.</exception>
+    OutboundTicket SendTurbineChat(uint contextId, uint room, uint chatType, uint sender, ReadOnlySpan<char> text) =>
+        throw new NotSupportedException("IAcSession.SendTurbineChat is not implemented by this session (S05)");
+
     /// <summary>Sends GameAction 0x000F SetAfkMode {u32 afk} (in world only), retail <c>CM_Communication::Event_SetAFKMode</c> (11.6096 0x006A4D00).</summary>
     OutboundTicket SendSetAfkMode(bool afk) =>
         throw new NotSupportedException("IAcSession.SendSetAfkMode is not implemented by this session (M5 6)");
@@ -483,4 +689,8 @@ public interface IAcSession : IDisposable
     /// <exception cref="ArgumentException">A character Windows-1252 lacks, or a text that is too long; nothing is sent.</exception>
     OutboundTicket SendSetAfkMessage(ReadOnlySpan<char> message) =>
         throw new NotSupportedException("IAcSession.SendSetAfkMessage is not implemented by this session (M5 6)");
+
+    /// <summary>Sends the old friends command 0xF7CD {u32 command, String16L player} on the control queue (in world only; <c>Proto_UI::SendFriendsCommand</c>, 11.6096 0x00547810).</summary>
+    OutboundTicket SendFriendsOld(uint command, string player) =>
+        throw new NotSupportedException("IAcSession.SendFriendsOld is not implemented by this session");
 }

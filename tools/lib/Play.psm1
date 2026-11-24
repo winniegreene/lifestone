@@ -16,9 +16,9 @@ $script:AccountPattern = '^[A-Za-z0-9][A-Za-z0-9_.-]{0,49}$'
 $script:CharacterPattern = "^[A-Za-z][A-Za-z' -]{0,63}$"
 # The game options play.ps1 owns: -GameArgs may not carry them (an --account there would get round the rule for automated runs).
 $script:OwnedOptions = @('--play', '--account', '--character', '--server')
-# Automated runs (-Offscreen) use only these four test accounts (M4 D31 and D39; the owner's play account is never used by an agent or a test).
+# Automated runs (-Offscreen) use only these test accounts (M4 D31 and D39, the model's own, and the real buff bot's, M6 D142; the owner's play account is never used by an agent or a test).
 # The same list is Lifestone.Client.Session.Credentials.TestAccounts.Keys (a test pins that they agree).
-$script:AutomatedAccounts = @('test', 'test-melee', 'test-archer', 'test-tools', 'qwinnie')
+$script:AutomatedAccounts = @('test', 'test-melee', 'test-archer', 'test-tools', 'qwinnie', 'buffbot')
 
 function Get-PlayBackendPlan {
     <#

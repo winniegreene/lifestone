@@ -17,15 +17,15 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// M6 villa, the climb's wiring (<c>AutopilotScenario.Villa.cs</c>): the level up job's villa schedule at the town trip's boundary, over the climber's scripted world (<see cref="TrophyQuestTests.MakeClimber"/>): the house status asked
 /// once, the steps run in the schedule's order (the lockpick at the first trip, then the stone fetch as a ladder errand of the quest station), the cycle line's <c>villa=</c>, and the switch.
 /// </summary>
-public sealed class VillaClimbTests(ITestOutputHelper output)
+public sealed partial class VillaClimbTests(ITestOutputHelper output)
 {
     private static readonly DateTimeOffset Monday = new(2026, 11, 16, 18, 0, 0, TimeSpan.Zero);
 
-    private static int _event = 4000;
-
     /// <summary>The server's HouseStatus "no house" (0x0226), as ACE answers a HouseQuery for an account that owns none.</summary>
-    private static void NoHouse(ApWorld w) =>
-        w.Trip.Vendor.H.R.Reducer.OnHouseStatus(w.Trip.Vendor.H.R.Context, new GameEventHeader(WorldActionRig.Player, (uint)++_event, GameEventTypes.HouseStatus), new HouseStatusEvent(HouseStatusEvent.NoHouse));
+    private static void NoHouse(ApWorld w) => VillaRig.NoHouse(w);
+
+    /// <summary>The rig's climber's level (<see cref="TrophyQuestTests.MakeClimber"/>). The level stop's hold reads the purchase's level as hers, so the hold's tests stand at her level; the villa's own level is read in the test that names it.</summary>
+    private const int ClimberLevel = 17;
 
     private static AutopilotOptions Retail => new() { Job = AutopilotJob.LevelUp, TripAfterKills = 1, VillaAccountAge = true };
 
@@ -36,6 +36,7 @@ public sealed class VillaClimbTests(ITestOutputHelper output)
         var (w, autopilot) = TrophyQuestTests.MakeClimber(output, tusk: false, spec => Fetch(spec, steps, timers), timers, options: options);
         autopilot.TrophyQuests = [];
         autopilot.VillaNowForTest = Monday;
+        autopilot.VillaMinLevelForTest = ClimberLevel;
         var inner = w.Factory.Script;
         w.Factory.Script = spec => spec.Kind == StationKinds.Villa ? Step(spec, steps) : inner?.Invoke(spec);
         if (houseKnown)

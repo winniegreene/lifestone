@@ -147,10 +147,9 @@ public sealed class BotBuildTests(DatSetFixture fixture, ITestOutputHelper outpu
     {
         Assert.All(BuffBotWire.Tusker.Lines, l => Assert.True(BuffBotCover.Covers(Tusker, l.Line), l.Line));
 
-        // Every line but Run and Jump is one of her own profile's, so the catalog's name is found. She holds no Sprint or Jumping Mastery line and the catalog sells none: each is covered by its one name and adds nothing to buy.
-        string[] notHers = ["Sprint Self", "Jumping Mastery Self"];
-        Assert.Equal(notHers, BuffBotWire.Tusker.Lines.Where(l => BuffProfiles.Climber.LineNamed(l.Line) is null).Select(l => l.Line));
-        Assert.All(notHers, n => Assert.True(BuffBotCover.Covers(Tusker, n) && C.Line(n) is null && !L.FirstScrolls.Any(g => g.Line == n), n));
+        // Every line is one of her own profile's since the owner's ruling of 2026-11-22 (she recasts every buff the bot gives her that she knows: OwnCoverLines), Run and Jump among them; each is covered by its name.
+        Assert.Empty(BuffBotWire.Tusker.Lines.Where(l => BuffProfiles.Climber.LineNamed(l.Line) is null).Select(l => l.Line));
+        Assert.All(["Sprint Self", "Jumping Mastery Self"], n => Assert.True(BuffBotCover.Covers(Tusker, n), n));
         Assert.True(BuffBotCover.Covers(Tusker, "Bludgeon Protection Self") && BuffBotCover.Covers(Tusker, "Bludgeoning Protection Self")); // the profile's name and the catalog's
         Assert.True(BuffBotCover.Covers(Tusker, "Mana Mastery Self") && BuffBotCover.Covers(Tusker, "Mana Conversion Mastery Self"));
         Assert.Equal(BuffBotWire.Tusker.Lines.Count + 2, BuffBotCover.LinesOf(Tusker).Count); // a name a line, two of them with a second name
@@ -240,9 +239,10 @@ public sealed class BotBuildTests(DatSetFixture fixture, ITestOutputHelper outpu
         var on = Needs(q, botCovers: true);
         var off = Needs(q, botCovers: false);
 
-        // The Burrow's plan holds every line the bot casts that is one of her own (its targets deal bludgeon damage, so the protection line too; Run and Jump are no lines of hers, so the plan has none to name): each is named, none is due, none has a scroll.
+        // Every line the bot casts is one of her own since the owner's ruling of 2026-11-22 (OwnCoverLines: she casts them herself). The Burrow's learn plan names the 17 of them it would learn (its targets deal bludgeon
+        // damage, so that protection line alone; the plan learns no Run or Jump line, which the every-spell rule buys): each is named, none is due, none has a scroll.
         var covered = on.Where(n => n.Kind == LearnNeedKind.BotCovers).ToList();
-        Assert.Equal(17, BuffBotWire.Tusker.Lines.Count(l => BuffProfiles.Climber.LineNamed(l.Line) is not null));
+        Assert.Equal(19, BuffBotWire.Tusker.Lines.Count(l => BuffProfiles.Climber.LineNamed(l.Line) is not null));
         Assert.Equal(17, covered.Count);
         Assert.DoesNotContain(on.Concat(off), n => n.Line.Name is "Sprint Self" or "Jumping Mastery Self");
         Assert.All(covered, n => Assert.True(BuffBotCover.Covers(Tusker, n.Line.Name) && n.Spell is null && n.Target == 0));

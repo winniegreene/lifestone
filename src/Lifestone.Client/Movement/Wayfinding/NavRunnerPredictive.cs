@@ -1519,9 +1519,14 @@ public sealed partial class NavRunner
         return false;
     }
 
-    /// <summary>Whether a doorway or an indoor point of the route lies within <paramref name="metres"/> along it ahead of the body, from vertex <paramref name="next"/> on.</summary>
+    /// <summary>Whether a doorway or an indoor point of the route, or a door it crosses on plain land (<see cref="BareCrossing"/>), lies within <paramref name="metres"/> along it ahead of the body, from vertex <paramref name="next"/> on.</summary>
     private bool DoorWithin(NavRoute route, int next, float metres)
     {
+        if (BareCrossingAhead(route, _steerProgress) - _steerProgress <= metres)
+        {
+            return true;
+        }
+
         for (var k = next; k < route.Vertices.Count && k < _sDoor.Length; k++)
         {
             if (route.ArcLengthAt(k) - _steerProgress > metres)

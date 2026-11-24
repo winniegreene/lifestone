@@ -13,11 +13,13 @@ namespace Lifestone.Client.RetailUi.Indicators;
 /// and burden (0x100000F7) indicators, <see cref="UiStateIndicator"/> buttons whose state this class sets: the effects indicator is lit (state 1) when the registry holds a beneficial (harmful) spell and ghosted (13)
 /// when not (<c>gmUIElement_EffectsIndicator::Update</c>, 11.6096 0x004E76E0, over <c>m_cHelpfulEnchantments</c> and <c>m_cHarmfulEnchantments</c>, <see cref="EffectRules.CountKinds"/>); the vitae indicator is lit
 /// when the vitae multiplier is below 1 (<c>gmUIElement_VitaeIndicator::Update</c> 0x004E6C70); the burden indicator shows state 14 below a full load, 15 from a full load to double and 16 from double
-/// (<c>gmUIElement_BurdenIndicator::Update</c> 0x004E7970, the load of <c>CACQualities::InqLoad</c>). The mini-game indicator stays the layout's ghosted art (<c>TODO(g4-indicators-gameplay)</c>, mini-games). Clicking an
+/// (<c>gmUIElement_BurdenIndicator::Update</c> 0x004E7970, the load of <c>CACQualities::InqLoad</c>). The mini-game indicator (0x100000F3) is lit and ghosted by the mini-game page (<see cref="Panels.GameMiniGamePage"/>). Clicking an
 /// indicator fires its input action (property 0x12: the beneficial page, the harmful page, the vitae page, character information), which the panel host answers (<see cref="GamePanelHost"/>); a ghosted
-/// button takes no mouse, as retail's ghosted buttons do.
+/// button takes no mouse, as retail's ghosted buttons do. A click on the log-off indicator (0x100000FA) asks the logout confirmation (<see cref="EndCharacterSession"/>), as
+/// <c>gmFloatyIndicatorsUI::ListenToElementMessage</c> (11.6096 0x004D3BF0) sends <c>CM_UI::SendNotice_EndCharacterSession(1)</c> for it (and then the base <c>gmIndicatorsUI</c> handler sends it again,
+/// which the open confirmation refuses: one dialog either way).
 /// </summary>
-public sealed class GameIndicators : IDisposable
+public sealed class GameIndicators : IDisposable, IUiElementListener
 {
     /// <summary>The indicators window (<c>classic_floatyindicators</c>).</summary>
     public const uint WindowId = 0x10000611;
@@ -27,6 +29,9 @@ public sealed class GameIndicators : IDisposable
 
     /// <summary>The beneficial-effects (type 1), harmful-effects (type 2), vitae and burden indicators.</summary>
     public const uint BeneficialIndicatorId = 0x100000F5, HarmfulIndicatorId = 0x100000F6, VitaeIndicatorId = 0x100000F4, BurdenIndicatorId = 0x100000F7;
+
+    /// <summary>The log-off indicator inside the window.</summary>
+    public const uint LogOffIndicatorId = 0x100000FA;
 
     /// <summary>The burden indicator's states: under a full load, from a full load, from twice the load.</summary>
     public const uint BurdenLightState = 14, BurdenHeavyState = 15, BurdenOverState = 16;
@@ -52,6 +57,7 @@ public sealed class GameIndicators : IDisposable
             return;
         }
 
+        window.RegisterForElementMessages(this);
         if (window.GetChildRecursive(LinkIndicatorId) is UiLinkStatusIndicator link)
         {
             Link = link;
@@ -99,9 +105,34 @@ public sealed class GameIndicators : IDisposable
     /// <summary>The burden indicator, or null.</summary>
     public UiStateIndicator? Burden { get; }
 
+    /// <summary>What a click on the log-off indicator asks (the shell's <c>GameLogout.RequestEndCharacterSession</c>); null does nothing, loudly.</summary>
+    public Func<bool>? EndCharacterSession { get; set; }
+
+    /// <summary>Clicks on the log-off indicator.</summary>
+    public int LogOffClicks { get; private set; }
+
+    /// <inheritdoc/>
+    public UiListenResult ListenToElementMessage(in UiElementMessage message)
+    {
+        if (message.MessageId == UiMessageIds.ButtonClick && message.ElementId == LogOffIndicatorId)
+        {
+            LogOffClicks++;
+            if (EndCharacterSession is { } ask)
+            {
+                ask();
+            }
+            else
+            {
+                _manager.LogOnce("indicators:logoff", LogSeverity.Error, "gmFloatyIndicatorsUI: the log-off indicator was clicked but no logout confirmation is wired; nothing opens");
+            }
+        }
+
+        return UiListenResult.Default;
+    }
+
     /// <summary>
-    /// The link's reading (<c>LinkStatusHolder::GetConnectionStatus</c>, 11.6096 0x004116E0): the seconds since the server last sent a datagram and whether the link is up. An offline stand-in session has no link
-    /// to measure, so it reads as connected and just heard (placeholder, <c>TODO(g4-link-offline)</c>); a live session that never heard the server, or whose connection was lost, reads as not connected. Retail's
+    /// The link's reading (<c>LinkStatusHolder::GetConnectionStatus</c>, 11.6096 0x004116E0): the seconds since the server last sent a datagram and whether the link is up. An offline stand-in session is in process,
+    /// with no datagram to lose or wait for, so it reads as connected and just heard (retail has no offline session); a live session that never heard the server, or whose connection was lost, reads as not connected. Retail's
     /// no-drop-kick cap of 15 seconds (<c>m_nodropKick</c>) is not modelled (<c>TODO(g4-link-nodrop)</c>).
     /// </summary>
     public LinkReading ReadLink()
@@ -235,6 +266,7 @@ public sealed class GameIndicators : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        Window?.UnregisterForElementMessages(this);
         _enchantments.Dispose();
         _qualities.Dispose();
     }

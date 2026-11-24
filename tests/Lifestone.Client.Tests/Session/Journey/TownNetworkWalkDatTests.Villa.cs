@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Animation;
@@ -13,22 +14,21 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// <summary>
 /// M6 villa, on the retail dats: the walks the villa's steps make, each planned and confirmed as the journey's leg plans it (<see cref="Walk"/>): the three minor-stone runs from their portal's drop to the stone
 /// (the Smoldering one is <see cref="The_run_from_the_yinar_drop_reaches_the_minor_smoldering_stones_cave"/>), Holtburg's lifestone to the Agent of the Arcanum and to the Crude Lockpick's Merchant, Holtburg's
-/// lifestone to the villa's guardian, the guardian (the house recall's arrival) to the house portal, and the basement's arrival to its two storage chests. A walk no plan reaches is green only while it is pinned in
-/// <see cref="VillaKnown"/> with its TODO; a pin fails once the walk reaches, so a fix removes its row.
+/// lifestone to the Crude Lockpick's Merchant, the purchase's last walk to each listed house's guardian, and each house's storage walks: the guardian (the house recall's arrival) to the house portal, and the basement's
+/// arrival to its two storage chests. A walk no plan reaches is green only while it is pinned with its TODO (<see cref="VillaKnown"/>, or the house's own <see cref="VillaHouse.PortalWalkTodo"/>); a pin fails once the walk
+/// reaches, so a fix removes it.
 /// </summary>
 public sealed partial class TownNetworkWalkDatTests
 {
     /// <summary>
     /// The villa walks no plan reaches on this base, each with its TODO (the cause is in the test's output). <c>minor-shivering-stone</c>: the climb from the Holtburg Wilderness Settlement drop reaches the igloo's
     /// outside (<see cref="Approach"/>), but no doorway lane leads into the igloo's room 0xBDB40102. <c>minor-stinging-stone</c>: the run from the Blackmire Temple drop reaches the swamp cave's mouth, but no doorway lane leads
-    /// into the cave's rooms (the stone's room 0xBA600100 lies 6 m under the mouth's 0xBA600103). <c>recall-to-house-portal</c>: from the guardian (where the house recall lands) the plan finds no path into the villa's portal room
-    /// 0x9DAF0118, a floor 4.8 m under the guardian's.
+    /// into the cave's rooms (the stone's room 0xBA600100 lies 6 m under the mouth's 0xBA600103). A house's walk to its portal is pinned in its own facts (<see cref="VillaHouse.PortalWalkTodo"/>).
     /// </summary>
     private static readonly Dictionary<string, string> VillaKnown = new(StringComparer.Ordinal)
     {
         ["minor-shivering-stone"] = "TODO(villa-shivering-igloo-walk)",
         ["minor-stinging-stone"] = "TODO(villa-stinging-cave-walk)",
-        ["recall-to-house-portal"] = "TODO(villa-house-portal-walk)",
     };
 
     /// <summary>The outdoor approach of a cave whose last steps no plan reaches: a point outside its mouth (the guards' outdoor spots, writ-caves.md), which the run must reach, so the pin names only the way in.</summary>
@@ -66,19 +66,17 @@ public sealed partial class TownNetworkWalkDatTests
         }
     }
 
-    /// <summary>From Holtburg's lifestone to an NPC or an object the villa's steps use, within the use reach: the Agent of the Arcanum, the Crude Lockpick's Merchant, and the villa's guardian.</summary>
+    /// <summary>From Holtburg's lifestone to an NPC the villa's steps use, within the use reach: the Agent of the Arcanum and the Crude Lockpick's Merchant.</summary>
     /// <param name="name">The walk's name.</param>
     [RequiresDatsTheory]
     [InlineData("agent-of-the-arcanum")]
     [InlineData("lockpick-merchant")]
-    [InlineData("villa-guardian")]
     public void Holtburgs_lifestone_reaches_the_villa_steps_npc(string name)
     {
         var (guid, cell, at) = name switch
         {
             "agent-of-the-arcanum" => (WritFacts.HoltburgAgent.Guid, WritFacts.HoltburgAgent.Cell, WritFacts.HoltburgAgent.Point),
-            "lockpick-merchant" => (LockpickFacts.Merchant.Guid, LockpickFacts.Merchant.Cell, LockpickFacts.Merchant.Point),
-            _ => (VillaFacts.Block1401.Houses[0].Guardian.Guid, VillaFacts.Block1401.Houses[0].Guardian.Cell, VillaFacts.Block1401.Houses[0].Guardian.Point),
+            _ => (LockpickFacts.Merchant.Guid, LockpickFacts.Merchant.Cell, LockpickFacts.Merchant.Point),
         };
         var start = new CellFrame(PortalCell(Routes.StartLifestone.Cell, Routes.StartLifestone.Origin), new AcFrame(Routes.StartLifestone.Origin, Quaternion.Identity));
         using var rig = Rig(start);
@@ -91,15 +89,50 @@ public sealed partial class TownNetworkWalkDatTests
         }
     }
 
-    /// <summary>The storage trip's two walks: from the guardian (where the house recall lands, ACE <c>HandleActionTeleToHouse</c>: the SlumLord's location) to the house portal, and from the basement's arrival to each storage chest.</summary>
+    /// <summary>Every listed house of the block, for the tables below.</summary>
+    public static IEnumerable<object[]> VillaHouses() => VillaFacts.Block1401.Houses.Select(h => new object[] { h.HouseId });
+
+    /// <summary>Every listed house with each of its storage walks.</summary>
+    public static IEnumerable<object[]> VillaStorageWalks() =>
+        VillaFacts.Block1401.Houses.SelectMany(h => new[] { "recall-to-house-portal", "basement-to-chest-0", "basement-to-chest-1" }.Select(w => new object[] { h.HouseId, w }));
+
+    /// <summary>
+    /// The purchase's last walk, to the guardian within the use reach, from where <c>HouseLeg.TripToPlaceOf</c> leaves the body: the drop of the travel file's hop into the guardian's place (1423: the Mire Hill Portal's), or
+    /// Holtburg's lifestone for a house no place holds (the 0x9DAF houses, about 2.5 km WSW of Holtburg).
+    /// </summary>
+    /// <param name="houseId">The house.</param>
+    [RequiresDatsTheory]
+    [MemberData(nameof(VillaHouses))]
+    public void The_purchase_walks_to_the_guardian_from_the_trips_end(uint houseId)
+    {
+        var house = VillaFacts.Block1401.Houses.Single(h => h.HouseId == houseId);
+        var guardian = house.Guardian;
+        var into = Routes.PlaceAt((ushort)(guardian.Cell >> 16)) is { } place ? Routes.Edges.Single(e => e.To == place.Key) : null;
+        var (fromCell, fromAt) = into is null ? (Routes.StartLifestone.Cell, Routes.StartLifestone.Origin) : (into.DestCell, into.DestOrigin);
+        var start = new CellFrame(PortalCell(fromCell, fromAt), new AcFrame(fromAt, Quaternion.Identity));
+        using var rig = Rig(start);
+        start = rig.RealRoom(start);
+        var target = PortalCell(guardian.Cell, guardian.Point);
+        var walk = Walk(rig, start, rig.ObjectGoal(guardian.Guid, target, guardian.Point, PathwardenRun.UseRange));
+        var name = string.Create(CultureInfo.InvariantCulture, $"villa-guardian-{houseId}");
+        Pinned(name, string.Create(CultureInfo.InvariantCulture, $"villa-walk name={name} from=0x{start.CellId:X8} ({(into is null ? "holtburg's lifestone" : "the drop of " + into.Key)}) to=0x{target:X8} metres={walk.Metres:0.0} pass={(walk.Ok ? "yes" : "no")}"), walk);
+        if (walk.Ok)
+        {
+            Assert.True(Vector2.Distance(new Vector2(walk.End.Origin.X, walk.End.Origin.Y), new Vector2(guardian.Point.X, guardian.Point.Y)) <= PathwardenRun.UseRange + 0.5, $"the walk ended at {walk.End}");
+        }
+    }
+
+    /// <summary>
+    /// The storage trip's walks of each listed house: from the guardian (where the house recall lands, ACE <c>HandleActionTeleToHouse</c>: the SlumLord's location) to the house portal, and from the basement's arrival to each
+    /// storage chest. The portal walk is pinned by the house's own <see cref="VillaHouse.PortalWalkTodo"/>, which the storage trip reads (<c>StorageTripStation.WalkEstablished</c>).
+    /// </summary>
+    /// <param name="houseId">The house.</param>
     /// <param name="name">The walk's name.</param>
     [RequiresDatsTheory]
-    [InlineData("recall-to-house-portal")]
-    [InlineData("basement-to-chest-0")]
-    [InlineData("basement-to-chest-1")]
-    public void The_storage_trip_walks_reach_the_house_portal_and_the_chests(string name)
+    [MemberData(nameof(VillaStorageWalks))]
+    public void The_storage_trip_walks_reach_the_house_portal_and_the_chests(uint houseId, string name)
     {
-        var house = VillaFacts.Block1401.Houses[0];
+        var house = VillaFacts.Block1401.Houses.Single(h => h.HouseId == houseId);
         var (fromCell, fromAt, guid, cell, at, range) = name switch
         {
             "recall-to-house-portal" => (house.Guardian.Cell, house.Guardian.Point, house.HousePortal.Guid, house.HousePortal.Cell, house.HousePortal.Point, DenTravelStation.PortalRangeMetres),
@@ -112,11 +145,49 @@ public sealed partial class TownNetworkWalkDatTests
         var target = PortalCell(cell, at);
         var clock = Stopwatch.StartNew();
         var walk = Walk(rig, start, rig.ObjectGoal(guid, target, at, range));
-        Pinned(name, string.Create(CultureInfo.InvariantCulture, $"villa-walk name={name} from=0x{start.CellId:X8} to=0x{target:X8} metres={walk.Metres:0.0} plan_ms={clock.Elapsed.TotalMilliseconds:0} pass={(walk.Ok ? "yes" : "no")}"), walk);
+        var line = string.Create(CultureInfo.InvariantCulture, $"villa-walk house={houseId} name={name} from=0x{start.CellId:X8} to=0x{target:X8} metres={walk.Metres:0.0} plan_ms={clock.Elapsed.TotalMilliseconds:0} pass={(walk.Ok ? "yes" : "no")}");
+        if (name != "recall-to-house-portal")
+        {
+            Pinned(name, line, walk);
+        }
+        else
+        {
+            output.WriteLine(line);
+            if (!walk.Ok)
+            {
+                output.WriteLine($"the walk failed: {walk.Why}");
+                Assert.True(house.PortalWalkTodo is not null, line + " " + walk.Why);
+                output.WriteLine($"pinned: {house.PortalWalkTodo}");
+                return;
+            }
+
+            Assert.True(house.PortalWalkTodo is null, $"{line}: reached, so house {houseId}'s pin {house.PortalWalkTodo} is stale: set its PortalWalkTodo to null in VillaFacts");
+        }
+
         if (walk.Ok)
         {
             Assert.True(Vector2.Distance(new Vector2(walk.End.Origin.X, walk.End.Origin.Y), new Vector2(at.X, at.Y)) <= range + 0.5, $"the walk ended at {walk.End}");
         }
+    }
+
+    /// <summary>
+    /// The Sawato place admits the town's scarab seller to the trip rule: Archmage Tawa Matema (2290, 0x7C95B01C, the catalog's third seller of the Pyreal and Platinum Scarabs, after Zisaha and Sammam). The buy trip's walk to her
+    /// from the Network's drop, planned whole and confirmed within the reach a vendor not yet in view is walked to (her way home is Lifestone Recall: Sawato has no portal way back).
+    /// </summary>
+    [RequiresDatsFact]
+    public void The_sawato_drop_reaches_archmage_tawa_matema()
+    {
+        var tawa = ScrivenerCatalog.Default.ScarabSellers.Single(s => s.Wcid == 2290).Places.Single();
+        Assert.Equal("sawato", Routes.PlaceAt((ushort)(tawa.Cell >> 16))!.Key);
+        var into = Routes.Edge("network-to-sawato");
+        var drop = new CellFrame(into.DestCell, new AcFrame(into.DestOrigin, Quaternion.Identity));
+        using var rig = Rig(drop);
+        var cell = PortalCell(tawa.Cell, tawa.Point);
+        var walk = Walk(rig, drop, rig.VendorGoal(cell, tawa.Point, ShopLeg.UnseenVendorReachMetres));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"vendor-walk name=sawato-drop-to-tawa from=0x{drop.CellId:X8} to=0x{cell:X8} metres={walk.Metres:0.0} pass={(walk.Ok ? "yes" : "no")} {walk.Why}"));
+        Assert.True(walk.Ok, walk.Why);
+        Assert.Equal(cell >> 16, walk.End.CellId >> 16);
+        Assert.True(Vector3.Distance(walk.End.Origin, tawa.Point) <= ShopLeg.UnseenVendorReachMetres + 0.5, $"the walk ended at {walk.End}");
     }
 
     /// <summary>One line a walk; a failed walk passes only while <see cref="VillaKnown"/> pins it, and a pin fails once the walk reaches.</summary>

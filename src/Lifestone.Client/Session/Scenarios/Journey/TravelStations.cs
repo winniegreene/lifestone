@@ -140,6 +140,18 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
         return 0;
     }
 
+    /// <summary>m6-hop-iteleported: every WeenieError code in the chat since <paramref name="mark"/>, in order (a portal's Use reads its success notice apart from its refusals).</summary>
+    protected IEnumerable<uint> WeenieErrorsSince(int mark)
+    {
+        for (var i = mark; i < _chat.Count; i++)
+        {
+            if (_chat[i].Kind == ChatKind.WeenieError)
+            {
+                yield return _chat[i].Type;
+            }
+        }
+    }
+
     /// <summary>M6 4 F6: the number of death notices so far (a mark for <see cref="DiedSince"/>).</summary>
     protected int DeathMark => _died.Count;
 
@@ -158,7 +170,14 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// Casts <paramref name="spell"/> (untargeted when <paramref name="target"/> is 0) as automation through the cast policy (M5 D13, <see cref="CastRules.Travel(int)"/>): a fizzle is retried at once up to <see cref="MaxFizzles"/> times, logged and
     /// counted; <paramref name="result"/> holds the last handle and the chat and travel marks before the last try. A cast the kill switch (or an end before any send) kept from being sent fails the leg, named.
     /// </summary>
-    protected IEnumerable<ActionHandle?> Cast(uint spell, uint target, CastResult result)
+    protected IEnumerable<ActionHandle?> Cast(uint spell, uint target, CastResult result) => CastWith(spell, target, result, FizzleRules);
+
+    /// <summary>As <see cref="Cast(uint, uint, CastResult)"/> under <paramref name="rules"/> (the way out's recall: <see cref="Vitals.ManaWayOut.RecallCastRules"/>).</summary>
+    /// <param name="spell">The spell's id.</param>
+    /// <param name="target">The target's guid, or 0.</param>
+    /// <param name="result">The last handle and the marks.</param>
+    /// <param name="rules">The cast's retry rules.</param>
+    protected IEnumerable<ActionHandle?> CastWith(uint spell, uint target, CastResult result, CastRules rules)
     {
         _attempt ??= new CastAttempt(S.Actions, S.State, context.Log, context.Spells);
         _castIds[0] = spell;
@@ -166,7 +185,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
         var fizzled = 0;
         result.Mark = ChatMark;
         result.TravelMark = TravelMark;
-        var end = _attempt.Start(new CastRequest { Levels = _castIds, Rules = FizzleRules, Purpose = "journey cast", Target = target }, S.Clock.Now);
+        var end = _attempt.Start(new CastRequest { Levels = _castIds, Rules = rules, Purpose = "journey cast", Target = target }, S.Clock.Now);
         for (;;)
         {
             var seen = _attempt.Report;
@@ -182,7 +201,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
             {
                 fizzled++;
                 Fizzles++;
-                Log($"cast {spell}: fizzled ({Fizzles}); {(fizzled <= MaxFizzles ? "casting again" : "the cap was reached")}");
+                Log($"cast {spell}: fizzled ({Fizzles}); {(fizzled <= rules.MaxFizzles ? "casting again" : "the cap was reached")}; mana {(S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var manaNow, out _) ? manaNow.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unread")}");
             }
 
             if (end != CastEnd.Running)
@@ -1145,10 +1164,20 @@ public sealed class RecallHomeStation : IStation
             }
 
             // M6 7 BC (live, gate A climb 19: the recall refused at 47 mana for a 50 cost, the station's need being 20% of 185): rest in place for the cast's mana first (check, rest, check); still short, the cast's own refusal names it.
+            // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "The way out"): under the potion rule a short mana is drunk for first (the kept Mana Potion included); under the pound rule the cast is recast until it lands, so
+            // no rest. The rest stands where the potion rule finds no drink (the old order).
             Stage = "recall-mana";
-            foreach (var h in RestForSpell(RecallHome.LifestoneRecallSpell))
+            foreach (var h in DrinkForRecall("recall-home"))
             {
                 yield return h;
+            }
+
+            if (Vitals.ManaWayOut.RuleOf(S.State) == Vitals.RecallRule.Potion)
+            {
+                foreach (var h in RestForSpell(RecallHome.LifestoneRecallSpell))
+                {
+                    yield return h;
+                }
             }
 
             Stage = "recall";

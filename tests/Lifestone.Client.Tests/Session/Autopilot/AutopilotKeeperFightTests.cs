@@ -437,14 +437,38 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is not null);
         Hostile(w);
         var until = w.Now + 90; // far past the two kills
-        w.Run(autopilot, a => w.Now >= until);
+        var next = 0.0;
+        w.Run(autopilot, a => w.Now >= until, 8000, _ =>
+        {
+            if (w.Now >= next)
+            {
+                next = w.Now + 3;
+                Hit(w); // an attacker on her every 3 s: no lull
+            }
+        });
 
         Assert.Equal(AutopilotState.Fight, autopilot.State);
-        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: the forced trip: Tusker Guard 0x80000BD1 at 6 m", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: the forced trip: Male Tusker attacked ", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("stop asked (forced-trip)", StringComparison.Ordinal));
 
         Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Trip);
+        Assert.Contains(w.Lines, l => l.Contains("stop asked (forced-trip)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_creature_that_only_stands_in_reach_and_never_hits_does_not_hold_a_forced_trip()
+    {
+        // Sprint 20, 14:25 to 14:28 UTC: a tusker she could not hit stood 14.6 m away without an attack notice and held the buff bot's trip for 3 min.
+        var w = new ApWorld(Den, output);
+        w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
+        var autopilot = w.Autopilot(new AutopilotOptions { TripAfterKills = 2 });
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is not null);
+        Hostile(w);
+        w.Run(autopilot, a => a.State == AutopilotState.Trip);
+
+        Assert.Equal(AutopilotState.Trip, autopilot.State);
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: ", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.Contains("stop asked (forced-trip)", StringComparison.Ordinal));
     }
 
@@ -467,10 +491,18 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var autopilot = w.Autopilot(new AutopilotOptions());
         w.Run(autopilot, a => lowered);
         var until = w.Now + 60;
-        w.Run(autopilot, a => w.Now >= until);
+        var next = 0.0;
+        w.Run(autopilot, a => w.Now >= until, 8000, _ =>
+        {
+            if (w.Now >= next)
+            {
+                next = w.Now + 3;
+                Hit(w);
+            }
+        });
 
         Assert.Equal(AutopilotState.Fight, autopilot.State);
-        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: ", StringComparison.Ordinal) && l.Contains("Tusker Guard 0x80000BD1 at 6 m", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith("autopilot fight: the trip waits for the lull: ", StringComparison.Ordinal) && l.Contains("Male Tusker attacked ", StringComparison.Ordinal));
         Gone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Trip);
         Assert.Contains(w.Lines, l => l.Contains("stop asked (logistics-trip)", StringComparison.Ordinal));

@@ -127,14 +127,15 @@ public sealed class PhysPolygon
             return true;
         }
 
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22): the edge and the cross sum stay on the x87 stack at 53-bit precision.
         var previous = _vertices[0];
         for (var i = _vertices.Length - 1; i >= 0; i--)
         {
             var vertex = _vertices[i];
-            var dy = previous.Y - vertex.Y;
-            var dx = vertex.X - previous.X;
+            var dy = (double)previous.Y - vertex.Y;
+            var dx = (double)vertex.X - previous.X;
             var cross = (-(dy * vertex.X) - (dx * vertex.Y)) + (dx * point.Y) + (dy * point.X);
-            if (side != Sidedness.Positive ? cross < 0.0f : cross > 0.0f)
+            if (side != Sidedness.Positive ? cross < 0.0 : cross > 0.0)
             {
                 return false;
             }
@@ -149,27 +150,7 @@ public sealed class PhysPolygon
     /// Retail <c>CPolygon::point_in_polygon</c> (11.4186 0x00538D90, 11.6096 0x00539AD0): whether a point in the plane is
     /// inside every edge (on the inner side of <c>N x edge</c>).
     /// </summary>
-    public bool PointInPolygon(Vector3 point)
-    {
-        if (_vertices.Length == 0)
-        {
-            return true;
-        }
-
-        var normal = Plane.Normal;
-        var last = _vertices[^1];
-        foreach (var vertex in _vertices)
-        {
-            if (Vector3.Dot(point - last, Vector3.Cross(normal, vertex - last)) < 0.0f)
-            {
-                return false;
-            }
-
-            last = vertex;
-        }
-
-        return true;
-    }
+    public bool PointInPolygon(Vector3 point) => _vertices.Length == 0 || InsideEveryEdge(point);
 
     /// <summary>
     /// Retail <c>CPolygon::polygon_hits_ray</c> (11.4186 0x005395E0, 11.6096 0x0053A320): whether the ray meets the
@@ -177,15 +158,25 @@ public sealed class PhysPolygon
     /// </summary>
     public bool PolygonHitsRay(in Ray ray, out double time)
     {
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code: the facing test sums z, y, x at 53-bit precision; the point in the
+        // plane is stored as floats, x and y as (time * direction) stored and then the start added, z as one sum.
         time = 0.0;
-        if (SidesType == 0 && Vector3.Dot(ray.Direction, Plane.Normal) > 0.0f)
+        var n = Plane.Normal;
+        if (SidesType == 0 && ((double)ray.Direction.Z * n.Z) + ((double)ray.Direction.Y * n.Y) + ((double)ray.Direction.X * n.X) > 0.0)
         {
             return false;
         }
 
         var plane = Plane;
-        return plane.ComputeTimeOfIntersection(ray, out time)
-            && PointInPolygon(ray.Point + (ray.Direction * (float)time));
+        if (!plane.ComputeTimeOfIntersection(ray, out time))
+        {
+            return false;
+        }
+
+        var x = (float)((float)(time * ray.Direction.X) + (double)ray.Point.X);
+        var y = (float)((float)(time * ray.Direction.Y) + (double)ray.Point.Y);
+        var z = (float)((time * ray.Direction.Z) + ray.Point.Z);
+        return PointInPolygon(new Vector3(x, y, z));
     }
 
     /// <summary>
@@ -195,17 +186,11 @@ public sealed class PhysPolygon
     /// </summary>
     public bool PolygonHitsSphere(in PhysSphere sphere, out Vector3 contactPoint)
     {
-        contactPoint = default;
-        var plane = Plane;
-        var distance = plane.DistanceTo(sphere.Center);
-        var radius = sphere.Radius - PhysicsGlobals.Epsilon;
-        if (radius < MathF.Abs(distance))
+        if (!ProjectOntoPlane(sphere, out contactPoint, out var radiusSquared))
         {
             return false;
         }
 
-        var radiusSquared = (radius * radius) - (distance * distance);
-        contactPoint = sphere.Center - (plane.Normal * distance);
         var result = true;
         if (_vertices.Length == 0)
         {
@@ -215,31 +200,15 @@ public sealed class PhysPolygon
         var last = _vertices[^1];
         foreach (var vertex in _vertices)
         {
-            var edge = vertex - last;
-            var displacement = contactPoint - last;
-            var cross = Vector3.Cross(plane.Normal, edge);
-            var side = Vector3.Dot(displacement, cross);
-            if (side < 0.0f)
+            var missedEdge = false;
+            if (EdgeOrCorner(last, vertex, contactPoint, Plane.Normal, radiusSquared, ref missedEdge) is { } answer)
             {
-                // Outside this edge: a hit only when the edge itself is within the projected radius. The decompile
-                // loses the comparison's operands; this is ACE's reading, the edge's distance against the radius.
-                if (cross.LengthSquared() * radiusSquared < side * side)
-                {
-                    return false;
-                }
-
-                var along = Vector3.Dot(displacement, edge);
-                if (along >= 0.0f && along <= edge.LengthSquared())
-                {
-                    return true;
-                }
-
-                result = false;
+                return answer;
             }
 
-            if (displacement.LengthSquared() <= radiusSquared)
+            if (missedEdge)
             {
-                return true;
+                result = false;
             }
 
             last = vertex;
@@ -255,18 +224,12 @@ public sealed class PhysPolygon
     /// </summary>
     public bool PolygonHitsSphereSlowButSure(in PhysSphere sphere, out Vector3 contactPoint)
     {
-        contactPoint = default;
-        var plane = Plane;
-        var distance = plane.DistanceTo(sphere.Center);
-        var radius = sphere.Radius - PhysicsGlobals.Epsilon;
-        if (!(radius >= MathF.Abs(distance)))
+        if (!ProjectOntoPlane(sphere, out contactPoint, out var radiusSquared))
         {
             return false;
         }
 
-        var radiusSquared = (radius * radius) - (distance * distance);
-        contactPoint = sphere.Center - (plane.Normal * distance);
-        if (PointInPolygon(contactPoint))
+        if (_vertices.Length == 0 || InsideEveryEdge(contactPoint))
         {
             return true;
         }
@@ -274,27 +237,10 @@ public sealed class PhysPolygon
         var last = _vertices[^1];
         foreach (var vertex in _vertices)
         {
-            var edge = vertex - last;
-            var displacement = contactPoint - last;
-            var cross = Vector3.Cross(plane.Normal, edge);
-            var side = Vector3.Dot(displacement, cross);
-            if (side < 0.0f)
+            var missedEdge = false;
+            if (EdgeOrCorner(last, vertex, contactPoint, Plane.Normal, radiusSquared, ref missedEdge) is { } answer)
             {
-                if (cross.LengthSquared() * radiusSquared < side * side)
-                {
-                    return false;
-                }
-
-                var along = Vector3.Dot(displacement, edge);
-                if (along >= 0.0f && along <= edge.LengthSquared())
-                {
-                    return true;
-                }
-            }
-
-            if (displacement.LengthSquared() <= radiusSquared)
-            {
-                return true;
+                return answer;
             }
 
             last = vertex;
@@ -319,20 +265,28 @@ public sealed class PhysPolygon
             struckPolygon = this;
         }
 
-        return Vector3.Dot(movement, Plane.Normal) < 0.0f && hit;
+        var n = Plane.Normal;
+        var toward = ((double)n.Z * movement.Z) + ((double)n.Y * movement.Y) + ((double)n.X * movement.X); // 53-bit, z then y then x (the retail oracle)
+        return toward < 0.0 && hit;
     }
 
     /// <summary>
     /// Retail <c>CPolygon::check_walkable</c> (11.4186 0x00538E60, 11.6096 0x00539BA0): whether a sphere standing on the
     /// polygon's plane (its centre projected along <paramref name="up"/>) is over the polygon, within its radius of it.
     /// </summary>
-    public bool CheckWalkable(in PhysSphere sphere, Vector3 up) => CheckWalkable(sphere, up, sphere.Radius * sphere.Radius);
+    /// <param name="sphere">The sphere.</param>
+    /// <param name="up">The up vector in the polygon's space.</param>
+    /// <param name="aceStops">Test-only: ACE's reading (<see cref="PhysicsCompat.CheckWalkableStopsAtFirstOutsideEdge"/>).</param>
+    public bool CheckWalkable(in PhysSphere sphere, Vector3 up, bool aceStops = false) => CheckWalkable(sphere, up, sphere.Radius * sphere.Radius, aceStops);
 
     /// <summary>
-    /// Retail <c>CPolygon::check_small_walkable</c> (11.4186 0x005390B0, 11.6096 0x00539DF0): <see cref="CheckWalkable(in PhysSphere, Vector3)"/>
+    /// Retail <c>CPolygon::check_small_walkable</c> (11.4186 0x005390B0, 11.6096 0x00539DF0): <see cref="CheckWalkable(in PhysSphere, Vector3, bool)"/>
     /// with half the radius.
     /// </summary>
-    public bool CheckSmallWalkable(in PhysSphere sphere, Vector3 up) => CheckWalkable(sphere, up, sphere.Radius * sphere.Radius * 0.25f);
+    /// <param name="sphere">The sphere.</param>
+    /// <param name="up">The up vector in the polygon's space.</param>
+    /// <param name="aceStops">Test-only: ACE's reading (<see cref="PhysicsCompat.CheckWalkableStopsAtFirstOutsideEdge"/>).</param>
+    public bool CheckSmallWalkable(in PhysSphere sphere, Vector3 up, bool aceStops = false) => CheckWalkable(sphere, up, sphere.Radius * sphere.Radius * 0.25f, aceStops);
 
     /// <summary>
     /// Retail <c>CPolygon::find_crossed_edge</c> (11.4186 0x00539300, 11.6096 0x0053A040): the first edge (in retail's
@@ -341,15 +295,22 @@ public sealed class PhysPolygon
     /// </summary>
     public bool FindCrossedEdge(in PhysSphere sphere, Vector3 up, out Vector3 normal)
     {
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code: the up angle sums y, z, x and the plane distance z, y, x, at
+        // 53-bit precision; the projected centre is stored as floats (x from the unrounded product, y and z from stored ones); the crossed edge's normal is
+        // made again from the stored edge, stored, and scaled by the reciprocal of its 53-bit length.
         normal = default;
-        var plane = Plane;
-        var angleUp = Vector3.Dot(plane.Normal, up);
-        if (MathF.Abs(angleUp) < PhysicsGlobals.Epsilon)
+        var n = Plane.Normal;
+        var c = sphere.Center;
+        var angleUp = ((double)n.Y * up.Y) + ((double)n.Z * up.Z) + ((double)n.X * up.X);
+        if (PhysicsGlobals.Epsilon > Math.Abs(angleUp))
         {
             return false;
         }
 
-        var center = sphere.Center - (up * (plane.DistanceTo(sphere.Center) / angleUp));
+        var t = (((double)n.Z * c.Z) + ((double)n.Y * c.Y) + ((double)n.X * c.X) + Plane.D) / angleUp;
+        var centerX = (float)(c.X - (t * up.X));
+        var centerY = (float)(c.Y - (double)(float)(t * up.Y));
+        var centerZ = (float)(c.Z - (double)(float)(t * up.Z));
         if (_vertices.Length == 0)
         {
             return false;
@@ -358,10 +319,16 @@ public sealed class PhysPolygon
         var last = _vertices[^1];
         foreach (var vertex in _vertices)
         {
-            var cross = Vector3.Cross(plane.Normal, vertex - last);
-            if (Vector3.Dot(center - last, cross) < 0.0f)
+            var (ex, ey, ez, cx, cy, cz) = EdgeCross(last, vertex, n);
+            var side = ((((double)centerZ - last.Z) * cz) + (((double)centerY - last.Y) * cy)) + (((double)centerX - last.X) * cx);
+            if (side < 0.0)
             {
-                normal = cross * (1.0f / cross.Length());
+                var ezf = (float)ez;
+                var nx = (float)(((double)ezf * n.Y) - ((double)ey * n.Z));
+                var ny = (float)(((double)ex * n.Z) - ((double)ezf * n.X));
+                var nz = (float)(((double)ey * n.X) - ((double)ex * n.Y));
+                var inverse = 1.0 / Math.Sqrt(((double)nx * nx) + ((double)ny * ny) + ((double)nz * nz));
+                normal = new Vector3((float)(inverse * nx), (float)(inverse * ny), (float)(inverse * nz));
                 return true;
             }
 
@@ -377,33 +344,32 @@ public sealed class PhysPolygon
     /// starts on: 1 when it already touches at the start, 0 when the movement is parallel.
     /// </summary>
     /// <remarks>
-    /// The decompile keeps only the flags (less or equal) of the test that picks the sign of the contact distance, not
-    /// its operands. It is read as "the start distance is not positive", so the contact is at <c>+radius</c> for a sphere
-    /// starting in front of the plane and <c>-radius</c> behind it, the only reading under which
-    /// <c>BSPTREE::adjust_to_plane</c> clips a moving sphere to its first contact. (Reading it as "the movement points along
-    /// the normal" gives the same time for every sphere that approaches the plane, the only case
-    /// <c>adjust_to_plane</c> meets, since it follows a front-face hit.) ACE's reading, negative when the move is no
-    /// longer than the radius, sends the camera's viewer sphere, which moves exactly one radius per step
-    /// (<c>CTransition::calc_num_steps</c>), through every wall it meets. TODO(physics): confirm the operands from the
-    /// 11.6096 machine code at 0x00538EB0 (docs/physics.md §4).
+    /// The decompile keeps only the flags (less or equal) of the test that picks the sign of the contact distance. The
+    /// 11.6096 machine code at 0x00538EB0 (read by the retail oracle, docs/retail-oracle.md, 2026-11-22) compares the start
+    /// distance with 0: the contact is at <c>+radius</c> for a sphere starting in front of the plane and <c>-radius</c> at
+    /// or behind it, the only reading under which <c>BSPTREE::adjust_to_plane</c> clips a moving sphere to its first
+    /// contact. ACE's reading, negative when the move is no longer than the radius, sends the camera's viewer sphere, which
+    /// moves exactly one radius per step (<c>CTransition::calc_num_steps</c>), through every wall it meets. The start
+    /// distance is summed z, y, x at 53-bit precision and stored as a float; the movement's angle is summed the same way and
+    /// kept.
     /// </remarks>
     public double AdjustSphereToPoly(in PhysSphere checkPos, Vector3 currPos, Vector3 movement)
     {
-        var plane = Plane;
-        var startDistance = plane.DistanceTo(currPos);
-        if (!(checkPos.Radius <= MathF.Abs(startDistance)))
+        var n = Plane.Normal;
+        var startDistance = (float)(((double)n.Z * currPos.Z) + ((double)n.Y * currPos.Y) + ((double)currPos.X * n.X) + Plane.D);
+        if (checkPos.Radius > MathF.Abs(startDistance))
         {
             return 1.0;
         }
 
-        double toward = Vector3.Dot(plane.Normal, movement);
-        if (Math.Abs(toward) < PhysicsGlobals.Epsilon)
+        var toward = ((double)n.Z * movement.Z) + ((double)n.Y * movement.Y) + ((double)movement.X * n.X);
+        if (PhysicsGlobals.Epsilon > Math.Abs(toward))
         {
             return 0.0;
         }
 
-        var contact = checkPos.Radius;
-        if (startDistance <= 0.0f)
+        double contact = checkPos.Radius;
+        if (!(startDistance > 0.0f))
         {
             contact = -contact;
         }
@@ -417,15 +383,41 @@ public sealed class PhysPolygon
     /// <paramref name="radius"/> from the plane. With <paramref name="solidCheck"/> the distance is negated for a solid
     /// centre and again for a centre at or behind the plane.
     /// </summary>
-    public void AdjustToPlacementPoly(ref PhysSphere struckSphere, ref PhysSphere otherSphere, float radius, bool centerSolid, bool solidCheck)
+    /// <param name="struckSphere">The sphere that touched the polygon.</param>
+    /// <param name="otherSphere">The object's other sphere, moved by the same push.</param>
+    /// <param name="radius">The distance to push to.</param>
+    /// <param name="centerSolid">True when the struck sphere's centre is in a solid leaf.</param>
+    /// <param name="solidCheck">True when the centre test is on.</param>
+    /// <param name="aceNegatesOnce">Test-only: ACE's reading (<see cref="PhysicsCompat.PlacementPolyNegatesOnce"/>).</param>
+    public void AdjustToPlacementPoly(ref PhysSphere struckSphere, ref PhysSphere otherSphere, float radius, bool centerSolid, bool solidCheck, bool aceNegatesOnce = false)
     {
         var plane = Plane;
-        var distance = plane.DistanceTo(struckSphere.Center);
-        float shift;
+        if (aceNegatesOnce)
+        {
+            // ACE's reading, in its own single precision (the test-only switch).
+            var aceDistance = plane.DistanceTo(struckSphere.Center);
+            var aceShift = (solidCheck && (centerSolid || aceDistance <= 0.0f) ? -radius : radius) - aceDistance;
+            var aceAdjusted = plane.Normal * aceShift;
+            struckSphere.Center += aceAdjusted;
+            otherSphere.Center += aceAdjusted;
+            return;
+        }
+
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code: the distance sums y, z, x at 53-bit precision; the shift's
+        // x part stays unrounded while its y and z parts are stored as floats, and each centre component is the part plus the old component, stored.
+        var n = plane.Normal;
+        var c = struckSphere.Center;
+        var distance = ((double)n.Y * c.Y) + ((double)n.Z * c.Z) + ((double)c.X * n.X) + plane.D;
+        double shift;
         if (solidCheck)
         {
-            var target = centerSolid ? -radius : radius;
-            if (distance <= 0.0f)
+            double target = radius;
+            if (centerSolid)
+            {
+                target = -target;
+            }
+
+            if (!(distance > 0.0))
             {
                 target = -target;
             }
@@ -437,9 +429,109 @@ public sealed class PhysPolygon
             shift = radius - distance;
         }
 
-        var adjusted = plane.Normal * shift;
-        struckSphere.Center += adjusted;
-        otherSphere.Center += adjusted;
+        var shiftX = shift * n.X;
+        double shiftY = (float)(shift * n.Y);
+        double shiftZ = (float)(shift * n.Z);
+        struckSphere.Center = new Vector3((float)(shiftX + c.X), (float)(shiftY + c.Y), (float)(shiftZ + c.Z));
+        var o = otherSphere.Center;
+        otherSphere.Center = new Vector3((float)(shiftX + o.X), (float)(shiftY + o.Y), (float)(shiftZ + o.Z));
+    }
+
+    /// <summary>
+    /// The plane projection both sphere tests start with (11.6096 0x00539500 and 0x00539750, read by the retail oracle): the centre's distance sums y, z,
+    /// x and the plane's d at 53-bit precision; the radius less <see cref="PhysicsGlobals.Epsilon"/> must reach it; the projected radius squared is stored
+    /// as a float, and so is the contact point, its z from the distance's z part stored first.
+    /// </summary>
+    private bool ProjectOntoPlane(in PhysSphere sphere, out Vector3 contact, out float radiusSquared)
+    {
+        var n = Plane.Normal;
+        var c = sphere.Center;
+        var distance = ((double)n.Y * c.Y) + ((double)n.Z * c.Z) + ((double)n.X * c.X) + Plane.D;
+        var radius = (double)sphere.Radius - PhysicsGlobals.Epsilon;
+        if (radius < Math.Abs(distance))
+        {
+            contact = default;
+            radiusSquared = 0f;
+            return false;
+        }
+
+        radiusSquared = (float)((radius * radius) - (distance * distance));
+        contact = new Vector3((float)(c.X - (distance * n.X)), (float)(c.Y - (distance * n.Y)), (float)(c.Z - (double)(float)(distance * n.Z)));
+        return true;
+    }
+
+    /// <summary>
+    /// The edge test of <c>point_in_polygon</c> (11.6096 0x00539AD0) and the first pass of <c>polygon_hits_sphere_slow_but_sure</c>, read by the retail
+    /// oracle: each edge is unrounded; <c>N x edge</c>'s x and y are stored as floats and its z is kept; the point is inside when no edge has it behind.
+    /// </summary>
+    private bool InsideEveryEdge(Vector3 point)
+    {
+        var n = Plane.Normal;
+        var last = _vertices[^1];
+        foreach (var vertex in _vertices)
+        {
+            var ex = (double)vertex.X - last.X;
+            var ey = (double)vertex.Y - last.Y;
+            var ez = (double)vertex.Z - last.Z;
+            double crossX = (float)((ez * n.Y) - (ey * n.Z));
+            double crossY = (float)((ex * n.Z) - (ez * n.X));
+            var crossZ = (ey * n.X) - (ex * n.Y);
+            var side = ((((double)point.Z - last.Z) * crossZ) + (((double)point.Y - last.Y) * crossY)) + (((double)point.X - last.X) * crossX);
+            if (side < 0.0)
+            {
+                return false;
+            }
+
+            last = vertex;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// One edge of the sphere tests (11.6096 0x00539500 and 0x00539750, read by the retail oracle): the edge's x and y are stored as floats and its z
+    /// kept; <c>N x edge</c> is kept (its y from the stored z); the contact's displacement from the edge's start likewise. Outside the edge, the
+    /// sphere misses when the edge is beyond the projected radius, and hits when its foot is on the edge; otherwise it hits when the corner is within
+    /// the projected radius. Null: go on to the next edge.
+    /// </summary>
+    private static bool? EdgeOrCorner(Vector3 last, Vector3 vertex, Vector3 contact, Vector3 n, float radiusSquared, ref bool missedEdge)
+    {
+        var (ex, ey, ez, cx, cy, cz) = EdgeCross(last, vertex, n);
+        var ezf = (float)ez;
+        var dx = (float)((double)contact.X - last.X);
+        var dy = (float)((double)contact.Y - last.Y);
+        var dz = (double)contact.Z - last.Z;
+        var dzf = (float)dz;
+        var side = ((dz * cz) + ((double)dy * cy)) + ((double)dx * cx);
+        if (side < 0.0)
+        {
+            if ((((cz * cz) + (cy * cy)) + (cx * cx)) * radiusSquared < side * side)
+            {
+                return false;
+            }
+
+            var along = ((double)dzf * ezf) + ((double)dy * ey) + ((double)dx * ex);
+            if (along >= 0.0 && along <= ((double)ezf * ezf) + ((double)ey * ey) + ((double)ex * ex))
+            {
+                return true;
+            }
+
+            missedEdge = true;
+        }
+
+        return ((double)dzf * dzf) + ((double)dy * dy) + ((double)dx * dx) <= radiusSquared ? true : null;
+    }
+
+    /// <summary>An edge as the sphere tests and <c>find_crossed_edge</c> hold it: x and y stored as floats, z kept; and <c>N x edge</c> on the x87 stack (its y from the stored z).</summary>
+    private static (float Ex, float Ey, double Ez, double Cx, double Cy, double Cz) EdgeCross(Vector3 last, Vector3 vertex, Vector3 n)
+    {
+        var ex = (float)((double)vertex.X - last.X);
+        var ey = (float)((double)vertex.Y - last.Y);
+        var ez = (double)vertex.Z - last.Z;
+        var cx = (ez * n.Y) - ((double)ey * n.Z);
+        var cy = ((double)ex * n.Z) - ((double)(float)ez * n.X);
+        var cz = ((double)ey * n.X) - ((double)ex * n.Y);
+        return (ex, ey, ez, cx, cy, cz);
     }
 
     /// <summary>
@@ -449,32 +541,40 @@ public sealed class PhysPolygon
     /// </summary>
     internal bool AdjustSphereToPlane(SpherePath path, ref PhysSphere validPos, Vector3 movement)
     {
-        var plane = Plane;
-        var startDistance = plane.DistanceTo(validPos.Center);
-        var toward = Vector3.Dot(plane.Normal, movement);
-        float distance;
-        if (toward <= PhysicsGlobals.Epsilon)
+        TransitionTrace.Sink?.Invoke("  CPolygon::adjust_sphere_to_plane");
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code at 0x00538F50: the distance sums y, z, x and the angle
+        // z, y, x at 53-bit precision; the fraction is a double; the new interpolation is stored as a float, but its unrounded value meets the old one
+        // and its stored value -0.5; the centre's x subtracts the unrounded product, y and z stored ones.
+        var n = Plane.Normal;
+        var c = validPos.Center;
+        var startDistance = ((double)n.Y * c.Y) + ((double)n.Z * c.Z) + ((double)c.X * n.X) + Plane.D;
+        var toward = ((double)n.Z * movement.Z) + ((double)n.Y * movement.Y) + ((double)n.X * movement.X);
+        double distance;
+        if (toward > PhysicsGlobals.Epsilon)
         {
-            if (toward >= -PhysicsGlobals.Epsilon)
-            {
-                return false;
-            }
-
+            distance = -(double)validPos.Radius - startDistance;
+        }
+        else if (toward < -PhysicsGlobals.Epsilon)
+        {
             distance = startDistance - validPos.Radius;
         }
         else
         {
-            distance = -validPos.Radius - startDistance;
+            return false;
         }
 
         var fraction = distance / toward;
-        var interp = (1.0f - fraction) * path.WalkInterp;
-        if (interp >= path.WalkInterp || interp < -0.5f)
+        var interpExact = (1.0 - fraction) * path.WalkInterp;
+        var interp = (float)interpExact;
+        if (interpExact >= path.WalkInterp || interp < -0.5)
         {
             return false;
         }
 
-        validPos.Center -= movement * fraction;
+        validPos.Center = new Vector3(
+            (float)(c.X - (fraction * movement.X)),
+            (float)(c.Y - (double)(float)(fraction * movement.Y)),
+            (float)(c.Z - (double)(float)(fraction * movement.Z)));
         path.WalkInterp = interp;
         return true;
     }
@@ -490,11 +590,11 @@ public sealed class PhysPolygon
     /// <inheritdoc/>
     public override string ToString() => $"Polygon {PolyId} ({NumPoints} corners) {Plane}";
 
-    private bool CheckWalkable(in PhysSphere sphere, Vector3 up, float insideSquared)
+    private bool CheckWalkable(in PhysSphere sphere, Vector3 up, float insideSquared, bool aceStops)
     {
         var plane = Plane;
         var angleUp = Vector3.Dot(plane.Normal, up);
-        if (MathF.Abs(angleUp) < PhysicsGlobals.Epsilon)
+        if ((aceStops ? angleUp : MathF.Abs(angleUp)) < PhysicsGlobals.Epsilon)
         {
             return false;
         }
@@ -524,6 +624,11 @@ public sealed class PhysPolygon
                 if (along >= 0.0f && along <= edge.LengthSquared())
                 {
                     return true;
+                }
+
+                if (aceStops)
+                {
+                    return false;
                 }
 
                 result = false;

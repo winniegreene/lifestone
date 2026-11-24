@@ -98,13 +98,62 @@ public static class ChatTextTypes
 public static class ChatLineText
 {
     /// <summary>
+    /// The line as the chat windows show it (docs/retail-ui.md section 21.2.1). Speech, ranged speech and tells are client literals in retail, not string-table strings
+    /// (<c>Handle_Communication__HearSpeech</c>, 11.6096 0x00572070; <c>HearDirectSpeech</c>, 0x00572370): <c>Name says, "text"</c> and <c>Name tells you, "text"</c>, the sender's Olthoi mark trimmed
+    /// (<see cref="ChatTextTags.TrimSenderMark"/>), a player's name tagged for a tell (<see cref="ChatTextTags.TellName"/>), and the tagged head ending at the opening quote; a tell from the player to
+    /// the player is <c>You think, "text"</c>. Every other line is <see cref="TryFormat"/>'s with nothing tagged (a chat room's line names its room from <paramref name="rooms"/>).
+    /// </summary>
+    public static bool TryFormatDisplay(in ChatLine line, uint selfGuid, out ChatDisplayLine display, ChatRooms? rooms = null)
+    {
+        display = default;
+        if (!TryFormat(line, selfGuid, out var type, out var text, rooms))
+        {
+            return false;
+        }
+
+        var self = selfGuid != 0 && line.SenderGuid == selfGuid;
+        var name = ChatTextTags.TrimSenderMark(line.Sender ?? "Someone");
+        string head;
+        switch (line.Kind)
+        {
+            case ChatKind.Speech or ChatKind.RangedSpeech when !self:
+                head = ChatTextTags.TellName(line.SenderGuid, name) + " says, \"";
+                break;
+            case ChatKind.Tell when self:
+                head = "You think, \"";
+                break;
+            case ChatKind.Tell:
+                head = ChatTextTags.TellName(line.SenderGuid, name) + " tells you, \"";
+                break;
+            default:
+                display = new ChatDisplayLine(type, text, 0);
+                return true;
+        }
+
+        display = new ChatDisplayLine(type, head + line.Text + "\"", head.Length);
+        return true;
+    }
+
+    /// <summary>
     /// The text type and text of <paramref name="line"/>; false for the mod's machine lines (<see cref="ChatTextTypes.MachineChannelPrefix"/>). Speech and
     /// tells carry a speaker, and retail composes "Name says, ..." from its string table; Lifestone writes the English literal
     /// (<c>TODO(g4-chat-format)</c>: the table's ids are not read yet). A type outside 0 to 33 becomes System; type 0 is valid (retail's colour table leaves it at its default).
-    /// A WeenieError line shows <see cref="WeenieErrorText"/>'s text in the type retail's <c>HandleFailureEvent</c> (11.6096 0x00572760) gives it.
+    /// A WeenieError line shows <see cref="WeenieErrorText"/>'s text in the type retail's <c>HandleFailureEvent</c> (11.6096 0x00572760) gives it. A server pop-up is not a chat line (false: the
+    /// message box shows it), nor is the player's own soul emote (false: <c>HearSoulEmote</c> drops it).
     /// </summary>
-    public static bool TryFormat(in ChatLine line, uint selfGuid, out int textType, out string text)
+    public static bool TryFormat(in ChatLine line, uint selfGuid, out int textType, out string text, ChatRooms? rooms = null)
     {
+        // S05 chat-commands: the group channel lines and the chat rooms' lines (ChannelLineText).
+        if (line.Kind == ChatKind.ChannelBroadcast)
+        {
+            return ChannelLineText.TryFormat(line, out textType, out text);
+        }
+
+        if (line.Kind == ChatKind.TurbineChat)
+        {
+            return ChannelLineText.TryFormatRoom(line, rooms ?? ChatRooms.Unknown, out textType, out text);
+        }
+
         textType = ChatTextTypes.System;
         text = line.Text;
         if (ChatTextTypes.IsMachineLine(line.Text))
@@ -123,6 +172,10 @@ public static class ChatLineText
                 textType = Valid(line.ChatType, ChatTextTypes.Tell);
                 text = $"{name} tells you, \"{line.Text}\"";
                 break;
+            case ChatKind.SoulEmote when selfGuid != 0 && line.SenderGuid == selfGuid:
+                // Handle_Communication__HearSoulEmote (11.6096 0x0057DDF0) drops the player's own soul emote: ACE's EnqueueBroadcast sends a pose's 0x01E2 back to its sender, and Pose
+                // has already shown the player's "You ..." line.
+                return false;
             case ChatKind.Emote or ChatKind.SoulEmote:
                 textType = ChatTextTypes.Emote;
                 text = line.Text.StartsWith(name, StringComparison.Ordinal) ? line.Text : $"{name} {line.Text}";
@@ -144,6 +197,8 @@ public static class ChatLineText
 
                 WeenieErrorText.TryFormat(line.ChatType, line.Text, out textType, out text);
                 break;
+            case ChatKind.Popup:
+                return false; // retail shows a pop-up as a message box only (ServerPopup; Handle_Communication__PopUpString 0x00580B90)
             default:
                 break;
         }

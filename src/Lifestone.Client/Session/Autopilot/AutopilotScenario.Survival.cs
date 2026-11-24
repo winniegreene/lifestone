@@ -32,6 +32,7 @@ public sealed partial class AutopilotScenario
     public const double SurvivalModeSeconds = 5;
 
     private readonly List<SurvivalAttacker> _survivalAttackers = [];
+    private readonly List<uint> _survivalScratch = [];
     private bool _survivalHeld; // a hold stands: the station is not stepped and its walk has let go of the keys
     private bool _survivalKeeper; // the keeper's pass of a wait runs
     private bool _survivalHalting; // that pass is being halted
@@ -158,6 +159,7 @@ public sealed partial class AutopilotScenario
             HealthPercent = health * 100.0 / healthMax,
             ManaPercent = manaPercent,
             StaminaPercent = stamina * 100.0 / staminaMax,
+            StaminaLinePercent = RestPolicy.HoldPercent(session.State, staminaMax, _survivalScratch),
             HostileNear = near,
             Attacked = attacked,
             HealPayable = payable,
@@ -325,6 +327,15 @@ public sealed partial class AutopilotScenario
         {
             case VitalsKeeperState.Ready:
                 _survivalKeeper = false;
+                if (keeper.WentOn is { } wentOn)
+                {
+                    // RestPolicy: nothing fills the stamina and she may not rest for it: the activity goes on, and no new wait starts at once for the same bar
+                    _survivalAsideUntil = _clock + SurvivalAsideSeconds;
+                    _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"survival: {StateName(_state)}: go: nothing restores her stamina and she rests for none ({wentOn}); no new wait for {SurvivalAsideSeconds:0} s"));
+                    session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
+                    _story.Add(_clock, AutopilotPlain.GoesOnTired(stamina, staminaMax));
+                }
+
                 return SurvivalModeStep(session);
             case VitalsKeeperState.Blocked:
                 _survivalKeeper = false;
@@ -334,6 +345,11 @@ public sealed partial class AutopilotScenario
             case VitalsKeeperState.Resting when !_survivalRestLogged:
                 _survivalRestLogged = true;
                 _log.Info(LogCategory, $"survival: {StateName(_state)}: wait: rest: the keeper's pass is resting for a bar");
+                if (RestPolicy.Applies(session.State) && keeper.RestingFor is { } bar)
+                {
+                    _story.Add(_clock, AutopilotPlain.RestsFor(bar, RestPolicy.MayLieDown(session.State)));
+                }
+
                 break;
         }
 
@@ -394,7 +410,7 @@ public sealed partial class AutopilotScenario
         return SurvivalStillHeld();
     }
 
-    /// <summary>The leave: the running station ends by name, an errand is not called again this run, and she goes home by the retreat's way (a walk or portals where the travel file has one, else Lifestone Recall).</summary>
+    /// <summary>The leave: the running station ends by name, an errand is set aside for one buff cycle, and she goes home by the retreat's way (a walk or portals where the travel file has one, else Lifestone Recall).</summary>
     private ScenarioStatus SurvivalLeave(IGameSessionView session, in SurvivalDecision decided)
     {
         var race = decided.Reason == SurvivalReason.LosingRace;
@@ -412,10 +428,15 @@ public sealed partial class AutopilotScenario
     /// <param name="why">The reason and the numbers.</param>
     /// <param name="race">The leave is a lost race's: Lifestone Recall, now.</param>
     /// <param name="manaRecall">M6 16 E3.1: the leave is the way out's (the mana at its line, the recall read paid by the caller): Lifestone Recall by name, as the ground fight's retreat for mana, and the cycle's <c>why=retreat-mana</c>.</param>
-    /// <param name="callable">M6 16 E3.1: the quest is not failed for the run by this leave (a station fight's leave within the ground fight's bound, <c>AutopilotScenario.SubFightWatch.cs</c>); false, the layer's own leave: failed for the run, as ever.</param>
+    /// <param name="callable">M6 16 E3.1: the quest is not failed by this leave (a station fight's leave within the ground fight's bound, <c>AutopilotScenario.SubFightWatch.cs</c>); false, the layer's own leave: a failure, set aside for one buff cycle.</param>
     private ScenarioStatus LeaveByName(IGameSessionView session, string token, string word, string why, bool race, bool manaRecall = false, bool callable = false)
     {
         var station = _spec?.Name ?? "?";
+        if (race && _state == AutopilotState.Travel && string.Equals(station, RungChangeStation.StationName, StringComparison.Ordinal))
+        {
+            RaceLostOnRoute(session, why); // m6-race-lost-route: the race lost on this way out is a fact of its route, read by the next attempt
+        }
+
         token = "retreat:" + token;
         var name = _questTripActive ? $"failed:quest:{_questKey}:{token}" : $"failed:{StateName(_state)}:{station}:{token}";
         _survivalLeavesCycle++;
@@ -429,12 +450,12 @@ public sealed partial class AutopilotScenario
         }
 
         SurvivalForget();
-        VillaStepLeft("the survival layer's leave (" + name + ")"); // M6 villa
+        VillaStepLeft("the survival layer's leave (" + name + ")", death: false); // M6 villa
         if (_questTripActive)
         {
-            if (!callable)
+            if (!callable && !IsCompiledErrand(_questKey))
             {
-                _questFailed[_questKey] = name;
+                SetAsideNow(_questKey, name); // decision E14: a compiled order errand is never set aside (its cut order is taken again under the same key)
             }
 
             if (_questLadderErrand)
@@ -443,9 +464,25 @@ public sealed partial class AutopilotScenario
                 _lastResortForLeave = _lastResortKey is not null;
             }
 
+            if (callable && string.Equals(_subQuestOwed, _questKey, StringComparison.Ordinal))
+            {
+                // M7 S3 (the review's scenario#0; docs/instructions.md section 16 amendment 10: the sub-fight's call again is a deferral the order survives): the errand is called again from home (SubFightQuestAgain), so a quest
+                // order of its key stays taken and ends when that errand ends, by its own name, on the order's road
+                if (QuestOrderInHand(_questKey) && _order is { } kept)
+                {
+                    kept.Detail = $"the errand {_questKey} is called again from home after the leave of its fight ({token})";
+                    _log.Info(LogCategory, $"autopilot order: {kept.Id} {Describe(kept)}: check after the leave ({name}): its errand is owed again from home (the sub-fight's call again): the order stays taken and ends when that errand ends");
+                }
+            }
+            else
+            {
+                OrderQuestEnded(_questKey, done: false, token); // M7 S3: a quest order whose errand is left for good ends by the leave's own name (failed:quest:<key>:retreat:<token>), as QuestCut ends a cut one; left taken, every later order would be refused busy
+            }
+
             _questTripActive = false;
             _questLadderErrand = false;
             _tripPending = _questThen == QuestThen.Trip;
+            ErrandRoomOutlived(_questKey); // M7 S3 (scenario#2)
         }
 
         NoteWhy(manaRecall ? RetreatManaWhy : RetreatWhy);
@@ -483,6 +520,27 @@ public sealed partial class AutopilotScenario
 
         _retreating = true;
         return BeginRun(AutopilotState.Travel, way is { Way: TravelWay.RungChange } ? RungHomeSpec : RecallHomeSpec, $"retreat: {name}: {why}");
+    }
+
+    /// <summary>
+    /// m6-race-lost-route (sprint run 10, 2026-11-21: three races lost to Reapers on the Holding's approach by the same route): a race lost on a rung change out is a fact of its route (<see cref="RaceLostRoute.Note"/>, the rule and its
+    /// lines): the next way out takes another admitted route, or, with none left, the ground's crossing is given up for the run and the rung stays where it was.
+    /// </summary>
+    private void RaceLostOnRoute(IGameSessionView session, string why)
+    {
+        var level = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var l) ? l : 0;
+        var decided = RaceLostRoute.Note(_context.Facts, _context.Routes, level, _options.RungHoldsReportOnly, why);
+        foreach (var (warn, line) in decided.Lines)
+        {
+            if (warn)
+            {
+                _log.Warn(LogCategory, line);
+            }
+            else
+            {
+                _log.Info(LogCategory, line);
+            }
+        }
     }
 
     /// <summary>M6 14 the losing race: the token of its leave (<c>retreat:losing-race</c>) and of the retreat rule's arm (<see cref="RetreatRule"/>).</summary>

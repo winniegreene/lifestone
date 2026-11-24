@@ -268,6 +268,74 @@ public static class BuffBotWire
         return true;
     }
 
+    /// <summary>
+    /// M6 item 17 (the owner's ruling of 2026-11-22: the real bot asks for tapers under <see cref="RestockUnder"/>, and the climber buys him some): what the real bot tells a round's payer after its done line while it holds fewer than
+    /// <see cref="RestockUnder"/> tapers: how many it holds, and how many bring it back to <see cref="RestockTo"/>. Read back by <see cref="TryReadTapersWanted"/>.
+    /// </summary>
+    /// <param name="held">The tapers it holds.</param>
+    /// <param name="want">How many it asks for.</param>
+    public static string TapersWanted(int held, int want) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"I am low on {TaperName}: {held} left. Hand me {want} when you can.");
+
+    /// <summary>Reads <see cref="TapersWanted"/>: true with the count held and the count asked.</summary>
+    /// <param name="text">A line of the bot's.</param>
+    /// <param name="held">The tapers it holds.</param>
+    /// <param name="want">How many it asks for.</param>
+    public static bool TryReadTapersWanted(string? text, out int held, out int want)
+    {
+        (held, want) = (0, 0);
+        var start = "I am low on " + TaperName + ": ";
+        var t = text?.Trim();
+        if (t is null || !t.StartsWith(start, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var parts = t[start.Length..].Split(' ');
+        // "{held} left. Hand me {want} when you can.": the count held is the first word, the count asked the fifth
+        if (parts.Length < 5 || !int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var h)
+            || !int.TryParse(parts[4], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var w) || !string.Equals(t, TapersWanted(h, w), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        (held, want) = (h, w);
+        return true;
+    }
+
+    /// <summary>M6 item 17: what the real bot tells a giver of tapers: how many came, and how many it holds now. Read back by <see cref="TryReadTapersThanks"/>.</summary>
+    /// <param name="given">The tapers given.</param>
+    /// <param name="held">The tapers it holds now.</param>
+    public static string TapersThanks(int given, int held) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Thank you for {given} {TaperName}: I hold {held}.");
+
+    /// <summary>Reads <see cref="TapersThanks"/>: true with the count given and the count held.</summary>
+    /// <param name="text">A line of the bot's.</param>
+    /// <param name="given">The tapers given.</param>
+    /// <param name="held">The tapers it holds now.</param>
+    public static bool TryReadTapersThanks(string? text, out int given, out int held)
+    {
+        (given, held) = (0, 0);
+        const string Start = "Thank you for ";
+        var t = text?.Trim();
+        if (t is null || !t.StartsWith(Start, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var rest = t[Start.Length..];
+        var space = rest.IndexOf(' ', StringComparison.Ordinal);
+        var hold = rest.LastIndexOf("I hold ", StringComparison.Ordinal);
+        if (space <= 0 || hold < 0 || !int.TryParse(rest[..space], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var g)
+            || !int.TryParse(rest[(hold + "I hold ".Length)..].TrimEnd('.'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var h) || !string.Equals(t, TapersThanks(g, h), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        (given, held) = (g, h);
+        return true;
+    }
+
     /// <summary>What the bot tells a teller at or over <see cref="FeeLevel"/> who holds no credit, and casts nothing.</summary>
     public static string NeedCredit { get; } = $"You need a credit: hand me a {FeeName}.";
 
@@ -345,4 +413,135 @@ public static class BuffBotWire
 
     /// <summary>What the bot tells the payer when the teller is past the spell's reach (a player's range rule): it stops the round there, and a credit the round took is given back.</summary>
     public const string OutOfReach = "You are out of my reach: I stop here and your credit is returned.";
+
+    // ------------------------------------------------------------------------------------------------ M6 item 17: the kit, shared by the stand-in and the real bot (D143)
+
+    /// <summary>The Prismatic Taper's weenie (the foci formula's taper, component 188).</summary>
+    public const uint TaperWcid = 20631;
+
+    /// <summary>The taper's plural name, for the out-of line.</summary>
+    public const string TaperName = "Prismatic Tapers";
+
+    /// <summary>The Platinum Scarab's plural name.</summary>
+    public const string ScarabName = "Platinum Scarabs";
+
+    /// <summary>The owner's restock line (2026-11-14): under this many tapers, with no round in hand, the bot goes to the shop.</summary>
+    public const int RestockUnder = 100;
+
+    /// <summary>The tapers a trip buys up to: one stack (the climber's own keep).</summary>
+    public const int RestockTo = 1000;
+
+    /// <summary>The seconds after a round before the bot leaves for tapers (the owner, 2026-11-14: they give the customer time to finish).</summary>
+    public const double LeaveDelaySeconds = 10;
+
+    /// <summary>The seconds after a failed trip before another is tried.</summary>
+    public const double RetryTripSeconds = 600;
+
+    /// <summary>M6 item 17: Archmage Cindrue's object id in Holtburg (weenie 2304, cell 0xA9B4011B: the profiles' vendor row; she sells the Prismatic Taper and buys spell components), the bots' taper shop.</summary>
+    public const uint CindrueGuid = 0x7A9B4033;
+
+    /// <summary>Her weenie.</summary>
+    public const uint CindrueWcid = 2304;
+
+    /// <summary>Her name.</summary>
+    public const string CindrueName = "Archmage Cindrue";
+
+    /// <summary>
+    /// M6 item 17: the shop's stop point, in her entry hall under her floor (cell 0xA9B40117), the last point of the stand-in's route (the mod's <c>BuffBotRules.ShopRoute</c>, the journeys' leg planner's route on the retail dats,
+    /// pinned by <c>BuffBotRouteDatTests</c>), where the climber's shop step stands too: from here her use reaches her.
+    /// </summary>
+    public const uint ShopCell = 0xA9B40117;
+
+    /// <summary>The stop point's x.</summary>
+    public const float ShopX = 152.3f;
+
+    /// <summary>The stop point's y.</summary>
+    public const float ShopY = 132.5f;
+
+    /// <summary>The stop point's z.</summary>
+    public const float ShopZ = 66.0f;
+
+    /// <summary>The Platinum Scarabs the bot keeps for its own casting (about 0.1 a round: a hundred rounds); it sells those over this at the shop.</summary>
+    public const int ScarabKeep = 10;
+
+    /// <summary>The monarchy's outfit, its tapers: a bot run by a monarchy is set up with a kit (the stand-in's ledger with no file; the real bot's granted kit).</summary>
+    public const int OutfitTapers = 500;
+
+    /// <summary>The outfit's Platinum Scarabs: the bot's own keep (<see cref="ScarabKeep"/>).</summary>
+    public const int OutfitScarabs = 10;
+
+    /// <summary>The outfit's pyreals: the monarchy's float for the free rounds.</summary>
+    public const long OutfitPyreals = 50_000;
+
+    /// <summary>
+    /// What the bot wears (D126: a Sho in Koujia armour): the Koujia Breastplate 6003, Sleeves 6005 and Leggings 6004, with Archmage Ichihiri's Kasa 5901 and Gloves 121 (the stand-in's body). His feet are bare until slice S4
+    /// settles the look.
+    /// </summary>
+    public static IReadOnlyList<uint> Worn { get; } = [6003, 6005, 6004, 5901, 121];
+
+    /// <summary>Meditative Trance: Stamina to Mana Self VII, the dance's recovery.</summary>
+    public const uint StaminaToManaSpell = 2345;
+
+    /// <summary>Its name.</summary>
+    public const string StaminaToManaName = "Meditative Trance";
+
+    /// <summary>Robustification: Revitalize Self VII, the dance's stamina.</summary>
+    public const uint RevitalizeSpell = 2083;
+
+    /// <summary>Its name.</summary>
+    public const string RevitalizeName = "Robustification";
+
+    /// <summary>
+    /// M6 item 17: Meditative Trance's share of the caster's stamina taken (the world copy's spell table, <c>spell.proportion</c> of 2345: a read-only SELECT, 2026-11-22). The dat does not hold it; the mod reads ACE's own
+    /// <c>Spell.Proportion</c> live, and the real bot's client, which has no world database, reads this.
+    /// </summary>
+    public const float StaminaToManaProportion = 0.5f;
+
+    /// <summary>Its loss (<c>spell.loss_Percent</c> of 2345, the same SELECT): negative, so the mana gained is 1.75 times the stamina taken.</summary>
+    public const float StaminaToManaLoss = -0.75f;
+
+    /// <summary>Robustification's least stamina gain (<c>spell.boost</c> of 2083, the same SELECT; <c>boost_Variance</c> 100 on top).</summary>
+    public const int RevitalizeMinBoost = 100;
+
+    /// <summary>
+    /// The bot's self lines at level VII, in the order cast when several are due together (the owner's bootstrap, 2026-11-06: Focus and Willpower, then the masteries, then the rest). The ids and names are the world copy's
+    /// spell table's and the dat's (<c>BuffBotSelfDatTests</c> proves each: self-targeted, beneficial, power 300, an hour).
+    /// </summary>
+    public static IReadOnlyList<BuffBotSelfLine> SelfLines { get; } =
+    [
+        new(2067, "Inner Calm", "Focus Self"),
+        new(2091, "Mind Blossom", "Willpower Self"),
+        new(2215, "Adja's Blessing", "Creature Enchantment Mastery Self", BuffBotSchool.Creature),
+        new(2267, "Harlune's Blessing", "Life Magic Mastery Self", BuffBotSchool.Life),
+        new(2249, "Celcynd's Blessing", "Item Enchantment Mastery Self", BuffBotSchool.Item),
+        new(2287, "Nuhmudira's Blessing", "Mana Conversion Mastery Self"),
+        new(2183, "Battlemage's Blessing", "Mana Renewal Self"),
+        new(2187, "Unflinching Persistence", "Rejuvenation Self"),
+    ];
+
+    /// <summary>The bot's own book: its self lines and its dance's two spells.</summary>
+    public static IReadOnlyList<uint> SelfBook { get; } = [.. SelfLines.Select(l => l.SpellId), StaminaToManaSpell, RevitalizeSpell];
+
+    /// <summary>Every spell the bot casts: each profile's lines (the Other spells it casts on a teller), then its own book; each once, in that order.</summary>
+    public static IReadOnlyList<uint> AllSpells { get; } = [.. Profiles.SelectMany(p => p.Lines).Select(l => l.SpellId).Concat(SelfBook).Distinct()];
 }
+
+/// <summary>A school of magic the bot casts in (ACE's <c>MagicSchool</c>, by name, so the shared facts need nothing from ACE).</summary>
+public enum BuffBotSchool
+{
+    /// <summary>Creature Enchantment.</summary>
+    Creature,
+
+    /// <summary>Item Enchantment.</summary>
+    Item,
+
+    /// <summary>Life Magic.</summary>
+    Life,
+}
+
+/// <summary>One of the bot's own self buffs: the level VII Self spell, its name, the line, and the school whose casting it raises when it is a mastery (null: a line every caster of the bot's kind holds).</summary>
+/// <param name="SpellId">The Self spell at level VII.</param>
+/// <param name="Spell">Its name in the dat.</param>
+/// <param name="Line">The line.</param>
+/// <param name="MasteryOf">The school a mastery raises; null for the lines the bot holds whatever it casts.</param>
+public sealed record BuffBotSelfLine(uint SpellId, string Spell, string Line, BuffBotSchool? MasteryOf = null);

@@ -74,7 +74,10 @@ $outbox = Join-Path $folder 'outbox'
 New-Item -ItemType Directory -Force -Path $inbox | Out-Null
 $utc = [DateTime]::UtcNow
 $id = 'o-' + $utc.ToString('yyyyMMddHHmmssfff')
-$sequence = $utc.ToString('HHmmssfff')
+# The inbox sequence is epoch milliseconds x 1000 + n, as the MCP writes its own (docs/instructions.md section 7): 16 digits today, inside the
+# desk's 18, never wrapping at midnight, so this order sorts by time among the MCP's. n is 0: this script drops one order a call.
+$n = 0
+$sequence = ([DateTimeOffset]::new($utc).ToUnixTimeMilliseconds() * 1000) + $n
 $envelope = [ordered]@{
     v          = 1
     id         = $id

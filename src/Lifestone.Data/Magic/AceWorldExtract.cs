@@ -61,6 +61,17 @@ public sealed record WarProjectileEntry
     public Vector3? Peturbation { get; init; }
 }
 
+/// <summary>
+/// M6 (docs/session.md section 150, <c>m6-shot-no-setup</c>): a projectile weenie as ACE builds it, for any spell that launches one. ACE creates a spell's projectile from <c>spell.Wcid</c>
+/// (<c>WorldObject_Magic.LaunchSpellProjectiles</c>, <c>WorldObjectFactory.CreateNewWorldObject(spell.Wcid)</c>, WorldObject_Magic.cs 1774 @95ef426d), so its Setup, scale and speed are the weenie's.
+/// </summary>
+/// <param name="Wcid">The weenie class id.</param>
+/// <param name="WeenieClassName">The weenie's class name.</param>
+/// <param name="SetupId">The Setup (<c>PropertyDataId.Setup</c>, <c>weenie_properties_d_i_d</c> type 1).</param>
+/// <param name="DefaultScale"><c>PropertyFloat.DefaultScale</c> (type 39); null = 1.</param>
+/// <param name="MaximumVelocity"><c>PropertyFloat.MaximumVelocity</c> (type 26): ACE's base projectile speed, m/s (<c>GetProjectileSpeed</c>, WorldObject_Magic.cs 1898-1921).</param>
+public sealed record ProjectileWeenieEntry(uint Wcid, string? WeenieClassName, uint SetupId, float? DefaultScale, float? MaximumVelocity);
+
 /// <summary>A creature's visual identity from its ACE weenie (the dats have no weenies).</summary>
 public sealed record CreatureVisualEntry
 {
@@ -94,11 +105,43 @@ public sealed class AceWorldExtract
     /// <summary>Manifest name the extract will have once the project embeds it (requested from the lead).</summary>
     public const string ResourceName = "Lifestone.Data.Magic.Data." + FileName;
 
-    private AceWorldExtract(IReadOnlyList<WarProjectileEntry> projectiles, IReadOnlyList<CreatureVisualEntry> creatures)
+    private AceWorldExtract(IReadOnlyList<WarProjectileEntry> projectiles, IReadOnlyList<CreatureVisualEntry> creatures, IReadOnlyDictionary<uint, uint>? spellWeenies = null, IReadOnlyList<ProjectileWeenieEntry>? weenies = null)
     {
         Projectiles = projectiles;
         Creatures = creatures;
         ProjectilesBySpell = projectiles.ToDictionary(p => p.SpellId);
+        SpellProjectileWeenies = spellWeenies ?? new Dictionary<uint, uint>();
+        ProjectileWeenies = (weenies ?? []).ToDictionary(w => w.Wcid);
+    }
+
+    /// <summary>M6 (section 150): every spell of ACE's table <c>spell</c> that launches a weenie, by spell id: the weenie's class id (<c>spell.wcid</c>).</summary>
+    public IReadOnlyDictionary<uint, uint> SpellProjectileWeenies { get; }
+
+    /// <summary>M6 (section 150): the weenies <see cref="SpellProjectileWeenies"/> names, by class id.</summary>
+    public IReadOnlyDictionary<uint, ProjectileWeenieEntry> ProjectileWeenies { get; }
+
+    /// <summary>
+    /// M6 (section 150, <c>m6-shot-no-setup</c>): the projectile weenie spell <paramref name="spellId"/> launches, as ACE builds it: the showcase row of the spell when there is one, else the spell's <c>wcid</c> and that weenie's row. False for a
+    /// spell that launches nothing (a drain, a buff) or one the extract does not hold. Before M6 only the 13 showcase spells were read, so Flame Bolt III to V and Ilservian's Flame had no Setup and the shot check never ran for them.
+    /// </summary>
+    /// <param name="spellId">The spell id.</param>
+    /// <param name="weenie">The weenie, or null.</param>
+    public bool TryGetSpellProjectile(uint spellId, out ProjectileWeenieEntry weenie)
+    {
+        if (ProjectilesBySpell.TryGetValue(spellId, out var row))
+        {
+            weenie = new ProjectileWeenieEntry(row.Wcid, row.WeenieClassName, row.SetupId, row.DefaultScale, row.MaximumVelocity);
+            return true;
+        }
+
+        if (SpellProjectileWeenies.TryGetValue(spellId, out var wcid) && ProjectileWeenies.TryGetValue(wcid, out var found))
+        {
+            weenie = found;
+            return true;
+        }
+
+        weenie = null!;
+        return false;
     }
 
     public IReadOnlyList<WarProjectileEntry> Projectiles { get; }
@@ -146,7 +189,19 @@ public sealed class AceWorldExtract
             PhysicsEffectTableId = Hex(c.PhysicsEffectTableId) ?? throw new InvalidDataException($"{FileName}: creature {c.Wcid} has no physicsEffectTableId."),
             DefaultScale = c.DefaultScale,
         }).ToArray();
-        return new AceWorldExtract(projectiles, creatures);
+        var spellWeenies = new Dictionary<uint, uint>();
+        foreach (var (spell, wcid) in doc.SpellProjectileWeenies ?? [])
+        {
+            spellWeenies[uint.Parse(spell, NumberStyles.Integer, CultureInfo.InvariantCulture)] = wcid;
+        }
+
+        var weenies = (doc.ProjectileWeenies ?? []).Select(w => new ProjectileWeenieEntry(
+            w.Wcid,
+            w.WeenieClassName,
+            Hex(w.SetupId) ?? throw new InvalidDataException($"{FileName}: projectile weenie {w.Wcid} has no setupId."),
+            w.DefaultScale,
+            w.MaximumVelocity)).ToArray();
+        return new AceWorldExtract(projectiles, creatures, spellWeenies, weenies);
     }
 
     public static AceWorldExtract LoadFile(string path) => Parse(File.ReadAllText(path));
@@ -227,6 +282,21 @@ public sealed class AceWorldExtract
 
         [JsonPropertyName("creatures")]
         public List<CreatureJson>? Creatures { get; set; }
+
+        [JsonPropertyName("spellProjectileWeenies")]
+        public Dictionary<string, uint>? SpellProjectileWeenies { get; set; }
+
+        [JsonPropertyName("projectileWeenies")]
+        public List<WeenieJson>? ProjectileWeenies { get; set; }
+    }
+
+    private sealed class WeenieJson
+    {
+        [JsonPropertyName("wcid")] public uint Wcid { get; set; }
+        [JsonPropertyName("weenieClassName")] public string? WeenieClassName { get; set; }
+        [JsonPropertyName("setupId")] public string? SetupId { get; set; }
+        [JsonPropertyName("defaultScale")] public float? DefaultScale { get; set; }
+        [JsonPropertyName("maximumVelocity")] public float? MaximumVelocity { get; set; }
     }
 
     private sealed class ProjectileJson

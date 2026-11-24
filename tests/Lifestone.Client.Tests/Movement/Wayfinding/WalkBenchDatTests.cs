@@ -45,7 +45,7 @@ namespace Lifestone.Client.Tests.Movement.Wayfinding;
 [Trait("Tier", "Tool")]
 public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
-    /// <summary>A walk to trace, by its name in the bench (<c>facility-hub/hub-quarters</c>): its steps and the runner's log go to <c>cache/walk-bench/trace-&lt;name&gt;.txt</c>.</summary>
+    /// <summary>The walks to trace, comma-separated, each by its name in the bench (<c>facility-hub/hub-quarters</c>): its steps and the runner's log go to <c>cache/walk-bench/trace-&lt;name&gt;.txt</c>.</summary>
     public const string TraceVariable = "LIFESTONE_WALK_BENCH_TRACE";
 
     /// <summary>The bench's switch: <c>label[,base label]</c>.</summary>
@@ -54,37 +54,85 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
     /// <summary>The sets to run, comma-separated (unset: all).</summary>
     public const string SetsVariable = "LIFESTONE_WALK_BENCH_SETS";
 
+    /// <summary>
+    /// Session 128's options (<see cref="NavRunnerOptions.TurnOnTheRun"/>, <see cref="NavRunnerOptions.CornerArcs"/>, <see cref="NavRunnerOptions.HoldRunKey"/>, <see cref="NavRunnerOptions.RunThroughDoors"/>). Unset: the product's
+    /// defaults (section 193). <c>off</c>: all four off; <c>on</c>: all but <see cref="NavRunnerOptions.CornerArcs"/>; <c>corners</c> or <c>all</c>: all four; otherwise a comma-separated list of the ones on (<c>turn</c>,
+    /// <c>arcs</c>, <c>hold</c>, <c>doors</c>), the rest off, so one option is benched alone.
+    /// </summary>
+    public const string ArcsVariable = "LIFESTONE_WALK_BENCH_ARCS";
+
+    private static string? ArcsMode => Environment.GetEnvironmentVariable(ArcsVariable)?.Trim().ToLowerInvariant();
+
+    /// <summary>The bench's options with <see cref="ArcsVariable"/> applied.</summary>
+    internal static NavRunnerOptions Arcs(NavRunnerOptions options)
+    {
+        var mode = ArcsMode;
+        if (string.IsNullOrEmpty(mode))
+        {
+            return options;
+        }
+
+        string[] on = mode switch
+        {
+            "off" => [],
+            "on" => ["turn", "hold", "doors"],
+            "corners" or "all" => ["turn", "arcs", "hold", "doors"],
+            _ => mode.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
+        };
+        foreach (var name in on)
+        {
+            if (name is not ("turn" or "arcs" or "hold" or "doors"))
+            {
+                throw new ArgumentException($"{ArcsVariable}: no option '{name}' (off, on, corners or all, or a list of turn, arcs, hold, doors)");
+            }
+        }
+
+        return options with { TurnOnTheRun = on.Contains("turn"), CornerArcs = on.Contains("arcs"), HoldRunKey = on.Contains("hold"), RunThroughDoors = on.Contains("doors") };
+    }
+
     private const double Fps = 60.0;
 
     /// <summary>The fighters' buffed Run skill the dungeon benches walk at (<see cref="IndoorRunThroughDatTests"/>).</summary>
     private const int FighterRunSkill = 230;
 
+    /// <summary>The hub legs' Run skill (<c>LIFESTONE_WALK_BENCH_RUN_SKILL</c>; the placeholder by default): a character's own, to walk them as she does.</summary>
+    private static int BenchRunSkill => int.TryParse(Environment.GetEnvironmentVariable("LIFESTONE_WALK_BENCH_RUN_SKILL"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var skill) ? skill : OfflinePlayerWeenie.PlaceholderRunSkill;
+
+    /// <summary>The hub legs' body steps physics on the steady step, as a piloted player's does (<c>LIFESTONE_WALK_BENCH_STEADY=on</c>; off by default).</summary>
+    private static bool BenchSteady => string.Equals(Environment.GetEnvironmentVariable("LIFESTONE_WALK_BENCH_STEADY"), "on", StringComparison.OrdinalIgnoreCase);
+
     private static readonly ushort[] TownRooms = [0x0124, 0x0126, 0x012A, 0x012D, 0x013D, 0x0150, 0x015F, 0x0160, 0x016C, 0x0176, 0x0117];
 
     private static readonly ushort[] FacilityRooms = [0x0118, 0x0119, 0x011A, 0x011E, 0x011F, 0x0121, 0x0122, 0x0123, 0x01F4];
 
-    private static readonly string[] AllSets = ["hubs-ord", "hubs-pred", "hops", "hops-seek", "hops-use", "dungeons-ord", "dungeons-pred"];
+    private static readonly string[] AllSets = ["hubs-ord", "hubs-pred", "hubs-pilot", "hops", "hops-seek", "hops-use", "dungeons-ord", "dungeons-pred", "dungeons-pilot"];
 
-    private static readonly string[] Columns = ["set", "walk", "state", "rungs", "refusals", "replans", "route_m", "run_s", "keys", "in_place", "reversals", "false_starts", "swings", "corner_turns", "wall_touches", "object_touches", "wall_frames", "reason"];
+    private static readonly string[] Columns = ["set", "walk", "state", "rungs", "refusals", "replans", "route_m", "run_s", "keys", "in_place", "reversals", "false_starts", "swings", "corner_turns", "wall_touches", "object_touches", "wall_frames", "reason", "stops", "stop_s", "run_flips", "door_walk_s", "walked_m", "arc_turns", "arc_corners", "pilot_plans", "pilot_differences", "pilot_handovers", "pilot_frames", "pilot_ms", "jumps"];
 
-    /// <summary>One walk's verdict and counts.</summary>
-    internal sealed record Row(string Set, string Walk, string State, int Rungs, int Refusals, int Replans, double RouteM, double RunS, int Keys, int InPlace, int Reversals, int FalseStarts, int Swings, int CornerTurns, int WallTouches, int ObjectTouches, int WallFrames, string Reason)
+    /// <summary>One walk's verdict and counts (session 128 added the stops mid-walk and their seconds, the run key's flips, the doorway walk's seconds, the metres walked and the turns and corners taken on the run; a file written before has none).</summary>
+    internal sealed record Row(string Set, string Walk, string State, int Rungs, int Refusals, int Replans, double RouteM, double RunS, int Keys, int InPlace, int Reversals, int FalseStarts, int Swings, int CornerTurns, int WallTouches, int ObjectTouches, int WallFrames, string Reason,
+        int Stops = 0, double StopS = 0, int RunFlips = 0, double DoorWalkS = 0, double WalkedM = 0, int ArcTurns = 0, int ArcCorners = 0,
+        int PilotPlans = 0, int PilotDifferences = 0, int PilotHandOvers = 0, int PilotFrames = 0, double PilotMs = 0, int Jumps = 0)
     {
         public bool Arrived => State == nameof(NavRunState.Arrived);
 
-        public string Tsv() => string.Join('\t', Set, Walk, State, I(Rungs), I(Refusals), I(Replans), F(RouteM), F(RunS), I(Keys), I(InPlace), I(Reversals), I(FalseStarts), I(Swings), I(CornerTurns), I(WallTouches), I(ObjectTouches), I(WallFrames), Reason);
+        public string Tsv() => string.Join('\t', Set, Walk, State, I(Rungs), I(Refusals), I(Replans), F(RouteM), F(RunS), I(Keys), I(InPlace), I(Reversals), I(FalseStarts), I(Swings), I(CornerTurns), I(WallTouches), I(ObjectTouches), I(WallFrames), Reason, I(Stops), F(StopS), I(RunFlips), F(DoorWalkS), F(WalkedM), I(ArcTurns), I(ArcCorners), I(PilotPlans), I(PilotDifferences), I(PilotHandOvers), I(PilotFrames), F(PilotMs), I(Jumps));
 
         public static Row Parse(string line)
         {
             var f = line.Split('\t');
             int N(int i) => int.Parse(f[i], CultureInfo.InvariantCulture);
             double D(int i) => double.Parse(f[i], CultureInfo.InvariantCulture);
-            return new Row(f[0], f[1], f[2], N(3), N(4), N(5), D(6), D(7), N(8), N(9), N(10), N(11), N(12), N(13), N(14), N(15), N(16), f.Length > 17 ? f[17] : string.Empty);
+            int O(int i) => f.Length > i ? N(i) : 0;
+            double P(int i) => f.Length > i ? D(i) : 0;
+            return new Row(f[0], f[1], f[2], N(3), N(4), N(5), D(6), D(7), N(8), N(9), N(10), N(11), N(12), N(13), N(14), N(15), N(16), f.Length > 17 ? f[17] : string.Empty, O(18), P(19), O(20), P(21), P(22), O(23), O(24), O(25), O(26), O(27), O(28), P(29), O(30));
         }
 
         public static Row Of(string set, string walk, NavRunner runner, int wallFrames, bool done) => new(
             set, walk, done ? runner.State.ToString() : "OverTime", runner.Rungs, runner.ConfirmFailures, runner.Replans, Math.Round(runner.RouteMetres, 1), Math.Round(runner.RunSeconds, 2), runner.KeyChanges, runner.InPlacePresses,
-            runner.TurnReversals, runner.ForwardRepresses, runner.Swings, runner.CornerTurns, runner.WallTouches, runner.ObjectTouches, wallFrames, (runner.FailureReason ?? string.Empty).Replace('\t', ' ').Replace('\n', ' '));
+            runner.TurnReversals, runner.ForwardRepresses, runner.Swings, runner.CornerTurns, runner.WallTouches, runner.ObjectTouches, wallFrames, (runner.FailureReason ?? (runner.PilotHandOverWhy is { } why ? "pilot: " + why : string.Empty)).Replace('\t', ' ').Replace('\n', ' '),
+            runner.RunStops, Math.Round(runner.RunStopSeconds, 2), runner.RunKeyFlips, Math.Round(runner.DoorwayWalkSeconds, 2), Math.Round(runner.WalkedMetres, 1), runner.ArcTurns, runner.ArcCorners,
+            runner.PilotPlans, runner.PilotDifferences, runner.PilotHandOvers, runner.PilotFrames, Math.Round(runner.PilotPlanMilliseconds, 1), runner.JumpsTaken);
 
         private static string I(int v) => v.ToString(CultureInfo.InvariantCulture);
 
@@ -107,11 +155,13 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
             {
                 "hubs-ord" => Hubs(set, predictive: false),
                 "hubs-pred" => Hubs(set, predictive: true),
+                "hubs-pilot" => Hubs(set, predictive: true, pilot: true),
                 "hops" => Hops(set),
                 "hops-seek" => Hops(set, seek: true, handOver: false),
                 "hops-use" => Hops(set, seek: true, handOver: true),
                 "dungeons-ord" => Dungeons(set, predictive: false),
                 "dungeons-pred" => Dungeons(set, predictive: true),
+                "dungeons-pilot" => Dungeons(set, predictive: true, pilot: true),
                 _ => throw new ArgumentException($"{SetsVariable}: no set '{set}' (the sets: {string.Join(", ", AllSets)})"),
             });
             output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[bench] {set}: {rows.Count - before} walks in {began.Elapsed.TotalSeconds:0} s of wall time"));
@@ -134,7 +184,7 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
     internal static string Report(IReadOnlyList<Row> rows, IReadOnlyList<Row>? baseRows, string? against)
     {
         var text = new StringBuilder();
-        text.AppendLine("set | walks | not arrived | rungs | refusals | replans | run s | keys | keys/min | in place | reversals | false starts | swings | corner turns | wall touches | object touches | wall frames");
+        text.AppendLine("set | walks | not arrived | rungs | refusals | replans | run s | keys | keys/min | in place | reversals | false starts | swings | corner turns | wall touches | object touches | wall frames | stops | stop s | run flips | door walk s | walked m | arc turns | arc corners | pilot plans | pilot differences | pilot hand-overs | pilot frames | pilot ms | jumps");
         foreach (var set in rows.Select(r => r.Set).Distinct())
         {
             var now = rows.Where(r => r.Set == set).ToList();
@@ -169,9 +219,9 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
         foreach (var r in rows)
         {
             if (old.TryGetValue((r.Set, r.Walk), out var o) && o.State == r.State && o.Rungs == r.Rungs && o.Refusals == r.Refusals && o.Replans == r.Replans && o.WallFrames == r.WallFrames
-                && (o.Keys != r.Keys || o.Swings != r.Swings || o.InPlace != r.InPlace || o.WallTouches != r.WallTouches || Math.Abs(o.RunS - r.RunS) > 0.05))
+                && (o.Keys != r.Keys || o.Swings != r.Swings || o.InPlace != r.InPlace || o.WallTouches != r.WallTouches || Math.Abs(o.RunS - r.RunS) > 0.05 || o.Stops != r.Stops || o.RunFlips != r.RunFlips))
             {
-                text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  counts {r.Set} {r.Walk}: run {o.RunS:0.0}->{r.RunS:0.0} s keys {o.Keys}->{r.Keys} in place {o.InPlace}->{r.InPlace} reversals {o.Reversals}->{r.Reversals} false starts {o.FalseStarts}->{r.FalseStarts} swings {o.Swings}->{r.Swings} wall {o.WallTouches}->{r.WallTouches} object {o.ObjectTouches}->{r.ObjectTouches}"));
+                text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  counts {r.Set} {r.Walk}: run {o.RunS:0.0}->{r.RunS:0.0} s keys {o.Keys}->{r.Keys} in place {o.InPlace}->{r.InPlace} reversals {o.Reversals}->{r.Reversals} false starts {o.FalseStarts}->{r.FalseStarts} swings {o.Swings}->{r.Swings} wall {o.WallTouches}->{r.WallTouches} object {o.ObjectTouches}->{r.ObjectTouches} stops {o.Stops}->{r.Stops} ({o.StopS:0.0}->{r.StopS:0.0} s) run flips {o.RunFlips}->{r.RunFlips} door walk {o.DoorWalkS:0.0}->{r.DoorWalkS:0.0} s"));
             }
         }
 
@@ -184,11 +234,11 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
         var keys = rows.Sum(r => r.Keys);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{name} | {rows.Count} | {rows.Count(r => !r.Arrived)} | {rows.Sum(r => r.Rungs)} | {rows.Sum(r => r.Refusals)} | {rows.Sum(r => r.Replans)} | {seconds:0.0} | {keys} | {(seconds > 0 ? keys * 60.0 / seconds : 0):0.0} | {rows.Sum(r => r.InPlace)} | {rows.Sum(r => r.Reversals)} | {rows.Sum(r => r.FalseStarts)} | {rows.Sum(r => r.Swings)} | {rows.Sum(r => r.CornerTurns)} | {rows.Sum(r => r.WallTouches)} | {rows.Sum(r => r.ObjectTouches)} | {rows.Sum(r => r.WallFrames)}");
+            $"{name} | {rows.Count} | {rows.Count(r => !r.Arrived)} | {rows.Sum(r => r.Rungs)} | {rows.Sum(r => r.Refusals)} | {rows.Sum(r => r.Replans)} | {seconds:0.0} | {keys} | {(seconds > 0 ? keys * 60.0 / seconds : 0):0.0} | {rows.Sum(r => r.InPlace)} | {rows.Sum(r => r.Reversals)} | {rows.Sum(r => r.FalseStarts)} | {rows.Sum(r => r.Swings)} | {rows.Sum(r => r.CornerTurns)} | {rows.Sum(r => r.WallTouches)} | {rows.Sum(r => r.ObjectTouches)} | {rows.Sum(r => r.WallFrames)} | {rows.Sum(r => r.Stops)} | {rows.Sum(r => r.StopS):0.0} | {rows.Sum(r => r.RunFlips)} | {rows.Sum(r => r.DoorWalkS):0.0} | {rows.Sum(r => r.WalkedM):0.0} | {rows.Sum(r => r.ArcTurns)} | {rows.Sum(r => r.ArcCorners)} | {rows.Sum(r => r.PilotPlans)} | {rows.Sum(r => r.PilotDifferences)} | {rows.Sum(r => r.PilotHandOvers)} | {rows.Sum(r => r.PilotFrames)} | {rows.Sum(r => r.PilotMs):0} | {rows.Sum(r => r.Jumps)}");
     }
 
     private static StepTrace? Trace(string name) =>
-        Environment.GetEnvironmentVariable(TraceVariable) == name ? new StepTrace(Path.Combine(RepositoryFiles.Root, "cache", "walk-bench", "trace-" + name.Replace('/', '-') + ".txt")) : null;
+        (Environment.GetEnvironmentVariable(TraceVariable) ?? string.Empty).Split(',', StringSplitOptions.TrimEntries).Contains(name) ? new StepTrace(Path.Combine(RepositoryFiles.Root, "cache", "walk-bench", "trace-" + name.Replace('/', '-') + ".txt")) : null;
 
     /// <summary>A traced walk: each change of the keys, the steering that held them and where, and the runner's log.</summary>
     private sealed class StepTrace(string file) : IDisposable
@@ -250,7 +300,7 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
     }
 
     /// <summary>The 40 hub legs, each from its room's frame (<see cref="HubWalkDatTests"/>' legs, at 60 steps a second).</summary>
-    private IEnumerable<Row> Hubs(string set, bool predictive)
+    private IEnumerable<Row> Hubs(string set, bool predictive, bool pilot = false)
     {
         var dats = fixture.Dats;
         var geometry = new PhysicsGeometryLibrary(dats);
@@ -271,7 +321,7 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
                     using var session = GameSession.Offline(_ => { }, time, NullLogSink.Instance);
                     var now = 0.0;
                     using var audit = new MovementAudit(new NullMovementSink(), session.Events, () => now, "bench");
-                    var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(OfflinePlayerWeenie.PlaceholderRunSkill), geometry, animations, sink: audit);
+                    var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(BenchRunSkill), geometry, animations, sink: audit, options: BenchSteady ? new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep } : null);
                     session.Actions.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
                     world.UseTime(0.0);
                     var from = lb | fromLow;
@@ -280,7 +330,7 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
                     Assert.True(walker.Place(new CellFrame(from, new AcFrame(graph.RoomFrame(from)!.Value.Origin + new Vector3(0f, 0f, 0.05f), Quaternion.Identity))), name);
                     using var check = new RouteConfirmer(world, walker.Physics.Setup!);
                     using var trace = Trace(set + "/" + name);
-                    using var runner = new NavRunner(session.Actions.Move, new ControllerNavBody(walker.Controller), new RoomPathSource(graph), check, audit, new NavRunnerOptions { Name = "bench", ScarClock = time, PredictiveSteering = predictive }, trace?.Log ?? NullLogSink.Instance);
+                    using var runner = new NavRunner(session.Actions.Move, new ControllerNavBody(walker.Controller), new RoomPathSource(graph), check, audit, Arcs(new NavRunnerOptions { Name = "bench", ScarClock = time, PredictiveSteering = predictive, Pilot = PilotFor(pilot, walker, trace), FrameSeconds = 1.0 / Fps }), trace?.Log ?? NullLogSink.Instance);
                     runner.Start(NavGoal.ToPoint(new NavPoint(lb, graph.RoomFrame(to)!.Value.Origin), to), now);
                     var wall = 0;
                     while (!runner.IsDone && now < 120)
@@ -300,8 +350,25 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
         }
     }
 
+    /// <summary>The walker's ghost pilot, or null for a set without one; a traced walk's pilot writes its decisions to the trace.</summary>
+    private static GhostPilotHost? PilotFor(bool pilot, OfflineWalker walker, StepTrace? trace) =>
+        pilot ? Traced(new GhostPilotHost(walker.Controller), trace) : null;
+
+    private static GhostPilotHost? Traced(GhostPilotHost? host, StepTrace? trace)
+    {
+        if (host is not null)
+        {
+            host.Pilot.Trace = trace is null ? null : line => trace.Note("    G " + line);
+        }
+
+        return host;
+    }
+
     /// <summary>The hop's front walk from each hub's arrival to every portal's front there, as the journeys run it live (<see cref="FacilityHubWalkDatTests.Rig"/>, the live runner's options).</summary>
     private IEnumerable<Row> Hops(string set) => Hops(set, seek: false, handOver: false);
+
+    /// <summary>Whether the hop sets run with the ghost pilot, as the journeys do live (<c>LIFESTONE_WALK_BENCH_PILOT=off</c>: without, the steerings before it).</summary>
+    private static bool HopsPiloted => !string.Equals(Environment.GetEnvironmentVariable("LIFESTONE_WALK_BENCH_PILOT"), "off", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The hop's whole walk as the journeys run it live: from each hub's arrival to every portal's front, then the seek to within the portal's <see cref="DenTravelStation.PortalRangeMetres"/> (PortalHopLeg). With
@@ -318,10 +385,11 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
             foreach (var edge in routes.Edges.Where(e => e.From == hub))
             {
                 using var rig = new FacilityHubWalkDatTests.Rig(fixture.Dats, drop);
+                var pilot = HopsPiloted;
                 var portal = RungPortal.Of(edge, routes);
                 Row? row = null;
                 var name = $"{hub}/{edge.Key}";
-                var options = new NavRunnerOptions { Name = name, PredictiveSteering = true, PredictiveOutdoors = true };
+                var options = Arcs(new NavRunnerOptions { Name = name, PredictiveSteering = true, PredictiveOutdoors = true, Pilot = Traced(pilot ? rig.Pilot : null, null), FrameSeconds = 1.0 / 60.0 });
 
                 // The hop's own front (PortalHopLeg: HopFront with the front's keep-off, then the room that holds it).
                 var keep = portal.KeepOffForFront();
@@ -360,10 +428,12 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
         Rungs = a.Rungs + b.Rungs, Refusals = a.Refusals + b.Refusals, Replans = a.Replans + b.Replans, RouteM = Math.Round(a.RouteM + b.RouteM, 1), RunS = Math.Round(a.RunS + b.RunS, 2), Keys = a.Keys + b.Keys,
         InPlace = a.InPlace + b.InPlace, Reversals = a.Reversals + b.Reversals, FalseStarts = a.FalseStarts + b.FalseStarts, Swings = a.Swings + b.Swings, CornerTurns = a.CornerTurns + b.CornerTurns,
         WallTouches = a.WallTouches + b.WallTouches, ObjectTouches = a.ObjectTouches + b.ObjectTouches, WallFrames = a.WallFrames + b.WallFrames,
+        Stops = a.Stops + b.Stops, StopS = Math.Round(a.StopS + b.StopS, 2), RunFlips = a.RunFlips + b.RunFlips, DoorWalkS = Math.Round(a.DoorWalkS + b.DoorWalkS, 2), WalkedM = Math.Round(a.WalkedM + b.WalkedM, 1),
+        ArcTurns = a.ArcTurns + b.ArcTurns, ArcCorners = a.ArcCorners + b.ArcCorners,
     };
 
     /// <summary>Every dungeon ground's whole tour from its arrival, leg after leg, as <see cref="IndoorRunThroughDatTests"/> walks its first twelve.</summary>
-    private IEnumerable<Row> Dungeons(string set, bool predictive)
+    private IEnumerable<Row> Dungeons(string set, bool predictive, bool pilot = false)
     {
         var dats = fixture.Dats;
         var geometry = new PhysicsGeometryLibrary(dats);
@@ -383,12 +453,13 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
             using var confirmer = new RouteConfirmer(world, walker.Physics.Setup!);
             var source = new RoomPathSource(graph);
             var now = 0.0;
+            var pilotHost = PilotFor(pilot, walker, null);
             foreach (var cellId in ground.Tour.Where(c => graph.RoomFrame(c) is not null).Distinct())
             {
                 var goal = NavGoal.ToPoint(new NavPoint(cellId & 0xFFFF0000u, graph.RoomFrame(cellId)!.Value.Origin), cellId);
                 var name = string.Create(CultureInfo.InvariantCulture, $"{ground.Key}/{cellId & 0xFFFF:X4}");
                 using var trace = Trace(set + "/" + name);
-                using var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), source, confirmer, audit, new NavRunnerOptions { Name = "bench", PredictiveSteering = predictive }, trace?.Log);
+                using var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), source, confirmer, audit, Arcs(new NavRunnerOptions { Name = "bench", PredictiveSteering = predictive, Pilot = Traced(pilotHost, trace), FrameSeconds = 1.0 / Fps }), trace?.Log);
                 runner.Start(goal, now);
                 var end = now + 120;
                 var wall = 0;

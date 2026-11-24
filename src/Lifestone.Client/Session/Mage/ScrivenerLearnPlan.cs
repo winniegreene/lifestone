@@ -55,7 +55,20 @@ public enum LearnNeedKind
 /// <param name="Kind">What the plan says.</param>
 /// <param name="Why">The numbers (skill, chance, power, the rung's floor).</param>
 /// <param name="Towns">The towns whose catalog scriveners sell the target (empty when none).</param>
-public sealed record LearnNeed(ScrivenerLine Line, int Target, ScrivenerSpell? Spell, LearnNeedKind Kind, string Why, IReadOnlyList<string> Towns);
+public sealed record LearnNeed(ScrivenerLine Line, int Target, ScrivenerSpell? Spell, LearnNeedKind Kind, string Why, IReadOnlyList<string> Towns)
+{
+    /// <summary>
+    /// M6 sprint (<c>m6-gate-learn-floor</c>, docs/session.md section 194): the rung whose gate wants this line learned at a level at or under the plan's (a gate due at her level whose line her book holds at no level at or over the
+    /// gate's), or null. The plan's level and order are unchanged; the counters ask such needs first and pay them from the whole purse (<see cref="LogisticsCounters.LearnDue"/>), and the trip buys them from the whole purse.
+    /// </summary>
+    public string? Gate { get; init; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-gate-learn-floor</c>): the gate's own level of the line when the plan's is higher (<see cref="Gate"/> set) and that level is readable and sold at home, or null: what the counters and the trip buy in the
+    /// plan's place when the whole purse does not pay the gates' plan levels and does pay theirs (one scroll of the gate's level before the plan's; the plan's level is due again once it is in the book).
+    /// </summary>
+    public ScrivenerSpell? GateSpell { get; init; }
+}
 
 /// <summary>
 /// M6 item 1 c (D41, D40): the scrolls the spell plan learns on a ground's town trips, beside the ground's own <c>learn</c> list. The lines are the bolt line of the rung's element (<see cref="SpellPlan.BoltLineNames"/>) and the debuff lines the
@@ -301,11 +314,99 @@ public static class ScrivenerLearnPlan
             }
 
             var need = line.Kind is ScrivenerLineKind.Attack or ScrivenerLineKind.ItemArmor or ScrivenerLineKind.CasterAura ? HomeFirstNeed(ground, rung, chance, q, book, catalog, line, ladder, reach, stable) : Need(ground, rung, chance, q, book, catalog, line, ladder, reach, 0, stable);
+            need = GateFloor(ground, rung, chance, q, book, catalog, line, ladder, reach, stable, need); // M6 sprint (m6-gate-learn-floor): tagged with the gate that wants it, its own level the fallback
             needs.Add(line.Kind == ScrivenerLineKind.CasterAura && casters is not null ? need with { Why = need.Why + "; it adds to her caster: " + casters.On(line.Name) } : need);
         }
 
         var sorted = ByValue(needs, ground, book, catalog);
         return ladder is null || reach is null ? sorted : SavedFor(sorted, ground, rung, chance, q, book, catalog, ladder, reach, botCovers, stable);
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-gate-learn-floor</c>, docs/session.md section 194; sprint run 5, cache/m6/sprint/run5/step3-levelup.log 2026-11-19 14:51:05 to 15:09:45 UTC: at level 10 the burrow gate read "Impenetrability III learned: NOT
+    /// MET (not in the book)" and "Bludgeon Bane III learned: NOT MET" 38 times, and the counters said "learn held back: 8 scroll(s) are wanted (20000 pyreals; the first Lifestone Recall, 1000) and the purse 2231 does not pay the next 2
+    /// inside the trip's share (60%)" at 15:02:58; both level III scrolls are Value 20 (ace_world weenies 2843 and 2793, weenie_properties_int type 19, read-only SELECT), 1,000 pyreals at Holtburg's scriveners as Lifestone Recall's Value
+    /// 20 is (the 15:21:39 learn lines), so the 2,051 to 2,231 she held paid both, while the plan's IV (Value 100, 5,000 each) did not; she stayed 1,120 s on the 5-9 rung): a due need of a line that a gate due at her level wants learned
+    /// at the plan's level or under, with no level at or over the gate's in her book (<see cref="GateWant"/>), is tagged with that gate (<see cref="LearnNeed.Gate"/>); when the plan's level is higher, the gate's own level, readable and
+    /// sold at home, rides along (<see cref="LearnNeed.GateSpell"/>) for the counters and the trip to buy when the whole purse pays it and not the plan's. The plan's level, kind and order are never changed here (the first scrolls'
+    /// saving, the bootstrap's steps and the banes' home-first rule stand), and a need under the gate's level (her skill does not reach it at the bar) or not due is left as it is. A line the buff bot covers never comes here (it answers
+    /// <see cref="LearnNeedKind.BotCovers"/> before).
+    /// </summary>
+    private static LearnNeed GateFloor(HuntingGround ground, LadderRung rung, double chance, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, ScrivenerLine line, Ladder? ladder, BuffReachResult? reach, StableRead? stable, LearnNeed need)
+    {
+        if (ladder is null || need.Kind != LearnNeedKind.Due || GateWant(ladder, q.Level, catalog, line, book) is not { } want || need.Target < want.Level)
+        {
+            return need;
+        }
+
+        if (need.Target == want.Level)
+        {
+            return need with { Gate = want.Gate }; // the plan's reason stands as it is: the trip's and the counters' lines say the gate's part (GateNote)
+        }
+
+        var floor = Need(ground, rung, chance, q, book, catalog, line, ladder, reach, want.Level, stable);
+        return need with { Gate = want.Gate, GateSpell = floor is { Kind: LearnNeedKind.Due, Spell: { } gateSpell } ? gateSpell : null };
+    }
+
+    /// <summary>M6 sprint (<c>m6-gate-learn-floor</c>): a gate need's part in words, for the trip's and the counters' lines (the plan's own reason is left as it is), or empty for a need no gate wants.</summary>
+    /// <param name="need">The need.</param>
+    public static string GateNote(LearnNeed need)
+    {
+        ArgumentNullException.ThrowIfNull(need);
+        return need.Gate is not { } gate
+            ? string.Empty
+            : string.Create(CultureInfo.InvariantCulture, $"; the {gate} gate wants {need.Line.Name} learned at this level or under, and her book holds no level of it at or over the gate's: asked first, from the whole purse{(need.GateSpell is { } s ? $"; {s.Name} in its place when the whole purse pays the gate's level and not the plan's" : string.Empty)} (m6-gate-learn-floor)");
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-gate-learn-floor</c>): the highest level a gate due at <paramref name="level"/> (a gate whose rung's band starts at or under it, <see cref="Ladder.Gates"/>) wants <paramref name="line"/> learned at, where her book holds
+    /// no level of the line at or over it (<see cref="RungGateRule.BookKnows"/>), with that gate's rung; null when none. The gate's line and the catalog's are matched by their spells (<see cref="RungGateRule.LineOf"/> on the climber's
+    /// profile). Pure.
+    /// </summary>
+    /// <param name="ladder">The ladder.</param>
+    /// <param name="level">Her level.</param>
+    /// <param name="catalog">The scrivener catalog.</param>
+    /// <param name="line">The catalog line.</param>
+    /// <param name="book">Her spellbook.</param>
+    public static (string Gate, int Level)? GateWant(Ladder ladder, int level, ScrivenerCatalog catalog, ScrivenerLine line, Spellbook book)
+    {
+        ArgumentNullException.ThrowIfNull(ladder);
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(book);
+        var ids = catalog.LineSpells(line.Name).Select(s => s.SpellId).ToHashSet();
+        if (ids.Count == 0)
+        {
+            return null;
+        }
+
+        var knows = RungGateRule.BookKnows(BuffProfiles.Climber, book.Knows);
+        (string Gate, int Level)? best = null;
+        foreach (var gate in ladder.Gates)
+        {
+            if (ladder.Rungs.FirstOrDefault(r => r.Key == gate.Rung) is not { } gateRung || gateRung.Band.From > level)
+            {
+                continue; // a gate she has not reached yet
+            }
+
+            foreach (var gateLine in gate.Lines)
+            {
+                if (BuffProfiles.Climber.LineNamed(gateLine.Line) is null && !BuffProfiles.Climber.BuffOrder.Any(l => string.Equals(l.DatRoot, gateLine.Line, StringComparison.Ordinal)))
+                {
+                    continue; // RungGateRule.LineOf names it loudly where the gate is read
+                }
+
+                var profile = RungGateRule.LineOf(BuffProfiles.Climber, gateLine.Line);
+                if (!profile.Spells.Any(s => ids.Contains(s.Id)) || knows(gateLine.Line, gateLine.Level) || (best is { } b && b.Level >= gateLine.Level))
+                {
+                    continue;
+                }
+
+                best = (gate.Rung, gateLine.Level);
+            }
+        }
+
+        return best;
     }
 
     /// <summary>The stable inputs of one plan read: the standing skills and the standing Endurance line's points.</summary>
@@ -652,7 +753,14 @@ public static class ScrivenerLearnPlan
             var dance = catalog.Lines.FirstOrDefault(l => l.Kind == ScrivenerLineKind.Dance);
             IReadOnlyList<ScrivenerSpell> presses = dance is null ? [] : catalog.LineSpells(dance.Name);
             var pressSkill = dance is null || dance.School == line.School ? skill : stable?.Skills.SkillOf(dance.School) ?? (GearCasts.TryCurrentSkill(q, GearCasts.SkillOf(dance.School), out var own, out _) ? own : 0);
+            var top = target;
             target = RevitalizeTarget(spells, target, presses, TargetLevel(pressSkill, chance, [.. presses.Select(s => s.Power)], 0), q, out danceNote, stable?.EnduranceBoost ?? 0);
+            if (target == 0 && top > 0 && RevitalizeOwed(q, out var owed))
+            {
+                // The owner, 2026-11-24: from level 36, or with Mana Conversion trained, her stamina comes from her own Revitalize Self, never a rest (Vitals.RestPolicy)
+                target = top;
+                danceNote += "; " + owed;
+            }
         }
 
         if (forced > 0)
@@ -685,6 +793,31 @@ public static class ScrivenerLearnPlan
         return towns.Contains(ground.Home.Town, StringComparer.Ordinal) && spell.Sellers.Any(s => ground.VendorOf(s.VendorWcid) is not null)
             ? new LearnNeed(line, target, spell, LearnNeedKind.Due, why + ": " + readable + "; sold at " + ground.Home.Town, towns)
             : new LearnNeed(line, target, spell, LearnNeedKind.OffHome, why + ": " + readable + "; sold only at " + string.Join(", ", towns) + ", not at the home " + ground.Home.Town, towns);
+    }
+
+    /// <summary>
+    /// True when Revitalize Self is owed whether a round nets mana or not: she may not lie down to recharge at her next level (<see cref="Vitals.RestPolicy.MayLieDown"/>: level
+    /// <see cref="Vitals.RestPolicy.LieDownUnderLevel"/> or over, or Mana Conversion trained), so her stamina comes from her own Revitalize Self. One level early, so a town visit buys it before the level that needs it.
+    /// </summary>
+    /// <param name="q">Her qualities.</param>
+    /// <param name="why">The reason in words.</param>
+    public static bool RevitalizeOwed(PlayerQualities q, out string why)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        why = string.Empty;
+        if (!q.IsKnown || !q.TryGetInt(PlayerQualities.LevelProperty, out var level))
+        {
+            return false;
+        }
+
+        var trained = q.TryGetSkill(MageTemplate.ManaConversion, out var skill) && skill.AdvancementClass >= SkillRules.TrainedClass;
+        if (!trained && level + 1 < Vitals.RestPolicy.LieDownUnderLevel)
+        {
+            return false;
+        }
+
+        why = string.Create(CultureInfo.InvariantCulture, $"owed at level {level}{(trained ? " with Mana Conversion trained" : string.Empty)}: from level {Vitals.RestPolicy.LieDownUnderLevel}, or with Mana Conversion, she rests for no stamina and Revitalize Self is her own means");
+        return true;
     }
 
     /// <summary>

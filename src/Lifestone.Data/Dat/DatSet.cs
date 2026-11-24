@@ -99,6 +99,8 @@ public sealed class DatSet : IDisposable
     /// <summary>Lock that serialises every read from the underlying databases.</summary>
     public object SyncRoot { get; } = new();
 
+    private bool _disposed;
+
     /// <summary>Iteration (version) of each opened database; part of every derived-data cache key.</summary>
     public DatIterations Iterations { get; }
 
@@ -304,6 +306,7 @@ public sealed class DatSet : IDisposable
     {
         lock (SyncRoot)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             return read(this);
         }
     }
@@ -313,6 +316,7 @@ public sealed class DatSet : IDisposable
     {
         lock (SyncRoot)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             var found = Portal.TryGet<T>(fileId, out var result);
             value = found ? result : default;
             return found;
@@ -324,6 +328,7 @@ public sealed class DatSet : IDisposable
     {
         lock (SyncRoot)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (HighRes is not null)
             {
                 var found = HighRes.TryGet<T>(fileId, out var result);
@@ -345,6 +350,7 @@ public sealed class DatSet : IDisposable
     {
         lock (SyncRoot)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             var found = Cell.TryGet<T>(fileId, out var result);
             value = found ? result : default;
             return found;
@@ -366,6 +372,7 @@ public sealed class DatSet : IDisposable
     {
         lock (SyncRoot)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (Local is not null && Local.TryGetFileBytes(fileId, out var bytes))
             {
                 var record = new T();
@@ -441,12 +448,25 @@ public sealed class DatSet : IDisposable
         return landBlock is null ? null : LandblockTerrain.FromLandBlock(coord, landBlock);
     }
 
+    /// <summary>
+    /// Closes the files under <see cref="SyncRoot"/>, so a read on another thread (a worker decoding a table) ends first;
+    /// a read after it throws <see cref="ObjectDisposedException"/> instead of touching the unmapped files.
+    /// </summary>
     public void Dispose()
     {
-        HighRes?.Dispose();
-        Local?.Dispose();
-        Cell.Dispose();
-        Portal.Dispose();
+        lock (SyncRoot)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            HighRes?.Dispose();
+            Local?.Dispose();
+            Cell.Dispose();
+            Portal.Dispose();
+        }
     }
 
     private static string RequireFile(string directory, string fileName)

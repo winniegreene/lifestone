@@ -32,6 +32,9 @@ public partial class Main : Node3D
 
     private GameServices _services = null!;
     private WorldRoot _world = null!;
+
+    /// <summary>True once the streamed world (not a check mode's empty one) is initialised: only it takes the Config tab's draw distance.</summary>
+    private bool _streamedWorld;
     private FlyCamera _camera = null!;
     private const ulong LensLogIntervalMilliseconds = 500; // cam-fov-resize: at most one INFO line per half second of a window drag
     private Window? _lensWindow;
@@ -192,6 +195,7 @@ public partial class Main : Node3D
         var start = options.FlyPath?.From ?? options.Start;
         var startPosition = start.Global;
         _world.Initialize(_services, new StreamingSettings { LoadRadius = options.LoadRadius, MaxInFlight = Math.Max(4, options.WorkerThreads * 2) }, startPosition);
+        _streamedWorld = true;
         _world.RegisterLayer(terrain ?? (ILandblockLayer)new TerrainLayer(_services.Dats, _services.Ground)); // terrain track: placeholder only with --placeholder-terrain
         // --- objects track (M1): statics, buildings and scenery with retail LOD (docs/objects.md); the --smoke-statics layer is retired (wave 3) ---
         if (options.ObjectKinds != Lifestone.Client.Objects.WorldObjectKinds.None)
@@ -260,6 +264,7 @@ public partial class Main : Node3D
         // --- M2 portal view: the portal track's wave-2 stage fills this seam (PortalSpace/PortalSpaceSetup.cs) ---
         var portal = PortalSpace.PortalSpaceSetup.Install(this, _services, _world, _camera, skyController, playMode is null ? null : () => playMode.DestinationCell);
         playMode?.AttachPortal(portal);
+        playMode?.AttachSky(skyController); // the map page's date is the sky's (docs/retail-ui.md section 23.15)
         if (retailUi is not null && portal is not null)
         {
             // The in-game shell's SmartBox viewport draws the tunnel (G4 g1): the shell's hole is the whole window, and the world shows through it otherwise.
@@ -317,14 +322,46 @@ public partial class Main : Node3D
         }
         else
         {
-            var fov = Lifestone.Client.Camera.RetailLens.VerticalFovDegrees(Lifestone.Client.Camera.RetailLens.DefaultFovDegrees, size.X / size.Y);
+            var fov = Lifestone.Client.Camera.RetailLens.VerticalFovDegrees(PreferredFovDegrees, size.X / size.Y);
             var was = _camera.Camera.Fov;
             _camera.Camera.Fov = fov;
-            Log.Info("camera", "the world camera draws with retail's field of view (Render.FieldOfView 90, SmartBox::RenderNormalMode)", ("vertical_fov_degrees", fov), ("window", size.ToString()), ("was", was));
+            Log.Info("camera", "the world camera draws with retail's field of view (Render.FieldOfView, the Config tab's preference; SmartBox::RenderNormalMode)", ("fov_preference", PreferredFovDegrees), ("vertical_fov_degrees", fov), ("window", size.ToString()), ("was", was));
         }
 
         _lensWindow = window;
         window.SizeChanged += OnWindowResizedForLens;
+    }
+
+    /// <summary>The horizontal field of view the client preference <c>Render.FieldOfView</c> gives (the options page's Config tab; docs/retail-ui.md section 21.8.1), retail's 90 without preferences.</summary>
+    private float PreferredFovDegrees => _services.Preferences is { } prefs ? prefs.GetFloat("Render.FieldOfView") : Lifestone.Client.Camera.RetailLens.DefaultFovDegrees;
+
+    /// <summary>The Config tab changed <c>Render.FieldOfView</c> (<c>SmartBox::SetDefaultFov</c>, 11.6096 0x00451EA0): play mode's camera takes it at once; explore mode and a given <c>--fov</c> keep theirs.</summary>
+    public void ApplyFieldOfView()
+    {
+        if (_lensWindow is not null && _services.Options.Fov is null)
+        {
+            OnWindowResizedForLens();
+        }
+    }
+
+    /// <summary>
+    /// The Config tab's <c>Render.LandscapeDrawDistance</c> (<c>SmartBox::set_mid_radius</c>, 11.6096 0x004531C0, from <c>Render::UpdateFromPreferences</c>): the streamed world's load radius follows at once.
+    /// Returns null while there is no streamed world (not yet, or a check mode's), false when the radius is already that. The caller decides the <c>--load-radius</c> pin.
+    /// </summary>
+    public bool? ApplyDrawRadius(int radius)
+    {
+        if (!_streamedWorld || !_world.IsInitialized)
+        {
+            return null;
+        }
+
+        if (!_world.Streamer.Planner.SetLoadRadius(radius))
+        {
+            return false;
+        }
+
+        Log.Info("world", "the landscape draw radius follows Render.LandscapeDrawDistance (SmartBox::set_mid_radius)", ("load_radius", radius));
+        return true;
     }
 
     /// <summary>
@@ -344,7 +381,7 @@ public partial class Main : Node3D
             return; // a minimised window: the camera keeps its angle until it has a size again
         }
 
-        _camera.Camera.Fov = Lifestone.Client.Camera.RetailLens.VerticalFovDegrees(Lifestone.Client.Camera.RetailLens.DefaultFovDegrees, size.X / size.Y);
+        _camera.Camera.Fov = Lifestone.Client.Camera.RetailLens.VerticalFovDegrees(PreferredFovDegrees, size.X / size.Y);
         _lensSize = size;
         _lensLogPending = true;
         FlushLensLog(Time.GetTicksMsec());

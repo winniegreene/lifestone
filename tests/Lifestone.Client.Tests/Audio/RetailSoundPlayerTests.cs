@@ -89,15 +89,42 @@ public sealed class RetailSoundPlayerTests(DatSetFixture fixture) : IClassFixtur
     }
 
     [Fact]
-    public void Interface_sounds_follow_the_effects_slider()
+    public void Interface_sounds_follow_the_effects_slider_only_with_retail_s_glitch()
     {
         var (player, output, _, _) = Rig();
-        player.Levels = AudioLevels.Default with { EffectVolume = 0.5f };
+        player.Levels = AudioLevels.Default with { EffectVolume = 0.5f, InterfaceFollowsEffects = true }; // --retail-interface-volume (G1)
 
         player.PlayFromCenter(UiTable, EnterPortal);
         player.PlayWaveFromCenter(EnterWave, 0.6f); // 0.3: −10.46
 
         Assert.Equal([-6, -10], output.Plays.Select(p => p.AttenuationDb));
+    }
+
+    [Fact]
+    public void Interface_sounds_follow_the_interface_slider_by_default()
+    {
+        var (player, output, _, _) = Rig();
+        player.Levels = AudioLevels.Default with { EffectVolume = 1f, InterfaceVolume = 0.5f };
+
+        player.PlayFromCenter(UiTable, EnterPortal);
+        player.PlayWaveFromCenter(EnterWave, 0.6f);
+        player.PlayWave(EnterWave, 0.9f, 1f, 1f, default); // a world sound keeps the effects slider
+
+        Assert.Equal([-6, -10, 0], output.Plays.Select(p => p.AttenuationDb));
+    }
+
+    [Fact]
+    public void An_ambient_sound_takes_the_ambient_slider_once_twice_with_retail_s_glitch_and_its_enable_flag()
+    {
+        var (player, output, _, _) = Rig();
+        player.Levels = AudioLevels.Default with { EffectVolume = 1f, AmbientVolume = 0.5f };
+        player.PlayAmbientFromTable(UiTable, EnterPortal, SoundOrigin.Center, 1f);
+        player.Levels = AudioLevels.Default with { EffectVolume = 1f, AmbientVolume = 0.5f, AmbientVolumeTwice = true }; // --retail-ambient-volume (G2): 0.25
+        player.PlayAmbientFromTable(UiTable, EnterPortal, SoundOrigin.Center, 1f);
+        player.Levels = AudioLevels.Default with { AmbientEnabled = false };
+        player.PlayAmbientFromTable(UiTable, EnterPortal, SoundOrigin.Center, 1f);
+
+        Assert.Equal([-6, -12], output.Plays.Select(p => p.AttenuationDb));
     }
 
     [Fact]

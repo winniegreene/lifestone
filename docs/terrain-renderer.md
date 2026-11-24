@@ -38,8 +38,8 @@ All landblocks share one material, so each landblock is one draw call.
 
 | Array | Layers (Dereth) | Format | Size | Sampler hints |
 |---|---|---|---|---|
-| `terrain_layers` | 30 colour layers, `TerrainAtlasManifest.TerrainLayers` order | RGBA8, raw bytes | 512², full mip chain | `filter_linear_mipmap, repeat_enable` |
-| `alpha_layers` | 8 alpha maps: 4 corner, 1 side, 3 road (`AlphaLayers` order) | R8, raw bytes | 512², full mip chain | `filter_linear_mipmap, repeat_disable` |
+| `terrain_layers` | 30 colour layers, `TerrainAtlasManifest.TerrainLayers` order | RGBA8, raw bytes | 512², full mip chain | `filter_linear_mipmap_anisotropic, repeat_enable` |
+| `alpha_layers` | 8 alpha maps: 4 corner, 1 side, 3 road (`AlphaLayers` order) | R8, raw bytes | 512², full mip chain | `filter_linear_mipmap_anisotropic, repeat_disable` |
 | `terrain_layers_nearest`, `alpha_layers_nearest` | the same arrays | | | `filter_nearest` (golden views only) |
 
 - **Decoding.**
@@ -129,7 +129,8 @@ The lighting and fog inputs are the render contract's **global** shader uniforms
 | `ac_fog_color`, `ac_fog_start`, `ac_fog_end`, `ac_fog_enabled` | D3D fog colour, start, end; world fog on | `Fog.Color`, `Fog.Start`, `Fog.End`, `Fog.Enabled` |
 | `ac_max_mip_level` | highest merged-texture mip level (3 = retail) | `ApplyDefaults(…, maxMipLevel)` (`--max-mip`) |
 
-- **Tools.** The preview and the golden test set the same globals: `TerrainRenderer.ApplySky(sky, fog)` is `RenderGlobals.Apply(sky)` with world fog forced off when `fog` is false (preview key `F`, golden test), and `TerrainRenderer.MaxMipLevel` reads and writes the global `ac_max_mip_level` (preview key `M`).
+- **Tools.** The preview and the golden test set the same globals: `TerrainRenderer.ApplySky(sky, fog)` is `RenderGlobals.Apply(sky)` with world fog forced off when `fog` is false (preview key `F`, golden test), and `TerrainRenderer.MaxMipLevel` writes the global `ac_max_mip_level` through `RenderGlobals.SetMaxMipLevel` and reads it back from `RenderGlobals.Written`, the copy of the last values written (preview key `M`; Godot reads no global back outside the editor, [session.md](session.md) section 33's engine notes).
+- **One writer.** Only `RenderGlobals` writes the option-driven globals (`ac_tex_filter`, `ac_tex_mip_bias`, `ac_land_mip_floor`, `ac_surface_mip_floor`, `ac_detail_on`, `ac_max_mip_level`), so its written copy stays true; `TerrainShaderGlobalsTests` scans the scripts for any other `GlobalShaderParameterSet` of them and pins the copy's starting values to `project.godot`.
 - **Pinned** by `TerrainShaderGlobalsTests`: every `global uniform` of the shader exists in `project.godot` with the same type, the eight contract inputs are globals, no material `ac_*` fallback remains, and terrain never reads `ac_ambient`.
 
 - **Terrain ambient.** Terrain uses `ac_land_ambient`, **not** `ac_ambient`. In the core contract `ac_ambient` is the *object* ambient `ambient_color × (ambient_level + 0.2·|sunlight|)` (`LScape::calc_object_light`). Terrain is lit only by `calc_lighting`'s `ambient_color × ambient_level`.
@@ -315,7 +316,7 @@ The first table was taken with `--perf` in `TerrainPreview` (Debug build, RTX 50
     The main-thread attach is the same mesh in both modes (median 0.024–0.033 ms), so the 4 ms budget is unaffected; the extra ~0.05 ms per landblock (warm) is worker time.
 - **Fog when the sky disables it.** When `SkyFog.Enabled` is false, `RenderGlobals.Apply` turns fog off. Retail instead leaves the previous fog state (`SkyDesc::GetWorldFog` returns 0). Whoever drives the sky owns that state.
 - **One gen-1 GC per Holtburg → Arwic flight** (10.4 ms pause, §7.1), from the per-landblock prepare allocations. Within the hitch limit; for the wave-3 performance pass.
-- **No anisotropic filtering**, as retail. Grazing views are blurry, as they were in retail. Anisotropy would be a deliberate, non-retail option and needs `textureGrad` with clamped gradients.
+- **Anisotropic filtering only under the Config tab's Anisotropic filter**, as retail (docs/render-contract.md section 2.5). At the default, Trilinear, grazing views are blurry, as they were in retail.
 - **Not implemented, because Dereth does not use them:**
   - reduced-detail blocks (`TransAdjust`);
   - PalShift regions;

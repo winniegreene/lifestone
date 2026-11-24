@@ -1,6 +1,8 @@
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Net.Messages;
 
@@ -189,9 +191,13 @@ public sealed class VillaRulesTests
     {
         var block = VillaFacts.Block1401;
         Assert.Equal((HouseType.Villa, new HousePrice(2_000_000, 5, 1), 35), (block.Type, block.Price, block.MinLevel));
-        Assert.All(block.Houses, h => Assert.Equal((VillaFacts.VillaGuardianWcid, 0x9DAFu), (h.Guardian.Wcid, h.Guardian.Cell >> 16)));
+        Assert.Equal([1423u, 1426u, 1425u], block.Houses.Select(h => h.HouseId)); // the purchase's order: the survey's pick first (cache/m6/villa/survey/survey.md)
+        Assert.Equal([0xCB64u, 0x9DAFu, 0x9DAFu], block.Houses.Select(h => h.Guardian.Cell >> 16));
+        Assert.All(block.Houses, h => Assert.Equal(VillaFacts.VillaGuardianWcid, h.Guardian.Wcid));
         Assert.All(block.Houses, h => Assert.Equal(2, h.Chests.Count));
-        Assert.Same(block.Houses[0], VillaFacts.HouseAt(0x9DAF));
+        Assert.Same(block.Houses[0], VillaFacts.HouseAt(0xCB64));
+        Assert.Same(block.Houses[0], VillaFacts.HouseAt(0x0389)); // the basement's landblock
+        Assert.Same(block.Houses[1], VillaFacts.HouseAt(0x9DAF));
         Assert.Same(block.Houses[1], VillaFacts.HouseOf(block, 0x79DAF03A));
 
         Assert.Equal([6318u, 6319u, 6320u, 6321u], WritFacts.StoneWcids.Order());
@@ -207,6 +213,28 @@ public sealed class VillaRulesTests
                 Assert.Contains(todo.Split(':')[0], quest.Steps[0].Todo, StringComparison.Ordinal); // the quest file's go step names the same walk
             }
         }
+    }
+
+    /// <summary>
+    /// The purchase's way to villa 1423 (<c>HouseLeg.TripToPlaceOf</c>): the trip rule over the travel file finds the Town Network, the Sawato Portal and the Mire Hill Portal from Holtburg, home by Lifestone Recall; Mire Hill
+    /// has no portal way back, so a book without a castable recall is the named refusal <c>no-way-back</c>.
+    /// </summary>
+    [Fact]
+    public void The_purchase_trip_to_villa_1423_hops_the_network_sawato_and_mire_hill()
+    {
+        var routes = TravelRoutes.Default;
+        var guardian = VillaFacts.Block1401.Houses[0].Guardian;
+        var place = routes.PlaceAt((ushort)(guardian.Cell >> 16))!;
+        Assert.Equal("mire-hill", place.Key);
+        var candidate = new TownTripCandidate(place.Name, guardian.Name, guardian.Wcid, new ScrivenerPlace(place.Name, guardian.Guid, guardian.Cell, guardian.Cell, guardian.Point));
+        var trip = TownNetworkTrip.Judge(candidate, new TownTripInput("holtburg", 71, KnowsLifestoneRecall: true, HomeIsTravelStart: true), routes, LeverDoors.Default);
+        Assert.NotNull(trip.Plan);
+        Assert.Equal(("holtburg-to-network,network-to-sawato,sawato-to-mire-hill", 0xCB640024u, TownNetworkTrip.HomeByRecall), (trip.Plan!.HopKeys, trip.Plan.DropCell, trip.Plan.Home));
+        Assert.InRange(trip.Plan.DropMetres, 62.0, 64.0); // the straight line from the drop (99.768, 77.145) to the guardian (47.453, 42.1666): 62.9 m
+
+        var noRecall = TownNetworkTrip.Judge(candidate, new TownTripInput("holtburg", 71, KnowsLifestoneRecall: false, HomeIsTravelStart: true), routes, LeverDoors.Default);
+        Assert.Equal("no-way-back", noRecall.Refusal);
+        Assert.Null(routes.PlaceAt((ushort)(VillaFacts.Block1401.Houses[1].Guardian.Cell >> 16))); // 0x9DAF is walked to from Holtburg
     }
 
     private static (string, bool) Pick(VillaDecision d) => (d.Token, d.May);

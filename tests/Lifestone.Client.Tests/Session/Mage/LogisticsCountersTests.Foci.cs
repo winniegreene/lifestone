@@ -35,7 +35,7 @@ public sealed partial class LogisticsCountersTests
     }
 
     [Fact]
-    public void A_lost_focus_brings_the_account_formula_line_and_its_stop_back()
+    public void A_lost_focus_brings_the_account_formula_line_back_under_its_stop_line_with_no_stop()
     {
         var pack = AbodeWithoutBlueTaper(allFoci: false); // the Foci of Verdancy lost
         var counters = new LogisticsCounters(Ground("tusker-abode"));
@@ -43,7 +43,8 @@ public sealed partial class LogisticsCountersTests
         var verdict = counters.Check(pack.State);
 
         Assert.False(counters.AllFociHeld);
-        Assert.Equal(LogisticsKind.Stop, verdict.Kind);
-        Assert.Equal(BlueTaper, verdict.Line!.Wcid);
+        Assert.False(verdict.IsStop); // the owner's ruling of 2026-11-24: a missing supply never stops the climb
+        Assert.Equal(LogisticsKind.Trip, verdict.Kind);
+        Assert.Contains(Enumerable.Range(0, counters.LineCount).Single(i => counters.LineAt(i).Wcid == BlueTaper) is var blue ? counters.LineAt(blue).Name + ": " : "?", counters.UnderStop, StringComparison.Ordinal);
     }
 }

@@ -8,9 +8,8 @@ public sealed partial class GamePanels
     // The UI element classes the slice's page needs (UiClassRegistry.Register), called from GamePlayScreen.RegisterClasses.
     private static partial void RegisterA1Classes(UiClassRegistry registry)
     {
-        // gmAttributeUI::Register (11.6096 0x0049CD10) and gmCharacterTitleUI: the tabs' pages are plain windows that GameAttributesTab drives as a controller (the character titles tab shows the layout's art only).
+        // gmAttributeUI::Register (11.6096 0x0049CD10): the tab's page is a plain window that GameAttributesTab drives as a controller. gmCharacterTitleUI is registered in GamePanels.S15.cs.
         registry.Register(GameAttributesTab.AttributeClassId, static (in UiElementInit init) => new UiElement(init));
-        registry.Register(GameAttributesTab.TitlesClassId, static (in UiElementInit init) => new UiElement(init));
     }
 
     // One Queue call per controller, e.g. Queue(static p => new Game...(p)); each is built in a staged unit of its own (under 8 ms), after the shell's other controllers.

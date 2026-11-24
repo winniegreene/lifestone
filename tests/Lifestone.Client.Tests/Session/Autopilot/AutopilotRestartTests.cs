@@ -429,6 +429,9 @@ public sealed class AutopilotRestartTests(ITestOutputHelper output)
         var received = lines.FindIndex(l => l.StartsWith("autopilot hand-over: received from the run on", StringComparison.Ordinal));
         var proven = lines.FindIndex(l => l.StartsWith("autopilot audit bind: proven by the proof carried from the hand-over of the run on", StringComparison.Ordinal));
         Assert.True(taken >= 0 && carried > taken && received > carried && proven > received, $"taken {taken}, carried {carried}, received {received}, proven {proven}");
+        Assert.NotNull(handOver.Record); // the run's record goes with the hand-over through the dial's start: the walking and the minutes used
+        var kept = lines.FindIndex(l => l.StartsWith("ladder: the move-on's restart keeps the run's record: ", StringComparison.Ordinal));
+        Assert.True(kept > received, $"received {received}, kept {kept}");
     }
 
     [Fact]

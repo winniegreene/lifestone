@@ -32,11 +32,15 @@ public static class PanelFramesPlan
         return shellFolder.TrimEnd('/', '\\') + "/" + SubFolder;
     }
 
-    /// <summary>The tab buttons of the tabbed pages that have a frame per tab (M3 2.2 fix B, finding 2.2-R4: DoD 12 names the tabs as panels): page 11's attributes tab (gmAttributeUI 0x1000002A) and skills tab (gmSkillUI 0x1000002B), page 13's spellbook tab (gmSpellbookUI 0x1000002E) and components tab (gmSpellComponentUI 0x1000002F). Each is the tab button's element id (what <c>UIElement_Panel::OpenTab</c> takes), a letter for the file name and the tab's name.</summary>
+    /// <summary>The tab buttons of the tabbed pages that have a frame per tab (M3 2.2 fix B, finding 2.2-R4: DoD 12 names the tabs as panels): page 11's attributes tab (gmAttributeUI 0x1000002A) and skills tab (gmSkillUI 0x1000002B), page 13's spellbook tab (gmSpellbookUI 0x1000002E) and components tab (gmSpellComponentUI 0x1000002F), the map page 16's map (gmMapUI 0x10000026) and house (gmHouseUI 0x10000025) tabs (docs/retail-ui.md section 23.15), and the quest page 25's contracts (gmContractsUI 0x1000004B), journal (gmJournalUI 0x10000048) and page list (gmPageListUI 0x10000049) tabs (docs/retail-ui.md section 23.14). Each is the tab button's element id (what <c>UIElement_Panel::OpenTab</c> takes), a letter for the file name and the tab's name.</summary>
     private static readonly Dictionary<uint, (uint TabButton, char Letter, string Name)[]> TabbedPages = new()
     {
-        [11] = [(0x10000228, 'a', "attributes"), (0x10000229, 'b', "skills")],
-        [13] = [(0x100002A9, 'a', "spellbook"), (0x100002AA, 'b', "components")],
+        [10] = [(0x1000020D, 'a', "gameplay"), (0x1000020E, 'b', "character"), (0x1000050B, 'c', "chat"), (0x1000020F, 'd', "config")], // the options page's four tabs in retail's order (S02; S06 and S23 add none)
+        [11] = [(0x10000228, 'a', "attributes"), (0x10000229, 'b', "skills"), (0x10000538, 'c', "titles")], // retail-gap S15: the character titles tab
+        [13] = [(GameSpellbookPage.TabButtonId, 'a', "spellbook"), (GameComponentsPage.TabButtonId, 'b', "components")],
+        [16] = [(0x100001F3, 'a', "map"), (0x100001F4, 'b', "house")],
+        [12] = [(0x1000028C, 'a', "allegiance"), (0x1000028E, 'b', "fellowship"), (0x10000512, 'c', "friends"), (0x1000053B, 'd', "squelch")], // the social page in the dats' tab order: the allegiance tab (gmAllegianceUI 0x1000002C, docs/retail-ui.md section 23.18.1), the fellowship tab (gmFellowshipUI 0x1000002D, section 23.18.2), the friends tab (gmFriendsUI 0x10000045, section 23.18.3) and the squelch tab (gmSquelchUI 0x10000047, section 23.17)
+        [25] = [(0x100005D3, 'a', "contracts"), (0x10000560, 'b', "journal"), (0x10000561, 'c', "pagelist")],
     };
 
     /// <summary>
@@ -44,13 +48,22 @@ public static class PanelFramesPlan
     /// window's <c>c2-...</c> frame is pb's, after these). <c>c1-combat</c> is taken through the UI's own mode notice (never a session action, so a live run's character is not touched). <c>c1-powerbar</c> is taken during a real attack
     /// (<see cref="WindowFrame.ByAttack"/>): a creature selected, the Medium button clicked through the UI's own element message, the shot taken while the power charges. Only the live hunt leg takes it (<c>HuntUiShotPlan</c>): the offline runs
     /// have no stand-in creature (M4 4.1 t1, D26) and skip it with one log line naming <c>m4-powerbar-frame-live</c>. The basic combat UI shows the charge in the combat
-    /// window's own meter (power bar mode 1); the bottom power bar window (mode 2) is drawn only under the AdvancedCombatUI option, which Lifestone does not honour, so it is not in the frame.
+    /// window's own meter (power bar mode 1). The advanced attack (mode 2) and the jump (mode 3) charge the floaty power bar 0x10000613 instead: their frames are <see cref="PowerBarFrames"/>.
     /// </summary>
     public static IReadOnlyList<WindowFrame> WindowFrames { get; } =
     [
         new("c1-combat", 0x1000005C, 2),
         new("c1-powerbar", 0x1000005C, 2, ByAttack: true),
     ];
+
+    /// <summary>The floaty power bar 0x10000613 charging a jump (state 0x10000042), saved in the <c>extra</c> sub-folder by the play checks (<c>PlayChecks.PanelS22.cs</c>; docs/retail-ui.md section 23.8.1).</summary>
+    public const string PowerBarJumpFrame = "s22-powerbar-jump";
+
+    /// <summary>The floaty power bar charging an attack under the AdvancedCombatUI option, in melee (state 0x10000043), with the combat window hidden; saved in the <c>extra</c> sub-folder by the play checks.</summary>
+    public const string PowerBarAdvancedFrame = "s22-powerbar-advanced";
+
+    /// <summary>The floaty power bar's review frames, in the order the play checks take them.</summary>
+    public static IReadOnlyList<string> PowerBarFrames { get; } = [PowerBarJumpFrame, PowerBarAdvancedFrame];
 
     /// <summary>
     /// The review frame of the spellcasting window (M3 3.2 pb): <c>c2-spellcasting</c>, taken in Magic mode. It is not in <see cref="WindowFrames"/> because pa's play-check loop over that list drives the combat window and the
@@ -80,6 +93,12 @@ public static class PanelFramesPlan
     public const string ContainerWindowFrame = "container-window";
 
     /// <summary>
+    /// The server pop-up's frame (with <c>--play-frames</c>, in the extra frames): the stand-in's scripted GameEvent 0x0004 as retail's message box (<c>ServerPopup</c>; docs/retail-ui.md section 21.11). <b>Placeholder
+    /// content:</b> the words are the stand-in's own (ACE's come from the server's welcome text or a quest). Review only.
+    /// </summary>
+    public const string ServerPopupFrame = "server-popup";
+
+    /// <summary>
     /// The offline review frame of the container window over a stand-in CHEST (M4 3.2 lane e, D23: no creature corpse): <c>container-chest</c>, saved in the <c>extra</c> sub-folder by the play-checks' loot-rule row, taken while the chest
     /// (<c>TODO(m4-standin-chest)</c>: a labelled placeholder holding a Bowl, a Pyreal stack and an unvalued item) is open. It shows the item row's three entries and then its empty slot boxes (the empty-slot fill, <see cref="Lifestone.Client.RetailUi.Widgets.UiItemList.UpdateEmptySlots"/>).
     /// </summary>
@@ -91,8 +110,42 @@ public static class PanelFramesPlan
     /// </summary>
     public const string HotbarFrame = "hotbar";
 
+    /// <summary>The keyboard configuration window on its Movement tab, its rows built (docs/retail-ui.md section 21.8.2; not a panel page: the window 0x100004A8 of the gameplay root).</summary>
+    public const string KeyboardFrame = "s03-keyboard";
+
+    /// <summary>The keyboard window's wait dialog over it, a row waiting for its key (slice S03).</summary>
+    public const string KeyboardBindingFrame = "s03-keyboard-binding";
+
     /// <summary>The review frame of the hotbar while a use runs (M4 3.2 h2): <c>hotbar-cooldown</c>, taken by the play-checks' <c>hotbar</c> row a few frames after the key 1 drank the potion, so slot 1 shows the cooldown overlay (the dats' last step image).</summary>
     public const string HotbarCooldownFrame = "hotbar-cooldown";
+
+    /// <summary>
+    /// The review frame of the use-target mode (docs/retail-ui.md "Using one item on another"): <c>s01-target-mode</c>, saved in the <c>extra</c> sub-folder by the play-checks' S01 rows after the stand-in key
+    /// was double clicked in the pack: the inventory page and the spew box's "Choose a target for the ..." line. The pointer is the operating system's cursor and is not in a frame (the row judges it from
+    /// the UI's cursor controller). <b>Placeholder content:</b> the stand-in key (<c>TODO(m5-6-standin-key)</c>).
+    /// </summary>
+    public const string TargetModeFrame = "s01-target-mode";
+
+    /// <summary>
+    /// The review frame of the chat windows (retail-gap slice S06, docs/retail-ui.md section 21.2.1): <c>chat-windows</c>, floating chat 1 open over the main chat with the stand-in speaker's tagged line and a
+    /// time-stamped line. PLACEHOLDER content: the speaker is the stand-in's "Stand-in Player Speaker", no real player.
+    /// </summary>
+    public const string ChatWindowsFrame = "chat-windows";
+
+    /// <summary>
+    /// The review frame of the fellowship tab after Create (docs/retail-ui.md section 23.18): <c>12b-fellowship-members</c>, the member list with the player's row and vitals, in the <c>extra</c>
+    /// sub-folder; review only. PLACEHOLDER content: the stand-in's fellowship, one member.
+    /// </summary>
+    public const string FellowshipMembersFrame = "12b-fellowship-members";
+
+    /// <summary>
+    /// The review frame of the PersistentAtDay option (docs/retail-ui.md section 21.8): <c>s23-always-daylight</c>, the world at the day group's darkest keyframe lit as at day fraction 0.5, with the
+    /// fog and the weather off too. Saved by the play-checks' <c>s23-the-sky-follows-the-options</c> row in the <c>extra</c> sub-folder; review only, never judged.
+    /// </summary>
+    public const string AlwaysDaylightFrame = "s23-always-daylight";
+
+    /// <summary>The review frame of the DisableDistanceFog option: <c>s23-fog-off</c>, the same night with the real light and no fog (the same row, review only).</summary>
+    public const string FogOffFrame = "s23-fog-off";
 
     /// <summary>The panel shots' file for the hotbar (<c>hotbar.png</c>); no page, window or extra frame has the name.</summary>
     public const string HotbarShotFile = HotbarFrame + ".png";
@@ -112,8 +165,110 @@ public static class PanelFramesPlan
     /// </summary>
     public const string ExamineVendorRowFrame = "examine-vendor-row-standin";
 
+    /// <summary>
+    /// Retail gap S09: the offline review frame of the spellbook's delete question (<c>gmSpellbookUI::DeleteSpell</c>, 11.6096 0x0048C030): <c>spellbook-delete-confirm</c>, saved in the <c>extra</c> sub-folder by the S09 play checks with the
+    /// question open over the spell page; the spell named is the SpellTable's. <b>Placeholder content:</b> the stand-in's character and the spell it learned for the check.
+    /// </summary>
+    public const string SpellbookDeleteFrame = "spellbook-delete-confirm";
+
+    /// <summary>
+    /// Retail gap S09: the offline review frame of the toolbar in Magic mode (<c>gmToolbarUI::RecvNotice_SetCombatMode</c> 0x004BE2A0: every item shortcut's number ghosted) beside the spellcasting window, whose first nine cells show their quickslot
+    /// digits (<c>SpellCastSubMenu::UpdateShortcutOverlays</c> 0x004C67D0): <c>hotbar-magic</c>, in the <c>extra</c> sub-folder. <b>Placeholder content:</b> the stand-in's items and probe spells.
+    /// </summary>
+    public const string HotbarMagicFrame = "hotbar-magic";
+
+    /// <summary>Retail gap S09's offline frames, in the order the play checks take them.</summary>
+    public static IReadOnlyList<string> SpellShortcutFrames { get; } = [SpellbookDeleteFrame, HotbarMagicFrame];
+
+    /// <summary>
+    /// The offline review frame of the radar naming the blip under the mouse (docs/retail-ui.md section 21.4): <c>radar-tooltip</c>, saved in the <c>extra</c> sub-folder by the play-check row
+    /// <c>the-radar-names-the-blip-under-the-mouse</c>: the stand-in portal's name in the radar's tooltip, the coordinates strip, the lock button (top left) and the move handle (top right).
+    /// </summary>
+    public const string RadarTooltipFrame = "radar-tooltip";
+
+    /// <summary>
+    /// The offline review frame of the locked UI (docs/retail-ui.md section 21.4, "The lock"): <c>windows-locked</c>, saved in the <c>extra</c> sub-folder by the play-check row
+    /// <c>the-lock-button-locks-every-window-and-the-server-keeps-it</c>: every framed window with its plain locked borders, the radar's locked button and no move handle.
+    /// </summary>
+    public const string WindowsLockedFrame = "windows-locked";
+
+    /// <summary>
+    /// The offline review frame of a combat option box's tooltip (docs/retail-ui.md, <c>gmCombatUI</c>): <c>combat-box-tooltip</c>, saved in the <c>extra</c> sub-folder by the play-check row
+    /// <c>the-combat-boxes-show-their-help-tooltips</c>: the combat window in melee with the AutoRepeatAttack box's <c>ID_PlayerOption_AutoRepeatAttack_Help</c> tooltip open.
+    /// </summary>
+    public const string CombatBoxTooltipFrame = "combat-box-tooltip";
+
+    /// <summary>
+    /// The offline review frame of a chess game (the mini-game page, docs/retail-ui.md section 23.24): <c>chess-game</c>, saved in the <c>extra</c> sub-folder by the page's play checks (<c>PlayChecks.PanelS24.cs</c>) with a game in
+    /// progress (e2-e4 a7-a5, the refused d2-d4, d2-d3 a5-a4) and the player's stalemate offer standing. <b>Placeholder content:</b> the stand-in's second player (<c>TODO(chess-standin-opponent)</c>).
+    /// </summary>
+    public const string ChessGameFrame = "chess-game";
+
     /// <summary>The offline frames of the vendor window (M4 3.2 s4b; M5 7 S6), in the order the play-checks take them.</summary>
     public static IReadOnlyList<string> VendorContentFrames { get; } = [VendorBuySellFrame, ExamineVendorRowFrame];
+
+    /// <summary>
+    /// Retail-gap S10's offline review frame of the stack split: <c>selection-stack</c>, saved in the <c>extra</c> sub-folder by <c>PlayChecks.PanelS10.cs</c> with a carried stack selected: the toolbar's selection field in its stack
+    /// state 0x1000000C with "N plural", the entry box and the slider (docs/retail-ui.md section 21.7). <b>Placeholder content:</b> the stand-in's kit stacks.
+    /// </summary>
+    public const string SelectionStackFrame = "selection-stack";
+
+    /// <summary>
+    /// Retail-gap S10's offline review frame of a split being carried: <c>drag-split</c>, taken while a part of a stack is dragged over the pack (the drag graphic at the pointer, the ghosted source cell; docs/retail-ui.md
+    /// section 23.10). <b>Placeholder content:</b> the stand-in's kit stacks; the chest's and corpse's contents are placeholders (<c>TODO(m4-standin-chest)</c>, <c>TODO(m4-standin-corpse-contents)</c>).
+    /// </summary>
+    public const string DragSplitFrame = "drag-split";
+
+    /// <summary>Retail-gap S10's offline frames, in the order its play checks take them.</summary>
+    public static IReadOnlyList<string> StackContentFrames { get; } = [SelectionStackFrame, DragSplitFrame];
+
+    /// <summary>
+    /// Retail-gap S11's review frame of the vendor window's type filter: <c>vendor-type-filter</c>, saved in the <c>extra</c> sub-folder with Thelnoth's menu open on its categories. <b>Placeholder content:</b> the stand-in's vendors, shops and purse
+    /// (<c>TODO(m4-standin-vendor-model)</c>, <c>TODO(m4-standin-vendor-stock)</c>, <c>TODO(ui-gap-standin-alt-purse)</c>). Review only, never judged; 800x600.
+    /// </summary>
+    public const string VendorTypeFilterFrame = "vendor-type-filter";
+
+    /// <summary>
+    /// Retail-gap S11's review frame of a partial-stack sale: <c>vendor-split-sell</c>, the sell list holding the split's new stack (one Potion of Healing, marked) and the pack the rest. <b>Placeholder content:</b> as
+    /// <see cref="VendorTypeFilterFrame"/>.
+    /// </summary>
+    public const string VendorSplitSellFrame = "vendor-split-sell";
+
+    /// <summary>Retail-gap S11's review frame of the quantity overlay: <c>vendor-quantity</c>, Renald's Armor rows with the resold Leather Bracers (a limited row of 1) selected and its count shown. <b>Placeholder content:</b> as <see cref="VendorTypeFilterFrame"/>.</summary>
+    public const string VendorQuantityFrame = "vendor-quantity";
+
+    /// <summary>Retail-gap S11's review frame of an alternate-currency vendor: <c>vendor-alt-currency</c>, Ianto's Gems after a buy paid in Trade Notes (250,000), his texts in that currency. <b>Placeholder content:</b> as <see cref="VendorTypeFilterFrame"/>.</summary>
+    public const string VendorAltCurrencyFrame = "vendor-alt-currency";
+
+    /// <summary>Retail-gap S11's offline frames of the vendor window, in the order the play-checks take them.</summary>
+    public static IReadOnlyList<string> VendorGapFrames { get; } = [VendorTypeFilterFrame, VendorSplitSellFrame, VendorQuantityFrame, VendorAltCurrencyFrame];
+
+    /// <summary>
+    /// The offline review frame of the salvage window: <c>salvage-window</c>, saved in the <c>extra</c> sub-folder by the play-checks' salvage rows with the window open over Holtburg and the two Oak weapons listed, their
+    /// trade marks on the list and the pack. <b>Placeholder content:</b> the stand-in's granted items (<c>TODO(salvage-standin-model)</c>).
+    /// </summary>
+    public const string SalvageWindowFrame = "salvage-window";
+
+    /// <summary>The offline frames of the salvage window, in the order the play-checks take them.</summary>
+    public static IReadOnlyList<string> SalvageContentFrames { get; } = [SalvageWindowFrame];
+
+    /// <summary>
+    /// The offline review frame of the secure trade window: <c>trade-window-standin</c>, saved in the <c>extra</c> sub-folder by the trade play-checks with both sides filled (the player's offered item and the stand-in
+    /// trader's Handy Healing Kit) after the trader's acceptance was cleared by a new offer. <b>Placeholder content:</b> the stand-in trader and its kit (<c>TODO(trade-standin-trader)</c>).
+    /// </summary>
+    public const string TradeWindowFrame = "trade-window-standin";
+
+    /// <summary>The offline frames of the secure trade window, in the order the play-checks take them.</summary>
+    public static IReadOnlyList<string> OfflineTradeFrames { get; } = [TradeWindowFrame];
+
+    /// <summary>
+    /// The offline review frame of the barber window (docs/retail-ui.md section 23.22): <c>barber-standin</c>, saved in the panels folder by the barber's play checks once the stand-in's
+    /// StartBarber opened it. <b>Placeholder content:</b> the stand-in player's look and character creation's random outfit under the head.
+    /// </summary>
+    public const string BarberFrame = "barber-standin";
+
+    /// <summary>The offline frames of the barber window, in the order the play-checks take them.</summary>
+    public static IReadOnlyList<string> BarberFrames { get; } = [BarberFrame];
 
     /// <summary>How near, in metres, a container object must be for <c>--play-panel-shots</c> to open it for the <see cref="ContainerWindowFrame"/> (M4 2.2 s4).</summary>
     public const double ContainerFrameMetres = 10.0;
@@ -160,8 +315,58 @@ public static class PanelFramesPlan
     /// <summary>The offline frame of a failed creature roll on the stand-in vendor (health as a percentage, stamina and mana unknown; M5 7 D137). <b>Placeholder content:</b> the stand-in rolls no skill; a lever fails the roll.</summary>
     public const string ExamineFailedRollFrame = "examine-failed-roll-standin";
 
-    /// <summary>The offline frames the play-checks' examine rows take, in order: <see cref="ExamineStandInFrame"/>, <see cref="ExamineChestItemFrame"/>, then the D137 three.</summary>
-    public static IReadOnlyList<string> OfflineExamineFrames { get; } = [ExamineStandInFrame, ExamineChestItemFrame, ExamineInscribeHereFrame, ExamineInscribedFrame, ExamineFailedRollFrame];
+    /// <summary>
+    /// The offline frame of the examine window's 3D creature view on the stand-in vendor (<c>BasicCreatureExamineUI::Init</c>, 11.6096 0x004ABD40; docs/retail-ui.md section 23): the vendor's figure under the stat rows, drawn over
+    /// the divider. <b>Placeholder content:</b> the stand-in vendor's model (<c>TODO(m4-standin-vendor-model)</c>).
+    /// </summary>
+    public const string ExamineCreatureViewFrame = "examine-creature-view-standin";
+
+    /// <summary>The offline frame of the stand-in words item: the special properties, limits, item level, rare and craftsman lines. <b>Placeholder content:</b> the check gives the stand-in item its tables (<c>TODO(m5-standin-magic-item)</c>).</summary>
+    public const string ExamineWordsFrame = "examine-words-standin";
+
+    /// <summary>The offline frames the play-checks' examine rows take, in order: <see cref="ExamineStandInFrame"/>, <see cref="ExamineChestItemFrame"/>, the D137 three, then the creature view's and the words'.</summary>
+    public static IReadOnlyList<string> OfflineExamineFrames { get; } = [ExamineStandInFrame, ExamineChestItemFrame, ExamineInscribeHereFrame, ExamineInscribedFrame, ExamineFailedRollFrame, ExamineCreatureViewFrame, ExamineWordsFrame];
+
+    // --- retail-gap slice S16: the paperdoll's frames -----------------------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The offline frame of the figure while the selected coat's parts flash bright (retail-gap slice S16, figure view). <b>Placeholder content:</b> the stand-in kit and icons; the stand-in sends no material or priority.</summary>
+    public const string DollSelectFlashFrame = "doll-select-flash-standin";
+
+    /// <summary>The offline frame of the slots view with the blue and red sigil slots the stand-in unlocked (S16). <b>Placeholder content:</b> the slots are unlocked by a host call (<c>TODO(paperdoll-standin-aetheria)</c>).</summary>
+    public const string DollSigilsFrame = "doll-sigils-standin";
+
+    /// <summary>The offline frame of the figure view while an unworn coat carried from the pack is over the body and the overlay shows its accept mark (S16). <b>Placeholder content:</b> as <see cref="DollSelectFlashFrame"/>.</summary>
+    public const string DollDragAcceptFrame = "doll-drag-accept-standin";
+
+    /// <summary>The offline frames the play-checks' S16 rows take, in order.</summary>
+    public static IReadOnlyList<string> OfflinePaperDollFrames { get; } = [DollSelectFlashFrame, DollSigilsFrame, DollDragAcceptFrame];
+
+    /// <summary>
+    /// The offline frame of the books page (docs/retail-ui.md section 23.19): <c>book-page</c>, saved in the <c>extra</c> sub-folder by the books page's play checks, with the stand-in's Book open on its
+    /// written page. <b>Placeholder content:</b> the stand-in's own book and a Lifestone placeholder line, not a real book's text. Page 2 also gets the ordinary page frame every registered page gets (an empty book).
+    /// </summary>
+    public const string BookPageFrame = "book-page";
+
+    // --- The support pages (docs/retail-ui.md section 23.23) ------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The abuse page's form (page two) with a name and a complaint typed, Continue live.</summary>
+    public const string AbuseFormFrame = "1b-abuse-form";
+
+    /// <summary>The abuse page's page three after Continue: the wait text, which stays (ACE answers no abuse report).</summary>
+    public const string AbuseWaitFrame = "1c-abuse-wait";
+
+    /// <summary>The urgent assistance page's form (page two) with a request typed.</summary>
+    public const string AssistanceFormFrame = "14b-assistance-form";
+
+    /// <summary>The urgent assistance page's page three after Continue (taken when the page has its Help channel sender).</summary>
+    public const string AssistanceSentFrame = "14c-assistance-sent";
+
+    /// <summary>
+    /// The support pages' extra frames, saved in the <c>extra</c> sub-folder by the play checks of <c>PlayChecks.PanelS21.cs</c>, in order. The pages' own frames (<c>1-reporting-abuse</c>, <c>8-link-status-details</c>,
+    /// <c>14-customer-assistance</c>) come with the registered pages. Offline the link page's loss reads 0.00 (the stand-in sends no datagram, so none is lost) and its
+    /// ping is the stand-in's answer delay.
+    /// </summary>
+    public static IReadOnlyList<string> SupportPageFrames { get; } = [AbuseFormFrame, AbuseWaitFrame, AssistanceFormFrame, AssistanceSentFrame];
 
     /// <summary>The first object of the player's main pack whose name says it is a healing kit ("Handy Healing Kit", "Adept Healing Kit") or whose weenie class is one (628, 629), or 0 (M4 3.2 s4c).</summary>
     public static uint KitInPack(GameState state)
@@ -326,7 +531,7 @@ public static class PanelFramesPlan
     }
 
     /// <summary>
-    /// The frames to take, in the order of <see cref="GamePanelHost.Pages"/>: one for each (page, tab) pair, that is one for each page with a controller among <paramref name="registered"/> (panel ids), and a tabbed page (11, 13) has one for each of its two tabs.
+    /// The frames to take, in the order of <see cref="GamePanelHost.Pages"/>: one for each (page, tab) pair, that is one for each page with a controller among <paramref name="registered"/> (panel ids), and a tabbed page has one for each of its tabs (11 and 13 two, 25 three).
     /// The caller opens the tab (<see cref="PanelFrame.TabButton"/>) before the shot.
     /// </summary>
     public static IReadOnlyList<PanelFrame> FramesFor(IEnumerable<uint> registered)

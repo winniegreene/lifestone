@@ -28,6 +28,15 @@ public static class RecallWayOut
     public static string Words => string.Create(CultureInfo.InvariantCulture, $"{Seconds:0.##} s (Lifestone Recall's cast {CastSeconds:0.##} s, the live median, and ACE's recall delay {AceDelaySeconds:0.#} s)");
 }
 
+/// <summary>One attacker on her, for the kills about to land (<see cref="LosingRace.Decide"/>).</summary>
+/// <param name="Guid">Its guid.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="HealthLeft">Its health left in the one picture.</param>
+/// <param name="InFlight">The damage her projectiles in flight are expected to deal it (<see cref="Mage.ProjectilesInFlight.DamageOn"/>).</param>
+/// <param name="PerCast">The damage one more cast of hers is expected to deal it: her damage a second on it times one bolt's seconds; 0 when not read.</param>
+/// <param name="IncomingPerSecond">Its share of the incoming: its kind's rate over the ones of the kind on her.</param>
+public readonly record struct RaceAttacker(uint Guid, string Name, double HealthLeft, double InFlight, double PerCast, double IncomingPerSecond);
+
 /// <summary>What <see cref="LosingRace.Decide"/> reads at one moment: her side and the kill side.</summary>
 /// <param name="Health">Her health now.</param>
 /// <param name="IncomingPerSecond">The damage a second the hostile watch measures, the dead attackers' share taken out (<see cref="Autopilot.HostileWatch.LivingShare"/>).</param>
@@ -63,11 +72,29 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
 
     /// <summary>The kill side attacker by attacker, in words (the health left, the bolts' landing share and ACE's resist roll, the seconds), or null.</summary>
     public string? KillDetail { get; init; }
+
+    /// <summary>
+    /// M6 the race against the kills (docs/session.md section 140): false when her mana pays no heal now (the guard's pick found no Heal Self and no drain her mana covers, or the way out's reserve refuses the heal it would cast). The heal
+    /// she can sustain then counts nothing: the net loss is the whole incoming, and the race is read as before this rule (the kills against the seconds her health gives at the full incoming).
+    /// </summary>
+    public bool HealPaid { get; init; } = true;
+
+    /// <summary>
+    /// M6 the race against the kills: one bolt's seconds (the mean of her War Magic casts measured over <see cref="KillRate.WindowSeconds"/>, else the fight's derived bolt, <see cref="KillRate.DerivedBoltSeconds"/>), or NaN when not read:
+    /// a held race then heals before it lets a bolt go.
+    /// </summary>
+    public double BoltSeconds { get; init; } = double.NaN;
+
+    /// <summary>The attackers on her one by one, for the kills about to land (the owner's ruling of 2026-11-24); empty when not read.</summary>
+    public ReadOnlyMemory<RaceAttacker> Each { get; init; }
 }
 
 /// <summary>What <see cref="LosingRace.Decide"/> answers.</summary>
 /// <param name="Losing">Her health is falling (measured; with no trend measured, the two rates say so) and the heal she can sustain is under the incoming: every heal only slows the loss.</param>
-/// <param name="Lost">Losing, and she cannot kill what is on her in the time her health gives: she leaves now, while the recall's seconds are still covered.</param>
+/// <param name="Lost">
+/// Losing, and she cannot kill what is on her before her health reaches the way out's need: not at the full incoming (<see cref="LosingRaceAnswer.KillsFirst"/>), and not at the net loss either (<see cref="LosingRaceAnswer.Held"/>: the
+/// kills take longer than her health lasts above the line, or the death-risk read says one more heal would leave too little for the way out): she leaves now, while the recall's seconds are still covered.
+/// </param>
 /// <param name="SecondsLeft">The seconds her health lasts at the incoming rate with no heal, after one largest hit.</param>
 /// <param name="SecondsNeeded">The seconds the next heal's cast and the way out need.</param>
 /// <param name="Need">The health the way out needs: the incoming over its seconds and one largest hit.</param>
@@ -85,11 +112,46 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
     /// <summary>The seconds her health gives at the full incoming once she stops healing, before it reaches the way out's need.</summary>
     public double LiveSeconds { get; init; }
 
-    /// <summary>She kills what is on her before her health reaches the way out's need: she fights on.</summary>
+    /// <summary>She kills what is on her before her health reaches the way out's need at the full incoming (no heal at all): she fights on.</summary>
     public bool KillsFirst { get; init; }
 
-    /// <summary>Losing, but she kills first: the guard lets the fight go on rather than heal a race the heal cannot win.</summary>
-    public bool FightsOn => Losing && KillsFirst;
+    /// <summary>M6 the race against the kills: the net loss a second, the incoming less the heal she can sustain (the whole incoming when her mana pays no heal, <see cref="LosingRaceInput.HealPaid"/>).</summary>
+    public double NetLossPerSecond { get; init; }
+
+    /// <summary>M6 the race against the kills: the seconds her health lasts above the way out's need at the net loss (infinity when nothing is lost).</summary>
+    public double NetSeconds { get; init; } = double.PositiveInfinity;
+
+    /// <summary>M6 the race against the kills: she kills what is on her within <see cref="NetSeconds"/>.</summary>
+    public bool OutlastsKills { get; init; }
+
+    /// <summary>
+    /// M6 the race against the kills: the death-risk read (the guard's own "one more heal still leaves the way out paid"): after a largest hit, at the full incoming, her health lasts less than the next heal's cast and the way out need
+    /// (<see cref="SecondsLeft"/> under <see cref="SecondsNeeded"/>): a heal that does not land would leave her under the way out's need.
+    /// </summary>
+    public bool DeathRisk { get; init; }
+
+    /// <summary>
+    /// M6 the race against the kills: losing, not killing first at the full incoming, but outlasting the kills at the net loss with no death risk: the race is held, and she fights back and keeps healing (M5 D88); the leave does not fire.
+    /// </summary>
+    public bool Held { get; init; }
+
+    /// <summary>
+    /// M6 the race against the kills: one more bolt still leaves her the next heal above the way out's need at the full incoming (<see cref="LiveSeconds"/> covers <see cref="LosingRaceInput.BoltSeconds"/> and the next heal's cast). A held
+    /// race lets the bolt go when it fits and heals first when it does not.
+    /// </summary>
+    public bool BoltFits { get; init; }
+
+    /// <summary>
+    /// The kills about to land (the owner's ruling of 2026-11-24): the attackers whose health left is covered by her projectiles in flight and the casts she can finish before her health reaches the way out's need at the full
+    /// incoming. 0 when none were counted. With some, the race was read again on the survivors, and this answer is that read unless it was lost too.
+    /// </summary>
+    public int NearKills { get; init; }
+
+    /// <summary>The kills about to land in words with their numbers, or null when none were counted.</summary>
+    public string? NearWords { get; init; }
+
+    /// <summary>Losing, but she kills first, or the race is held and the next bolt fits: the guard lets the fight go on rather than heal.</summary>
+    public bool FightsOn => Losing && (KillsFirst || (Held && BoltFits));
 }
 
 /// <summary>
@@ -100,9 +162,13 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
 /// Falling, the heal she can sustain (<see cref="LosingRaceInput.HealPerSecond"/>) against the incoming of the attackers still alive: a heal that holds it is not losing either. With no trend measured, the rates decide alone.</item>
 /// <item><b>The kill side</b>: the attackers' known remaining health over her measured damage a second, against the seconds her health gives at the full incoming once she stops healing before it reaches the way out's need (the incoming
 /// over <see cref="LosingRaceInput.WayOutSeconds"/> and a largest hit). Killing first, she fights on (<see cref="LosingRaceAnswer.FightsOn"/>); an attacker whose health is not known, or her damage not measured, is no kill she can count on.</item>
-/// <item><b>Lost</b> only when both fail: then she leaves at once, while the recall's seconds are still covered. Healing on gains nothing: with the heal under the incoming, a fight that mixes heals and bolts still needs her bolts' seconds
-/// at the full incoming (health − incoming × the bolts' seconds stays over the way out's need only when the bolts' seconds are under the seconds her health gives), so the kill side alone decides, and waiting spends the margin (live
-/// 06:17:07 to 06:17:11.9 UTC: 122 to 50 over one resisted drain and the retry's second).</item>
+/// <item><b>The race against the kills</b> (M6, docs/session.md section 140; the owner, 2026-11-21: she recalled at 143 of 254 on a deficit of 0.4 a second, live run 12 20:49:29 UTC): killing first at the full incoming is not the only way to
+/// hold. The race is held (<see cref="LosingRaceAnswer.Held"/>) when the kills take no longer than her health lasts above the same line, the way out's need (the incoming over <see cref="LosingRaceInput.WayOutSeconds"/> and one
+/// largest hit, the way out's margin), at the net loss: the incoming less the heal she can sustain (<see cref="LosingRaceAnswer.NetSeconds"/>). Held, she fights back and keeps healing (M5 D88): a bolt goes while one more bolt still leaves
+/// the next heal above the line at the full incoming (<see cref="LosingRaceAnswer.BoltFits"/>), else the heal first. Her mana paying no heal (<see cref="LosingRaceInput.HealPaid"/>) makes the net loss the whole incoming.</item>
+/// <item><b>Lost</b> only when the kills outlast her health at the net loss too, or the death-risk read says one more heal would leave too little for the way out (<see cref="LosingRaceAnswer.DeathRisk"/>): then she leaves at once, while the
+/// recall's seconds are still covered (live 06:17:07 to 06:17:11.9 UTC: 122 to 50 over one resisted drain and the retry's second). The net loss assumes her heals keep pace beside her bolts; a held race is read again at every pick, and
+/// the time she spends bolting is at the full incoming, so a race held at one pick can be lost at the next.</item>
 /// </list>
 /// The caller hands over to the leave (the survival layer's, or the autopilot's retreat by Lifestone Recall) only while the recall is paid; the guard heals on otherwise, and says so.
 /// </summary>
@@ -112,30 +178,144 @@ public static class LosingRace
     /// <param name="i">The inputs.</param>
     public static LosingRaceAnswer Decide(in LosingRaceInput i)
     {
+        var a = Read(in i);
+        if (!a.Lost || i.Each.IsEmpty)
+        {
+            return a;
+        }
+
+        // The owner's ruling of 2026-11-24 (live 00:57:21.137 UTC: lost at 133 of 266 while her Crushing Shame flew at a wasp with 57 left; it died 0.07 s later): the kills about to land are counted. Their attackers' share
+        // leaves the incoming, and the race is read again on the survivors at her health after the casts they take. The hard lines (the recall's reserve, the health floor) are not read here and do not move.
+        var near = NearKills(in i, a.LiveSeconds, out var share, out var health, out var casts, out var words);
+        if (near == 0)
+        {
+            return a;
+        }
+
+        var incoming = Math.Max(0, i.IncomingPerSecond);
+        var spent = casts * Math.Max(0, i.BoltSeconds);
+        var left = (uint)Math.Max(0, Math.Floor(i.Health - (incoming * spent))); // the casts she spends on them are at the full incoming
+        var survivors = Math.Max(0, incoming - share);
+        var after = i with
+        {
+            Health = left,
+            IncomingPerSecond = survivors,
+            IncomingAllPerSecond = double.NaN,
+            Attackers = Math.Max(0, i.Attackers - near),
+            AttackersHealth = i.AttackersHealth is { } all ? Math.Max(0, all - health) : null,
+            Each = default,
+        };
+        var b = Read(in after);
+        var then = b.Lost ? "still lost on the survivors" : "the race is not lost";
+        var said = string.Create(CultureInfo.InvariantCulture, $"{words}; the incoming drops to the survivors' {survivors:0.#}/s (of {incoming:0.#}/s) at health {left} after {casts} more cast(s) ({spent:0.0} s): {Verdict(in b)}: {then}");
+        return b.Lost ? a with { NearKills = near, NearWords = said } : b with { NearKills = near, NearWords = said };
+    }
+
+    /// <summary>
+    /// The kills about to land: the attackers of <see cref="LosingRaceInput.Each"/> whose health left is covered by her projectiles in flight and the casts that fit in <paramref name="window"/> (the seconds her health gives at the
+    /// full incoming before the way out's need), the fewest casts first. A cast is one bolt's seconds (<see cref="LosingRaceInput.BoltSeconds"/>); none fits when they are not read.
+    /// </summary>
+    private static int NearKills(in LosingRaceInput i, double window, out double share, out double health, out int casts, out string words)
+    {
+        (share, health, casts, words) = (0, 0, 0, string.Empty);
+        var each = i.Each.Span;
+        var fit = double.IsNaN(i.BoltSeconds) || i.BoltSeconds <= 0 || !(window > 0) ? 0 : (int)Math.Min(1000, Math.Floor(window / i.BoltSeconds));
+        Span<bool> taken = each.Length <= 64 ? stackalloc bool[each.Length] : new bool[each.Length];
+        var c = CultureInfo.InvariantCulture;
+        var said = new System.Text.StringBuilder();
+        var near = 0;
+        while (true)
+        {
+            var (best, need) = (-1, int.MaxValue);
+            for (var k = 0; k < each.Length; k++)
+            {
+                if (taken[k] || !(each[k].HealthLeft > 0))
+                {
+                    continue;
+                }
+
+                var rest = each[k].HealthLeft - Math.Max(0, each[k].InFlight);
+                var n = rest <= 0 ? 0 : each[k].PerCast > 0 ? Math.Ceiling(rest / each[k].PerCast) : double.PositiveInfinity;
+                if (n <= fit - casts && n < need)
+                {
+                    (best, need) = (k, (int)n);
+                }
+            }
+
+            if (best < 0)
+            {
+                break;
+            }
+
+            taken[best] = true;
+            var e = each[best];
+            (near, casts, share, health) = (near + 1, casts + need, share + Math.Max(0, e.IncomingPerSecond), health + e.HealthLeft);
+            said.Append(said.Length == 0 ? string.Empty : ", ").Append(string.Create(c, $"'{e.Name}' 0x{e.Guid:X8} {e.HealthLeft:0} left against {e.InFlight:0} in flight and {need} more cast(s) of {e.PerCast:0} ({e.IncomingPerSecond:0.#}/s of the incoming)"));
+        }
+
+        if (near > 0)
+        {
+            words = string.Create(c, $"the kills about to land, in the {window:0.0} s above the line ({fit} cast(s) of {i.BoltSeconds:0.0} s fit): {said}");
+        }
+
+        return near;
+    }
+
+    private static LosingRaceAnswer Read(in LosingRaceInput i)
+    {
         var incoming = Math.Max(0, i.IncomingPerSecond);
         var biggest = Math.Max(0, i.BiggestHit);
         var wayOut = Math.Max(0, i.WayOutSeconds);
-        var needed = Math.Max(0, i.NextCastSeconds) + wayOut;
+        var next = Math.Max(0, i.NextCastSeconds);
+        var needed = next + wayOut;
         var need = (incoming * wayOut) + biggest;
         if (incoming <= 0)
         {
-            return new LosingRaceAnswer(false, false, double.PositiveInfinity, needed, need) { HealHolds = true, LiveSeconds = double.PositiveInfinity, KillsFirst = true };
+            return new LosingRaceAnswer(false, false, double.PositiveInfinity, needed, need) { HealHolds = true, LiveSeconds = double.PositiveInfinity, KillsFirst = true, OutlastsKills = true };
         }
 
-        var heal = Math.Max(0, i.HealPerSecond);
+        var heal = i.HealPaid ? Math.Max(0, i.HealPerSecond) : 0; // M6 the race against the kills: a heal her mana cannot pay sustains nothing
         var holds = heal >= incoming;
         var falling = i.TrendPerSecond is { } trend ? trend <= -HealthTrend.LeastChangePerSecond : !holds; // level (under one point over the trend's window) is not falling
         var losing = falling && !holds;
-        var live = Math.Max(0, i.Health - need) / incoming;
+        var above = Math.Max(0, i.Health - need); // her health over the line: the way out's need, its largest hit the way out's margin
+        var live = above / incoming;
         var kill = i.Attackers > 0 && i.AttackersHealth is { } remaining && i.KillPerSecond is { } rate and > 0 ? remaining / rate : double.PositiveInfinity; // no attacker read is no kill to count on
         var killsFirst = kill <= live;
         var left = Math.Max(0, i.Health - biggest) / incoming;
-        return new LosingRaceAnswer(losing, losing && !killsFirst, left, needed, need) { Falling = falling, HealHolds = holds, KillSeconds = kill, LiveSeconds = live, KillsFirst = killsFirst };
+
+        // M6 the race against the kills (docs/session.md section 140): the seconds her health lasts above the same line at the net loss, against the kills' seconds; the death-risk read keeps the guard's margin of one more heal
+        var net = incoming - heal;
+        var lasts = net > 0 ? above / net : double.PositiveInfinity;
+
+        // The owner's ruling of 2026-11-22 (retreat on real danger only): with the kill side not read, a net loss alone is no lost race. She is held while, at the net loss, her health stays over the way out's line for longer than
+        // the next heal and the way out need: read again at every pick, she leaves while the recall's seconds are still covered. Live, sprint 15 at 08:59:25: "the kill side not read (no attacker read on her)" made any loss lost.
+        var outlasts = double.IsPositiveInfinity(kill) ? lasts >= needed : kill <= lasts;
+        var deathRisk = left < needed;
+        var held = losing && !killsFirst && outlasts && !deathRisk;
+        var boltFits = !double.IsNaN(i.BoltSeconds) && live >= Math.Max(0, i.BoltSeconds) + next;
+        return new LosingRaceAnswer(losing, losing && !killsFirst && !held, left, needed, need)
+        {
+            Falling = falling,
+            HealHolds = holds,
+            KillSeconds = kill,
+            LiveSeconds = live,
+            KillsFirst = killsFirst,
+            NetLossPerSecond = net,
+            NetSeconds = lasts,
+            OutlastsKills = outlasts,
+            DeathRisk = deathRisk,
+            Held = held,
+            BoltFits = boltFits,
+        };
     }
 
-    /// <summary>The race's verdict in one word: <c>winning</c>, <c>holding</c>, <c>fights-on</c>, <c>losing</c> or <c>lost</c>.</summary>
+    /// <summary>
+    /// The race's verdict in one word: <c>winning</c>, <c>holding</c>, <c>fights-on</c> (she kills first, or the race is held and the next bolt fits), <c>outlasts</c> (the race is held: the heal goes first), <c>losing</c> or
+    /// <c>lost</c>.
+    /// </summary>
     /// <param name="a">The answer.</param>
-    public static string Verdict(in LosingRaceAnswer a) => a.Lost ? "lost" : a.FightsOn ? "fights-on" : a.Losing ? "losing" : !a.Falling ? "winning" : "holding";
+    public static string Verdict(in LosingRaceAnswer a) => a.Lost ? "lost" : a.FightsOn ? "fights-on" : a.Held ? "outlasts" : a.Losing ? "losing" : !a.Falling ? "winning" : "holding";
 
     /// <summary>The race in words with both sides' numbers, for the guard's and the retreat's lines.</summary>
     /// <param name="i">The inputs.</param>
@@ -151,12 +331,47 @@ public static class LosingRace
         var dead = double.IsNaN(i.IncomingAllPerSecond) || Math.Abs(i.IncomingAllPerSecond - i.IncomingPerSecond) < 0.05 ? string.Empty
             : i.IncomingAllPerSecond > i.IncomingPerSecond ? string.Create(c, $" ({i.IncomingAllPerSecond:0.#}/s with the dead attackers' hits)")
             : string.Create(c, $" (her hits measure {i.IncomingAllPerSecond:0.#}/s over the last {RecentHits.AverageSeconds:0} s; the rest is the derived rate of attackers heard under {RecentHits.AverageSeconds:0} s)");
-        var heal = string.Create(c, $"the heal she can sustain, {i.HealPerSecond:0.#}/s, {(a.HealHolds ? "holds" : "is under")} the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds ? " (" + kinds + ")" : string.Empty)}");
+        var heal = i.HealPaid
+            ? string.Create(c, $"the heal she can sustain, {i.HealPerSecond:0.#}/s, {(a.HealHolds ? "holds" : "is under")} the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds ? " (" + kinds + ")" : string.Empty)}")
+            : string.Create(c, $"her mana pays no heal (the heal she could sustain, {i.HealPerSecond:0.#}/s, counts nothing) against the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds2 ? " (" + kinds2 + ")" : string.Empty)}");
+        var killed = double.IsPositiveInfinity(a.KillSeconds) ? "never" : a.KillSeconds.ToString("0.0", c) + " s";
         var kill = i.KillUnknown is { } why
             ? $"the kill side not read ({why})"
-            : string.Create(c, $"{i.Attackers} attacker(s) with {i.AttackersHealth:0} health left at her {i.KillPerSecond:0.#} damage a second: killed in {(double.IsPositiveInfinity(a.KillSeconds) ? "never" : a.KillSeconds.ToString("0.0", c) + " s")}{(string.IsNullOrEmpty(i.KillDetail) ? string.Empty : " (" + i.KillDetail + ")")}");
+            : string.Create(c, $"{i.Attackers} attacker(s) with {i.AttackersHealth:0} health left at her {i.KillPerSecond:0.#} damage a second: killed in {killed}{(string.IsNullOrEmpty(i.KillDetail) ? string.Empty : " (" + i.KillDetail + ")")}");
         var live = double.IsPositiveInfinity(a.LiveSeconds) ? "no incoming" : string.Create(c, $"{a.LiveSeconds:0.0} s");
         var left = double.IsPositiveInfinity(a.SecondsLeft) ? "no incoming" : string.Create(c, $"{a.SecondsLeft:0.0} s");
-        return string.Create(c, $"{Verdict(in a)}: {trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}); after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.Words}) need");
+        return string.Create(c, $"{Verdict(in a)}: {trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.Words}) need{(a.Losing && a.DeathRisk ? ": a death risk (a heal that does not land leaves her under the way out's need)" : string.Empty)}{HeldWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
+    }
+
+    /// <summary>M6 the race against the kills: the net loss's clause, both times (empty when nothing is lost a second).</summary>
+    private static string NetWords(in LosingRaceInput i, in LosingRaceAnswer a, string killed)
+    {
+        if (!a.Falling || a.HealHolds || double.IsPositiveInfinity(a.LiveSeconds))
+        {
+            return string.Empty;
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        var lasts = double.IsPositiveInfinity(a.NetSeconds) ? "with no end" : a.NetSeconds.ToString("0.0", c) + " s";
+        var less = i.HealPaid ? "the incoming less the heal she can sustain" : "the whole incoming: her mana pays no heal";
+        var verdict = double.IsPositiveInfinity(a.KillSeconds)
+            ? a.OutlastsKills ? string.Create(c, $"the kills not read, she lasts over the next heal and the way out ({a.SecondsNeeded:0.0} s)") : string.Create(c, $"the kills not read, she lasts under the next heal and the way out ({a.SecondsNeeded:0.0} s)")
+            : a.OutlastsKills ? "she outlasts the kills" : "the kills take longer";
+        return string.Create(c, $"; at the net loss of {a.NetLossPerSecond:0.0#}/s ({less}) she lasts {lasts} above the line, and kills in {killed}: {verdict}");
+    }
+
+    /// <summary>M6 the race against the kills: a held race's next move in words (empty when the race is not held).</summary>
+    private static string HeldWords(in LosingRaceInput i, in LosingRaceAnswer a)
+    {
+        if (!a.Held)
+        {
+            return string.Empty;
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        var bolt = double.IsNaN(i.BoltSeconds) ? "one more bolt (its seconds not read)" : string.Create(c, $"one more bolt ({i.BoltSeconds:0.0} s)");
+        return a.BoltFits
+            ? $"; held: {bolt} still leaves the next heal above the line at the full incoming, so the bolt goes (M5 D88)"
+            : $"; held: {bolt} would not leave the next heal above the line at the full incoming, so the heal goes first";
     }
 }

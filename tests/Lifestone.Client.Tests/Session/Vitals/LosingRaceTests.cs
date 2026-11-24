@@ -110,11 +110,17 @@ public sealed class LosingRaceTests
     /// second (Drain Health Other I at the Assailer, as the death's first replay prices it). Live it read the Assailers' measured 9.3 a second (their new read over at 4.2 s and five hits) and the Reapers' 1.4, held the race and drained on to
     /// the death; at the derived rates of the ones on her it hands the race over at once, and the logged hits of the recall's 4.45 s leave her alive.
     /// </summary>
+    /// <remarks><para>M6 the race against the kills (docs/session.md section 140): with the 2 Assailers the log proves, the first read under the line (122, 06:17:07.280) is held: the derived incoming is within a second of the drain's 13.2 and
+    /// her health lasts above the way out's need longer than the derived kills take. The hand-over comes at 06:17:09.796, at 89, when the Assailer's 19 makes the death-risk read (after a largest hit she cannot cover the next drain and the
+    /// way out at the full incoming); the logged hits of the recall's 4.45 s from there are 75, so she lands with 14, against the 50 of the hand-over at 122. With 4 Assailers it is lost at the first read, as before.</para></remarks>
     /// <param name="assailers">The Infected Assailers on her (the log proves 2; the approach's camp is 4).</param>
+    /// <param name="handedAt">The log's second of the hand-over.</param>
+    /// <param name="handedHealth">Her health there.</param>
+    /// <param name="recallHits">The logged hits of the recall's 4.45 s from there.</param>
     [Theory]
-    [InlineData(4)]
-    [InlineData(2)]
-    public void The_0617_replay_at_the_derived_attack_timing_hands_over_in_time_for_the_recall(int assailers)
+    [InlineData(4, 7.280, 122.0, 72)]
+    [InlineData(2, 9.796, 89.0, 75)]
+    public void The_0617_replay_at_the_derived_attack_timing_hands_over_in_time_for_the_recall(int assailers, double handedAt, double handedHealth, int recallHits)
     {
         (double At, string Who, uint Damage)[] log =
         [
@@ -127,14 +133,26 @@ public sealed class LosingRaceTests
         var heal = HealPick.Sustained(new HealCandidate("Drain Health Other I", 0x8000E0B8, 60, 30, 0.9 * KillRate.LandChance(361, 302), 10, 2.6), Lifestone.Client.Session.Mage.FightRates.SeedSecondsPerMana);
         var (handed, at, left, read) = Replay(log, assailers, AttackTimingTests.InfectedAssailer, AttackTimingTests.Reaper, GuardLine, heal);
         Assert.True(handed, $"the guard never called the race lost: at 06:17:{at:00.000} with {left}: {LosingRace.Words(read, LosingRace.Decide(read))}");
-        Assert.Equal(7.280, at, 3); // its first read under the line: 122, where live it drained
-        Assert.Equal(122.0, left);
-        Assert.True(read.IncomingWhy?.Contains("on her while measured under 10 s (" + assailers.ToString(System.Globalization.CultureInfo.InvariantCulture) + " x an attack every 2.35 s, 0.43 hits/s)", StringComparison.Ordinal) == true, read.IncomingWhy);
-        Assert.Contains("'Reaper' 5.1/s", read.IncomingWhy, StringComparison.Ordinal); // two Reapers at 0.9 hits a second each, not the 2.75 s's 0.36
+        Assert.True(Math.Abs(handedAt - at) < 0.0005, $"handed over at 06:17:{at:00.000} with {left}: {LosingRace.Words(read, LosingRace.Decide(read))}"); // 4 Assailers: its first read under the line, 122, where live it drained
+        Assert.Equal(handedHealth, left);
+        Assert.True(read.IncomingWhy?.Contains(" x an attack every 2.35 s, 0.43 hits/s)", StringComparison.Ordinal) == true, read.IncomingWhy);
+        Assert.Contains("'Reaper' ", read.IncomingWhy, StringComparison.Ordinal);
         var duringRecall = log.Where(h => h.At > at && h.At <= at + RecallWayOut.Seconds).Sum(h => h.Damage);
         Assert.True(left - duringRecall > 0, $"handed over at 06:17:{at:00.000} with {left}; the logged hits of the recall's {RecallWayOut.Seconds} s take {duringRecall}");
-        Assert.Equal(72, duringRecall); // 06:17:07.28 to 11.73: she lands at the lifestone with 50
+        Assert.Equal(recallHits, (int)duringRecall); // 4 Assailers: 06:17:07.28 to 11.73, she lands at the lifestone with 50; 2: 06:17:09.796 to 14.246, with 14
         Assert.True(left > (read.IncomingPerSecond * RecallWayOut.Seconds) + read.BiggestHit, LosingRace.Words(read, LosingRace.Decide(read))); // the race's own need is under her health too
+
+        // the first read under the line (122 at 06:17:07.280): 4 Assailers lose it there; the 2 the log proves hold it (the race against the kills), and the death-risk read hands it over 2.5 s later
+        var (_, _, _, first) = Replay(log, assailers, AttackTimingTests.InfectedAssailer, AttackTimingTests.Reaper, GuardLine, heal, untilSeconds: 7.29);
+        var firstAnswer = LosingRace.Decide(in first);
+        Assert.Equal(assailers == 2 ? "outlasts" : "lost", LosingRace.Verdict(in firstAnswer));
+        Assert.Null(first.KillUnknown); // her bolts not measured in the replay: the kill side is the fight's derivation, not unread
+        Assert.Contains("derived: ", first.KillDetail, StringComparison.Ordinal);
+        if (assailers == 2)
+        {
+            Assert.True(firstAnswer.Held && !firstAnswer.DeathRisk && firstAnswer.NetSeconds >= firstAnswer.KillSeconds, LosingRace.Words(in first, in firstAnswer));
+            Assert.Contains(" above the line, and kills in ", LosingRace.Words(in first, in firstAnswer), StringComparison.Ordinal); // the words carry both times
+        }
 
         // the 2.75 s fallback read the same moment: one Assailer on her and the Reapers at a hit every 2.75 s stay under the drain (the live verdict)
         var (oldHanded, _, _, oldRead) = Replay(log, 1, null, null, GuardLine, heal, untilSeconds: 7.3);
@@ -780,8 +798,14 @@ public sealed class LosingRaceTests
         Assert.False(answer.Losing || answer.Lost);
         Assert.Equal("holding", LosingRace.Verdict(in answer));
 
-        // the live read, for the record: 16.7 coming in and the kill side unread is lost
-        Assert.True(LosingRace.Decide(input with { IncomingPerSecond = 16.7, KillPerSecond = null, AttackersHealth = null, KillUnknown = "not measured" }).Lost);
+        // the live read, for the record: 16.7 coming in and the kill side unread. Lost before the owner's ruling of 2026-11-22 (retreat on real danger only): any net loss with the kills unread was. Now it is held while, at the net
+        // loss, she lasts over the way out's line longer than the next heal and the way out need; at the line itself it is lost still.
+        var live = input with { IncomingPerSecond = 16.7, KillPerSecond = null, AttackersHealth = null, KillUnknown = "not measured" };
+        var held = LosingRace.Decide(live);
+        Assert.True(held.Losing && !held.Lost && held.NetSeconds >= held.SecondsNeeded, LosingRace.Words(in live, in held));
+        Assert.Contains("the kills not read, she lasts over the next heal and the way out", LosingRace.Words(in live, in held), StringComparison.Ordinal);
+        var atLine = live with { Health = (uint)Math.Ceiling(held.Need) };
+        Assert.True(LosingRace.Decide(atLine).Lost, LosingRace.Words(in atLine, LosingRace.Decide(atLine)));
     }
 
     [Fact]
@@ -1096,6 +1120,140 @@ public sealed class LosingRaceTests
         Assert.False(answer.Losing || answer.Lost);
         Assert.Equal("holding", LosingRace.Verdict(in answer)); // she heals and stays in the hunt (live: "lost" on 12.5)
         Assert.True(LosingRace.Decide(live with { IncomingPerSecond = 12.5, KillPerSecond = null, AttackersHealth = null, KillUnknown = "not read" }).Losing); // the live read: the five alive were under the heal's losing side
+    }
+
+    // ------------------------------------------------------------------------------------------------ M6 the race against the kills (docs/session.md section 140)
+    // The six losing-race leaves of the sprint's runs 9 to 12, every one on a travel leg at 54 to 73% health and 77 to 100% mana, each with the guard's own logged numbers (cache/m6/sprint/run10 and run12, step3-levelup.log,
+    // the "guard: travel: the race is lost at health" lines): her health, the incoming, the largest hit, the heal she can sustain, the next heal's seconds, the kill side.
+
+    /// <summary>Run 12, 20:49:29.357 UTC: her War Magic casts of the 30 s before (Crushing Shame 4.068, 3.362, 3.644, 3.210 s; Evisceration 2.571, 3.067, 3.094 s: the Action API's ms=).</summary>
+    private const double Bolt2049 = (4.0676 + 3.3618 + 3.6442 + 3.2097 + 2.5707 + 3.0671 + 3.0936) / 7;
+
+    /// <summary>
+    /// Run 12, 20:49:29.357 UTC, the owner's case: health 143 of 254 falling 11.1 a second; the heal she can sustain 10.5 a second (Adja's Intervention) against 10.9 coming in (a White Phyntos Wasp's 4.9, three Reedshark Ravagers' 6);
+    /// a largest hit of 37 (the wasp's Frost Bolt IV); the next heal 4.3 s; 4 attackers with 1229 health left at her measured 24.8 a second, killed in 49.5 s. She recalled at 56%, mana 77%.
+    /// </summary>
+    private static LosingRaceInput At2049(uint health = 143) => new(health, 10.9, 37, 10.5, 4.3, RecallWayOut.Seconds)
+    {
+        TrendPerSecond = -11.1, IncomingAllPerSecond = 10.9, Attackers = 4, AttackersHealth = 1229, KillPerSecond = 1229 / 49.5, BoltSeconds = Bolt2049,
+    };
+
+    [Fact]
+    public void The_2049_deficit_of_0_4_a_second_holds_the_race_heals_first_and_then_fights_back()
+    {
+        var input = At2049();
+        var answer = LosingRace.Decide(in input);
+        Assert.True(answer.Losing); // falling, and 10.5 is under 10.9
+        Assert.False(answer.KillsFirst); // the old read: 49.5 s of kills against the 5.3 s her health gives at the full incoming before the way out's need
+        Assert.Equal(85.5, answer.Need, 1); // the line: 10.9 x 4.45 + the largest hit 37
+        Assert.Equal(0.4, answer.NetLossPerSecond, 6);
+        Assert.Equal((143 - 85.505) / 0.4, answer.NetSeconds, 6); // 143.7 s above the line at the net loss
+        Assert.Equal(49.5, answer.KillSeconds, 6);
+        Assert.True(answer.OutlastsKills);
+        Assert.False(answer.DeathRisk); // after a largest hit 9.7 s, against the next heal's 4.3 and the way out's 4.45
+        Assert.True(answer.Held);
+        Assert.False(answer.Lost); // the leave does not fire
+        Assert.False(answer.BoltFits); // one more bolt (3.3 s) and the heal (4.3 s) at 10.9 a second would cross the line: 5.3 s are left above it
+        Assert.False(answer.FightsOn); // so the heal goes first
+        Assert.Equal("outlasts", LosingRace.Verdict(in answer));
+        var words = LosingRace.Words(in input, in answer);
+        Assert.Contains("at the net loss of 0.4/s (the incoming less the heal she can sustain) she lasts 143.7 s above the line, and kills in 49.5 s: she outlasts the kills", words, StringComparison.Ordinal);
+        Assert.Contains("; held: one more bolt (3.3 s) would not leave the next heal above the line at the full incoming, so the heal goes first", words, StringComparison.Ordinal);
+
+        // her heal lands (live 20:49:15 to 19.9: Adja's Intervention took her 131 to 248 while she was hit); still under the guard's safe line and falling again, the next bolt fits: she fights back, the race still held
+        var after = LosingRace.Decide(At2049(health: 200));
+        Assert.True(after.Held && after.BoltFits && after.FightsOn && !after.Lost, LosingRace.Words(At2049(health: 200), after));
+        Assert.Equal("fights-on", LosingRace.Verdict(in after));
+    }
+
+    /// <summary>
+    /// Run 12, 18:48:21.238 UTC: health 134 of 250 falling 7.2 a second; the heal she can sustain 11.1 against 12.5 coming in (a White Phyntos Wasp, three Reedshark Ravagers, a Tusker Worshipper); a largest hit of 10; the next heal
+    /// 4.0 s; 4 attackers with 1363 health left at her measured 28.1 a second, killed in 48.5 s; her War Magic casts of the 30 s before 3.847 and 3.740 s. She recalled at 54%, mana 100%.
+    /// </summary>
+    [Fact]
+    public void The_1848_deficit_of_1_4_a_second_holds_the_race_on_the_edge()
+    {
+        var input = new LosingRaceInput(134, 12.5, 10, 11.1, 4.0, RecallWayOut.Seconds) { TrendPerSecond = -7.2, IncomingAllPerSecond = 4.4, Attackers = 4, AttackersHealth = 1363, KillPerSecond = 28.1, BoltSeconds = (3.8468 + 3.7395) / 2 };
+        var answer = LosingRace.Decide(in input);
+        Assert.True(answer.Losing && !answer.KillsFirst);
+        Assert.Equal(1.4, answer.NetLossPerSecond, 6);
+        Assert.Equal((134 - 65.625) / 1.4, answer.NetSeconds, 6); // 48.8 s above the line
+        Assert.Equal(1363 / 28.1, answer.KillSeconds, 6); // 48.5 s
+        Assert.True(answer.Held && !answer.Lost && !answer.DeathRisk);
+        Assert.Equal("outlasts", LosingRace.Verdict(in answer)); // 5.5 s above the line at the full incoming: the heal goes before the next bolt
+
+        // the edge: the log gives each rate to a tenth, and a heal a tenth lower (11.0) is 1.5 a second net, 45.6 s above the line, under the kills: lost
+        Assert.True(LosingRace.Decide(input with { HealPerSecond = 11.0 }).Lost);
+    }
+
+    [Fact]
+    public void A_race_whose_time_above_the_line_is_shorter_than_the_kills_still_leaves()
+    {
+        // run 10, 09:02:21.547 UTC: 11 Reapers with 5348 health at her 22.9 a second (233.6 s); 149 of 245 falling 14 a second, the heal 9.4 against 11.9, a largest hit of 11, the next heal 3.8 s
+        var reapers = new LosingRaceInput(149, 11.9, 11, 9.4, 3.8, RecallWayOut.Seconds) { TrendPerSecond = -14, IncomingAllPerSecond = 11.9, Attackers = 11, AttackersHealth = 5348, KillPerSecond = 22.9 };
+        var lost = LosingRace.Decide(in reapers);
+        Assert.Equal(2.5, lost.NetLossPerSecond, 6);
+        Assert.Equal(34.0, lost.NetSeconds, 1); // (149 - 63.96) / 2.5
+        Assert.True(lost.KillSeconds > 233);
+        Assert.False(lost.OutlastsKills || lost.Held || lost.DeathRisk); // the kills alone: no death risk (11.6 s after a largest hit, against 8.3)
+        Assert.True(lost.Lost);
+        Assert.Contains("she lasts 34.0 s above the line, and kills in 233.5 s: the kills take longer", LosingRace.Words(in reapers, in lost), StringComparison.Ordinal);
+
+        // run 10, 09:14:23.887 and 09:24:50.034 UTC: 8.0 s against 80.0 s and 9.1 s against 123.5 s, and the death-risk read in both (7.1 s against 7.2, 8.2 against 8.5)
+        var assailers = LosingRace.Decide(new LosingRaceInput(178, 22.6, 18, 15.2, 2.7, RecallWayOut.Seconds) { TrendPerSecond = -11.6, IncomingAllPerSecond = 6.7, Attackers = 7, AttackersHealth = 3466, KillPerSecond = 43.3 });
+        Assert.True(assailers.Lost && assailers.DeathRisk && !assailers.OutlastsKills);
+        Assert.Equal(8.0, assailers.NetSeconds, 1);
+        var chittick = LosingRace.Decide(new LosingRaceInput(145, 16.6, 8, 9.7, 4.0, RecallWayOut.Seconds) { TrendPerSecond = -11.9, IncomingAllPerSecond = 10.1, Attackers = 6, AttackersHealth = 2946, KillPerSecond = 23.9 });
+        Assert.True(chittick.Lost && chittick.DeathRisk && !chittick.OutlastsKills);
+        Assert.Equal(9.1, chittick.NetSeconds, 1);
+
+        // run 12, 18:43:40.488 UTC: her bolts not measured yet ("2 War Magic cast(s), 0 damage line(s)"); the kill side derived as the guard now reads it: the wasp's Crushing Shame and the Ravagers' Evisceration, 160.3 a plain hit,
+        // landing 0.96 on the wasp (ACE's at War Magic 372 against Magic Defense 263, none measured) and 0.375 on the Ravagers (ACE's 0.75 and one resisted bolt), over her casts' measured 3.52 s (3.837 and 3.212): 71 s against 52.3 s
+        var bolt = (3.837 + 3.2124) / 2;
+        var kill = (238 / (160.3 * 0.96 / bolt)) + (3 * 375 / (160.3 * ((0 + 0.75) / (0 + 1 + 1.0)) / bolt));
+        var unmeasured = new LosingRaceInput(139, 12.3, 11, 10.9, 4.2, RecallWayOut.Seconds) { TrendPerSecond = -8.9, IncomingAllPerSecond = 5.3, Attackers = 4, AttackersHealth = 238 + (3 * 375), KillPerSecond = (238 + (3 * 375)) / kill, BoltSeconds = bolt };
+        var derived = LosingRace.Decide(in unmeasured);
+        Assert.Equal(71.4, derived.KillSeconds, 1);
+        Assert.Equal(52.3, derived.NetSeconds, 1);
+        Assert.True(derived.Lost && !derived.Held);
+        var fightKill = (238 / (160.3 * 0.96 / KillRate.DerivedBoltSeconds)) + (3 * 375 / (160.3 * 0.375 / KillRate.DerivedBoltSeconds)); // the fight's 2.7 s bolt instead: 54.7 s, still over
+        Assert.Equal(54.7, fightKill, 1);
+        Assert.True(LosingRace.Decide(unmeasured with { KillPerSecond = 1363 / fightKill }).Lost);
+        var aceKill = (238 / (160.3 * 0.96 / KillRate.DerivedBoltSeconds)) + (3 * 375 / (160.3 * 0.75 / KillRate.DerivedBoltSeconds)); // at ACE's chance alone (the resisted bolt not counted): 29.5 s, held
+        Assert.True(LosingRace.Decide(unmeasured with { KillPerSecond = 1363 / aceKill }).Held);
+        Assert.Equal(2.7, KillRate.DerivedBoltSeconds, 6); // WarSpellData's bolt gesture 2.30 s and the picker's 0.4 s
+    }
+
+    [Fact]
+    public void With_her_mana_paying_no_heal_the_net_loss_is_the_whole_incoming_and_she_leaves()
+    {
+        var input = At2049() with { HealPaid = false };
+        var answer = LosingRace.Decide(in input);
+        Assert.False(answer.HealHolds);
+        Assert.Equal(10.9, answer.NetLossPerSecond, 6);
+        Assert.Equal(answer.LiveSeconds, answer.NetSeconds, 6); // the old read: 5.3 s at the full incoming
+        Assert.True(answer.Lost && !answer.Held);
+        Assert.Contains("her mana pays no heal (the heal she could sustain, 10.5/s, counts nothing)", LosingRace.Words(in input, in answer), StringComparison.Ordinal);
+        Assert.Contains("(the whole incoming: her mana pays no heal) she lasts 5.3 s above the line, and kills in 49.5 s: the kills take longer", LosingRace.Words(in input, in answer), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_guard_reads_a_heal_the_way_out_s_reserve_refuses_as_no_heal_paid()
+    {
+        var (rig, watch) = Shape(health: 120);
+        using (watch)
+        {
+            Warm(rig);
+            var guard = new AutopilotVitalsGuard(rig.Caster.Table, rig.Fight.GroundProfile, new AutopilotOptions(), 0.9, watch, rig.Log);
+            Assert.True(guard.Race(rig.View, rig.Now, out var paid, out _));
+            Assert.True(paid.HealPaid); // the rig's 300 mana pays its heal
+            Assert.Equal(KillRate.DerivedBoltSeconds, paid.BoltSeconds, 6); // no War Magic cast measured: the fight's derived bolt
+
+            guard.Reserve = () => new WayOutLine(1000, 299, 10); // a travel leg's reserve that leaves no heal its mana: every heal would take it under Lifestone Recall's 299
+            Assert.True(guard.Race(rig.View, rig.Now, out var refused, out var answer));
+            Assert.False(refused.HealPaid);
+            Assert.Contains("her mana pays no heal", LosingRace.Words(in refused, in answer), StringComparison.Ordinal);
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ the rig

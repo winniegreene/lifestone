@@ -99,6 +99,25 @@ public sealed class HostileWatch : IDisposable
         }
     }
 
+    /// <summary>
+    /// True when a hit landed on her within <see cref="AttackQuietSeconds"/> of <paramref name="now"/> (the board's own hearing, the window <see cref="InReach"/> uses): an attacker on her. A creature that only stands within the
+    /// reach does not count (docs/autopilot-rules.md, "A lull means no hits").
+    /// </summary>
+    /// <param name="now">The session clock.</param>
+    /// <param name="what">The attacker and how long ago.</param>
+    public bool AttackedWithin(double now, out string what)
+    {
+        var at = _board.LastHitAt;
+        if (now - at < AttackQuietSeconds)
+        {
+            what = string.Create(CultureInfo.InvariantCulture, $"{_board.LastHitBy} attacked {now - at:0.#} s ago");
+            return true;
+        }
+
+        what = string.Empty;
+        return false;
+    }
+
     /// <summary>The nearest living target creature of the ground within <see cref="ReachMetres"/> of the mage, if any.</summary>
     /// <param name="guid">Its guid.</param>
     /// <param name="name">Its name.</param>

@@ -242,7 +242,7 @@ public sealed class AutopilotTests(ITestOutputHelper output)
     [Theory]
     [InlineData(Den)]
     [InlineData(Temple)]
-    public void The_counters_stop_ends_the_autopilot_by_name_and_no_trip_is_made(string key)
+    public void A_line_under_its_stop_line_ends_nothing_and_a_trip_is_made(string key)
     {
         var ground = GroundCatalog.Get(key);
         var stop = ground.Supplies.Stock.First(l => l.StopUnder > 0);
@@ -256,12 +256,12 @@ public sealed class AutopilotTests(ITestOutputHelper output)
             }
         });
         var autopilot = w.Autopilot(new AutopilotOptions());
-        var status = w.Run(autopilot);
+        w.Run(autopilot, a => a.StopName is not null || w.Factory.Made.Any(s => s.Kind == StationKinds.Logistics), 20000);
 
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.StartsWith("logistics-stop:", autopilot.StopName, StringComparison.Ordinal);
-        Assert.DoesNotContain(w.Factory.Made, s => s.Kind == StationKinds.Logistics);
-        Assert.StartsWith("autopilot done ok=no cycles=0 stop=logistics-stop:", autopilot.Lines[^1], StringComparison.Ordinal);
+        // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): before it, this ended the run as logistics-stop.
+        Assert.Null(autopilot.StopName);
+        Assert.Contains(w.Factory.Made, s => s.Kind == StationKinds.Logistics);
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot fight: supply-short: " + stop.Name + ": ", StringComparison.Ordinal));
     }
 
     [Theory]

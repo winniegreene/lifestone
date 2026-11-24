@@ -75,6 +75,7 @@ public sealed class PhysicsBspTree
         var collisions = transition.CollisionInfo;
         ref readonly var localSphere = ref path.LocalSpaceSphere[0];
         var center = path.LocalSpaceCurrCenter[0];
+        TransitionTrace.Sink?.Invoke($"  BSPTREE::find_collisions local {TransitionTrace.V(localSphere.Center)} r {TransitionTrace.F(localSphere.Radius)} curr {TransitionTrace.V(center)} scale {TransitionTrace.F(scale)}");
         var movement = localSphere.Center - center;
         PhysPolygon? hitPoly = null;
         var contactPoint = Vector3.Zero;
@@ -108,7 +109,7 @@ public sealed class PhysicsBspTree
                 return TransitionState.OK;
             }
 
-            path.AddOffsetToCheckPos(path.LocalSpacePos.Frame.LocalToGlobalVec(validPos.Center - localSphere.Center) * scale);
+            path.AddOffsetToCheckPos(path.LocalSpacePos.Frame.LocalToGlobalVecPositionOrder(validPos.Center - localSphere.Center) * scale);
             var plane = PlaneMath.LocalToGlobal(hitPoly!.Plane, path.CheckPos, path.LocalSpacePos);
             collisions.SetContactPlane(new Plane(plane.Normal, plane.D * scale), isWater: false);
             collisions.ContactPlaneCellId = path.CheckPos.CellId;
@@ -134,13 +135,13 @@ public sealed class PhysicsBspTree
 
                 if (secondHit is not null)
                 {
-                    path.SetNegPolyHit(false, path.LocalSpacePos.Frame.LocalToGlobalVec(secondHit.Plane.Normal));
+                    path.SetNegPolyHit(false, path.LocalSpacePos.Frame.LocalToGlobalVecPositionOrder(secondHit.Plane.Normal));
                     return TransitionState.OK;
                 }
 
                 if (hitPoly is not null)
                 {
-                    path.SetNegPolyHit(true, path.LocalSpacePos.Frame.LocalToGlobalVec(hitPoly.Plane.Normal));
+                    path.SetNegPolyHit(true, path.LocalSpacePos.Frame.LocalToGlobalVecPositionOrder(hitPoly.Plane.Normal));
                     return TransitionState.OK;
                 }
             }
@@ -152,7 +153,7 @@ public sealed class PhysicsBspTree
         {
             if (Root.SphereIntersectsPoly(localSphere, movement, ref hitPoly, ref contactPoint) || hitPoly is not null)
             {
-                path.SetCollide(path.LocalSpacePos.Frame.LocalToGlobalVec(hitPoly!.Plane.Normal));
+                path.SetCollide(path.LocalSpacePos.Frame.LocalToGlobalVecPositionOrder(hitPoly!.Plane.Normal));
                 path.WalkableAllowance = PhysicsGlobals.LandingZ;
                 return TransitionState.Adjusted;
             }
@@ -160,7 +161,7 @@ public sealed class PhysicsBspTree
             if (path.NumSphere > 1
                 && (Root.SphereIntersectsPoly(path.LocalSpaceSphere[1], movement, ref hitPoly, ref contactPoint) || hitPoly is not null))
             {
-                collisions.SetCollisionNormal(path.LocalSpacePos.Frame.LocalToGlobalVec(hitPoly!.Plane.Normal));
+                collisions.SetCollisionNormal(path.LocalSpacePos.Frame.LocalToGlobalVecPositionOrder(hitPoly!.Plane.Normal));
                 return TransitionState.Collided;
             }
 
@@ -181,16 +182,20 @@ public sealed class PhysicsBspTree
     /// </summary>
     internal TransitionState PlacementInsert(Transition transition)
     {
+        TransitionTrace.Sink?.Invoke("  BSPTREE::placement_insert");
         var path = transition.SpherePath;
         var validPos = path.LocalSpaceSphere[0];
         var validPos2 = path.NumSphere > 1 ? path.LocalSpaceSphere[1] : default;
         var radius = validPos.Radius;
         var clearCell = !path.BuildingCheck || !path.HitsInteriorCell;
+        var compat = transition.Compat;
+        var keepHit = compat.PlacementInsertKeepsHitPolygon;
+        var onPlaneNegative = compat.BspCentreOnPlaneGoesNegative;
         PhysPolygon? hitPoly = null;
         for (var i = 0; ; i++)
         {
             var centerSolid = false;
-            if (Root.SphereIntersectsSolidPoly(validPos, radius, ref centerSolid, ref hitPoly, clearCell))
+            if (Root.SphereIntersectsSolidPoly(validPos, radius, ref centerSolid, ref hitPoly, clearCell, onPlaneNegative))
             {
                 if (hitPoly is null)
                 {
@@ -198,21 +203,24 @@ public sealed class PhysicsBspTree
                 }
                 else
                 {
-                    hitPoly.AdjustToPlacementPoly(ref validPos, ref validPos2, radius, centerSolid, clearCell);
-                    hitPoly = null;
-                    radius = validPos.Radius;
+                    hitPoly.AdjustToPlacementPoly(ref validPos, ref validPos2, radius, centerSolid, clearCell, compat.PlacementPolyNegatesOnce);
+                    if (!keepHit)
+                    {
+                        hitPoly = null;
+                        radius = validPos.Radius;
+                    }
                 }
             }
             else
             {
-                if (path.NumSphere <= 1 || !Root.SphereIntersectsSolidPoly(validPos2, radius, ref centerSolid, ref hitPoly, clearCell))
+                if (path.NumSphere <= 1 || !Root.SphereIntersectsSolidPoly(validPos2, radius, ref centerSolid, ref hitPoly, clearCell, onPlaneNegative))
                 {
                     if (i == 0)
                     {
                         return TransitionState.OK;
                     }
 
-                    path.AddOffsetToCheckPos(path.LocalSpacePos.Frame.LocalToGlobalVec(validPos.Center - path.LocalSpaceSphere[0].Center));
+                    path.AddOffsetToCheckPos(path.LocalSpacePos.Frame.LocalToGlobalVecPositionOrder(validPos.Center - path.LocalSpaceSphere[0].Center));
                     return TransitionState.Adjusted;
                 }
 
@@ -222,9 +230,12 @@ public sealed class PhysicsBspTree
                 }
                 else
                 {
-                    hitPoly.AdjustToPlacementPoly(ref validPos2, ref validPos, radius, centerSolid, clearCell);
-                    hitPoly = null;
-                    radius = validPos.Radius;
+                    hitPoly.AdjustToPlacementPoly(ref validPos2, ref validPos, radius, centerSolid, clearCell, compat.PlacementPolyNegatesOnce);
+                    if (!keepHit)
+                    {
+                        hitPoly = null;
+                        radius = validPos.Radius;
+                    }
                 }
             }
 
@@ -251,6 +262,7 @@ public sealed class PhysicsBspTree
     /// </remarks>
     internal bool AdjustToPlane(ref PhysSphere checkPos, Vector3 currPos, PhysPolygon hitPoly, ref Vector3 contactPoint)
     {
+        TransitionTrace.Sink?.Invoke("  BSPTREE::adjust_to_plane");
         var movement = checkPos.Center - currPos;
         var lowerTime = 0.0;
         var upperTime = 1.0;
@@ -311,9 +323,10 @@ public sealed class PhysicsBspTree
     /// </summary>
     internal TransitionState CollideWithPt(Transition transition, in PhysSphere checkPos, Vector3 currPos, PhysPolygon hitPoly, ref Vector3 contactPoint, float scale)
     {
+        TransitionTrace.Sink?.Invoke("  BSPTREE::collide_with_pt");
         var path = transition.SpherePath;
         var collisions = transition.CollisionInfo;
-        var collisionNormal = path.LocalSpacePos.Frame.LocalToGlobalVec(hitPoly.Plane.Normal);
+        var collisionNormal = path.LocalSpacePos.Frame.LocalToGlobalVecPositionOrder(hitPoly.Plane.Normal);
         if ((transition.ObjectInfo.State & ObjectInfoState.PerfectClip) == 0)
         {
             collisions.SetCollisionNormal(collisionNormal);
@@ -327,7 +340,7 @@ public sealed class PhysicsBspTree
         }
 
         collisions.SetCollisionNormal(collisionNormal);
-        path.AddOffsetToCheckPos(path.LocalSpacePos.Frame.LocalToGlobalVec(validPos.Center - checkPos.Center) * scale);
+        path.AddOffsetToCheckPos(path.LocalSpacePos.Frame.LocalToGlobalVecPositionOrder(validPos.Center - checkPos.Center) * scale);
         return TransitionState.Adjusted;
     }
 
@@ -338,8 +351,14 @@ public sealed class PhysicsBspTree
     /// </summary>
     internal TransitionState StepSphereDown(SpherePath path, CollisionInfo collisions, in PhysSphere checkPos, float scale)
     {
-        var stepDown = -(path.StepDownAmt * path.WalkInterp);
-        var movement = path.LocalSpaceZ * stepDown * (1.0f / scale);
+        TransitionTrace.Sink?.Invoke("  BSPTREE::step_sphere_down");
+        // As the client computes it at 53 bits: the step down's length exact, its x and y stored as floats before the division by the scale;
+        // the found centre's move turned into the parent space summed z, y, x from the unrounded differences, then scaled.
+        var stepDown = -((double)path.StepDownAmt * path.WalkInterp);
+        var z = path.LocalSpaceZ;
+        var inverse = 1.0 / scale;
+        double inverseStored = (float)inverse;
+        var movement = new Vector3((float)((float)(stepDown * z.X) * inverse), (float)((float)(stepDown * z.Y) * inverseStored), (float)(stepDown * z.Z * inverseStored));
         var validPos = checkPos;
         var changed = false;
         PhysPolygon? polygon = null;
@@ -349,7 +368,9 @@ public sealed class PhysicsBspTree
             return TransitionState.OK;
         }
 
-        path.AddOffsetToCheckPos(path.LocalSpacePos.Frame.LocalToGlobalVec(validPos.Center - checkPos.Center) * scale);
+        var turned = path.LocalSpacePos.Frame.LocalToGlobalVecZyx(
+            (double)validPos.Center.X - checkPos.Center.X, (double)validPos.Center.Y - checkPos.Center.Y, (double)validPos.Center.Z - checkPos.Center.Z);
+        path.AddOffsetToCheckPos(new Vector3((float)((double)turned.X * scale), (float)((double)turned.Y * scale), (float)((double)turned.Z * scale)));
         var plane = PlaneMath.LocalToGlobal(polygon!.Plane, path.CheckPos, path.LocalSpacePos);
         collisions.SetContactPlane(new Plane(plane.Normal, plane.D * scale), isWater: false);
         collisions.ContactPlaneCellId = path.CheckPos.CellId;
@@ -375,6 +396,7 @@ public sealed class PhysicsBspTree
     /// </summary>
     internal static TransitionState SlideSphere(Transition transition, Vector3 collisionNormal)
     {
+        TransitionTrace.Sink?.Invoke("  BSPTREE::slide_sphere");
         var path = transition.SpherePath;
         var global = path.LocalSpacePos.Frame.LocalToGlobalVec(collisionNormal);
         return path.GlobalSphere[0].SlideSphere(transition, ref global, path.GlobalCurrCenter[0]);

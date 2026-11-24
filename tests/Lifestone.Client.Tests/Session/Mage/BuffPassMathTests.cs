@@ -11,7 +11,7 @@ using Lifestone.Net.Types;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// M6 7 AN: a climber's buff pass cannot stall: it waits by name, by rest, press and potion, to a named limit, then goes on with what stands, and the lines it left are not due at once; the pass and the bootstrap under 13% vitae; the Lodge's gate with every condition met lets the move on through (the two left open by slice AK).
+/// M6 7 AN: a climber's buff pass cannot stall: it waits by name, on her feet in peace (she never sits or lies down to recharge, the owner, 2026-11-23), by press and potion, to a named limit, then goes on with what stands, and the lines it left are not due at once; the pass and the bootstrap under 13% vitae; the Lodge's gate with every condition met lets the move on through (the two left open by slice AK).
 /// </summary>
 public sealed class BuffPassMathTests
 {
@@ -105,34 +105,49 @@ public sealed class BuffPassMathTests
         Assert.Contains(BuffLegVerdict.Compose(other, default).Problems, p => p.StartsWith("buffs=", StringComparison.Ordinal));
     }
 
-    [Theory]
-    [InlineData(true, "buff: pass: check after: the server's motion shows the posture 0x0014", "buff: pass: rest: posture lie")]
-    [InlineData(false, "buff: pass: check after: failed=no-echo: she was asked to lie down", "buff: pass: rest: posture stand")]
-    public void The_wait_of_a_pass_checks_the_servers_motion_after_the_key_and_ends_with_the_rate_reached(bool echo, string check, string rate)
+    /// <summary>The ways a climber's pass waits, each to its end; a row is (mana, stamina, regeneration a second, the fight's reach, a creature this far east or none, the cell).</summary>
+    public static TheoryData<string, uint, uint, double, double, float, uint> PassWaits => new()
     {
-        var t = new PassRig(mana: 0, stamina: 0);
-        t.Caster.ManaRegenPerSecond = 0; // no mana comes: she waits at rest to the pass's named limit
-        t.Caster.StaminaRegenPerSecond = 0;
+        { "no mana comes: the wait to the pass's named limit", 0, 0, 0, 0, 0, 0xA9B30034 },
+        { "a short pool: the presses and the regeneration", 60, 60, 2, 0, 0, 0xA9B30034 },
+        { "at home with a creature near and no reach", 0, 0, 0, 0, 10, 0xA9B30034 },
+        { "in the ground with a creature in reach: the cut", 0, 0, 0, 20, 5, 0xA8B50034 },
+    };
+
+    [Theory]
+    [MemberData(nameof(PassWaits))]
+    public void The_wait_of_a_pass_stands_in_peace_and_never_sends_a_crouch_sit_or_lie_command(string way, uint mana, uint stamina, double regen, double reach, float creature, uint cell)
+    {
+        var t = new PassRig(mana: mana, stamina: stamina, shootFirst: reach);
+        t.Caster.ManaRegenPerSecond = regen;
+        t.Caster.StaminaRegenPerSecond = regen;
         var h = t.R.H.R;
         h.Reducer.OnPlayerTeleport(h.Context, new PlayerTeleportMsg(2));
-        h.Reducer.OnUpdatePosition(h.Context, ReducerHarness.Move(WorldActionRig.Player, 1, 2, 2, 1, cell: 0xA9B30034, x: 100));
+        h.Reducer.OnUpdatePosition(h.Context, ReducerHarness.Move(WorldActionRig.Player, 1, 2, 2, 1, cell: cell, x: 100));
         t.R.H.Unhide(stateStamp: 5);
-        var spy = new Lifestone.Client.Tests.Session.Vitals.C2VitalsRig.PostureSpy();
-        if (echo)
+        if (creature > 0)
         {
-            ushort movement = 1;
-            spy.Echo = command => h.Reducer.OnUpdateMotion(h.Context, new UpdateMotionMsg(WorldActionRig.Player, 1, ++movement, 1, false, new ServerMotionState { MovementType = MovementType.Interpreted, Stance = 0x003D, Forward = command == VitalsKeeper.LieCommand ? (ushort)0x0014 : null }));
+            Creature(t, 0x80002085, creature);
         }
 
+        var spy = new Lifestone.Client.Tests.Session.Vitals.C2VitalsRig.PostureSpy();
         t.R.Api.Move.Bind(spy, false);
 
         Assert.True(t.Cycle.Start(t.Now));
         Assert.Equal(BuffStatus.Done, t.Run(3000));
 
-        Assert.True(t.Logged("buff: pass: lying down for the wait: check before: peace"), string.Join(" | ", t.R.H.Log.Lines.TakeLast(12)));
-        Assert.True(t.Logged(check), string.Join(" | ", t.R.H.Log.Lines.TakeLast(12)));
-        Assert.True(t.Logged(rate), string.Join(" | ", t.R.H.Log.Lines.TakeLast(12)));
-        Assert.Equal(0u, spy.Posture); // up before the cast
+        var said = way + ": " + string.Join(" | ", t.R.H.Log.Lines.TakeLast(12));
+        FightPullRestTests.NoPosture(spy);
+        Assert.False(t.Logged("standing up"), said);
+        if (reach > 0)
+        {
+            Assert.True(t.Logged("buff: pass: cut at "), said); // the cut comes before any wait: the fight shoots it first
+            return;
+        }
+
+        var waits = t.R.H.Log.Lines.Count(l => l.Contains("buff: pass: waiting on her feet in peace: check before: peace", StringComparison.Ordinal));
+        Assert.True(way.StartsWith("a short pool", StringComparison.Ordinal) || waits >= 1, said); // a short pool is answered by the presses and the regeneration, and may never take peace
+        Assert.Equal(waits, t.R.H.Log.Lines.Count(l => l.Contains("buff: pass: rest: standing in peace", StringComparison.Ordinal))); // each wait ends with its line and its rates
     }
 
     [Fact]
@@ -215,7 +230,7 @@ public sealed class BuffPassMathTests
     [Theory]
     [InlineData(5f)] // within the fight's reach: M6 7 AT's rule
     [InlineData(22f)] // past it, inside the quiet distance: stretch 12's Mite Scion
-    public void A_pass_in_the_ground_ends_when_a_creature_keeps_her_on_her_feet_and_does_not_change_modes_to_its_limit(float metres)
+    public void A_pass_in_the_ground_ends_when_a_creature_can_attack_her_and_does_not_change_modes_to_its_limit(float metres)
     {
         // Stretch 12: 901 s, rests=730, 1,400 mode changes and no "cut at" line: the cut was read only inside the wait, and it leaves the wait first.
         var t = new PassRig(mana: 0, stamina: 0, shootFirst: 20);
@@ -235,31 +250,12 @@ public sealed class BuffPassMathTests
         Assert.True(t.R.H.Log.Lines.Count(l => l.Contains("combat mode to ", StringComparison.Ordinal)) <= 3, "the cut ends the wait: no mode loop");
     }
 
-    [Fact]
-    public void A_pass_at_home_with_a_creature_past_any_cut_stands_and_says_its_posture_and_rate()
-    {
-        var t = new PassRig(mana: 0, stamina: 0); // no reach: a pass at home
-        t.Caster.ManaRegenPerSecond = 0;
-        t.Caster.StaminaRegenPerSecond = 0;
-        var h = t.R.H.R;
-        h.Reducer.OnPlayerTeleport(h.Context, new PlayerTeleportMsg(2));
-        h.Reducer.OnUpdatePosition(h.Context, ReducerHarness.Move(WorldActionRig.Player, 1, 2, 2, 1, cell: 0xA9B30034, x: 100));
-        t.R.H.Unhide(stateStamp: 5);
-        Creature(t, 0x80002084, 10);
-
-        Assert.True(t.Cycle.Start(t.Now));
-        Assert.Equal(BuffStatus.Done, t.Run(3000));
-
-        Assert.True(t.Logged("the wait stands"));
-        Assert.True(t.Logged("buff: pass: rest: posture stand"), string.Join(" | ", t.R.H.Log.Lines.TakeLast(12)));
-    }
-
-    /// <summary>M6 16 E2b: a pass at home (no reach to cut for) at no mana with a creature the server last reported <paramref name="reportMetres"/> east of her and, with <paramref name="bodyMetres"/> given, drawn that far east of her; true when the wait stood on her feet for it.</summary>
-    private static bool PassStoodFor(float reportMetres, float? bodyMetres)
+    /// <summary>M6 16 E2b: a pass in the ground (the fight's reach 20 m) at no mana with a creature the server last reported <paramref name="reportMetres"/> east of her and, with <paramref name="bodyMetres"/> given, drawn that far east of her; true when it cut the pass.</summary>
+    private static bool PassCutFor(float reportMetres, float? bodyMetres)
     {
         const uint scion = 0x80002084;
         var bodies = bodyMetres is null ? null : new Lifestone.Client.Tests.Session.Contracts.ScriptedBodies();
-        var t = new PassRig(mana: 0, stamina: 0, bodies: bodies);
+        var t = new PassRig(mana: 0, stamina: 0, shootFirst: 20, bodies: bodies);
         t.Caster.ManaRegenPerSecond = 0;
         t.Caster.StaminaRegenPerSecond = 0;
         var h = t.R.H.R;
@@ -271,19 +267,19 @@ public sealed class BuffPassMathTests
 
         Assert.True(t.Cycle.Start(t.Now));
         Assert.Equal(BuffStatus.Done, t.Run(3000));
-        return t.Logged("0x80002084 is within 24 m: the wait stands");
+        return t.Logged("0x80002084 can attack her");
     }
 
     [Fact]
-    public void The_pass_reads_a_creature_where_it_is_drawn_for_her_lie_down()
+    public void The_pass_reads_a_creature_where_it_is_drawn_for_its_cut()
     {
-        // reported 30 m off (past the quiet 24 m), drawn 10 m off: before (the report alone) the pass lay her down beside it; after, the wait stands on her feet
-        Assert.False(PassStoodFor(reportMetres: 30, bodyMetres: null));
-        Assert.True(PassStoodFor(reportMetres: 30, bodyMetres: 10));
+        // reported 30 m off (past the quiet 24 m), drawn 10 m off: the report alone cuts nothing; the drawn body cuts the pass
+        Assert.False(PassCutFor(reportMetres: 30, bodyMetres: null));
+        Assert.True(PassCutFor(reportMetres: 30, bodyMetres: 10));
 
-        // reported 10 m off, drawn 40 m off: before, the wait stood; after, nothing is awake within 24 m and she lies down
-        Assert.True(PassStoodFor(reportMetres: 10, bodyMetres: null));
-        Assert.False(PassStoodFor(reportMetres: 10, bodyMetres: 40));
+        // reported 10 m off, drawn 40 m off: the report alone cuts; the drawn body is past the quiet distance and the pass waits on
+        Assert.True(PassCutFor(reportMetres: 10, bodyMetres: null));
+        Assert.False(PassCutFor(reportMetres: 10, bodyMetres: 40));
     }
 
     [Fact]

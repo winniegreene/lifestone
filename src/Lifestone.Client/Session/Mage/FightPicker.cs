@@ -20,7 +20,7 @@ public enum FightMoveKind : byte
     /// <summary>A debuff on the target (F8's opener, Fire Vulnerability, and the rest of <see cref="FightDebuffs"/>).</summary>
     Debuff,
 
-    /// <summary>Drain Health Other as an attack: nearly a bolt of damage and a heal (F11).</summary>
+    /// <summary>Drain Health Other as an attack: nearly a bolt of damage and a heal (F11); M6 drain fits: only when its whole give fits the health she is missing (<see cref="FightPicker.DrainWholeGive"/>).</summary>
     DrainHealth,
 }
 
@@ -225,7 +225,8 @@ public struct FightSnapshot
 /// <param name="Hit">The chance it lands.</param>
 /// <param name="Mana">Its expected mana.</param>
 /// <param name="Why">A short reason (a constant).</param>
-public readonly record struct FightPick(FightMoveKind Kind, DebuffKind Debuff, int Level, string Spell, double AllIn, double BoltAllIn, double Hit, double Mana, string Why);
+/// <param name="WholeGive">M6 drain fits: for <see cref="FightMoveKind.DrainHealth"/>, the drain's whole give at the target (<see cref="FightPicker.DrainWholeGive"/>), which fits her missing health; 0 for any other move.</param>
+public readonly record struct FightPick(FightMoveKind Kind, DebuffKind Debuff, int Level, string Spell, double AllIn, double BoltAllIn, double Hit, double Mana, string Why, uint WholeGive = 0);
 
 /// <summary>The emergency's finishing bolt, read by <see cref="FightPicker.Finishing"/>.</summary>
 /// <param name="Wins">True when the bolt beats the heal.</param>
@@ -249,6 +250,8 @@ public readonly record struct FinishRead(bool Wins, string Why, double Remaining
 /// does not give is skipped.</para>
 /// <para><b>The floors</b> of D88 (stamina, mana, the drain-health floor) stay above the picker, in the fight; the picker chooses only when no floor forces a move. <see cref="StaminaDrainWins"/> is the stamina floor's own choice between
 /// Revitalize Self and Drain Stamina Other, by the same seconds.</para>
+/// <para><b>A drain as an attack only when it fits</b> (M6 drain fits, docs/session.md section 126): a Drain Health Other level is scored only when its whole give at the target (<see cref="DrainWholeGive"/>) fits the health the mage is
+/// missing; else it waits, unscored, and the decide line names its give and her missing health. The emergency's heal, the life-through rule and the vitals policy's fills are not the picker's and keep their own rules.</para>
 /// </remarks>
 public sealed class FightPicker
 {
@@ -260,6 +263,7 @@ public sealed class FightPicker
 
     private const double TieSeconds = 1e-9;
     private const string WhyBolt = "nothing beats the bolt";
+    private const string WhyBoltDrainWaits = "nothing beats the bolt; a health drain waits: its whole give is over the health she is missing (docs/session.md section 126)";
     private const string WhyWar = "the war option kills faster here (F9)";
     private const string WhyVulnerability = "the vulnerability multiplies every bolt that follows";
     private const string WhyDebuff = "it saves more than it costs over the fight";
@@ -294,8 +298,10 @@ public sealed class FightPicker
     private readonly string[] _candName = new string[CandidateCap];
     private readonly double[] _candSeconds = new double[CandidateCap];
     private readonly bool[] _candAllowed = new bool[CandidateCap];
+    private readonly double[] _candGive = new double[CandidateCap]; // M6 drain fits: a health drain that waits, its whole give (NaN: a scored candidate)
     private readonly System.Text.StringBuilder _decisionText = new();
     private int _candN;
+    private bool _drainWaited;
 
     /// <summary>
     /// M5 7 F16 (the owner: log basically everything): true writes one <c>decide:</c> line at EVERY decision (never only when the pick changes), with every candidate's all-in seconds, the chosen move, why and the emergency line. The
@@ -462,6 +468,7 @@ public sealed class FightPicker
         }
 
         _candN = 0;
+        _drainWaited = false;
         var vulnerability = VulnerabilityOn(s.TargetGuid, clock);
         var caster = CasterOf(in s, vulnerability);
         var target = TargetOf(in s, vulnerability);
@@ -540,8 +547,33 @@ public sealed class FightPicker
             }
         }
 
+        if (_drainWaited && best.Kind == FightMoveKind.Bolt)
+        {
+            best = best with { Why = WhyBoltDrainWaits }; // M6 drain fits: the pick line says a drain waited; the decide line carries its numbers
+        }
+
         return Settle(best, in s);
     }
+
+    /// <summary>
+    /// M6 drain fits (docs/session.md section 126; the owner's rule of 2026-11-21, the same as the stamina dance's whole gives, section 121): the health one cast of <paramref name="spell"/> gives the mage when it lands, uncut by her bar:
+    /// ACE's transfer (<see cref="BuffStatMods.Transfer"/>, <c>HandleCastSpell_Transfer</c>, <c>WorldObject_Magic.cs</c> 697-760 @95ef426d) of the target's live health as the picker reads it (<see cref="TargetOf"/>) at its kind's
+    /// health-drain resistance (<see cref="FightSnapshot.TargetHealthDrainResistance"/>, <c>DrainResist.Of</c>, applied before the cap), with no room cut: the row's cap alone binds. The row is the drain picker's (<see cref="DrainPicker.RowOf"/>,
+    /// the one the emergency and the vitals policy read), else the spell's own transfer numbers.
+    /// </summary>
+    /// <param name="s">The snapshot.</param>
+    /// <param name="spell">The Drain Health Other level.</param>
+    public static uint DrainWholeGive(in FightSnapshot s, in DebuffSpell spell)
+    {
+        var row = DrainPicker.RowOf(spell.Id) ?? new TransferRow(spell.Id, 2, 2, (float)spell.Proportion, (float)spell.LossPercent, spell.TransferCap);
+        var health = (uint)Math.Round(s.TargetMaxHealth * Math.Clamp(s.TargetHealthFraction, 0, 1));
+        BuffStatMods.Transfer(in row, health, uint.MaxValue, out _, out var give, (float)Math.Max(0, s.TargetHealthDrainResistance ?? 1.0));
+        return give;
+    }
+
+    /// <summary>The health the mage is missing in <paramref name="s"/>.</summary>
+    /// <param name="s">The snapshot.</param>
+    public static uint MissingHealth(in FightSnapshot s) => s.HealthMax > s.Health ? s.HealthMax - s.Health : 0u;
 
     /// <summary>
     /// M6 7 Y: the emergency's question, on the picker's own numbers (the target's live health as <see cref="TargetOf"/> reads it, the bolt's mean, our vulnerability, the war landing <see cref="Decide"/> scores with): is the target's health at or under
@@ -695,6 +727,26 @@ public sealed class FightPicker
             return;
         }
 
+        var give = 0u;
+        if (kind == DebuffKind.DrainHealthOther)
+        {
+            // M6 drain fits (docs/session.md section 126): a health drain is an attack only when its whole give fits the health she is missing, as the stamina and mana fills wait for theirs (section 121) and the vitals policy's
+            // health top-up waits for its best level's (section 119). One that does not fit is never scored (no part of its heal that her bar would cut counts anywhere); the decide line names its give and her missing health.
+            var missing = MissingHealth(in s);
+            if (missing == 0)
+            {
+                return; // at full health ACE gives nothing (FightDebuffs' full-health no-value, as before): no candidate
+            }
+
+            give = DrainWholeGive(in s, in spell);
+            if (give > missing)
+            {
+                CandidateWaits(spell.Name, give);
+                _drainWaited |= castable;
+                return;
+            }
+        }
+
         var v = FightDebuffs.Evaluate(in spell, in target, in caster);
         if (!v.HasValue)
         {
@@ -712,7 +764,7 @@ public sealed class FightPicker
         if (castable && allIn < best.AllIn - TieSeconds)
         {
             var why = kind == DebuffKind.DrainHealthOther ? WhyDrain : kind == DebuffKind.FireVulnerability ? WhyVulnerability : WhyDebuff;
-            best = new FightPick(kind == DebuffKind.DrainHealthOther ? FightMoveKind.DrainHealth : FightMoveKind.Debuff, kind, level, spell.Name, allIn, bolt, v.Landing, v.ManaCost, why);
+            best = new FightPick(kind == DebuffKind.DrainHealthOther ? FightMoveKind.DrainHealth : FightMoveKind.Debuff, kind, level, spell.Name, allIn, bolt, v.Landing, v.ManaCost, why, give);
         }
         else if (!v.Pays && !_noted[(int)kind])
         {
@@ -733,7 +785,17 @@ public sealed class FightPicker
     {
         if (_candN < CandidateCap)
         {
-            (_candName[_candN], _candSeconds[_candN], _candAllowed[_candN]) = (name, seconds, allowed);
+            (_candName[_candN], _candSeconds[_candN], _candAllowed[_candN], _candGive[_candN]) = (name, seconds, allowed, double.NaN);
+            _candN++;
+        }
+    }
+
+    /// <summary>M6 drain fits: a health drain that waits, unscored, with its whole give (the decide line names it beside her missing health).</summary>
+    private void CandidateWaits(string name, uint give)
+    {
+        if (_candN < CandidateCap)
+        {
+            (_candName[_candN], _candSeconds[_candN], _candAllowed[_candN], _candGive[_candN]) = (name, double.NaN, false, give);
             _candN++;
         }
     }
@@ -744,6 +806,12 @@ public sealed class FightPicker
         sb.Append(CultureInfo.InvariantCulture, $"decide: {pick.Spell} on {s.TargetName ?? "creature"} 0x{s.TargetGuid:X8} (health {s.TargetHealthFraction:P0} {(s.TargetHealthUnknown ? "unknown" : s.TargetHealthSource ?? "unread")}{(double.IsFinite(s.TargetHealthAge) && !s.TargetHealthUnknown ? string.Create(CultureInfo.InvariantCulture, $" {s.TargetHealthAge:0.0} s ago") : string.Empty)}, {s.Distance:0.#} m{(s.DrainOffWhy is { } off ? "; " + off : s.TargetHealthUnknown ? "; drain not allowed: the health is unknown" : string.Empty)}) | scores (all-in s):");
         for (var i = 0; i < _candN; i++)
         {
+            if (!double.IsNaN(_candGive[i]))
+            {
+                sb.Append(CultureInfo.InvariantCulture, $" {_candName[i]}=waits (its whole give {_candGive[i]:0} is over the {MissingHealth(in s)} health missing; not scored);"); // M6 drain fits
+                continue;
+            }
+
             sb.Append(CultureInfo.InvariantCulture, $" {_candName[i]}={_candSeconds[i]:0.0}{(_candAllowed[i] ? string.Empty : "(not allowed here)")};");
         }
 

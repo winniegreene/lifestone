@@ -365,6 +365,11 @@ internal sealed partial class StandInWorld
             return Refused(stack, busy: true);
         }
 
+        if (!ValidSplit(stack, amount, out _) && TryPickupSource(stack, out var lying, out var source) && amount > 0 && amount < lying.Stack)
+        {
+            return SplitFromWorld(stack, container, placement, amount, source); // retail-gap S10: a corpse's or the ground's stack
+        }
+
         if (!ValidSplit(stack, amount, out _) || (container != self.Guid && !self.Inventory.IsKnownContainer(container)))
         {
             return Refused(stack, busy: false);
@@ -379,15 +384,94 @@ internal sealed partial class StandInWorld
             }
 
             var created = entry with { Guid = _nextItemGuid++, Stack = amount };
+            var (unitValue, unitBurden) = UnitValueAndBurden(stack, entry);
             SetEntry(entry with { Stack = entry.Stack - amount });
             _pack.Add(created);
             var slot = (uint)Math.Clamp(placement, 0, self.Inventory.ItemsIn(container).Count);
             AnswerLog.Add("0022");
             sink.OnInventoryPutObjInContainer(Context(sink), Header(0x0022), new InventoryPutObjInContainerEvent(created.Guid, container, slot, 0));
-            StackSize(sink, stack, entry.Stack - amount);
+
+            // Retail-gap S11: ACE's 0197 carries the old stack's new Value (GameMessageSetStackSize) and the new stack's CreateObject its Value and Burden, so a split stack can be sold (the window refuses a worthless one).
+            AnswerLog.Add("0197");
+            sink.OnSetStackSize(Context(sink), new SetStackSizeMsg(NextSequence(stack, StackSizeTag), stack, (uint)(entry.Stack - amount), unitValue * (uint)(entry.Stack - amount)));
+            AnswerLog.Add("F745");
+            var made = ItemObject(created, container, null);
+            var weenie = made.Weenie;
+            sink.OnCreateObject(
+                Context(sink),
+                unitValue == 0 && unitBurden == 0 ? made : made with { Weenie = weenie with { Header = weenie.Header | WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden, Value = unitValue * (uint)amount, Burden = (ushort)Math.Min(unitBurden * amount, ushort.MaxValue) } },
+                isUpdate: false);
+            _reducer.StandIn!.At(_reducer.Clock.Now + BurdenLagSeconds, later => BurdenNow(later, 0));
+        });
+        return Ticket();
+    }
+
+    /// <summary>The Value and burden of one unit of the held stack <paramref name="stack"/>: the model's object (its Value and Burden over its StackSize), else the vendor catalogue's (retail-gap S11).</summary>
+    private (uint Value, uint Burden) UnitValueAndBurden(uint stack, StandInPackEntry entry)
+    {
+        if (_reducer.State.Objects.TryGet(stack, out var held) && held.Weenie.Value is { } value)
+        {
+            var size = Math.Max(1u, held.Weenie.StackSize is { } s and > 0 ? s : 1u);
+            return (value / size, (held.Weenie.Burden ?? 0) / size);
+        }
+
+        return VendorCatalog.TryGetValue(entry.Wcid, out var item) ? (item.Value, item.Burden) : (0u, 0u);
+    }
+
+    /// <summary>
+    /// A StackableSplitToContainer of a stack the player does not hold (retail-gap S10; ACE <c>HandleActionStackableSplitToContainer</c>, Player_Inventory.cs 2243-2438 @95ef426d, searches LocationsICanMove and walks to it with
+    /// <c>CreateMoveToChain</c> 2350-2433): a Corpse target refuses "You cannot put %s in that." (2297-2302); else the pick-up's chain, then the new stack's 0022 into the container, the old stack's 0197 and the new stack's F745.
+    /// </summary>
+    private OutboundTicket SplitFromWorld(uint stack, uint container, int placement, int amount, StandInContainer? source)
+    {
+        var self = _reducer.State.Self;
+        if (Busy)
+        {
+            return Refused(stack, busy: true);
+        }
+
+        if (container != self.Guid && !self.Inventory.IsKnownContainer(container))
+        {
+            return Refused(stack, busy: false);
+        }
+
+        var motion = source is null ? PickupGroundSeconds : PickupContainerSeconds;
+        BeginChain(motion);
+        var start = _reducer.Clock.Now + DelaySeconds;
+        _reducer.StandIn!.At(start, sink =>
+        {
+            PlayerPositionNow(sink);
+            PickupMotion(sink);
+        });
+        _reducer.StandIn!.At(start + motion, sink =>
+        {
+            if (!TryPickupSource(stack, out var entry, out var from) || amount >= entry.Stack)
+            {
+                Failed(sink, stack); // ACE re-checks the stack after the walk ("Split failed!")
+                return;
+            }
+
+            var created = entry with { Guid = _nextItemGuid++, Stack = amount };
+            var left = entry with { Stack = entry.Stack - amount };
+            if (from is null)
+            {
+                _ground[stack] = (left, _ground[stack].At);
+            }
+            else
+            {
+                var at = from.Items.FindIndex(i => i.Guid == stack);
+                from.Items[at] = left;
+            }
+
+            _pack.Add(created);
+            var slot = (uint)Math.Clamp(placement, 0, self.Inventory.ItemsIn(container).Count);
+            AnswerLog.Add("0022");
+            sink.OnInventoryPutObjInContainer(Context(sink), Header(0x0022), new InventoryPutObjInContainerEvent(created.Guid, container, slot, 0));
+            StackSize(sink, stack, left.Stack);
             AnswerLog.Add("F745");
             sink.OnCreateObject(Context(sink), ItemObject(created, container, null), isUpdate: false);
-            _reducer.StandIn!.At(_reducer.Clock.Now + BurdenLagSeconds, later => BurdenNow(later, 0));
+            BurdenNow(sink, UnitBurden(entry.Wcid) * amount);
+            ReturnStance(sink, SoundPickUp);
         });
         return Ticket();
     }

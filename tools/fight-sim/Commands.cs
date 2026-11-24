@@ -31,7 +31,7 @@ internal static class Commands
     /// <summary>Her sheet as the server last saved her.</summary>
     public static int Her(Options options)
     {
-        var her = World.RestoreHer(options.Her, options.Wield, options.Bars);
+        var her = World.RestoreHer(options);
         var text = new StringBuilder();
         text.AppendLine(Line($"{her.Name}, level {her.Level}, as the server last saved her (ACE saves a player every {PropertyManager.GetLong("player_save_interval").Item} s and at logout)"));
         text.AppendLine(Line($"  health {her.Health.Current}/{her.Health.MaxValue}  stamina {her.Stamina.Current}/{her.Stamina.MaxValue}  mana {her.Mana.Current}/{her.Mana.MaxValue}"));
@@ -81,7 +81,7 @@ internal static class Commands
     /// <summary>One of her spells: its cast as the server times it, its fizzle chance and its mana.</summary>
     public static int Cast(Options options)
     {
-        var her = World.RestoreHer(options.Her, options.Wield, options.Bars);
+        var her = World.RestoreHer(options);
         var subject = options.Subject ?? throw new ArgumentException("cast needs a spell's name or id");
         var spells = (her.Biota.PropertiesSpellBook?.Keys ?? []).Select(id => new Spell((uint)id)).Where(s => !s.NotFound).ToList();
         var spell = uint.TryParse(subject, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id)
@@ -146,7 +146,7 @@ internal static class Commands
     public static int Matchup(Options options)
     {
         var monster = World.BuildCreature(options.Subject ?? throw new ArgumentException("matchup needs a creature's name or weenie class id"));
-        var her = World.RestoreHer(options.Her, options.Wield, options.Bars);
+        var her = World.RestoreHer(options);
         Console.Write(MatchupReport(her, monster, options));
         return 0;
     }
@@ -224,7 +224,7 @@ internal static class Commands
         if (options.Explain)
         {
             text.AppendLine("  ACE's working for its first physical attacks (DamageEvent's own fields):");
-            foreach (var blow in blows.Blows.Where(b => b.Working.Length > 0).Take(6))
+            foreach (var blow in blows.Blows.Where(b => b.Working.Length > 0).Take(Blows.ExplainedBlows))
             {
                 text.AppendLine("    " + blow.Working);
             }
@@ -353,7 +353,7 @@ internal static class Commands
     /// <summary>Her against a mixed pack on her at once (<c>matchup --pack</c>): with her heals, and with bolts only.</summary>
     public static int MatchupPack(Options options)
     {
-        var her = World.RestoreHer(options.Her, options.Wield, options.Bars);
+        var her = World.RestoreHer(options);
         var herFight = HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With));
         var bolts = Strikes.BoltsOf(her);
         if (bolts.Count == 0)
@@ -488,7 +488,7 @@ internal static class Commands
             return new KillStats(double.PositiveInfinity, int.MaxValue, double.PositiveInfinity, double.PositiveInfinity);
         }
 
-        var random = new Random(20261115);
+        var random = new Random(AceRandom.Mixed(20261115));
         var seconds = strike.CastSeconds + castOverhead;
         var casts = new int[kills];
         double mana = 0;
@@ -534,7 +534,7 @@ internal static class Commands
             return (1.0, double.PositiveInfinity);
         }
 
-        var random = new Random(20261115 + pack);
+        var random = new Random(AceRandom.Mixed(20261115 + pack));
         var seconds = strike.CastSeconds + castOverhead;
         var deaths = 0;
         double loss = 0;
@@ -564,6 +564,65 @@ internal static class Commands
 
                 // It attacked her from the fight's start until it fell (a fight record is no longer than its length: past that, the record's whole damage).
                 taken += blows.DamageWithin(random.Next(blows.Fights), clock);
+            }
+
+            loss += taken;
+            if (taken >= herHealth)
+            {
+                deaths++;
+            }
+        }
+
+        return (deaths / (double)fights, loss / fights);
+    }
+
+    /// <summary>M7 maps: one creature of a mixed pack: her strike on it, its health and heartbeat regeneration, its sampled attacks and her mean seconds a kill.</summary>
+    internal sealed record PackMember(Strike Strike, int Health, double Regen, BlowReport Blows, double MeanSeconds);
+
+    /// <summary>
+    /// M7 maps: <see cref="DeathChance"/> for a pack of different creatures: each is killed in turn as <see cref="Kills"/> draws a kill, each attacking her from the fight's start until it falls, no healing. She kills first the one
+    /// whose attacks cost most per second of killing it (its damage a second over her seconds a kill: the order that least sums the damage taken while all wait their turn; Lifestone's choice, not ACE's).
+    /// </summary>
+    public static (double Dies, double MeanLoss) MixedDeathChance(IReadOnlyList<PackMember> pack, double castOverhead, int herHealth, int fights = 1000)
+    {
+        if (pack.Count == 0)
+        {
+            return (0, 0);
+        }
+
+        if (pack.Any(m => m.Strike.Damage.All(d => d == 0) || m.Strike.CastChance <= 0))
+        {
+            return (1.0, double.PositiveInfinity);
+        }
+
+        var order = pack.OrderByDescending(m => m.Blows.DamagePerSecond / Math.Max(m.MeanSeconds, 1e-6)).ToArray();
+        var random = new Random(AceRandom.Mixed(20261119 + pack.Count));
+        var deaths = 0;
+        double loss = 0;
+        for (var fight = 0; fight < fights; fight++)
+        {
+            double clock = 0, taken = 0;
+            foreach (var m in order)
+            {
+                var seconds = m.Strike.CastSeconds + castOverhead;
+                double left = m.Health, nextTick = random.NextDouble() * 5, length = 0;
+                for (var casts = 0; left > 0 && casts < 10000; casts++)
+                {
+                    length += seconds;
+                    while (nextTick <= length)
+                    {
+                        left = Math.Min(m.Health, left + m.Regen);
+                        nextTick += 5;
+                    }
+
+                    if (random.NextDouble() < m.Strike.CastChance)
+                    {
+                        left -= m.Strike.Damage[random.Next(m.Strike.Damage.Length)];
+                    }
+                }
+
+                clock += length;
+                taken += m.Blows.DamageWithin(random.Next(m.Blows.Fights), clock);
             }
 
             loss += taken;

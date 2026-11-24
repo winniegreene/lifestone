@@ -22,4 +22,17 @@ public sealed class QualityFilterDataTests(DatSetFixture fixture, ITestOutputHel
         Assert.True(filter.QueryAttribute2nd(5));
         Assert.False(filter.QueryAttribute2nd(6)); // a vital's current value is not asked
     }
+
+    // CEnchantmentRegistry::EnchantInt (11.6096 0x00595710) asks the same file's int list (QualityFilter::QueryInt); gmAllegianceUI::UpdatePlayerData reads AllegianceRank (30) through it.
+    [RequiresDatsFact]
+    public void The_enchantable_filter_lists_the_ints_and_reads_them_from_the_base_lists()
+    {
+        var filter = QualityFilterData.LoadEnchantable(fixture.Dats);
+        output.WriteLine($"ints=[{string.Join(",", filter.IntIds)}]");
+        Assert.NotEmpty(filter.IntIds);
+        Assert.All(filter.IntIds, id => Assert.True(filter.QueryInt(id)));
+        Assert.True(filter.QueryInt(30)); // AllegianceRank: the buffed rank line can show
+        Assert.True(filter.QueryInt(28)); // ArmorLevel, the first id of the shipped list
+        Assert.False(filter.QueryInt(25)); // Level is not enchanted
+    }
 }

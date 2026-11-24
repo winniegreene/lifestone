@@ -21,7 +21,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item><b>The decision window</b> (<see cref="FightBackDecisionSeconds"/>): one target of a fight-back that has had no cast at it for that long (the dance under fire's seconds not counted) is run past the same way, so a fight-back
 /// with no cast never runs to the 180 s timeout.</item>
 /// </list>
-/// No shot check on the road: the outdoor walk has no line test (<c>TODO(m6-outdoor-line)</c>), so a bolt with no clear shot is found by its result, the bolts that come to nothing (<c>TravelLegLifeStrike.cs</c>), and Life Magic takes it.
+/// The line before each bolt is <c>Skirmish.Line.cs</c>'s.
 /// </summary>
 internal sealed partial class Skirmish
 {
@@ -34,6 +34,25 @@ internal sealed partial class Skirmish
         var skillId = spell.School == MagicSchool.LifeMagic ? MageTemplate.LifeMagic : MageTemplate.WarMagic;
         var initPlusRanks = S.State.Self.Qualities.TryGetSkill(skillId, out var skill) ? skill.Init + skill.Ranks : 0u;
         return FightScenario.CastRange(spell, initPlusRanks);
+    }
+
+    /// <summary>
+    /// How far the bolt this fight-back would open on a creature of weenie class <paramref name="wcid"/> with reaches (the pick's own bolt, <see cref="Bolt"/>, at ACE's range, <see cref="SpellReach"/>),
+    /// 0 when no bolt is castable; the bolt and its reach in <paramref name="why"/>. Reads only: no cast, no refusal noted.
+    /// </summary>
+    /// <param name="wcid">The creature's weenie class.</param>
+    /// <param name="why">The bolt and its reach in words.</param>
+    internal float OpeningReach(uint wcid, out string why)
+    {
+        if (Bolt(wcid, out var pick, out _) is not { } spell)
+        {
+            why = "no bolt castable: " + pick;
+            return 0f;
+        }
+
+        var reach = SpellReach(spell);
+        why = string.Create(CultureInfo.InvariantCulture, $"{spell.Name} reaches {reach:0.#} m");
+        return reach;
     }
 
     /// <summary>The farthest any Harm Other she knows reaches (not refused on this leg), 0 with none.</summary>

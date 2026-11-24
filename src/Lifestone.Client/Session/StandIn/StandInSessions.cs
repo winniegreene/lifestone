@@ -190,7 +190,7 @@ public static partial class StandInSessions
             entries.Add(new CharacterListEntry(FirstCharacterGuid + (uint)i, c.Name, c.PendingDeletion ? 1u : 0u));
         }
 
-        return new CharacterListMsg(0, entries.ToImmutable(), 0, SlotCount, StandInAccount, 0, 1);
+        return new CharacterListMsg(0, entries.ToImmutable(), 0, SlotCount, StandInAccount, 1, 1); // S05: UseTurbineChat 1, as ACE sends while use_turbine_chat is on (its default)
     }
 
     private static IAcSessionSink SinkOf(IInboundMessageHandler handler)

@@ -125,9 +125,9 @@ public sealed class WayHomeTests(DatSetFixture fixture) : IClassFixture<DatSetFi
 
         Assert.Same(winnie, BuffProfiles.For("Winnie"));
         Assert.Equal(MageTemplate.ClimberName, winnie.CharacterName);
-        Assert.Equal([.. ArenaProfile.Buffs.Lines.Select(l => l.Name), .. ArmourBanes.Names], winnie.Lines.Select(l => l.Name)); // M6 14 (m6-banes): and the six other armour banes, hers alone
+        Assert.Equal([.. ArenaProfile.Buffs.Lines.Select(l => l.Name), .. ArmourBanes.Names, .. OwnCoverLines.Names], winnie.Lines.Select(l => l.Name)); // M6 14 (m6-banes): and the six other armour banes, hers alone; the owner, 2026-11-22: and the bot's eight other lines
         Assert.All(winnie.Lines, l => Assert.True(l.ByPlay, l.Name));
-        Assert.Equal(ArenaProfile.Buffs.BuffOrder.Select(l => l.Name).Concat(ArmourBanes.Names).Order(StringComparer.Ordinal), winnie.BuffOrder.Select(l => l.Name).Order(StringComparer.Ordinal)); // M6 7 AK: the same lines in the owner's order; M6 14: with the six banes
+        Assert.Equal(ArenaProfile.Buffs.BuffOrder.Select(l => l.Name).Concat(ArmourBanes.Names).Concat(OwnCoverLines.Names).Order(StringComparer.Ordinal), winnie.BuffOrder.Select(l => l.Name).Order(StringComparer.Ordinal)); // M6 7 AK: the same lines in the owner's order; M6 14: with the six banes
         Assert.Equal(["Focus Self", "Willpower Self", "Creature Enchantment Mastery Self", "Life Magic Mastery Self", "War Magic Mastery Self", "Item Enchantment Mastery Self", "Mana Mastery Self", "Mana Renewal Self", "Rejuvenation Self", "Regeneration Self", "Armor Self", "Bludgeon Protection Self", "Impenetrability", "Bludgeon Bane", "Piercing Bane", "Blade Bane", "Lightning Bane", "Flame Bane", "Frost Bane", "Acid Bane", "Endurance Self", "Strength Self", "Quickness Self", "Coordination Self", "Invulnerability Self"], winnie.BuffOrder.Take(25).Select(l => l.Name)); // M6 14 (m6-banes): the eight armour lines together
         Assert.DoesNotContain(winnie.SpellsToLearn, id => ArenaProfile.SpellsToLearn.Contains(id) && !ArenaProfile.FightExtras.Contains(id)); // no line is taught: only the fight extras
         Assert.Contains(ArenaProfile.Buffs.Lines, l => !l.ByPlay); // the arena profile itself is unchanged: BSD Mage's lines are build-taught

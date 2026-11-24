@@ -41,10 +41,21 @@ public sealed class BuffScenarioTests
 
     private sealed class Rig
     {
-        public Rig(uint mana = 426, uint stamina = 275, BuffOptions? options = null, bool magic = false, IReadOnlyCollection<uint>? known = null)
+        /// <param name="lineSeconds">m6-one-home-pass: null, the table's own durations; else every buff spell that lasts longer lasts this long (in the stations' table and in the scripted ACE's answers), as a climber's own level VI lines do.</param>
+        public Rig(uint mana = 426, uint stamina = 275, BuffOptions? options = null, bool magic = false, IReadOnlyCollection<uint>? known = null, double? lineSeconds = null)
         {
             R = new WorldActionRig();
             Caster = new ScriptedCaster(R, mana, stamina, known: known);
+            if (lineSeconds is { } seconds)
+            {
+                foreach (var (id, info) in Caster.Table.ToArray())
+                {
+                    Caster.Table[id] = info.Duration > seconds ? info with { Duration = seconds } : info;
+                }
+
+                R.Spells([.. Caster.Table.Values]);
+            }
+
             Options = options ?? new BuffOptions();
             View = new View(R);
             if (!magic)
@@ -143,11 +154,11 @@ public sealed class BuffScenarioTests
     {
         var wrong = new Rig();
         wrong.R.H.State.Self.Name = "Lifestone Throwaway";
-        var sends = wrong.R.H.Net.Sends.Count;
+        var sends = wrong.R.H.Net.SendsBesidesTheSetupQuery;
         var scenario = new BuffScenario(wrong.Kit, wrong.Caster.Table, wrong.Options, wrong.R.H.Log, endSession: false) { RequireCharacter = true };
         Assert.Equal(ScenarioStatus.Failed, wrong.Run(scenario, maxSeconds: 30));
         Assert.Contains("not BSD Mage", scenario.Failure, StringComparison.Ordinal);
-        Assert.Equal(sends, wrong.R.H.Net.Sends.Count);
+        Assert.Equal(sends, wrong.R.H.Net.SendsBesidesTheSetupQuery);
 
         var right = new Rig();
         right.R.H.State.Self.Name = "BSD Mage";
@@ -289,6 +300,40 @@ public sealed class BuffScenarioTests
         Assert.Equal(0, third.CycleArmourCast);
         Assert.Equal(answered + 1, t.BuffCasts()); // the forced pass's one
         Assert.Contains(" buffs=24/24 ", third.VerdictFields(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// m6-one-home-pass (sprint run 11, 2026-11-21 UTC, the hourly trip home at 14:41:46: the gate recast's station at home cast her 11 lines from 14:41:47 to 14:42:23, and her own station at home began at 14:42:23.752 and
+    /// cast the same 11 again by 14:43:03, every chat line "refreshing ..."): the autopilot's two stations at home back to back, each a new station on the session with the autopilot's options (unattended, the start margin one buff
+    /// cycle: <c>JourneyStations</c>' buff with <c>StartPassArgument</c>), over lines that last one buff cycle as her level VI lines do. The second station casts no line: the self lines stand in the registry, the armour lines in the
+    /// session's armour memory, each with more than a fresh cast's 2,700 s less the 300 s re-buff margin left. With the fix off it casts all 24 again.
+    /// </summary>
+    [Fact]
+    public void M6_one_home_pass_the_autopilots_second_station_at_home_casts_no_line_the_first_just_cast()
+    {
+        var t = new Rig(options: new BuffOptions { Auto = true, DriverUnattended = true, StartMarginSeconds = BuffOptions.OneBuffCycleSeconds }, lineSeconds: BuffOptions.OneBuffCycleSeconds);
+        var recast = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false); // the gate recast's station
+        Assert.True(t.Run(recast) == ScenarioStatus.Succeeded, recast.Failure);
+        Assert.Equal(26, recast.CycleCast); // 24 lines and the two upgrades
+        Assert.Equal(2, recast.CycleArmourCast);
+        var answered = t.BuffCasts();
+
+        t.R.Tick(37); // the gate between the two stations: her lines are 37 s old or more, as live (the first's last cast 14:42:23.731, the second's first read 14:42:24.744 of lines cast from 14:41:51 on)
+
+        var logged = t.R.H.Log.Lines.Count;
+        var home = new BuffScenario(t.Kit, t.Caster.Table, t.Options, t.R.H.Log, endSession: false); // her own station at home
+        Assert.True(t.Run(home) == ScenarioStatus.Succeeded, home.Failure);
+        Assert.NotSame(recast.Cycle, home.Cycle);
+        Assert.Same(recast.Cycle!.Ledger, home.Cycle!.Ledger); // the session's armour memory
+        Assert.Equal(0, home.CycleCast);
+        Assert.Equal(0, home.CycleArmourCast);
+        Assert.Equal(answered, t.BuffCasts());
+        Assert.Equal(24, home.CycleResult!.LeftStanding);
+        Assert.Contains(" buffs=24/24 ", home.VerdictFields(), StringComparison.Ordinal);
+        var lines = t.R.H.Log.Lines.Skip(logged).ToList();
+        Assert.Equal(24, lines.Count(l => l.Contains("buff: pass: check before (m6-one-home-pass): ", StringComparison.Ordinal) && l.Contains(" this start pass needs ", StringComparison.Ordinal)));
+        Assert.Contains(lines, l => l.Contains("buff: pass: check before (m6-one-home-pass): Impenetrability stands at level VII with ", StringComparison.Ordinal)); // an armour line, from the session's armour memory
+        Assert.Single(lines, l => l.Contains("buff: pass: check after (m6-one-home-pass): the 24 line(s) this pass left standing are all up at its end", StringComparison.Ordinal));
     }
 
     [Fact]

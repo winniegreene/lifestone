@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Travel;
 
@@ -236,6 +237,25 @@ public static class TownNetworkTrip
     /// <param name="landblock">The landblock.</param>
     /// <param name="routes">The travel file.</param>
     public static string? PlaceKeyOf(uint landblock, TravelRoutes routes) => (routes ?? throw new ArgumentNullException(nameof(routes))).PlaceOf(RungRoute.Hex(landblock))?.Key;
+
+    /// <summary>
+    /// M7 S5 (moved, no change of behaviour): what the trip's rule reads of the character now, the one input the quest station's town trip and an errand order's checks before share: the start place is the travel place holding
+    /// the body's landblock, else the home lifestone's; the level; whether Lifestone Recall is castable (<see cref="RecallReadiness.Of"/>); and whether the ground's home is the travel file's start.
+    /// </summary>
+    /// <param name="state">The game state (the body, the level, the spellbook and the pack).</param>
+    /// <param name="context">The journey's context (the routes, the facts, the spell table and the ground's home).</param>
+    /// <exception cref="InvalidOperationException">The body's position is unknown.</exception>
+    public static TownTripInput InputOf(GameState state, JourneyContext context)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(context);
+        var here = state.Self.Position ?? throw new InvalidOperationException("the body's position is unknown");
+        return new TownTripInput(
+            PlaceKeyOf(here.CellId >> 16, context.Routes) ?? PlaceKeyOf(context.Dungeon.Home.LifestoneCell >> 16, context.Routes),
+            state.Self.Qualities.Level,
+            RecallReadiness.Of(state, context.Facts, context.Spells).Castable,
+            context.Routes.StartLifestone.Cell >> 16 == context.Dungeon.Home.LifestoneCell >> 16);
+    }
 
     /// <summary>The verdict for one candidate (see the class).</summary>
     /// <param name="candidate">The candidate.</param>

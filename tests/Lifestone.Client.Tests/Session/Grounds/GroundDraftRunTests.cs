@@ -230,9 +230,10 @@ public sealed class GroundDraftWorldTests
     public void A_linkable_generator_s_slots_are_its_links_with_its_first_row_s_delay_and_its_own_tick()
     {
         var world = World();
+        // The records' positional parts (M7 maps added each one's point, cap, probability and own delay, read beside them).
         Assert.Equal(
             [new DraftGenerator(0x70010001, 900, 0x01050101, 300, 30), new DraftGenerator(0x70010004, 901, 0x01050104, 120, null)],
-            world.Generators);
+            world.Generators.Select(g => new DraftGenerator(g.Guid, g.Wcid, g.Cell, g.DelaySeconds, g.TickSeconds)));
         Assert.Equal(
             [
                 new DraftSlot(0x70010001, 0x70010002, 0x01050102, 7),
@@ -240,7 +241,8 @@ public sealed class GroundDraftWorldTests
                 new DraftSlot(0x70010004, 0, 0x01050106, 8),
                 new DraftSlot(0x70010004, 0, 0x01050106, 8),
             ],
-            world.Slots);
+            world.Slots.Select(s => new DraftSlot(s.Generator, s.Guid, s.Cell, s.Wcid)));
+        Assert.All(world.Slots.Where(s => s.Guid != 0), s => Assert.Equal(300, s.DelaySeconds)); // a link takes the first row's delay (GeneratorProfile.cs:106-115 @95ef426d)
         Assert.DoesNotContain(world.Slots, s => s.Cell >> 16 != 0x0105); // the instance of landblock 0x0106 is not read
     }
 

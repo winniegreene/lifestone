@@ -214,7 +214,7 @@ public sealed class MageKitTests(DatSetFixture fixture, ITestOutputHelper output
 
     [RequiresDatsTheory]
     [MemberData(nameof(Grounds))]
-    public void A_carried_stack_under_its_stop_line_stops_the_fight_by_name_and_a_sold_line_only_logs(string key)
+    public void A_carried_stack_under_its_stop_line_is_named_loudly_and_stops_nothing_and_a_sold_line_only_logs(string key)
     {
         var ground = GroundCatalog.Get(key);
         var kit = GearKit.Build(Spells, "kit-test-account", ground: ground);
@@ -224,15 +224,15 @@ public sealed class MageKitTests(DatSetFixture fixture, ITestOutputHelper output
         Assert.Null(GearKit.FightStartStop(ground, kit, full, notes.Add)); // everything held at its keep: no stop, no note
         Assert.Empty(notes);
 
+        // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): a carried stack under its stop line is warned by name and the fight goes on.
         foreach (var line in ground.Supplies.Stock.Where(s => ground.IsCarried(s.Wcid)))
         {
             var low = new Dictionary<uint, int>(full) { [line.Wcid] = line.StopUnder - 1 };
-            var stop = GearKit.FightStartStop(ground, kit, low, notes.Add);
-            Assert.NotNull(stop);
-            Assert.Contains(line.Name, stop, StringComparison.Ordinal);
-            Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"stack is {line.StopUnder - 1}, under its stop line {line.StopUnder}"), stop, StringComparison.Ordinal);
-            Assert.Contains(ground.Home.Town + " sells none (D8)", stop, StringComparison.Ordinal);
-            Assert.StartsWith("m5-carried-stock: ", stop, StringComparison.Ordinal);
+            var warnings = new List<string>();
+            Assert.Null(GearKit.FightStartStop(ground, kit, low, notes.Add, warn: warnings.Add));
+            var warned = Assert.Single(warnings);
+            Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"m5-carried-stock: the {line.Name} stack is {line.StopUnder - 1}, under its stop line {line.StopUnder}"), warned, StringComparison.Ordinal);
+            Assert.Contains(ground.Home.Town + " sells none (D8): no stop, she fights with what she holds", warned, StringComparison.Ordinal);
         }
 
         // A sold line under its trip line is logged and the fight goes on; one stack at the stop line itself is not a stop.
@@ -280,15 +280,17 @@ public sealed class MageKitTests(DatSetFixture fixture, ITestOutputHelper output
         var kit = GearKit.Build(Spells, "kit-test-account", ground: ground);
         var none = new Dictionary<uint, int>(HeldAtKeep(ground)) { [7299] = 0 };
         var notes = new List<string>();
-        Assert.StartsWith("m5-carried-stock: the Diamond Scarab stack is 0", GearKit.FightStartStop(ground, kit, none, notes.Add), StringComparison.Ordinal); // the old read, with no floor-only lines
+        Assert.Null(GearKit.FightStartStop(ground, kit, none, notes.Add)); // with no floor-only lines read: named, no stop (the owner's ruling of 2026-11-24)
+        Assert.Contains(notes, n => n.StartsWith("m5-carried-stock: the Diamond Scarab stack is 0", StringComparison.Ordinal));
         Assert.Null(GearKit.FightStartStop(ground, kit, none, notes.Add, floorOnly));
         Assert.Contains(notes, n => n.StartsWith("stock: the Diamond Scarab stack is 0, under its stop line 2; Holtburg sells none: no stop, only ", StringComparison.Ordinal));
 
-        // A carried line a core spell burns keeps its stop with the floor-only lines read.
+        // A carried line a core spell burns is named under its stop line with the floor-only lines read, and stops nothing.
         foreach (var line in ground.Supplies.Stock.Where(s => ground.IsCarried(s.Wcid) && !floorOnly.ContainsKey(s.Wcid)))
         {
             var low = new Dictionary<uint, int>(HeldAtKeep(ground)) { [line.Wcid] = line.StopUnder - 1 };
-            Assert.StartsWith("m5-carried-stock: the " + line.Name, GearKit.FightStartStop(ground, kit, low, notes.Add, floorOnly), StringComparison.Ordinal);
+            Assert.Null(GearKit.FightStartStop(ground, kit, low, notes.Add, floorOnly));
+            Assert.Contains(notes, n => n.StartsWith("m5-carried-stock: the " + line.Name, StringComparison.Ordinal));
         }
     }
 

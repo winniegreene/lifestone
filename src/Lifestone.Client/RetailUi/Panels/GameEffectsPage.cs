@@ -325,15 +325,37 @@ public sealed class GameEffectsPage : IGamePanel, IUiElementListener, IDisposabl
         }
     }
 
+    private bool _timesShown;
+
+    private void ClearTimes()
+    {
+        _timesShown = false;
+        for (var i = 0; i < _lines.Count; i++)
+        {
+            var line = _lines[i];
+            if (line.Time is not null && line.Shown != NothingShown)
+            {
+                line.Time.SetText(string.Empty);
+                _lines[i] = line with { Shown = NothingShown };
+            }
+        }
+    }
+
     /// <summary><c>EffectInfoRegion::Update</c> for every line: the remaining time as text, written only when its whole seconds changed.</summary>
     private void WriteTimes()
     {
         var q = _context.Session.State.Self.Qualities;
         if ((q.CharacterOptions1 & EffectRules.SpellDurationOption) == 0)
         {
+            if (_timesShown && (_context.Manager.Services.RetailGlitches & UiRetailGlitches.OptionStaleText) == 0)
+            {
+                ClearTimes(); // the option turned off while the times showed: they clear (retail leaves them frozen: --retail-option-stale-text)
+            }
+
             return; // PlayerModule::SpellDuration is off: the value text is left alone
         }
 
+        _timesShown = true;
         var now = _context.Session.Clock.Now;
         for (var i = 0; i < _lines.Count; i++)
         {

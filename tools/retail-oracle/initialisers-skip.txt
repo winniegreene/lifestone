@@ -1,0 +1,7 @@
+# The client's start-up initialisers the oracle does not run (docs/retail-oracle.md, "Start-up"): every other one of its C and C++ tables runs,
+# in its own order. Each line: the 11.6096 address, then why. Found by the probe (run every initialiser; one that reaches an import the oracle
+# traps stops the run and is listed), 2026-11-22: 13,096 of 13,100 run. None touches collision.
+0x006C7960 PlatformString.obj $E73: KERNEL32!LoadLibraryA (a string resource library)
+0x00716A80 CInputManager_WIN32.obj $E131: USER32!GetDoubleClickTime (input)
+0x00716AA0 CInputManager_WIN32.obj $E135: USER32!GetSystemMetrics (input)
+0x00716AC0 CInputManager_WIN32.obj $E137: USER32!GetSystemMetrics (input)

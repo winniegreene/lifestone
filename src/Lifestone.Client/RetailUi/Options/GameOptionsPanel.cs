@@ -61,11 +61,11 @@ public sealed class UiOptionCheckbox : UiButton
 /// options into <see cref="GameOptions"/> and so to the server (retail's <c>UIOption_Checkbox::Apply</c>, 0x00487020, wrote <c>PlayerModule::SetOption</c>; M5 6 u1, D32: all 49 boxes are settable,
 /// the words go out in one packet, and ACE returns them with the next login's description). The few options with a client-side effect are listed in <see cref="PlayerOptionTable"/>; changing any other
 /// logs <c>TODO(g6-option-effects)</c> once, and the panel claims no effect for it.</item>
-/// <item><b>Gameplay Options</b> (class 0x10000029, <c>gmGameplayOptionsUI::ListenToElementMessage</c> 0x0049E390): "Exit to Character Selection" (0x10000203) is the logout (<see cref="GameLogout"/>); the
-/// others answer a click with the "not in M2" message (<c>TODO(g6-options-buttons)</c>: keyboard configuration, mouse turning, help files, urgent assistance and abuse reports open web pages or windows Lifestone has not built; Exit Game
-/// asks the same confirmation as the logout and then queues the epilogue, which quits the session and closes the application).</item>
-/// <item><b>Chat</b> (class 0x10000042) and <b>Config</b> (class 0x10000028): the pages are in the host but hold no rows (<c>TODO(g6-chat-options)</c>: the per-window chat settings; <c>TODO(g6-config-options)</c>:
-/// sound, camera, graphics and input preferences belong to the client's own settings, not to the character).</item>
+/// <item><b>Gameplay Options</b> (class 0x10000029, <c>gmGameplayOptionsUI::ListenToElementMessage</c> 0x0049E390): "Exit to Character Selection" (0x10000203) is the logout (<see cref="GameLogout"/>); Exit Game
+/// (0x10000617) queues the epilogue at once, as retail asks nothing (<see cref="GameLogout.ExitGameNow"/>). The other five buttons are built by <see cref="GameplayOptionsButtons"/> and the keyboard
+/// window <see cref="Keyboard.UiKeyboardPage"/> (docs/retail-ui.md section 21.8.2).</item>
+/// <item><b>Chat</b> (class 0x10000042): the chat windows' filters and opacities, <see cref="GameChatOptionsTab"/> (docs/retail-ui.md section 21.8).</item>
+/// <item><b>Config</b> (class 0x10000028, <c>gmConfigUI</c>): the client's own sound, camera, graphics and input preferences, built by <see cref="GameConfigTab"/> (docs/retail-ui.md section 21.8.1).</item>
 /// </list>
 /// </summary>
 public sealed class GameOptionsPanel : IUiElementListener, IDisposable
@@ -84,7 +84,6 @@ public sealed class GameOptionsPanel : IUiElementListener, IDisposable
     private const uint GameplayPageId = 0x10000212;
     private const uint ExitToCharacterSelectionId = 0x10000203;
     private const uint ExitGameId = 0x10000617;
-    private static readonly uint[] UnbuiltButtons = [0x10000204, 0x100005CC, 0x10000205, 0x10000206, 0x10000207];
 
     private readonly UiLoginContext _context;
     private readonly GamePanelHost _host;
@@ -92,9 +91,6 @@ public sealed class GameOptionsPanel : IUiElementListener, IDisposable
     private readonly GameLogout _logout;
     private readonly List<UiOptionCheckbox> _boxes = [];
     private readonly IDisposable _subscription;
-    private readonly Dictionary<uint, string> _unbuiltActions = [];
-    private readonly Dictionary<uint, string> _unbuiltButtons = [];
-    private UiElement? _gameplayPage;
     private UiListBox? _list;
     private UiButton? _apply;
     private UiButton? _reset;
@@ -113,6 +109,9 @@ public sealed class GameOptionsPanel : IUiElementListener, IDisposable
         host.SetPageHandler(PanelId, Open);
         _subscription = context.Session.Events.Subscribe<Lifestone.Client.Session.Contracts.QualitiesChanged>(OnQualitiesChanged);
         _options.Changed += OnOptionChanged;
+
+        // A page-10 controller (the Config tab's) makes GamePanels the page's handler instead of Open; the boxes still refresh at each show.
+        host.PageVisibilityChanged += OnPageVisibilityChanged;
         if (host.ElementFor(PanelId) is { } page)
         {
             BuildCharacterPage(page);
@@ -191,9 +190,18 @@ public sealed class GameOptionsPanel : IUiElementListener, IDisposable
         UpdateButtons();
     }
 
+    private void OnPageVisibilityChanged(uint panelId, bool visible)
+    {
+        if (panelId == PanelId && visible)
+        {
+            Refresh();
+        }
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {
+        _host.PageVisibilityChanged -= OnPageVisibilityChanged;
         _options.Changed -= OnOptionChanged;
         _subscription.Dispose();
     }
@@ -257,12 +265,6 @@ public sealed class GameOptionsPanel : IUiElementListener, IDisposable
     /// <inheritdoc/>
     public UiListenResult ListenToElementMessage(in UiElementMessage message)
     {
-        if (message.MessageId == UiMessageIds.VisibilityToggleAction && ReferenceEquals(message.Element, _gameplayPage) && _unbuiltActions.TryGetValue(message.Param1, out var feature))
-        {
-            NotInM2.Show(_context.Manager.Dialogs, _context.Manager.Services.Log, feature);
-            return UiListenResult.Handled;
-        }
-
         if (message.MessageId != UiMessageIds.ButtonClick)
         {
             return UiListenResult.Default;
@@ -290,11 +292,8 @@ public sealed class GameOptionsPanel : IUiElementListener, IDisposable
             case { ElementId: ExitToCharacterSelectionId }:
                 _logout.RequestEndCharacterSession();
                 return UiListenResult.Handled;
-            case UiButton { ElementId: var id } when _unbuiltButtons.TryGetValue(id, out var label):
-                NotInM2.Show(_context.Manager.Dialogs, _context.Manager.Services.Log, label);
-                return UiListenResult.Handled;
             case { ElementId: ExitGameId }:
-                _logout.RequestExitGame();
+                _logout.ExitGameNow(); // retail asks nothing (gmGamePlayUI::HandleKeyPress 0x004EAA80 answers action 0x10000027 at once; D-S03-4)
                 return UiListenResult.Handled;
             default:
                 return UiListenResult.Default;
@@ -372,34 +371,6 @@ public sealed class GameOptionsPanel : IUiElementListener, IDisposable
             page.GetChildRecursive(id)?.RegisterForElementMessages(this);
         }
 
-        // The layout's ghosted art is its normal art, so a ghosted button would look live and do nothing. They stay in the normal state and a click answers with the "not in M2" message
-        // (the toolbar's way), under the button's own label.
-        // Each button's click is an input action (property 0x12) that the button fires itself, so the click is heard as that action's start (RegisterElementForInputAction) at the page.
-        var unbuilt = 0;
-        foreach (var id in UnbuiltButtons)
-        {
-            if (page.GetChildRecursive(id) is not UiButton button)
-            {
-                continue;
-            }
-
-            var label = string.IsNullOrWhiteSpace(button.Text) ? "This options button" : button.Text.Trim();
-            unbuilt++;
-            if (button.TryGetEnumProperty(UiPropertyIds.ButtonClickAction, out var action) && action != 1)
-            {
-                _unbuiltActions[action] = label;
-                _context.Manager.RegisterElementForInputAction(page, action);
-            }
-            else
-            {
-                _unbuiltButtons[id] = label; // a plain button: its click is heard as ButtonClick
-                button.RegisterForElementMessages(this);
-            }
-        }
-
-        _gameplayPage = page;
-        page.RegisterForElementMessages(this);
-
-        _context.Manager.Services.Log.Warn("retailui", $"placeholder: {unbuilt} buttons of the options panel's first tab (keyboard configuration, mouse turning, help files, urgent assistance, abuse report) answer a click with the 'not in M2' message; TODO(g6-options-buttons)");
+        // The other five buttons are GameplayOptionsButtons' (docs/retail-ui.md section 21.8.2): Configure Keyboard and In-Game Help Files fire their click actions (0x1000001F, 0x7B) themselves.
     }
 }

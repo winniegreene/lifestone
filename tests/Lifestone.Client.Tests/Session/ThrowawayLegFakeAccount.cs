@@ -306,6 +306,8 @@ internal sealed class ThrowawayLegFakeAccount : IGameSessionView, IActionApi, IT
     {
     }
 
+    public IDisposable BeforeLogOff(Action save) => throw new NotSupportedException("the throwaway leg builds no retail UI options");
+
     public ActionHandle Quit(ActionSource source)
     {
         Quits++;

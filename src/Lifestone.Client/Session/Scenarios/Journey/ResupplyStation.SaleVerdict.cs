@@ -35,7 +35,8 @@ public sealed partial class ResupplyRun
             Appraisal = guid => S.TryGetAppraisal(guid, out var appraisal) ? appraisal : null,
             KeepAside = keepAside,
             SpellName = SpellNameOf,
-            CasterNeed = guid => GearKeepsNow().Casters(guid),
+            CasterNeed = guid => GearKeepsNow().Casters(guid) ?? (S.State.Objects.TryGet(guid, out var caster) ? OrderSaleHolds.For(S.State).ReasonOf(caster.Weenie.WeenieClassId) : null), // a caster a waiting errand order wears
+            QuestItems = OrderSaleHolds.For(S.State).Over(QuestItemWcids), // the waiting errand orders' items (their give, use or wear items, the wares they buy) are never offered
             StoneKept = StoneKeptElseShed, // the one part that writes: a stone beyond the keep is noted and named where the sale's filter did it
             FloorCaster = floorCasters.Contains,
             ScrollKeep = ScrollKeepReason,
@@ -55,6 +56,7 @@ public sealed partial class ResupplyRun
         SaleContext.For(S.State, ground, Context.Character, Context.Spells, _memory) with
         {
             Appraisal = guid => S.TryGetAppraisal(guid, out var appraisal) ? appraisal : null,
+            QuestItems = OrderSaleHolds.For(S.State).Over(QuestItemWcids), // a waiting errand order's items are never dropped either
             ScrollKeep = ScrollKeepReason,
             LeatherKeeps = LeatherKeeps,
             DrinkSurplus = _drinkSales.Contains,
@@ -122,9 +124,23 @@ public sealed partial class ResupplyRun
     /// <summary>What the trip logs and remembers of one verdict, by the step that decided it: the lines and the memory the sale's filters wrote before M6 16 E5c, unchanged.</summary>
     private void NoteSaleAnswer(uint guid, WorldObject o, bool caster, SaleAnswer answer, SortedDictionary<string, int> notOffered)
     {
+        if (answer.Step == SaleStep.OrderKept)
+        {
+            if (_orderKeptLogged.Add(guid))
+            {
+                Log($"sale: '{o.Name}' 0x{guid:X8} is kept by an order ({answer.Detail?[SaleVerdict.OrderKeptPrefix.Length..]}): not offered"); // once a trip; no sale memory: the keep ends with its unkeep
+            }
+
+            return;
+        }
+
         if (answer.Step == SaleStep.KeptAside)
         {
-            _memory.KeptAside.Add(guid); // M5 7 F30: the note outlives the appraisal (a restart empties the ledger; the rule finds the item again)
+            if (answer.Detail?.Contains(OrderSaleHolds.ReasonPrefix, StringComparison.Ordinal) != true)
+            {
+                _memory.KeptAside.Add(guid); // M5 7 F30: the note outlives the appraisal (a restart empties the ledger; the rule finds the item again); an order's hold lasts only while its order waits
+            }
+
             Log($"sale: '{o.Name}' 0x{guid:X8} is kept aside ({answer.Detail}), worth a look: not offered");
             return;
         }

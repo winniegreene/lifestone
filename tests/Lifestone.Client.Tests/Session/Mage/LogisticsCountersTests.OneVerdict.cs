@@ -109,16 +109,8 @@ public sealed partial class LogisticsCountersTests
             }
         }
 
-        // the den's Diamond Scarab is floor-only; the fort's profile has no carried line a war option alone burns
-        if (key == Den)
-        {
-            Assert.Contains("Diamond Scarab one under its stop line", differed);
-            Assert.All(differed, name => Assert.StartsWith("Diamond Scarab ", name, StringComparison.Ordinal));
-        }
-        else
-        {
-            Assert.Empty(differed);
-        }
+        // The owner's ruling of 2026-11-24 (no stock line stops the run): the one difference there was, the den's floor-only Diamond Scarab's stop, is gone with the stop.
+        Assert.Empty(differed);
     }
 
     [Fact]
@@ -129,7 +121,9 @@ public sealed partial class LogisticsCountersTests
         var ground = Ground(Den);
         var stop = ground.Supplies.StockOf(DiamondScarab)!.StopUnder;
         var state = new Pack(With(ground, DiamondScarab, stop - 1), burden: 100).State;
-        Assert.Equal("stop:Diamond Scarab", new LogisticsCounters(ground).Check(state).Trigger); // the town trip's and the panel's own counters, before
+        var own = new LogisticsCounters(ground); // the town trip's and the panel's own counters: since the owner's ruling of 2026-11-24 they stop nothing either, and name the line
+        Assert.False(own.Check(state).IsStop);
+        Assert.Contains("Diamond Scarab: ", own.UnderStop, StringComparison.Ordinal);
 
         var desk = TripDesk.For(state);
         var job = desk.On(ground, ComponentFloor.FloorOnly(ground, FloorTable()).Keys); // a site that reads the floor-only lines states them

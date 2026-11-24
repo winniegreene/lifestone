@@ -76,6 +76,22 @@ public static class QuestCombineChain
     }
 
     /// <summary>
+    /// The uses a no-roll link (<see cref="IsNoRollLink"/>) still has to make: its count less what its result and everything above it on the chain are worth in the result's units. 0: done already, because the hunt combined as it
+    /// went. The one owner of that check: the quest station's combine and the resume (<see cref="QuestResume.From"/>) both read it.
+    /// </summary>
+    /// <param name="quest">The quest file.</param>
+    /// <param name="link">Its no-roll link step.</param>
+    /// <param name="held">The count held of a weenie class.</param>
+    public static int LinkUsesLeft(Quest quest, QuestStep link, Func<uint, int> held)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        ArgumentNullException.ThrowIfNull(link);
+        ArgumentNullException.ThrowIfNull(held);
+        var times = link.Count ?? 1;
+        return (int)Math.Max(0, times - Units(Of(quest, link.Expect.Item!.Wcid!.Value), held));
+    }
+
+    /// <summary>
     /// M6 14 combine3: the hunt's pack along <paramref name="chain"/> as the fight keeps it (<c>FightScenario.Combine</c>): from what is held now, one item of the chain's first at a time until <paramref name="want"/> equivalents are held, each
     /// followed by every pair combined, lowest link first. The counts held of each item of the chain at the end, and the most objects (one a slot: each item of the Atlan wand's chain stacks to 1) held at once on the way, the new item before its
     /// combine included. Nothing is added when the equivalents held already reach <paramref name="want"/>.

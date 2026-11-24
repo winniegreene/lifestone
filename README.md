@@ -28,7 +28,7 @@ spell bar and drinking from her hotbar.
 
 - **Wander.** Fly or walk anywhere in Dereth at any time of day, into the buildings and down into the dungeons.
 - **Play.** Log in through the old character screens and play in the interface you remember, with its chat, vitals,
-  inventory, spellbook and vendors. Fight with magic, a sword or a bow, and loot what you kill.
+  inventory, spellbook, map and vendors. Fight with magic, a sword or a bow, and loot what you kill.
 - **Watch.** Start a brand-new mage and let her set off from level 1 for level 80 by herself. If you want a say, type
   her an order in the chat.
 

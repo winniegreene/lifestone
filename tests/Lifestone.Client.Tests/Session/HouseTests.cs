@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Actions.Trackers;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Net.Messages;
+using Lifestone.Net.Session;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 
@@ -219,6 +220,47 @@ public sealed class HouseTests
         r.H.R.Reducer.OnHouseStatus(r.H.R.Context, new GameEventHeader(Player, 5, GameEventTypes.HouseStatus), new HouseStatusEvent(HouseStatusEvent.NoHouse));
         r.Tick();
         Assert.Equal(ActionOutcomeKind.Confirmed, query.Outcome!.Value.Kind);
+    }
+
+    /// <summary>
+    /// Retail's query at the player's setup (CPlayerSystem::InitializePlayer, 11.6096 0x00564310, from Handle_PlayerDescription, once per world entry; docs/retail-ui.md section 23.15.1): the description makes it
+    /// owed, and it is asked once the player is in the world (ACE sends the description just before the PlayerCreate, Player_Networking.SendSelf); a second description asks nothing; the next entry asks again.
+    /// </summary>
+    [Fact]
+    public void The_players_description_asks_for_the_house_once_per_world_entry_once_in_the_world()
+    {
+        var h = new ActionHarness();
+        h.AtCharacterSelect();
+        h.Phase(SessionPhase.CharacterSelect, SessionPhase.EnteringWorld);
+        h.Phase(SessionPhase.EnteringWorld, SessionPhase.InWorld);
+        h.Describe();
+        h.Tick();
+        Assert.Empty(h.Net.Of(FakeSendKind.HouseQuery)); // the player is not known yet
+        h.R.EnterWorld();
+        h.Tick();
+        Assert.Single(h.Net.Of(FakeSendKind.HouseQuery));
+
+        h.Describe();
+        h.Tick();
+        Assert.Single(h.Net.Of(FakeSendKind.HouseQuery)); // once per world entry
+
+        h.R.Reducer.OnCharacterLogOff(h.R.Context); // F653: the world is gone (the player NotInWorld)
+        h.Phase(SessionPhase.InWorld, SessionPhase.CharacterSelect);
+        h.Tick();
+        h.InWorld();
+        h.Describe();
+        h.Tick();
+        Assert.Equal(2, h.Net.Of(FakeSendKind.HouseQuery).Count());
+    }
+
+    [Fact]
+    public void Without_a_description_no_house_query_is_asked()
+    {
+        var h = new ActionHarness();
+        h.InWorld();
+        h.Tick();
+        h.Tick(1);
+        Assert.Empty(h.Net.Of(FakeSendKind.HouseQuery));
     }
 
     [Fact]

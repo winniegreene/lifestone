@@ -98,13 +98,19 @@ public sealed partial class ThrowawayLegRunner : Node
 
     private static ActionHandle? PressLogOffKey(RetailUiLayer ui, EndSessionKey key)
     {
-        var before = key.Requests;
+        var before = key.Sent; // Requests counts refused and held presses too; only Sent moves with Last
         var input = ui.Manager.Input;
         input.KeyDown(DikScanCodes.LShift);
         input.KeyDown(DikScanCodes.Escape);
         input.KeyUp(DikScanCodes.Escape);
         input.KeyUp(DikScanCodes.LShift);
-        return key.Requests == before + 1 ? key.Last : null;
+        if (key.Sent == before + 1)
+        {
+            return key.Last;
+        }
+
+        Log.Warn(LogCategory, "the log-off key sent no log off", ("presses", key.Requests), ("refused_in_mid_air", key.Refused), ("held_by_the_logout_question", key.HeldByQuestion));
+        return null;
     }
 
     /// <inheritdoc/>

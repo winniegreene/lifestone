@@ -127,7 +127,7 @@ public sealed class BoltElementTests
     [Fact]
     public void The_learn_plan_takes_a_jobs_bolt_line_first_and_names_it_once()
     {
-        var rung = ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-holding", 78)!;
+        var rung = ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, "tusker-armory", 78)!; // M6 barracks and armory: the Armory is the rung at 78 (the Holding its alternate)
         var lines = ScrivenerLearnPlan.LinesFor(rung, ScrivenerCatalog.Default, orderLines: ["Lightning Bolt"]);
         Assert.Equal("Lightning Bolt", lines[0].Name);
         Assert.Single(lines, l => l.Name == "Lightning Bolt");

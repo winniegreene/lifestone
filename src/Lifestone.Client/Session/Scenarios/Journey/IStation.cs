@@ -82,6 +82,13 @@ public interface IStationWorking
     double? WorkedAt { get; }
 }
 
+/// <summary>A station that tells the player a move it makes inside its run, in a player's words (<c>AutopilotPlain</c>): the autopilot adds each new sentence to its story.</summary>
+public interface IStationSays
+{
+    /// <summary>The session time and the sentence of the last move said, or null while none.</summary>
+    (double At, string Text)? Said { get; }
+}
+
 /// <summary>
 /// One running station: an embedded scenario (no login, no place of its own, no leave: <c>endSession:false</c>) that
 /// the journey steps until it ends, then reads its verdict.

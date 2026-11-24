@@ -147,6 +147,37 @@ public sealed class PhysicsWorld : IGroundProbe, IPhysicsCellSource
     }
 
     /// <summary>
+    /// The world's clock as a value: <see cref="CurrentTime"/> and the 30 Hz gate's last run. Read from one world and set on
+    /// another (the physics ghost, docs/physics.md section 17), so the next <see cref="UseTime"/> there answers as it would here.
+    /// </summary>
+    public PhysicsClockState ClockState
+    {
+        get => new(CurrentTime, _clock is not null, _clock?.LastUpdate ?? 0.0);
+        set
+        {
+            CurrentTime = value.CurrentTime;
+            if (!value.Started)
+            {
+                _clock = null;
+            }
+            else if (_clock is null)
+            {
+                _clock = new PhysicsClock(value.LastUpdate);
+            }
+            else
+            {
+                _clock.LastUpdate = value.LastUpdate;
+            }
+        }
+    }
+
+    /// <summary>The landblocks attached now, for a world that mirrors this one (<see cref="GhostWorld"/>).</summary>
+    internal Dictionary<LandblockCoord, LandblockCollision> Blocks => _blocks;
+
+    /// <summary>The moving objects' shadows by cell, for a world that mirrors this one (<see cref="GhostWorld"/>).</summary>
+    internal Dictionary<uint, List<PhysicsObj>> ObjectShadows => _objectShadows;
+
+    /// <summary>
     /// Sets <see cref="CurrentTime"/> without the gate (hosts and tests that step objects themselves; retail's timer
     /// advances every frame whether physics runs or not).
     /// </summary>
@@ -593,3 +624,9 @@ public sealed class PhysicsWorld : IGroundProbe, IPhysicsCellSource
 
     private static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 }
+
+/// <summary>A <see cref="PhysicsWorld"/>'s clock (<see cref="PhysicsWorld.ClockState"/>).</summary>
+/// <param name="CurrentTime">The world's time, in the host's seconds.</param>
+/// <param name="Started">Whether the 30 Hz gate has been asked once.</param>
+/// <param name="LastUpdate">When the gate last let physics run.</param>
+public readonly record struct PhysicsClockState(double CurrentTime, bool Started, double LastUpdate);

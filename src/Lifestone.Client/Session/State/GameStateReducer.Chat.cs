@@ -71,7 +71,10 @@ internal sealed partial class GameStateReducer
     public void OnTell(in InboundContext context, in GameEventHeader header, in TellEvent message) =>
         AddChat(new ChatLine(_clock.Now, ChatKind.Tell, message.ChatType, message.SenderName, message.SenderGuid, message.Text));
 
-    /// <summary>GameEvent 0x0004 PopupString.</summary>
+    /// <summary>
+    /// GameEvent 0x0004 PopupString: the line stays in the chat log for the trackers, the log and the MCP; the retail UI shows it as a message box (<c>ServerPopup</c>) and its chat windows
+    /// skip it, as retail writes nothing to the chat.
+    /// </summary>
     public void OnPopup(in InboundContext context, in GameEventHeader header, in PopupEvent message) =>
         AddChat(new ChatLine(_clock.Now, ChatKind.Popup, 0, null, 0, message.Text));
 
@@ -87,7 +90,11 @@ internal sealed partial class GameStateReducer
         var code = message.Error;
         if (!WeenieErrorText.RetailShows(code))
         {
-            if (_weenieErrorsLogged.Add(code))
+            if (WeenieErrorText.IsAbuseReportAnswer(code))
+            {
+                _log.Info(SessionLog.Category, "the abuse report's answer: shown on the abuse page (gmAbuseUI::RecvNotice_AbuseReportResponse 0x004BCE40), not in the chat", new LogField("code", "0x" + code.ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
+            }
+            else if (_weenieErrorsLogged.Add(code))
             {
                 _log.Info(SessionLog.Category, "a WeenieError the 11.6096 client prints no line for (HandleFailureEvent 0x00572760 has no case for it): logged, not shown in the chat" + (WeenieErrorText.NameOf(code) is { } named ? " (ACE names it " + named + ")" : string.Empty), new LogField("code", "0x" + code.ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
             }

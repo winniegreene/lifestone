@@ -15,7 +15,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item><b>Check</b>: each fight-back kill and each fight-back's end reads the crossing so far (<see cref="ApproachCost.Measured"/>): the casts a kill, the net mana a kill since the run began (the bolts, the vitals guard's heals and the
 /// regeneration all in it), the kills a metre of the run gained toward the entry's front, after the fight's own seed kills (<see cref="LadderVitalsPolicy.SeedKills"/>). One line each.</item>
 /// <item><b>Act</b>: when the rest of the run at that rate would take more mana than she holds over the way out's reserve, she will not reach the portal above it: the retreat is due now (<c>why=approach-abandoned</c>, the leg's
-/// Lifestone Recall, <see cref="Retreat"/>), before the mana line forces it, and the crossing is given up for the rest of the run by name (<see cref="JourneyFacts.AbandonApproach"/>): the ladder's next way out holds the rung
+/// Lifestone Recall, <see cref="Retreat"/>), before the mana line forces it, and the crossing is given up for one buff cycle by name (<see cref="JourneyFacts.AbandonApproach"/>): the ladder's next way out holds the rung
 /// <c>approach-abandoned:&lt;rung&gt;</c> and she hunts the previous rung's ground; the same crossing is never tried again in the run.</item>
 /// <item><b>Check after</b>: the retreat's own (present in the home lifestone's landblock; <c>retreat:run:recall</c>), and the next way out's line names the hold.</item>
 /// <item><b>M6 14 walk dance</b> (the owner, 2026-11-15; live <c>ladder22</c> 01:54:50 UTC: the Armory's crossing given up at 200 mana, "7.2 kills, 232 mana, against 136 over the reserve", with the dance learned): each measure reads the
@@ -88,16 +88,16 @@ internal abstract partial class TravelLeg
             return;
         }
 
-        var reserve = ReserveLine(out var reserveWhy);
+        var reserve = ReserveLine(out var reserveWhy)?.Line ?? 0u; // no mana reserve (the owner's ruling of 2026-11-24): the crossing is paid down to her last mana
         var metres = S.State.Self.Position is { } body ? MetresBetween(body, new CellFrame(frontCell, new AcFrame(frontAt, Quaternion.Identity))) : double.NaN;
-        if (ManaNow() is not { } mana || double.IsNaN(metres) || reserve is not { } line)
+        if (ManaNow() is not { } mana || double.IsNaN(metres))
         {
             Log($"crossing: {ground.Key}'s approach is not measured on this run (mana {(ManaNow() is { } m ? m.ToString(CultureInfo.InvariantCulture) : "unread")}, metres to the front {(double.IsNaN(metres) ? "unread" : metres.ToString("0", CultureInfo.InvariantCulture))}, reserve {reserveWhy}) (M6 14 approach cost, rule 2)");
             return;
         }
 
         var prior = ApproachCost.CreaturesPerMetre(ground.Approach) ?? double.NaN;
-        _crossing = new CrossingWatch(ground.Key, frontCell, frontAt, mana, metres, line.Line, reserveWhy, prior);
+        _crossing = new CrossingWatch(ground.Key, frontCell, frontAt, mana, metres, reserve, reserveWhy, prior);
         var priorWhy = double.IsNaN(prior) ? "the approach's facts give no rate: the measured rate alone" : string.Create(CultureInfo.InvariantCulture, $"the approach's facts' {prior * 100:0.##} creatures a 100 m ({prior * metres:0.#} over the run) are blended with the kills measured");
         Log(string.Create(CultureInfo.InvariantCulture, $"crossing: {ground.Key}'s approach is measured from here: mana {mana}, {metres:0} m to the front, the way out's reserve {reserveWhy}; after {SeedKills} kills a projection that ends under the reserve recalls her; {priorWhy} (M6 14 approach cost, rule 2)"));
     }
@@ -124,7 +124,7 @@ internal abstract partial class TravelLeg
     }
 
     /// <summary>
-    /// The crossing's check (rule 2): the measured answer, logged when its numbers change; when she will not reach the portal above the reserve, the crossing is given up for the run (<see cref="JourneyFacts.AbandonApproach"/>) and the why
+    /// The crossing's check (rule 2): the measured answer, logged when its numbers change; when she will not reach the portal above the reserve, the crossing is given up for one buff cycle (<see cref="JourneyFacts.AbandonApproach"/>) and the why
     /// is returned for the retreat; else null.
     /// </summary>
     private string? CrossingGivenUp()

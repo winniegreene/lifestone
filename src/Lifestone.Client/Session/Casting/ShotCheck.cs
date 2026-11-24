@@ -39,6 +39,25 @@ public interface IShotCheck
     /// <param name="spellId">The bolt's spell.</param>
     /// <param name="target">The target's guid.</param>
     ShotVerdict Check(IGameSessionView session, uint spellId, uint target);
+
+    /// <summary>
+    /// M6 live packs (the owner, 2026-11-22: the maps' two rules worked out as she plays): the reach rule's world (<see cref="Grounds.Maps.PackReach"/>) on the player's own physics world with her body as it is now, or null when there is
+    /// none yet (no physics world, or her Setup unknown); the default: none.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    Grounds.Maps.IReachWorld? ReachWorld(IGameSessionView session) => null;
+
+    /// <summary>
+    /// The outdoor ground <paramref name="offset"/> metres from <paramref name="near"/> (x and y): its outdoor cell and the terrain's height there, or null when <paramref name="near"/> is not outdoors, the point is off the map or its
+    /// landblock is not attached. The skirmish's step for a line probes its spots with it (<c>Skirmish.Line.cs</c>). The default: none.
+    /// </summary>
+    /// <param name="near">Where the probe starts (her feet).</param>
+    /// <param name="offset">The step, in metres.</param>
+    CellFrame? GroundAt(in CellFrame near, Vector2 offset) => null;
+
+    /// <summary>The body sizes of <paramref name="o"/> from its Setup and scale (the trade window's 5 m cylinder range), or null when unknown; the default: unknown.</summary>
+    /// <param name="o">The object.</param>
+    ShotBody? Body(WorldObject o) => null;
 }
 
 /// <summary>The sizes of a body that a bolt's launch reads.</summary>
@@ -185,7 +204,7 @@ public sealed class PhysicsShotCheck : IShotCheck
 
         if (BoltOf(spellId) is not { } bolt)
         {
-            return new ShotVerdict(ShotAnswer.NotChecked, string.Create(CultureInfo.InvariantCulture, $"TODO(m6-shot-no-setup): spell {spellId} has no projectile Setup in the world extract"));
+            return new ShotVerdict(ShotAnswer.NotChecked, string.Create(CultureInfo.InvariantCulture, $"TODO(m6-shot-no-setup): spell {spellId} launches no projectile weenie the world extract holds, or its Setup has no sphere in the dats"));
         }
 
         var gap = BoltLaunch.CylinderDistance(in caster, in me, in at, in it);
@@ -228,6 +247,89 @@ public sealed class PhysicsShotCheck : IShotCheck
         };
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// One world picture (the owner, 2026-11-12): the sweeps run on the world the client walks and shoots in, the creatures where the client draws them (the caller's frames); a kind's body is the bestiary's Setup at its scale (the maps'
+    /// own, <see cref="Grounds.Maps.PackReach.BodyOf"/>), and a ranged kind's line is the widest bolt's (<see cref="Grounds.Maps.DatSpotWorld.WidestBolt"/>).
+    /// </remarks>
+    public Grounds.Maps.IReachWorld? ReachWorld(IGameSessionView session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (_world() is not { } world || !session.State.Objects.TryGet(session.State.Self.Guid, out var self) || BodyOf(self) is not { } me)
+        {
+            return null;
+        }
+
+        _reach ??= new LiveReach(this);
+        _reach.Set(world, me);
+        return _reach;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>As <see cref="Movement.Routes.BuildingRoutes.OutdoorPoint"/>, without the throw: retail's <c>LandDefs::adjust_to_outside</c> for the cell, the terrain polygon's plane for the height.</remarks>
+    public CellFrame? GroundAt(in CellFrame near, Vector2 offset)
+    {
+        if (!LandDefs.IsOutdoorCell(near.CellId) || _world() is not { } world)
+        {
+            return null;
+        }
+
+        var cellId = near.CellId;
+        var origin = near.Frame.Origin + new Vector3(offset.X, offset.Y, 0f);
+        if (!LandDefs.AdjustToOutside(ref cellId, ref origin) || world.GetCell(cellId) is not PhysLandCell land || land.FindTerrainPoly(origin) is not { } terrain)
+        {
+            return null;
+        }
+
+        var plane = terrain.Plane;
+        origin.Z = -((plane.Normal.X * origin.X) + (plane.Normal.Y * origin.Y) + plane.D) / plane.Normal.Z;
+        return new CellFrame(cellId, near.Frame with { Origin = origin });
+    }
+
+    private LiveReach? _reach;
+    private readonly Dictionary<uint, ShotBody?> _kinds = [];
+    private BoltBody? _widest;
+    private bool _widestRead;
+
+    private ShotBody? KindBody(uint wcid)
+    {
+        if (!_kinds.TryGetValue(wcid, out var body))
+        {
+            body = Grounds.Maps.PackReach.BodyOf(_dats, _geometry, wcid);
+            _kinds[wcid] = body;
+        }
+
+        return body;
+    }
+
+    private BoltBody? Widest()
+    {
+        if (!_widestRead)
+        {
+            (_widest, _widestRead) = (Grounds.Maps.DatSpotWorld.WidestBolt(_dats, _geometry), true);
+        }
+
+        return _widest;
+    }
+
+    /// <summary>The reach rule's world over the live physics world (<see cref="ReachWorld"/>): one instance a check, set again at each ask.</summary>
+    private sealed class LiveReach(PhysicsShotCheck owner) : Grounds.Maps.IReachWorld
+    {
+        private PhysicsWorld? _world;
+
+        public ShotBody Player { get; private set; }
+
+        public void Set(PhysicsWorld world, ShotBody me) => (_world, Player) = (world, me);
+
+        public bool Chases(in CellFrame from, in CellFrame to, uint wcid) => Grounds.Maps.PackReach.Sweep(_world!, in from, owner.KindBody(wcid), in to, Player);
+
+        public bool Clear(in CellFrame caster, in CellFrame target, uint wcid) =>
+            owner.KindBody(wcid) is { } it && owner.Widest() is { } bolt && Sweep(_world!, in caster, Player, in target, in it, in bolt).Answer == ShotAnswer.Clear;
+    }
+
+    /// <inheritdoc/>
+    public ShotBody? Body(WorldObject o) => BodyOf(o);
+
     private ShotBody? BodyOf(WorldObject o)
     {
         if (o.Physics.SetupId is not { } setupId)
@@ -241,9 +343,7 @@ public sealed class PhysicsShotCheck : IShotCheck
             return known;
         }
 
-        ShotBody? body = PhysicsSetup.Load(_dats, setupId, _geometry) is { } setup
-            ? new ShotBody(setup.Height * scale, (setup.HasPhysicsBsp ? 0f : setup.CylSpheres.Count > 0 ? setup.CylSpheres[0].Radius : setup.Spheres.Count > 0 ? setup.Spheres[0].Radius : 0f) * scale, setup.Radius * scale)
-            : null;
+        ShotBody? body = PhysicsSetup.Load(_dats, setupId, _geometry) is { } setup ? BodyOf(setup, scale) : null;
         _bodies[(setupId, scale)] = body;
         return body;
     }
@@ -255,16 +355,36 @@ public sealed class PhysicsShotCheck : IShotCheck
             return known;
         }
 
-        BoltBody? bolt = null;
-        if (AceWorldExtract.Load().ProjectilesBySpell.TryGetValue(spellId, out var entry) && PhysicsSetup.Load(_dats, entry.SetupId, _geometry) is { Spheres.Count: > 0 } setup)
-        {
-            var scale = entry.DefaultScale ?? 1f;
-            var first = setup.Spheres[0];
-            bolt = new BoltBody(new PhysSphere(first.Center * scale, first.Radius * scale), setup.Height * scale);
-        }
-
+        // M6 (docs/session.md section 150, m6-shot-no-setup): the spell's weenie, not a showcase row of the spell: ACE launches spell.Wcid (WorldObject_Magic.cs 1774 @95ef426d), and the extract's 13 rows left Flame Bolt III to V and
+        // Ilservian's Flame unchecked (runs 5, 6, 10 and 11: 673 to 2,513 NotChecked a run).
+        var bolt = BoltOf(_dats, _geometry, spellId);
         _bolts[spellId] = bolt;
         return bolt;
+    }
+
+    /// <summary>A body's sizes from its Setup at <paramref name="scale"/> (<c>PhysicsObj.GetHeight</c>, <c>GetPhysicsRadius</c>, <c>GetRadius</c>); M7 maps reads it for her and the creatures.</summary>
+    /// <param name="setup">The Setup.</param>
+    /// <param name="scale">The object's scale.</param>
+    public static ShotBody BodyOf(PhysicsSetup setup, float scale)
+    {
+        ArgumentNullException.ThrowIfNull(setup);
+        return new ShotBody(setup.Height * scale, (setup.HasPhysicsBsp ? 0f : setup.CylSpheres.Count > 0 ? setup.CylSpheres[0].Radius : setup.Spheres.Count > 0 ? setup.Spheres[0].Radius : 0f) * scale, setup.Radius * scale);
+    }
+
+    /// <summary>A spell's bolt from the world extract's projectile and its Setup (<c>WorldObject.GetProjectileRadius</c>: the first sphere times the scale), or null for a spell with none; M7 maps reads it for the bolt lines.</summary>
+    /// <param name="dats">The dats.</param>
+    /// <param name="geometry">The geometry library over them.</param>
+    /// <param name="spellId">The spell.</param>
+    public static BoltBody? BoltOf(DatSet dats, PhysicsGeometryLibrary geometry, uint spellId)
+    {
+        if (!AceWorldExtract.Load().TryGetSpellProjectile(spellId, out var entry) || PhysicsSetup.Load(dats, entry.SetupId, geometry) is not { Spheres.Count: > 0 } setup)
+        {
+            return null;
+        }
+
+        var scale = entry.DefaultScale ?? 1f;
+        var first = setup.Spheres[0];
+        return new BoltBody(new PhysSphere(first.Center * scale, first.Radius * scale), setup.Height * scale);
     }
 }
 
@@ -363,6 +483,10 @@ public sealed class ShotLedger(Action<string> log)
         log(string.Create(CultureInfo.InvariantCulture, $"shot check: {verdict.Answer} at 0x{target:X8} ({name}), spell {spellId}: {verdict.Why} (shots_blocked {ShotsBlocked})"));
         return verdict;
     }
+
+    /// <summary>True when the last check asked called the shot at <paramref name="target"/> clear (and no disagreement has been counted on it since).</summary>
+    /// <param name="target">The target's guid.</param>
+    public bool CalledClear(uint target) => target != 0 && _calledClear == target;
 
     /// <summary>Counts a disagreement when the check called this shot clear, once a shot.</summary>
     /// <param name="target">The target's guid.</param>

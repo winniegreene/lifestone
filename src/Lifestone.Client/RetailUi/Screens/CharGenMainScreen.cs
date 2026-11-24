@@ -43,8 +43,9 @@ namespace Lifestone.Client.RetailUi.Screens;
 /// until the player arrives (<see cref="Update"/>).
 /// </para>
 /// <para>
-/// <b>Not built yet.</b> The Help button and key open a "Not in Lifestone M2" dialog (retail opens its help), which logs a TODO. A page whose 3D character
-/// view the host gave no data for says so on screen through <see cref="PlaceholderNote"/>.
+/// <b>Help.</b> The Help button has no case of its own (<c>gmCharGenMainUI::ListenToElementMessage</c>, 11.6096 0x004EA0E0): its click action (property 0x12) is 123, which reaches
+/// <see cref="ListenToGlobalMessage"/> as the Help key does, and both open <see cref="RetailHelp"/>'s placeholder message (retail's help is the Keystone plug-in, not game data). A page whose 3D
+/// character view the host gave no data for says so on screen through <see cref="PlaceholderNote"/>.
 /// </para>
 /// </remarks>
 public sealed class CharGenMainScreen : UiLoginScreen, IUiGlobalListener, IUiPlaceholderScreen
@@ -109,7 +110,6 @@ public sealed class CharGenMainScreen : UiLoginScreen, IUiGlobalListener, IUiPla
     private uint _exitContext;
     private uint _randomizeContext;
     private uint _throneContext;
-    private uint _helpContext;
     private string? _note;
 
     /// <summary>Character creation over <paramref name="context"/>: a random character, the pages made and the heritage page shown.</summary>
@@ -118,6 +118,7 @@ public sealed class CharGenMainScreen : UiLoginScreen, IUiGlobalListener, IUiPla
     {
         _setup = context.CharGen ?? throw new ArgumentException("character creation needs the CharGen setup of the context", nameof(context));
         _dice = _setup.NewRandom();
+        Help = new RetailHelp(Manager);
         Manager.LogOnce(
             "chargen:11-6096-assumptions",
             LogSeverity.Warning,
@@ -179,6 +180,9 @@ public sealed class CharGenMainScreen : UiLoginScreen, IUiGlobalListener, IUiPla
 
     /// <summary>The character being made (retail's <c>CharGenState</c> of the player system).</summary>
     public CharGenState State { get; }
+
+    /// <summary>The Help button's and key's answer (<see cref="RetailHelp"/>).</summary>
+    public RetailHelp Help { get; }
 
     /// <summary>The CharGen data the character is made from.</summary>
     public CharGenCatalog Catalog => _setup.Catalog;
@@ -385,9 +389,6 @@ public sealed class CharGenMainScreen : UiLoginScreen, IUiGlobalListener, IUiPla
                 break;
             case FinishButtonId when Progress == CharGenPageId.Summary:
                 DoFinish(true);
-                break;
-            case HelpButtonId:
-                MakeHelpDialog();
                 break;
             default:
                 if (CharGenRules.HeritageOfButton(id) is { } heritage)
@@ -726,20 +727,8 @@ public sealed class CharGenMainScreen : UiLoginScreen, IUiGlobalListener, IUiPla
         return _errorContext != 0;
     }
 
-    /// <summary>
-    /// The Help button and key: retail opens its help (<c>KeyStone::OpenHelp</c>, from the global message for action 123; the button's own path is not in
-    /// the decompile read), which M2 does not build, so a "Not in Lifestone M2" dialog says so (a placeholder, logged).
-    /// </summary>
-    private void MakeHelpDialog()
-    {
-        if (_helpContext != 0 && Manager.Dialogs.Find(_helpContext) is not null)
-        {
-            return;
-        }
-
-        Manager.LogOnce("chargen:help", LogSeverity.Warning, "TODO(retailui-chargen-help): the Help button and key open retail's help (KeyStone::OpenHelp), which M2 does not build; a 'not in M2' dialog stands in (placeholder)");
-        _helpContext = NotInM2.Show(Manager.Dialogs, Log, "Help");
-    }
+    /// <summary>The Help button and key (action 123, <c>gmCharGenMainUI::ListenToGlobalMessage</c> 0x004E9C90 to <c>KeyStone::OpenHelp</c>): the help's placeholder message.</summary>
+    private void MakeHelpDialog() => Help.Open();
 
     private T? PageOf<T>(CharGenPageId id)
         where T : CharGenPage => _pages.GetValueOrDefault(id) as T;
@@ -759,11 +748,12 @@ public sealed class CharGenMainScreen : UiLoginScreen, IUiGlobalListener, IUiPla
             page.Dispose();
         }
 
-        foreach (var context in new[] { _exitContext, _randomizeContext, _throneContext, _helpContext, _creditContext, _errorContext, _noNameContext })
+        foreach (var context in new[] { _exitContext, _randomizeContext, _throneContext, _creditContext, _errorContext, _noNameContext })
         {
             Manager.Dialogs.CloseDialog(context);
         }
 
-        _exitContext = _randomizeContext = _throneContext = _helpContext = _creditContext = _errorContext = _noNameContext = 0;
+        Help.Close();
+        _exitContext = _randomizeContext = _throneContext = _creditContext = _errorContext = _noNameContext = 0;
     }
 }

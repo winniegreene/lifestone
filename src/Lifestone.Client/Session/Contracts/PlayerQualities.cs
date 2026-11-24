@@ -34,10 +34,16 @@ public sealed class PlayerQualities
     public uint CharacterOptions1 => (_serverOptions1 & ~_overrideMask1) | (_overrideValue1 & _overrideMask1);
 
     /// <summary>
-    /// The character's second option word (the PlayerDescription's second options word; 0 until the description arrives) with the player's session-local changes applied. The options panel
-    /// (docs/retail-ui.md section 21.8) changes both words for the session only (D42), through <c>IActionApi.SetSessionOption</c>.
+    /// The character's second option word (the PlayerDescription's second options word; 0 until the description arrives) with the player's session-local changes applied: the options the
+    /// retail UI set that wait for the next 0x01A1 (docs/retail-ui.md section 21.8, <c>IActionApi.SetSessionOption</c>).
     /// </summary>
     public uint CharacterOptions2 => (_serverOptions2 & ~_overrideMask2) | (_overrideValue2 & _overrideMask2);
+
+    /// <summary>The first option word as the server holds it, without the session-local changes.</summary>
+    internal uint ServerOptions1 => _serverOptions1;
+
+    /// <summary>The second option word as the server holds it, without the session-local changes.</summary>
+    internal uint ServerOptions2 => _serverOptions2;
 
     /// <summary>The reducer stores the PlayerDescription's option words (the server's values; the session-local changes stay applied on top).</summary>
     internal void SetServerOptions(uint options1, uint options2)
@@ -62,6 +68,15 @@ public sealed class PlayerQualities
             _overrideMask2 |= mask;
             _overrideValue2 = value ? _overrideValue2 | mask : _overrideValue2 & ~mask;
         }
+    }
+
+    /// <summary>Drops the session-local changes the server's words now hold (a 0x01A1 carried them); a change that differs from them was made after the block was built and stays.</summary>
+    internal void DropSessionOptionsTheServerHolds()
+    {
+        _overrideMask1 &= _serverOptions1 ^ _overrideValue1;
+        _overrideValue1 &= _overrideMask1;
+        _overrideMask2 &= _serverOptions2 ^ _overrideValue2;
+        _overrideValue2 &= _overrideMask2;
     }
 
     /// <summary>Forgets the session-local option changes (the character left the world, or the session was reset).</summary>
@@ -299,6 +314,25 @@ public sealed class PlayerQualities
 
     /// <summary>An integer property (PropertyInt).</summary>
     public bool TryGetInt(uint key, out int value) => Ints.TryGetValue(key, out value);
+
+    /// <summary>
+    /// An integer property with the registry applied, as <c>CBaseQualities::InqInt</c> (11.6096 0x00590C20) reads it with <c>raw</c> 0 (<see cref="EnchantmentRules.EnchantInt"/>, over the installed
+    /// <see cref="EnchantmentRules.EnchantableFilter"/>); false, with 0, when the description lacks it.
+    /// </summary>
+    public bool TryGetEnchantedInt(uint key, out int value) => TryGetEnchantedInt(key, EnchantmentRules.EnchantableFilter, out value);
+
+    /// <summary>An integer property with the registry applied over <paramref name="filter"/> (see <see cref="EnchantmentRules.EnchantInt"/>); false, with 0, when the description lacks it.</summary>
+    public bool TryGetEnchantedInt(uint key, Lifestone.Data.Dat.QualityFilterData? filter, out int value)
+    {
+        if (!Ints.TryGetValue(key, out var raw))
+        {
+            value = 0;
+            return false;
+        }
+
+        value = EnchantmentRules.EnchantInt(_effective, key, raw, filter);
+        return true;
+    }
 
     /// <summary>A 64-bit integer property (PropertyInt64).</summary>
     public bool TryGetInt64(uint key, out long value) => Int64s.TryGetValue(key, out value);

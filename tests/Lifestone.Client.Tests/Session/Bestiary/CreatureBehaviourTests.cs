@@ -217,7 +217,7 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
         // read of them; the proof that the old values stand is the loop above.
         var fields = new Regex(
             @"\.Awareness\.(Table\w+|Tolerance|TargetingTactic|FriendType|FoeType)\b|TableRunSkill\b|TableVisualMetres\b|TableAuralMetres\b|\.Reward\.Xp\b|\.Body\.CreatureType\b|CreatureBody\b"
-            + @"|Bestiary\.Find\([^)]*\)[!?]*\.(Body|Reward)\b|\.Vitals\.(MaxStamina|MaxMana|HealthRate|StaminaRate|ManaRate|UsesMana|HeartbeatSeconds|HealthPerSecond|StaminaPerSecond|ManaPerSecond)\b|\.Defence\.ManaDrainResist\b|CreatureBehaviour(Row)?\b",
+            + @"|Bestiary\.Find\([^)]*\)[!?]*\.(Body|Reward)\b|\.Vitals\.(MaxMana|HealthRate|StaminaRate|ManaRate|UsesMana|HeartbeatSeconds|HealthPerSecond|StaminaPerSecond|ManaPerSecond)\b|\.Defence\.ManaDrainResist\b|CreatureBehaviour(Row)?\b",
             RegexOptions.CultureInvariant);
         string[] own = ["src/Lifestone.Client/Session/Bestiary/Bestiary.cs", "src/Lifestone.Client/Session/Bestiary/CreatureCapabilities.cs", "src/Lifestone.Client/Session/Grounds/CreatureBehaviour.cs"];
         var readers = CheckoutFiles.CSharpUnder("src/")
@@ -246,6 +246,15 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
             .Where(path => CheckoutFiles.Lines(CheckoutFiles.ReadText(path)).Any(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && staminaResist.IsMatch(line)))
             .ToList();
         Assert.Equal(["src/Lifestone.Client/Session/Vitals/DrainResist.cs"], staminaReaders);
+
+        // M6 sprint (docs/session.md section 190), the pattern narrowed for a third value: a kind's maximum stamina is read outside the facade by the fight's one stamina read alone (FightScenario.StaminaOf and
+        // KindFullStaminaOf: a creature no appraisal told stands at its kind's full stamina less her drains; the policy's fresh target is the same). Nothing else reads it.
+        var maxStamina = new Regex(@"\.Vitals\.MaxStamina\b", RegexOptions.CultureInvariant);
+        var maxStaminaReaders = CheckoutFiles.CSharpUnder("src/")
+            .Where(path => !own.Contains(path))
+            .Where(path => CheckoutFiles.Lines(CheckoutFiles.ReadText(path)).Any(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && maxStamina.IsMatch(line)))
+            .ToList();
+        Assert.Equal(["src/Lifestone.Client/Session/Scenarios/FightScenario.ManaLoop.cs"], maxStaminaReaders);
     }
 
     /// <summary>

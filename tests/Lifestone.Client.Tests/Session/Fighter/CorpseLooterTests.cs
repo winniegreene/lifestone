@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Net.Messages;
@@ -755,6 +756,15 @@ public sealed class CorpseLooterTests
 
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
 
+        // M6 sprint (m6-loot-close-after-pickup): the closers' read of a pick-up in flight allocates nothing either
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++)
+        {
+            _ = PickUpGate.From(r.R.Api, r.R.H.State, Corpse);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
         // and with the move settled, the pass over a view with an unresolved entry (the context, the set, the entries) allocates nothing either
         r.Put(A);
         r.Drive(looter, 0.3);
@@ -770,5 +780,119 @@ public sealed class CorpseLooterTests
         }
 
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    /// <summary>
+    /// M6 sprint (m6-loot-close-after-pickup; run 12, 2026-11-21 20:06:15.333 to 16.814 UTC: a close of the corpse 31 ms before ACE ran a pick-up from it, which ACE then answered "Source item not found!"): the read every closer of a
+    /// ground container makes first. It names an unanswered pick-up of an item the open container shows, queued or sent, and nothing else.
+    /// </summary>
+    [Fact]
+    public void The_pick_up_gate_names_only_an_unanswered_pick_up_of_an_item_the_open_container_shows_M6_sprint()
+    {
+        var r = new Rig();
+        r.Open([Rig.Thing(A), Rig.Thing(B)]);
+        Assert.Equal(0u, PickUpGate.From(r.R.Api, r.R.H.State, Corpse)); // nothing asked yet
+
+        var looter = r.Looter();
+        Assert.Equal(LootStatus.Running, r.Step(looter));
+        r.R.Tick();
+        Assert.Equal([A], r.SentGuids);
+        Assert.Equal(A, r.R.Api.PickUpUnanswered);
+        Assert.Equal(A, PickUpGate.From(r.R.Api, r.R.H.State, Corpse)); // sent, unanswered, and the view shows it
+        Assert.Equal(0u, PickUpGate.From(r.R.Api, r.R.H.State, 0x80000999)); // not the container she views
+
+        r.Put(A);
+        r.R.Tick();
+        Assert.Equal(0u, PickUpGate.From(r.R.Api, r.R.H.State, Corpse)); // answered
+        r.Step(looter);
+        r.R.Tick();
+        Assert.Equal(B, PickUpGate.From(r.R.Api, r.R.H.State, Corpse)); // B is queued behind A's chain in the Inventory lane: asked and not answered, so it counts too
+    }
+
+    /// <summary>
+    /// M6 sprint (m6-loot-close-after-pickup; run 12, 2026-11-21 UTC: pick-up #5358 was asked at 20:06:15.333, 3 ms after #5357's answer and so inside the Inventory lane's hold for #5357's chain; the corpse was put off and closed at
+    /// 15.982 and the pick-up went out after it, into a closed corpse): an abandoned loop's pick-up still waiting its turn is withdrawn, so nothing more reaches ACE, as the abandon promises; one already sent is left to land.
+    /// </summary>
+    [Fact]
+    public void An_abandoned_loops_pick_up_still_waiting_in_the_lane_is_withdrawn_and_never_sent_M6_sprint()
+    {
+        var r = new Rig();
+        r.Open([Rig.Thing(A), Rig.Thing(B)]);
+        var looter = r.Looter();
+        r.Step(looter);
+        r.R.Tick();
+        Assert.False(looter.WithdrawQueued(r.R.Api, "the corpse is closed")); // the loop runs: nothing is withdrawn
+        r.Put(A);
+        r.R.Tick();
+        r.Step(looter);
+        r.R.Tick();
+        Assert.Equal([A], r.SentGuids); // B is asked and waits behind A's chain
+        Assert.True(looter.PickUpUnanswered);
+
+        looter.Abandon("fight-moved-on");
+        Assert.True(looter.WithdrawQueued(r.R.Api, "the corpse is closed"));
+        Assert.False(looter.PickUpUnanswered);
+        Assert.False(looter.IsDraining);
+        Assert.Equal(1, looter.Withdrawn);
+        Assert.Single(r.Log.Lines, l => l.Contains($"loot: the pick-up of 0x{B:X8} was still waiting its turn in the Inventory lane at the abandon: withdrawn, nothing was sent (the corpse is closed; m6-loot-close-after-pickup)", StringComparison.Ordinal));
+        r.Drive(looter, Hold);
+        Assert.Equal([A], r.SentGuids); // never sent, after the hold either
+        Assert.Equal(0u, PickUpGate.From(r.R.Api, r.R.H.State, Corpse)); // nothing is left for a closer to wait on
+    }
+
+    /// <summary>
+    /// M6 sprint (m6-loot-close-after-pickup): the emergency's and the recall's preempt (<see cref="OpenContainerPreempt"/>) closes an open corpse first; with a pick-up from it unanswered, the close now waits for the answer (ACE holds
+    /// her busy for that chain anyway), then goes, and both ends of the wait are named.
+    /// </summary>
+    [Fact]
+    public void The_preempts_close_waits_for_a_pick_up_from_the_open_corpse_to_be_answered_M6_sprint()
+    {
+        var r = new Rig();
+        r.Open([Rig.Thing(A)]);
+        var looter = r.Looter();
+        r.Step(looter);
+        r.R.Tick();
+        Assert.Equal([A], r.SentGuids);
+        var preempt = new OpenContainerPreempt(r.R.Api, r.R.H.State, r.Log, "fight", "emergency");
+        int Closes() => r.R.H.Net.Of(FakeSendKind.NoLongerViewingContents).Count;
+
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.True(preempt.Step("the Health Tonic", r.Now)); // the drink waits behind the close, the close behind the pick-up
+            r.R.Tick(0.1);
+        }
+
+        Assert.Equal(0, Closes());
+        Assert.Equal(1, preempt.PickUpWaits);
+        Assert.Single(r.Log.Lines, l => l.Contains($"emergency: preempt: check before: the pick-up of 0x{A:X8} from the open 0x{Corpse:X8} is not answered yet: the close waits for its answer (up to 26 s), then the Health Tonic goes", StringComparison.Ordinal));
+
+        r.Put(A);
+        r.R.Tick();
+        r.Step(looter);
+        Assert.True(preempt.Step("the Health Tonic", r.Now)); // answered: the close goes now and is read after
+        r.R.Tick();
+        Assert.Equal(1, Closes());
+        Assert.Single(r.Log.Lines, l => l.Contains($"emergency: preempt: check after: the pick-up of 0x{A:X8} was answered ", StringComparison.Ordinal) && l.Contains("(it is in her pack): the close goes now (m6-loot-close-after-pickup)", StringComparison.Ordinal));
+        Assert.True(r.R.H.State.Self.Inventory.Find(A).Held);
+    }
+
+    /// <summary>M6 sprint (m6-loot-close-after-pickup): the wait is bounded: a pick-up never answered lets the close go after <see cref="CorpseLooter.DrainSeconds"/>, named.</summary>
+    [Fact]
+    public void The_preempts_wait_for_a_pick_up_is_bounded_by_the_drain_seconds_M6_sprint()
+    {
+        var r = new Rig();
+        r.Open([Rig.Thing(A)]);
+        var looter = r.Looter();
+        r.Step(looter);
+        r.R.Tick();
+        var preempt = new OpenContainerPreempt(r.R.Api, r.R.H.State, r.Log, "fight", "recall");
+        var start = r.Now;
+        while (preempt.Step("Lifestone Recall", r.Now) && r.R.H.Net.Of(FakeSendKind.NoLongerViewingContents).Count == 0 && r.Now - start < 40)
+        {
+            r.R.Tick(0.5);
+        }
+
+        Assert.Single(r.R.H.Net.Of(FakeSendKind.NoLongerViewingContents));
+        Assert.InRange(r.Now - start, ActionPolicy.PickUpSeconds, CorpseLooter.DrainSeconds + 0.5); // the pick-up's own timeout ends it first, or the bound
     }
 }

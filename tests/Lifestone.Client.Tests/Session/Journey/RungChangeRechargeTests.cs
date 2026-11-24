@@ -12,7 +12,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// <summary>
 /// M6 14 entry recharge (live 2026-11-13 19:34 to 19:36 UTC, cache/m6/14/live/ladder1/step3-levelup.log: the climber at level 51 reached the Tusker Barracks' entry front at mana 81 of 362 and stamina 210 of 252 after a fight on the island;
 /// the recharge stood still waiting for 90% of the stamina, a Tusker Guard hit her for 2, and the rung change failed <c>enter-recharge:not-full</c>). The rung change over the stand-in ACE (<see cref="RungRig"/>, the scripted caster answering
-/// her presses and drinks): the recharge goes by the vitals policy (<see cref="RechargeRule"/>), an attack is fought back and the recharge runs again up to <see cref="RungChangeStation.MaxRechargeFightBacks"/> times, and a hop into a
+/// her presses and drinks): the recharge goes by its rule (<see cref="RechargeRule"/>: a spell, a drink or going on, never a rest), an attack is fought back and the recharge runs again up to <see cref="RungChangeStation.MaxRechargeFightBacks"/> times, and a hop into a
 /// ground's hostile approach is topped up for where nothing stands in reach. The ground is the Temple 40+ re-keyed as the Barracks (<c>RungChangeTests</c>' stand-in shape: no town stock), with the Barracks' own entry, fight section and
 /// approach facts.
 /// </summary>
@@ -103,7 +103,9 @@ public sealed class RungChangeRechargeTests
         Assert.Contains(t.Lines("rung_change_leg: "), l => l.Contains("kind=enter ", StringComparison.Ordinal) && l.Contains("ok=yes fought_back=1", StringComparison.Ordinal));
         Assert.True(First(t, "use:" + Hex(ground.Entry!.Guid)) > First(t, "press:"), string.Join(" ", t.Events));
         Assert.Contains(t.Lines("enter_check: after: "), l => l.EndsWith("she enters", StringComparison.Ordinal));
-        Assert.True(((IStationWorking)run).WorkedAt > 60, "the bars' last rise, read by the autopilot's watchdog as the state's progress"); // the stamina still rose a minute into the recharge
+        Assert.NotNull(((IStationWorking)run).WorkedAt); // the bars' rises, read by the autopilot's watchdog as the state's progress
+        Assert.Empty(t.Lines("enter_recharge: stretch:")); // she never sits or lies down to recharge (the owner, 2026-11-23)
+        Assert.DoesNotContain(t.Lines("enter_recharge: recharge policy: "), l => l.Contains(" rest", StringComparison.Ordinal));
     }
 
     /// <summary>The bound: attacked again after three fight-backs, the recharge fails the entry by name (<c>enter-recharge:attacked</c>), never by a health fall; she never uses the entry.</summary>
@@ -145,7 +147,8 @@ public sealed class RungChangeRechargeTests
         Assert.Contains(t.Lines("top_up_check: before hub-barracks: mana "), l => l.Contains(" of 426, stamina ", StringComparison.Ordinal) && l.EndsWith("the recharge first, by the vitals policy", StringComparison.Ordinal));
         Assert.True(First(t, "press:") >= 0 && First(t, "press:") < First(t, "use:" + Hex(Routes.Edge("hub-barracks").Guid)), string.Join(" ", t.Events));
         Assert.Contains(t.Lines("top_up_check: after: "), l => l.EndsWith("she hops", StringComparison.Ordinal));
-        Assert.Contains(t.Lines("enter_check: before entry:tusker-barracks: "), l => l.EndsWith("she enters", StringComparison.Ordinal)); // she arrived topped up
+        Assert.Empty(t.Lines("top_up: stretch:")); // the stamina the presses took is not waited for: her book holds no Revitalize Self and her pack no Stamina Potion, so she goes on
+        Assert.Contains(t.Lines("enter_check: "), l => l.EndsWith("she enters", StringComparison.Ordinal));
     }
 
     /// <summary>A creature in reach where she stands before the hostile hop makes it no safe place: said by name, no top-up there, and the hop goes on.</summary>

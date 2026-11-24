@@ -141,7 +141,8 @@ public sealed partial class ResupplyStationTests
         // An Oil of Rendering (no value, no rule needs it) and a mana stone of no value she has not appraised (the kit keeps a stone it has not read). Before this slice the junk pass asked the table alone, whose
         // no-value row stands before its mana stone row, and dropped both; the verdict's own row for the kit's stones stands first.
         var home = new Home(Den, 1_000);
-        var oil = home.Own("Oil of Rendering", 12711, MiscType, 0);
+        var oil = home.Own("Broken Trinket", 9_032, MiscType, 0); // M6 sprint (m6-drop-refused): the Oil of Rendering is the academy oil's own keep now; a junk item of no value, appraised, takes its place
+        Appraise(home, oil);
         var stone = home.Own("Greater Mana Stone", 2436, 0x80000, 0);
         home.Own("Black Garnet", 2394, 0x800, 373); // something to sell: a trip with no walk ends before its junk pass
         var state = home.Vendor.State;
@@ -153,7 +154,7 @@ public sealed partial class ResupplyStationTests
         Assert.False(state.Self.Inventory.Contains(oil));
         Assert.True(state.Self.Inventory.Contains(stone));
         Assert.Equal(1, run.JunkDropped);
-        Assert.True(home.Logged("pack rule value-zero-drop: drop 'Oil of Rendering'"));
+        Assert.True(home.Logged("pack rule value-zero-drop: drop 'Broken Trinket'"));
         Assert.False(home.Logged("drop 'Greater Mana Stone'"));
         Assert.Equal(1, home.Lines.Count(l => l.Contains("pack rule mana-stones (ManaStones): keep 'Greater Mana Stone'", StringComparison.Ordinal))); // named once a trip by the row that decided
         Assert.Contains("junk_dropped=1", run.VerdictFields(), StringComparison.Ordinal);

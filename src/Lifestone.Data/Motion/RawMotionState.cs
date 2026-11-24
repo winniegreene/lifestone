@@ -80,6 +80,24 @@ public sealed partial class RawMotionState
         TurnSpeed = 1f;
     }
 
+    /// <summary>Makes this state equal to <paramref name="source"/>, keeping its own <see cref="Actions"/> list.</summary>
+    public void CopyStateFrom(RawMotionState source)
+    {
+        CurrentHoldKey = source.CurrentHoldKey;
+        CurrentStyle = source.CurrentStyle;
+        ForwardCommand = source.ForwardCommand;
+        ForwardHoldKey = source.ForwardHoldKey;
+        ForwardSpeed = source.ForwardSpeed;
+        SideStepCommand = source.SideStepCommand;
+        SideStepHoldKey = source.SideStepHoldKey;
+        SideStepSpeed = source.SideStepSpeed;
+        TurnCommand = source.TurnCommand;
+        TurnHoldKey = source.TurnHoldKey;
+        TurnSpeed = source.TurnSpeed;
+        Actions.Clear();
+        Actions.AddRange(source.Actions);
+    }
+
     /// <summary>An independent copy: the same values and a new <see cref="Actions"/> list with the same entries.</summary>
     public RawMotionState Clone()
     {

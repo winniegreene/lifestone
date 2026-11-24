@@ -72,19 +72,21 @@ public sealed class FcaRecallBusyTests
         Assert.True(t.Recall.Begin(t.Now));
         Assert.NotNull(t.R.Api.BusyReason);
 
-        // The pickup is in flight for 2 s: no cast leaves. M6 14: the corpse's open view is closed first (the way out goes before the loot), then the wait.
+        // The pickup is in flight for 2 s: no cast leaves. M6 14: the corpse's open view is closed first (the way out goes before the loot); M6 sprint (m6-loot-close-after-pickup, run 12 2026-11-21 20:06:16.814 UTC): not while a pick-up
+        // from it is unanswered, which ACE would then answer "Source item not found!": the close waits for the pick-up's answer (ACE holds her busy for its chain anyway).
         FramesFor(t, 2.0, ref closes);
         Assert.Equal(0, t.Casts);
         Assert.Equal(RecallStatus.Running, t.Recall.Status);
-        Assert.Equal(1, t.Recall.PreemptCloses);
-        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("recall:busy-wait: the player is busy (an item move is in flight)", StringComparison.Ordinal));
+        Assert.Equal(0, t.Recall.PreemptCloses);
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains($"recall: preempt: check before: the pick-up of 0x{CorpseItem:X8} from the open 0x{Corpse:X8} is not answered yet: the close waits for its answer (up to {RecallHome.BusyWaitSeconds:0} s)", StringComparison.Ordinal));
 
-        // Confirmed with its return stance: the Inventory lane holds the chain (1.35 s from a corpse, plus the 0.1 s margin); still no cast.
+        // Confirmed with its return stance: the close goes now; the Inventory lane holds the chain (1.35 s from a corpse, plus the 0.1 s margin); still no cast.
         ConfirmPickUp(t);
         t.Frame(0.05);
         Assert.Equal(ActionOutcomeKind.Confirmed, pick.Outcome!.Value.Kind);
         var confirmedAt = t.Now;
         FramesFor(t, 1.2, ref closes);
+        Assert.Equal(1, t.Recall.PreemptCloses); // after the pick-up landed
         Assert.Equal(0, t.Casts);
         Assert.Contains("Inventory lane holds a move's chain", t.R.Api.BusyReason, StringComparison.Ordinal);
 

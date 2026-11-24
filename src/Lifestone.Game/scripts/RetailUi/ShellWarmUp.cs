@@ -52,9 +52,16 @@ internal sealed class ShellWarmUp
             RetailGlitches = real.RetailGlitches,
             ExamineIcon = real.ExamineIcon,
             ExamineSetDetails = real.ExamineSetDetails,
+            WheelZoom = real.WheelZoom,
+            RetailDragGhost = real.RetailDragGhost,
             Images = real.Images,
             EnumMaps = real.EnumMaps,
             EnumNames = real.EnumNames,
+            ItemMaps = real.ItemMaps,
+            GameplayOptions = real.GameplayOptions,
+            MapNotes = real.MapNotes,
+            TabooTable = real.TabooTable,
+            ChatPoses = real.ChatPoses,
             ViewportHost = new NoViewportHost(),
         };
         _manager = new UiElementManager(services, scale);

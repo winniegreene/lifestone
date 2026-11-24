@@ -19,6 +19,7 @@ public sealed partial class PlayChecks
     private const uint BuffSpellId = 2; // Strength Self I
     private const uint FizzleSpellId = 4325; // Incantation of Strength Self, power 400: above the stand-in's magic skill plus 50
     private const uint PlaceholderWandWcid = 1_000_001; // a placeholder weenie of the stand-in, not a retail wcid (TODO(m3-standin-weenies))
+    private static readonly StandInItemKind PlaceholderWandKind = new("Placeholder wand (stand-in)", null);
 
     private async Task ActionChecksAsync(IGameSessionView session)
     {
@@ -67,7 +68,7 @@ public sealed partial class PlayChecks
             tableReady = await Task.WhenAny(loading, Task.Delay(TimeSpan.FromSeconds(30))) == loading && hosted.SpellTableReady;
         }
 
-        Visit.Items = new Dictionary<uint, StandInItemKind> { [StandInItemKind.PyrealWcid] = new("Pyreal", 25_000), [PlaceholderWandWcid] = new("Placeholder wand (stand-in)", null) };
+        Visit.Items = new Dictionary<uint, StandInItemKind> { [StandInItemKind.PyrealWcid] = new("Pyreal", 25_000), [PlaceholderWandWcid] = PlaceholderWandKind };
         var q = session.State.Self.Qualities;
         var learn = session.Tools.LearnSpells([BuffSpellId, FizzleSpellId], ActionSource.Host);
         var learned = await WaitFor(() => learn.IsCompleted, 10.0);

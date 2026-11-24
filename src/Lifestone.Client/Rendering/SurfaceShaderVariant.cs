@@ -50,6 +50,7 @@ public enum SurfaceCull
 /// draw creature mode with <see cref="WithLighting"/>, which also drops the fog creature mode never has.</param>
 /// <param name="Detail">Retail's detail-texture pass (render-fidelity extension, <see cref="SurfaceDetail"/>); set only
 /// through <see cref="WithDetail"/>, which applies retail's rules.</param>
+/// <param name="MultiPassSecond">The multi-pass alpha's second pass (<see cref="MultiPassAlphaSecondPass"/>); set only there.</param>
 public readonly record struct SurfaceShaderVariant(
     SurfaceBlend Blend,
     bool AlphaTest,
@@ -59,18 +60,21 @@ public readonly record struct SurfaceShaderVariant(
     bool Textured,
     bool Fog,
     SurfaceLighting Lighting = SurfaceLighting.Object,
-    SurfaceDetail Detail = SurfaceDetail.None)
+    SurfaceDetail Detail = SurfaceDetail.None,
+    bool MultiPassSecond = false)
 {
     /// <summary>
     /// A short stable name, e.g. <c>opaque+test.z.back.wrap.tex.fog</c> (non-default lighting appends <c>.envcell</c> /
-    /// <c>.cellobject</c> / <c>.creaturemode</c>, a detail pass <c>.detail-building</c> / <c>.detail-environment</c>).
+    /// <c>.cellobject</c> / <c>.creaturemode</c>, a detail pass <c>.detail-building</c> / <c>.detail-environment</c>, the multi-pass
+    /// alpha's second pass <c>.multipass</c>).
     /// </summary>
     public string Name =>
         $"{Blend.ToString().ToLowerInvariant()}{(AlphaTest ? "+test" : string.Empty)}.{(DepthWrite ? "z" : "noz")}." +
         $"{Cull.ToString().ToLowerInvariant()}.{(Addressing == TextureAddressMode.Wrap ? "wrap" : "clamp")}." +
         $"{(Textured ? "tex" : "solid")}.{(Fog ? "fog" : "nofog")}" +
         (Lighting == SurfaceLighting.Object ? string.Empty : "." + Lighting.ToString().ToLowerInvariant()) +
-        (Detail == SurfaceDetail.None ? string.Empty : ".detail-" + Detail.ToString().ToLowerInvariant());
+        (Detail == SurfaceDetail.None ? string.Empty : ".detail-" + Detail.ToString().ToLowerInvariant()) +
+        (MultiPassSecond ? ".multipass" : string.Empty);
 
     /// <summary>
     /// This variant under another lighting rule. <see cref="SurfaceLighting.CreatureMode"/> draws without fog and without
@@ -113,6 +117,26 @@ public readonly record struct SurfaceShaderVariant(
         };
         return this with { Detail = applies && CanCarryDetail ? detail : SurfaceDetail.None };
     }
+
+    /// <summary>
+    /// The second pass the Config tab's multi-pass alpha draws over an alpha-tested surface (docs/render-contract.md section 2.6): <c>D3DPolyRender::FlushAlphaList</c> (11.6096 0x0059E3F0) passes the clip-map override, and
+    /// <c>D3DPolyRender::SetSurface</c> (0x0059D520) then blends SRCALPHA/INVSRCALPHA, or SRCALPHA/ONE on an additive surface, without the alpha test; the pass writes no depth over the first and
+    /// draws no detail (the clip list is drawn without a detail surface).
+    /// </summary>
+    public SurfaceShaderVariant MultiPassAlphaSecondPass() => this with
+    {
+        Blend = Blend is SurfaceBlend.AddOne or SurfaceBlend.AddSourceAlpha or SurfaceBlend.AddInverseSourceAlpha ? SurfaceBlend.AddSourceAlpha : SurfaceBlend.Mix,
+        AlphaTest = false,
+        DepthWrite = false,
+        Detail = SurfaceDetail.None,
+        MultiPassSecond = true,
+    };
+
+    /// <summary>
+    /// Whether this second pass steps aside while the detail textures are on: a cell mesh's. <c>RenderDeviceD3D::DrawEnvCell</c> (11.6096 0x005A0280) makes the environment detail surface current
+    /// around its <c>DrawMesh</c>, and <c>DrawMesh</c> (0x0059E5B0) defers nothing to the alpha list while one is current; with the detail textures off there is none, and the pass draws.
+    /// </summary>
+    public bool MultiPassSkipsWithDetail => MultiPassSecond && Lighting == SurfaceLighting.EnvCell;
 
     /// <summary>
     /// The variant retail's fixed-function state for <paramref name="material"/> maps to (docs/textures.md §5,

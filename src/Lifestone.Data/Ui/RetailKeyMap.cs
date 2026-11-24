@@ -119,10 +119,12 @@ public sealed class RetailKeyMap
     public const uint DefaultKeyMapEnum = 0x10000001;
 
     private RetailKeyMap(uint id, string name, IReadOnlyList<RetailDeviceType> devices, IReadOnlyList<RetailMetaKey> metaKeys,
-        IReadOnlyList<RetailBinding> bindings)
+        IReadOnlyList<RetailBinding> bindings, Guid guid, IReadOnlyList<Guid> deviceGuids)
     {
         Id = id;
         Name = name;
+        Guid = guid;
+        DeviceGuids = deviceGuids;
         Devices = devices;
         MetaKeys = metaKeys;
         Bindings = bindings;
@@ -134,6 +136,15 @@ public sealed class RetailKeyMap
 
     /// <summary>Its name (<c>gmDefaultMap</c> for the default).</summary>
     public string Name { get; }
+
+    /// <summary>The map's own GUID (<c>CMasterInputMap::m_guidMap</c>), which the key map file writes under the map's name.</summary>
+    public Guid Guid { get; }
+
+    /// <summary>
+    /// Each device's GUID, in <see cref="Devices"/> order: <c>CMasterInputMap::Merge</c> (11.6096 0x00690640) matches the devices of two maps by it (slice S03,
+    /// docs/retail-ui.md section 21.8.2).
+    /// </summary>
+    public IReadOnlyList<Guid> DeviceGuids { get; }
 
     /// <summary>The devices; a control's <see cref="RetailControl.DeviceIndex"/> indexes this list.</summary>
     public IReadOnlyList<RetailDeviceType> Devices { get; }
@@ -171,7 +182,8 @@ public sealed class RetailKeyMap
         var bindings = map.InputMaps
             .SelectMany(kv => kv.Value.Mappings.Select(q => new RetailBinding(kv.Key, q.Unknown, new RetailControl(q.Key.Key), q.Key.Modifier, q.Activation)))
             .ToArray();
-        return new RetailKeyMap(map.Id, map.Name.Value, devices, metaKeys, bindings);
+        var guids = map.Devices.Select(d => d.Guid).ToArray();
+        return new RetailKeyMap(map.Id, map.Name.Value, devices, metaKeys, bindings, map.GuidMap, guids);
     }
 
     /// <summary>The type of the device <paramref name="control"/> belongs to (<see cref="RetailDeviceType.Invalid"/> for an unknown index).</summary>

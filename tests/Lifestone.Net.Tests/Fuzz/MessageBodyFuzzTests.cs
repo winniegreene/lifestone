@@ -42,7 +42,7 @@ public sealed class MessageBodyFuzzTests
         AceWireWriters.PlayerCreate(0x50000001),
         AceWireWriters.CharacterLogOff(),
         AceWireWriters.ServerMessage("#lifestone/1 status", 0),
-        AceWireWriters.GameEvent(0x50000001, 3, 0x0314, [1, 2, 3, 4, 5, 6, 7, 8]),  // ContractTrackerTable: an undecoded event
+        AceWireWriters.GameEvent(0x50000001, 3, 0x7F00, [1, 2, 3, 4, 5, 6, 7, 8]),  // an id ACE's GameEventType does not define: an undecoded event (0x0020 is decoded since retail-gap S07)
 
         // World (N7).
         AceWireWriters.ObjectCreate(Messages.World.CreateObjectCodecTests.Player),

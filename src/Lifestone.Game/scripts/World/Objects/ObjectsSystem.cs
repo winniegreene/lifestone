@@ -513,6 +513,20 @@ public partial class ObjectsSystem : Node
         var gc0 = GC.CollectionCount(0);
         var viewer = Viewer();
         var rewrites = 0;
+        if (!ReferenceEquals(_lod, _services.Degrades))
+        {
+            // The Config tab's degrade preferences changed (GameServices.Degrades): every loaded landblock re-chooses its levels at once.
+            _lod = _services.Degrades;
+            foreach (var entry in _entries.Values)
+            {
+                if (entry.Batches is { } loaded)
+                {
+                    loaded.Lod.Settings = _lod;
+                }
+            }
+
+            Log.Info("objects", "degrade settings follow the preferences", ("bias", _lod.Bias), ("degrade_distance", _lod.DegradeDistance), ("object_distance", _lod.ObjectDistance));
+        }
         int statics = 0, buildings = 0, scenery = 0, parts = 0, drawn = 0, facing = 0, nodes = 0, visibleNodes = 0, instances = 0, meshes = 0;
         foreach (var entry in _active)
         {

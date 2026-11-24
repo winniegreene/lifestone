@@ -116,11 +116,20 @@ internal sealed class VendorRig
     /// </summary>
     public void TeleportTo(uint cell, Vector3 at)
     {
+        TeleportHidden(cell, at);
+        Present();
+    }
+
+    /// <summary>The announce and the arrival of <see cref="TeleportTo"/> without its SetState: she stands at the destination, still hidden, as she does through portal space until <see cref="Present"/>.</summary>
+    public void TeleportHidden(uint cell, Vector3 at)
+    {
         _teleport++;
         H.R.Reducer.OnPlayerTeleport(H.R.Context, new PlayerTeleportMsg(_teleport));
         StandAt(cell, at);
-        H.Unhide(++_stateStamp);
     }
+
+    /// <summary>The SetState without Hidden that ends an arrival: the player is present again.</summary>
+    public void Present() => H.Unhide(++_stateStamp);
 
     /// <summary>The player moves to x metres (in the player's cell, y 20): an own position update.</summary>
     public void WalkTo(float x, ushort sequence)

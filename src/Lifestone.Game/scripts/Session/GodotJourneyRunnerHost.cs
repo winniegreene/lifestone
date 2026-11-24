@@ -8,6 +8,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Travel;
 using Lifestone.Client.World;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Terrain;
@@ -54,6 +55,27 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
     private readonly JourneyLegPlanner _planner;
     private readonly LegBody _body;
     private readonly JourneyGroundTours _tours;
+    private readonly ThinkingThread? _thinking;
+    private GhostPilotHost? _pilot;
+
+    /// <summary>The physics steps the ghost pilot may run in one frame on a plan made again mid-walk (a ghost's step takes 72 microseconds in a Debug build: docs/physics.md section 17).</summary>
+    public const long PilotStepsAFrame = 120;
+
+    /// <summary>The ghost pilot of the play mode's player (<c>--pilot</c>, on by default), made once for each player controller; null when the session has it off or her physics has no steady step.</summary>
+    private GhostPilotHost? PilotOf(IGameSessionView session, PlayerMovementController controller)
+    {
+        if (!session.State.Objects.WalkAwareness.GhostPilot || controller.Options.SteadyStepSeconds <= 0.0)
+        {
+            return null;
+        }
+
+        if (!ReferenceEquals(_pilot?.Live, controller))
+        {
+            _pilot = new GhostPilotHost(controller);
+        }
+
+        return _pilot;
+    }
     private NavMap? _map;
     private HeadlessStreamer? _streamer;
     private RouteConfirmer? _confirmer;
@@ -68,19 +90,58 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
     /// <param name="den">The fight ground's room graph being built on a worker, or null when the journey has no dungeon station.</param>
     /// <param name="ground">The fight ground (<c>--fight-ground</c>) the worker's graph is of.</param>
     /// <param name="log">The log.</param>
-    public GodotJourneyRunnerHost(PlayMode mode, GameServices services, DatSet dats, Task<RoomGraph>? den, HuntingGround ground, ILogSink log)
+    /// <param name="thinking">
+    /// The autopilot's thinking thread (docs/thinking-thread.md), or null: with it, a leg's first plan is worked out there (<see cref="NavRunnerOptions.Thinking"/>) and its rooms' warm-up runs there too, at its low priority;
+    /// only a host that holds its decisions while the thread computes may pass it (the autopilot's, <see cref="AutopilotHost"/>).
+    /// </param>
+    public GodotJourneyRunnerHost(PlayMode mode, GameServices services, DatSet dats, Task<RoomGraph>? den, HuntingGround ground, ILogSink log, ThinkingThread? thinking = null)
     {
         ArgumentNullException.ThrowIfNull(mode);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(dats);
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(log);
-        (_mode, _workers, _den, _ground, _log) = (mode, services.Workers, den, ground, log);
+        (_mode, _workers, _den, _ground, _log, _thinking) = (mode, services.Workers, den, ground, log, thinking);
         _setupRadius = HostileCreatureFeed.SetupRadii(dats); // each creature's own radius for the runner's creature layer (nav-creature-radius-host)
         _setupExtent = DoorCrossings.SetupExtents(dats); // M5 5 d2 (closes TODO(door-extent-host)): built once per host, every leg's door feed and the fight walk read the doors' own sizes
         _planner = new JourneyLegPlanner(dats, services.CellStructures, g => g.Key == _ground.Key && _den is { } built ? built.Result : null, ground: _ground); // M5 3 p1: the journey's own ground (2-R12); M6 14 body: any other ground's graph (or the journey ground's with no den station) is built from the dats at its first use
         _body = new LegBody(this);
         _tours = new JourneyGroundTours(log, LogCategory);
+        if (thinking is not null)
+        {
+            WarmHubAhead(log);
+        }
+    }
+
+    /// <summary>
+    /// The owner, 2026-11-22 (the route planning while other things happen, ideally while she gets buffed; docs/thinking-thread.md section 5): the Town Network's rooms worked out ahead, from each room a hop drops her in to the front of
+    /// each of its portals (<see cref="JourneyLegPlanner.HubWarmUp"/>), on a thread of its own below normal priority, while the run's first stops (the Academy, the buff bot) go on: it holds nothing, the memo being safe on several threads.
+    /// A leg in the Town Network meanwhile works out what it still needs as before. Logged at its end with its time; a failure is logged loudly and costs only the head start.
+    /// </summary>
+    private void WarmHubAhead(ILogSink log)
+    {
+        if (_planner.HubWarmUp(TravelRoutes.Default, JourneyLegPlanner.TownNetwork) is not { } warm)
+        {
+            log.Warn(LogCategory, "the Town Network's rooms cannot be worked out ahead: the travel file names no portal into or out of it");
+            return;
+        }
+
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        log.Info(LogCategory, "the Town Network's rooms are worked out ahead on a thread of their own (below normal), while the run's first stops go on", new LogField("walks_asked", warm.Walks));
+        _ = LowPriorityWork.Run("hub-rooms", () =>
+        {
+            try
+            {
+                var planned = warm.Work(); // the cells, the memo, the fronts and the plans, all on this thread: the game thread only takes the memo up at its next ask
+                log.Info(LogCategory, "the Town Network's rooms were worked out ahead", new LogField("walks", planned), new LogField("of", warm.Walks), new LogField("ms", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                log.Error(LogCategory, "the Town Network's rooms could not be worked out ahead: the legs there work them out as before", new LogField("error", e.GetType().Name), new LogField("message", e.Message));
+            }
+
+            return true;
+        });
     }
 
     /// <summary>The nav tile feeder's figures for the journey's end line, or empty before the first leg.</summary>
@@ -198,15 +259,21 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
 
         public Func<uint, float?>? SetupExtent => host._setupExtent;
 
-        public Func<Action, Task>? OffThread => work => host._workers.RunSync(_ =>
-        {
-            work();
-            return true;
-        }); // M6 14 hub plan: a leg's rooms are worked out on the game's workers, not in a frame
+        public Func<Action, Task>? OffThread => host._thinking is { } thinking
+            ? work => thinking.Run("rooms warm-up", work) // the thinking thread: one thread at its low priority, in turn with the plans (it holds nothing: the leg waits for it, as on the workers)
+            : work => host._workers.RunSync(_ =>
+            {
+                work();
+                return true;
+            }); // M6 14 hub plan: a leg's rooms are worked out on the game's workers, not in a frame
 
         public NavMap? Map => host._map;
 
+        public ThinkingThread? Thinking => host._thinking; // the raised start's check plan on the thinking thread too (docs/thinking-thread.md section 3)
+
         public CellFrame Position => Walker!.Position;
+
+        public uint TouchedObject => IJourneyLegBody.ObjectTouchedBy(Walker?.Controller); // M6 sprint (m6-quest-person-reach): the same contact the runner reads (ControllerNavBody over rig.Controller.Controller)
 
         public bool Placed => Walker is { } w && !w.Physics.PlacementPending && w.Physics.Cell is not null;
 
@@ -245,7 +312,7 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
                 source,
                 host._confirmer,
                 null,
-                new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true },
+                new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true, Thinking = host._thinking, Pilot = host.PilotOf(session, rig.Controller.Controller), PilotStepsPerStep = PilotStepsAFrame },
                 host._log,
                 new HostileCreatureFeed(session.State.Objects, session.State.Self.Guid, host._log, host._setupRadius)) // the run's creature layer (nav-creature-avoid), each creature's own radius
             {

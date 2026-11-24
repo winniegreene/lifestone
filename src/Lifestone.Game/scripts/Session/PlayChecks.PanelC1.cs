@@ -103,28 +103,36 @@ public sealed partial class PlayChecks
         var folder = PanelFramesPlan.FolderFor(ShellFramesPlan.FolderFor(directory, _framesSize.X, _framesSize.Y));
         var captured = 0;
         var restore = combat.Mode;
-        foreach (var frame in PanelFramesPlan.WindowFrames)
+        HideLightsHud(); // the developer HUD would cover the window; the shell's own windows stay
+        try
         {
-            if (frame.ByAttack)
+            foreach (var frame in PanelFramesPlan.WindowFrames)
             {
-                Log.Warn(LogCategory, "TODO(m4-powerbar-frame-live): the c1-powerbar frame needs a real attack on a creature; the offline run has no stand-in creature (D26), so the frame is skipped here and the live hunt leg takes it (m4-powerbar-frame-live)", ("window", frame.Name));
-                continue;
-            }
+                if (frame.ByAttack)
+                {
+                    Log.Warn(LogCategory, "TODO(m4-powerbar-frame-live): the c1-powerbar frame needs a real attack on a creature; the offline run has no stand-in creature (D26), so the frame is skipped here and the live hunt leg takes it (m4-powerbar-frame-live)", ("window", frame.Name));
+                    continue;
+                }
 
-            combat.SetCombatMode(frame.CombatMode);
-            await Frames(8);
-            var window = shell.Root?.GetChildRecursive(frame.WindowId);
-            if (window?.IsShown == true && SaveCheckedFrame($"{folder}/{PanelFramesPlan.FileName(frame)}", frame.Name))
-            {
-                captured++;
-            }
-            else
-            {
-                FrameFailed($"{frame.Name}: the window did not show (shown={window?.IsShown})");
-            }
+                combat.SetCombatMode(frame.CombatMode);
+                await Frames(8);
+                var window = shell.Root?.GetChildRecursive(frame.WindowId);
+                if (window?.IsShown == true && SaveCheckedFrame($"{folder}/{PanelFramesPlan.FileName(frame)}", frame.Name))
+                {
+                    captured++;
+                }
+                else
+                {
+                    FrameFailed($"{frame.Name}: the window did not show (shown={window?.IsShown})");
+                }
 
-            combat.SetCombatMode(restore);
-            await Frames(2);
+                combat.SetCombatMode(restore);
+                await Frames(2);
+            }
+        }
+        finally
+        {
+            RestoreLightsHud();
         }
 
         return captured;

@@ -23,6 +23,12 @@ public sealed class CharacterListState
     /// <summary>The selected character (<see cref="IActionApi.SelectCharacter"/>), or 0 for none.</summary>
     public uint SelectedGuid { get; internal set; }
 
+    /// <summary>
+    /// S05: true when the last F658 said TurbineChat is in use (its <c>UseTurbineChat</c> word nonzero; ACE sends 1 while <c>use_turbine_chat</c> is on). Retail's
+    /// <c>CPlayerSystem::Handle_Login__CharacterSet</c> (11.6096 0x00560440) starts the chat rooms from it and <c>CCommunicationSystem::IsUsingTurbineChat</c> (11.6096 0x00556ED0) reads it.
+    /// </summary>
+    public bool UseTurbineChat { get; internal set; }
+
     /// <summary>Rises by one with every change; 0 until the first F658 arrived.</summary>
     public int Version { get; internal set; }
 

@@ -33,6 +33,20 @@ public sealed class MovementManager
     /// <summary>The MoveTo manager, or null before the first MoveTo.</summary>
     public MoveToManager? MoveTo { get; private set; }
 
+    /// <summary>Makes this manager equal to <paramref name="source"/>: the interpreter, and the MoveTo manager when the source has made one (the physics ghost's copy).</summary>
+    internal void CopyStateFrom(MovementManager source)
+    {
+        Motion.CopyStateFrom(source.Motion);
+        if (source.MoveTo is { } moveTo)
+        {
+            MakeMoveToManager().CopyStateFrom(moveTo);
+        }
+        else
+        {
+            MoveTo = null;
+        }
+    }
+
     /// <summary>Retail <c>IsMovingTo</c> (0x00524260 / 0x00524E60).</summary>
     public bool IsMovingTo => MoveTo?.IsMovingTo ?? false;
 

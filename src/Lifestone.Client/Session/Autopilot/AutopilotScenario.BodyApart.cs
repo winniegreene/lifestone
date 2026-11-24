@@ -125,7 +125,9 @@ public sealed partial class AutopilotScenario
         if (outcome.Kind == ActionOutcomeKind.ServerError && outcome.Detail?.StartsWith(ToolErrors.NotInWorld, StringComparison.Ordinal) == true)
         {
             _log.Warn(LogCategory, $"autopilot: body apart: the mod says {ToolErrors.NotInWorld}: the server has the player on no landblock, so nothing the client sends is taken; the re-login, the station cut ({BodyApartTodo})");
+            var questDropped = _questTripActive && _questThen != QuestThen.Task; // read before the fold, as the death and the drop read it
             FoldInFlight(); // as a drop: a fight's kills count, a cut trip or death is kept, no key stays held
+            QuestDroppedByBodyApart(questDropped);
             if (_host is not null)
             {
                 NoteBodyApartRelogin();
@@ -136,6 +138,19 @@ public sealed partial class AutopilotScenario
         }
 
         return BodyApartCounted(session, $"the `where` was not confirmed ({outcome.Kind}: {outcome.Detail ?? "no detail"})");
+    }
+
+    /// <summary>
+    /// M7 S3 (the review's scenario#4, as the drop does it): a body-apart re-login drops the quest station in flight as a drop would, so the errand is cut here and a quest order's errand
+    /// ends by name; otherwise the re-login's own trip would be read as the quest's end.
+    /// </summary>
+    private void QuestDroppedByBodyApart(bool questDropped)
+    {
+        if (questDropped)
+        {
+            OrderQuestEnded(_questKey, done: false, "cut");
+            QuestDroppedBy("a body-apart re-login dropped its station", "after the re-login");
+        }
     }
 
     /// <summary>A finding with no <c>not-in-world</c>: named; the run goes on until the second in a row, then the one re-login.</summary>
@@ -153,7 +168,9 @@ public sealed partial class AutopilotScenario
         }
 
         _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot: body apart: {read}; the gap stayed through {_apartChecks} findings: one log-off, a wait of {OrphanReloginWaitSeconds:0} s, then one re-login puts the body where the server has it, cycle {_cycle} ({BodyApartTodo})"));
+        var questDropped = _questTripActive && _questThen != QuestThen.Task;
         FoldInFlight();
+        QuestDroppedByBodyApart(questDropped);
         NoteBodyApartRelogin();
         (_reloginName, _reloginTodo) = ("body apart", BodyApartTodo);
         return StartRelogin(session);

@@ -182,6 +182,7 @@ internal sealed partial class GameStateReducer
         ForgetInViews(guid);
         ForgetVendor(guid);
         ForgetGuardian(guid); // M6 villa
+        ForgetTradeState(guid);
         Changed();
         Publish(new ObjectDeleted(guid));
     }
@@ -949,6 +950,10 @@ internal sealed partial class GameStateReducer
     private void LeaveWorld()
     {
         CloseConfirmationsOnWorldExit(); // M5 6 w2: no server question outlives the character (GameStateReducer.Confirmations.cs)
+        ClearTitlesOnWorldExit(); // retail-gap S15: the next character's 0x0029 fills its own table (GameStateReducer.Titles.cs)
+        ClearContractsOnWorldExit(); // quest page e1: the next character's 0x0314 fills its own table (GameStateReducer.Contracts.cs)
+        DropSocialForLeave(); // retail-gap S08: ClientFellowshipSystem::OnEndCharacterSession (11.6096 0x00569E40) drops the fellowship; the friends list goes with the character (GameStateReducer.Fellowship.cs)
+        _state.TradeStates.Clear(); // the client-side trade states do not outlive the character
         Cull.Clear(); // CObjectMaint::DestroyObjects (11.6096 0x00509700): the log off clears the cull's queue with the table
         if (_attack.State != AttackSequenceState.Idle || _attack.Number != 0)
         {
@@ -987,6 +992,11 @@ internal sealed partial class GameStateReducer
         var closedGround = _state.Containers.ViewedGuid;
         var closedVendor = DropVendorForLeave();
         var closedGuardian = DropHouseForLeave(); // M6 villa
+        DropAllegianceForLeave(); // retail-gap S07: ClientAllegianceSystem::OnEndCharacterSession (11.6096 0x0056AD40) clears the profile
+        DropBooksForLeave(); // GameStateReducer.Books.cs
+        var closedTrade = DropTradeForLeave();
+        _state.BarberStart = null; // ACE clears BarberActive at the next login (Player_Networking.cs 39-40)
+        DropMiniGameForLeave(); // the chess record (GameStateReducer.Chess.cs)
         _state.Containers.Clear();
         self.Qualities.ClearSessionOptions();
         _qualityStamps.Clear();
@@ -1009,6 +1019,11 @@ internal sealed partial class GameStateReducer
         if (closedGuardian != 0)
         {
             Publish(new GuardianClosed(closedGuardian));
+        }
+
+        if (closedTrade != 0)
+        {
+            Publish(new TradeClosed(0, closedTrade));
         }
 
         PublishTravel(travel);

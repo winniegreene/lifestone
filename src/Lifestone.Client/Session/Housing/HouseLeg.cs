@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Housing;
@@ -83,38 +85,144 @@ public abstract class HouseLeg : StationLeg
             : null;
 
     /// <summary>
-    /// Walks to <paramref name="thing"/> through the travel seam (an object goal with <paramref name="range"/> when the object table holds it, else its point) and checks after that the live distance is within
-    /// <paramref name="reach"/>; a second walk when it stands beyond. Returns through <paramref name="found"/> (true when in reach) and leaves <see cref="StationLeg.LastTravelFailure"/> set when the walk failed.
+    /// M6 sprint (<c>m6-villa-agent-class</c>, docs/session.md section 148): the guid <paramref name="thing"/> has in the object table now, or 0 while it is not in view. A placed thing keeps its landblock_instance guid; a
+    /// generator's child (<see cref="PlacedThing.Generated"/>) is the object of its weenie class nearest its point, in its landblock, within <see cref="QuestStepLeg.SearchMetres"/>: the stations' one lookup
+    /// (<see cref="StationItems.WorldObjectNear"/>, the quest station's person's, section 129).
     /// </summary>
-    protected IEnumerable<ActionHandle?> Meet(PlacedThing thing, TravelPurpose purpose, double range, double reach, Action<bool> found)
+    /// <param name="thing">The placed thing.</param>
+    protected uint LiveGuid(PlacedThing thing) => thing.Generated ? StationItems.WorldObjectNear(S.State, thing.Wcid, thing.Cell, thing.Point, QuestStepLeg.SearchMetres) : thing.Guid;
+
+    /// <summary>
+    /// Walks to <paramref name="thing"/> through the travel seam (an object goal with <paramref name="range"/> when the object table holds it, else its point) and checks after that the live distance is within
+    /// <paramref name="reach"/>; a second walk when it stands beyond. Returns through <paramref name="found"/> the guid met in reach (0: not met) and leaves <see cref="StationLeg.LastTravelFailure"/> set when the walk failed.
+    /// A generator's child is looked up by its weenie class (<see cref="LiveGuid"/>); out of view when the walk begins, the walk is handed it as its person (<see cref="TravelPerson"/>, section 129's rule), so the walk's goal
+    /// becomes him once he is in view, or it ends on a contact with him.
+    /// </summary>
+    protected IEnumerable<ActionHandle?> Meet(PlacedThing thing, TravelPurpose purpose, double range, double reach, Action<uint> found)
     {
         for (var walk = 0; walk < 2; walk++)
         {
-            var request = S.State.Objects.TryGet(thing.Guid, out var live) && live.Position is { } at
-                ? new TravelRequest(Destination(thing.Name, at.CellId, at.Origin), purpose, thing.Guid, range)
-                : new TravelRequest(Destination(thing.Name, thing.Cell, thing.Point), purpose, Range: range);
-            Log(string.Create(CultureInfo.InvariantCulture, $"walking: purpose={purpose.ToString().ToLowerInvariant()} ({Prefix}: to {thing.Name} 0x{thing.Guid:X8} in 0x{thing.Cell:X8}, walk {walk + 1})"));
+            var guid = LiveGuid(thing);
+            if (thing.Generated && guid == 0)
+            {
+                Log(string.Create(CultureInfo.InvariantCulture, $"{Prefix}: check before: {thing.Name} ({thing.Wcid}) is a generator's child (the landblock_instance 0x{thing.Guid:X8} is never sent): not in view within {QuestStepLeg.SearchMetres:0} m of his point in 0x{thing.Cell:X8}; the walk goes to the point, and its goal becomes him once he is in view (m6-villa-agent-class)"));
+            }
+            else if (thing.Generated)
+            {
+                Log(string.Create(CultureInfo.InvariantCulture, $"{Prefix}: check before: {thing.Name} ({thing.Wcid}) is a generator's child (the landblock_instance 0x{thing.Guid:X8} is never sent): found by his weenie class as 0x{guid:X8} (m6-villa-agent-class)"));
+            }
+
+            var seek = thing.Generated && guid == 0 ? new TravelPerson(thing.Name, thing.Wcid, () => LiveGuid(thing), range) : null;
+            var request = guid != 0 && S.State.Objects.TryGet(guid, out var live) && live.Position is { } at
+                ? new TravelRequest(Destination(thing.Name, at.CellId, at.Origin), purpose, guid, range)
+                : new TravelRequest(Destination(thing.Name, thing.Cell, thing.Point), purpose, Range: range, Person: seek);
+            Log(string.Create(CultureInfo.InvariantCulture, $"walking: purpose={purpose.ToString().ToLowerInvariant()} ({Prefix}: to {thing.Name} 0x{(guid == 0 ? thing.Guid : guid):X8} in 0x{thing.Cell:X8}, walk {walk + 1})"));
             foreach (var h in TravelTo(request, thing.Name, optional: true)) { yield return h; }
 
             if (LastTravelFailure is not null)
             {
-                found(false);
+                found(0);
                 yield break;
             }
 
-            foreach (var h in Until(() => DistanceTo(thing.Guid) is not null, NpcSeconds)) { yield return h; }
+            foreach (var h in Until(() => LiveGuid(thing) is var seen and not 0 && DistanceTo(seen) is not null, NpcSeconds)) { yield return h; }
 
-            if (DistanceTo(thing.Guid) is { } metres && metres <= reach)
+            guid = LiveGuid(thing);
+            if (guid != 0 && DistanceTo(guid) is { } metres && metres <= reach)
             {
-                Log(string.Create(CultureInfo.InvariantCulture, $"{Prefix}: check after the walk: {thing.Name} 0x{thing.Guid:X8} is {metres:0.0} m away, within {reach:0.0} m"));
-                found(true);
+                Log(string.Create(CultureInfo.InvariantCulture, $"{Prefix}: check after the walk: {thing.Name} 0x{guid:X8} is {metres:0.0} m away, within {reach:0.0} m"));
+                found(guid);
                 yield break;
             }
 
-            Log(string.Create(CultureInfo.InvariantCulture, $"{Prefix}: {thing.Name} 0x{thing.Guid:X8} is {(DistanceTo(thing.Guid) is { } d ? d.ToString("0.0", CultureInfo.InvariantCulture) + " m" : "not seen")} after walk {walk + 1}, beyond {reach:0.0} m"));
+            Log(string.Create(CultureInfo.InvariantCulture, $"{Prefix}: {thing.Name} 0x{(guid == 0 ? thing.Guid : guid):X8} is {(guid != 0 && DistanceTo(guid) is { } d ? d.ToString("0.0", CultureInfo.InvariantCulture) + " m" : "not seen")} after walk {walk + 1}, beyond {reach:0.0} m{(thing.Generated && guid == 0 ? $" (no {thing.Name} of weenie {thing.Wcid} within {QuestStepLeg.SearchMetres:0} m of his point)" : string.Empty)}"));
         }
 
-        found(false);
+        found(0);
+    }
+
+    /// <summary>
+    /// The way to <paramref name="thing"/> before the walk to it, check, act, check. When a place of the travel file holds its landblock and the body stands in another, the trip by portals into that place
+    /// (<see cref="TownNetworkTrip.Choose"/> over the one candidate, each hop a <see cref="PortalHopLeg"/>; from outside the first hop's place, the walk to the home lifestone's point first); after, the body in that place.
+    /// When no place holds it (a house walked to from home, as 0x9DAF's from Holtburg), the body goes home first unless it stands in the home's place or in the thing's landblock. Fails <c>trip</c>, <c>trip-start</c>,
+    /// <c>hop:&lt;name&gt;</c> or <c>trip-off-place</c>.
+    /// </summary>
+    /// <param name="thing">The placed thing the next walk goes to.</param>
+    protected IEnumerable<ActionHandle?> TripToPlaceOf(PlacedThing thing)
+    {
+        var routes = Context.Routes;
+        var home = Context.Dungeon.Home;
+        var goal = thing.Cell >> 16;
+        var here = S.State.Self.Position;
+        var herePlace = here is { } at ? TownNetworkTrip.PlaceKeyOf(at.CellId >> 16, routes) : null;
+        var homePlace = TownNetworkTrip.PlaceKeyOf(home.LifestoneCell >> 16, routes);
+        if (routes.PlaceAt((ushort)goal) is not { } place)
+        {
+            if (here is { } stand && (stand.CellId >> 16 == goal || (herePlace is not null && herePlace == homePlace)))
+            {
+                yield break;
+            }
+
+            Log(string.Create(CultureInfo.InvariantCulture, $"{Prefix}: check before the way to {thing.Name} 0x{thing.Guid:X8}: no travel place holds its landblock 0x{goal:X4}, so it is walked to from {home.Town}; the body stands at {Where()} ({herePlace ?? "no place"}): home first"));
+            foreach (var h in GoHome()) { yield return h; }
+
+            yield break;
+        }
+
+        if (herePlace == place.Key)
+        {
+            Log($"{Prefix}: check before the way to {thing.Name} 0x{thing.Guid:X8}: the body stands in its place {place.Key} ({Where()}): the walk only");
+            yield break;
+        }
+
+        var input = new TownTripInput(herePlace ?? homePlace, S.State.Self.Qualities.Level, RecallReadiness.Of(S.State, Context.Facts, Context.Spells).Castable, routes.StartLifestone.Cell >> 16 == home.LifestoneCell >> 16);
+        var candidate = new TownTripCandidate(place.Name, thing.Name, thing.Wcid, new ScrivenerPlace(place.Name, thing.Guid, thing.Cell, thing.Cell, thing.Point));
+        var choice = TownNetworkTrip.Choose([candidate], input, routes, LeverDoors.Default);
+        Log($"{Prefix}: the way to {thing.Name} 0x{thing.Guid:X8} in {place.Key}: {choice.Why}");
+        if (choice.Chosen is not { } trip)
+        {
+            Fail("trip", $"{choice.Stop}: {place.Key} is not reached by the travel file's portals from {input.StartPlace ?? "no place"} ({choice.Why})");
+            yield break;
+        }
+
+        if (trip.Hops.Count > 0 && trip.Hops[0].FromLandblocks.Count > 0 && (S.State.Self.Position is not { } start || !trip.Hops[0].FromLandblocks.Contains((ushort)(start.CellId >> 16))))
+        {
+            Log($"walking: purpose=town-trip ({Prefix}: to {home.Town}'s lifestone point, in the place of {trip.Hops[0].Name}, the first portal to {place.Key})");
+            foreach (var h in TravelTo(new TravelRequest(Destination("home-lifestone-point", home.LifestoneCell, home.LifestonePoint), TravelPurpose.Bind), "the trip's start", optional: true)) { yield return h; }
+
+            if (LastTravelFailure is not null || S.State.Self.Position is not { } there || !trip.Hops[0].FromLandblocks.Contains((ushort)(there.CellId >> 16)))
+            {
+                Fail("trip-start", $"the walk to the trip's start ended at {Where()}, not in {trip.Hops[0].Name}'s place: {LastTravelFailure ?? "the check after"}");
+                yield break;
+            }
+        }
+
+        Log($"{Prefix}: by portals to {place.Key}: hops {trip.HopKeys}, the drop 0x{trip.DropCell:X8} {trip.DropMetres:0} m from {thing.Name}, home by {trip.Home}");
+        for (var n = 0; n < trip.Hops.Count; n++)
+        {
+            var portal = trip.Hops[n];
+            var leg = new PortalHopLeg(Context, portal, $"the {Prefix} trip to {thing.Name} in {place.Key}, hop {n + 1} of {trip.Hops.Count}");
+            while (leg.Step(S, S.Clock.Now) == ScenarioStatus.Running)
+            {
+                yield return null;
+            }
+
+            var seen = leg.Outcome;
+            Log(string.Create(CultureInfo.InvariantCulture, $"{Prefix}_hop: n={n + 1} edge={portal.Key} to={RungRoute.Hex(S.State.Self.Position?.CellId >> 16 ?? 0)} walk_m={seen.WalkMetres:0} taken={Yes(seen.Taken)} recoveries={seen.Recoveries} ok={Yes(leg.Failure is null)}"));
+            if (leg.Failure is not null)
+            {
+                Fail("hop:" + (leg.FailureName ?? portal.Key), $"the hop {portal.Key} to {place.Key} failed: {leg.Failure}");
+                yield break;
+            }
+        }
+
+        if (S.State.Self.Position is not { } after || !place.Landblocks.Contains((ushort)(after.CellId >> 16)))
+        {
+            Fail("trip-off-place", $"after the hops the body stands at {Where()}, not in {place.Key}");
+            yield break;
+        }
+
+        Log($"{Prefix}: check after the trip: in {place.Key} at {Where()}, {trip.Hops.Count} hops");
     }
 
     /// <summary>
@@ -130,7 +238,7 @@ public abstract class HouseLeg : StationLeg
         }
 
         var reached = false;
-        foreach (var h in Meet(guardian, TravelPurpose.Cell, PathwardenRun.UseRange, QuestStepLeg.UseReachMetres, ok => reached = ok)) { yield return h; }
+        foreach (var h in Meet(guardian, TravelPurpose.Cell, PathwardenRun.UseRange, QuestStepLeg.UseReachMetres, g => reached = g != 0)) { yield return h; }
 
         if (!reached)
         {

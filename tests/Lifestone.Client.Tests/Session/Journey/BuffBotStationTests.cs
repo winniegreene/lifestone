@@ -22,7 +22,7 @@ public sealed partial class BuffBotStationTests
 {
     private const uint OutgoingTell = 0x04;
 
-    [GeneratedRegex(@"^bot=7A9B4F14 word=(?<word>\S+) lines=(?<lines>\d+) landed=(?<landed>\d+) told=(?<told>\d+) recoveries=(?<recoveries>\d+) s=(?<s>\d+) min_left_s=(?<min>\d+) fee=(?<fee>free|paid) credits=(?<credits>-|\d+) gave=(?<gave>\d+) ok=(?<ok>yes|no)(?: why=(?<why>\S+))?$")]
+    [GeneratedRegex(@"^bot=7A9B4F14 word=(?<word>\S+) lines=(?<lines>\d+) landed=(?<landed>\d+) told=(?<told>\d+) recoveries=(?<recoveries>\d+) s=(?<s>\d+) min_left_s=(?<min>\d+) fee=(?<fee>free|paid) credits=(?<credits>-|\d+) gave=(?<gave>\d+)(?: beside=(?<beside>\S+))?(?: fee_stop=(?<feestop>\S+) fee_bought=(?<feebought>\d+))?(?: back_off=(?<backoff>\S+))? ok=(?<ok>yes|no)(?: why=(?<why>\S+))?$")]
     private static partial Regex Verdict();
 
     private static BuffBotProfile Tusker => BuffBotWire.Tusker;
@@ -48,6 +48,21 @@ public sealed partial class BuffBotStationTests
         }
 
         public J3bRig T { get; } = new();
+
+        /// <summary>The owner of her pass beside the round (<see cref="JourneyFacts.PassBesideBot"/>); null: none, as a run with no autopilot.</summary>
+        public IPassBesideBot? Beside { get; set; }
+
+        /// <summary>The autopilot's part in the stop (<see cref="JourneyFacts.BotStopOwner"/>: the fee's scarab stop); null: none, as a run with no autopilot.</summary>
+        public IBotStopOwner? StopOwner { get; set; }
+
+        /// <summary>The run's ground (its town stock's fee line); null: the rig's default.</summary>
+        public Lifestone.Client.Session.Grounds.HuntingGround? Dungeon { get; set; }
+
+        /// <summary>Called on the run's facts before it starts (a test's memory of failed stops).</summary>
+        public Action<JourneyFacts>? Prime { get; set; }
+
+        /// <summary>The last run's facts.</summary>
+        public JourneyFacts? Facts { get; private set; }
 
         /// <summary>The profile the run asks the bot for (<see cref="JourneyFacts.BuffBotProfile"/>, the option's): the tuskers' here, as <c>--autopilot-buff-bot-word=tusker</c> sets it; null: the facts' own default.</summary>
         public BuffBotProfile? Profile { get; set; } = Tusker;
@@ -87,6 +102,9 @@ public sealed partial class BuffBotStationTests
 
         /// <summary>D138: the give is taken and no credit line follows.</summary>
         public bool SilentAfterGive { get; set; }
+
+        /// <summary>When set, a give walks her body to this many metres from the bot first, facing it, as ACE's give does (Player_Inventory.cs HandleActionGiveObjectRequest's CreateMoveToChain); null: she stays.</summary>
+        public float? PullOnGive { get; set; }
 
         /// <summary>D138: the bot answers the credit word with nothing.</summary>
         public bool MuteCredits { get; set; }
@@ -163,9 +181,16 @@ public sealed partial class BuffBotStationTests
             r.Reducer.OnTell(r.Context, T.R.H.Header, new TellEvent(text, BuffBotWire.Name, BuffBotWire.Guid, WorldActionRig.Player, 3, 0));
         }
 
+        /// <summary>Her body as her client moves it: it turns while a turn key is held (<see cref="TurningBody"/>).</summary>
+        public TurningBody Body { get; } = new();
+
+        private double _lastFrame = double.NaN;
+
         /// <summary>One frame: every new talk is heard, and what is due is done.</summary>
         public void Frame(IStationRun run)
         {
+            Body.Advance(T.R.H.State, double.IsNaN(_lastFrame) ? 0 : Now - _lastFrame);
+            _lastFrame = Now;
             var talks = T.R.H.Net.Of(FakeSendKind.TalkDirect);
             while (_heard < talks.Count)
             {
@@ -183,9 +208,14 @@ public sealed partial class BuffBotStationTests
                     continue;
                 }
 
-                // ACE's give to an NPC with a Give emote: the item leaves the pack, "You give ...", then the bot's answer.
+                // ACE's give to an NPC with a Give emote: the walk to it, the item leaves the pack, "You give ...", then the bot's answer.
                 After(0.7, () =>
                 {
+                    if (PullOnGive is { } metres && T.R.H.State.Objects.TryGet(BuffBotWire.Guid, out var o) && o.Position is { } at)
+                    {
+                        Body.PlaceBy(at, metres);
+                    }
+
                     T.R.Raw(AceM3Writers.InventoryRemoveObject(item));
                     T.R.H.ServerMessage($"You give {BuffBotWire.Name} {BuffBotWire.FeeName}.");
                     if (!SilentAfterGive)
@@ -328,7 +358,15 @@ public sealed partial class BuffBotStationTests
 
         public (IStationRun Run, ScenarioStatus Status, Match Fields) Run(BuffBotStation? station = null, double maxSeconds = 600)
         {
-            var (run, status) = T.RunStation(station ?? new BuffBotStation(), T.Context(f => f.BuffBotProfile = Profile ?? f.BuffBotProfile), maxSeconds, perFrame: Frame);
+            T.View.Actions.Move.Bind(Body, runByDefault: false);
+            var (run, status) = T.RunStation(station ?? new BuffBotStation(), T.Context(f =>
+            {
+                f.BuffBotProfile = Profile ?? f.BuffBotProfile;
+                f.PassBesideBot = Beside;
+                f.BotStopOwner = StopOwner;
+                Prime?.Invoke(f);
+                Facts = f;
+            }, Dungeon), maxSeconds, perFrame: Frame);
             var fields = Verdict().Match(run.VerdictFields());
             Assert.True(fields.Success, run.VerdictFields());
             return (run, status, fields);
@@ -386,9 +424,9 @@ public sealed partial class BuffBotStationTests
         Assert.True(Int(f, "s") < BuffBotRule.AnswerSeconds(Tusker) / 2);
         Assert.Equal(bot.Now - started, Int(f, "s"), 1.0);
 
-        // The walk: one request through the travel seam, to the bot as an object goal, five metres of it; no place.
+        // The walk: one request through the travel seam, to the bot as an object goal, within the stand distance; no place.
         var request = Assert.Single(bot.T.Travel.Requests);
-        Assert.Equal((TravelPurpose.Vendor, BuffBotWire.Guid, BuffBotWire.ReachMetres), (request.Purpose, request.ObjectGuid, request.Range));
+        Assert.Equal((TravelPurpose.Vendor, BuffBotWire.Guid, BuffBotStation.StandMetres), (request.Purpose, request.ObjectGuid, request.Range)); // she stands back so the camera shows the bot (BuffBotStationTests.Face)
         Assert.Equal(J3bRig.AcademyCell, request.Destination.Location.Position.CellId);
         Assert.Equal(new System.Numerics.Vector3(14, 26, 30), request.Destination.Location.Position.Local);
         Assert.Equal(0, bot.T.Places);
@@ -452,8 +490,8 @@ public sealed partial class BuffBotStationTests
 
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.False(run.Ok);
-        Assert.StartsWith("find: buff-bot: absent: Koji the Enchanter (0x7A9B4F14) is not in view within 15 s of cell 0x", run.Failure, StringComparison.Ordinal);
-        Assert.Contains("LIFESTONE_BUFF_BOT=off keeps it out", run.Failure, StringComparison.Ordinal);
+        Assert.StartsWith("find: buff-bot: absent: Koji the Enchanter (the real bot, a player of that name on landblock 0xA9B4, or the stand-in 0x7A9B4F14) is not in view within 15 s of cell 0x", run.Failure, StringComparison.Ordinal); // M6 item 17 R5: either bot
+        Assert.Contains("the stand-in is retired (LIFESTONE_BUFF_BOT=on at the server's start places it again)", run.Failure, StringComparison.Ordinal); // M6 item 17: retired
         Assert.Equal((N, 0, 0, 0, "no"), Counts(f));
         Assert.Equal(15, Int(f, "s")); // the station's own find time (BuffBotStation.FindSeconds), not a travel leg's
         Assert.StartsWith("find:_buff-bot:_absent:", f.Groups["why"].Value, StringComparison.Ordinal);

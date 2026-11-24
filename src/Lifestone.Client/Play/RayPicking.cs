@@ -36,8 +36,8 @@ public readonly record struct PickHit(uint Guid, int PartIndex, float Distance, 
 /// value: a hit further than that is ignored. Both of those two change which object a click picks, so they are glitch fixes with the flag the
 /// fidelity rule asks for: <c>--retail-picking</c> (<c>retailRules</c> here) restores retail's first polygon of a part and its comparison of
 /// hit times in each part's own scaled local-ray units (docs/avatars.md §18).</para>
-/// <para>The caller leaves out what cannot be picked: hidden and undrawn objects, a part with translucency 1. The player is left out here
-/// (<c>excludeGuid</c>). No allocation: the ray is moved into each part's frame on the stack.</para>
+/// <para>The caller leaves out what cannot be picked: hidden and undrawn objects, a part with translucency 1. <c>excludeGuid</c> leaves out one more
+/// object (the world picking passes none: retail picks the player too). No allocation: the ray is moved into each part's frame on the stack.</para>
 /// </remarks>
 public static class RayPicking
 {
@@ -50,8 +50,8 @@ public static class RayPicking
     /// <param name="ray">The click ray (unit direction), in the same space as the parts.</param>
     /// <param name="parts">The drawn parts, in draw order.</param>
     /// <param name="shapes">The shape of a GfxObj id, or null when it has none (that part cannot be hit).</param>
-    /// <param name="excludeGuid">An object that is never picked (the player, 0 for none).</param>
-    /// <param name="polygons">True for a click (the polygons are tested), false for a hover search (retail's "not polygon-accurate" flag: spheres only).</param>
+    /// <param name="excludeGuid">An object that is never picked, 0 for none.</param>
+    /// <param name="polygons">True to test the polygons, as retail's click and hover search both do (<c>SmartBox::find_object</c> 0x00451CA0 passes the polygon flag); false: the drawing spheres only.</param>
     /// <param name="retailRules">
     /// True for retail's two rules that can pick the wrong object (<c>--retail-picking</c>): a part's first hit polygon in its own order (not its nearest),
     /// and hit times in the part's own local units, where the ray's direction is unit length in the part's scaled frame (not world units). Then

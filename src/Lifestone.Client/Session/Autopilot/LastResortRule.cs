@@ -54,8 +54,11 @@ public static class LastResortRule
     /// <summary>How long a busy lane is waited for before the last resort refuses by name, in seconds (Lifestone's own: the station that just ended has released its actions in a frame or two).</summary>
     public const double BusySeconds = 5;
 
-    /// <summary>How long after the teleport the body is waited for to be placed away from where it started, in seconds (the tracker's own bound is ACE's delay plus its margin; this is the time to read the new position).</summary>
-    public const double SettleSeconds = 8;
+    /// <summary>
+    /// How long after the teleport the body is waited for to be present away from where it started, in seconds: the recall's own arrival bound, since portal space and LoginComplete come first. Measured live at
+    /// 8.05 s (her log, 2026-11-22 21:12:02.994 to 21:12:11.048 UTC).
+    /// </summary>
+    public const double SettleSeconds = Fighter.RecallHome.ArrivalSeconds;
 
     /// <summary>Check before: the answer for one frame.</summary>
     public static LastResortDecision Check(in LastResortInput input)

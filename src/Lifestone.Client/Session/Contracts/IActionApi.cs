@@ -193,7 +193,9 @@ public interface IActionApi
     /// Lane Inventory (one wield, unwield or move in flight at a time, in call order). Confirmed on the wield message for the item (GameEvent 0x0023, <see cref="InventoryChangeKind.Wielded"/>;
     /// ACE's 0x02DA and 0x02CE zeros before it are not the answer); ACE's refusal (GameEvent 0x00A0, <see cref="InventoryFailed"/>: the item and a weenie error, 0 for most refusals) is a
     /// <see cref="ActionOutcomeKind.ServerError"/>; 5 s timeout.
-    /// Refused at once for item 0, an empty <paramref name="location"/>, an item the player does not hold (not in the pack or a side pack), or one already wielded at that location.
+    /// Refused at once for item 0, an empty <paramref name="location"/>, an item the player neither holds nor sees, or one already wielded at that location. Retail-gap S10: an item the player sees but does not hold (in the
+    /// viewed container, a corpse's or chest's, or on the ground: in the world, in no container, wielded by no one and not a creature) is wielded from the world; anything else she does not hold is refused at once, as retail's paperdoll asks: ACE walks to it and picks it up first (the pick-up's 25 s timeout and busy chain), and
+    /// refuses outside peace with "Cannot pick that up and wield it while not at peace!" and its 0x00A0.
     /// </summary>
     /// <param name="item">The item's guid.</param>
     /// <param name="location">Where to wield it: the <see cref="EquipMask"/> slot (the weapon's own slot for a weapon).</param>
@@ -265,7 +267,7 @@ public interface IActionApi
 
     /// <summary>
     /// Splits <paramref name="amount"/> from a stack the player holds into a pack (GameAction 0x0055). Lane Inventory. Confirmed on the 0022 of a new guid into that container (it precedes the new stack's F745 and the old
-    /// stack's 0197). 5 s timeout.
+    /// stack's 0197). 5 s timeout. Retail-gap S10: a stack in the viewed container (a corpse's, a chest's) splits too (ACE searches LocationsICanMove and walks to it first: 25 s, the pick-up's timeout and busy chain).
     /// </summary>
     /// <param name="stack">The stack's guid.</param>
     /// <param name="container">The pack's guid; 0 is the main pack.</param>
@@ -284,8 +286,8 @@ public interface IActionApi
     ActionHandle SplitTo3D(uint stack, int amount, ActionSource source = ActionSource.Host);
 
     /// <summary>
-    /// Splits <paramref name="amount"/> from a stack the player holds and wields it (GameAction 0x019B). Lane Inventory. Confirmed on the 0x0023 of a new guid at <paramref name="location"/>; a
-    /// <see cref="ActionOutcomeKind.ServerError"/> on the 02EB text and the 0x00A0 (the old stack's 0197 is restored by the server). 5 s timeout.
+    /// Splits <paramref name="amount"/> from a stack the player holds, or one in the viewed container (retail-gap S10: ACE's LocationsICanMove), and wields it (GameAction 0x019B). Lane Inventory. Confirmed on the 0x0023 of a new guid at <paramref name="location"/>; a
+    /// <see cref="ActionOutcomeKind.ServerError"/> on the 02EB text and the 0x00A0 (the old stack's 0197 is restored by the server). 5 s timeout; 25 s and the pick-up's busy chain for a stack in the viewed container (ACE walks to it).
     /// </summary>
     /// <param name="stack">The stack's guid.</param>
     /// <param name="location">The <see cref="EquipMask"/> to wield it at.</param>
@@ -360,12 +362,24 @@ public interface IActionApi
     ActionHandle UseRecipe(uint sourceItem, uint targetItem, ActionSource source = ActionSource.Host) => throw new NotSupportedException("IActionApi.UseRecipe is not implemented by this view");
 
     /// <summary>
-    /// Merges <paramref name="amount"/> units of one stack the player holds into another stack of the same item (GameAction 0x0054 {from, to, amount}, retail
+    /// Uses a held tool on any target, as the UI's <c>ItemHolder::TargetAcquired</c> does (GameAction 0x0035 UseWithTarget {item, target}, retail <c>CM_Inventory::Event_UseWithTargetEvent</c>, 11.6096 0x006AD3E0,
+    /// docs/retail-ui.md "Using one item on another"): a key on a chest, a kit on a player, a stone, a dye or salvage on an item. The server's handler decides what happens; the handle says only
+    /// how it ended: <see cref="ActionOutcomeKind.Confirmed"/> on UseDone 0 (the detail is the last transient or system line heard), <see cref="ActionOutcomeKind.ServerError"/> on a UseDone with a code or a
+    /// WeenieError heard before a UseDone 0. Lane Heal (one use with a UseDone at a time). 20 s timeout. Refused at once for 0 guids, a tool not held, and offline. The automation keeps its own
+    /// <see cref="UseWithTarget"/>, <see cref="UseManaStone"/> and <see cref="UseRecipe"/>, whose trackers read what the use did. The default body throws: a view that cannot send it does not implement it.
+    /// </summary>
+    /// <param name="item">The tool's guid (held by the player).</param>
+    /// <param name="target">The target's guid (held, equipped, the player, or an object in the world).</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle UseOnTarget(uint item, uint target, ActionSource source = ActionSource.Host) => throw new NotSupportedException("IActionApi.UseOnTarget is not implemented by this view");
+
+    /// <summary>
+    /// Merges <paramref name="amount"/> units of one stack into another stack of the same item (GameAction 0x0054 {from, to, amount}, retail
     /// <c>CM_Inventory::Event_StackableMerge</c>, 11.6096 0x006ACDD0; ACE <c>Player.HandleActionStackableMerge</c>). Lane Inventory. Confirmed when the target's stack size
-    /// (GameMessage 0x0197, <see cref="InventoryChangeKind.StackChanged"/>) is the size it had plus <paramref name="amount"/> and the source is gone (the whole stack: ACE's 0x0024 comes
-    /// first) or has shrunk by <paramref name="amount"/> (its own 0x0197 comes first); a refusal (GameEvent 0x00A0) is a <see cref="ActionOutcomeKind.ServerError"/>; 5 s timeout.
-    /// Refused at once for a guid of 0, the same stack twice, an amount of 0 or less or above the source's stack, a stack the player does not hold, two different items, a stack the model has no
-    /// size for, or a target that would pass its maximum stack.
+    /// (GameMessage 0x0197, <see cref="InventoryChangeKind.StackChanged"/> for a held target, the object table for one on the ground or in the open container) is the size it had plus <paramref name="amount"/> and the source
+    /// is gone (the whole stack: ACE's 0x0024 comes first) or has shrunk by <paramref name="amount"/> (its own 0x0197 comes first); a refusal (GameEvent 0x00A0) is a <see cref="ActionOutcomeKind.ServerError"/>; 5 s timeout.
+    /// Refused at once for a guid of 0, the same stack twice, an amount of 0 or less or above the source's stack, a source or a target neither held, in the open container nor on
+    /// the ground (ACE's <c>LocationsICanMove</c>), two different items, a stack the model has no size for, or a target that would pass its maximum stack.
     /// </summary>
     /// <param name="from">The source stack's guid.</param>
     /// <param name="to">The target stack's guid (the same weenie class).</param>
@@ -452,9 +466,17 @@ public interface IActionApi
     ActionHandle LogOff(ActionSource source);
 
     /// <summary>
-    /// Changes one of the character's option bits for this session only (the options panel; D42): the reducer applies it as a session-local override over the PlayerDescription's words
+    /// Registers <paramref name="save"/>, run at every <see cref="LogOff"/> call before the F653 is queued, whoever asks: retail's <c>CPlayerSystem::LogOffCharacter</c> (11.6096 0x005642C0)
+    /// calls <c>CPlayerModule::SaveToServer(false)</c> before each log off. What it queues on the Immediate lane leaves ahead of the F653, since the tick sends in call order. The retail UI's
+    /// options (<c>GameOptions</c>) register their waiting 0x01A1 this way. Disposing the result forgets it. Game thread only.
+    /// </summary>
+    IDisposable BeforeLogOff(Action save);
+
+    /// <summary>
+    /// Changes one of the character's option bits in the player's own words: the reducer applies it as a session-local override over the PlayerDescription's words
     /// (<see cref="PlayerQualities.CharacterOptions1"/> and <see cref="PlayerQualities.CharacterOptions2"/>), publishes <see cref="QualitiesChanged"/> (<see cref="QualityChange.Options"/>)
-    /// and records it. Nothing goes to the server (<c>TODO(g6-options-save)</c>); it applies at once and is not a handle. Game thread only.
+    /// and records it. Nothing goes to the server: the retail UI's options (<c>GameOptions</c>) set a non-auto-save option this way, as retail's <c>PlayerModule</c> holds it, until the next
+    /// <see cref="SetCharacterOptions"/> carries it (docs/retail-ui.md section 21.8). It applies at once and is not a handle. Game thread only.
     /// </summary>
     /// <param name="word">1 or 2: which option word.</param>
     /// <param name="mask">The option's bit in that word.</param>
@@ -463,7 +485,8 @@ public interface IActionApi
 
     /// <summary>
     /// Ends the session: in the world F653 then a Disconnect at once, otherwise the Disconnect only (DoD 11). Completes
-    /// with <see cref="ActionOutcomeKind.Sent"/>, since ACE never answers a Disconnect.
+    /// with <see cref="ActionOutcomeKind.Sent"/>, since ACE never answers a Disconnect. In the world the <see cref="BeforeLogOff"/> saves run first and what they queue
+    /// goes out ahead of the quit (<c>CPlayerSystem::LogOffCharacter(1)</c>, 11.6096 0x005642C0); everything else waiting or in flight is cancelled.
     /// </summary>
     ActionHandle Quit(ActionSource source);
 
@@ -496,6 +519,21 @@ public interface IActionApi
     /// A caller that must not send into a busy chain (<c>RecallHome</c>) waits on it, bounded; it never retries a refusal.
     /// </summary>
     string? BusyReason { get; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-walk-after-action</c>): <see cref="BusyReason"/>'s lane reasons alone, without the wait after an own teleport: why ACE is still running one of the player's own actions now (an action of the Inventory,
+    /// Heal, Use or Magic lane sent and unanswered, or one of those lanes held after its answer: a pick-up's chain, a heal's Ready, a container's or a cast's UseDone), or null. The fight's walks wait on it: a key pressed
+    /// inside ACE's action does not move her. Allocates nothing. The default is <see cref="BusyReason"/>.
+    /// </summary>
+    string? ActionBusyReason => BusyReason;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-loot-close-after-pickup</c>; run 12, 2026-11-21 20:06:15.333 to 20:06:16.814 UTC): the item of a pick-up asked and not yet answered (waiting its turn in the Inventory lane, or sent), the oldest first, or 0.
+    /// ACE looks the item up again when the pick-up's chain runs, in the container she has open and views (<c>FindObject</c> with <c>SearchLocations.LastUsedContainer</c>, Player_Inventory.cs 558-575; a pick-up asked while the last
+    /// one's return stance runs is queued and verified then, <c>NextPickup</c>, 806-816, 821-828 @95ef426d), so a close of that container before the answer makes ACE answer "Source item not found!" and the pick-up is lost. A closer
+    /// of a ground container reads this first (<see cref="Fighter.PickUpGate"/>). Allocates nothing. The default is 0 (a view with no lanes).
+    /// </summary>
+    uint PickUpUnanswered => 0;
 
     /// <summary>
     /// M6 14 (the fight's cast-wait line): the actions this API still has out, by number and kind, in one line for a log: each one sent and unanswered with the seconds since its send, each lane held after an outcome, and each one
@@ -539,8 +577,9 @@ public interface IActionApi
     /// <summary>
     /// Uses the item on a shortcut slot (<c>gmToolbarUI::UseShortcut</c>, 11.6096 0x004BDFE0, which uses the slot's object as a click on it does). It routes to the action that does the job and returns that action's handle, so the caller sees its outcome:
     /// a healing kit is <see cref="UseWithTarget"/> on the player, a potion or food is <see cref="Drink"/>, anything else is <see cref="Use"/> (a wieldable item: whatever Use does today). The client has no WeenieType, so the kit and the potion are told by
-    /// their weenie class and name (<c>ShortcutRouting</c>, <c>TODO(m4-shortcut-classify)</c>). An empty slot, a slot out of range and an object the player does not hold are refused at once; a spell shortcut (a spell and no object) is
-    /// <see cref="ActionOutcomeKind.NotImplemented"/> (<c>TODO(m4-shortcut-spell)</c>). The handle of a refusal has kind <see cref="ActionKind.UseShortcut"/>.
+    /// their weenie class and name (<c>ShortcutRouting</c>, <c>TODO(m4-shortcut-classify)</c>). An empty slot, a slot out of range and an object the player does not hold are refused at once; so is a spell-only row (a spell and no object),
+    /// retail-exact: retail's toolbar reads only a row's object (<c>gmToolbarUI::UseShortcut</c> 0x004BDFE0; <c>UpdateFromPlayerDesc</c> 0x004C04A0 adds no cell for such a row, and ACE never sends one; retail gap S09).
+    /// The handle of a refusal has kind <see cref="ActionKind.UseShortcut"/>.
     /// </summary>
     /// <param name="slot">The slot, 0 to 17.</param>
     /// <param name="source">Who is asking.</param>
@@ -609,8 +648,9 @@ public interface IActionApi
 
     /// <summary>
     /// Sets both character option words (D32; GameAction 0x01A1, retail <c>CM_Character::Event_CharacterOptionsEvent</c>, 11.6096 0x006A1EE0): the block goes out built from the read model
-    /// (the filters, the shortcut bar, the favourite bars, the desired components), and once it is sent the reducer applies the words as the character's own
-    /// (<see cref="PlayerQualities.CharacterOptions1"/>, <see cref="PlayerQualities.CharacterOptions2"/>; any <see cref="SetSessionOption"/> override is dropped) and publishes
+    /// (the filters, the shortcut bar, the favourite bars, the desired components), and once it is sent the reducer applies the words as the server's
+    /// (<see cref="PlayerQualities.CharacterOptions1"/>, <see cref="PlayerQualities.CharacterOptions2"/>; a <see cref="SetSessionOption"/> override the words hold is dropped, one set after the
+    /// block was asked for stays on top) and publishes
     /// <see cref="QualitiesChanged"/> (<see cref="QualityChange.Options"/>). ACE stores the words and answers nothing; the next PlayerDescription returns them. Completes as
     /// <see cref="ActionOutcomeKind.Sent"/>. Refused at once outside the world and before the description arrived. Lane Immediate.
     /// </summary>
@@ -619,6 +659,19 @@ public interface IActionApi
     /// <param name="source">Who is asking.</param>
     ActionHandle SetCharacterOptions(uint options1, uint options2, ActionSource source = ActionSource.Host) =>
         throw new NotSupportedException("IActionApi.SetCharacterOptions is not implemented by this view (M5 6)");
+
+    /// <summary>
+    /// Sets one character option (GameAction 0x0005 SetSingleCharacterOption, retail's <c>CM_Character::Event_PlayerOptionChangedEvent</c>, 11.6096 0x006A2330, which retail sends at once for
+    /// an auto-save option, <c>CPlayerModule::IsAutoSaveOption</c> 0x0059B600). ACE's <c>GameActionSetSingleCharacterOption</c> stores the bit and runs its side effects (the look for ShowHelm
+    /// and ShowCloak, the chat rooms for the Hear options, appear offline) and answers nothing. Once sent, the reducer applies the bit to the server's word (the session-local overrides stay on
+    /// top) and publishes <see cref="QualitiesChanged"/> (<see cref="QualityChange.Options"/>). Completes as <see cref="ActionOutcomeKind.Sent"/>. Refused at once outside the world, before the description
+    /// arrived, and for an id that is not a retail <c>PlayerOption</c>. Lane Immediate.
+    /// </summary>
+    /// <param name="option">Retail's <c>PlayerOption</c> id (ACE's <c>CharacterOption</c>).</param>
+    /// <param name="value">On or off.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle SetCharacterOption(uint option, bool value, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.SetCharacterOption is not implemented by this view");
 
     /// <summary>
     /// <c>/lifestone</c>: GameAction 0x0063 TeleToLifestone (retail <c>CM_Character::Event_TeleToLifestone</c>, 11.6096 0x006A29B0). ACE plays the recall motion and then teleports the
@@ -655,6 +708,42 @@ public interface IActionApi
         throw new NotSupportedException("IActionApi.PayRent is not implemented by this view (M6 villa)");
 
     /// <summary>
+    /// Opens the salvage window for a salvage tool the player holds: local, nothing sent, as retail's <c>CPlayerSystem::UsingItem</c>
+    /// (11.6096 0x00563D10) case 6 sends only a UI notice. Publishes <see cref="SalvagePanelOpened"/> and completes <see cref="ActionOutcomeKind.Local"/>;
+    /// refused for an object the player does not hold or that is not a salvage tool. <see cref="Use"/> of a held salvage tool does the same. No 0.2 s repeat guard is kept here: that guard is
+    /// <c>ItemHolder::UseObject</c>'s (11.6096 0x005898B0), the UI's use, which a person's use of the tool passes before it comes here. A caller other than <see cref="ActionSource.Ui"/> is refused while an
+    /// attack or an inventory request is in flight on its lane; the UI's own ready test came first (docs/retail-ui.md section 23.20).
+    /// </summary>
+    /// <param name="tool">The salvage tool (the Ust).</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle OpenSalvagePanel(uint tool, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.OpenSalvagePanel is not implemented by this view");
+
+    /// <summary>
+    /// The salvage window's Salvage button: GameAction 0x027D CreateTinkeringTool {tool, the listed items}
+    /// (<c>Player_Crafting.HandleSalvaging</c>): <see cref="ActionOutcomeKind.Confirmed"/> on the first GameEvent 0x02B4; WeenieError NotASalvageTool (0x052A) or
+    /// YouDoNotOwnThatSalvageTool (0x04BD) is a <see cref="ActionOutcomeKind.ServerError"/>; nothing salvaged times out after 5 s, named. Refused at once for tool 0
+    /// or an empty list (retail sends nothing). Never retried. Lane Inventory.
+    /// </summary>
+    /// <param name="tool">The salvage tool the window opened with.</param>
+    /// <param name="items">The listed items, in the order retail sends them (the last listed first).</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle Salvage(uint tool, IReadOnlyList<uint> items, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.Salvage is not implemented by this view");
+
+    /// <summary>
+    /// Sets an object's client-side trade state (retail <c>ACCWeenieObject::SetTradeState</c>, 11.6096 0x0058CF70): 1 while the salvage window
+    /// (or a secure trade) lists it, 0 to clear. Local, nothing sent; completes <see cref="ActionOutcomeKind.Local"/>. While it is set, <see cref="Drop"/>, <see cref="Give"/>,
+    /// <see cref="MoveToPack"/>, <see cref="MergeStack"/>, <see cref="UseManaStone"/>, <see cref="UseRecipe"/>, <see cref="UseWithTarget"/> and <see cref="UseOnTarget"/> on it and <see cref="Use"/> of it are refused
+    /// with retail's line (<see cref="TradeLockText"/>).
+    /// </summary>
+    /// <param name="item">The object.</param>
+    /// <param name="state">The state (0: none, 1: being traded).</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle SetTradeState(uint item, int state, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.SetTradeState is not implemented by this view");
+
+    /// <summary>
     /// <c>/house recall</c> (M6 villa): GameAction 0x0262 TeleToHouse (<c>Player_Location.HandleActionTeleToHouse</c>): <see cref="ActionOutcomeKind.Confirmed"/> on the teleport to
     /// the house's guardian; a refusal (WeenieError YouMustOwnHouseToUseCommand, YoureTooBusy, YouHaveMovedTooFar, ...) is a <see cref="ActionOutcomeKind.ServerError"/>
     /// naming it; 38 s. Never retried. Lane Magic.
@@ -670,6 +759,271 @@ public interface IActionApi
     /// <param name="source">Who is asking.</param>
     ActionHandle QueryHouse(ActionSource source = ActionSource.Host) =>
         throw new NotSupportedException("IActionApi.QueryHouse is not implemented by this view (M6 villa)");
+
+    // Retail-gap S07 (allegiance): the allegiance tab's actions (docs/retail-ui.md section 23.18.1).
+
+    /// <summary>
+    /// GameAction 0x001F AllegianceUpdateRequest {u32 on} (retail <c>CM_Allegiance::Event_UpdateRequest</c>, 11.6096 0x006A81C0): the allegiance tab asks at its build and when it shows (on) and when it
+    /// hides (off). ACE ignores the word and answers 0x0020 then 0x01C8. <see cref="ActionOutcomeKind.Confirmed"/> when <see cref="GameState.AllegianceRevision"/> rises; 5 s. Lane Query.
+    /// </summary>
+    /// <param name="on">True when the tab shows.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle RequestAllegianceUpdate(bool on, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.RequestAllegianceUpdate is not implemented by this view (retail-gap S07)");
+
+    /// <summary>
+    /// GameAction 0x001D SwearAllegiance {u32 target} (retail <c>CM_Allegiance::Event_SwearAllegiance</c>, 11.6096 0x006A80F0). ACE asks the target; <see cref="ActionOutcomeKind.Confirmed"/> when a
+    /// later profile shows the target as the player's patron; every refusal is a chat line or nothing, so it ends as a timeout after 40 s. Lane Use. Never sent by automation.
+    /// </summary>
+    /// <param name="target">The player to swear to.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle SwearAllegiance(uint target, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.SwearAllegiance is not implemented by this view (retail-gap S07)");
+
+    /// <summary>
+    /// GameAction 0x001E BreakAllegiance {u32 target} (retail <c>CM_Allegiance::Event_BreakAllegiance</c>, 11.6096 0x006A78E0): the patron (Break) or a vassal (Kick).
+    /// <see cref="ActionOutcomeKind.Confirmed"/> when a later profile no longer links the target to the player; 10 s. Lane Use. Never sent by automation.
+    /// </summary>
+    /// <param name="target">The patron or the vassal.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle BreakAllegiance(uint target, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.BreakAllegiance is not implemented by this view (retail-gap S07)");
+
+    /// <summary>
+    /// GameAction 0x01E9 PingRequest (no payload), retail <c>CM_Character::Event_RequestPing</c> (11.6096 0x006A27C0), the link status page's: ACE answers GameEvent 0x01EA at once
+    /// (<see cref="PingReturned"/>). <see cref="ActionOutcomeKind.Sent"/> when sent. Lane Immediate.
+    /// </summary>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle RequestPing(ActionSource source = ActionSource.Client) =>
+        throw new NotSupportedException("IActionApi.RequestPing is not implemented by this view");
+
+    /// <summary>
+    /// GameAction 0x0140 AbuseLogRequest {name, status 1, complaint}, retail <c>CM_Character::Event_AbuseLogRequest</c> (11.6096 0x006A3850), the abuse page's Continue. ACE has
+    /// no handler for it and answers nothing: <see cref="ActionOutcomeKind.Sent"/> when sent. Refused for an empty name or complaint and for a name that is not ASCII. Lane Immediate.
+    /// </summary>
+    /// <param name="name">The character reported.</param>
+    /// <param name="complaint">The complaint.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle ReportAbuse(string name, string complaint, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.ReportAbuse is not implemented by this view");
+
+    /// <summary>
+    /// Abandons a contract the player holds (quest page e1; the Contracts tab's Abandon button): GameAction 0x0316 AbandonContract {u32 contract id}, retail <c>CM_Social::Event_AbandonContract</c>
+    /// (11.6096 0x006A6450). ACE erases it and answers GameEvent 0x0315 with the delete word (<c>ContractManager.Erase</c>, @95ef426d <c>WorldObjects/Managers/ContractManager.cs</c> 191-207), so it is
+    /// <see cref="ActionOutcomeKind.Confirmed"/> when <see cref="GameState.Contracts"/> no longer holds it; 5 s. Refused at once outside the world, for id 0 and for a contract the table does not hold
+    /// (ACE would answer nothing). Lane Query.
+    /// </summary>
+    /// <param name="contractId">The contract id (<see cref="ContractTracker.ContractId"/>).</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle AbandonContract(uint contractId, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.AbandonContract is not implemented by this view (quest page e1)");
+
+    // Retail-gap S08: the social page's fellowship and friends tabs (docs/retail-ui.md sections 23.18.2 and 23.18.3).
+
+    /// <summary>Creates a fellowship led by the player (the fellowship tab's Create): GameAction 0x00A2 FellowshipCreate {name, share XP}, retail <c>CM_Fellowship::Event_Create</c> (11.6096 0x006A7700). Confirmed when a fellowship the player leads arrives; 5 s. Refused outside the world and for an empty name. Lane Immediate (retail-gap S08).</summary>
+    ActionHandle CreateFellowship(string name, bool shareXp, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.CreateFellowship is not implemented by this view (retail-gap S08)");
+
+    /// <summary>Quits (or, for the leader, disbands) the fellowship: GameAction 0x00A3 FellowshipQuit {disband} (<c>Event_Quit</c>, 11.6096 0x006A7140). Confirmed when the player is in no fellowship; 5 s. Refused outside the world and with no fellowship. Lane Immediate (retail-gap S08).</summary>
+    ActionHandle QuitFellowship(bool disband, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.QuitFellowship is not implemented by this view (retail-gap S08)");
+
+    /// <summary>Dismisses a fellow (leader only at the server): GameAction 0x00A4 FellowshipDismiss {guid} (<c>Event_Dismiss</c>, 11.6096 0x006A7070). Confirmed when the member left; 5 s. Lane Immediate (retail-gap S08).</summary>
+    ActionHandle DismissFellow(uint guid, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.DismissFellow is not implemented by this view (retail-gap S08)");
+
+    /// <summary>Invites a player into the fellowship: GameAction 0x00A5 FellowshipRecruit {guid} (<c>Event_Recruit</c>, 11.6096 0x006A7210). Sent: the answer is the other player's. Lane Immediate (retail-gap S08).</summary>
+    ActionHandle RecruitFellow(uint guid, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.RecruitFellow is not implemented by this view (retail-gap S08)");
+
+    /// <summary>Tells the server the fellowship tab shows or hides: GameAction 0x00A6 FellowshipUpdateRequest {panel open} (<c>Event_UpdateRequest</c>, 11.6096 0x006A72E0; ACE answers a FullUpdate when open and in a fellowship and sends vitals only to fellows with it on). Sent. Lane Immediate (retail-gap S08).</summary>
+    ActionHandle FellowshipUpdateRequest(bool panelOpen, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.FellowshipUpdateRequest is not implemented by this view (retail-gap S08)");
+
+    /// <summary>Hands the leadership to a fellow: GameAction 0x0290 FellowshipAssignNewLeader {guid} (<c>Event_AssignNewLeader</c>, 11.6096 0x006A6ED0). Confirmed when the leader is the guid; 5 s. Lane Immediate (retail-gap S08).</summary>
+    ActionHandle AssignFellowshipLeader(uint guid, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.AssignFellowshipLeader is not implemented by this view (retail-gap S08)");
+
+    /// <summary>Opens or closes the fellowship: GameAction 0x0291 FellowshipChangeOpenness {open} (<c>Event_ChangeFellowOpeness</c>, 11.6096 0x006A6FA0). Confirmed when the fellowship's Open equals it; 5 s (a locked fellowship is refused by ACE: timed out). Lane Immediate (retail-gap S08).</summary>
+    ActionHandle SetFellowshipOpenness(bool open, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.SetFellowshipOpenness is not implemented by this view (retail-gap S08)");
+
+    /// <summary>Adds a friend by name: GameAction 0x0018 AddFriend {name} (<c>CM_Social::Event_AddFriend</c>, 11.6096 0x006A6B70). Confirmed when a friend of that name (ignoring case) is listed after the send; 5 s (ACE refuses with a chat line: timed out). Refused for an empty name. Lane Immediate (retail-gap S08).</summary>
+    ActionHandle AddFriend(string name, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.AddFriend is not implemented by this view (retail-gap S08)");
+
+    /// <summary>Removes a friend: GameAction 0x0017 RemoveFriend {id} (<c>CM_Social::Event_RemoveFriend</c>, 11.6096 0x006A65B0). Confirmed when the id left the list; 5 s. Lane Immediate (retail-gap S08).</summary>
+    ActionHandle RemoveFriend(uint friendId, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.RemoveFriend is not implemented by this view (retail-gap S08)");
+
+    /// <summary>Clears the friends list (<c>/friends remove -all</c>): GameAction 0x0025 RemoveAllFriends (<c>CM_Social::Event_ClearFriends</c>, 11.6096 0x006A6520). ACE answers nothing; the list is cleared locally at the send. Sent. Lane Immediate (retail-gap S08).</summary>
+    ActionHandle RemoveAllFriends(ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.RemoveAllFriends is not implemented by this view (retail-gap S08)");
+
+    /// <summary>
+    /// Makes a held title the display title (retail-gap S15; the character titles tab's button): GameAction 0x002C SetDisplayCharacterTitle {u32 title}, retail
+    /// <c>CM_Social::Event_SetDisplayCharacterTitle</c> (11.6096 0x006A6680). ACE answers GameEvent 0x002B (title, 1) (<c>Player.HandleActionSetTitle</c>, <c>AddTitle</c>,
+    /// @95ef426d <c>WorldObjects/Player_Character.cs</c> 326-370), so it is <see cref="ActionOutcomeKind.Confirmed"/> when <see cref="GameState.Titles"/> shows it as the display title; 5 s.
+    /// Refused at once outside the world, for title 0, before the title table arrived, for a title the table does not hold (ACE would GRANT it: cheat-free, never sent) and for the
+    /// display title already (retail's button is ghosted; ACE answers nothing). Lane Query.
+    /// </summary>
+    /// <param name="titleId">The title id (one of <see cref="CharacterTitleTable.Titles"/>).</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle SetDisplayTitle(uint titleId, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.SetDisplayTitle is not implemented by this view (retail-gap S15)");
+
+    // The books page's requests (docs/retail-ui.md section 23.19). Each is lane Immediate with a 5 s answer time (a Lifestone policy), confirmed by the
+    // matching answer in GameState.Books; ACE answers nothing for a book outside the pack and the last-used hook (Player_Book.cs), which ends as TimedOut.
+
+    /// <summary>
+    /// GameAction 0x00AA BookData {u32 book}: the whole book again (retail <c>CM_Writing::Event_BookData</c>, 11.6096 0x006AA260, sent only by the books page's add-page answer). ACE
+    /// <c>Player.ReadBook</c> answers a BookDataResponse. Refused at once outside the world and for book 0.
+    /// </summary>
+    /// <param name="book">The book's guid.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle ReadBook(uint book, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.ReadBook is not implemented by this view (the books page)");
+
+    /// <summary>
+    /// GameAction 0x00AE BookPageData {u32 book, i32 page}: one page's text (retail <c>CM_Writing::Event_BookPageData</c>, 11.6096 0x006AA440). ACE <c>Player.ReadBookPage</c> answers a
+    /// BookPageDataResponse when the page exists. Refused at once outside the world, for book 0 and for a page below 0.
+    /// </summary>
+    /// <param name="book">The book's guid.</param>
+    /// <param name="page">The page (0-based).</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle ReadBookPage(uint book, int page, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.ReadBookPage is not implemented by this view (the books page)");
+
+    /// <summary>
+    /// GameAction 0x00AC BookAddPage {u32 book}: a new page by the player at the end (retail <c>CM_Writing::Event_BookAddPage</c>, 11.6096 0x006AA190). ACE <c>Book.AddPage</c> answers
+    /// BookAddPageResponse, or nothing for a full book. Refused at once outside the world and for book 0.
+    /// </summary>
+    /// <param name="book">The book's guid.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle AddBookPage(uint book, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.AddBookPage is not implemented by this view (the books page)");
+
+    /// <summary>
+    /// GameAction 0x00AB BookModifyPage {u32 book, i32 page, String16L text}: a page's text written (retail <c>CM_Writing::Event_BookModifyPage</c>, 11.6096 0x006AA6E0). ACE
+    /// <c>Book.ModifyPage</c> writes it for the page's author or an ignore-author page and answers true always. Refused at once outside the world, for book 0 and a page below 0; a text
+    /// Windows-1252 cannot write or a String16L cannot hold is refused when it would be sent (the writer's ArgumentException), and nothing goes.
+    /// </summary>
+    /// <param name="book">The book's guid.</param>
+    /// <param name="page">The page (0-based).</param>
+    /// <param name="text">The page's text.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle ModifyBookPage(uint book, int page, string text, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.ModifyBookPage is not implemented by this view (the books page)");
+
+    /// <summary>
+    /// GameAction 0x00AD BookDeletePage {u32 book, i32 page} (retail <c>CM_Writing::Event_BookDeletePage</c>, 11.6096 0x006AA330). ACE <c>Book.DeletePage</c> removes it for its author or
+    /// an ignore-author page and answers BookDeletePageResponse with the success (false is a <see cref="ActionOutcomeKind.ServerError"/>). Refused at once outside the world, for book 0
+    /// and a page below 0.
+    /// </summary>
+    /// <param name="book">The book's guid.</param>
+    /// <param name="page">The page (0-based).</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle DeleteBookPage(uint book, int page, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.DeleteBookPage is not implemented by this view (the books page)");
+
+    // Secure trade (ACE WorldObjects/Player_Trade.cs; retail CM_Trade and ClientTradeSystem).
+
+    /// <summary>
+    /// Asks <paramref name="partner"/> for a trade: GameAction 0x01F6 OpenTradeNegotiations (retail <c>ClientTradeSystem::AttemptToOpenTradeNegotiations</c>,
+    /// 11.6096 0x0056EC90). Refused before sending when not in the world, for the player or 0, and out of peace mode ("You need to be in peace mode to trade.").
+    /// <see cref="ActionOutcomeKind.Confirmed"/> on the RegisterTrade naming the partner; <see cref="ActionOutcomeKind.ServerError"/> on ACE's WeenieError
+    /// 0x044C (the partner ignores trade requests), 0x044E (could not reach the partner), 0x044F (either is already trading) or 0x0455 (not in peace);
+    /// timed out after 30 s (ACE answers nothing when the partner is no online player). Lane Use.
+    /// </summary>
+    ActionHandle OpenTrade(uint partner, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.OpenTrade is not implemented by this view (the secure trade)");
+
+    /// <summary>
+    /// Offers <paramref name="item"/>: GameAction 0x01F8 AddToTrade (retail <c>ClientTradeSystem::AddItemToSelfTradeList</c> 0x0056E780; the UI always sends
+    /// slot 0). Refused with no open trade, for an item the player does not hold ("You can only trade items you are carrying") and one already listed.
+    /// Confirmed on its AddToTrade echo; <see cref="ActionOutcomeKind.ServerError"/> on a TradeFailure for it (the code is ACE's WeenieError); 5 s. Lane Query.
+    /// </summary>
+    ActionHandle AddToTrade(uint item, uint slot = 0, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.AddToTrade is not implemented by this view (the secure trade)");
+
+    /// <summary>
+    /// Accepts the offer: GameAction 0x01FA AcceptTrade with the trade packed from <see cref="GameState.Trade"/> (retail <c>ClientTradeSystem::AcceptTrade</c>
+    /// 0x0056E7A0). Refused with no open trade or both lists empty (retail's ghosted button). Confirmed when the player's AcceptTrade arrives; 5 s. Lane Query.
+    /// </summary>
+    ActionHandle AcceptTrade(ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.AcceptTrade is not implemented by this view (the secure trade)");
+
+    /// <summary>Withdraws the player's acceptance: GameAction 0x01FB DeclineTrade (<c>ClientTradeSystem::DeclineTrade</c> 0x0056E7C0). Confirmed on the player's DeclineTrade; 5 s. Lane Query.</summary>
+    ActionHandle DeclineTrade(ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.DeclineTrade is not implemented by this view (the secure trade)");
+
+    /// <summary>Empties both lists (the window's Clear All): GameAction 0x0204 ResetTrade. Confirmed on the player's ResetTrade; 5 s (ACE answers nothing when the partner is not online). Lane Query.</summary>
+    ActionHandle ResetTrade(ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.ResetTrade is not implemented by this view (the secure trade)");
+
+    /// <summary>Ends the trade (the window's close): GameAction 0x01F7 CloseTradeNegotiations. Confirmed on the CloseTrade; 5 s (ACE answers nothing when the partner is not online). Lane Query.</summary>
+    ActionHandle CloseTrade(ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.CloseTrade is not implemented by this view (the secure trade)");
+
+    /// <summary>
+    /// The barber window's Apply: GameAction 0x0311 FinishBarber with <paramref name="appearance"/>'s sixteen words, retail <c>CM_Character::Event_FinishBarber</c> (11.6096 0x006A2CE0).
+    /// ACE applies a valid request and broadcasts F625 ObjDescEvent, so it is <see cref="ActionOutcomeKind.Confirmed"/> when a later F625 gives the player a model with the
+    /// requested hair palette and head object (an unrelated F625 does not confirm); it drops an invalid one silently (<c>Player_Character.cs</c> 487-492), which times out
+    /// after 5 s. Refused at once outside the world, before a StartBarber this world entry, and once a FinishBarber went out for that start
+    /// (<see cref="BarberStart.Finished"/>: ACE closes the barber at every FinishBarber it reads). Lane Query.
+    /// </summary>
+    /// <param name="appearance">The words the window composed.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle FinishBarber(in BarberIds appearance, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.FinishBarber is not implemented by this view (the barber window)");
+
+    /// <summary>
+    /// Joins a chess game at <paramref name="board"/> (the mini-game page's <c>TryToJoinGame</c>): GameAction 0x0269 ChessJoin {board, -1}, retail <c>CM_Game::Event_Join</c> (11.6096 0x006A9950).
+    /// <see cref="ActionOutcomeKind.Confirmed"/> when JoinGameResponse names a team, <see cref="ActionOutcomeKind.ServerError"/> -1 when it says -1 (both sides taken); 30 s, the walk to the board
+    /// included (ACE answers nothing when the board is not on the player's landblock: named at the timeout). Refused at once outside the world and for board 0. Lane Query.
+    /// </summary>
+    /// <param name="board">The game board's guid.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle ChessJoin(uint board, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.ChessJoin is not implemented by this view (chess)");
+
+    /// <summary>
+    /// Moves a chess piece from (<paramref name="x0"/>, <paramref name="y0"/>) to (<paramref name="x1"/>, <paramref name="y1"/>) (file and rank, 0 to 7): GameAction 0x026B ChessMove, retail
+    /// <c>CM_Game::Event_Move</c> (0x006A9A60). <see cref="ActionOutcomeKind.Confirmed"/> on a MoveResponse above 0, <see cref="ActionOutcomeKind.ServerError"/> with the code at 0 or below; 20 s (ACE drops
+    /// a move out of turn unanswered). Refused at once outside the world and for a square off the board. Lane Query.
+    /// </summary>
+    /// <param name="x0">The file moved from.</param>
+    /// <param name="y0">The rank moved from.</param>
+    /// <param name="x1">The file moved to.</param>
+    /// <param name="y1">The rank moved to.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle ChessMove(int x0, int y0, int x1, int y1, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.ChessMove is not implemented by this view (chess)");
+
+    /// <summary>Passes a chess move: GameAction 0x026D ChessMovePass (<c>CM_Game::Event_MovePass</c>, 0x006A9BF0); ACE does nothing with it. <see cref="ActionOutcomeKind.Sent"/>. Lane Immediate.</summary>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle ChessMovePass(ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.ChessMovePass is not implemented by this view (chess)");
+
+    /// <summary>Quits (resigns) the chess game: GameAction 0x026A ChessQuit (<c>CM_Game::Event_Quit</c>, 0x006A9C80); the game's end comes as a GameOver. <see cref="ActionOutcomeKind.Sent"/>. Lane Immediate.</summary>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle ChessQuit(ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.ChessQuit is not implemented by this view (chess)");
+
+    /// <summary>Offers (<paramref name="on"/>) or withdraws a chess stalemate: GameAction 0x026E ChessStalemate (<c>CM_Game::Event_Stalemate</c>, 0x006A9D10). <see cref="ActionOutcomeKind.Sent"/>. Lane Immediate.</summary>
+    /// <param name="on">True to offer, false to withdraw.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle ChessStalemate(bool on, ActionSource source = ActionSource.Host) =>
+        throw new NotSupportedException("IActionApi.ChessStalemate is not implemented by this view (chess)");
+
+    /// <summary>
+    /// <c>/friends old</c>: the top-level message 0xF7CD {u32 0, empty String16L} on the control queue (<c>Proto_UI::SendFriendsCommand</c>, 11.6096 0x00547810). ACE's <c>FriendsOldHandler</c> answers the
+    /// system line "That command is not used in the emulator.", which <see cref="ActionOutcomeKind.Confirmed"/> it; <see cref="ActionOutcomeKind.Sent"/> after the talk policy's 5 s of
+    /// silence. Refused outside the world. Lane Chat.
+    /// </summary>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle FriendsOld(ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.FriendsOld is not implemented by this view");
 
     /// <summary>
     /// <c>/marketplace</c>: GameAction 0x028D TeleToMarketPlace (retail <c>CM_Character::Event_TeleToMarketplace</c>, 11.6096 0x006A2A40). ACE plays the recall motion, waits 14 s and
@@ -714,6 +1068,40 @@ public interface IActionApi
         throw new NotSupportedException("IActionApi.SetInscription is not implemented by this view (M5 7)");
 
     /// <summary>
+    /// Deletes a spell from the spellbook: GameAction 0x01A8 RemoveSpell (retail <c>CM_Magic::Event_RemoveSpell</c>, 11.6096 0x006A4040, sent when the player answers Yes to the spellbook's delete question,
+    /// <c>gmSpellbookUI::DeleteSpellDialogCallback</c> 0x0048BEF0; retail gap S09). ACE (<c>Player_Spells.cs</c> <c>HandleActionMagicRemoveSpellId</c>) removes a known spell and answers GameEvent 0x01A8, which takes it out
+    /// of <see cref="SelfState.Spellbook"/>; an unknown spell is logged on the server and answered with nothing. Completes <see cref="ActionOutcomeKind.Sent"/> at the send. Refused at once for spell 0 and outside the world;
+    /// a spell the book lacks is not refused (retail sends what its selection names; the page guards it). Lane Immediate.
+    /// </summary>
+    /// <param name="spellId">The spell id.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle RemoveSpell(uint spellId, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.RemoveSpell is not implemented by this view (retail gap S09)");
+
+    /// <summary>
+    /// Sets the spellbook's filter word: GameAction 0x0286 SpellbookFilter (retail <c>CM_Character::Event_SpellbookFilterEvent</c>, 11.6096 0x006A2850, sent by <c>gmSpellbookUI::UpdateFilter</c> 0x0048B8C0; retail
+    /// gap S09). <see cref="Spellbook.Filters"/> changes at the send, as retail's player module does; ACE stores the word (<c>HandleSpellbookFilters</c>) and answers nothing, so it completes <see cref="ActionOutcomeKind.Sent"/>.
+    /// Refused at once outside the world. Lane Immediate.
+    /// </summary>
+    /// <param name="filters">The whole word (school bits 1, 2, 4, 8, 0x2000; level bits 0x10 to 0x1000).</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle SetSpellbookFilters(uint filters, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.SetSpellbookFilters is not implemented by this view (retail gap S09)");
+
+    /// <summary>
+    /// Sets how many of a component the character wants to rebuy: GameAction 0x0224 SetDesiredComponentLevel (retail <c>CM_Character::Event_SetDesiredComponentLevel</c>, 11.6096 0x006A3170, sent by the components page's
+    /// buy-rate box, <c>gmSpellComponentUI::ListenToElementMessage</c> 0x0048A700; retail gap S09). <see cref="Spellbook.DesiredComponents"/> changes at the send (<c>PlayerModule::SetDesiredCompLevel</c> 0x005D5A90); ACE
+    /// (<c>HandleSetDesiredComponentLevel</c>) keeps the row of a spell component, removes it for 0, and answers nothing, so it completes <see cref="ActionOutcomeKind.Sent"/>. Wcid 0 with
+    /// <see cref="Spellbook.ClearDesiredComponentsAmount"/> is retail's clear of the whole list (<c>/fillcomps clear</c>): the book empties at the send (ACE drops wcid 0 as not a spell component, so its stored
+    /// list stays). Refused at once for any other wcid 0, an amount outside 0 to <see cref="Spellbook.MaxDesiredComponentLevel"/> (the player module's bounds) and outside the world. Lane Immediate.
+    /// </summary>
+    /// <param name="wcid">The component's weenie class.</param>
+    /// <param name="amount">The amount, 0 to 5000.</param>
+    /// <param name="source">Who is asking.</param>
+    ActionHandle SetDesiredComponentLevel(uint wcid, int amount, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.SetDesiredComponentLevel is not implemented by this view (retail gap S09)");
+
+    /// <summary>
     /// Tells <paramref name="text"/> to the object <paramref name="target"/> by its id (M6 14): GameAction 0x0032 TalkDirect, the tell a creature that is not a player hears (ACE sends a tell by name,
     /// <see cref="Tell"/>, to online players only). ACE looks the id up on the player's landblock (<c>GameActionTalkDirect.cs:21-50</c>, @95ef426d): a creature there gets the text (an NPC runs its
     /// answer to it) and the teller the line <c>You tell NAME, "TEXT"</c> of chat type OutgoingTell (0x04), which makes it <see cref="ActionOutcomeKind.Confirmed"/>; any other id is answered WeenieError
@@ -726,8 +1114,33 @@ public interface IActionApi
     ActionHandle TalkDirect(uint target, string text, ActionSource source) =>
         throw new NotSupportedException("IActionApi.TalkDirect is not implemented by this view (M6 14)");
 
+    /// <summary>
+    /// S05 chat-commands: sends one allow-listed chat command message (the network layer's <c>CommandActions.Table</c>: the squelch, allegiance, house, consent, permit, PK, age and channel
+    /// administration messages the <c>/</c> commands send). Refused at once for an opcode outside the table or fields that do not match its row; completes as <see cref="ActionOutcomeKind.Sent"/> (ACE
+    /// answers with chat lines). Called only by the chat commands and the squelch tab.
+    /// </summary>
+    ActionHandle CommandAction(CommandMessage action, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.CommandAction is not implemented by this view (S05)");
+
+    /// <summary>
+    /// S05: a group channel's line, GameAction 0x0147 ChatChannel {channel, text} (fellowship 0x800, vassals 0x1000, patron 0x2000, monarch 0x4000, co-vassals 0x01000000, allegiance broadcast
+    /// 0x02000000 and the rest of ACE's <c>Channel</c>). Confirmed by the sender's echo, a ServerError on ACE's WeenieError, Sent after 5 s of silence. Lane Chat.
+    /// </summary>
+    ActionHandle ChatChannel(uint channel, string text, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.ChatChannel is not implemented by this view (S05)");
+
+    /// <summary>
+    /// S05: a line to a TurbineChat room (0xF7DE; General, Trade, LFG, Roleplay, Society, Olthoi and the allegiance's room), with ACE's chat type. Confirmed by the player's own line in the room, a
+    /// ServerError on ACE's rejection line, Sent after 5 s of silence. Lane Chat.
+    /// </summary>
+    ActionHandle TurbineChat(uint room, uint chatType, string text, ActionSource source = ActionSource.Ui) =>
+        throw new NotSupportedException("IActionApi.TurbineChat is not implemented by this view (S05)");
+
     /// <summary>M6 8 L: the check both fights ask before a bolt is paid for, or null on a host with no physics (the wasted-cast count is then the only guard). The default is null.</summary>
     Lifestone.Client.Session.Casting.IShotCheck? Shots => null;
+
+    /// <summary>M6 sprint (docs/session.md section 150, m6-cast-wait): each spell's measured answer time this session, from the cast's send to ACE's answer, or null on a view that keeps none (the default).</summary>
+    Lifestone.Client.Session.Casting.CastAnswerMeasure? CastAnswers => null;
 
     /// <summary>M6 8 L: gives the fights their shot check (the host that owns the player's physics world). The default does nothing.</summary>
     /// <param name="shots">The check.</param>

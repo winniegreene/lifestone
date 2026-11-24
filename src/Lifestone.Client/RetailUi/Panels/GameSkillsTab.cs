@@ -31,7 +31,9 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// once, while the tab shows, and a row's text is written only when its value or colour changed.</para>
 /// <para><b>The header.</b> The page header (name, level, total experience, the experience to the next level and its meter: <c>gmStatManagementUI::UpdateCharacterInfo</c> 0x004F1400 and <c>UpdateExperience</c> 0x004F1700)
 /// is written by <see cref="StatHeader"/>, the helper this tab shares with the attributes tab, each time the tab redraws.</para>
-/// <para><b>Placeholders.</b> The header's heritage line and kill status are the helper's (<c>TODO(m3-attribute-heritage)</c>, <c>TODO(m3-pk-status)</c>); a row has no tooltip (<c>SkillInfoRegion::GetTooltip</c> 0x004F2C40, <c>TODO(m3-skill-tooltips)</c>).
+/// <para><b>The header</b> is <see cref="StatHeader"/>'s (the full name, the heritage and title line, the kill status; retail-gap S15). <b>A row's tooltip</b> is set once, when the row is built, as
+/// <c>SkillInfoRegion::SkillInfoRegion</c> (0x004F2DA0) sets the literal <c>SkillInfoRegion::GetTooltip</c> (0x004F2C40) gives and turns the row's tooltips on (<see cref="StatHeaderRules.SkillTooltip"/>:
+/// the formula and a newline, then the SkillTable's description).
 /// The augmentation bonuses are in the value (<see cref="SkillRules.AugBonusBase"/>, <see cref="SkillRules.AugBonusCurrent"/>; ACE <c>CreatureSkill.cs</c>).</para>
 /// </remarks>
 public sealed class GameSkillsTab : IGamePanel, IUiElementListener, IDisposable
@@ -89,6 +91,8 @@ public sealed class GameSkillsTab : IGamePanel, IUiElementListener, IDisposable
     private readonly Footer _untrainedFooter;
     private readonly Footer _trainedFooter;
     private readonly IDisposable _subscription;
+    private readonly IDisposable _titlesSubscription;
+    private readonly IDisposable _createdSubscription;
     private readonly StatHeader? _header;
     private readonly List<Row> _rows = new(48);
     private readonly List<SkillTableEntry>[] _sections = [new(8), new(16), new(16), new(8)];
@@ -126,7 +130,18 @@ public sealed class GameSkillsTab : IGamePanel, IUiElementListener, IDisposable
         }
 
         _subscription = context.Session.Events.Subscribe<QualitiesChanged>(OnQualitiesChanged);
+        _titlesSubscription = context.Session.Events.Subscribe<CharacterTitlesChanged>(OnTitlesChanged); // retail-gap S15: the header's title
+        _createdSubscription = context.Session.Events.Subscribe<ObjectCreated>(OnObjectCreated); // retail-gap S15: the header's kill status reads the player's bits
     }
+
+    /// <summary>The header's name text (the full name).</summary>
+    public string NameText => _header?.NameText ?? string.Empty;
+
+    /// <summary>The header's gender, heritage and title text.</summary>
+    public string HeritageText => _header?.HeritageText ?? string.Empty;
+
+    /// <summary>The header's kill status text.</summary>
+    public string PkStatusText => _header?.PkStatusText ?? string.Empty;
 
     /// <inheritdoc/>
     public uint PanelId => Page;
@@ -249,7 +264,6 @@ public sealed class GameSkillsTab : IGamePanel, IUiElementListener, IDisposable
 
         UpdateSelection(q);
         _header?.Update(q);
-        _context.Manager.LogOnce("skills:tooltips", LogSeverity.Warning, "gmSkillUI: a skill row has no tooltip (SkillInfoRegion::GetTooltip, 11.6096 0x004F2C40; TODO(m3-skill-tooltips))");
     }
 
     private void OnQualitiesChanged(in QualitiesChanged change)
@@ -312,6 +326,8 @@ public sealed class GameSkillsTab : IGamePanel, IUiElementListener, IDisposable
                 {
                     (item.GetChildRecursive(RowLabelId) as UiTextElement)?.SetText(entry.Name);
                     item.GetChildRecursive(RowIconId)?.SetImageByDid(entry.IconId, UiDrawMode.AlphaBlend);
+                    item.SetBoolProperty(UiPropertyIds.ElementTooltipsOn, true); // SkillInfoRegion::SkillInfoRegion (0x004F2DA0): the literal tooltip, set once
+                    item.SetTooltip(UiStringRef.FromLiteral(StatHeaderRules.SkillTooltip(entry)));
                     _rows.Add(new Row(item, entry.Id, s, item.GetChildRecursive(RowValueId) as UiTextElement, uint.MaxValue, -1));
                 }
             }
@@ -657,7 +673,22 @@ public sealed class GameSkillsTab : IGamePanel, IUiElementListener, IDisposable
     }
 
     /// <inheritdoc/>
-    public void Dispose() => _subscription.Dispose();
+    public void Dispose()
+    {
+        _subscription.Dispose();
+        _titlesSubscription.Dispose();
+        _createdSubscription.Dispose();
+    }
+
+    private void OnTitlesChanged(in CharacterTitlesChanged change) => _dirty = true;
+
+    private void OnObjectCreated(in ObjectCreated created)
+    {
+        if (created.IsSelf)
+        {
+            _dirty = true;
+        }
+    }
 
     // ------------------------------------------------------------------ the rows and the footers
 

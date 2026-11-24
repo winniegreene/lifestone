@@ -84,6 +84,16 @@ public sealed class AnimSequenceNode
         }
     }
 
+    /// <summary>The node as <paramref name="source"/> is now (its bounds and framerate as played, not clamped again).</summary>
+    internal void CopyStateFrom(AnimSequenceNode source)
+    {
+        AnimId = source.AnimId;
+        Anim = source.Anim;
+        Framerate = source.Framerate;
+        LowFrame = source.LowFrame;
+        HighFrame = source.HighFrame;
+    }
+
     /// <summary>Retail <c>get_starting_frame</c>: <c>high + 1 − ε</c> when playing backwards, else <c>low</c>.</summary>
     public double StartingFrame => Framerate < 0f ? HighFrame + 1 - SequenceConstants.Epsilon : LowFrame;
 
@@ -261,6 +271,55 @@ public sealed class AnimSequence(IAnimationSource animations)
         AppendAnimation(new AnimDataRef(animId, startFrame, -1, framerate));
     }
 
+    /// <summary>
+    /// Makes this sequence play exactly what <paramref name="source"/> plays now: the same nodes in order, the same first cyclic
+    /// and current node, frame number, velocity, omega and placement frame (the physics ghost, docs/physics.md section 17).
+    /// The hook sink stays this sequence's own. Allocates nothing once this sequence has held as many nodes.
+    /// </summary>
+    internal void CopyStateFrom(AnimSequence source)
+    {
+        while (_list.First is { } old)
+        {
+            Release(old);
+        }
+
+        FirstCyclic = null;
+        CurrentNode = null;
+        for (var from = source._list.First; from is not null; from = from.Next)
+        {
+            LinkedListNode<AnimSequenceNode> node;
+            if (_free.Last is { } reused)
+            {
+                _free.Remove(reused);
+                reused.Value.CopyStateFrom(from.Value);
+                _list.AddLast(reused);
+                node = reused;
+            }
+            else
+            {
+                var made = new AnimSequenceNode(new AnimDataRef(from.Value.AnimId, 0, 0, 0f), null);
+                made.CopyStateFrom(from.Value);
+                node = _list.AddLast(made);
+            }
+
+            if (ReferenceEquals(from, source.FirstCyclic))
+            {
+                FirstCyclic = node;
+            }
+
+            if (ReferenceEquals(from, source.CurrentNode))
+            {
+                CurrentNode = node;
+            }
+        }
+
+        FrameNumber = source.FrameNumber;
+        Velocity = source.Velocity;
+        Omega = source.Omega;
+        PlacementFrame = source.PlacementFrame;
+        PlacementFrameId = source.PlacementFrameId;
+    }
+
     /// <summary>Retail <c>remove_cyclic_anims</c>.</summary>
     public void RemoveCyclicAnims()
     {
@@ -409,12 +468,19 @@ public sealed class AnimSequence(IAnimationSource animations)
         return offset;
     }
 
-    /// <summary>Retail <c>apply_physics</c>: moves the frame by velocity·|q| and rotates it (local) by omega·|q|, signed by <paramref name="sign"/>.</summary>
+    /// <summary>
+    /// Retail <c>CSequence::apply_physics</c> (11.6096 0x005256B0): moves the frame by velocity·|q| and rotates it (local) by omega·|q|, signed by
+    /// <paramref name="sign"/>. As the client computes it: the signed quantum kept at 53 bits; the velocity's x product added to the origin
+    /// unrounded and its y and z stored first; the rotation vector stored, then <c>Frame::rotate</c>.
+    /// </summary>
     private AcFrame ApplyPhysics(AcFrame frame, double quantum, double sign)
     {
-        var q = (float)(sign >= 0.0 ? Math.Abs(quantum) : -Math.Abs(quantum));
-        frame = frame with { Origin = frame.Origin + Velocity * q };
-        return frame.Rotate(Omega * q);
+        var t = sign >= 0.0 ? Math.Abs(quantum) : -Math.Abs(quantum);
+        var origin = new Vector3(
+            (float)((t * Velocity.X) + frame.Origin.X),
+            (float)((double)(float)(t * Velocity.Y) + frame.Origin.Y),
+            (float)((double)(float)(t * Velocity.Z) + frame.Origin.Z));
+        return (frame with { Origin = origin }).Rotate(new Vector3((float)(t * Omega.X), (float)(t * Omega.Y), (float)(t * Omega.Z)));
     }
 
     /// <summary>Retail <c>apricot</c>: drops finished link nodes in front of the current node.</summary>
@@ -489,7 +555,7 @@ public sealed class AnimSequence(IAnimationSource animations)
                 {
                     if (anim.Anim?.PosFrames is not null && anim.GetPosFrame(lastFrame) is { } pos)
                     {
-                        offset = AcFrame.Combine(offset, pos);
+                        offset = AcFrame.CombineAnimation(offset, pos);
                     }
 
                     if (Math.Abs(framerate) > SequenceConstants.Epsilon)
@@ -585,7 +651,7 @@ public sealed class AnimSequence(IAnimationSource animations)
             {
                 if (anim.Anim?.PosFrames is not null && anim.GetPosFrame((int)Math.Floor(frameNumber)) is { } pos)
                 {
-                    offset = AcFrame.Combine(offset, pos);
+                    offset = AcFrame.CombineAnimation(offset, pos);
                 }
 
                 if (Math.Abs(anim.Framerate) > SequenceConstants.Epsilon)
@@ -616,7 +682,7 @@ public sealed class AnimSequence(IAnimationSource animations)
             {
                 if (anim.Anim?.PosFrames is not null && anim.GetPosFrame((int)Math.Floor(frameNumber)) is { } pos)
                 {
-                    offset = AcFrame.Combine(offset, pos);
+                    offset = AcFrame.CombineAnimation(offset, pos);
                 }
 
                 if (Math.Abs(anim.Framerate) > SequenceConstants.Epsilon)

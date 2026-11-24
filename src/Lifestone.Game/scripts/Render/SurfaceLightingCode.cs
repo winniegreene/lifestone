@@ -32,7 +32,10 @@ namespace Lifestone.Game.Render;
 /// slot 0 = no state). Every cell is one mesh holding its objects, so the slot is part of its vertex data. Godot's
 /// instance uniforms are not used: they reserve a block of the global shader-uniform buffer for every instance whose
 /// material declares one, hidden or not (about 4,000 instances with the default buffer size, shared with every other
-/// track), and a dense dungeon has more cells than that.</para>
+/// track), and a dense dungeon has more cells than that. The one exception is the creature-mode variant
+/// (<see cref="CreatureModeInstanceDeclarations"/>): each node of a creature view (the paperdoll's figure, character creation's
+/// figure and backdrop, the portal tunnel) takes a block, one per part of the setups shown, which the world's tracks do not share
+/// the count of; <c>InteriorEngineChecks</c> asserts that only that variant declares any.</para>
 /// <para><b>Creature mode</b> (<see cref="SurfaceLighting.CreatureMode"/>, <see cref="CreatureAmbient"/> and the other
 /// <c>ac_cm_*</c> globals): <c>CreatureMode::Render</c> (11.4186 0x004529D0, 11.6096 0x00452A10) draws its objects with the
 /// sun, the static lights and the dynamic lights all switched off, lit only by the scene's ambient
@@ -186,16 +189,52 @@ public static class SurfaceLightingCode
     public static string CreatureModeDeclarations =>
         "global uniform vec3 ac_cm_ambient;\n" +
         "global uniform vec3 ac_cm_light_dir;\n" +
-        "global uniform vec3 ac_cm_light_color;\n";
+        "global uniform vec3 ac_cm_light_color;\n" +
+        CreatureModeInstanceDeclarations;
+
+    /// <summary>The per-part selection light's switch (<see cref="CreatureModeInstanceDeclarations"/>): above 0.5 the part draws with <see cref="CreaturePartLuminosity"/> and <see cref="CreaturePartDiffuse"/>.</summary>
+    public const string CreaturePartLightOn = "ac_part_light_on";
+
+    /// <summary>The per-part selection light's emissive (<c>CMaterial::SetLuminositySimple</c>).</summary>
+    public const string CreaturePartLuminosity = "ac_part_luminosity";
+
+    /// <summary>The per-part selection light's diffuse (<c>CMaterial::SetDiffuseSimple</c>).</summary>
+    public const string CreaturePartDiffuse = "ac_part_diffuse";
+
+    /// <summary>The per-node mip LOD bias of a sharp creature view (<c>CreatureMode::UseSharpMode</c>; -1.4 there, 0 elsewhere).</summary>
+    public const string CreatureMipBias = "ac_mip_bias";
+
+    /// <summary>The per-part translucency material's switch: above 0.5 the part's alpha is <see cref="CreaturePartAlpha"/> in place of the surface's material alpha (<c>PartTranslucencyRules</c>).</summary>
+    public const string CreaturePartMaterial = "ac_part_material";
+
+    /// <summary>The per-part translucency material's alpha, 1 − t (<c>CMaterial::SetTranslucencySimple</c>).</summary>
+    public const string CreaturePartAlpha = "ac_part_alpha";
+
+    /// <summary>
+    /// Retail-gap slice S16 (docs/retail-ui.md section 23.5): the per-node values of the creature-mode variant, as Godot instance uniforms with neutral defaults (every other creature view draws as before). The paperdoll's part
+    /// selection light: <c>CPhysicsPart::SetLighting</c> (11.6096 0x0050EED0) copies the part's material and replaces its emissive and diffuse for every surface of the part, which is one node here, so the pair is per node
+    /// rather than a copied material (the creature-mode meshes are shared between character creation and the paperdoll). Sharp mode: <c>CreatureMode::Render</c> (0x00452A10) draws a sharp view at mip LOD bias -1.4; the surface
+    /// picks its own level (<see cref="RenderGlobals.SurfaceSampleCode"/>), so a sampler bias would not shift it, and the bias is added to the level there, as D3D's <c>D3DSAMP_MIPMAPLODBIAS</c> adds to the computed level.
+    /// </summary>
+    public static string CreatureModeInstanceDeclarations =>
+        $"instance uniform float {CreaturePartLightOn} = 0.0;   // S16: the paperdoll's part selection light (CPhysicsPart::SetLighting)\n" +
+        $"instance uniform float {CreaturePartLuminosity} = 0.0;\n" +
+        $"instance uniform float {CreaturePartDiffuse} = 1.0;\n" +
+        $"instance uniform float {CreatureMipBias} = 0.0;      // S16: a sharp view's mip LOD bias (CreatureMode::UseSharpMode)\n" +
+        $"instance uniform float {CreaturePartMaterial} = 0.0; // a part translucency material (CPhysicsPart::SetTranslucency): its alpha replaces the material alpha\n" +
+        $"instance uniform float {CreaturePartAlpha} = 1.0;\n";
 
     /// <summary>
     /// The <c>vertex()</c> line that sets <c>v_light</c> for creature mode: emissive + the creature scene's ambient + its
     /// distant light, clamped per vertex. <c>n_dot_l</c> is already computed against <see cref="CreatureLightDirection"/>
-    /// (<see cref="SurfaceShaders.LightDirectionName"/>). No sun, no world ambient, no fog.
+    /// (<see cref="SurfaceShaders.LightDirectionName"/>). No sun, no world ambient, no fog. A part with its selection light on
+    /// (<see cref="CreaturePartLightOn"/>) takes that emissive and diffuse instead of its material's.
     /// </summary>
     public static string CreatureModeVertexLight =>
         "\t// Creature mode: no sun, no world ambient, no fog (CreatureMode::Render); emissive + its own ambient + its distant light.\n" +
-        "\tv_light = clamp(vec3(luminosity) + ac_cm_ambient * diffuse + ac_cm_light_color * diffuse * n_dot_l, 0.0, 1.0);\n";
+        $"\tfloat cm_lum = {CreaturePartLightOn} > 0.5 ? {CreaturePartLuminosity} : luminosity;\n" +
+        $"\tfloat cm_dif = {CreaturePartLightOn} > 0.5 ? {CreaturePartDiffuse} : diffuse;\n" +
+        "\tv_light = clamp(vec3(cm_lum) + ac_cm_ambient * cm_dif + ac_cm_light_color * cm_dif * n_dot_l, 0.0, 1.0);\n";
 
     /// <summary>The extra global declarations and helpers the cell variants need (globals declared in <c>project.godot [shader_globals]</c>).</summary>
     public static string ShaderDeclarations => Declarations(lighting: SurfaceLighting.CellObject);

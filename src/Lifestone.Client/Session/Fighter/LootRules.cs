@@ -53,11 +53,22 @@ public readonly record struct LootContext(int Burden, int Capacity, PlayerInvent
     {
         ArgumentNullException.ThrowIfNull(state);
         var self = state.Self;
-        var q = self.Qualities;
-        var strength = q.TryGetAttributeLevels(1, out _, out var raw) ? EnchantmentRules.EnchantAttribute(q.Enchantments, 1, raw) : UnknownStrength;
+        return new LootContext(Math.Max(self.Inventory.Burden ?? 0, addedBurden), CapacityOf(state, buffed: true), self.Inventory, state.VendorMaskOf(LootOptions.ShopkeeperWcid));
+    }
+
+    /// <summary>
+    /// The capacity (<c>EncumbranceSystem.EncumbranceCapacity</c>) at her Strength with the registry applied (<paramref name="buffed"/>: the inventory page's, and ACE's own, which reads the current Strength, Player_Inventory.cs 46-51
+    /// @95ef426d), or at her base Strength (start plus ranks: what is left when every Strength line on her lapses; M6 sprint <c>m6-cantrip-over-line</c>). Allocation-free.
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="buffed">True for the Strength with the registry applied; false for the base Strength.</param>
+    public static int CapacityOf(GameState state, bool buffed)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var q = state.Self.Qualities;
+        var strength = q.TryGetAttributeLevels(1, out _, out var raw) ? (buffed ? EnchantmentRules.EnchantAttribute(q.Enchantments, 1, raw) : raw) : UnknownStrength;
         q.TryGetInt(AugmentationCarryingProperty, out var augmentations);
-        var capacity = EncumbranceSystem.EncumbranceCapacity((int)strength, augmentations);
-        return new LootContext(Math.Max(self.Inventory.Burden ?? 0, addedBurden), capacity, self.Inventory, state.VendorMaskOf(LootOptions.ShopkeeperWcid));
+        return EncumbranceSystem.EncumbranceCapacity((int)strength, augmentations);
     }
 }
 

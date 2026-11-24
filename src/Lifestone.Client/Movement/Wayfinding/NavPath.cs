@@ -54,6 +54,9 @@ public sealed record NavPath(NavPathStatus Status, IReadOnlyList<NavWaypoint> Wa
     /// <summary>On a failed plan with world routes: why they did not give a way on. Else null.</summary>
     public string? WorldRouteNote { get; init; }
 
+    /// <summary>m6-long-walk-horizon: on a horizon planned for a goal whose tile is attached but whose way is not, the tiles missing between (<see cref="NavPlanResult.HorizonNote"/>); else null.</summary>
+    public string? HorizonNote { get; init; }
+
     /// <summary>A failed plan named <paramref name="reason"/>.</summary>
     public static NavPath Fail(string reason) => new(NavPathStatus.Failed, [], reason, []);
 
@@ -197,6 +200,7 @@ public sealed class OutdoorPathSource(PathPlanner planner) : INavPathSource
             [])
         {
             Corridor = result.Corridor,
+            HorizonNote = result.HorizonNote,
         };
     }
 }
@@ -347,6 +351,9 @@ public sealed class IndoorOutdoorPathSource : INavPathSource, INavCellAvoider, I
             _rooms.Graph.Creatures = layer;
             _startRooms.Graph.KeepOff = keep;
             _rooms.Graph.KeepOff = keep;
+            var bodies = Rooms.Bodies; // M6 sprint (solid objects): the bodies in rooms too
+            _startRooms.Graph.Bodies = bodies;
+            _rooms.Graph.Bodies = bodies;
             _inStartRooms = !LandDefs.IsOutdoorCell(from.CellId) && from.CellId >> 16 == _startRooms.Graph.LandblockId >> 16;
         }
 
@@ -395,7 +402,7 @@ public sealed class IndoorOutdoorPathSource : INavPathSource, INavCellAvoider, I
 
         if (result.Status == IndoorOutdoorStatus.Horizon)
         {
-            return new NavPath(NavPathStatus.Horizon, points, null, []) { Corridor = result.Outdoor.Corridor };
+            return new NavPath(NavPathStatus.Horizon, points, null, []) { Corridor = result.Outdoor.Corridor, HorizonNote = result.Outdoor.HorizonNote };
         }
 
         // Inside: the lane's points (outdoor cells), the sill (the entry cell), the doorway pairs, the goal (IndoorOutdoorRoute.Inside).

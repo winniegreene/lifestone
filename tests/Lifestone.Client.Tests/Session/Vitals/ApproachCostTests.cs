@@ -29,25 +29,32 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
 
     private const double BarracksRun = 19.6; // travel-routes.json, the Barracks' by-facility-hub
 
-    /// <summary>Her live input at level 62 (the leg's lines; the rates are the ladder's quarters and holding rungs over their targets' xp).</summary>
+    /// <summary>
+    /// Her live input at level 62 (the leg's lines; the rates are the ladder's rungs over their targets' xp). M6 barracks and armory (the owner's decision, 2026-11-21): the Holding is the Armory rung's alternate, so the rates are the
+    /// Barracks' rung (the rung before) and the Armory's over the Holding's targets: the same floors (80 and 86) and experience (30,000 and 80,000) as the Quarters' and the Holding's rungs carried.
+    /// </summary>
     private static CrossingInput Her(uint war = 352)
     {
         var ladder = LadderLoader.WarMage;
         Assert.True(WarSpellData.TryGet(85, out var row)); // Flame Bolt VI
-        var quarters = ladder.Rungs.Single(r => r.Key == "quarters");
-        var holding = ladder.Rungs.Single(r => r.Key == "holding");
-        var previous = ApproachCost.RungRate(quarters, GroundCatalog.Get("tusker-quarters"), out var previousWhy);
-        var rung = ApproachCost.RungRate(holding, Holding, out var rungWhy);
+        var barracks = ladder.Rungs.Single(r => r.Key == "barracks");
+        var armory = ladder.Rungs.Single(r => r.Key == "armory");
+        var previous = ApproachCost.RungRate(barracks, Barracks, out var previousWhy);
+        var rung = ApproachCost.RungRate(armory, Holding, out var rungWhy);
         return new CrossingInput(war, 254, 387, 0.6, 120, 6.25, new CrossingBolt("Flame Bolt VI", "fire", row, 250, 30, ladder.VitalsPolicy.BoltSeconds(6)), BuffOptions.OneBuffCycleSeconds, previous, rung, previousWhy + "; " + rungWhy);
     }
 
     /// <summary>A survivable approach verdict of <paramref name="ground"/> (her live state's own read is the retreat attackers' tests'): the crossing's verdicts are judged on it.</summary>
     private static ApproachVerdict Survivable(HuntingGround ground) => new(true, ground.Key, ground.Key + "'s approach is survivable", null, []);
 
+    /// <summary>M6 barracks and armory: the Armory's own crossing held (a verdict of its own), so a way out judges its alternate, the Holding, next.</summary>
+    private static readonly ApproachVerdict ArmoryHeld = new(false, "tusker-armory", "tusker-armory's approach is not survivable at her state", null, []);
+
     /// <summary>
     /// The live case: the Holding's approach at level 62 is held before she leaves. The crossing's facts read as recorded (98 generators over 11 landblocks; the Reaper's Magic Defense 362 and fire resistance 0.38); the kill model
     /// gives the Reaper the live fight-back's bolts (21 there, 11 of them resisted), the Assailers theirs (6 and 8); the crossing would take her mana under the reserve before the portal, so the rung at 65 is held
-    /// <c>approach-costly:holding</c> and she hunts the Quarters, the trial at 62 is refused by name, and a corpse there is not walked to. What would change it is named.
+    /// <c>approach-costly:holding</c> and she hunts the Quarters, the trial at 62 is refused by name, and a corpse there is not walked to. What would change it is named. M6 barracks and armory (2026-11-21): the Holding is the Armory
+    /// rung's alternate, so the same verdict holds it as the alternate a held Armory would take, and she hunts the Barracks.
     /// </summary>
     [Fact]
     public void The_live_crossing_at_level_62_is_held_before_she_leaves_and_the_rung_the_trial_and_the_corpse_trip_read_it()
@@ -77,13 +84,15 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
         Assert.Contains("; a held caster x", change, StringComparison.Ordinal);
         Assert.Contains("; another route a run of ", change, StringComparison.Ordinal);
 
-        // the ladder's way out at 65 and the corpse trip read one verdict; the trial switch at 62 is refused before it (M6 holding at 60, the owner's decision of 2026-11-20: from 60 the Holding is her own rung, never a trial)
+        // the ladder's way out at 65 and the corpse trip read one verdict; the trial switch at 62 is refused before it (M6 holding at 60, the owner's decision of 2026-11-20: from 60 the Holding is her own rung, never a trial; M6 barracks
+        // and armory, 2026-11-21: the Holding is the Armory rung's alternate, judged when the Armory's own crossing holds)
         var verdict = Survivable(Holding) with { Cost = cost with { Change = change } };
         Assert.Equal((true, ApproachCost.CostlyPrefix), (verdict.Holds, verdict.Kind));
         var ladder = LadderLoader.WarMage;
-        var own = RungOwner.Decide(ladder, Ask(65, "tusker-quarters") with { Approach = key => key == Holding.Key ? verdict : null });
-        Assert.Equal(("approach-costly:holding", "quarters"), (own.Reason, own.Decision.Rung?.Key));
-        Assert.Contains("approach costly (mana): the crossing would force a recall before the portal", own.Why, StringComparison.Ordinal);
+        var own = RungOwner.Decide(ladder, Ask(65, "tusker-barracks") with { Approach = key => key == Holding.Key ? verdict : key == "tusker-armory" ? ArmoryHeld : null });
+        Assert.Equal(("approach-held:armory", "barracks", (string?)null), (own.Reason, own.Decision.Rung?.Key, own.Alternate));
+        Assert.Contains((Holding.Key, ApproachCost.CostlyPrefix), own.HeldAlternates);
+        Assert.Contains("tusker-holding approach costly (mana): the crossing would force a recall before the portal", own.Why, StringComparison.Ordinal);
         var tried = RungOwner.Decide(ladder, Ask(62, Holding.Key) with { Trial = new LadderTrial(Holding.Key), Approach = key => key == Holding.Key ? verdict : null });
         Assert.False(tried.Trial!.Steers);
         Assert.StartsWith("not-later: ", tried.Trial.Refused, StringComparison.Ordinal);
@@ -116,7 +125,7 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
 
     /// <summary>
     /// The measured crossing (rule 2): a fight-back at 5 casts a kill with the mana falling. Before the seed kills nothing is judged; at three kills the run's rate (3 kills in 300 m, 75 mana a kill) projects the 1,200 m left to 12 kills and
-    /// 900 mana against 81 over the reserve: she recalls and the crossing is given up for the run, which the next way out reads as <c>approach-abandoned:holding</c>. A run whose mana holds (regeneration covers the bolts) goes on.
+    /// 900 mana against 81 over the reserve: she recalls and the crossing is given up for one buff cycle, which the next way out reads as <c>approach-abandoned:holding</c>. A run whose mana holds (regeneration covers the bolts) goes on.
     /// </summary>
     /// <summary>
     /// M6 14 crossing prior (live 2026-11-14 18:50, ladder13): the way out priced the Armory's 345 m at 6.4 creatures; on the run three kills came in the first 167 m and two more at the same spot, so the measured rate alone (2.99 a 100 m)
@@ -220,15 +229,16 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
         Assert.False(holding.Abandon);
         Assert.StartsWith("the crossing pays so far", holding.Why, StringComparison.Ordinal);
 
-        // given up for the run: the way out's verdict holds by name, one rung down; the corpse trip reads the same
+        // given up for one buff cycle: the way out's verdict holds by name, one rung down; the corpse trip reads the same
         var facts = new JourneyFacts();
         facts.AbandonApproach(Holding.Key, measured.Why);
         facts.AbandonApproach(Holding.Key, "a later reason"); // the first stands
         Assert.Equal(measured.Why, facts.ApproachAbandonedOf(Holding.Key));
         Assert.Null(facts.ApproachAbandonedOf(Barracks.Key));
         var verdict = Survivable(Holding) with { Abandoned = facts.ApproachAbandonedOf(Holding.Key) };
-        var own = RungOwner.Decide(LadderLoader.WarMage, Ask(65, "tusker-quarters") with { Approach = key => key == Holding.Key ? verdict : null });
-        Assert.Equal(("approach-abandoned:holding", "quarters"), (own.Reason, own.Decision.Rung?.Key));
+        var own = RungOwner.Decide(LadderLoader.WarMage, Ask(65, "tusker-barracks") with { Approach = key => key == Holding.Key ? verdict : key == "tusker-armory" ? ArmoryHeld : null }); // M6 barracks and armory: the Holding is the Armory's alternate
+        Assert.Equal(("approach-held:armory", "barracks"), (own.Reason, own.Decision.Rung?.Key));
+        Assert.Contains((Holding.Key, ApproachCost.AbandonedPrefix), own.HeldAlternates);
         Assert.Contains("approach abandoned: she will not reach the portal above the reserve", own.Why, StringComparison.Ordinal);
         Assert.Equal((false, ApproachCost.AbandonedPrefix), (CorpseApproachRule.Decide(verdict, 65, 30).Walk, CorpseApproachRule.Decide(verdict, 65, 30).Reason));
     }

@@ -7,13 +7,17 @@ namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
 /// M6 14 run past (D137): the attackers of one travel leg as the run-past rule reads them (<see cref="RunPast.Judge"/>), shared by the travel legs' walks (<c>TravelLegRunPast.cs</c>) and the corpse leg of a death on a travel leg
-/// (<c>DeathHandler</c>, route=leg). Each attacker is tracked from the frame the reader first sees it: the attacks its name lands after that (an <see cref="AttackWatch"/>'s tally), the farthest it attacked her from (a thrower or a
-/// caster attacks from beyond <see cref="RunPast.MeleeReachMetres"/>), its damage a second, its pace (<see cref="CreaturePaces.Live"/>), and where its body stands as the client draws it (<see cref="Contracts.LivePositions"/>). Each
-/// verdict is logged once a change (<see cref="Note"/>).
+/// (<c>DeathHandler</c>, route=leg). Each attacker is tracked from the frame the reader first sees it: the attacks its name lands after that (an <see cref="AttackWatch"/>'s tally), its pace (<see cref="CreaturePaces.Live"/>), and
+/// where its body stands as the client draws it (<see cref="Contracts.LivePositions"/>). What a line can tell is read by kind, so every creature of a kind is judged on the same facts: the farthest its kind attacked her from (the nearest
+/// of the name when the attack was heard; a thrower or a caster attacks from beyond <see cref="RunPast.MeleeReachMetres"/>), its name's damage a second, and the run rate a MoveTo of any of its weenie gave. Each verdict is logged once
+/// a change (<see cref="Note"/>). docs/session.md section 196.5.
 /// </summary>
 public sealed class RunPastReader
 {
     private readonly Dictionary<uint, Track> _tracks = [];
+    private readonly Dictionary<string, Track> _names = new(StringComparer.Ordinal);
+    private readonly Dictionary<uint, double> _kindReach = [];
+    private readonly Dictionary<uint, double> _kindRunRate = [];
 
     /// <summary>The attackers left behind or passed (report-only).</summary>
     public int RanPast { get; private set; }
@@ -40,6 +44,12 @@ public sealed class RunPastReader
             _tracks[p.Guid] = track;
         }
 
+        if (!_names.TryGetValue(p.Name, out var named))
+        {
+            named = new Track { FirstSeen = now, AttacksAtFirst = attacks, DamageAtFirst = damage, AttacksSeen = attacks };
+            _names[p.Name] = named;
+        }
+
         var metres = p.Metres;
         var where = her;
         Pace? pace = null;
@@ -53,25 +63,57 @@ public sealed class RunPastReader
                 metres = Vector2.Distance(where, her);
             }
 
-            pace = paces.Live(o, CreatureFacts.All, out paceWhy);
+            if (o.Motion?.MoveTo is { RunRate: > 0 } moveTo)
+            {
+                _kindRunRate[p.Wcid] = moveTo.RunRate; // the server's run rate for one of its kind: every creature of the weenie runs on the same Run skill
+            }
+
+            pace = paces.Live(o, CreatureFacts.All, out paceWhy, _kindRunRate.TryGetValue(p.Wcid, out var kindRate) ? kindRate : null);
         }
 
+        // A line names the attacker, never which of its name: the attack is the nearest of its name's (as the threat board and the health picture read it), so only that one's distance says from how far its kind hits
         if (attacks > track.AttacksSeen || !track.Placed)
         {
-            track.MaxHitMetres = Math.Max(track.MaxHitMetres, metres); // where it stood when its last attack reached her (the first: where the reader first saw it)
+            if (attacks > 0 && NearestOfName(session, p, her, metres))
+            {
+                _kindReach[p.Wcid] = Math.Max(_kindReach.GetValueOrDefault(p.Wcid), metres);
+            }
+
             track.AttacksSeen = attacks;
             track.Placed = true;
         }
 
-        var ranged = track.MaxHitMetres > RunPast.MeleeReachMetres;
-        var range = ranged ? Math.Max(track.MaxHitMetres, CreatureFacts.All.Find(p.Wcid)?.Ranged?.RangeMetres ?? 0) : track.MaxHitMetres;
+        var reach = _kindReach.GetValueOrDefault(p.Wcid);
+        var thrown = CreatureFacts.All.Find(p.Wcid)?.Ranged?.RangeMetres ?? 0;
+        var ranged = reach > RunPast.MeleeReachMetres || thrown > RunPast.MeleeReachMetres;
+        var range = ranged ? Math.Max(reach, thrown) : reach;
         var seconds = ranged ? RunPast.SecondsInRange(her, goal is { } g2 ? g2 - her : Vector2.Zero, herSpeed, where, range) : 0;
 
-        // its damage a second: what its name dealt since the reader first saw it, and the attack that made it an attacker (its name's mean before), over the seconds since, one attack before (M6 14 attack timing: its own mean
-        // seconds between attacks, ACE's attack loop over the dats; the named 2.75 s without them)
-        var first = track.AttacksAtFirst > 0 ? track.DamageAtFirst / track.AttacksAtFirst : 0;
-        var perSecond = (damage - track.DamageAtFirst + first) / (now - track.FirstSeen + (times ?? CreatureAttackTimes.None).Of(p.Wcid, p.Name).Seconds);
+        // its damage a second: what its name dealt since the reader first saw the name, and the attack that made it an attacker (its name's mean before), over the seconds since, one attack before (M6 14 attack timing: its own mean
+        // seconds between attacks, ACE's attack loop over the dats; the named 2.75 s without them). By name, as the lines are: every creature of the name is judged on the same figure
+        var first = named.AttacksAtFirst > 0 ? named.DamageAtFirst / named.AttacksAtFirst : 0;
+        var perSecond = (damage - named.DamageAtFirst + first) / (now - named.FirstSeen + (times ?? CreatureAttackTimes.None).Of(p.Wcid, p.Name).Seconds);
         return new RunPastAttacker(p.Guid, p.Name, metres, pace, paceWhy, ranged, range, attacks - track.AttacksAtFirst, perSecond, seconds);
+    }
+
+    /// <summary>True when no other living creature of <paramref name="p"/>'s name stands nearer her than <paramref name="metres"/>, where the client draws it.</summary>
+    private static bool NearestOfName(IGameSessionView session, PresentAttacker p, Vector2 her, double metres)
+    {
+        foreach (var other in session.State.Objects.All)
+        {
+            if (other.Guid == p.Guid || !string.Equals(other.Name, p.Name, StringComparison.Ordinal) || other.Health is <= 0f || (session.Live.At(other) ?? other.Position) is not { } at)
+            {
+                continue;
+            }
+
+            var g = at.ToGlobal();
+            if (Vector2.Distance(new Vector2((float)g.X, (float)g.Y), her) < metres)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The verdict's line when it changed for the attacker (<c>run past: &lt;reason&gt;: &lt;why&gt;</c>), else null; counts the attackers left behind or passed.</summary>

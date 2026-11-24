@@ -3,7 +3,8 @@
 // with changes: immutable once its landblock is built; shadow objects of other landblocks and of moving objects come
 // from the cell source (PhysicsWorld) at query time; the entry restriction follows retail (no object: refused; housing
 // barriers wait for a house weenie, a named TODO counted on the world); ACE's per-cell locks and voyeurs are not needed
-// for collision.
+// for collision; the shadow objects are tested from the first, as retail does (ACE runs its list backwards, deviation 30;
+// PhysicsCompat row 24 restores it for tests).
 
 using System.Numerics;
 using Lifestone.Data.Physics.Primitives;
@@ -92,6 +93,11 @@ public abstract class PhysCell
         }
 
         var self = transition.ObjectInfo.Object;
+        if (transition.Compat.ObjectCollisionsNewestFirst)
+        {
+            return FindObjCollisionsNewestFirst(transition, self);
+        }
+
         foreach (var shadow in _shadows)
         {
             if (ReferenceEquals(shadow, self))
@@ -140,6 +146,42 @@ public abstract class PhysCell
                 {
                     return state;
                 }
+            }
+        }
+
+        return TransitionState.OK;
+    }
+
+    /// <summary>
+    /// Test-only (<see cref="PhysicsCompat.ObjectCollisionsNewestFirst"/>): ACE's order (ObjCell.cs:166), the cell's
+    /// shadow list from its last entry to its first, taken here as the moving objects, then the other landblocks'
+    /// statics, then the cell's own, each from its last.
+    /// </summary>
+    private TransitionState FindObjCollisionsNewestFirst(Transition transition, object? self)
+    {
+        var objects = transition.Cells?.GetObjectShadows(Id);
+        for (var i = (objects?.Count ?? 0) - 1; i >= 0; i--)
+        {
+            if (!ReferenceEquals(objects![i], self) && objects[i].FindObjCollisions(transition) is var state and not TransitionState.OK)
+            {
+                return state;
+            }
+        }
+
+        var foreign = transition.Cells?.GetForeignShadows(Id);
+        for (var i = (foreign?.Count ?? 0) - 1; i >= 0; i--)
+        {
+            if (!ReferenceEquals(foreign![i], self) && foreign[i].FindObjCollisions(transition) is var state and not TransitionState.OK)
+            {
+                return state;
+            }
+        }
+
+        for (var i = _shadows.Length - 1; i >= 0; i--)
+        {
+            if (!ReferenceEquals(_shadows[i], self) && _shadows[i].FindObjCollisions(transition) is var state and not TransitionState.OK)
+            {
+                return state;
             }
         }
 

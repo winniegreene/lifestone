@@ -518,6 +518,14 @@ internal sealed class ScriptedAceSession : IAcSession
         return ticket;
     }
 
+    /// <summary>A HouseQuery (the client asks at the player's setup): ACE's answer for a character with no house, HouseStatus 0x0226 (<c>Player_House.HandleActionQueryHouse</c>).</summary>
+    public OutboundTicket SendHouseQuery()
+    {
+        var ticket = Action(GameActionTypes.HouseQuery, static _ => { });
+        Message(AceWireWriters.HouseStatus(PlayerGuid!.Value, ++_serverEventSequence));
+        return ticket;
+    }
+
     /// <summary>M4 4.1 fix2a: a hook that answers a Use itself (it returns true: the session then sends nothing); null (the default) leaves the plain UseDone. Used by <c>HuntScriptRig</c>.</summary>
     public Func<uint, bool>? UseHook { get; set; }
 
@@ -620,6 +628,15 @@ internal sealed class ScriptedAceSession : IAcSession
 
     /// <inheritdoc/>
     public OutboundTicket SendRemoveSpellFavorite(uint spellId, uint bar) => WorldAction(GameActionTypes.RemoveSpellFavorite, spellId, bar, 0, 2);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendRemoveSpell(uint spellId) => WorldAction(GameActionTypes.RemoveSpell, spellId, 0, 0, 1); // retail gap S09
+
+    /// <inheritdoc/>
+    public OutboundTicket SendSpellbookFilter(uint filters) => WorldAction(GameActionTypes.SpellbookFilter, filters, 0, 0, 1);
+
+    /// <inheritdoc/>
+    public OutboundTicket SendSetDesiredComponentLevel(uint wcid, int amount) => WorldAction(GameActionTypes.SetDesiredComponentLevel, wcid, unchecked((uint)amount), 0, 2);
     public OutboundTicket SendAddSpellFavorite(uint spellId, uint index, uint bar) => WorldAction(GameActionTypes.AddSpellFavorite, spellId, index, bar, 3);
 
     /// <inheritdoc/>

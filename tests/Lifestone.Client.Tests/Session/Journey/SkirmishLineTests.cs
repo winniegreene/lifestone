@@ -1,0 +1,170 @@
+using System.Numerics;
+using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds.Maps;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Data.Animation;
+using Lifestone.Data.World;
+
+namespace Lifestone.Client.Tests.Session.Journey;
+
+/// <summary>
+/// The line before a bolt (<c>Skirmish.Line.cs</c>, docs/session.md section 215): the spot search alone, then the skirmish on a quest walk over the stand-in ACE (<see cref="QuestRig"/>): blocked, she steps once for a line and
+/// bolts from there; with no spot, or blocked again after the step, no bolt is paid for.
+/// </summary>
+public sealed class SkirmishLineTests
+{
+    private const uint Npc = 0x7F68200D;
+    private const uint Reaver = 0x80001950;
+    private const string ReaverName = "Jungle Reaver";
+    private const uint Outdoor = 0xA9B40019;
+
+    private static QuestPlace Room => new(QuestRig.HomeCell, new Vector3(89, 12, 94), "her room");
+
+    private static QuestThing Brighteyes => new(22642, "Brighteyes, the Tailor");
+
+    private static readonly ShotVerdict Blocked = new(ShotAnswer.Blocked, "a hill");
+
+    private static readonly ShotVerdict Clear = new(ShotAnswer.Clear, "open air");
+
+    private static CellFrame At(float x, float y) => new(Outdoor, new AcFrame(new Vector3(x, y, 50), Quaternion.Identity));
+
+    /// <summary>
+    /// The search: nearest ring first, in the order of the directions; a point with no ground, one beyond the range of the target and one the line test blocks are passed over; none left names the counts.
+    /// Her feet at (100, 100), the target 20 m east.
+    /// </summary>
+    [Theory]
+    [InlineData("all clear", 30, 103, 100)] // the first point of the nearest ring: 3 m east
+    [InlineData("east blocked", 30, 100, 103)] // the next direction on the same ring: 3 m at 45 degrees is (102.1, 102.1); at 90, (100, 103); the first one clear is taken
+    [InlineData("in range only", 14, 106, 100)] // 14 m from the target: 3 m east stands 17 m off, 6 m east 14 m
+    [InlineData("no ground near", 30, 106, 100)] // the 3 m ring has no ground
+    [InlineData("none", 30, float.NaN, float.NaN)]
+    public void The_spot_search_takes_the_nearest_ring_first(string setUp, double range, float x, float y)
+    {
+        var here = At(100, 100);
+        var target = At(120, 100);
+        CellFrame? Ground(CellFrame from, Vector2 step) =>
+            setUp == "no ground near" && step.Length() < 4 ? null : At(from.Frame.Origin.X + step.X, from.Frame.Origin.Y + step.Y);
+        bool Line(CellFrame spot, CellFrame it) => setUp switch
+        {
+            "none" => false,
+            "east blocked" => spot.Frame.Origin.Y > 102.5f,
+            _ => true,
+        };
+
+        var spot = Skirmish.LineSpot(here, target, range, Ground, Line, out var why);
+
+        if (float.IsNaN(x))
+        {
+            Assert.Null(spot);
+            Assert.Contains("none of the 24 point(s) within 10 m of her has a clear line", why, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.NotNull(spot);
+        Assert.Equal(x, spot.Value.Frame.Origin.X, 1);
+        Assert.Equal(y, spot.Value.Frame.Origin.Y, 1);
+    }
+
+    private static QuestRig Rig()
+    {
+        var rig = new QuestRig();
+        rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
+        rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+        rig.CastAt = (_, target) => rig.Kill(target);
+        rig.Travel.RunningSteps = r =>
+        {
+            if (r.Destination.Name != "her room" || rig.Travel.Requests.Count(q => q.Destination.Name == "her room") > 1)
+            {
+                return 0;
+            }
+
+            rig.Attacker(Reaver, ReaverName, 12f);
+            return int.MaxValue;
+        };
+
+        return rig;
+    }
+
+    private static QuestRun GoRun(QuestRig rig) =>
+        new(rig.Context(), QuestRig.Quest("test-go", new QuestDone(null, "never said", null), null, QuestRig.Step(0, QuestStepKind.Go, "to Brighteyes", place: Room, target: Brighteyes), QuestRig.Step(1, QuestStepKind.Talk, "her intro", target: Brighteyes)), JourneyPlans.FromHome, null, "0-0");
+
+    private static int BoltsAtTheReaver(QuestRig rig) => rig.Events.Count(e => e.StartsWith("cast:", StringComparison.Ordinal) && e.EndsWith($"@{Reaver:X8}", StringComparison.Ordinal));
+
+    private static int Steps(QuestRig rig) => rig.Travel.Requests.Count(r => r.Destination.Name == "a spot with a line");
+
+    private static string Trace(QuestRig rig) => string.Join(" | ", rig.Lines("fight-back").Take(30));
+
+    /// <summary>Blocked where she stands, clear from a spot 3 m off: one step there, the line checked again, one bolt, and the walk goes on.</summary>
+    [Fact]
+    public void Blocked_where_she_stands_she_steps_to_a_spot_with_a_line_and_bolts_from_there()
+    {
+        var rig = Rig();
+        rig.R.Api.UseShots(new ScriptedShots(clearFromASpot: true, Blocked, Clear));
+
+        var (_, status) = rig.Run(GoRun(rig));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(1, Steps(rig));
+        Assert.Single(rig.Lines($"fight-back: no clear line to '{ReaverName}' 0x{Reaver:X8} (a hill): she steps to 0x"));
+        Assert.Single(rig.Lines("fight-back: the step for a line to 'Jungle Reaver' 0x80001950 arrived in"));
+        Assert.Equal(1, BoltsAtTheReaver(rig));
+        Assert.Empty(rig.Lines("the bolt is given up before it is paid for"));
+    }
+
+    /// <summary>
+    /// Blocked and no spot round her has a line (the line test blocks every one): no step and no bolt; the bolt is given up at once for Life Magic, where before three bolts were paid into the hill first.
+    /// </summary>
+    [Fact]
+    public void Blocked_with_no_spot_she_pays_for_no_bolt()
+    {
+        var rig = Rig();
+        rig.R.Api.UseShots(new ScriptedShots(clearFromASpot: false, Blocked));
+
+        rig.Run(GoRun(rig));
+
+        Assert.Equal(0, Steps(rig));
+        Assert.Equal(0, BoltsAtTheReaver(rig));
+        Assert.Single(rig.Lines($"fight-back: no clear line to '{ReaverName}' 0x{Reaver:X8} (a hill) and no spot round her has one: none of the 24 point(s)"));
+        Assert.Single(rig.Lines("the bolt is given up before it is paid for, and Life Magic takes this cast"));
+    }
+
+    /// <summary>Blocked from the spot too: the step is taken once, and no bolt is paid for.</summary>
+    [Fact]
+    public void Blocked_after_the_step_she_does_not_step_again()
+    {
+        var rig = Rig();
+        rig.R.Api.UseShots(new ScriptedShots(clearFromASpot: true, Blocked));
+
+        rig.Run(GoRun(rig));
+
+        Assert.Equal(1, Steps(rig));
+        Assert.Equal(0, BoltsAtTheReaver(rig));
+        Assert.Single(rig.Lines("and she has already stepped once for a line to it in this fight-back: the bolt is given up before it is paid for"));
+    }
+
+    /// <summary>The check's answers in order (the last repeated); every spot is on the ground where it is asked, and its line is <paramref name="clearFromASpot"/>.</summary>
+    private sealed class ScriptedShots(bool clearFromASpot, params ShotVerdict[] answers) : IShotCheck
+    {
+        private int _next;
+
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) => answers[Math.Min(_next++, answers.Length - 1)];
+
+        public IReachWorld? ReachWorld(IGameSessionView session) => new Reach(clearFromASpot);
+
+        public CellFrame? GroundAt(in CellFrame near, Vector2 offset) => new CellFrame(near.CellId, near.Frame with { Origin = near.Frame.Origin + new Vector3(offset, 0) });
+    }
+
+    private sealed class Reach(bool clear) : IReachWorld
+    {
+        public ShotBody Player => default;
+
+        public bool Clear(in CellFrame caster, in CellFrame target, uint wcid) => clear;
+
+        public bool Chases(in CellFrame from, in CellFrame to, uint wcid) => true;
+    }
+}

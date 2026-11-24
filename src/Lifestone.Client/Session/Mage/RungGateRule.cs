@@ -233,7 +233,23 @@ public static class RungGateRule
     /// <param name="worn">The items she wears (an armour line's cost grows with them).</param>
     /// <param name="spells">The spell table.</param>
     /// <param name="can">What was read when she can; empty otherwise.</param>
-    public static string? RecastHerself(ProfileLine line, int reach, int want, Spellbook book, uint mana, int worn, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> spells, out string can)
+    public static string? RecastHerself(ProfileLine line, int reach, int want, Spellbook book, uint mana, int worn, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> spells, out string can) =>
+        RecastHerself(line, reach, want, book, mana, worn, spells, out can, out _);
+
+    /// <summary>
+    /// <see cref="RecastHerself(ProfileLine, int, int, Spellbook, uint, int, IReadOnlyDictionary{uint, Lifestone.Data.Magic.SpellInfo}, out string)"/> with the rule that failed (<paramref name="shortOf"/>; <see cref="GateRecastShort.None"/>
+    /// when she can), so the caller gets the line by the rule's own cure (M6 sprint, <c>m6-gate-get</c>: a bar placed, a trip, a wait for her mana).
+    /// </summary>
+    /// <param name="line">The gate's line, as the buff profile holds it.</param>
+    /// <param name="reach">The level the pass would cast (0: none her skill and pack allow).</param>
+    /// <param name="want">The gate's level for the line.</param>
+    /// <param name="book">Her spellbook (the spells and the bars).</param>
+    /// <param name="mana">Her mana now.</param>
+    /// <param name="worn">The items she wears (an armour line's cost grows with them).</param>
+    /// <param name="spells">The spell table.</param>
+    /// <param name="can">What was read when she can; empty otherwise.</param>
+    /// <param name="shortOf">The rule that failed.</param>
+    public static string? RecastHerself(ProfileLine line, int reach, int want, Spellbook book, uint mana, int worn, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> spells, out string can, out GateRecastShort shortOf)
     {
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(book);
@@ -242,38 +258,81 @@ public static class RungGateRule
         var c = CultureInfo.InvariantCulture;
         if (reach < 1 || reach > line.Spells.Count)
         {
+            shortOf = GateRecastShort.Reach;
             return "no level of it is in reach now (her live skill at the pass's chance, or the components in her pack)";
         }
 
         if (reach < want)
         {
+            shortOf = GateRecastShort.Level;
             return string.Create(c, $"the level she can cast now, {ScrivenerLearnPlan.Numeral(reach)}, is under the gate's {ScrivenerLearnPlan.Numeral(want)}");
         }
 
         var spell = line.Spells[reach - 1];
         if (!book.Knows(spell.Id))
         {
+            shortOf = GateRecastShort.Book;
             return $"{spell.Name} is not in her book";
         }
 
         if (!book.SpellBars.Any(bar => !bar.IsDefault && bar.Contains(spell.Id)))
         {
+            shortOf = GateRecastShort.Bar;
             return $"{spell.Name} is on none of her spell bars (the autopilot casts only from the spell bar)";
         }
 
         if (!spells.TryGetValue(spell.Id, out var info))
         {
+            shortOf = GateRecastShort.Table;
             return string.Create(c, $"TODO(m6-gate-recast-spell): the spell table has no spell {spell.Id} ({spell.Name})");
         }
 
         var cost = GearCasts.ManaCeiling(info, worn);
         if (mana < cost)
         {
+            shortOf = GateRecastShort.Mana;
             return string.Create(c, $"her mana {mana} is under the most {spell.Name} can cost, {cost}");
         }
 
+        shortOf = GateRecastShort.None;
         can = string.Create(c, $"{spell.Name}: in her book and on her spell bar, her mana {mana} covers up to {cost}, her skill and pack reach level {ScrivenerLearnPlan.Numeral(reach)} of the gate's {ScrivenerLearnPlan.Numeral(want)}");
         return null;
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-gate-get</c>, docs/session.md section 194; sprint run 5, cache/m6/sprint/run5/step3-levelup.log 2026-11-19 18:22:32 UTC: "Impenetrability V is on none of her spell bars", the walk dropped the level 24 climber to the
+    /// outskirts and the run ended <c>failed:rung-ground-mismatch:outskirts</c>): true when every condition <paramref name="conditions"/> holds unmet is a lapse: a line's "up" whose "learned" stands met (her book, or another's stronger spell).
+    /// A skill untrained or a line not learned is no lapse. A lapse is got by a recast or a trip; it never holds her below the ground she was built on.
+    /// </summary>
+    /// <param name="gate">The gate.</param>
+    /// <param name="conditions">Its conditions as read.</param>
+    public static bool LapseOnly(RungGate gate, IReadOnlyList<GateCondition> conditions)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        ArgumentNullException.ThrowIfNull(conditions);
+        var any = false;
+        foreach (var condition in conditions)
+        {
+            if (condition.Met)
+            {
+                continue;
+            }
+
+            if (!condition.Name.EndsWith(" up", StringComparison.Ordinal) || gate.Lines.FirstOrDefault(l => condition.Name == l.Line + " up") is not { } line)
+            {
+                return false;
+            }
+
+            var learned = string.Create(CultureInfo.InvariantCulture, $"{line.Line} {ScrivenerLearnPlan.Numeral(line.Level)} learned");
+            if (!conditions.Any(c => c.Met && c.Name == learned))
+            {
+                return false;
+            }
+
+            any = true;
+        }
+
+        return any;
     }
 
     /// <summary>The whole gate on the state: <see cref="Standing"/>, then each line up at its level (<paramref name="reach"/> gives the highest level she can cast now, for a line whose <see cref="GateLine.Highest"/> is set).</summary>
@@ -297,4 +356,29 @@ public static class RungGateRule
 
         return list;
     }
+}
+
+/// <summary>M6 sprint (<c>m6-gate-get</c>): the rule of <see cref="RungGateRule.RecastHerself(ProfileLine, int, int, Spellbook, uint, int, IReadOnlyDictionary{uint, Lifestone.Data.Magic.SpellInfo}, out string, out GateRecastShort)"/> that failed.</summary>
+public enum GateRecastShort
+{
+    /// <summary>She can recast it.</summary>
+    None,
+
+    /// <summary>No level is in reach (her live skill at the pass's chance, or the components in her pack): a trip buys the components and spends the experience.</summary>
+    Reach,
+
+    /// <summary>The level she reaches is under the gate's: a trip spends the experience and buys the scroll.</summary>
+    Level,
+
+    /// <summary>The level she reaches is not in her book: a trip buys its scroll.</summary>
+    Book,
+
+    /// <summary>It is on none of her spell bars: it is put there, as a player does, and recast.</summary>
+    Bar,
+
+    /// <summary>The spell table lacks it: a loud TODO, nothing gets it.</summary>
+    Table,
+
+    /// <summary>Her mana is under its most cost: she waits for her mana, and a later cycle's check recasts it.</summary>
+    Mana,
 }

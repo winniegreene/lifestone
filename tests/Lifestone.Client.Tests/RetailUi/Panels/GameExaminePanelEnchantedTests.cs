@@ -22,6 +22,8 @@ public sealed class GameExaminePanelEnchantedTests
         return appraisal;
     }
 
+    private static readonly ExamineItemContext Melee = ExamineItemContext.Empty with { ValidLocations = 0x100000 }; // weapon lines need the item's slots: the melee slot
+
     private static int ColorOf(ExamineItemPage page, string line)
     {
         var index = page.Lines.ToList().IndexOf(line);
@@ -128,15 +130,15 @@ public sealed class GameExaminePanelEnchantedTests
             Ints = new Dictionary<uint, int> { [AppraisalIds.ItemType] = 0x1 },
             Weapon = new AceWeaponProfile(4, 40, 44, 12, 0.25, 1.1, 0, 0, 1, 0),
         };
-        var plain = GameExaminePanel.ItemPage(Answered(mace), new RecordingLogSink());
+        var plain = GameExaminePanel.ItemPage(Answered(mace), new RecordingLogSink(), context: Melee);
         Assert.Equal(ExamineColor.Normal, ColorOf(plain, "Damage: 9 - 12, Bludgeoning"));
         Assert.Equal(ExamineColor.Normal, ColorOf(plain, "Speed: Average (40)"));
 
-        var blooded = GameExaminePanel.ItemPage(Answered(mace with { WeaponBits = (0x8 | 0x4, 0x8) }), new RecordingLogSink());
+        var blooded = GameExaminePanel.ItemPage(Answered(mace with { WeaponBits = (0x8 | 0x4, 0x8) }), new RecordingLogSink(), context: Melee);
         Assert.Equal(ExamineColor.Raised, ColorOf(blooded, "Damage: 9 - 12, Bludgeoning"));
         Assert.Equal(ExamineColor.Lowered, ColorOf(blooded, "Speed: Average (40)")); // a slower weapon (ACE's colour bit is clear for a time enchantment above 0)
 
-        Assert.Equal(ExamineColor.Lowered, ColorOf(GameExaminePanel.ItemPage(Answered(mace with { WeaponBits = (0x10, 0) }), new RecordingLogSink()), "Damage: 9 - 12, Bludgeoning")); // the variance alone
+        Assert.Equal(ExamineColor.Lowered, ColorOf(GameExaminePanel.ItemPage(Answered(mace with { WeaponBits = (0x10, 0) }), new RecordingLogSink(), context: Melee), "Damage: 9 - 12, Bludgeoning")); // the variance alone
     }
 
     [Theory]

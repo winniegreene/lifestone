@@ -103,7 +103,7 @@ public sealed class StandInMergeTests
         Assert.Equal(ActionOutcomeKind.Confirmed, merge.Outcome!.Value.Kind);
         Assert.Equal(["0197", "0197"], rig.Answers(mark));
         Assert.Equal((6u, 19u), (rig.Size(small), rig.Size(big)));
-        Assert.Equal([19, 6], rig.World.Pack.Select(e => e.Stack));
+        Assert.Equal([6, 19], rig.World.Pack.Select(e => e.Stack)); // the later grant is at the front of the pack, as ACE places it
         Assert.Equal(2, rig.Inventory.Pack.Count);
     }
 

@@ -98,7 +98,8 @@ public sealed class BuyTripTests(ITestOutputHelper output)
     {
         var trip = Make(pyreal: 2);
         var counters = new LogisticsCounters(trip.Ground);
-        Assert.Equal(LogisticsKind.Stop, counters.Check(trip.Vendor.State).Kind);
+        Assert.False(counters.Check(trip.Vendor.State).IsStop); // no stop verdict since the owner's ruling of 2026-11-24
+        Assert.True(counters.FirstCarriedShort() >= 0); // the Pyreal Scarab under its stop line, which the rule reads
         Assert.Equal((6, 7), (BuyTripRule.FirstLevelBurning(trip.Ground, PyrealScarab), BuyTripRule.FirstLevelBurning(trip.Ground, PlatinumScarab))); // the den's components, never a constant
         Assert.Null(BuyTripRule.FirstLevelBurning(trip.Ground, DiamondScarab));
 
@@ -259,11 +260,13 @@ public sealed class BuyTripTests(ITestOutputHelper output)
         Assert.Equal(["holtburg-to-network", "network-to-fort-tethana"], recall.Chosen.Hops.Select(h => h.Key));
         Assert.Equal((0x2681001Du, "fort-tethana"), (recall.Chosen.DropCell, recall.Chosen.Place.Key)); // her landblock 0x2481 is in no place: the town's name finds it
         Assert.True(recall.Chosen.HomeByRecall);
-        Assert.All(new[] { "Sawato", "Linvak Tukal", "Timaru", "Fiun", "Xarabydun" }, t => Assert.Equal("off-network", recall.Verdicts.First(v => v.Candidate.Town == t).Refusal));
+        Assert.All(new[] { "Linvak Tukal", "Timaru", "Fiun", "Xarabydun" }, t => Assert.Equal("off-network", recall.Verdicts.First(v => v.Candidate.Town == t).Refusal));
+        Assert.Null(recall.Verdicts.First(v => v.Candidate.Town == "Sawato").Refusal); // M6 villa: Sawato is a travel place (the purchase trip's hop to Mire Hill), so Tawa Matema is admitted with the recall, third in the catalog (her walk: TownNetworkWalkDatTests.The_sawato_drop_reaches_archmage_tawa_matema)
         Assert.Null(recall.Verdicts.First(v => v.Candidate.Town == "Uziz").Refusal); // M6 item 14 (m6-goldscarab): Uziz is a travel place now (the town stock's stop), so it is admitted too; Zisaha, first in the catalog, is still the choice
 
         var noRecall = TownNetworkTrip.Choose(candidates, new TownTripInput("holtburg", 45, KnowsLifestoneRecall: false, HomeIsTravelStart: true), routes, LeverDoors.Default);
         Assert.Equal("lever-door:fort-tethana-gate", noRecall.Verdicts.First(v => v.Candidate.Town == "Fort Tethana").Refusal);
+        Assert.Equal("no-way-back", noRecall.Verdicts.First(v => v.Candidate.Town == "Sawato").Refusal); // Sawato has no portal way back in the travel file
         Assert.Equal(("Uziz", "portals:uziz"), (noRecall.Chosen!.Candidate.Town, noRecall.Chosen.Home)); // M6 item 14 (m6-goldscarab): the catalog's second seller, in a travel place since the town stock's stop; before it Neydisa's Philomon, whose walk finds no path
         Assert.Equal(["holtburg-to-network", "network-to-uziz"], noRecall.Chosen.Hops.Select(h => h.Key));
         Assert.Equal("Fort Tethana", TownNetworkTrip.Choose(candidates, new TownTripInput("holtburg", 45, false, true), routes, LeverDoors.None).Chosen!.Candidate.Town); // the door is what refuses her
@@ -286,20 +289,16 @@ public sealed class BuyTripTests(ITestOutputHelper output)
     [InlineData("BSD Mage", 1)]
     [InlineData(MageTemplate.ClimberName, 0)]
     [InlineData("BSD Mage", 0)] // the rule is the budget, not the name (M6 1 fix, 1-R13)
-    public void The_logistics_stop_on_a_carried_line_names_the_buy_trip_and_stays_a_stop_until_the_autopilot_calls_it_M6_buy_trip_autopilot(string character, int teleports)
+    public void A_carried_line_under_its_stop_line_stops_no_logistics_trip_and_is_named_loudly(string character, int teleports)
     {
-        var climber = teleports == 0;
+        // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): before it, this pack failed the trip by the stop's name, the buy-trip named in it.
         var trip = Make(pyreal: 2);
         var run = new LogisticsStation(forced: true).Start(Context(trip, character, teleports));
 
-        Assert.Equal(ScenarioStatus.Failed, trip.Run(run));
+        Assert.NotEqual(ScenarioStatus.Failed, trip.Run(run));
 
-        Assert.Contains("logistics: stop: Pyreal Scarab: 2 held, under its stop line 3", run.Failure, StringComparison.Ordinal);
-        Assert.Contains($"buy-trip due: Pyreal Scarab x{trip.Ground.Supplies.StockOf(PyrealScarab)!.Keep - 2} at Zisaha bint Jaidka the Mage (2314) in Fort Tethana; the station buy-trip makes it (D12)", run.Failure, StringComparison.Ordinal);
-        Assert.Equal(climber, run.Failure!.Contains("is the Town Network hop (travel=town-network, D40)", StringComparison.Ordinal));
-        Assert.DoesNotContain("m5-platinum-stock", run.Failure, StringComparison.Ordinal);
-        Assert.Contains("the autopilot's audit queues the station when the seller's town is reachable (M6 4 t4b, D44), so this stop stands only when it was not or the trip was already tried", run.Failure, StringComparison.Ordinal); // M6 4 F2 (4-R10): the stop is still named; the autopilot's call exists since t4b
-        Assert.Empty(trip.Travel.Requests);
+        Assert.Null(run.Failure);
+        Assert.True(trip.Logged("logistics: supply-short: Pyreal Scarab: 2 held, under its stop line 3 (carried: no home vendor sells it)"), string.Join(" | ", trip.Lines.TakeLast(8)));
     }
 
     [Fact]

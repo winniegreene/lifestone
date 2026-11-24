@@ -412,6 +412,9 @@ internal sealed partial class SessionMachine
         public void OnMagicUpdateSpell(in InboundContext context, in GameEventHeader header, in MagicUpdateSpellEvent message) =>
             Sink.OnMagicUpdateSpell(context, header, message);
 
+        public void OnMagicRemoveSpell(in InboundContext context, in GameEventHeader header, in MagicRemoveSpellEvent message) =>
+            Sink.OnMagicRemoveSpell(context, header, message);
+
         public void OnMagicUpdateEnchantment(in InboundContext context, in GameEventHeader header, in MagicUpdateEnchantmentEvent message) =>
             Sink.OnMagicUpdateEnchantment(context, header, message);
 
@@ -454,6 +457,18 @@ internal sealed partial class SessionMachine
         public void OnIdentifyResponse(in InboundContext context, in GameEventHeader header, IdentifyResponseMsg message) =>
             Sink.OnIdentifyResponse(context, header, message);
 
+        // Retail-gap S07 (allegiance): the allegiance events.
+
+        public void OnAllegianceUpdate(in InboundContext context, in GameEventHeader header, AllegianceUpdateMsg message) => Sink.OnAllegianceUpdate(context, header, message);
+
+        public void OnAllegianceUpdateAborted(in InboundContext context, in GameEventHeader header, in AllegianceUpdateAbortedEvent message) => Sink.OnAllegianceUpdateAborted(context, header, message);
+
+        public void OnAllegianceUpdateDone(in InboundContext context, in GameEventHeader header, in AllegianceUpdateDoneEvent message) => Sink.OnAllegianceUpdateDone(context, header, message);
+
+        public void OnAllegianceLoginNotification(in InboundContext context, in GameEventHeader header, in AllegianceLoginNotificationEvent message) => Sink.OnAllegianceLoginNotification(context, header, message);
+
+        public void OnAllegianceInfoResponse(in InboundContext context, in GameEventHeader header, AllegianceInfoResponseMsg message) => Sink.OnAllegianceInfoResponse(context, header, message);
+
         // M6 villa: the housing events.
 
         public void OnHouseProfile(in InboundContext context, in GameEventHeader header, HouseProfileMsg message) => Sink.OnHouseProfile(context, header, message);
@@ -461,6 +476,12 @@ internal sealed partial class SessionMachine
         public void OnHouseData(in InboundContext context, in GameEventHeader header, HouseDataMsg message) => Sink.OnHouseData(context, header, message);
 
         public void OnHouseStatus(in InboundContext context, in GameEventHeader header, in HouseStatusEvent message) => Sink.OnHouseStatus(context, header, message);
+
+        public void OnStartBarber(in InboundContext context, in GameEventHeader header, in StartBarberEvent message) => Sink.OnStartBarber(context, header, message);
+
+        public void OnPingResponse(in InboundContext context, in GameEventHeader header) => Sink.OnPingResponse(context, header);
+
+        public void OnPortalStorm(in InboundContext context, in GameEventHeader header, in PortalStormEvent storm) => Sink.OnPortalStorm(context, header, storm);
 
         public void OnUpdateRentTime(in InboundContext context, in GameEventHeader header, in UpdateRentTimeEvent message) => Sink.OnUpdateRentTime(context, header, message);
 
@@ -471,6 +492,74 @@ internal sealed partial class SessionMachine
         public void OnHouseTransaction(in InboundContext context, in GameEventHeader header, in HouseTransactionEvent message) => Sink.OnHouseTransaction(context, header, message);
 
         public void OnAvailableHouses(in InboundContext context, in GameEventHeader header, AvailableHousesMsg message) => Sink.OnAvailableHouses(context, header, message);
+
+        // Retail-gap S12: the books page's answers.
+
+        public void OnBookData(in InboundContext context, in GameEventHeader header, BookDataMsg message) => Sink.OnBookData(context, header, message);
+
+        public void OnBookModifyPageResponse(in InboundContext context, in GameEventHeader header, in BookPageAnswer message) => Sink.OnBookModifyPageResponse(context, header, message);
+
+        public void OnBookAddPageResponse(in InboundContext context, in GameEventHeader header, in BookPageAnswer message) => Sink.OnBookAddPageResponse(context, header, message);
+
+        public void OnBookDeletePageResponse(in InboundContext context, in GameEventHeader header, in BookPageAnswer message) => Sink.OnBookDeletePageResponse(context, header, message);
+
+        public void OnBookPageData(in InboundContext context, in GameEventHeader header, BookPageDataMsg message) => Sink.OnBookPageData(context, header, message);
+
+        public void OnChessJoinResponse(in InboundContext context, in GameEventHeader header, in ChessJoinResponseEvent message) => Sink.OnChessJoinResponse(context, header, message);
+
+        public void OnChessStartGame(in InboundContext context, in GameEventHeader header, in ChessStartGameEvent message) => Sink.OnChessStartGame(context, header, message);
+
+        public void OnChessMoveResponse(in InboundContext context, in GameEventHeader header, in ChessMoveResponseEvent message) => Sink.OnChessMoveResponse(context, header, message);
+
+        public void OnChessOpponentTurn(in InboundContext context, in GameEventHeader header, in ChessOpponentTurnEvent message) => Sink.OnChessOpponentTurn(context, header, message);
+
+        public void OnChessOpponentStalemate(in InboundContext context, in GameEventHeader header, in ChessOpponentStalemateEvent message) => Sink.OnChessOpponentStalemate(context, header, message);
+
+        public void OnChessGameOver(in InboundContext context, in GameEventHeader header, in ChessGameOverEvent message) => Sink.OnChessGameOver(context, header, message);
+
+        // Quest page e1: the contract trackers.
+
+        public void OnContractTrackerTable(in InboundContext context, in GameEventHeader header, ContractTrackerTableMsg message) => Sink.OnContractTrackerTable(context, header, message);
+
+        public void OnContractTracker(in InboundContext context, in GameEventHeader header, in ContractTrackerEvent message) => Sink.OnContractTracker(context, header, message);
+
+        public void OnFellowshipFullUpdate(in InboundContext context, in GameEventHeader header, FellowshipFullUpdateMsg message) => Sink.OnFellowshipFullUpdate(context, header, message);
+
+        public void OnFellowshipUpdateFellow(in InboundContext context, in GameEventHeader header, in FellowshipUpdateFellowEvent message) => Sink.OnFellowshipUpdateFellow(context, header, message);
+
+        public void OnFellowshipDisband(in InboundContext context, in GameEventHeader header) => Sink.OnFellowshipDisband(context, header);
+
+        public void OnFellowshipQuit(in InboundContext context, in GameEventHeader header, in FellowshipMemberEvent message) => Sink.OnFellowshipQuit(context, header, message);
+
+        public void OnFellowshipDismiss(in InboundContext context, in GameEventHeader header, in FellowshipMemberEvent message) => Sink.OnFellowshipDismiss(context, header, message);
+
+        public void OnFellowshipUpdateDone(in InboundContext context, in GameEventHeader header, uint eventType) => Sink.OnFellowshipUpdateDone(context, header, eventType);
+
+        // The salvage window's result.
+
+        public void OnSalvageResults(in InboundContext context, in GameEventHeader header, SalvageResultsMsg message) => Sink.OnSalvageResults(context, header, message);
+
+        // Secure trade.
+
+        public void OnRegisterTrade(in InboundContext context, in GameEventHeader header, in RegisterTradeEvent message) => Sink.OnRegisterTrade(context, header, message);
+
+        public void OnOpenTrade(in InboundContext context, in GameEventHeader header, in TradeSourceEvent message) => Sink.OnOpenTrade(context, header, message);
+
+        public void OnCloseTrade(in InboundContext context, in GameEventHeader header, in CloseTradeEvent message) => Sink.OnCloseTrade(context, header, message);
+
+        public void OnAddToTrade(in InboundContext context, in GameEventHeader header, in AddToTradeEvent message) => Sink.OnAddToTrade(context, header, message);
+
+        public void OnRemoveFromTrade(in InboundContext context, in GameEventHeader header, in RemoveFromTradeEvent message) => Sink.OnRemoveFromTrade(context, header, message);
+
+        public void OnAcceptTrade(in InboundContext context, in GameEventHeader header, in TradeSourceEvent message) => Sink.OnAcceptTrade(context, header, message);
+
+        public void OnDeclineTrade(in InboundContext context, in GameEventHeader header, in TradeSourceEvent message) => Sink.OnDeclineTrade(context, header, message);
+
+        public void OnResetTrade(in InboundContext context, in GameEventHeader header, in TradeSourceEvent message) => Sink.OnResetTrade(context, header, message);
+
+        public void OnTradeFailure(in InboundContext context, in GameEventHeader header, in TradeFailureEvent message) => Sink.OnTradeFailure(context, header, message);
+
+        public void OnClearTradeAcceptance(in InboundContext context, in GameEventHeader header) => Sink.OnClearTradeAcceptance(context, header);
 
         // M5 6 w1: the confirmation dialog, the login notices and the property updates.
 
@@ -485,6 +574,22 @@ internal sealed partial class SessionMachine
 
         public void OnCharacterTitle(in InboundContext context, in GameEventHeader header, CharacterTitleEvent message) =>
             Sink.OnCharacterTitle(context, header, message);
+
+        public void OnAddOrSetCharacterTitle(in InboundContext context, in GameEventHeader header, AddOrSetCharacterTitleEvent message) =>
+            Sink.OnAddOrSetCharacterTitle(context, header, message);
+        // The chat rooms, the channel lines, the age answer and the squelch database.
+
+        public void OnTurbineChat(in InboundContext context, TurbineChatMsg message) =>
+            Sink.OnTurbineChat(context, message);
+
+        public void OnChannelBroadcast(in InboundContext context, in GameEventHeader header, ChannelBroadcastEvent message) =>
+            Sink.OnChannelBroadcast(context, header, message);
+
+        public void OnQueryAgeResponse(in InboundContext context, in GameEventHeader header, QueryAgeResponseEvent message) =>
+            Sink.OnQueryAgeResponse(context, header, message);
+
+        public void OnSetSquelchDb(in InboundContext context, in GameEventHeader header, SquelchDbEvent message) =>
+            Sink.OnSetSquelchDb(context, header, message);
 
         public void OnFriendsListUpdate(in InboundContext context, in GameEventHeader header, FriendsListUpdateEvent message) =>
             Sink.OnFriendsListUpdate(context, header, message);

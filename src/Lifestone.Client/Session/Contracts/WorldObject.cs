@@ -49,6 +49,21 @@ public sealed class WorldObject
     /// <summary>The creature that wields the object (the weenie description's WielderId), or null.</summary>
     public uint? WielderId => Created.Weenie.WielderId;
 
+    /// <summary>The stack size the description gave, or null.</summary>
+    public ushort? StackSize => Created.Weenie.StackSize;
+
+    /// <summary>The pet's owner (ACE <c>PropertyInstanceId.PetOwner</c>, 44), or null.</summary>
+    public uint? PetOwnerId => Created.Weenie.PetOwnerId;
+
+    /// <summary>The items it can hold (a container's ItemsCapacity), or null when the description sent none.</summary>
+    public byte? ItemsCapacity => Created.Weenie.ItemsCapacity;
+
+    /// <summary>The containers it can hold (ContainersCapacity), or null when the description sent none.</summary>
+    public byte? ContainersCapacity => Created.Weenie.ContainersCapacity;
+
+    /// <summary>Its material (ACE <c>MaterialType</c>), or null when the description sent none.</summary>
+    public uint? MaterialType => Created.Weenie.MaterialType;
+
     /// <summary>The server's radar blip colour (1 to 10), or null when the description sent none.</summary>
     public byte? RadarBlipColor => Created.Weenie.RadarBlipColor;
 

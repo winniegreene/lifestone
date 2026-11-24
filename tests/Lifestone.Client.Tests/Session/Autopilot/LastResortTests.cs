@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Actions.Trackers;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
@@ -197,6 +198,52 @@ public sealed partial class LadderErrandTests
         Assert.False(server.Moved);
     }
 
+    /// <summary>
+    /// The arrival comes after portal space and LoginComplete: 8.05 s after the teleport, live (her log, 2026-11-22 21:12:02.994 to 21:12:11.048 UTC). The settle is the recall's own arrival bound, so
+    /// a body hidden for 8.25 s arrives; one hidden past the bound stops by name.
+    /// </summary>
+    [Theory]
+    [InlineData(8.25, null)]
+    [InlineData(double.PositiveInfinity, "failed:leave:lifestone-recall:not-arrived")]
+    public void The_arrival_is_waited_for_through_portal_space(double hiddenSeconds, string? stop)
+    {
+        Assert.Equal(RecallHome.ArrivalSeconds, LastResortRule.SettleSeconds);
+        var (w, autopilot, _, wayHome) = FailedErrandClimber();
+        var hiddenFrames = -1;
+        var server = new RecallServer(w, world =>
+        {
+            world.Trip.Vendor.H.ServerMessage("Winnie is recalling to the lifestone.", 0x17);
+            world.Trip.Vendor.TeleportHidden(world.Ground.Home.LifestoneCell, world.Ground.Home.LifestonePoint);
+            wayHome(false);
+            hiddenFrames = 0;
+        });
+
+        var status = w.Run(autopilot, a => a.State == AutopilotState.Fight || a.StopName is not null, 30000, a =>
+        {
+            AnswerWieldsAndModes(w);
+            server.Frame(a);
+            if (hiddenFrames >= 0 && ++hiddenFrames * 0.25 >= hiddenSeconds)
+            {
+                w.Trip.Vendor.Present();
+                hiddenFrames = int.MinValue;
+            }
+        });
+
+        Assert.Equal(1, server.Sends);
+        Assert.Equal(stop, autopilot.StopName);
+        if (stop is null)
+        {
+            Assert.Equal(AutopilotState.Fight, autopilot.State);
+            Assert.Equal(1, autopilot.LifestoneRecalls);
+            Assert.Contains(w.Lines, l => l.Contains("lifestone-recall: check after: arrived", StringComparison.Ordinal));
+        }
+        else
+        {
+            Assert.NotEqual(ScenarioStatus.Running, status);
+            Assert.Contains(w.Lines, l => l.Contains($"within {LastResortRule.SettleSeconds:0} s (travel ", StringComparison.Ordinal));
+        }
+    }
+
     [Theory]
     [InlineData("failed:travel:recall-home:scripted", true)]
     [InlineData("failed:travel:rung-change-home:cathedral-to-shoushi:walk", true)]
@@ -261,7 +308,7 @@ public sealed partial class LadderErrandTests
         autopilot.RequestStop("test");
         w.Run(autopilot, null, 30000, a => { AnswerWieldsAndModes(w); server.Frame(a); });
 
-        Assert.Equal(1, server.Sends); // the errand is not called again this run, so no second failure arms a second recall
+        Assert.Equal(1, server.Sends); // the errand is set aside, so no second failure arms a second recall
         Assert.Equal(1, autopilot.LifestoneRecalls);
     }
 

@@ -6,9 +6,14 @@
     Runs the bench test (tests/Lifestone.Client.Tests WalkBenchDatTests, Tier=Tool) with the label given, and compares it with the base label's run when one is named:
 
       hubs-ord, hubs-pred    the 40 hub legs (the Town Network's arrival to and from its eleven portal rooms, the Facility Hub's to and from nine), each steering
+      hubs-pilot             the same legs with the ghost pilot (docs/wayfinding.md, "The ghost pilot")
       hops                   the hop's front walk as the journeys run it live, from each hub's arrival to every portal's front there; facility-hub/hub-quarters is the
                              live crossing, 0x8A020212 to the Tusker Quarters portal's front
       dungeons-ord, -pred    every dungeon ground's whole tour from its arrival, leg after leg, each steering
+      dungeons-pilot         the same tours with the ghost pilot
+
+    The hop sets run with the ghost pilot, as the journeys do live ($env:LIFESTONE_WALK_BENCH_PILOT = 'off': without). The rooms verb runs with it too
+    (the world walk's --pilot, on by default).
 
     It writes cache\walk-bench\<label>.tsv (one row a walk) and prints each set's totals, and with -Base the totals before and after and every walk whose verdict
     (state, rungs, refusals, replans, wall frames) or counts changed. About five minutes on this machine.

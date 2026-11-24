@@ -45,10 +45,11 @@ public sealed class LevelUpSpend
     /// <param name="sellLootBurden">M6 14 hour load: the burden of the sell loot she carries, which the Strength floor leaves out (<see cref="XpSpendRule"/>'s <c>sellLootBurden</c>), or null for the measured burden whole.</param>
     /// <param name="recipeFacts">M6 audit (fix 10): the roll a ladder errand of her band makes (<see cref="XpSpendRule"/>'s <c>recipeFacts</c>), or null.</param>
     /// <param name="huntedRung">M6 audit: the rung she hunts (<see cref="XpSpendRule"/>'s <c>huntedRung</c>), or null.</param>
-    public LevelUpSpend(XpTableData table, IReadOnlyList<CreditLine>? order, int? burdenTripPercent, ILogSink? log = null, Func<bool>? standingBot = null, Func<CasterSpendFacts?>? casterFacts = null, Func<LoreSpendFacts?>? loreFacts = null, Func<GameState, long>? sellLootBurden = null, Func<RecipeSpendFacts?>? recipeFacts = null, Func<Grounds.LadderRung?>? huntedRung = null)
+    /// <param name="runFacts">Her walking share and rate for the run-speed rule (<see cref="XpSpendRule"/>'s <c>runFacts</c>), or null.</param>
+    public LevelUpSpend(XpTableData table, IReadOnlyList<CreditLine>? order, int? burdenTripPercent, ILogSink? log = null, Func<bool>? standingBot = null, Func<CasterSpendFacts?>? casterFacts = null, Func<LoreSpendFacts?>? loreFacts = null, Func<GameState, long>? sellLootBurden = null, Func<RecipeSpendFacts?>? recipeFacts = null, Func<Grounds.LadderRung?>? huntedRung = null, Func<RunSpendFacts?>? runFacts = null)
     {
         ArgumentNullException.ThrowIfNull(table);
-        _rule = new XpSpendRule(table, log, followLevel: true, burdenTripPercent: burdenTripPercent, standingBot: standingBot, casterFacts: casterFacts, loreFacts: loreFacts, sellLootBurden: sellLootBurden, recipeFacts: recipeFacts, huntedRung: huntedRung);
+        _rule = new XpSpendRule(table, log, followLevel: true, burdenTripPercent: burdenTripPercent, standingBot: standingBot, casterFacts: casterFacts, loreFacts: loreFacts, sellLootBurden: sellLootBurden, recipeFacts: recipeFacts, huntedRung: huntedRung, runFacts: runFacts, everyAttribute: true, everySkill: true);
         _order = order;
         _log = log;
         _train = new SkillTrainStep(log);

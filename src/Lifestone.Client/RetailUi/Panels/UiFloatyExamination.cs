@@ -13,8 +13,8 @@ namespace Lifestone.Client.RetailUi.Panels;
 /// message then goes on to the examination half, which stops listening (<see cref="GameExaminePanel.Close"/>). <c>MoveTo</c> (0x004D5210) keeps the window inside its parent, whoever moves it (a drag, the layout file).
 /// </para>
 /// <para>
-/// <b>Not built, named.</b> Lifestone has no UI lock (<c>PlayerModule::LockUI</c>; the shell's <c>TODO(g6-window-locks)</c>, logged once at the world entry), so the window is always unlocked: the bars show and the locked fields stay
-/// hidden. Retail also writes the window's place and size to the player module's per-window options (0x10000086 to 0x10000089) on each move and resize and reads them back in <c>UpdateFromPlayerModule</c> (0x004D4E80) when no layout
+/// <b>The lock.</b> <see cref="Screens.GameWindowLocks"/> calls <see cref="UpdateLockedStatus"/> with the UI lock (<c>PlayerModule::LockUI</c>) when the description arrives and whenever the lock changes; until then the
+/// window shows its unlocked look. <b>Not built, named.</b> Retail also writes the window's place and size to the player module's per-window options (0x10000086 to 0x10000089) on each move and resize and reads them back in <c>UpdateFromPlayerModule</c> (0x004D4E80) when no layout
 /// file was loaded; Lifestone keeps the place in the screen layout file instead (<see cref="ScreenLayoutKeeper"/>, tag <c>&lt;EXAM&gt;</c>, M5 6 D33), so those options are not written.
 /// </para>
 /// </remarks>
@@ -47,7 +47,7 @@ public sealed class UiFloatyExamination : UiElement
     /// <summary>Which floaty window this is (master property 0x1000007E; 0 when the layout gives none).</summary>
     public uint WindowKind { get; private set; }
 
-    /// <summary>True when the locked borders show (never, while Lifestone has no UI lock).</summary>
+    /// <summary>True when the locked borders show.</summary>
     public bool Locked { get; private set; }
 
     /// <summary><c>gmFloatyExaminationUI::PostInit</c> (11.6096 0x004D4B50): the window's id and its two sets of borders, then the lock's look.</summary>
@@ -61,7 +61,7 @@ public sealed class UiFloatyExamination : UiElement
             _lockedBorders[i] = GetChildRecursive(LockedBorderIds[i]);
         }
 
-        UpdateLockedStatus(locked: false); // no UI lock in Lifestone (TODO(g6-window-locks))
+        UpdateLockedStatus(locked: false); // GameWindowLocks applies the character's lock once the description is known
     }
 
     /// <summary><c>gmFloatyExaminationUI::UpdateLockedStatus</c> (11.6096 0x004D4930): the bars show while unlocked, the plain fields while locked.</summary>

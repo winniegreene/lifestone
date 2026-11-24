@@ -262,7 +262,8 @@ public sealed class XpSpendAccountTests(ITestOutputHelper output)
         Assert.Equal(1u, server.RanksOf(A, MageTemplate.Strength));
         Assert.Empty(rule.CapConflicts); // the running cap allows the whole floor: nothing to say but the hold
         Assert.Contains(h.Log.Lines, l => l.Contains("xp: held: Strength 1 -> 2 (a floor's rank): it has taken 110 of this allocation's 2,000, and rank 2 (110) would pass its 10% of the allocation (200)", StringComparison.Ordinal));
-        Assert.True(Raised(server, S, MageTemplate.CreatureEnchantment) > 0);
+        // The walk goes on past the held floor to the shares. Jump's 5,800 is off the shares' total, so War and Life Magic at 226 ranks already hold the magic skills' share: what is bought is a stat of the other shares.
+        Assert.Contains(server.Raised, r => !(r.Kind == A && r.Id == MageTemplate.Strength) && MageTemplate.OnClimberList(r.Kind, r.Id));
         Assert.Equal(0, Raised(server, S, MageTemplate.Jump));
     }
 
@@ -484,16 +485,17 @@ public sealed class XpSpendReplayDatTests(DatSetFixture fixture, ITestOutputHelp
         Assert.Equal((0, 0, 0, 0), (Raised(server, A, MageTemplate.Endurance), Raised(server, V, MageTemplate.MaxHealth), Raised(server, A, MageTemplate.Focus), Raised(server, A, MageTemplate.Self)));
         // The Strength floor's one rank (9,417 on 9,300 is 101%): 4.69% of the allocation, 7.6% of the experience earned with it.
         Assert.Equal(8_032, Raised(server, A, MageTemplate.Strength));
-        // The magic skills: 156,085 of the 171,369 (91.1%), against the 42,595 (24.9%) the old rules gave the same four.
-        Assert.Equal((48_403, 48_403, 48_391, 10_888), (Raised(server, S, MageTemplate.WarMagic), Raised(server, S, MageTemplate.LifeMagic), Raised(server, S, MageTemplate.CreatureEnchantment), Raised(server, S, MageTemplate.ItemEnchantment)));
-        Assert.Equal(3_541, Raised(server, V, MageTemplate.MaxStamina));
-        Assert.Equal((167_658L, 3_711L), (rule.SpentXp, rule.Banked));
+        // The magic skills: 153,336 of the 171,369 (89.5%), against the 42,595 (24.9%) the old rules gave the same four. What she had spent on the stats no share splits (Strength over its floor, Coordination, Quickness, Arcane Lore,
+        // Run, Magic Defense, Jump) is off the shares' total, so the four aim at what the total pays and Item Enchantment, last of them, is bought with the others.
+        Assert.Equal((34_961, 34_961, 48_391, 35_023), (Raised(server, S, MageTemplate.WarMagic), Raised(server, S, MageTemplate.LifeMagic), Raised(server, S, MageTemplate.CreatureEnchantment), Raised(server, S, MageTemplate.ItemEnchantment)));
+        Assert.Equal(7_284, Raised(server, V, MageTemplate.MaxStamina));
+        Assert.Equal((168_652L, 2_717L), (rule.SpentXp, rule.Banked));
         Assert.Contains("| Endurance 0 0.0% run 8.6%/5% over |", rule.SharesNote, StringComparison.Ordinal);
         Assert.Contains("| Max Health 0 0.0% run 6.0%/5% over |", rule.SharesNote, StringComparison.Ordinal);
         Assert.Contains("| Strength 8032 4.7% run 7.6%/10% |", rule.SharesNote, StringComparison.Ordinal);
         Assert.Contains("| other skills (Arcane Lore, Magic Defense, Jump, Run, Loyalty, Salvaging) 0 0.0% run 2.0% |", rule.SharesNote, StringComparison.Ordinal);
-        Assert.Contains("groups: attributes 8032 4.7% run 34.8%; listed skills 156085 91.1% run 43.9%", rule.SharesNote, StringComparison.Ordinal);
-        Assert.EndsWith("banked 3711: no rule's next rank fits: the cheapest is Max Stamina 46 -> 47 for 3,743", rule.SharesNote, StringComparison.Ordinal);
+        Assert.Contains("groups: attributes 8032 4.7% run 34.8%; listed skills 153336 89.5% run 43.8%", rule.SharesNote, StringComparison.Ordinal);
+        Assert.EndsWith("banked 2717: no rule's next rank fits: the cheapest is Max Mana 64 -> 65 for 11,444", rule.SharesNote, StringComparison.Ordinal);
         Assert.Contains("cap: health: the floor wants base health 390 on the rung cave and the cap allows 89 (301 short)", Assert.Single(rule.CapConflicts), StringComparison.Ordinal);
         Assert.Empty(rule.Held);
         Assert.Equal(0, rule.OffListed); // her split lists none: the list's check found nothing to stop
@@ -545,9 +547,9 @@ public sealed class XpSpendReplayDatTests(DatSetFixture fixture, ITestOutputHelp
         Assert.EndsWith(": carried, no floor rank to buy", rule.StrengthNote, StringComparison.Ordinal);
         Assert.Equal(0, Raised(server, A, MageTemplate.Strength));
         Assert.All(server.Raised, r => Assert.True(r.Kind == S ? MageTemplate.ClimberSpendSkills.Contains(r.Id) : r.Kind == V, $"{r.Kind} {r.Id}")); // no attribute at all: the magic skills and the vitals her split names
-        // 160,739 (93.8% of the allocation) to the magic skills, in the plan's order: War Magic and Life Magic to their targets, then Creature Enchantment as far as the pool goes; Item Enchantment, last of the four, waits for the next allocation.
-        Assert.Equal((62_858, 62_858, 35_023, 0), (Raised(server, S, MageTemplate.WarMagic), Raised(server, S, MageTemplate.LifeMagic), Raised(server, S, MageTemplate.CreatureEnchantment), Raised(server, S, MageTemplate.ItemEnchantment)));
-        Assert.Equal((7_284, 168_023L, 3_346L), (Raised(server, V, MageTemplate.MaxStamina), rule.SpentXp, rule.Banked));
-        Assert.Contains("groups: attributes 0 0.0% run 34.4%; listed skills 160739 93.8% run 44.2%", rule.SharesNote, StringComparison.Ordinal);
+        // 153,336 (89.5% of the allocation) to the magic skills, each to the target the total pays once what she spent off the shares is taken off it: Item Enchantment, last of the four, is no longer left with nothing.
+        Assert.Equal((34_961, 34_961, 48_391, 35_023), (Raised(server, S, MageTemplate.WarMagic), Raised(server, S, MageTemplate.LifeMagic), Raised(server, S, MageTemplate.CreatureEnchantment), Raised(server, S, MageTemplate.ItemEnchantment)));
+        Assert.Equal((3_541, 11_444, 168_321L, 3_048L), (Raised(server, V, MageTemplate.MaxStamina), Raised(server, V, MageTemplate.MaxMana), rule.SpentXp, rule.Banked));
+        Assert.Contains("groups: attributes 0 0.0% run 34.4%; listed skills 153336 89.5% run 43.8%", rule.SharesNote, StringComparison.Ordinal);
     }
 }

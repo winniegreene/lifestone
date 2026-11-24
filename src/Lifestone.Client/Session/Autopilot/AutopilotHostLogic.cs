@@ -164,7 +164,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     {
         ArgumentNullException.ThrowIfNull(view);
         var read = options is { BuffBot: true, Job: AutopilotJob.LevelUp } && RungGateRule.Due(LadderLoader.WarMage, LevelOf(view)) ? StartRead(view, log, options.BuffBotProfile) : null; // a level with no gate in its band asks none: nothing to read
-        return Asked(view, null, "start", out why, log, start: read, trial: options is { Job: AutopilotJob.LevelUp } ? options.Trial : null, killTask: options is { Job: AutopilotJob.LevelUp } ? options.KillTasks.FirstOrDefault(t => t.Steers) : null, holds: options?.ApproachHolds); // M6 item 14: a trial's rules are read at the start, its gate at the run's way out; M6 14 guard task: an armed kill task likewise
+        return Asked(view, null, "start", out why, log, start: read, trial: options is { Job: AutopilotJob.LevelUp } ? options.Trial : null, killTask: options is { Job: AutopilotJob.LevelUp } ? options.KillTasks.FirstOrDefault(t => t.Steers) : null, holds: options?.ApproachHolds, ordered: options is { Job: AutopilotJob.LevelUp } ? options.Leases.Steering : null, holdsReportOnly: options?.RungHoldsReportOnly ?? false); // M6 item 14: a trial's rules are read at the start, its gate at the run's way out; M6 14 guard task: an armed kill task likewise
     }
 
     /// <summary>
@@ -255,7 +255,9 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     /// <param name="trial">M6 item 14: the run's trial (<see cref="AutopilotOptions.Trial"/>), or null: while it steers, its ground is the next run's (the trial's rung change), and once it is over the ladder's own rung is.</param>
     /// <param name="killTasks">M6 14 guard task: the run's kill tasks (<see cref="AutopilotOptions.KillTasks"/>), or null: while one steers (its counter armed), its ground is the next run's.</param>
     /// <param name="holds">M6 14: the rungs held by their approach this process (<see cref="AutopilotOptions.ApproachHolds"/>), or null: none; a held rung is not taken ahead of its band.</param>
-    public static HuntingGround? MoveOnGround(IGameSessionView view, string? stop, out string why, ILogSink? log = null, AutopilotHandOver? handOver = null, LadderTrial? trial = null, IReadOnlyList<LadderKillTask>? killTasks = null, ApproachHolds? holds = null)
+    /// <param name="leases">The process's ordered hunt (<see cref="AutopilotOptions.Leases"/>), or null: while it steers, its ground is the next run's, and once it ended her own rung's is.</param>
+    /// <param name="holdsReportOnly">The run's <see cref="AutopilotOptions.RungHoldsReportOnly"/>: the same holds setting the run's own reads were given, so the move-on reads the gates as the run did.</param>
+    public static HuntingGround? MoveOnGround(IGameSessionView view, string? stop, out string why, ILogSink? log = null, AutopilotHandOver? handOver = null, LadderTrial? trial = null, IReadOnlyList<LadderKillTask>? killTasks = null, ApproachHolds? holds = null, OrderLeases? leases = null, bool holdsReportOnly = false)
     {
         ArgumentNullException.ThrowIfNull(view);
         Func<string, int, string?>? stands = null;
@@ -274,7 +276,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
             }
         }
 
-        return Asked(view, RungOwner.NamedRung(LadderLoader.WarMage, stop), "move-on", out why, log, stands, trial: trial, killTask: killTasks?.FirstOrDefault(t => t.Steers), holds: holds, namedGround: RungOwner.NamedGround(LadderLoader.WarMage, stop));
+        return Asked(view, RungOwner.NamedRung(LadderLoader.WarMage, stop), "move-on", out why, log, stands, trial: trial, killTask: killTasks?.FirstOrDefault(t => t.Steers), holds: holds, namedGround: RungOwner.NamedGround(LadderLoader.WarMage, stop), ordered: leases?.Steering, holdsReportOnly: holdsReportOnly);
     }
 
     /// <summary>Lifestone's own: the seconds a hand-over's read of the named rung's gate is used by the move-on (it is taken in the frame of the stop; a read older than this is no read of now).</summary>
@@ -297,7 +299,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     {
         var stop = _scenario?.StopName;
         var left = _handOver?.Ground;
-        var ground = MoveOnGround(view, stop, out why, _log, _handOver, _options.Job == AutopilotJob.LevelUp ? _options.Trial : null, _options.Job == AutopilotJob.LevelUp ? _options.KillTasks : null, holds: _options.ApproachHolds);
+        var ground = MoveOnGround(view, stop, out why, _log, _handOver, _options.Job == AutopilotJob.LevelUp ? _options.Trial : null, _options.Job == AutopilotJob.LevelUp ? _options.KillTasks : null, holds: _options.ApproachHolds, leases: _options.Job == AutopilotJob.LevelUp ? _options.Leases : null, holdsReportOnly: _options.RungHoldsReportOnly);
         if (ground is null || left is null || !string.Equals(ground.Key, left, StringComparison.Ordinal))
         {
             return ground;
@@ -307,10 +309,10 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         return null;
     }
 
-    private static HuntingGround? Asked(IGameSessionView view, string? named, string path, out string why, ILogSink? log, Func<string, int, string?>? stands = null, GateStartRead? start = null, LadderTrial? trial = null, LadderKillTask? killTask = null, ApproachHolds? holds = null, string? namedGround = null)
+    private static HuntingGround? Asked(IGameSessionView view, string? named, string path, out string why, ILogSink? log, Func<string, int, string?>? stands = null, GateStartRead? start = null, LadderTrial? trial = null, LadderKillTask? killTask = null, ApproachHolds? holds = null, string? namedGround = null, OrderedHunt? ordered = null, bool holdsReportOnly = false)
     {
         ArgumentNullException.ThrowIfNull(view);
-        var ask = new RungAsk(LevelOf(view), view.State.Self.Position?.CellId, view.State.Self.Qualities, AutopilotScenario.GateKnows(view), null, named) { StandsByAnother = stands, StartRead = start, Trial = trial, PlanWar = SpellPlan.PlanWarOf(view.XpTable), KillTask = killTask, AheadHeld = holds is null ? null : holds.IsHeld, VitaeHeld = holds is null ? null : holds.Vitae.HeldWhy, NamedGround = namedGround }; // M6 sprint: the vitae burn's hold
+        var ask = new RungAsk(LevelOf(view), view.State.Self.Position?.CellId, view.State.Self.Qualities, AutopilotScenario.GateKnows(view), null, named) { StandsByAnother = stands, StartRead = start, Trial = trial, PlanWar = SpellPlan.PlanWarOf(view.XpTable), KillTask = killTask, AheadHeld = holds is null ? null : holds.IsHeld, VitaeHeld = holds is null || holdsReportOnly ? null : holds.Vitae.HeldWhy, HoldsReportOnly = holdsReportOnly, NamedGround = namedGround, Ordered = ordered }; // M6 sprint: the vitae burn's hold
         var choice = RungOwner.Decide(LadderLoader.WarMage, ask);
         trial?.Note(choice.Trial, ask.Level, path, log ?? NullLogSink.Instance); // M6 item 14: the trial's start or its refusal, by name
         if (start is not null && log is not null)
@@ -633,6 +635,12 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
     /// <summary>The current scenario (null before the first start); it is replaced by a hand-back.</summary>
     public AutopilotScenario? Scenario => _scenario;
+
+    /// <summary>The dial's options, read-only (the live picture reads the aggro reach from them, with or without a run in hand; M7 slice S2).</summary>
+    public AutopilotOptions Options => _options;
+
+    /// <summary>True while a move-on restart waits for its kits: the run ended with a move-on, its hand-over is taken, and no start has consumed it yet (the mode is Done meanwhile).</summary>
+    public bool MoveOnWaiting => _mode == AutopilotMode.Done && _handOver is not null;
 
     /// <summary>How many times a person took the controls this run.</summary>
     public int Interrupted { get; private set; }
@@ -998,6 +1006,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
         var clock = session.Clock.Now;
         var status = scenario.Step(session, now);
+        NoteLevel(session, clock);
         if (clock < _vitaeWatchUntil)
         {
             TryCloseVitae();
@@ -1087,12 +1096,12 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
         // M6 item 14 (live, 2026-11-12): a move-on restarts at most once. The run a restart started is in a loop when it stops with a move-on again with no cycle ended and no second played (nothing happened between the two), or
         // with the same move-on on the same ground as the run before it (the restart changed nothing, whatever trip it made first): stopped by name, never restarted.
-        var instant = scenario.Cycles == 0 && scenario.SecondsUsed < MoveOnLoopSeconds;
+        var instant = scenario.Cycles == 0 && scenario.SecondsThisRun < MoveOnLoopSeconds;
         var same = _lastMoveOn is { } last && string.Equals(last.Ground, _handOver.Ground, StringComparison.Ordinal) && string.Equals(last.Stop, stop, StringComparison.Ordinal);
         var looped = _moveOnRun && (instant || same);
         _lastMoveOn = (_handOver.Ground, stop);
         var answer = looped
-            ? MoveOnAnswer.Refused(string.Create(CultureInfo.InvariantCulture, $"{MoveOnLoopStop}: the run that move-on restart {MoveOns} started on {_handOver.Ground} stopped with {stop} again ({(same ? "the same move-on on the same ground as the run before it" : "another move-on")}, after {scenario.SecondsUsed:0.##} s and {scenario.Cycles} cycle(s)): the restart changed nothing, so no second restart is made"))
+            ? MoveOnAnswer.Refused(string.Create(CultureInfo.InvariantCulture, $"{MoveOnLoopStop}: the run that move-on restart {MoveOns} started on {_handOver.Ground} stopped with {stop} again ({(same ? "the same move-on on the same ground as the run before it" : "another move-on")}, after {scenario.SecondsThisRun:0.##} s and {scenario.Cycles} cycle(s)): the restart changed nothing, so no second restart is made"))
             : MoveOn is { } hook ? hook(session) : MoveOnAnswer.Refused("failed:rung-restart-refused:no-host-hook: the host gave no move-on hook");
         if (answer.Refusal is { } refusal)
         {
@@ -1198,6 +1207,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
         scenario.StartReason = reason; // M5 7 P7n (D145): start, or resume (/auto, a hand-back): the audit's why
         scenario.ChatNotice += ForwardNotice;
+        scenario.Story = _story;
         _scenario = scenario;
         _linesTaken = 0;
         ResetSteer();

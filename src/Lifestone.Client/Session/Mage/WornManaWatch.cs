@@ -22,7 +22,8 @@ namespace Lifestone.Client.Session.Mage;
 /// (<see cref="WornManaMemory.SecondsToNextVisit"/>); when one would and she holds a charged stone or charge, it is used (check: the prediction and the reason; act: <see cref="IActionApi.UseManaStone"/>, a plain Use; check: the item read
 /// again and the gain logged). A stone goes on the player (ACE's even ration over the worn items), never on one worn item: an empty stone used on an item drains and destroys it (ManaStone.cs:84-113), and in the field the stone's
 /// appraisal may be stale; only a Mana Charge, which is always full, goes on the due item itself. An item already out is left to the home visit, which also wears it again (its spells come back only then). A worn item that holds mana
-/// and burns none between two reads has its spells off: it is marked (<see cref="CasterSpellsDropped"/>) for the home visit to wear again.</para>
+/// and burns none between two reads has its spells off: it is marked (<see cref="CasterSpellsDropped"/>) for the home visit's re-wear to read. M6 sprint (<c>m6-gear-lore</c>): when ACE's activation refuses it now (her Arcane Lore
+/// under its ItemDifficulty, a skill limit), the line names that cause and promises no wear; the re-wear reads the same rule and leaves it on.</para>
 /// </remarks>
 /// <param name="log">Where the lines go.</param>
 /// <param name="category">The log category.</param>
@@ -99,7 +100,8 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
     /// <param name="name">Its name.</param>
     /// <param name="appraisal">The appraisal.</param>
     /// <param name="now">The session clock.</param>
-    public void Read(uint guid, string name, Appraisal appraisal, double now)
+    /// <param name="skills">Her numbers now, for the cause a silent piece's line names (ACE's activation, <see cref="SelfEquipJudge.ActivationUnmet"/>); null: not read, and the line names the mana cause alone.</param>
+    public void Read(uint guid, string name, Appraisal appraisal, double now, IGearSkills? skills = null)
     {
         ArgumentNullException.ThrowIfNull(appraisal);
         if (appraisal.ItemMaxMana is not > 0 || appraisal.ItemMana is not { } mana)
@@ -132,7 +134,15 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
             if (_silent.Add(guid))
             {
                 Dropped.Mark(name, [guid]);
-                log.Warn(category, string.Create(CultureInfo.InvariantCulture, $"gear mana: '{name}' 0x{guid:X8} holds {mana}/{max} and burned none in {since:0} s (its rate would have burned {-rate * since:0}): its spells are off (ACE removes them at 0 and a refill does not bring them back, Player_Inventory.cs:313-315): the next home visit wears it again"));
+                var silent = string.Create(CultureInfo.InvariantCulture, $"gear mana: '{name}' 0x{guid:X8} holds {mana}/{max} and burned none in {since:0} s (its rate would have burned {-rate * since:0}): its spells are off");
+
+                // M6 sprint (m6-gear-lore; runs 7 and 8: Slippers and a Cap at Arcane Lore 209 against 236 and 259; run 10, 2026-11-21 08:31:03.769: Shoes 0x8000DB5B at 238 against 268; the Koujia Leggings at Missile Defense 68
+                // against 205): when ACE's activation refuses the piece now, that is the cause and the line names it, with no promise a refill or the next visit's wear could keep (the station's re-wear reads the same rule and
+                // leaves it on, named spells-stay-off). ACE asks CheckUseRequirements (WorldObject_Use.cs:191-324 @95ef426d; her Arcane Lore's current value against the ItemDifficulty, :204-210) once, at the wield (TryActivateSpells,
+                // Player_Inventory.cs:313-334)
+                log.Warn(category, (skills is null ? null : SelfEquipJudge.ActivationUnmet(appraisal, skills)) is { } refused
+                    ? silent + $", and ACE's activation refuses them ({refused}; CheckUseRequirements, WorldObject_Use.cs:191-324, asked once at the wield by TryActivateSpells, Player_Inventory.cs:313-334): neither a refill nor a re-wield lights them until that is met (named: spells-stay-off)"
+                    : silent + " (ACE removes them at 0 and a refill does not bring them back, Player_Inventory.cs:313-315): the next home visit wears it again");
             }
         }
         else if (known && mana < last.Mana)
@@ -224,7 +234,7 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
 
             if (session.State.Appraisals.TryGet(_pendingGuid, out var a) && session.State.Objects.TryGet(_pendingGuid, out var o) && !a.IsNotFound)
             {
-                Read(_pendingGuid, o.Name, a, now);
+                Read(_pendingGuid, o.Name, a, now, new QualitiesSkills(session.State.Self.Qualities)); // M6 sprint (m6-gear-lore): her numbers, for a silent piece's cause
             }
 
             _pending = null;

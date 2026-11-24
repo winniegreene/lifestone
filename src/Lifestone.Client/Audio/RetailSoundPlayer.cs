@@ -37,7 +37,9 @@ namespace Lifestone.Client.Audio;
 /// voice.</para>
 /// <para><b>Findings</b> kept as retail has them:</para>
 /// <list type="bullet">
-/// <item>The interface sounds follow the effects slider; retail's interface slider is never read.</item>
+/// <item>The interface sounds follow the effects slider and retail's interface slider is never read; Lifestone scales them by the interface slider unless
+/// <see cref="AudioLevels.InterfaceFollowsEffects"/> (glitch G1, docs/retail-ui.md section 21.8.1). The ambient entry point scales by the ambient slider once, twice with
+/// <see cref="AudioLevels.AmbientVolumeTwice"/> (glitch G2).</item>
 /// <item>A Sound hook's wave plays at the effects slider's volume, which the attenuation then multiplies by the slider
 /// again, so it scales with the slider's square.</item>
 /// <item>The priority of a table entry or a SoundTweaked hook is never used: every voice stores
@@ -161,7 +163,7 @@ public sealed class RetailSoundPlayer : ISoundSink
 
         if (GetSound(soundTableId, soundType, out var entry) && Roll(entry.Probability))
         {
-            Start(entry.WaveId, SoundOrigin.Center, entry.Volume, AudioBus.Ui);
+            Start(entry.WaveId, SoundOrigin.Center, entry.Volume, AudioBus.Ui, InterfaceSlider);
         }
     }
 
@@ -171,7 +173,7 @@ public sealed class RetailSoundPlayer : ISoundSink
         Requested++;
         if (Allowed(Levels.InterfaceEnabled) && HasWave(waveId))
         {
-            Start(waveId, SoundOrigin.Center, volume, AudioBus.Ui);
+            Start(waveId, SoundOrigin.Center, volume, AudioBus.Ui, InterfaceSlider);
         }
     }
 
@@ -215,6 +217,24 @@ public sealed class RetailSoundPlayer : ISoundSink
             Start(entry.WaveId, origin, volume, AudioBus.Effects);
         }
     }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// <c>SoundManager::PlayAmbientSound</c> (11.6096 0x00551430) and <c>PlayAmbientSoundFromCenter</c> (0x005514C0): gated on <see cref="AudioLevels.AmbientEnabled"/>, attenuated by the ambient slider
+    /// (retail's <c>GetAttenuation</c> picks it for an ambient sound); with <see cref="AudioLevels.AmbientVolumeTwice"/> the volume is first multiplied by it as well, as retail's entry points do.
+    /// </remarks>
+    public void PlayAmbientFromTable(uint tableId, uint soundType, SoundOrigin origin, float volume)
+    {
+        Requested++;
+        var levels = Levels;
+        if (Allowed(levels.AmbientEnabled) && GetSound(tableId, soundType, out var entry) && Roll(entry.Probability))
+        {
+            Start(entry.WaveId, origin, levels.AmbientVolumeTwice ? volume * levels.AmbientVolume : volume, AudioBus.Effects, levels.AmbientVolume);
+        }
+    }
+
+    /// <summary>The interface sounds' slider: the interface slider, or the effects slider with retail's glitch G1.</summary>
+    private float InterfaceSlider => Levels.InterfaceFollowsEffects ? Levels.EffectVolume : Levels.InterfaceVolume;
 
     /// <summary>Stops every voice and forgets them (a host's teardown; retail never stops its voices).</summary>
     public void StopAll()
@@ -362,10 +382,13 @@ public sealed class RetailSoundPlayer : ISoundSink
     }
 
     /// <summary><c>PlaySoundInternal</c>: the attenuation, the pan and a voice.</summary>
-    private void Start(uint waveId, in SoundOrigin origin, float volume, AudioBus bus)
+    private void Start(uint waveId, in SoundOrigin origin, float volume, AudioBus bus) => Start(waveId, origin, volume, bus, Levels.EffectVolume);
+
+    /// <summary><c>PlaySoundInternal</c> with the slider <c>GetAttenuation</c> picks for the sound (11.6096 0x00550C30).</summary>
+    private void Start(uint waveId, in SoundOrigin origin, float volume, AudioBus bus, float slider)
     {
         var levels = Levels;
-        if (!RetailSoundRules.TryAttenuation(origin.Distance, volume, levels.EffectVolume, out var decibels))
+        if (!RetailSoundRules.TryAttenuation(origin.Distance, volume, slider, out var decibels))
         {
             Silent++;
             AttenuationFailed++;

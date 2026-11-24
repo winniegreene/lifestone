@@ -18,7 +18,7 @@ public enum PassPlace
 
 /// <summary>
 /// M6 7 AW (live, 2026-11-06, stretch 12: a pass of 901 s, 13 of 18 lines, in cell 0xA8B50034 on the outskirts with a Mite Scion in the quiet distance; stretch 13's pass in Holtburg lay down at 1.8 to 2.5 stamina a second): a full pass runs at
-/// home or wherever nothing that can attack is within the quiet distance, since a hunting ground always has a creature near. More than the ladder's <see cref="LadderVitals.PassHomeOverLines"/> lines to cast with a blocker near her walks her home
+/// home or wherever nothing that can attack is within the quiet distance, since a hunting ground always has a creature near and the pass's wait stands in peace (she never sits or lies down to recharge, the owner, 2026-11-23). More than the ladder's <see cref="LadderVitals.PassHomeOverLines"/> lines to cast with a blocker near her walks her home
 /// first; a short pass stays and M6 7 AT's rule shoots the blocker. One walk a pass: a blocker at home too keeps her there, never a loop. Pure.
 /// </summary>
 public static class PassPlaceRule
@@ -26,7 +26,7 @@ public static class PassPlaceRule
     /// <summary>Where the pass runs, and why in words.</summary>
     /// <param name="lines">The lines to cast.</param>
     /// <param name="overLines">The ladder's <see cref="LadderVitals.PassHomeOverLines"/>.</param>
-    /// <param name="block">What stands between her and lying down, within the quiet distance.</param>
+    /// <param name="block">What can attack her within the quiet distance.</param>
     /// <param name="atHome">True when she already stands at home (<see cref="AtHome"/>).</param>
     /// <param name="walked">True when she already walked home for this pass.</param>
     /// <param name="why">The reason.</param>
@@ -36,7 +36,7 @@ public static class PassPlaceRule
         var count = string.Create(c, $"{lines} line(s) to cast, the line for a walk is over {overLines}");
         if (block == RestBlock.None)
         {
-            why = count + ": nothing that can attack is near, so she lies down here";
+            why = count + ": nothing that can attack is near, so the pass runs here";
             return PassPlace.Here;
         }
 
@@ -52,7 +52,7 @@ public static class PassPlaceRule
             return PassPlace.Here;
         }
 
-        why = count + ": a creature is near and the pass needs her lying down: home first";
+        why = count + ": a creature is near and a long pass waits in peace: home first";
         return PassPlace.WalkHome;
     }
 

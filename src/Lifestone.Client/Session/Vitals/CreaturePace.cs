@@ -148,7 +148,8 @@ public sealed class CreaturePaces(Func<uint, double?> animOf)
     /// <param name="o">The creature.</param>
     /// <param name="facts">The creatures' facts.</param>
     /// <param name="why">Why there is none.</param>
-    public Pace? Live(WorldObject o, CreatureFacts facts, out string why)
+    /// <param name="kindRunRate">The run rate a MoveTo of another creature of its weenie gave, or null: used when it has sent none itself.</param>
+    public Pace? Live(WorldObject o, CreatureFacts facts, out string why, double? kindRunRate = null)
     {
         ArgumentNullException.ThrowIfNull(o);
         ArgumentNullException.ThrowIfNull(facts);
@@ -173,13 +174,17 @@ public sealed class CreaturePaces(Func<uint, double?> animOf)
         {
             (rate, rateWhy) = (moveTo.RunRate, string.Create(c, $"its MoveTo's run rate {moveTo.RunRate:0.###}"));
         }
+        else if (kindRunRate is > 0 and var kind)
+        {
+            (rate, rateWhy) = (kind, string.Create(c, $"the run rate {kind:0.###} a MoveTo of another of its kind gave"));
+        }
         else if (fact?.RunSkill is { } run)
         {
             (rate, rateWhy) = (CreaturePace.RunRate(run), string.Create(c, $"Run {run}: rate {CreaturePace.RunRate(run):0.###}"));
         }
         else
         {
-            why = "no run rate is known for it (no MoveTo seen, no Run skill in its facts)";
+            why = "no run rate is known for it (no MoveTo seen of it or its kind, no Run skill in its facts)";
             return null;
         }
 

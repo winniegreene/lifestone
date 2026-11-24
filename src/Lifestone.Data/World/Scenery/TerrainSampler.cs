@@ -210,6 +210,39 @@ public sealed class TerrainSampler
         return true;
     }
 
+    /// <summary>
+    /// Test-only (<see cref="Physics.PhysicsCompat.PointInPoly2DInFloat"/>): ACE's <c>Polygon.point_in_poly2D</c>
+    /// (Polygon.cs:245), the same edge test as <see cref="PointInPolygon2D"/> with every product and sum rounded to float,
+    /// so a point within a float's rounding of a diagonal can land in either triangle. Retail evaluates it on the x87
+    /// stack (<c>CPolygon::point_in_poly2D</c>, 11.4186 0x00538060, 11.6096 0x00538DA0).
+    /// </summary>
+    internal bool PointInPolygon2DFloat(int polygon, float px, float py)
+    {
+        var corners = _polygonVertices.AsSpan(polygon * 3, 3);
+        var from = _vertices[corners[0]];
+        for (var i = corners.Length - 1; i >= 0; i--)
+        {
+            var to = _vertices[corners[i]];
+            var diffX = to.X - from.X;
+            var diffY = to.Y - from.Y;
+            var a = diffY * to.X;
+            var b = diffX * to.Y;
+            var c = diffX * py;
+            var d = diffY * px;
+            var cross = a - b;
+            cross += c;
+            cross -= d;
+            if (cross > 0.0f)
+            {
+                return false;
+            }
+
+            from = to;
+        }
+
+        return true;
+    }
+
     private void AddPolygon(int polygon, int v0, int v1, int v2)
     {
         _polygonVertices[(polygon * 3) + 0] = v0;

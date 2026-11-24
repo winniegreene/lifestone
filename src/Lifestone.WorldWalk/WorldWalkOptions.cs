@@ -35,6 +35,24 @@ internal sealed record WorldWalkOptions
 
     public string? WorldSql { get; private init; }
 
+    /// <summary>M7 maps, spots: the fight simulator's kills file (<c>fight-sim kills</c>).</summary>
+    public string? Kills { get; private init; }
+
+    /// <summary>M7 maps, spots: the fight simulator's packs file (<c>fight-sim packs</c>), or null to judge every mixed pack by the share rule.</summary>
+    public string? Packs { get; private init; }
+
+    /// <summary>dungeon-fit, spots: the folder the ranking goes to, the maps run left as it is (null: each map is written back with its spots, as before).</summary>
+    public string? SpotsOut { get; private init; }
+
+    /// <summary>dungeon-fit, spots with <see cref="SpotsOut"/>: the pictures of this many best open dungeons.</summary>
+    public int SvgTop { get; private init; } = 25;
+
+    /// <summary>dungeon-fit, spots: the level to rank her at in place of the kills file's (null: the file's).</summary>
+    public int? Level { get; private init; }
+
+    /// <summary>dungeon-fit, spots: the quests whose portals let her through, in place of the kills file's (null: the file's).</summary>
+    public IReadOnlySet<string>? Quests { get; private init; }
+
     public string? Trace { get; private init; }
 
     public string? Routes { get; private init; }
@@ -43,15 +61,18 @@ internal sealed record WorldWalkOptions
 
     public bool PredictiveSteering { get; private init; }
 
+    /// <summary><c>--pilot=on|off</c> (default on): the room legs are piloted by the ghost of the walker's body (docs/wayfinding.md, "The ghost pilot").</summary>
+    public bool Pilot { get; private init; } = true;
+
     public string? TraceLeg { get; private init; }
 
     /// <summary>Parses the arguments.</summary>
     /// <returns>The options; a bad argument throws <see cref="ArgumentException"/> with its name.</returns>
     public static WorldWalkOptions Parse(IReadOnlyList<string> args)
     {
-        if (args.Count == 0 || args[0] is not ("census" or "pilot" or "graph" or "walks" or "oracle" or "detour" or "rooms" or "long" or "places" or "moves" or "map" or "compare"))
+        if (args.Count == 0 || args[0] is not ("census" or "pilot" or "graph" or "walks" or "oracle" or "detour" or "rooms" or "long" or "places" or "moves" or "maps" or "spots" or "map" or "compare"))
         {
-            throw new ArgumentException("the first argument is the verb: census, pilot, graph, walks, oracle, detour, rooms, long, places, moves, map or compare");
+            throw new ArgumentException("the first argument is the verb: census, pilot, graph, walks, oracle, detour, rooms, long, places, moves, maps, spots, map or compare");
         }
 
         var o = new WorldWalkOptions { Verb = args[0] };
@@ -104,6 +125,24 @@ internal sealed record WorldWalkOptions
                 case "--trace":
                     o = o with { Trace = value };
                     break;
+                case "--kills":
+                    o = o with { Kills = value };
+                    break;
+                case "--packs":
+                    o = o with { Packs = value };
+                    break;
+                case "--spots-out":
+                    o = o with { SpotsOut = value };
+                    break;
+                case "--svg-top":
+                    o = o with { SvgTop = int.Parse(value, CultureInfo.InvariantCulture) };
+                    break;
+                case "--level":
+                    o = o with { Level = int.Parse(value, CultureInfo.InvariantCulture) };
+                    break;
+                case "--quests":
+                    o = o with { Quests = value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase) };
+                    break;
                 case "--world-sql":
                     o = o with { WorldSql = value };
                     break;
@@ -112,6 +151,9 @@ internal sealed record WorldWalkOptions
                     break;
                 case "--ignore-climb":
                     o = o with { IgnoreClimb = value switch { "on" => true, "off" => false, _ => throw new ArgumentException("--ignore-climb is on or off") } };
+                    break;
+                case "--pilot":
+                    o = o with { Pilot = value switch { "on" => true, "off" => false, _ => throw new ArgumentException("--pilot is on or off") } };
                     break;
                 case "--predictive":
                     o = o with { PredictiveSteering = value switch { "on" => true, "off" => false, _ => throw new ArgumentException("--predictive is on or off") } };

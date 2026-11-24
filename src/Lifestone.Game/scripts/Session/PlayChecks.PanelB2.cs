@@ -251,7 +251,7 @@ public sealed partial class PlayChecks
         Check(
             name,
             doll.FigureServed && preview is not null && appearanceMatches && sourced && hole && binder is { Visible: true, Redraws: > 0 } && colours >= 8 && !doll.SlotsViewShown && armourHidden && (doll.Viewport?.Visible ?? false) && (doll.ClickMask?.Visible ?? false),
-            $"served={doll.FigureServed} setup=0x{preview?.Setup.Id ?? 0:X8} player_setup=0x{expected?.SetupId ?? 0:X8} appearance_matches={appearanceMatches} parts={preview?.Draws.Length ?? 0} heading={preview?.Heading:0.####} camera={figure?.CameraPosition} heritage={figure?.Heritage} builds={figure?.Builds} source={sourced} hole_visible={hole} binder_redraws={binder?.Redraws} picture_colours={colours} slots_view={doll.SlotsViewShown} armour_hidden={armourHidden} first_open_frame_ms={first:0.0} worst_of_first_8_ms={worst:0.0} (report-only; the part under the cursor does not light: TODO(m3-paperdoll-part-lighting))");
+            $"served={doll.FigureServed} setup=0x{preview?.Setup.Id ?? 0:X8} player_setup=0x{expected?.SetupId ?? 0:X8} appearance_matches={appearanceMatches} parts={preview?.Draws.Length ?? 0} heading={preview?.Heading:0.####} camera={figure?.CameraPosition} heritage={figure?.Heritage} builds={figure?.Builds} source={sourced} hole_visible={hole} binder_redraws={binder?.Redraws} picture_colours={colours} slots_view={doll.SlotsViewShown} armour_hidden={armourHidden} first_open_frame_ms={first:0.0} worst_of_first_8_ms={worst:0.0} (report-only; the selection flash is judged by the S16 checks)");
     }
 
     private static bool SlotShowing(GamePaperDoll doll, uint guid)

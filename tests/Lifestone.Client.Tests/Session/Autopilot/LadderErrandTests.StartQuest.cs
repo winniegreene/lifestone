@@ -101,15 +101,17 @@ public sealed partial class LadderErrandTests
 
         // A quest the chain marked failed goes with the hand-over: the next run refuses it by the same bookkeeping, by name (a fresh climber, so the quest is not recorded done).
         var (w2, _) = TrophyQuestTests.MakeClimber(output, tusk: false, _ => throw new InvalidOperationException("no errand runs"), timers: new QuestTimers("Winnie"), options: options);
-        var failed = new AutopilotHandOver(w2.Trip.Vendor.State.Self.Guid, handOver.Ground, "rung-moved:quarters", 0, QuestsFailed: new Dictionary<string, string> { [Key] = "failed:quest:" + Key + ":hunt-until:short:0/16" });
+        var failed = new AutopilotHandOver(w2.Trip.Vendor.State.Self.Guid, handOver.Ground, "rung-moved:quarters", 0, SetAside: [new(Key, "failed:quest:" + Key + ":hunt-until:short:0/16", SetAsides.CycleSeconds, 1)]);
         var third = new AutopilotScenario(options, w2.Factory, w2.Context(), handOver: failed) { TrophyQuests = [quest], MinStintSeconds = first.MinStintSeconds, BuffsForTest = new RungBuffRead(static _ => 8, static _ => 4) };
         w2.Run(third, a => a.State == AutopilotState.Fight, 20000);
         third.RequestStop("test");
         w2.Run(third, null, 20000);
 
         Assert.Empty(Quests(w2));
-        Assert.Contains(w2.Lines, l => l == $"autopilot quest: key={Key}: failed earlier in this process run (failed:quest:{Key}:hunt-until:short:0/16), handed over: not called again this run");
-        Assert.Contains(w2.Lines, l => l.StartsWith($"autopilot quest: start-quest: refused: key={Key} level=17: failed-this-run: failed:quest:{Key}:hunt-until:short:0/16", StringComparison.Ordinal));
-        Assert.Equal(new[] { Key }, third.HandOver.QuestsFailed!.Keys);
+        Assert.Contains(w2.Lines, l => l == $"autopilot set-aside: key={Key}: failed earlier in this process run, handed over: failed:quest:{Key}:hunt-until:short:0/16, failure 1 of this run; set aside for one buff cycle and weighed again in 45 min");
+        Assert.Contains(w2.Lines, l => l.StartsWith($"autopilot quest: start-quest: refused: key={Key} level=17: set-aside: failed:quest:{Key}:hunt-until:short:0/16, failure 1 of this run; set aside for one buff cycle and weighed again in ", StringComparison.Ordinal));
+        var carried = Assert.Single(third.HandOver.SetAside!);
+        Assert.Equal((Key, 1), (carried.Key, carried.Failures));
+        Assert.InRange(carried.SecondsLeft, 1, SetAsides.CycleSeconds - 1); // the time left goes on down the chain, not a fresh cycle
     }
 }

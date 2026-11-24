@@ -41,13 +41,13 @@ public enum VitalsKeeperState
 /// <param name="NextCastMana">The mana the station's next cast needs (its <see cref="GearCasts.ManaCeiling"/>); 0 when it casts nothing.</param>
 /// <param name="NoManaRest">True when the station's place forbids waiting for mana (a mana shortfall the transfer cannot cover then ends <c>Blocked why=mana:...</c>).</param>
 /// <param name="NextCastFloor">
-/// The next cast's try floor (M5 1 K5, D15: <see cref="ManaOrder.FloorOf"/>), the partner of <paramref name="NextCastMana"/>: with the tries on (<c>--cast-mana-tries</c> above 0) the mana need is met at the floor, because the
+/// The next cast's try floor (<see cref="ManaOrder.FloorOf"/>), the partner of <paramref name="NextCastMana"/>: with the tries on (<c>--cast-mana-tries</c> above 0) the mana need is met at the floor, because the
 /// station's own attempt tries the real spell from there; 0 (the default) or the tries off: the ceiling, as before. Placed last so every positional caller keeps its meaning.
 /// </param>
 public readonly record struct VitalsNeeds(int MinHealthPercent = 0, int MinStaminaPercent = 0, int MinManaPercent = 0, uint NextCastMana = 0, bool NoManaRest = false, uint NextCastFloor = 0);
 
 /// <summary>
-/// The vitals keeper (M4 P5a lane C2; the design's section 3.3): one policy for the three characters, stepped like <see cref="RebuffDriver.Tick"/> (no blocking waits), acting only through <see cref="IActionApi"/> and
+/// The vitals keeper: one policy for the three characters, stepped like <see cref="RebuffDriver.Tick"/> (no blocking waits), acting only through <see cref="IActionApi"/> and
 /// reading only the session's server-confirmed vitals, spellbook, pack and skills (automation-vision R2 and R3). P5b's journeys call <see cref="NeedsFor"/> between stations and tick <see cref="Step"/> until
 /// <see cref="VitalsKeeperState.Ready"/> or <see cref="VitalsKeeperState.Blocked"/>; the hunt asks <see cref="MayAttack"/> and <see cref="TryInFightPotion"/>.
 /// </summary>
@@ -70,11 +70,15 @@ public readonly record struct VitalsNeeds(int MinHealthPercent = 0, int MinStami
 /// <para><b>Casts</b> need the magic combat mode: the keeper enters it when <see cref="CombatModeGuard"/> allows it with what the player wields, and returns to peace before <see cref="VitalsKeeperState.Ready"/>. A
 /// refused mode sets the spells aside for the keeper's life, logged once (a fighter with a sword and no caster: the potion and the kit remain). A level that fizzles <see cref="MaxFizzlesInRow"/> times in a row is set
 /// aside until the next <see cref="NeedsFor"/>.</para>
-/// <para><b>The mana order</b> (M5 1 K5, D15 and D27, <see cref="ManaOrder"/>): with <c>--cast-mana-tries</c> above 0 the keeper's own casts are sent from their try floor with the tries, a need is met at the station's
-/// <see cref="VitalsNeeds.NextCastFloor"/>, and under it the mage dances (Stamina to Mana Self pressed until it lands), drinks a Mana Potion only when the stamina is too low for a transfer and otherwise rests in peace
-/// for stamina; the fighters keep D40's order with the transfer now a dance at their stamina gate. Every press of a dance counts as one action against <see cref="MaxActionsPerPass"/> (a dance, and the fizzle and Mana Conversion tries of any other cast, are cut to the actions
-/// left), and the rests keep their cap. <c>--cast-mana-tries 0</c> is the order before K5, exactly.</para>
-/// <para><b>The verdict</b> (<see cref="VerdictFields"/>, report-only in its first gate): <c>vitals_min=h/s/m heals= kits= potions= rests= rest_s= transfers=</c>, and, once the keeper cast, the cast policy's
+/// <para><b>The mana order</b> (<see cref="ManaOrder"/>): with <c>--cast-mana-tries</c> above 0 the keeper's own casts
+/// are sent from their try floor with the tries, and a need is met at the station's <see
+/// cref="VitalsNeeds.NextCastFloor"/>. Under it the mage dances (Stamina to Mana Self pressed until it lands), drinks a
+/// Mana Potion only when the stamina is too low for a transfer and otherwise rests in peace for stamina. The fighters
+/// drink first, then dance at their stamina gate, then rest. Every press of a dance counts as one action against <see
+/// cref="MaxActionsPerPass"/> (a dance, and the fizzle and Mana Conversion tries of any other cast, are cut to the
+/// actions left), and the rests keep their cap. <c>--cast-mana-tries 0</c> is the order without the tries,
+/// exactly.</para>
+/// <para><b>The verdict</b> (<see cref="VerdictFields"/>): <c>vitals_min=h/s/m heals= kits= potions= rests= rest_s= transfers=</c>, and, once the keeper cast, the cast policy's
 /// <c>mana_tries= mana_refusals= mana_landed= busy= resists= proved=</c>, and where a dance ran <c>mana_presses= dances= dances_landed=</c>.</para>
 /// </remarks>
 public sealed partial class VitalsKeeper
@@ -86,15 +90,18 @@ public sealed partial class VitalsKeeper
     public const int MaxActionsPerPass = 40;
 
     /// <summary>
-    /// <see cref="CastOff"/> of a fighter that holds its caster in the pack (M4 P5a C1b): the magic mode needs it wielded and the hand free, which is <see cref="CasterSwap"/>'s work around a whole pass, so the keeper casts nothing itself and says so
-    /// (<c>cast=needs-swap</c>); kits, potions and rest remain. M4 P5b J3a closed <c>TODO(m4-keeper-swap)</c>: a keeper built with a <see cref="CasterSwap"/> runs its casts inside it (In, the casts, Out) and never reports this; the value stays for a keeper built without one.
+    /// <see cref="CastOff"/> of a fighter that holds its caster in the pack: the magic mode needs it wielded and the
+    /// hand free, which is <see cref="CasterSwap"/>'s work around a whole pass, so the keeper casts nothing itself and
+    /// says so (<c>cast=needs-swap</c>); kits, potions and rest remain. A keeper built with a <see cref="CasterSwap"/>
+    /// runs its casts inside it (In, the casts, Out) and never reports this (<c>TODO(m4-keeper-swap)</c>, closed); the
+    /// value stays for a keeper built without one.
     /// </summary>
     public const string NeedsSwap = "needs-swap";
 
     /// <summary>Fizzles in a row of one line after which it is set aside until the next <see cref="VitalsKeeper.NeedsFor"/>.</summary>
     public const int MaxFizzlesInRow = 3;
 
-    /// <summary>The <see cref="Why"/> of a pass the kill switch stopped (<c>Blocked why=kill-switch</c>, M5 D13).</summary>
+    /// <summary>The <see cref="Why"/> of a pass the kill switch stopped (<c>Blocked why=kill-switch</c>).</summary>
     public const string KillSwitchWhy = "kill-switch";
 
     /// <summary>Busy refusals (0x001D) of a heal in a row the keeper waits out (<see cref="BusyRetrySeconds"/> each, logged) before it ends <c>Blocked why=busy</c>.</summary>
@@ -110,7 +117,7 @@ public sealed partial class VitalsKeeper
     public const double SkillRefreshSeconds = 30;
 
     /// <summary>
-    /// The most Stamina to Mana Self casts a pass sends in the fighters' order (<see cref="VitalsOptions.FighterOrder"/>, M4 P5a C7), and only at a high stamina with no Mana Potion left. Not retail: Lifestone's own bound; the keeper names it when it stops (<c>fighter mana order</c>).
+    /// The most Stamina to Mana Self casts a pass sends in the fighters' order (<see cref="VitalsOptions.FighterOrder"/>), and only at a high stamina with no Mana Potion left. Not retail: Lifestone's own bound; the keeper names it when it stops (<c>fighter mana order</c>).
     /// </summary>
     public const int FighterTransferCap = 2;
 
@@ -123,20 +130,20 @@ public sealed partial class VitalsKeeper
     /// <summary>MotionCommand Sitting (client <c>MotionCommandTable</c>, the emote key 0x10000096 in <c>MovementBindings.EmoteCommandOf</c>; ACE <c>MotionCommand.cs</c> 25-27).</summary>
     public const uint SitCommand = 0x41000013;
 
-    /// <summary>M6 7 AN: the reach within which a creature keeps her on her feet at rest, in metres (as the grounds' <c>pull_aggro_metres</c>).</summary>
+    /// <summary>The reach within which a creature keeps her on her feet at rest, in metres (as the grounds' <c>pull_aggro_metres</c>).</summary>
     public const float QuietMetres = 24;
 
-    /// <summary>M6 7 AN: how long a hit keeps her from lying down again, in seconds (Lifestone's own: as the fight's rest aside).</summary>
+    /// <summary>How long a hit keeps her from lying down again, in seconds (Lifestone's own: as the fight's rest aside).</summary>
     public const double StandAfterHitSeconds = 30;
 
-    /// <summary>M6 7 AO: how many times a posture may go away after its echo in one pass of the keeper before she rests on her feet (Lifestone's own: no silent loop).</summary>
+    /// <summary>How many times a posture may go away after its echo in one pass of the keeper before she rests on her feet (Lifestone's own: no silent loop).</summary>
     public const int MaxPostureLost = 2;
 
     /// <summary>MotionCommand Sleeping, the lie-down emote (the key 0x10000097; ACE <c>MotionCommand.cs</c> 25-27).</summary>
     public const uint LieCommand = 0x41000014;
 
     /// <summary>
-    /// The retry rules of the keeper's casts (M5 item 1 lane K4, D13): <see cref="CastRules.Utility(int)"/> of <see cref="MaxFizzlesInRow"/> casts, the same level, the mana read again before each retry. The streak of fizzles
+    /// The retry rules of the keeper's casts: <see cref="CastRules.Utility(int)"/> of <see cref="MaxFizzlesInRow"/> casts, the same level, the mana read again before each retry. The streak of fizzles
     /// across looks stays the keeper's own (<c>_fizzleRow</c>), handed to each attempt as <see cref="CastRequest.FizzlesSpent"/>, so a line still goes aside on its third fizzle in a row, whichever attempts they fell in.
     /// </summary>
     private static readonly CastRules FizzleRules = CastRules.Utility(MaxFizzlesInRow);
@@ -177,6 +184,7 @@ public sealed partial class VitalsKeeper
     private int _actions;
     private bool _healActive;
     private bool _staminaActive;
+    private bool _staminaWentOn; // RestPolicy: no means fills the stamina and she may not rest for it, so this pass goes on
     private bool _enteredMagic;
     private bool _halted; // M6 7 BD: Halt stopped the pass; no new action is decided until the next NeedsFor
     private bool _postureFailed;
@@ -227,7 +235,7 @@ public sealed partial class VitalsKeeper
     /// <param name="spells">The SpellTable's spells (<c>SpellTableData.Spells</c>): the utility lines' power, school and cost.</param>
     /// <param name="options">The keeper's options.</param>
     /// <param name="log">The log.</param>
-    /// <param name="swap">The fighter's caster swap (<see cref="CasterSwap.ForCharacter"/>), or null: with it the keeper's casts run inside one swap (In, the casts, Out) instead of <c>cast=needs-swap</c> (M4 P5b J3a, closes <c>TODO(m4-keeper-swap)</c>).</param>
+    /// <param name="swap">The fighter's caster swap (<see cref="CasterSwap.ForCharacter"/>), or null: with it the keeper's casts run inside one swap (In, the casts, Out) instead of <c>cast=needs-swap</c> (<c>TODO(m4-keeper-swap)</c>, closed).</param>
     public VitalsKeeper(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, VitalsOptions options, ILogSink log, CasterSwap? swap = null)
     {
         _swap = swap;
@@ -277,7 +285,7 @@ public sealed partial class VitalsKeeper
     }
 
     /// <summary>
-    /// M6 1 h2 (closes <c>m6-account-formula-callers</c> for the vitals side): the account's name as the server stores it (the login name, not the secrets key), or null: the keeper's level floor then applies only to a pack that holds the Life Magic focus
+    /// The account's name as the server stores it (the login name, not the secrets key), or null: the keeper's level floor then applies only to a pack that holds the Life Magic focus
     /// (the foci formula). With it a Life Magic cast of a pack without the focus is judged on the account's full formula (<see cref="AccountFormula"/>); hashed there, never logged or printed.
     /// </summary>
     public string? AccountName { get; set; }
@@ -294,13 +302,13 @@ public sealed partial class VitalsKeeper
     /// <summary>The needs of the last <see cref="NeedsFor"/>.</summary>
     public VitalsNeeds Needs { get; private set; }
 
-    /// <summary>The mana order's options the keeper runs with (<c>--cast-mana-*</c>); the stations that hand it a mana need read them to work out the same try floor (M5 1 fix B, G2).</summary>
+    /// <summary>The mana order's options the keeper runs with (<c>--cast-mana-*</c>); the stations that hand it a mana need read them to work out the same try floor.</summary>
     public ManaOrderOptions ManaOptions => _options.Mana;
 
     /// <summary>True while one of the keeper's actions is in flight.</summary>
     public bool Busy => _pending != Pending.None || _swapPhase != SwapPhase.None;
 
-    /// <summary>Caster swaps the keeper began (In halves; M4 P5b J3a).</summary>
+    /// <summary>Caster swaps the keeper began (In halves).</summary>
     public int Swaps { get; private set; }
 
     /// <summary>The reason the last swap half failed (<c>swap:&lt;step&gt;</c>), or null.</summary>
@@ -308,6 +316,12 @@ public sealed partial class VitalsKeeper
 
     /// <summary>True while the keeper holds the player sitting or lying down.</summary>
     public bool PostureDown { get; private set; }
+
+    /// <summary>The bar a rest is for now ("health", "stamina" or "mana"), or null while she does not rest.</summary>
+    public string? RestingFor => _rest == Rest.None ? null : NameOf(_rest);
+
+    /// <summary>What this pass went on under, when no means filled the stamina and she may not rest for it (<see cref="RestPolicy"/>), or null.</summary>
+    public string? WentOn { get; private set; }
 
     /// <summary>Heals that landed: kits (a won roll or a lost one: a use spent), potions and Heal Self casts.</summary>
     public int Heals => Kits + Potions + HealSelfCasts;
@@ -330,16 +344,16 @@ public sealed partial class VitalsKeeper
     /// <summary>Stamina to Mana Self casts that landed.</summary>
     public int Transfers { get; private set; }
 
-    /// <summary>Mana Potions drunk and confirmed (M4 P5a C7).</summary>
+    /// <summary>Mana Potions drunk and confirmed.</summary>
     public int ManaPotions { get; private set; }
 
-    /// <summary>Stamina Potions drunk and confirmed (M4 P5a C7).</summary>
+    /// <summary>Stamina Potions drunk and confirmed.</summary>
     public int StaminaPotions { get; private set; }
 
     /// <summary>Fizzles of the keeper's casts.</summary>
     public int Fizzles { get; private set; }
 
-    /// <summary>Stamina-to-mana dances begun (M5 D27).</summary>
+    /// <summary>Stamina-to-mana dances begun.</summary>
     public int Dances { get; private set; }
 
     /// <summary>Dances that landed.</summary>
@@ -386,6 +400,8 @@ public sealed partial class VitalsKeeper
         _postureLost = 0;
         _healActive = false;
         _staminaActive = false;
+        _staminaWentOn = false;
+        WentOn = null;
         _halted = false;
         _kitAside = false;
         _potionAside = false;
@@ -410,7 +426,7 @@ public sealed partial class VitalsKeeper
             LogCategory,
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"vitals: needs health {below}% (until {_recovery.UntilPercent}%), stamina {Math.Max(_options.StaminaBelowPercent, needs.MinStaminaPercent)}%, mana {needs.MinManaPercent}% and {needs.NextCastMana} for the next cast{(_options.Mana.On && needs.NextCastFloor > 0 ? $" (its try floor {needs.NextCastFloor})" : string.Empty)}{(needs.NoManaRest ? " (no mana rest)" : string.Empty)}; now {Shares()}{(vitae > 0 ? $"; vitae {vitae}% (reported, not acted on)" : string.Empty)}"));
+                $"vitals: needs health {below}% (until {_recovery.UntilPercent}%), stamina {StaminaLine(0).Needs}, mana {needs.MinManaPercent}% and {needs.NextCastMana} for the next cast{(_options.Mana.On && needs.NextCastFloor > 0 ? $" (its try floor {needs.NextCastFloor})" : string.Empty)}{(needs.NoManaRest ? " (no mana rest)" : string.Empty)}; now {Shares()}{(vitae > 0 ? $"; vitae {vitae}% (reported, not acted on)" : string.Empty)}"));
         State = VitalsKeeperState.Working;
         if (_pending == Pending.None && !PostureDown && !_enteredMagic && !_swappedIn && _swapPhase == SwapPhase.None && Met())
         {
@@ -438,7 +454,7 @@ public sealed partial class VitalsKeeper
 
         if (_session.Actions.KillSwitch)
         {
-            // M5 D13: the keeper's actions are automation, so the kill switch reaches the whole pass. The action in flight finished above; nothing more is sent (a swap half in flight is not stepped either).
+            // The keeper's actions are automation, so the kill switch reaches the whole pass. The action in flight finished above; nothing more is sent (a swap half in flight is not stepped either).
             return State is VitalsKeeperState.Working or VitalsKeeperState.Resting ? Block(KillSwitchWhy, "the kill switch is on: the keeper sends nothing more") : State;
         }
 
@@ -511,24 +527,38 @@ public sealed partial class VitalsKeeper
             return afterHealth;
         }
 
-        // Stamina, before a run or an attack.
+        // Stamina, before a run or an attack: to its line, which under the vitals policy is the next leg's need (RestPolicy).
         var staminaPct = 100.0 * s / sMax;
-        var staminaStart = Math.Max(_options.StaminaBelowPercent, Needs.MinStaminaPercent);
-        var staminaUntil = Math.Max(_options.StaminaUntilPercent, staminaStart);
-        if (staminaPct < staminaStart || (_staminaActive && staminaPct < staminaUntil))
+        var stamina = StaminaLine(sMax);
+        var staminaUntil = stamina.GatePercent;
+        if (!_staminaWentOn && (s < stamina.Start || (_staminaActive && s < stamina.Until)))
         {
             _staminaActive = true;
-            if (VitalPotionStep(false, s, string.Create(CultureInfo.InvariantCulture, $"stamina {staminaPct:0}% (under {staminaStart}%, on to {staminaUntil}%)")) is { } staminaPotion)
+            var at = string.Create(CultureInfo.InvariantCulture, $"stamina {staminaPct:0}% ({stamina.Words})");
+            if (VitalPotionStep(false, s, at) is { } staminaPotion)
             {
                 return staminaPotion;
             }
 
             if (CanCast(VitalsLine.RevitalizeSelf, m, out var revitalize))
             {
-                return Cast(VitalsLine.RevitalizeSelf, revitalize!, string.Create(CultureInfo.InvariantCulture, $"stamina {staminaPct:0}% (under {staminaStart}%, on to {staminaUntil}%)"));
+                return Cast(VitalsLine.RevitalizeSelf, revitalize!, at);
             }
 
-            return RestFor(Rest.Stamina, now, string.Create(CultureInfo.InvariantCulture, $"stamina {staminaPct:0}% (under {staminaStart}%, on to {staminaUntil}%)"));
+            if (stamina.MayRest)
+            {
+                return RestFor(Rest.Stamina, now, at);
+            }
+
+            // The owner's ruling: from level 36, or with Mana Conversion trained, no means fills the bar, so she goes on (RestPolicy).
+            (_staminaWentOn, _staminaActive) = (true, false);
+            WentOn = string.Create(CultureInfo.InvariantCulture, $"stamina {s} of {sMax}, under {stamina.Until}");
+            _log.Info(LogCategory, $"vitals: no Stamina Potion or Revitalize Self at {at}: she goes on");
+            if (!VitalsMeans.KnowsAny(_session.State.Self.Spellbook, VitalsLine.RevitalizeSelf))
+            {
+                // The owner, 2026-11-24: a missing spell never stops the run; the learn plan owes it from the level before (ScrivenerLearnPlan.RevitalizeOwed)
+                _log.Warn(LogCategory, "vitals: TODO(m6-revitalize-by-36): her book holds no Revitalize Self, her own means for stamina from level 36 or with Mana Conversion; the next town visit's learn plan owes it, and she goes on without it");
+            }
         }
 
         _staminaActive = false;
@@ -537,7 +567,7 @@ public sealed partial class VitalsKeeper
         var need = Math.Max(Needs.NextCastMana, (uint)Math.Ceiling(Math.Clamp(Needs.MinManaPercent, 0, 100) * (double)mMax / 100));
         if (_options.Mana.On)
         {
-            // M5 1 K5: the mana order (D15, D27); --cast-mana-tries 0 keeps the order below, exactly as before.
+            // The mana order; --cast-mana-tries 0 keeps the order below.
             var floorNeed = FloorNeed(need, mMax);
             return m < floorNeed ? ManaOrderStep(now, m, mMax, s, sMax, need, floorNeed, staminaUntil) : Finish(now);
         }
@@ -549,7 +579,7 @@ public sealed partial class VitalsKeeper
                 return Block(string.Create(CultureInfo.InvariantCulture, $"mana-max:{need}/{mMax}"), $"the next cast needs {need} mana and the maximum is {mMax}");
             }
 
-            // M4 P5a C7: a Mana Potion first, whatever the character (a mage holds none, so its order below is unchanged).
+            // A Mana Potion first, whatever the character (a mage holds none, so its order below is unchanged).
             if (VitalPotionStep(true, m, string.Create(CultureInfo.InvariantCulture, $"mana {m} of {mMax}, {need} needed")) is { } manaPotion)
             {
                 return manaPotion;
@@ -596,7 +626,7 @@ public sealed partial class VitalsKeeper
     }
 
     /// <summary>
-    /// The mana branch through <see cref="ManaOrder"/> (M5 1 K5): the mage dances first, drinks only when the stamina is too low for a transfer, else rests in peace for stamina; the fighters drink, then dance at their
+    /// The mana branch through <see cref="ManaOrder"/>: the mage dances first, drinks only when the stamina is too low for a transfer, else rests in peace for stamina; the fighters drink, then dance at their
     /// stamina gate within <see cref="FighterTransferCap"/>, then rest. A wait is a rest for mana, or <c>Blocked why=mana:</c> where the station allows no rest.
     /// </summary>
     private VitalsKeeperState ManaOrderStep(double now, uint m, uint mMax, uint s, uint sMax, uint need, uint floorNeed, int staminaUntil)
@@ -678,7 +708,7 @@ public sealed partial class VitalsKeeper
     }
 
     /// <summary>
-    /// M5 4 G1: what the pack holds when the level floor applies to a keeper line (Heal Self, Revitalize Self, Stamina to Mana Self: the pack holds the Life Magic focus, so ACE casts on the foci formula: <see cref="LevelFloor"/>), else null.
+    /// What the pack holds when the level floor applies to a keeper line (Heal Self, Revitalize Self, Stamina to Mana Self: the pack holds the Life Magic focus, so ACE casts on the foci formula: <see cref="LevelFloor"/>), else null.
     /// A level the pack cannot pay for is named once, as the buff cycle names its own (the live dance fell to level V at mana 1, whose Gold Scarab no stock line carries, and ACE refused it 0x0400; a Heal Self short of mana falls the same way).
     /// </summary>
     private IReadOnlyDictionary<uint, int>? FloorFor(VitalsLine line)
@@ -745,7 +775,7 @@ public sealed partial class VitalsKeeper
     }
 
     /// <summary>
-    /// M6 7 BD (live, 2026-11-07 03:34:49 to 03:37:53 UTC: a trip's keeper's pass danced and rested through 56 hits with no bolt cast, to her death): the pass stops at once, by name, because the fight comes first (M5 D88). Check before: a pass
+    /// The pass stops at once, by name, because the fight comes first (M5 D88): live, a trip's keeper's pass danced and rested through 56 hits with no bolt cast, to her death. Check before: a pass
     /// is running (<see cref="VitalsKeeperState.Working"/> or <see cref="VitalsKeeperState.Resting"/>). The act: the rest ends, a posture stands up, a caster swapped in goes back out, and <see cref="State"/> is <see cref="VitalsKeeperState.Idle"/>: no
     /// new action is decided. An action in flight is not cancelled: the host keeps stepping until <see cref="Halting"/> is false (the check after). The next <see cref="NeedsFor"/> starts a new pass. False when no pass was running.
     /// </summary>
@@ -779,7 +809,7 @@ public sealed partial class VitalsKeeper
         return true;
     }
 
-    /// <summary>M6 7 BD: true while a <see cref="Halt"/> has not finished: an action in flight, a swap, or a posture still down. The host steps the keeper until it is false.</summary>
+    /// <summary>True while a <see cref="Halt"/> has not finished: an action in flight, a swap, or a posture still down. The host steps the keeper until it is false.</summary>
     public bool Halting => _halted && (Busy || PostureDown);
 
     /// <summary>
@@ -807,7 +837,7 @@ public sealed partial class VitalsKeeper
     }
 
     /// <summary>
-    /// The in-fight potion (closes <c>m4-hunt-infight-heal</c> as the owner's call; off unless <c>--vitals-infight-potion on</c>): drinks a Potion of Healing when the health is under
+    /// The in-fight potion (off unless <c>--vitals-infight-potion on</c>): drinks a Potion of Healing when the health is under
     /// <c>--vitals-infight-potion-below</c> (40%) and the target is out of reach, nothing of the keeper's is in flight and a potion is held. Returns true when the drink was sent; the host keeps ticking
     /// <see cref="Step"/>, which settles it.
     /// </summary>
@@ -850,7 +880,7 @@ public sealed partial class VitalsKeeper
         return true;
     }
 
-    /// <summary>The verdict fields (report-only in their first gate): <c>vitals_min=h/s/m heals= kits= potions= rests= rest_s= transfers=</c>, and <c>cast=needs-swap</c> when a fighter holds its caster in the pack and the keeper cast nothing for want of the swap (M4 P5a C1b).</summary>
+    /// <summary>The verdict fields: <c>vitals_min=h/s/m heals= kits= potions= rests= rest_s= transfers=</c>, and <c>cast=needs-swap</c> when a fighter holds its caster in the pack and the keeper cast nothing for want of the swap.</summary>
     public string VerdictFields() => string.Create(
         CultureInfo.InvariantCulture,
         $"vitals_min={Pct(MinHealthPercent)}/{Pct(MinStaminaPercent)}/{Pct(MinManaPercent)} heals={Heals} kits={Kits} potions={Potions} rests={Rests} rest_s={RestSeconds:0} transfers={Transfers} mana_potions={ManaPotions} stamina_potions={StaminaPotions}{(_tally.Attempts > 0 ? " " + _tally.Fields : string.Empty)}{(Dances > 0 ? $" mana_presses={DancePresses} dances={Dances} dances_landed={DancesLanded}" : string.Empty)}{(ReferenceEquals(_castOff, NeedsSwap) ? " cast=needs-swap" : string.Empty)}{(Swaps > 0 ? $" swaps={Swaps}" : string.Empty)}");
@@ -868,7 +898,7 @@ public sealed partial class VitalsKeeper
 
         RefreshHealingSkill(now);
         var kit = VitalsMeans.FindKit(_session.State, _scratch, out var kitGuid, out var kitUses) && _kitOff is null && !_kitAside;
-        // M6 14 T: every health drink she may hold, none that would overflow, the biggest that fits. With none that fits, M4's rule stands for the Potion of Healing (from RecoveryRules.PotionMinMissing: its last 10 points may
+        // Every health drink she may hold, none that would overflow, the biggest that fits. With none that fits, the Potion of Healing's own rule stands (from RecoveryRules.PotionMinMissing: its last 10 points may
         // overflow, where the other way is a regeneration wait of up to 300 s that ends in a failure).
         var fits = HealthDrinks.Find(_session.State, _scratch, hMax > h ? hMax - h : 0, out var potionGuid, out var drink, out var potions, out _);
         if (!fits && VitalsMeans.FindPotions(_session.State, _scratch, out potionGuid, out potions))
@@ -991,7 +1021,7 @@ public sealed partial class VitalsKeeper
             return false;
         }
 
-        // M5 1 K5 (D15): with the tries on, a line is cast from its try floor (a 0x0401 inside the tries is expected); once its tries are spent it waits for the ceiling until the next station's needs. The dance presses at
+        // With the tries on, a line is cast from its try floor (a 0x0401 inside the tries is expected); once its tries are spent it waits for the ceiling until the next station's needs. The dance presses at
         // any mana (the order chose a level a press can land at).
         var ceiling = GearCasts.ManaCeiling(info, state.Self.Inventory.Equipped.Count);
         _castFloor = 0;
@@ -1035,8 +1065,8 @@ public sealed partial class VitalsKeeper
     }
 
     /// <summary>
-    /// True when a caster (an item whose ItemType has the Caster bit, <see cref="GearKit.ItemTypeCaster"/>: wand, staff or orb) is held in a pack and none is equipped (M5 item 3 w1): the keeper's "caster in the pack" read for the swap. It is the item's
-    /// type, never one weenie: the mage's wand is the kit's wielded vendor line (the ground's <c>supplies.kit</c>: the Wand 2472), no longer the retired loot wand (The Healer's Heart 8552), and the fighters' caster is found the same way.
+    /// True when a caster (an item whose ItemType has the Caster bit, <see cref="GearKit.ItemTypeCaster"/>: wand, staff or orb) is held in a pack and none is equipped: the keeper's "caster in the pack" read for the swap. It is the item's
+    /// type, never one weenie: the mage's wand is the kit's wielded vendor line (the ground's <c>supplies.kit</c>: the Wand 2472), and the fighters' caster is found the same way.
     /// </summary>
     private bool CasterOnlyInPack(GameState state)
     {
@@ -1103,7 +1133,7 @@ public sealed partial class VitalsKeeper
         }
         else
         {
-            // M5 3 m4 (m5-keeper-tries-cap, review 1-R8): the fizzle tries and the Mana Conversion tries are casts too, so the attempt is cut to the actions the pass has left (Send counts the first, SettleCast the rest).
+            // The fizzle tries and the Mana Conversion tries are casts too, so the attempt is cut to the actions the pass has left (Send counts the first, SettleCast the rest).
             var baseRules = _castFloor > 0 ? _triesRules : FizzleRules;
             var left = Math.Max(1, MaxActionsPerPass - _actions);
             if (_cappedRules is null || !ReferenceEquals(_cappedBase, baseRules) || _cappedRules.MaxTries != left)
@@ -1152,10 +1182,10 @@ public sealed partial class VitalsKeeper
             vitals.TryGetVitalLevels(MageTemplate.MaxMana, out _restMana, out _);
             _restLastStamina = _restStamina;
             _restSpent = 0;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vitals: rest for {NameOf(vital)} at {why}; posture {_options.Posture.ToString().ToLowerInvariant()}, cap {_options.RestCapSeconds:0} s"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vitals: rest for {NameOf(vital)} at {why}; posture {RestPostureNow.ToString().ToLowerInvariant()}, cap {_options.RestCapSeconds:0} s"));
         }
 
-        // M6 7 AN (M5 D88): a hit while she lies down stands her at once; the rest goes on standing for StandAfterHitSeconds and the guards answer the attacker. M6 7 AO: read against the last health seen, not the rest's start: a hit after the regeneration counts too
+        // (M5 D88) A hit while she lies down stands her at once; the rest goes on standing for StandAfterHitSeconds and the guards answer the attacker. Read against the last health seen, not the rest's start: a hit after the regeneration counts too
         if (PostureDown && _session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var healthNow, out _))
         {
             if (healthNow < _lieHealth)
@@ -1191,16 +1221,16 @@ public sealed partial class VitalsKeeper
             return Send(Pending.Mode, _session.Actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Automation));
         }
 
-        if (_options.Posture != RestPosture.Stand && !PostureDown && !_postureFailed && now >= _standUntil && !CreatureAwakeNear())
+        if (RestPostureNow != RestPosture.Stand && !PostureDown && !_postureFailed && now >= _standUntil && !CreatureAwakeNear())
         {
             if (!_stanceSynced)
             {
-                // M6 7 AN: the walker's stance first: retail refuses Sleeping outside non-combat (CMotionInterp::DoMotion 11.6096 0x00529930; DeathScenario's finding)
+                // The walker's stance first: retail refuses Sleeping outside non-combat (CMotionInterp::DoMotion 11.6096 0x00529930; DeathScenario's finding)
                 return Send(Pending.Stance, _session.Actions.Move.Command(CombatStances.NonCombat, true, ActionSource.Automation));
             }
 
-            var command = _options.Posture == RestPosture.Sit ? SitCommand : LieCommand;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vitals: {(_options.Posture == RestPosture.Sit ? "sitting" : "lying")} down (0x{command:X8}, the emote key pressed and released): check before: peace, the walker's stance synced, nothing that can attack within {QuietMetres:0} m"));
+            var command = RestPostureNow == RestPosture.Sit ? SitCommand : LieCommand;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vitals: {(RestPostureNow == RestPosture.Sit ? "sitting" : "lying")} down (0x{command:X8}, the emote key pressed and released): check before: peace, the walker's stance synced, nothing that can attack within {QuietMetres:0} m"));
             _posturePress = _session.Actions.Move.Command(command, true, ActionSource.Automation);
             return Send(Pending.Posture, _session.Actions.Move.Command(command, false, ActionSource.Automation));
         }
@@ -1210,7 +1240,7 @@ public sealed partial class VitalsKeeper
     }
 
     /// <summary>
-    /// M6 7 AW (live, stretch 12: "stamina 27 -> 43 (0.08 a second)" over 209 s, three Stamina to Mana presses inside it that cost 44, 22 and 44): the rest's own rate is what it gained, with the stamina the presses spent during it added back: (43 - 27 + 110) / 209 = 0.6, ACE's standing rate.
+    /// Live: "stamina 27 -> 43 (0.08 a second)" over 209 s, three Stamina to Mana presses inside it that cost 44, 22 and 44): the rest's own rate is what it gained, with the stamina the presses spent during it added back: (43 - 27 + 110) / 209 = 0.6, ACE's standing rate.
     /// The net rate alone says nothing of the rest: a rest that pays for presses looks like no rest.
     /// </summary>
     /// <param name="start">The stamina when the rest began.</param>
@@ -1219,7 +1249,7 @@ public sealed partial class VitalsKeeper
     /// <param name="seconds">Its seconds.</param>
     public static double GainedPerSecond(uint start, uint end, uint spent, double seconds) => seconds > 0 ? ((double)end - start + spent) / seconds : 0;
 
-    /// <summary>M6 7 AW: every frame of a rest: a drop of the stamina is a press's cost.</summary>
+    /// <summary>Every frame of a rest: a drop of the stamina is a press's cost.</summary>
     private void SampleRestStamina()
     {
         if (_rest == Rest.None || !_session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _))
@@ -1244,23 +1274,23 @@ public sealed partial class VitalsKeeper
             _rest = Rest.None;
             if (seconds > 0)
             {
-                // M6 7 AN: the posture and the rate reached, so ACE's multipliers are read against live numbers (lying 1.8 stamina a second, standing 0.6, before Rejuvenation)
+                // The posture and the rate reached, so ACE's multipliers are read against live numbers (lying 1.8 stamina a second, standing 0.6, before Rejuvenation)
                 var q = _session.State.Self.Qualities;
                 q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
                 q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
                 SampleRestStamina();
-                var posture = PostureDown && _postureEchoed ? _options.Posture : RestPosture.Stand; // M6 7 AO: the posture the server's motion showed, not the one asked
+                var posture = PostureDown && _postureEchoed ? RestPostureNow : RestPosture.Stand; // M6 7 AO: the posture the server's motion showed, not the one asked
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vitals: rest ended: posture {posture.ToString().ToLowerInvariant()} (the server's motion {RestEcho.Read(_session.State)}), {seconds:0.#} s, stamina {_restStamina} -> {stamina} ({GainedPerSecond(_restStamina, stamina, _restSpent, seconds):0.##} a second gained, {_restSpent} spent on presses, {((double)stamina - _restStamina) / seconds:0.##} a second net, ACE {PullRestRule.StaminaPerSecondAtOne * PullRestRule.HealthStance(posture):0.##} before Rejuvenation), mana {_restMana} -> {mana} ({((double)mana - _restMana) / seconds:0.##} a second)"));
             }
         }
     }
 
     /// <summary>
-    /// M6 7 AO, the check after: the key was taken, so the server's motion must show the posture within <see cref="RestEcho.WaitSeconds"/>. No echo stands her by name for this pass of the keeper (<c>failed=no-echo</c>, TODO(m6-rest-lie-echo)); a posture that went away after its echo is named, and she lies down again up to <see cref="MaxPostureLost"/> times. True while the posture holds or its echo is awaited.
+    /// The check after: the key was taken, so the server's motion must show the posture within <see cref="RestEcho.WaitSeconds"/>. No echo stands her by name for this pass of the keeper (<c>failed=no-echo</c>, TODO(m6-rest-lie-echo)); a posture that went away after its echo is named, and she lies down again up to <see cref="MaxPostureLost"/> times. True while the posture holds or its echo is awaited.
     /// </summary>
     private bool PostureHolds(double now)
     {
-        var command = _options.Posture == RestPosture.Sit ? SitCommand : LieCommand;
+        var command = RestPostureNow == RestPosture.Sit ? SitCommand : LieCommand;
         var shown = RestEcho.Shows(_session.State, command);
         if (!_postureEchoed)
         {
@@ -1295,13 +1325,13 @@ public sealed partial class VitalsKeeper
     }
 
     /// <summary>
-    /// M6 7 AN, AO: true when a creature that can attack her stands within <see cref="QuietMetres"/>: she rests on her feet then (the owner: lying down only where nothing is awake within reach), named once a rest. A town NPC is no reason (<see cref="WorldObjectTable.NearestAttackableCreature"/>).
-    /// M6 16 E2b (the one world picture): a creature stands where the session's <see cref="IGameSessionView.Live"/> says (the body the client draws when it draws one and the body can be trusted, else the server's last report), as the
+    /// True when a creature that can attack her stands within <see cref="QuietMetres"/>: she rests on her feet then (the owner: lying down only where nothing is awake within reach), named once a rest. A town NPC is no reason (<see cref="WorldObjectTable.NearestAttackableCreature"/>).
+    /// A creature stands where the session's <see cref="IGameSessionView.Live"/> says (the body the client draws when it draws one and the body can be trusted, else the server's last report), as the
     /// fight's own awake read takes it; a session that draws no bodies answers from the report, as before.
     /// </summary>
     private bool CreatureAwakeNear()
     {
-        // M6 16 Q1: the session's threat board answers (its awake query: any living creature that may be attacked within the reach, where the session draws it; the later of two at one distance, as the old scan took it).
+        // The session's threat board answers (its awake query: any living creature that may be attacked within the reach, where the session draws it; the later of two at one distance, as the old scan took it).
         var query = ThreatQuery.AwakeNear(QuietMetres) with { TiesToLast = true };
         var answer = ThreatBoard.For(_session).Ask(_session, in query, _session.Clock.Now);
         if (answer.Kind != ThreatAnswerKind.Standing)
@@ -1415,7 +1445,7 @@ public sealed partial class VitalsKeeper
                 else
                 {
                     _postureFailed = true;
-                    _log.Warn(LogCategory, $"vitals: the rest posture {_options.Posture.ToString().ToLowerInvariant()} was not taken ({(press ?? outcome).Kind}: {(press ?? outcome).Detail}); resting standing (ACE's stance factor 1.0)");
+                    _log.Warn(LogCategory, $"vitals: the rest posture {RestPostureNow.ToString().ToLowerInvariant()} was not taken ({(press ?? outcome).Kind}: {(press ?? outcome).Detail}); resting standing (ACE's stance factor 1.0)");
                 }
 
                 break;
@@ -1424,7 +1454,7 @@ public sealed partial class VitalsKeeper
                 if (!_stanceSynced)
                 {
                     _postureFailed = true;
-                    _log.Warn(LogCategory, $"vitals: the rest posture {_options.Posture.ToString().ToLowerInvariant()} was not taken (the walker's stance was not synced to non-combat: {outcome.Kind}: {outcome.Detail}); resting standing");
+                    _log.Warn(LogCategory, $"vitals: the rest posture {RestPostureNow.ToString().ToLowerInvariant()} was not taken (the walker's stance was not synced to non-combat: {outcome.Kind}: {outcome.Detail}); resting standing");
                 }
 
                 break;
@@ -1502,7 +1532,7 @@ public sealed partial class VitalsKeeper
     }
 
     /// <summary>
-    /// The Mana or Stamina Potion the keeper drinks before a transfer or a rest (M4 P5a C7), through <see cref="IActionApi.Drink"/> as the Potion of Healing is: the use is confirmed when the stack falls (<c>PotionTracker</c>), and the next look waits for the vital
+    /// The Mana or Stamina Potion the keeper drinks before a transfer or a rest, through <see cref="IActionApi.Drink"/> as the Potion of Healing is: the use is confirmed when the stack falls (<c>PotionTracker</c>), and the next look waits for the vital
     /// to change (<see cref="PotionVitalWaitSeconds"/>) before it decides again, so one drink is never counted twice.
     /// </summary>
     private void SettleVitalPotion(bool mana, HealHandle handle, ActionOutcome outcome, double now)
@@ -1556,7 +1586,7 @@ public sealed partial class VitalsKeeper
     }
 
     /// <summary>
-    /// Drinks a Mana (<paramref name="mana"/>) or Stamina Potion when one is held and not set aside (M4 P5a C7): the state after the send, or null when there is none to drink (the lack is named once a pass, then the order goes on to the cast or the rest).
+    /// Drinks a Mana (<paramref name="mana"/>) or Stamina Potion when one is held and not set aside: the state after the send, or null when there is none to drink (the lack is named once a pass, then the order goes on to the cast or the rest).
     /// </summary>
     private VitalsKeeperState? VitalPotionStep(bool mana, uint current, string at)
     {
@@ -1595,7 +1625,7 @@ public sealed partial class VitalsKeeper
         return Send(mana ? Pending.ManaPotion : Pending.StaminaPotion, _session.Actions.Drink(guid, ActionSource.Automation));
     }
 
-    /// <summary>Steps the caster swap's half in flight (M4 P5b J3a): In done lets the casts go on; Out done lets <see cref="Finish"/> end the pass; a failed half blocks the keeper with <c>swap:&lt;step&gt;</c> (a failed In already restored the weapon).</summary>
+    /// <summary>Steps the caster swap's half in flight: In done lets the casts go on; Out done lets <see cref="Finish"/> end the pass; a failed half blocks the keeper with <c>swap:&lt;step&gt;</c> (a failed In already restored the weapon).</summary>
     private VitalsKeeperState StepSwap(double now)
     {
         var half = _swapPhase;
@@ -1631,7 +1661,7 @@ public sealed partial class VitalsKeeper
 
         if (report.End == CastEnd.ManaShort && report.ManaRefusals > 0 && _options.Mana.On)
         {
-            // D15: a 0x0401 inside the tries is expected, never a failure; once they are spent the line waits for its ceiling until the next station's needs (the order's step 3).
+            // A 0x0401 inside the tries is expected, never a failure; once they are spent the line waits for its ceiling until the next station's needs (the order's step 3).
             _fizzleRow[line] = row;
             _triesSpent[line] = true;
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vitals: {_castName}: {report.ManaRefusals} Mana Conversion tries refused (0x0401, nothing charged); {VitalsMeans.NameOf(_castLine)} now waits for its ceiling"));
@@ -1681,7 +1711,7 @@ public sealed partial class VitalsKeeper
         _log.Warn(LogCategory, $"vitals: {_castName} was not carried out ({what}); {VitalsMeans.NameOf(_castLine)} is set aside until the next station's needs");
     }
 
-    /// <summary>The end of a dance (D27): every press counted; a landing is a transfer; presses spent with none landed leave the next look to decide (the actions cap bounds it); any other end sets the line aside.</summary>
+    /// <summary>The end of a dance: every press counted; a landing is a transfer; presses spent with none landed leave the next look to decide (the actions cap bounds it); any other end sets the line aside.</summary>
     private void SettleDance(in CastReport report)
     {
         DancePresses += report.Tries;
@@ -1775,9 +1805,45 @@ public sealed partial class VitalsKeeper
         Note(h, hMax, s, sMax, m, mMax);
         var need = FloorNeed(Math.Max(Needs.NextCastMana, (uint)Math.Ceiling(Math.Clamp(Needs.MinManaPercent, 0, 100) * (double)mMax / 100)), mMax);
         return (!_recovery.Enabled || 100.0 * h / hMax >= _recovery.BelowPercent || h >= hMax)
-            && 100.0 * s / sMax >= Math.Max(_options.StaminaBelowPercent, Needs.MinStaminaPercent)
+            && s >= StaminaLine(sMax).Start
             && m >= need;
     }
+
+    /// <summary>A pass's stamina line in points: under <see cref="Start"/> a restore starts and goes on to <see cref="Until"/>.</summary>
+    /// <param name="Start">The line under which a restore starts.</param>
+    /// <param name="Until">The line a started restore goes on to.</param>
+    /// <param name="GatePercent">The until line in percent, the fighters' gate for a transfer.</param>
+    /// <param name="MayRest">True when she may rest for it once no means fills it.</param>
+    /// <param name="Words">The line in words for the log.</param>
+    /// <param name="Needs">The line as the needs line logs it.</param>
+    private readonly record struct StaminaLineNow(uint Start, uint Until, int GatePercent, bool MayRest, string Words, string Needs);
+
+    /// <summary>
+    /// The one owner of the pass's stamina line: under the vitals policy the next leg's need (<see cref="RestPolicy.StaminaNeed"/>), rested for only where <see cref="RestPolicy.MayLieDown"/> holds; for every other character
+    /// <c>--vitals-stamina-below</c> raised by the station's need, on to <c>--vitals-stamina-until</c>.
+    /// </summary>
+    /// <param name="sMax">Her maximum stamina; 0 while unread (the need is then not capped).</param>
+    private StaminaLineNow StaminaLine(uint sMax)
+    {
+        var start = Math.Max(_options.StaminaBelowPercent, Needs.MinStaminaPercent);
+        var until = Math.Max(_options.StaminaUntilPercent, start);
+        var state = _session.State;
+        if (RestPolicy.Applies(state))
+        {
+            var need = RestPolicy.StaminaNeed(state);
+            need = sMax == 0 ? need : Math.Min(need, sMax);
+            var lie = RestPolicy.MayLieDown(state);
+            return new(need, need, until, lie, RestPolicy.Words(need, lie), string.Create(CultureInfo.InvariantCulture, $"{need} (the next leg's need)"));
+        }
+
+        return new(Points(start, sMax), Points(until, sMax), until, true, string.Create(CultureInfo.InvariantCulture, $"under {start}%, on to {until}%"), string.Create(CultureInfo.InvariantCulture, $"{start}%"));
+    }
+
+    /// <summary>The least whole points at or over <paramref name="percent"/> of <paramref name="max"/>.</summary>
+    private static uint Points(int percent, uint max) => (uint)Math.Ceiling(Math.Clamp(percent, 0, 100) * (double)max / 100);
+
+    /// <summary>The posture of a rest now: the vitals policy's for her (<see cref="RestPolicy.PostureOf"/>), else <c>--vitals-rest-posture</c>.</summary>
+    private RestPosture RestPostureNow => RestPolicy.PostureOf(_session.State, _options.Posture);
 
     private string Shares()
     {

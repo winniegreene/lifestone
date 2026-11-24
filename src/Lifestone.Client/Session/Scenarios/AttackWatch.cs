@@ -167,7 +167,7 @@ public static class HostileReach
     }
 
     /// <summary>True for a living creature that may be attacked and is neither the player nor another player (a dead one's health is 0 or its motion Dead), placed in the world by the server's record.</summary>
-    private static bool LivingCreature(GameState state, WorldObject o) =>
+    internal static bool LivingCreature(GameState state, WorldObject o) =>
         !o.IsSelf && o.Guid != state.Self.Guid && o.Position is not null && (o.ItemType & CreatureItemType) != 0 && (o.DescriptionFlags & AttackableFlag) != 0 && (o.DescriptionFlags & WorldObjectTable.PlayerFlag) == 0
         && o.Health is not <= 0f && o.Motion is not { Forward: WorldObjectTable.DeadMotionLowWord };
 

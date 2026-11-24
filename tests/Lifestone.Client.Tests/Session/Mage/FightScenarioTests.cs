@@ -117,7 +117,34 @@ public sealed partial class FightScenarioTests
         public bool HasClearLine(in CellFrame from, in CellFrame to)
         {
             LineQueries++;
+            if (ClearWhileWalkingCell != 0 && to.CellId == ClearWhileWalkingCell)
+            {
+                return _walking; // M6 sprint (m6-sight-one-read): the two frames' inputs differ: clear read mid-leg, blocked read once the leg is dropped
+            }
+
             return !BlockAll && (BlockedCell == 0 || to.CellId != BlockedCell || ClearFromCells.Contains(from.CellId));
+        }
+
+        /// <summary>M6 sprint (m6-sight-one-read): when set, a line to a target in this cell reads clear while a leg is walking and blocked once it is not (the sight's frame and the pick's next frame read different inputs).</summary>
+        public uint ClearWhileWalkingCell { get; set; }
+
+        /// <summary>M6 sprint (m6-walk-after-action): the legs begun while ACE still held her in an action (<see cref="IActionApi.ActionBusyReason"/> at the begin).</summary>
+        public int BegunUnderAction { get; private set; }
+
+        /// <summary>M6 sprint (m6-walk-after-action): when set, a leg begun under an action sticks (its keys do not move her, as live): it reports <see cref="StuckRungs"/> after <see cref="StuckAfterTicks"/>.</summary>
+        public bool StuckUnderAction { get; set; }
+
+        /// <summary>M6 sprint (m6-walk-after-action): the session-clock time of each leg's begin, in order.</summary>
+        public List<double> LegBegins { get; } = [];
+
+        private void NoteBegin(IGameSessionView session)
+        {
+            LegBegins.Add(session.Clock.Now);
+            if (session.Actions.ActionBusyReason is not null)
+            {
+                BegunUnderAction++;
+                _stuckLeg |= StuckUnderAction;
+            }
         }
 
         /// <summary>M5 7 P7s (D148): a line from a spot in one of these cells is clear whatever <see cref="BlockedCell"/> says (the spot round the corner).</summary>
@@ -172,6 +199,7 @@ public sealed partial class FightScenarioTests
                 StuckLegs--;
             }
 
+            NoteBegin(session);
             return true;
         }
 
@@ -225,6 +253,7 @@ public sealed partial class FightScenarioTests
             _ticks = 0;
             _stuckLeg = false;
             _spotLeg = true;
+            NoteBegin(session);
             description = "fake spot leg " + Legs;
             return true;
         }
@@ -530,6 +559,17 @@ public sealed partial class FightScenarioTests
         private readonly Queue<(uint Item, uint Corpse, double Due)> _picks = new();
         private readonly Queue<double> _keyAnswers = new();
 
+        /// <summary>
+        /// M6 sprint (m6-walk-after-action): the scrolls the scripted ACE reads on a Use, by guid: the spell taught, and the seconds from the Use to the learn and to the UseDone. ACE puts the reader in peace, learns inside the
+        /// read's chain and sends the UseDone at its end (<c>Scroll.ActOnUse</c>, Scroll.cs 64-124; <c>Player.TryUseItem</c>, Player_Use.cs 223-241 @95ef426d).
+        /// </summary>
+        public Dictionary<uint, (uint Spell, double LearnSeconds, double DoneSeconds)> Scrolls { get; } = [];
+
+        /// <summary>M6 sprint (m6-walk-after-action): when each read's UseDone went out, in order.</summary>
+        public List<double> ReadsDone { get; } = [];
+
+        private readonly List<(uint Scroll, uint Spell, double LearnAt, double DoneAt)> _reads = [];
+
         /// <summary>M6 14: the movement controller a test bound with <see cref="BindKeys"/> (its presses and releases), or null: with none bound no key can be pressed.</summary>
         public WalkKeys? Keys { get; private set; }
 
@@ -620,6 +660,9 @@ public sealed partial class FightScenarioTests
 
         /// <summary>What a corpse holds: the item's guid, wcid, item type, Value in its description (null: none sent), burden and name.</summary>
         public List<(uint Guid, uint Wcid, uint Type, uint? Value, ushort Burden, string Name)> CorpseItems { get; } = [];
+
+        /// <summary>M6 sprint (<c>m6-loot-potions-unused</c>): the ObjectDescriptionFlags a corpse item's CreateObject carries, by its guid (none: the harness's own).</summary>
+        public Dictionary<uint, uint> CorpseItemFlags { get; } = [];
 
         /// <summary>What the corpse of one creature holds instead of <see cref="CorpseItems"/>, by the creature's guid.</summary>
         public Dictionary<uint, List<(uint Guid, uint Wcid, uint Type, uint? Value, ushort Burden, string Name)>> ItemsOfCreature { get; } = [];
@@ -770,6 +813,10 @@ public sealed partial class FightScenarioTests
                         }
 
                         break;
+                    case FakeSendKind.Use when Scrolls.TryGetValue(send.Guid, out var read):
+                        R.CombatModeIs(CombatModes.NonCombat); // Scroll.ActOnUse: NonCombat before the read
+                        _reads.Add((send.Guid, read.Spell, now + read.LearnSeconds, now + read.DoneSeconds));
+                        break;
                     case FakeSendKind.Use when _corpses.ContainsKey(send.Guid):
                         Opened.Add(send.Guid);
                         if (BusyOpens > 0)
@@ -873,6 +920,25 @@ public sealed partial class FightScenarioTests
                 R.UseDone(); // M6 14: the Use whose walk a key ended: a UseDone 0 and no contents
             }
 
+            for (var i = 0; i < _reads.Count; i++)
+            {
+                var (scroll, spell, learnAt, doneAt) = _reads[i];
+                if (!double.IsNaN(learnAt) && learnAt <= now)
+                {
+                    R.Server((p, s) => AceM3Writers.MagicUpdateSpell(p, s, (ushort)spell)); // inside the chain: the learn, then the scroll is destroyed
+                    R.Raw(AceWireWriters.ServerMessage($"You learn the {Table[spell].Name} spell. ", 0));
+                    R.Raw(AceM3Writers.InventoryRemoveObject(scroll));
+                    _reads[i] = (scroll, spell, double.NaN, doneAt);
+                }
+
+                if (doneAt <= now && double.IsNaN(_reads[i].LearnAt))
+                {
+                    R.UseDone(); // the chain's end
+                    ReadsDone.Add(now);
+                    _reads.RemoveAt(i--);
+                }
+            }
+
             while (_picks.Count > 0 && _picks.Peek().Due <= now)
             {
                 var pick = _picks.Dequeue();
@@ -954,7 +1020,7 @@ public sealed partial class FightScenarioTests
             foreach (var i in held)
             {
                 var item = LootRulesTests.Item(i.Type, i.Value, i.Burden, i.Guid, i.Name, i.Wcid);
-                R.H.R.Reducer.OnCreateObject(R.H.R.Context, item.Created with { Weenie = item.Created.Weenie with { Header = item.Created.Weenie.Header | WeenieHeaderFlags.Container, ContainerId = corpse } }, isUpdate: false);
+                R.H.R.Reducer.OnCreateObject(R.H.R.Context, item.Created with { Weenie = item.Created.Weenie with { Header = item.Created.Weenie.Header | WeenieHeaderFlags.Container, ContainerId = corpse, ObjectDescriptionFlags = CorpseItemFlags.TryGetValue(i.Guid, out var flags) ? flags : item.Created.Weenie.ObjectDescriptionFlags } }, isUpdate: false);
             }
 
             R.UseDone();
@@ -966,6 +1032,12 @@ public sealed partial class FightScenarioTests
             var id = request[(request.LastIndexOf('#') + 1)..];
             var data = new PlaceData("loc", null, ToolsWire.FormatCell(cell), PlayerX, PlayerY, 0f, 1f, 0f, 0f, 0f);
             R.H.ServerMessage(ToolsWire.Reply(ToolReply.Success(id, ToolVerbs.PlaceLoc, data), data.Describe()));
+            ArriveIn(cell);
+        }
+
+        /// <summary>M6 sprint (<c>m6-cantrip-fetch</c>): the player lands in <paramref name="cell"/> at the rig's spot (a teleport and its position), as a walk back onto the ground between two fights would leave her.</summary>
+        public void ArriveIn(uint cell)
+        {
             _teleports++;
             var h = R.H.R;
             h.Reducer.OnPlayerTeleport(h.Context, new PlayerTeleportMsg(_teleports));
@@ -2451,7 +2523,7 @@ public sealed partial class FightScenarioTests
         Assert.Equal(1, tour.Schedule.Seeded);
         Assert.True(tour.Schedule.SlotOfGuid(0x80001001) >= 0);
         Assert.Equal((-1, -1, -1), (tour.Schedule.SlotOfGuid(0x80001002), tour.Schedule.SlotOfGuid(0x80001003), tour.Schedule.SlotOfGuid(0x80001004)));
-        Assert.Contains(r.Log.Lines, l => l.Contains("seeded from the creatures already known: 3 of a slot's wcid, 1 standing in a slot's cell", StringComparison.Ordinal));
+        Assert.Contains(r.Log.Lines, l => l.Contains("3 of a slot's wcid, 0 remembered for their slots already, 1 created in a slot's cell", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -2633,7 +2705,7 @@ public sealed partial class FightScenarioTests
         Assert.Empty(r.Opened);
         Assert.Equal(1, scenario.LootCorpsesLeft);
         Assert.Contains(r.Log.Lines, l => l.Contains("is put off: Tusker Slave 0x80001002 stands", StringComparison.Ordinal) && l.Contains("--fight-loot-aggro-m", StringComparison.Ordinal) && l.Contains("the fight goes first", StringComparison.Ordinal));
-        Assert.Equal("loot=on looted=0 kept=0 loot_value=0 loot_opened=0 loot_skipped_unreached=0 loot_skipped_hostile=1 loot_walk_s=0 loot_plan_kept=0 loot_plan_left=0 loot_plan_value=0 corpses_opened=0 loot_left_aggro=1 loot_left_decayed=0 worth_a_look=0 stack_merges=0 loot_busy_waits=0 loot_left_busy=0", scenario.LootFields());
+        Assert.Equal("loot=on looted=0 kept=0 loot_value=0 loot_opened=0 loot_skipped_unreached=0 loot_skipped_hostile=1 loot_walk_s=0 loot_plan_kept=0 loot_plan_left=0 loot_plan_value=0 corpses_opened=0 loot_left_aggro=1 loot_left_decayed=0 worth_a_look=0 stack_merges=0 loot_busy_waits=0 loot_left_busy=0 loot_given_up=1 loot_left_queued=0 loot_left_unlooked=0", scenario.LootFields()); // M6 sprint (session.md section 145): the corpse left at the fight's end is given up
     }
 
     [Fact]
@@ -2794,7 +2866,7 @@ public sealed partial class FightScenarioTests
         Assert.Equal(1, scenario.LootCorpsesLeft);
         Assert.Contains(r.Log.Lines, l => l.Contains("appeared within 5 s", StringComparison.Ordinal));
         Assert.Empty(r.Opened);
-        Assert.Equal("loot=on looted=0 kept=0 loot_value=0 loot_opened=0 loot_skipped_unreached=0 loot_skipped_hostile=0 loot_walk_s=0 loot_plan_kept=0 loot_plan_left=0 loot_plan_value=0 corpses_opened=0 loot_left_aggro=0 loot_left_decayed=0 worth_a_look=0 stack_merges=0 loot_busy_waits=0 loot_left_busy=0", scenario.LootFields());
+        Assert.Equal("loot=on looted=0 kept=0 loot_value=0 loot_opened=0 loot_skipped_unreached=0 loot_skipped_hostile=0 loot_walk_s=0 loot_plan_kept=0 loot_plan_left=0 loot_plan_value=0 corpses_opened=0 loot_left_aggro=0 loot_left_decayed=0 worth_a_look=0 stack_merges=0 loot_busy_waits=0 loot_left_busy=0 loot_given_up=1 loot_left_queued=0 loot_left_unlooked=0", scenario.LootFields()); // M6 sprint (session.md section 145): the corpse that never appeared is given up
     }
 
 }

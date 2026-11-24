@@ -17,6 +17,9 @@ namespace Lifestone.Net.Messages;
 /// <item>0x02C1 MagicUpdateSpell: u16 spell, u16 layer (ACE <c>GameEventMagicUpdateSpell</c>, <c>Player_Spells.cs:69</c>;
 /// <c>CM_Magic::DispatchUI_UpdateSpell</c> 0x006A3E30, 11.4186 0x006A3010; <c>ClientMagicSystem::Handle_Magic__UpdateSpell</c>
 /// 0x00568590);</item>
+/// <item>0x01A8 MagicRemoveSpell (retail gap S09): u16 spell, u16 layer (ACE <c>GameEventMagicRemoveSpell</c>, <c>Player_Spells.cs</c>
+/// <c>HandleActionMagicRemoveSpellId</c>; <c>CM_Magic::DispatchUI_RemoveSpell</c> 0x006A3E00; <c>ClientMagicSystem::Handle_Magic__RemoveSpell</c>
+/// 0x00568630);</item>
 /// <item>0x02C2 MagicUpdateEnchantment: one enchantment (ACE <c>GameEventMagicUpdateEnchantment</c>;
 /// <c>CM_Magic::DispatchUI_UpdateEnchantment</c> 0x006A4110, 11.4186 0x006A32F0; <c>Handle_Magic__UpdateEnchantment</c>
 /// 0x005686D0);</item>
@@ -83,6 +86,19 @@ internal static class MagicCodecs
         }
 
         result = new MagicUpdateSpellEvent(spell, layer);
+        return true;
+    }
+
+    /// <summary>0x01A8 MagicRemoveSpell (retail gap S09): u16 spell, u16 layer, as 0x02C1.</summary>
+    public static bool TryParseRemoveSpell(ReadOnlySpan<byte> message, out MagicRemoveSpellEvent result)
+    {
+        result = default;
+        if (!TryReadPair(message, out var spell, out var layer))
+        {
+            return false;
+        }
+
+        result = new MagicRemoveSpellEvent(spell, layer);
         return true;
     }
 

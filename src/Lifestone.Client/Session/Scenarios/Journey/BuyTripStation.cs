@@ -201,6 +201,67 @@ public static class BuyTripRule
         return notDue ?? new BuyTripDecision(BuyTripKind.NotDue, "none", "no carried line is under its stop line");
     }
 
+    /// <summary>
+    /// The stop for the buff bot's fee (<see cref="BuffBotFee"/>; docs/session.md section 69): the fee line of the ground's town stock, at the archmage the line names. Due from the fee's level
+    /// while she holds under the line's trip line; the want is one lot toward the keep a buy reads (<see cref="BuffBotFee.LotOf"/>), inside its budget (never into the villa's reserve). Not due with no such line (a home stock
+    /// line carries the ware: a carried line's buy-trip), under the fee's level, or at the trip line; a stop by name when the catalog lists no such seller or the budget does not reach the trip line.
+    /// </summary>
+    /// <param name="line">The fee line of the ground's town stock, or null.</param>
+    /// <param name="held">The ware held.</param>
+    /// <param name="keep">The keep a buy reads now (<see cref="BuffBotFee.KeepFor"/>).</param>
+    /// <param name="level">Her level.</param>
+    /// <param name="catalog">The catalog.</param>
+    public static BuyTripDecision FeeDecide(TownStockLine? line, int held, FeeKeep keep, int level, ScrivenerCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(keep);
+        ArgumentNullException.ThrowIfNull(catalog);
+        var c = CultureInfo.InvariantCulture;
+        if (line is null)
+        {
+            return new BuyTripDecision(BuyTripKind.NotDue, "fee:no-line", "the ground's town stock holds no line of the buff bot's fee ware (a home stock line carries it: the buy-trip of a carried line)");
+        }
+
+        var stock = new StockLine(line.Wcid, line.Name, Math.Max(line.TripUnder, keep.Keep), line.TripUnder, 0);
+        var under = string.Create(c, $"{line.Name}: {held} held, the trip line {line.TripUnder}");
+        if (level < ServerTools.BuffBotWire.FeeLevel)
+        {
+            return new BuyTripDecision(BuyTripKind.NotDue, "fee:under-level", string.Create(c, $"{under}; level {level} is under the fee's level {ServerTools.BuffBotWire.FeeLevel}: a round is free"), stock, held);
+        }
+
+        if (held >= line.TripUnder)
+        {
+            return new BuyTripDecision(BuyTripKind.NotDue, "fee:holds", under + ": at or over it", stock, held);
+        }
+
+        var seller = catalog.ScarabSellers.FirstOrDefault(s => s.Wcid == line.Vendor.Wcid);
+        var place = seller?.Places.FirstOrDefault(p => p.Guid == line.Vendor.Guid) ?? seller?.Places.FirstOrDefault(p => string.Equals(p.Town, line.Town, StringComparison.Ordinal));
+        if (seller is null || place is null || seller.SaleOf(line.Wcid) is null)
+        {
+            return new BuyTripDecision(BuyTripKind.Stop, "fee:no-seller", string.Create(c, $"{under}; the catalog lists no {line.Vendor.Name} ({line.Vendor.Wcid}) selling it in {line.Town}"), stock, held);
+        }
+
+        var price = seller.PriceOf(seller.SaleOf(line.Wcid)!.Value);
+        var affordable = (int)Math.Min(int.MaxValue, keep.Budget / Math.Max(1, price));
+        var need = line.TripUnder - held;
+        if (affordable < need)
+        {
+            return new BuyTripDecision(BuyTripKind.Stop, "purse-short", string.Create(c, $"{under}; {keep.Why}: the budget {keep.Budget} pays {affordable} at {price}, fewer than the {need} to the trip line"), stock, held, Seller: seller, Place: place, CatalogPrice: price);
+        }
+
+        var lot = BuffBotFee.LotOf(stock.Keep, held);
+        var want = Math.Min(lot, affordable);
+        return new BuyTripDecision(
+            BuyTripKind.Due,
+            "fee:due",
+            string.Create(c, $"{under}; {keep.Why}; buy one lot, {want} (at most {BuffBotFee.Lot} a visit), toward the keep {stock.Keep} at {seller.Name} ({seller.Wcid}) in {place.Town}, {price} pyreals each by the catalog"),
+            stock,
+            held,
+            want,
+            Seller: seller,
+            Place: place,
+            CatalogPrice: price);
+    }
+
     /// <summary>The spell level as a numeral (I to VIII), or <c>none</c>.</summary>
     /// <param name="level">The level.</param>
     public static string Numeral(int level) => level switch
@@ -273,13 +334,20 @@ public sealed class BuyTripMemory
 /// <param name="back">False to end the trip at the archmage (<see cref="NoBackArgument"/>).</param>
 /// <param name="accountName">The account's login name, for the floor-only lines on the account's formula (as <see cref="LogisticsStation"/>'s), or null.</param>
 /// <param name="memory">The loud stops' memory (null: <see cref="BuyTripMemory.Shared"/>).</param>
-public sealed class BuyTripStation(bool back = true, string? accountName = null, BuyTripMemory? memory = null) : IStation
+/// <param name="fee">True for the stop for the buff bot's fee (<see cref="FeeArgument"/>; <see cref="BuyTripRule.FeeDecide"/>): the fee line of the ground's town stock at its own archmage, in place of a carried stock line.</param>
+public sealed class BuyTripStation(bool back = true, string? accountName = null, BuyTripMemory? memory = null, bool fee = false) : IStation
 {
     /// <summary>The station's name.</summary>
     public const string StationName = "buy-trip";
 
     /// <summary>The spec argument that ends the trip at the archmage (no way back).</summary>
     public const string NoBackArgument = "no-back";
+
+    /// <summary>The spec argument that makes the trip the stop for the buff bot's fee (<see cref="BuyTripRule.FeeDecide"/>).</summary>
+    public const string FeeArgument = "fee";
+
+    /// <summary>True for the stop for the buff bot's fee.</summary>
+    public bool Fee { get; } = fee;
 
     /// <summary>The line's prefix.</summary>
     public const string LinePrefix = "buy_trip:";
@@ -298,7 +366,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
     public IStationRun Start(JourneyContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return new Run(context, back, accountName, memory ?? BuyTripMemory.Shared);
+        return new Run(context, back, accountName, memory ?? BuyTripMemory.Shared, Fee);
     }
 
     /// <summary>
@@ -317,13 +385,17 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
     /// the town's arrival landblock (the lifestone's, 0x2780): one town, three landblocks.
     /// </summary>
     /// <param name="town">The town's name.</param>
-    /// <param name="arrival">The town's arrival (the lifestone of the ground whose home it is).</param>
+    /// <param name="arrival">The town's arrival (the lifestone of the ground whose home it is), or null when no ground calls the town home.</param>
     /// <param name="catalog">The scrivener catalog.</param>
-    internal static HashSet<uint> TownLandblocks(string town, GroundHome arrival, ScrivenerCatalog catalog)
+    internal static HashSet<uint> TownLandblocks(string town, GroundHome? arrival, ScrivenerCatalog catalog)
     {
-        ArgumentNullException.ThrowIfNull(arrival);
         ArgumentNullException.ThrowIfNull(catalog);
-        var blocks = new HashSet<uint> { arrival.LifestoneCell >> 16 };
+        var blocks = new HashSet<uint>();
+        if (arrival is not null)
+        {
+            blocks.Add(arrival.LifestoneCell >> 16);
+        }
+
         foreach (var place in catalog.Scriveners.SelectMany(s => s.Places).Concat(catalog.ScarabSellers.SelectMany(s => s.Places)))
         {
             if (string.Equals(place.Town, town, StringComparison.Ordinal))
@@ -335,7 +407,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
         return blocks;
     }
 
-    private sealed class Run(JourneyContext context, bool back, string? accountName, BuyTripMemory memory) : StationLeg(StationName, context)
+    private sealed class Run(JourneyContext context, bool back, string? accountName, BuyTripMemory memory, bool fee) : StationLeg(StationName, context)
     {
         private BuyTripDecision? _decision;
         private int _bought;
@@ -345,6 +417,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
         private string _travel = "none";
         private string _reason = "none";
         private bool _lined;
+        private bool _left; // the fee's stop: she left for the seller (or stood in his town): a failure after it is a stop made and failed
 
         /// <inheritdoc />
         public override string VerdictFields() => Fields() + (Failure is null ? string.Empty : " why=" + Failure.Replace(' ', '_'));
@@ -355,7 +428,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
             var d = _decision;
             return string.Create(
                 CultureInfo.InvariantCulture,
-                $"scarab={(d?.Line is { } l ? BuyTripRule.Word(l.Name) : "none")} town={(d?.Place is { } p ? BuyTripRule.Word(p.Town) : "none")} vendor={d?.Seller?.Wcid ?? 0} want={d?.Want ?? 0} bought={_bought} price={(_price > 0 ? _price : (uint)(d?.CatalogPrice ?? 0))} purse_before={_purseBefore} purse_after={_purseAfter} travel={_travel} ok={(Failure is null ? "yes" : "no")} reason={_reason}");
+                $"scarab={(d?.Line is { } l ? BuyTripRule.Word(l.Name) : "none")} town={(d?.Place is { } p ? BuyTripRule.Word(p.Town) : "none")} vendor={d?.Seller?.Wcid ?? 0} want={d?.Want ?? 0} bought={_bought} price={(_price > 0 ? _price : (uint)(d?.CatalogPrice ?? 0))} purse_before={_purseBefore} purse_after={_purseAfter} travel={_travel} ok={(Failure is null ? "yes" : "no")} reason={_reason}") + (fee ? (_left ? " left=yes" : " left=no") : string.Empty);
         }
 
         private IReadOnlyDictionary<uint, IReadOnlyList<string>> FloorOnlyLines(HuntingGround ground)
@@ -375,18 +448,31 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
             try
             {
                 Stage = "count";
-                var counters = TripDesk.For(S.State).On(ground, FloorOnlyLines(ground).Keys, null, Log); // M6 16 E5d: the session's one set of counters
-                foreach (var h in Until(() => counters.Check(S.State).Kind != LogisticsKind.Unread, NpcSeconds)) { yield return h; }
-
-                var verdict = counters.Check(S.State);
-                if (verdict.Kind == LogisticsKind.Unread)
+                BuyTripDecision d;
+                if (fee)
                 {
-                    Fail("buy-trip:counters-unread", $"the counters did not read within {NpcSeconds:0} s: {verdict.Reason}");
-                    yield break;
+                    // the fee line of the ground's town stock, its keep read now (BuffBotFee.KeepFor), never into the villa's reserve
+                    foreach (var h in Until(() => S.State.Self.Inventory.IsKnown, NpcSeconds)) { yield return h; }
+
+                    var feeLine = ground.TownStock.FirstOrDefault(l => l.Wcid == ServerTools.BuffBotWire.FeeWcid);
+                    d = BuyTripRule.FeeDecide(feeLine, GearInventory.CountOf(S.State, [], ServerTools.BuffBotWire.FeeWcid), BuffBotFee.KeepFor(ground, S.State, Context.Facts, Context.Spells), S.State.Self.Qualities.Level, ScrivenerCatalog.Default);
+                }
+                else
+                {
+                    var counters = TripDesk.For(S.State).On(ground, FloorOnlyLines(ground).Keys, null, Log); // M6 16 E5d: the session's one set of counters
+                    foreach (var h in Until(() => counters.Check(S.State).Kind != LogisticsKind.Unread, NpcSeconds)) { yield return h; }
+
+                    var verdict = counters.Check(S.State);
+                    if (verdict.Kind == LogisticsKind.Unread)
+                    {
+                        Fail("buy-trip:counters-unread", $"the counters did not read within {NpcSeconds:0} s: {verdict.Reason}");
+                        yield break;
+                    }
+
+                    var plan = BuyTripRule.PlanLevel(S.State.Self.Qualities, LadderLoader.WarMage, out var planWhy);
+                    d = BuyTripRule.Decide(ground, counters, plan, planWhy, ScrivenerCatalog.Default, GroundCatalog.All);
                 }
 
-                var plan = BuyTripRule.PlanLevel(S.State.Self.Qualities, LadderLoader.WarMage, out var planWhy);
-                var d = BuyTripRule.Decide(ground, counters, plan, planWhy, ScrivenerCatalog.Default, GroundCatalog.All);
                 _decision = d;
                 Log($"buy-trip: decide: {d.Kind} {d.Token}: {d.Why}");
                 if (d.Kind == BuyTripKind.NotDue)
@@ -405,7 +491,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                 var line = d.Line!;
                 var seller = d.Seller!;
                 var place = d.Place!;
-                var arrival = d.Arrival!;
+                var arrival = d.Arrival; // null for the fee's stop: no ground calls Uziz home, and the catalog's places are the town
                 _purseBefore = Coins();
                 var inTown = InTown(place, arrival);
                 Log(string.Create(CultureInfo.InvariantCulture, $"buy-trip: check before: {line.Name} {d.Held} held, want {d.Want}; the purse {_purseBefore} pyreals; the player {(inTown ? "is in" : "is away from")} {place.Town} ({Where()})"));
@@ -414,7 +500,9 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                 {
                     // M6 4 t4a (closes TODO(m6-buy-trip-town-network), D40): the climber goes by the Town Network hop to a catalog seller the rule admits.
                     _travel = TownNetworkTrip.TravelWord;
-                    var candidates = ScrivenerCatalog.Default.ScarabSellersOf(line.Wcid).SelectMany(s => s.Places.Select(p => new TownTripCandidate(p.Town, s.Name, s.Wcid, p))).ToList();
+                    List<TownTripCandidate> candidates = fee
+                        ? [new TownTripCandidate(place.Town, seller.Name, seller.Wcid, place)] // the fee line's own archmage, at its price
+                        : [.. ScrivenerCatalog.Default.ScarabSellersOf(line.Wcid).SelectMany(s => s.Places.Select(p => new TownTripCandidate(p.Town, s.Name, s.Wcid, p)))];
                     var choice = TownNetworkTrip.Choose(candidates, TownInput(ground), Context.Routes, LeverDoors.Default);
                     Log($"buy-trip: by the Town Network (no teleport budget, D40): {choice.Why}");
                     if (choice.Chosen is not { } chosen)
@@ -476,9 +564,27 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                             : " (TODO(m6-buy-trip-note-mask): no ground profile gives this seller's mask, so whether the counter takes a note is read from the wire there; a mask that takes none is the stop purse-short at the counter)"));
                 }
 
+                if (fee)
+                {
+                    // Check before leaving: the first chunk must fit her packs (BuyChunks: a note's payout comes in coin stacks of 25,000, and ACE refuses a sale whose stacks do not fit, Player_Commerce.cs 176-191 @95ef426d)
+                    var masked = NoteMaskOf(seller.Wcid) is { } m && (m & VendorStock.PromissoryNoteType) == 0;
+                    var free = PackView.AllPacksLessFociFree(S.State) ?? PackView.MainPackFree(S.State);
+                    List<long> faces = masked ? [] : [.. PurseNotes.Read(S.State).Notes.Select(n => (long)n.Note.Value)];
+                    var first = BuyChunks.Next(1, _ => d.CatalogPrice, _purseBefore, faces, free, 1);
+                    if (first.Count == 0)
+                    {
+                        Fail("buy-trip:" + first.Token, $"before leaving for {place.Town}: {first.Why}; no trip is made, nothing is bought");
+                        yield break;
+                    }
+
+                    Log($"buy-trip: check before leaving: the first chunk fits: {first.Why}");
+                }
+
+                _left = inTown;
                 if (hop is { } trip)
                 {
                     Stage = "travel";
+                    _left = true;
                     foreach (var h in HopOut(trip, line.Name)) { yield return h; }
 
                     if (Failure is not null)
@@ -490,10 +596,11 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                 {
                     Stage = "travel";
                     _travel = "budgeted-teleport";
+                    _left = true;
                     var teleports = Context.Facts.Teleports;
                     // M6 1 L2 (live, 2026-11-02): the teleport lands at the seller's own place, not the town's lifestone: Fort Tethana's lifestone (0x2780) is two landblocks from Zisaha's room
                     // (0x2481). Since M6 4 W1 a leg from the lifestone plans to her room too (horizons until her landblock's tile attaches, GoalTileDatTests); the built character keeps the landing at her place.
-                    Log($"walking: purpose=ground (buy-trip: the journey's one budgeted teleport to {seller.Name} in {place.Town}, 0x{place.Cell:X8} (her own place, M6 1 L2; a walk from the town's arrival 0x{arrival.LifestoneCell:X8} also plans since M6 4 W1), for the {line.Name}; D10, D40: the built character's way, the climber's is the Town Network hop)");
+                    Log($"walking: purpose=ground (buy-trip: the journey's one budgeted teleport to {seller.Name} in {place.Town}, 0x{place.Cell:X8} (her own place, M6 1 L2{(arrival is null ? string.Empty : $"; a walk from the town's arrival 0x{arrival.LifestoneCell:X8} also plans since M6 4 W1")}), for the {line.Name}; D10, D40: the built character's way, the climber's is the Town Network hop)");
                     foreach (var h in TravelTo(new TravelRequest(Destination("buy-trip-town:" + BuyTripRule.Word(place.Town), place.Cell, place.Point), TravelPurpose.Ground), place.Town, optional: true)) { yield return h; }
 
                     if (LastTravelFailure is { } failed)
@@ -548,7 +655,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                         }
                     },
                 };
-                foreach (var h in VendorCounter.Buy(S, new VendorBuyRequest(guid, line.Wcid, d.Want) { VendorName = seller.Name, WareName = line.Name, CataloguePrice = d.CatalogPrice, ArrivalSeconds = AfterSeconds }, counter, host)) { yield return h; }
+                foreach (var h in VendorCounter.Buy(S, new VendorBuyRequest(guid, line.Wcid, d.Want) { VendorName = seller.Name, WareName = line.Name, CataloguePrice = d.CatalogPrice, ArrivalSeconds = AfterSeconds, Chunked = fee, MergeAfter = fee }, counter, host)) { yield return h; } // the fee's stop buys in chunks her packs carry (BuyChunks)
 
                 switch (counter.Refusal)
                 {
@@ -578,7 +685,21 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
                 var after = GearInventory.CountOf(S.State, scratch, line.Wcid);
                 _bought = Math.Max(0, after - before);
                 _purseAfter = Coins();
-                if (_bought != d.Want || _purseAfter >= coins)
+                if (fee)
+                {
+                    // the chunks change notes as they go, so the coin is no proof: the counter's own check after each chunk is, and the count held
+                    if (_bought == 0 || counter.Unseen)
+                    {
+                        Fail("buy-trip:after-check", string.Create(CultureInfo.InvariantCulture, $"after the chunked buy the pack holds {after} {line.Name} (was {before}, want +{d.Want}): {counter.Why}"));
+                        yield break;
+                    }
+
+                    if (_bought < d.Want)
+                    {
+                        Log(string.Create(CultureInfo.InvariantCulture, $"buy-trip: bought {_bought} of the {d.Want} wanted: {counter.Why}"));
+                    }
+                }
+                else if (_bought != d.Want || _purseAfter >= coins)
                 {
                     Fail("buy-trip:after-check", string.Create(CultureInfo.InvariantCulture, $"after the buy the pack holds {after} {line.Name} (was {before}, want +{d.Want}) and the coin is {_purseAfter} (was {coins})"));
                     yield break;
@@ -747,7 +868,7 @@ public sealed class BuyTripStation(bool back = true, string? accountName = null,
         }
 
         /// <summary>True when the player stands in the seller's town (<see cref="TownLandblocks"/>), not in one landblock of it (M6 1 fix, 1-R13).</summary>
-        private bool InTown(ScrivenerPlace place, GroundHome arrival) =>
+        private bool InTown(ScrivenerPlace place, GroundHome? arrival) =>
             S.State.Self.Position is { } at && TownLandblocks(place.Town, arrival, ScrivenerCatalog.Default).Contains(at.CellId >> 16);
 
         private string Where() => S.State.Self.Position is { } p ? string.Create(CultureInfo.InvariantCulture, $"cell 0x{p.CellId:X8} ({p.Origin.X:0.#}, {p.Origin.Y:0.#})") : "an unknown place";

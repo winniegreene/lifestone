@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Physics;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
@@ -72,6 +74,79 @@ public sealed partial class TownNetworkWalkDatTests
             var metres = Vector2.Distance(new Vector2(at.X, at.Y), new Vector2(npc.X, npc.Y));
             output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"the rim of the roof (the body at ({at.X:0.0}, {at.Y:0.0}, {at.Z:0.0})) is {metres:0.0} m from {name}"));
             Assert.True(metres <= QuestStepLeg.UseReachMetres, $"{name} is {metres:0.0} m from the body, over the use reach {QuestStepLeg.UseReachMetres}");
+        }
+    }
+
+    /// <summary>
+    /// Live (sprint 18, run 18's level-up log, 22:27:42 to 22:27:45 UTC): the Atlan wand's walk from landing 2 to landing 3 ended Blocked "npc-in-lane" against Caleb Jinor the Healer, who stands on the tower's floor 0x90D00100,
+    /// under the spiral, and never moves (ACE weenie 27554, a vendor, not attackable: no monster tick). The ramp passes 3.2 m and more over his feet, and the meeting rule counted him by a band widened by the step's whole climb.
+    /// Here the three townspeople of the floor stand at their landblock_instance points, in the walker's physics as the server objects they are live (PhysicsState 0x200418: solid, not Ethereal) and on the plan as the feed
+    /// counts them (the human Setup's radius and height), and the body climbs from inside the door to the roof's rim, every flight arriving with no rung.
+    /// </summary>
+    [RequiresDatsFact]
+    public void A_body_climbs_the_tower_past_the_townspeople_on_its_floor_under_the_spiral()
+    {
+        var radii = HostileCreatureFeed.SetupRadii(Dats);
+        var shapes = SetupShapes.Of(radii)!;
+        var human = OfflineWalker.HumanSetupId;
+        Assert.Equal(NpcBodies.WalkerHeightMetres, shapes.Height(human)!.Value, 2); // CSetup::height of the human Setup, the walker's and each townsperson's
+        var radius = NpcBodyFeed.BodyRadius(radii(human)!.Value, shapes.ShapeRadius(human));
+        var height = shapes.Height(human)!.Value;
+        var bodies = TowerFloorPeople.Select(p => new NavBody(p.Guid, p.Name, NavMap.FromCellFrame(new CellFrame(TowerFloor, new AcFrame(p.At, Quaternion.Identity))).Global, radius, p.At.Z, Outdoor: false, height)).ToArray();
+
+        // The live cause, pinned in numbers: the step from landing 2 to landing 3 passes 0.3 m from Caleb's centre, and the old band (his feet within 1.5 m of the step's lower end, widened by its 3.2 m climb) held him.
+        var caleb = bodies.Single(b => b.Guid == 0x790D000B);
+        var l2 = Flights[2];
+        var l3 = Flights[3];
+        var a = NavMap.FromCellFrame(new CellFrame(TowerFloor, new AcFrame(new Vector3(l2.X, l2.Y, l2.Z), Quaternion.Identity))).Global;
+        var b = NavMap.FromCellFrame(new CellFrame(TowerFloor, new AcFrame(new Vector3(l3.X, l3.Y, l3.Z), Quaternion.Identity))).Global;
+        var disc = NpcBodies.DiscRadius(radius) - NpcBodies.MeetSlackMetres;
+        Assert.True(NpcBodies.SegmentDistance(caleb.Centre, a, b) < disc);
+        Assert.True(MathF.Abs(caleb.Z - MathF.Min(l2.Z, l3.Z)) <= NpcBodies.HeightBandMetres + MathF.Abs(l3.Z - l2.Z));
+        Assert.False(NpcBodies.SharesHeight(caleb.Centre, caleb.Z, caleb.Height, disc, a, l2.Z, b, l3.Z)); // the ramp is over his head
+        var floor = NavMap.FromCellFrame(new CellFrame(TowerFloor, new AcFrame(new Vector3(60f, 107f, 282f), Quaternion.Identity))).Global;
+        Assert.True(NpcBodies.SharesHeight(caleb.Centre, caleb.Z, caleb.Height, disc, floor, 282f, caleb.Centre, 282f)); // on his own floor he is still met
+
+        var door = Flights[0];
+        using var rig = new FacilityHubWalkDatTests.Rig(Dats, new CellFrame(TowerFloor, new AcFrame(new Vector3(door.X, door.Y, door.Z), Quaternion.Identity)));
+        var host = new ServerObjectPhysicsHost(rig.World, Dats);
+        foreach (var p in TowerFloorPeople)
+        {
+            host.Create(new ServerObjectDescription(p.Guid, human, 1f, TownspersonPhysicsState, IsCreature: true, IsSelf: false, DescriptionFlags: 0), new CellFrame(TowerFloor, new AcFrame(p.At, Quaternion.Identity)));
+        }
+
+        var feed = new TowerBodies(bodies);
+        foreach (var (x, y, z) in Flights.Skip(1))
+        {
+            var seen = 0;
+            var end = rig.Run(rig.PointGoal(TowerFloor, new Vector3(x, y, z)), string.Create(CultureInfo.InvariantCulture, $"flight ({x}, {y}, {z})"), bodies: feed, measured: (runner, _) => seen = runner.Npcs.SeenIndoor.Count + runner.Npcs.AtGoal);
+            output.WriteLine(end.Line + $" bodies={seen}");
+            Assert.True(end.Arrived, end.Line);
+            Assert.Equal(0, end.Rungs);
+            Assert.Equal(TowerFloorPeople.Length, seen); // all three were read for every plan: none left out unseen
+        }
+
+        Assert.InRange(rig.Position.Frame.Origin.Z, 296.5f, 297.8f);
+    }
+
+    /// <summary>The townspeople on the tower's floor 0x90D00100 (landblock_instance rows; each the human Setup 0x02000001 at scale 1, PhysicsState 0x200418).</summary>
+    private static readonly (uint Guid, string Name, Vector3 At)[] TowerFloorPeople =
+    [
+        (0x790D0004, "Geldeb Finol the Weaponsmith", new Vector3(57.2708f, 105.264f, 282.005f)),
+        (0x790D0005, "Weldub Finol the Jeweler", new Vector3(62.1343f, 105.981f, 282.005f)),
+        (0x790D000B, "Caleb Jinor the Healer", new Vector3(57.7154f, 108.431f, 282.005f)),
+    ];
+
+    /// <summary>The townspeople's PhysicsState (weenie int 93, 2098200): ReportCollisions, IgnoreCollisions, Gravity, EdgeSlide; not Ethereal (0x4).</summary>
+    private const uint TownspersonPhysicsState = 0x200418;
+
+    /// <summary>The bodies a live session's object table would list in the tower.</summary>
+    private sealed class TowerBodies(IReadOnlyList<NavBody> bodies) : INavBodyFeed
+    {
+        public void Fill(Vector2 from, float maxMetres, List<NavBody> into)
+        {
+            into.Clear();
+            into.AddRange(bodies.Where(b => Vector2.Distance(b.Centre, from) <= maxMetres));
         }
     }
 

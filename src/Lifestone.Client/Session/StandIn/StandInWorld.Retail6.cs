@@ -167,6 +167,14 @@ internal sealed partial class StandInWorld
         {
             _openQuestions.Remove(type);
             QuestionAnswers.Add((type, context, accepted));
+            if (type == SwearAllegianceType)
+            {
+                OnSwearAnswered(context, accepted); // retail-gap S07: a swear request's answer (StandInWorld.Allegiance.cs)
+            }
+            else if (type == FellowshipQuestionType)
+            {
+                AnswerFellowshipInvite(accepted); // ACE's Fellowship.AddConfirmedMember (StandInWorld.Social.cs)
+            }
         }
 
         return Ticket();
@@ -424,9 +432,22 @@ internal sealed partial class StandInWorld
     /// <summary>The class id of the stand-in's key (a placeholder item: ACE's keys are world-database weenies; <c>TODO(m5-6-standin-key)</c>).</summary>
     internal const uint StandInKeyWcid = 9_000_061;
 
-    /// <summary>The kinds a visit's <c>Items</c> must hold for the <c>item</c> request to spawn the stand-in key.</summary>
+    /// <summary>
+    /// The kinds a visit's <c>Items</c> must hold for the <c>item</c> request to spawn the stand-in key. The placeholder key takes a real key's use rules: ItemUseable 0x200008
+    /// (SourceContainedTargetRemote), TargetType 0x280 (Container, Misc) and ItemType 0x4000 (Key), ACE world weenie 291 Key (read-only SELECT of weenie_properties_int types 16, 94 and 1, 2026-11-22;
+    /// 461 of 464 keys share the use rules).
+    /// </summary>
     internal static ImmutableDictionary<uint, StandInItemKind> WithStandInKey(IReadOnlyDictionary<uint, StandInItemKind> kinds) =>
-        kinds.ToImmutableDictionary().SetItem(StandInKeyWcid, new StandInItemKind("Stand-in Key (placeholder)", null));
+        kinds.ToImmutableDictionary().SetItem(StandInKeyWcid, new StandInItemKind("Stand-in Key (placeholder)", null, Usable: KeyUsable, TargetType: KeyTargetType, ItemType: KeyItemType));
+
+    /// <summary>ACE world weenie 291 Key's ItemType (weenie_properties_int type 1).</summary>
+    internal const uint KeyItemType = 0x4000;
+
+    /// <summary>ACE world weenie 291 Key's ItemUseable (weenie_properties_int type 16).</summary>
+    internal const uint KeyUsable = 0x200008;
+
+    /// <summary>ACE world weenie 291 Key's TargetType (weenie_properties_int type 94).</summary>
+    internal const uint KeyTargetType = 0x280;
 
     private static bool IsStandInKey(uint wcid) => wcid == StandInKeyWcid;
 }

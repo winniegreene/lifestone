@@ -34,7 +34,8 @@ public sealed partial class OptionCatalogTests
             .Where(IsParserFile);
         var headless = SourceFiles("src", "Lifestone.Headless");
         var worldWalk = SourceFiles("src", "Lifestone.WorldWalk");
-        return game.Concat(client).Concat(headless).Concat(worldWalk).Select(f => (f, File.ReadAllText(RepositoryFiles.PathOf(f))));
+        var mcp = SourceFiles("src", "Lifestone.Mcp"); // M7 S1: the MCP server's own options
+        return game.Concat(client).Concat(headless).Concat(worldWalk).Concat(mcp).Select(f => (f, File.ReadAllText(RepositoryFiles.PathOf(f))));
     }
 
     /// <summary>The .cs files under a source folder, as repository-relative paths with forward slashes, without bin/ and obj/.</summary>

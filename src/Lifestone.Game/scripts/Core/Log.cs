@@ -23,9 +23,9 @@ public enum LogLevel
 /// <remarks>
 /// <para>Line format: <c>2026-10-10T12:00:00.123Z INFO  [stream] attached 0xA9B4 ms=1.83 layers=1</c>. Fields are
 /// appended as <c>key=value</c> (values with spaces are quoted), so the file can be grepped or parsed.</para>
-/// <para>Thread-safe: any thread may log. Godot output calls are queued and flushed from the main thread
-/// (<see cref="FlushToGodot"/>), because <c>GD.Print</c> from worker threads interleaves badly; the file is written
-/// immediately under a lock. The previous run's file is kept as <c>lifestone.1.log</c>. With
+/// <para>Thread-safe: any thread may log. The console copy of a line below an error is printed by one thread of its own (<see cref="ConsoleCopyQueue"/>,
+/// docs/thinking-thread.md: a console that does not read never holds the game's frame), in the order the lines came, so no two threads print at once; an error is
+/// pushed on the main thread (a worker's queued and flushed from there, <see cref="FlushToGodot"/>); the file is written immediately under a lock. The previous run's file is kept as <c>lifestone.1.log</c>. With
 /// <c>tools\godot.ps1 -IsolateUserData</c> user:// lives under <c>cache\godot\</c>.</para>
 /// </remarks>
 public static class Log
@@ -42,6 +42,7 @@ public static class Log
     private static long _actionLines; // under FileLock
     private static long _mainThreadWriteTicks; // the game thread only
     private static long _mainThreadPrintTicks; // the game thread only
+    private static ConsoleCopyQueue? _console; // the console copy's own thread (null before Initialize, after Shutdown, and with --log-copies=file)
 
     /// <summary>Minimum level written (default Info; <c>--log-level=debug</c> lowers it).</summary>
     public static LogLevel MinimumLevel { get; set; } = LogLevel.Info;
@@ -62,6 +63,10 @@ public static class Log
         Copies = Lifestone.Client.Play.PlayOptions.Parse(OS.GetCmdlineUserArgs()).LogCopies; // --log-copies (a bad value is reported by GameOptions; the default stays)
         var logMaxMb = Lifestone.Client.Play.PlayOptions.Parse(OS.GetCmdlineUserArgs()).LogMaxMb; // --log-max-mb: the size cap, 0 = none (M5 item 7)
         _logKeep = Lifestone.Client.Play.PlayOptions.Parse(OS.GetCmdlineUserArgs()).LogKeep; // --log-keep: how many rolled files stay, 0 = all (M5 7 F17)
+        if (Copies != Lifestone.Client.Diagnostics.LogCopies.File)
+        {
+            Volatile.Write(ref _console, new ConsoleCopyQueue(line => GD.Print(line))); // the console copy's own thread (docs/thinking-thread.md)
+        }
         Lifestone.Game.Diagnostics.GodotErrorLogger.Install(); // Godot's own errors counted in process, from the start (the soak line's godot_errors)
         try
         {
@@ -178,9 +183,13 @@ public static class Log
             _mainThreadWriteTicks += done - began;
             _mainThreadPrintTicks += done - printing;
         }
-        else
+        else if (level == LogLevel.Error || Volatile.Read(ref _console) is null)
         {
             PendingGodot.Enqueue((level, line));
+        }
+        else
+        {
+            ToGodot(level, line); // the console copy's thread takes it (no Godot call here)
         }
     }
 
@@ -193,7 +202,10 @@ public static class Log
     /// <summary>M6 16 Eperf2: the time the game thread has spent in <see cref="Write"/> so far (the format, the file write, the console print), in <see cref="System.Diagnostics.Stopwatch"/> ticks. Read on the game thread.</summary>
     public static long MainThreadWriteTicks => _mainThreadWriteTicks;
 
-    /// <summary>M6 16 Eperf2: the part of <see cref="MainThreadWriteTicks"/> spent in the console print (Godot's output; a launcher may have pointed it at a file). The rest is the format and lifestone.log's write.</summary>
+    /// <summary>
+    /// M6 16 Eperf2: the part of <see cref="MainThreadWriteTicks"/> spent on the console copy: since the thinking thread's change (docs/thinking-thread.md) the hand-over to the console copy's own thread, and an error's push
+    /// (Godot's output; a launcher may have pointed it at a file). The rest is the format and lifestone.log's write.
+    /// </summary>
     public static long MainThreadPrintTicks => _mainThreadPrintTicks;
 
     /// <summary>Prints queued worker-thread entries to Godot's output and flushes the file. Main thread, once per frame.</summary>
@@ -209,6 +221,11 @@ public static class Log
     public static void Shutdown()
     {
         FlushToGodot();
+        if (Interlocked.Exchange(ref _console, null) is { } console && !console.Close(TimeSpan.FromSeconds(2)))
+        {
+            GD.PushWarning("[log] the console copy was still printing at shutdown; the rest of its lines are in lifestone.log only");
+        }
+
         Lifestone.Game.Diagnostics.GodotErrorLogger.Uninstall();
         lock (FileLock)
         {
@@ -399,7 +416,15 @@ public static class Log
         }
         else if (Copies != Lifestone.Client.Diagnostics.LogCopies.File)
         {
-            GD.Print(line); // --log-copies=file: lifestone.log only (Godot's godot.log gets this line only with --log-copies=all)
+            // --log-copies=file: lifestone.log only (Godot's godot.log gets this line only with --log-copies=all). The print is the console copy's thread's: it never holds the frame (docs/thinking-thread.md).
+            if (Volatile.Read(ref _console) is { } console)
+            {
+                console.Offer(line);
+            }
+            else
+            {
+                GD.Print(line);
+            }
         }
     }
 }

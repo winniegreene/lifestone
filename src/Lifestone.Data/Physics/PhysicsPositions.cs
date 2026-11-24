@@ -20,8 +20,19 @@ public static class PhysicsPositions
     /// Retail <c>Position::get_offset</c> (11.4186 0x00509F60, 11.6096 0x0050AA30): the vector from
     /// <paramref name="from"/>'s origin to <paramref name="to"/>'s, in <paramref name="from"/>'s landblock space.
     /// </summary>
-    public static Vector3 GetOffset(this in CellFrame from, in CellFrame to) =>
-        LandDefs.GetBlockOffset(from.CellId, to.CellId) + to.Frame.Origin - from.Frame.Origin;
+    /// <remarks>
+    /// The client adds the block offset to the target's origin, keeps the x sum on the x87 stack while it stores the y
+    /// and z sums as floats, then subtracts (0x0050AA4D to 0x0050AA80). Within one landblock the offset is zero and the
+    /// order changes nothing.
+    /// </remarks>
+    public static Vector3 GetOffset(this in CellFrame from, in CellFrame to)
+    {
+        var block = LandDefs.GetBlockOffset(from.CellId, to.CellId);
+        return new Vector3(
+            (float)(((double)block.X + to.Frame.Origin.X) - from.Frame.Origin.X),
+            (block.Y + to.Frame.Origin.Y) - from.Frame.Origin.Y,
+            (block.Z + to.Frame.Origin.Z) - from.Frame.Origin.Z);
+    }
 
     /// <summary>
     /// The length of <see cref="GetOffset"/> (retail <c>Position::distance</c>, 11.4186 0x005A94B0, 11.6096 0x005AA560).
@@ -33,20 +44,20 @@ public static class PhysicsPositions
     /// <paramref name="point"/>, local to <paramref name="from"/>'s frame, in <paramref name="to"/>'s landblock space.
     /// </summary>
     public static Vector3 LocalToGlobal(this in CellFrame to, in CellFrame from, Vector3 point) =>
-        LandDefs.GetBlockOffset(to.CellId, from.CellId) + from.Frame.LocalToGlobal(point);
+        LandDefs.GetBlockOffset(to.CellId, from.CellId) + from.Frame.LocalToGlobalPositionOrder(point);
 
     /// <summary>
     /// Retail <c>Position::localtolocal(to, from, point)</c> (11.4186 0x004527F0, 11.6096 0x00452830):
     /// <paramref name="point"/>, local to <paramref name="from"/>'s frame, in <paramref name="to"/>'s frame.
     /// </summary>
     public static Vector3 LocalToLocal(this in CellFrame to, in CellFrame from, Vector3 point) =>
-        to.Frame.GlobalToLocal(LandDefs.GetBlockOffset(to.CellId, from.CellId) + from.Frame.LocalToGlobal(point));
+        to.Frame.GlobalToLocal(LandDefs.GetBlockOffset(to.CellId, from.CellId) + from.Frame.LocalToGlobalPositionOrder(point));
 
     /// <summary>
     /// Retail <c>Frame::globaltolocal</c> (11.4186 0x00452680, 11.6096 0x004526C0): a point of the parent space in the
     /// frame's local space (the inverse of <see cref="AcFrame.LocalToGlobal"/>).
     /// </summary>
-    public static Vector3 GlobalToLocal(this in AcFrame frame, Vector3 point) => frame.GlobalToLocalVec(point - frame.Origin);
+    public static Vector3 GlobalToLocal(this in AcFrame frame, Vector3 point) => frame.GlobalToLocal(point);
 
     /// <summary>The same position with its origin moved by <paramref name="offset"/> (retail <c>Position::add_offset</c>).</summary>
     public static CellFrame AddOffset(this in CellFrame position, Vector3 offset) =>

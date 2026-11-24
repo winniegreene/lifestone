@@ -227,6 +227,68 @@ public sealed partial class AutopilotScenario
         return true;
     }
 
+    // ------------------------------------------------------------------------------------------------ the fight-back's loot
+
+    private KeeperBack? _keeperLootRead; // the fight-back whose loot was decided (one line a fight-back)
+    private bool _keeperLootHeldAsked; // and the hold was asked for it
+
+    /// <summary>Lifestone's own switch for <see cref="KeeperLootFrame"/>'s rule, so a test can show the fault it closes (true: a fight-back on her own ground loots; false: every fight-back holds the loot, as before it).</summary>
+    internal bool FightBackLootsOnGround { get; set; } = true;
+
+    /// <summary>
+    /// True when the state a fight-back stands in for runs where she stands: the buff state (a pass in the ground) and the upkeep (its buff, or the heal in place). The travel and the trip take her to or from the ground, and the death
+    /// station walks to her corpse: a fight that stands in for one of those opens no corpse (M6 14 recall unblock, <c>m6-loot-hold</c>).
+    /// </summary>
+    /// <param name="state">The state the fight-back stands in for.</param>
+    internal static bool StaysWhereSheStands(AutopilotState state) => state is AutopilotState.Buff or AutopilotState.Upkeep;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-fightback-loot</c>; live run 11, 2026-11-21 14:55:12 to 15:29:30 UTC, <c>cache/m6/sprint/run11/step3-levelup.log</c>): in the Tusker Barracks a Tusker Guard attacked as a buff state began, and the
+    /// keeper's fight-back held the loot for 436 s and then, after a second attack at 15:02:31, for 1,582.8 s more: 137 kills and no corpse opened, two Guard Tusk carriers among them. The hold (M6 14, live 2026-11-14 17:27:42) was
+    /// written for a recall's recovery that fought back on the travel state, and it fired for every fight-back. Now, each frame of a fight-back whose loot is not held:
+    /// <list type="bullet">
+    /// <item>Check before: the state it stands in for runs where she stands (<see cref="StaysWhereSheStands"/>), and her live position is on the rung's ground (<see cref="Classify"/>: the ground's own landblocks and cells). Then the
+    /// fight loots as it always does, said once a fight-back.</item>
+    /// <item>Otherwise (the state takes her away, or she has stepped off the ground's cells), act: the loot is held, as before, by name. Check after: the fight reads the hold back (a fight with no loot of its own holds none).</item>
+    /// </list>
+    /// </summary>
+    private void KeeperLootFrame(IGameSessionView session, IStoppableFight fight, KeeperBack back)
+    {
+        if (_keeperLootHeldAsked && ReferenceEquals(_keeperLootRead, back))
+        {
+            return; // asked once for this fight-back (a fight with no loot of its own never reads it held)
+        }
+
+        var state = StateName(back.State);
+        var place = Classify(session.State, _ground);
+        var stays = FightBackLootsOnGround && StaysWhereSheStands(back.State);
+        if (stays && place == AutopilotPlace.Ground)
+        {
+            if (!ReferenceEquals(_keeperLootRead, back))
+            {
+                (_keeperLootRead, _keeperLootHeldAsked) = (back, false);
+                _log.Info(LogCategory, $"autopilot keeper: loot: check before: the fight-back stands in for the {state} state, which runs where she stands, and she stands on {_ground.Name} ({Cell(session)}): the fight loots as it always does (m6-fightback-loot)");
+            }
+
+            return;
+        }
+
+        var why = !stays
+            ? $"the fight stands in for the {state} state (a keeper's fight-back, M6 7 BD)"
+            : $"the fight stands in for the {state} state and she stands off {_ground.Name} ({Cell(session)}, {place.ToString().ToLowerInvariant()}; a keeper's fight-back, M6 7 BD)";
+        _log.Info(LogCategory, $"autopilot keeper: loot: check before: {why}: the loot is held (m6-loot-hold, m6-fightback-loot)");
+        fight.HoldLoot(why);
+        (_keeperLootRead, _keeperLootHeldAsked) = (back, true);
+        if (fight.LootHeld is { } held)
+        {
+            _log.Info(LogCategory, $"autopilot keeper: loot: check after: the fight's loot is held: {held}");
+        }
+        else if (fight is FightScenario)
+        {
+            _log.Warn(LogCategory, $"autopilot keeper: loot: check after: the fight's loot is not held after the ask ({why}) (m6-fightback-loot)");
+        }
+    }
+
     /// <summary>The state the fight stood in for runs again from its start (<see cref="KeeperBack"/>).</summary>
     private ScenarioStatus KeeperResume() => _keeperBack is { } back ? KeeperResume(back) : EnterKnown("the keeper's fight-back is over and no state waits");
 
@@ -284,12 +346,14 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// M6 7 BD: true while a logistics trip asked in the fight waits for the lull: a hostile is in reach, and a trip never leaves a fight with attackers on her (the live death began with a trip asked with tuskers on her). The wait is logged once. The check repeats with the counters'.
+    /// M6 7 BD: true while a logistics trip asked in the fight waits for the lull: a creature hit her within <see cref="HostileWatch.AttackQuietSeconds"/>, and a trip never leaves a fight with attackers on her (the live death began with
+    /// a trip asked with tuskers on her). A creature that only stands in reach does not hold it: sprint 20 held a trip 3 min for a tusker she could not hit that never attacked (docs/autopilot-rules.md, "A lull means no hits").
+    /// The wait is logged once. The check repeats with the counters'.
     /// </summary>
     /// <param name="what">The trip, for the line.</param>
     private bool TripWaitsForLull(string what)
     {
-        if (_hostiles is not { } watch || !watch.InReach(_clock, out var hostile))
+        if (_hostiles is not { } watch || !watch.AttackedWithin(_clock, out var hostile))
         {
             _tripLullLogged = false;
             return false;
@@ -373,7 +437,7 @@ public sealed partial class AutopilotScenario
         }
 
         self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max);
-        cost = Math.Max(GearCasts.ManaCeiling(info, self.Inventory.Equipped.Count), (uint)Math.Ceiling(RecallHomeStation.MinManaPercent * max / 100));
+        cost = ManaWayOut.RecallNeed(info, max);
         return true;
     }
 

@@ -96,7 +96,7 @@ public sealed class LockpickBuyStation(bool back = true) : IStation
                 }
 
                 var reached = false;
-                foreach (var h in Meet(merchant, TravelPurpose.Vendor, ShopLeg.UnseenVendorReachMetres, ShopLeg.UnseenVendorReachMetres + 1, ok => reached = ok)) { yield return h; }
+                foreach (var h in Meet(merchant, TravelPurpose.Vendor, ShopLeg.UnseenVendorReachMetres, ShopLeg.UnseenVendorReachMetres + 1, g => reached = g != 0)) { yield return h; }
 
                 if (!reached)
                 {

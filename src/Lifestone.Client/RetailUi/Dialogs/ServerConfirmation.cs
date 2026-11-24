@@ -21,8 +21,9 @@ namespace Lifestone.Client.RetailUi.Dialogs;
 /// <see cref="UiRetailGlitches.ConfirmationSingleSlot"/> (<c>--retail-confirm-slot</c>) restores retail's drop (the stale slot is not reproduced; the dropped question times out at the server).
 /// </para>
 /// <para>
-/// <b>Not built.</b> Types 1 (swear allegiance) and 4 (fellowship) go to the allegiance and fellowship windows in retail (<c>CM_Allegiance::SendNotice_SwearAllegianceRequest</c>, <c>CM_Fellowship::
-/// SendNotice_FellowshipRequest</c>), which Lifestone has not built: they get the same Yes/No dialog with the server's text (<c>TODO(g6-confirm-social)</c>, logged once). The 30 s countdown the server
+/// <b>Claimed types.</b> Types 1 (swear allegiance) and 4 (fellowship) go to the allegiance and fellowship windows in retail (<c>CM_Allegiance::SendNotice_SwearAllegianceRequest</c>, <c>CM_Fellowship::
+/// SendNotice_FellowshipRequest</c>). A window that shows them claims its type (<see cref="ClaimType"/>; the allegiance tab claims type 1, the fellowship tab type 4); until then, or with no such window,
+/// they get the same Yes/No dialog with the server's text (<c>TODO(g6-confirm-social)</c>, logged once per unclaimed type). The 30 s countdown the server
 /// runs is not shown (retail's dialog has none either).
 /// </para>
 /// </summary>
@@ -37,6 +38,7 @@ public sealed class ServerConfirmation : IDisposable
     private readonly IDisposable _requested;
     private readonly IDisposable _closed;
     private readonly bool _retailSingleSlot;
+    private readonly Dictionary<uint, string> _claimed = [];
 
     /// <summary>
     /// The dialogs for <paramref name="session"/>'s questions; shows the ones already open. <paramref name="retailSingleSlot"/> overrides the services' <see cref="UiRetailGlitches.ConfirmationSingleSlot"/>
@@ -71,6 +73,43 @@ public sealed class ServerConfirmation : IDisposable
 
     /// <summary>The text a question shows (<see cref="ContinueSuffix"/> added for the types that retail adds it to).</summary>
     public static string TextOf(uint type, string text) => type is 2 or 3 or 5 or 6 ? text + ContinueSuffix : text;
+
+    // A window that shows a type in its own dialog claims it.
+
+    /// <summary>The window that claimed <paramref name="type"/>, or null when this dialog shows it.</summary>
+    public string? ClaimedBy(uint type) => _claimed.TryGetValue(type, out var window) ? window : null;
+
+    /// <summary>
+    /// A window claims the questions of <paramref name="type"/> (retail routes type 1 to <c>gmAllegianceUI</c> and type 4 to <c>gmFellowshipUI</c>, <c>ClientUISystem::Handle_Character__ConfirmationRequest</c>
+    /// 11.6096 0x00564E40): this class no longer shows them, withdraws an open dialog of the type (closed with no answer), and returns the type's open questions for the claimant to show in its own dialog.
+    /// </summary>
+    /// <param name="type">The confirmation type.</param>
+    /// <param name="window">The claimant's class name, for the log.</param>
+    public IReadOnlyList<(uint Context, string Text)> ClaimType(uint type, string window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (_claimed.TryAdd(type, window))
+        {
+            _manager.Services.Log.Info("retailui", $"the server's questions of type {type} are {window}'s; the gameplay Yes/No dialog no longer shows them");
+        }
+        else
+        {
+            _claimed[type] = window;
+        }
+
+        foreach (var shown in _shown.Where(s => s.Type == type).ToList())
+        {
+            shown.Withdrawn = true;
+            _shown.Remove(shown);
+            _manager.Dialogs.CloseDialog(shown.Dialog);
+            _manager.Services.Log.Info("retailui", $"the server's question (type {type}, context {shown.Context}) moves to {window}; its Yes/No dialog closes with no answer");
+        }
+
+        return [.. _session.State.PendingConfirmations.Where(q => q.Type == type).Select(static q => (q.Context, q.Text))];
+    }
+
+    /// <summary>The types a window claimed (<see cref="ClaimType"/>).</summary>
+    public IReadOnlyCollection<uint> ClaimedTypes => _claimed.Keys;
 
     /// <inheritdoc/>
     public void Dispose()
@@ -119,9 +158,9 @@ public sealed class ServerConfirmation : IDisposable
     private void Show(uint type, uint context, string text)
     {
         var log = _manager.Services.Log;
-        if (_shown.Exists(s => s.Type == type && s.Context == context))
+        if (_claimed.ContainsKey(type) || _shown.Exists(s => s.Type == type && s.Context == context))
         {
-            return;
+            return; // a claimed type is its window's (ClaimType)
         }
 
         if (_retailSingleSlot && _shown.Count > 0)
@@ -132,10 +171,11 @@ public sealed class ServerConfirmation : IDisposable
 
         if (type is 1 or 4)
         {
+            // Only an unclaimed social type reaches here (the allegiance tab claims type 1; the fellowship tab, type 4).
             _manager.LogOnce(
-                "confirmation:social",
+                "confirmation:social:" + type,
                 LogSeverity.Warning,
-                "TODO(g6-confirm-social): retail shows allegiance (type 1) and fellowship (type 4) requests in their own windows; Lifestone shows the same Yes/No dialog as the other types");
+                $"TODO(g6-confirm-social): retail shows {(type == 1 ? "allegiance (type 1)" : "fellowship (type 4)")} requests in their own window, which has not claimed them here; Lifestone shows the same Yes/No dialog as the other types");
         }
 
         var shown = new Shown(type, context);

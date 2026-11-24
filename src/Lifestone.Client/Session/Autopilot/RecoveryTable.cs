@@ -294,15 +294,31 @@ public sealed class RecoveryFixRun
 
             // The pack rules (M5 7 D139 d): an empty mana stone beyond the keep is loot, the one thing the run may shed away from a vendor (dropped, as where no vendor buys stones); nothing else is shed here.
             var stones = new List<HeldStone>();
+            var keeps = Quartermaster.OrderKeeps.For(state);
+            var pins = Quartermaster.Wardrobe.For(state);
+            var kept = new SortedDictionary<string, int>(StringComparer.Ordinal);
             foreach (var item in PackLayout.Items(state))
             {
-                if ((item.ItemType & PackRules.ManaStoneType) != 0 && session.TryGetAppraisal(item.Guid, out var a))
+                if ((item.ItemType & PackRules.ManaStoneType) == 0 || !session.TryGetAppraisal(item.Guid, out var a))
                 {
-                    stones.Add(new HeldStone(item.Guid, item.Name, a.ItemMana, a.Float(ItemEfficiencyFloat) ?? ItemManaKeeper.EfficiencyByWcid.GetValueOrDefault(item.Wcid)));
+                    continue;
                 }
+
+                if ((pins.IsPinned(item.Guid) ? string.Create(CultureInfo.InvariantCulture, $"pin 0x{item.Guid:X8}") : keeps.ReasonOf(item.Wcid)) is { } keep)
+                {
+                    kept[keep] = kept.GetValueOrDefault(keep) + 1; // docs/instructions.md section 4, "Pins and keeps": a kept weenie or a pinned piece is never dropped for room
+                    continue;
+                }
+
+                stones.Add(new HeldStone(item.Guid, item.Name, a.ItemMana, a.Float(ItemEfficiencyFloat) ?? ItemManaKeeper.EfficiencyByWcid.GetValueOrDefault(item.Wcid)));
             }
 
             var shed = ItemManaKeeper.Shed(stones, _ => false, out var keepWhy);
+            if (kept.Count > 0)
+            {
+                keepWhy += string.Create(CultureInfo.InvariantCulture, $"; {kept.Values.Sum()} stone(s) a standing keep or pin names are never shed ({string.Join("; ", kept.Keys)})");
+            }
+
             if (shed.Count == 0)
             {
                 return Fail("nothing can be shed by the pack rules (" + keepWhy + "; an empty mana stone beyond the keep is the only thing shed away from a vendor)");

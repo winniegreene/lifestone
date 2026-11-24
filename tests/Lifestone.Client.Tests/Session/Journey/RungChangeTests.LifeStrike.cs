@@ -1,12 +1,17 @@
+using System.Numerics;
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.Magic;
+using Lifestone.Data.World;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
@@ -342,6 +347,66 @@ public sealed partial class RungChangeTests
         Assert.Empty(t.Lines("no cast at it in"));
         Assert.Empty(t.Lines("still attacks after"));
         Assert.Contains("use:" + BurrowEntry.Guid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture), t.Events);
+    }
+
+    /// <summary>
+    /// The line's verdict belongs to the line it was read on. The Zefir attacks from 38.9 m (her bolts reach 68.2 m, Harm Other VI 33 m), the shot check calls the line blocked and no spot round her has one: the bolt is given up, no
+    /// Harm Other reaches it, and she runs past it. It closes to 2.4 m and bites, the line from there is clear, and the pick is the bolt. Live sprint 20 13:47:13 to 13:48:26 UTC: a Tusker Guard 0x80005484 blocked 9.7 m out at
+    /// 65.8 m kept the verdict, and at 2.4 m took seven Heart Rends of 59.3 expected of its 400 health each where her bolt's kill time was 3.6 s (the aggro line at 13:47:10).
+    /// </summary>
+    [Fact]
+    public void A_line_given_up_far_off_is_read_again_when_the_creature_closes_and_the_pick_is_the_bolt()
+    {
+        var t = HoveringZefirRig(68.2f, (rig, _, target) => rig.Kill(target));
+        var shots = new LineShots();
+        t.R.Api.UseShots(shots);
+        var bit = false;
+
+        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(Burrow), maxSeconds: 600, each: () =>
+        {
+            if (!bit && t.Lines("fight-back 1 on the run leg: done: ").Count > 0)
+            {
+                bit = true;
+                shots.Clear = true; // the line from 2.4 m
+                t.DrawAt(HoveringZefir, 2.4f);
+                t.Hit("Kilif Zefir", 5, 0x4);
+            }
+        });
+
+        var trace = string.Join(" || ", t.Lines("fight-back").Concat(t.Lines("run past")).Take(24));
+        Assert.True(status == ScenarioStatus.Succeeded, trace);
+        Assert.True(bit, trace);
+        Assert.Single(t.Lines("fight-back: no clear line to 'Kilif Zefir' 0x8000802D (a hill) and no spot round her has one"));
+        var passed = Assert.Single(t.Lines("fight-back: 'Kilif Zefir' 0x8000802D: her bolt has no line from here and no life spell answers it"));
+        Assert.Contains("Harm Other VI reaches 33 m, the target stands 38.9 m off", passed, StringComparison.Ordinal);
+        Assert.Contains("it is fought again only if it attacks her from within 33 m", passed, StringComparison.Ordinal);
+        Assert.Single(t.Lines("fight-back: 'Kilif Zefir' 0x8000802D was left "));
+        Assert.Empty(t.Lines("Life Magic at 'Kilif Zefir'"));
+        Assert.DoesNotContain($"cast:{HarmOtherVI}@8000802D", t.Events);
+        Assert.True(t.Events.Count(e => e.EndsWith("@8000802D", StringComparison.Ordinal)) == 1, string.Join(" ", t.Events)); // one bolt, from 2.4 m
+        Assert.Single(t.Lines("fight-back: 'Kilif Zefir' 0x8000802D is dead"));
+        Assert.Contains(" fail=none ", run.VerdictFields(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The shot check blocked until <see cref="Clear"/>; every spot round her is on the ground and none has a line.</summary>
+    private sealed class LineShots : IShotCheck
+    {
+        public bool Clear { get; set; }
+
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) => Clear ? new(ShotAnswer.Clear, "open air") : new(ShotAnswer.Blocked, "a hill");
+
+        public IReachWorld? ReachWorld(IGameSessionView session) => new NoLine();
+
+        public CellFrame? GroundAt(in CellFrame near, Vector2 offset) => new CellFrame(near.CellId, near.Frame with { Origin = near.Frame.Origin + new Vector3(offset, 0) });
+
+        private sealed class NoLine : IReachWorld
+        {
+            public ShotBody Player => default;
+
+            public bool Clear(in CellFrame caster, in CellFrame target, uint wcid) => false;
+
+            public bool Chases(in CellFrame from, in CellFrame to, uint wcid) => true;
+        }
     }
 
     [Fact]

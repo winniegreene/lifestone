@@ -1,0 +1,251 @@
+# Dungeon maps
+
+An M7 head start, built offline beside M6's live climb on branch `m7/maps`. The live bot reads none of its files; its two pack rules are shared with the live fight ("Open" below), and the rest of the wiring is listed there.
+
+One converter turns every dungeon of the world into a file the bot can read, a picture of it, and its best places to fight from, ranked for a character. No dungeon is analysed by hand.
+
+Everything it writes is derived from the retail dats and the pinned world SQL on the machine that runs it. It lives in `cache/dungeons/<run>/` and is never committed or published.
+
+## Running it
+
+```powershell
+# From a checkout, with the .NET environment of CLAUDE.md set, at BelowNormal beside a live run
+dotnet build src\Lifestone.WorldWalk\Lifestone.WorldWalk.csproj -c Release --disable-build-servers -o cache\dungeons-bin
+dotnet cache\dungeons-bin\Lifestone.WorldWalk.dll maps --out=cache\dungeons\<run> --world-sql=<main checkout>\server\runtime\downloads\ace-world-v0.9.296\ACE-World-Database-v0.9.296.sql.zip --dat-dir=<main checkout>\client --ignore-climb=on
+dotnet build tools\fight-sim\Lifestone.FightSim.csproj -c Release --disable-build-servers -o cache\fight-sim-bin
+dotnet cache\fight-sim-bin\Lifestone.FightSim.dll kills --her <name> --wcid-list cache\dungeons\<run>\wcids.txt --kills-file cache\dungeons\kills-<name>.json
+dotnet cache\dungeons-bin\Lifestone.WorldWalk.dll spots --out=cache\dungeons\<run> --kills=cache\dungeons\kills-<name>.json
+dotnet cache\fight-sim-bin\Lifestone.FightSim.dll packs --her <name> --pack-list cache\dungeons\<run>\packs.txt --packs-file cache\dungeons\packs-<name>.json
+dotnet cache\dungeons-bin\Lifestone.WorldWalk.dll spots --out=cache\dungeons\<run> --kills=cache\dungeons\kills-<name>.json --packs=cache\dungeons\packs-<name>.json
+```
+
+`tools\dungeon-fit.ps1` ([dungeon-fit.md](dungeon-fit.md)) runs these steps for one character's sheet, or a what-if
+sheet, and caches each one:
+- the packs are judged with her heals by default;
+- `spots --spots-out=DIR` writes the ranking to the character's own folder and leaves the maps run as it is;
+- a `quests` list in the kills file opens the quest-gated portals she holds.
+
+The steps:
+
+1. **`maps`** (world walk verb, Light mode) converts every dungeon:
+   - it splits the world into dungeons;
+   - it writes `<key>.json` and, for a dungeon with spawns, `<key>.svg`;
+   - it writes `index.json` (the catalogue) and `wcids.txt` (every creature kind placed).
+
+   `--landblocks=0105,5748` limits it to the dungeons arriving in those landblocks. A stopped run resumes by key.
+2. **`fight-sim kills`** gives her numbers against each kind:
+   - the rank's own evaluation: her fastest bolt, seconds a kill, death chance with one to six at once;
+   - the experience a kill gives her;
+   - her cast range with that bolt, and the bolt's speed;
+   - her mana and health a kill, and her recovery on it (heals, regeneration, the stamina-to-mana dance);
+   - the kind's death animation;
+   - her Run and Jump skills.
+
+   The options are named apart from `--out`, which `tools\fight-sim.ps1` cannot pass, so call the built tool directly.
+3. **`spots`** ranks every map of the folder for her:
+   - it writes each map back with its best spots, and draws its picture again;
+   - it writes `spots.json`: every dungeon by its best spot's experience an hour, the ones whose ways in let her through first.
+
+   It writes `packs.txt`: every pack her one-kind numbers do not cover (more than one kind, or more of one kind than six), each judged first, so one pass names them all.
+
+   Run it again whenever her numbers change. No conversion is needed.
+4. **`fight-sim packs`** fights each pack of `packs.txt` the packs file does not hold yet (`Commands.MixedDeathChance`), added to the packs file.
+5. **`spots --packs`** ranks again, with each pack's own verdict. Steps 4 and 5 repeat until `packs.txt` names no pack the file lacks.
+
+On this machine (2026-11-19, pinned SQL v0.9.296), the whole world converts in 2.7 minutes, the pits' 20,251 runs included:
+
+| Measure | Count |
+|---|---|
+| dungeons | 832 (121 of more than one part) |
+| written | 829 |
+| failed | 3 (`TODO(maps-missing-arrival)`, below) |
+| with spawns | 719 |
+| spawn slots | 62,419; 25 stand in a reached cell other than their own (`stands_in`) |
+| rooms | 259,128 |
+| pit crossings measured | 5,196 directions: 1,200 jumps that land, 2,846 walked across, 1,150 no crossing (1,005 runs stopped at a slant or by something in the way, 119 with no run-up, 26 jumps that miss) |
+| pits kept | 1,944, both ways crossed: in the maps, 616 jump ways and 1,828 ways walked across |
+| drops found | 4,779 ways |
+| fight-spot candidates | 148,797, in 714 dungeons |
+| creature kinds placed | 2,577 |
+| pressure plates | 862 in 115 parts: 827 doorways closed by their walls, 365 standing jumps over them, 2,765 legs in rooms walked round them (1,874 of them with no way round) |
+| disk | 750 MB |
+
+`kills` takes about a second a kind.
+
+Ranked for `BSD Mage` at level 127 as last saved (the same day):
+
+| Measure | Count |
+|---|---|
+| dungeons ranked | 829, none failed, 20 s a pass, 4 passes |
+| with a spot that pays | 452 (393 before packs were the slots that reach her) |
+| of them, ways in that let her through (level and quest gates) | 360 (320 before) |
+| creature kinds read | 2,577; 565 cannot be attacked, 28 of those attack anyway |
+| packs fought by the simulator | 43,882; the last pass named 3 new |
+| best spots whose walk in goes round a pack she does not survive | 119 of 4,081 |
+| the packs' fight time | 2.4 h for the last 25,841 |
+
+Against the 17 hand-finished dungeon profiles (16 grounds, the den by both entries), the run holds every hand room and slot. The only hand rooms that are not map rooms are the Holtburg Redoubt's four gallery cells (its profile's `galleries`: their walkway floor belongs to the rooms below). Every ground has best spots. None stands in a hand no-go cell. The den's 4 of 10 hit kinds its hand file avoids, and the Burrow's 6 of 10 stand in its keep-out cells; both hand files were set for a lower level. Her walks in, routed by the spawns, cross a hand no-go cell for 3 of each den's 10 (0x01050244, a Virindi outlier's cell whose pack she survives) and for one in the Abode (the exit portal's room, passed 7.5 m from the portal).
+
+## What a dungeon is
+
+The dats file rooms by landblock, but a landblock is not a dungeon:
+
+- No doorway in the dats joins one landblock's rooms to another's. That holds in all 3,409 landblocks with rooms (the world walk's rooms run).
+- Many landblocks hold separate groups of rooms.
+
+`DungeonSplit` therefore starts from where portals put a player:
+
+1. Every portal destination in a room (an EnvCell, `LandDefs.IsEnvCell`) starts a part. A part is reached over the room graph's ways, the pits the converter finds, and the drops it finds by the body's physics. Ways need not run both ways (a drop), so two destinations whose reaches meet make one part. A part is the cells it reaches over the room graph's own ways (`RoomGraph.Edges`), joined with every other destination those cells hold.
+2. A part whose every portal in comes from inside one other part belongs to that part's dungeon. Every other part starts a dungeon of its own.
+3. The key is the entry name's slug and the arrival's landblock (`tusker-burrow-5748`).
+
+## The file
+
+`DungeonMap`, JSON version 3 (`DungeonMapJson`), snake_case, points as `[x, y, z]` to the millimetre, landblock-local:
+
+| Section | What it holds | From |
+|---|---|---|
+| `header` | key, name, version, arrival cell and point, doorway lean, world SQL, who the spots were ranked for | the split, the ranking |
+| `best_spots` | up to ten, one a room, best first: cell, point, the slots she hits, the slots that notice her, whether she survives, XP an hour, a reason, her walk in (its rooms and metres) | `SpotRanking` |
+| `parts`, `storeys`, `rooms` | each room's floors, area, middle, standing place, visible cells, ledge | `DungeonMapBuilder.Layout`, `RoomStanding` |
+| `ways`, `closed` | every way between the reached cells, rooms or the floorless cells a way passes through (doorway, floor crossing, stair, paired door, static run, jump, drop, standing jump over a plate), with its points, length, opening width and the slots that notice her where it puts her; every portal the graph does not walk, with the cause (a plate's among them) | `RoomGraph.Edges`, `RoomGraph.ClosedCause`, `CellRoutePlanner.OpeningWidth`, `SpotFacts` |
+| `entries`, `exits`, `inner` | the portals in (with level gate and quest), out, and between parts (with the slots that notice her where an inner one puts her); `arrival_wakes`, those where the arrival puts her | `MapWorld`, `SpotFacts` |
+| `generators`, `slots` | each generator's delay, tick and cap (MaxGeneratedObjects); each slot's kind, level, point, own delay, Probability, and the slots it alerts | `GroundDraft.World` (with points), `SpotFacts` |
+| `candidates` | the places a fight could be stood at, with their facts, the longest jump on the walk in and the packs that walk meets | `SpotFacts` |
+| `objects` | doors, levers, pressure plates and hot spots, with their links, Setup and scale | `MapWorld.ObjectsIn` |
+| `notes` | what the draft could not settle, each a named TODO | `GroundDraft.World` |
+
+## The rules it applies
+
+Each rule is ACE @95ef426d's, cited by file under `Source/ACE.Server`, or the client's own physics; the converter's own settings are named in the code as such.
+
+- **Pits.** A floorless cell between two rooms whose doorways onto it stand at one height is a pit a running jump crosses (`PitFinder`): brinks at the doorways' sills, the gap brink to brink, the run-up and landing laid as the Tusker Abode's hand-measured jump lays them. A jump whose line a body-wide sphere cannot sweep at 1 m over the sill is none.
+
+  Each pit's need is measured by the runner's own jump, both ways (`RoomJumps`):
+  - a body lined up at the run-up (Run 103, the Abode measurement's) runs for the brink;
+  - the edge slide holds it there, and it lets go with a full bar;
+  - the jump lands when the body comes to rest on the far floor, past its brink.
+
+  The run-up is 4 m back, then 2.5, 1.5 and 0.8 m where no body stands that far back or its run stops short; the jump's speed is the run's state, not its length. The run-up that worked is the pit's, for the runner to line up at. The Jump skill rises from just short of the gap in 0.25 m flights until a jump lands, then narrows to one skill point. The need is that shortest landing flight on level ground plus the Abode's 0.69 m margin, the longer of the two ways. A pit that does not land both ways is no jump.
+
+  A body that runs on past the brink without leaving the ground and reaches the far floor walks across. The cell is floorless only to the room graph, because its floor belongs to another cell (a walkway, a bridge, a rim round a shaft). Such a crossing is kept with need 0.
+
+  On the Abode the shortest landing is 9.78 m both ways, between the hand runner's miss at 9.70 m (Jump 120) and its landing at 10.06 m (Jump 130), so the need is 10.47 m. Its lower level's 4-doorway shaft is jumped straight across (9.78 m and 10.06 m) and walked corner to corner, round its rim.
+- **Where a creature stands.** A creature's row can name the cell that holds its floor's polygons while a body on that floor is in the cell above, or a pit's cell whose lip it stands on. Such a slot keeps its cell, and records the reached cell it stands in (`stands_in`): where the client's physics places a body at its point, at its height, else the room whose lip it stands on. Examples are the Holtburg Redoubt's walkway Skulker (in 0x01630178, standing in 0x0163019A) and the Tusker Holding's Rampager on the pit's east lip (standing in 0x5B4802B9).
+- **Drops.** A body stepped past a doorway the graph does not walk falls under the client's own gravity (`RoomDrops`); where it rests, lower by more than a step, is a way one way only. Landings farther out count when a body walking off at walk speed (3.12 m/s) carries that far during the fall. On the Abode the east brink drops 18 m to the shaft's floor and 12 m to the bridge level that holds the exit.
+- **Kept clear.** A spot keeps clear of a portal by the walks' own clearance (`PortalKeepOff.ClearanceMetres`, 3.14 m), and of a pressure plate or a hot spot by its Setup's footprint and her body's radius (`PlateKeepOff`).
+- **Pressure plates.** A plate fires its trap on the server's sweep of her body (`PressurePlate.OnCollideObject`, PressurePlate.cs:52-94), so the ways are the runner's plan's with each plate a wall (`RoomGraph.PlateList`, `PlateKeepOff`: its Setup's footprint, her radius and her stop at her run).
+  - A doorway takes the plan's first crossing no wall meets, or the first beside it. A doorway whose every crossing meets one is closed (cause `wall`), and so is such a paired door.
+  - The plates' standing jumps (`PlateJumps.Derive`: the arc under the rooms' ceilings) are ways of their own (`plate-jump`), each with the flight it needs.
+  - The walls and the jumps are worked out for one body: Run 103, the pits' trial run, and Jump 178, the climber at level 47 with the buff bot's level VII set that proved the Tusker Holding's jumps (`DungeonMapBuilder.PlateBodyRunSkill`, `PlateBodyJumpSkill`).
+  - A leg inside a room that a straight step would take through a wall is the plan's own walk round it (`RoomGraph.RoomLegMetres`), or no walk when every way round meets one; the map lists those legs (`legs`).
+  - A plate's shape is the one ACE collides her with, read by the live walls' own reader (`PlateKeepOff.ShapeOf`): its Setup's (the world SQL's `weenie_properties_d_i_d` type 1) physics BSP when the Setup has one, else its spheres (`PhysicsObj.FindObjCollisions`, PhysicsObj.cs:412-447), at the plate's scale. For the Tusker Holding's Tusker's Friend (weenie 22719, Setup 0x02000450) that is a flat box 2.258 m square and 7 cm high: footprint 1.596 m (its half-diagonal, whatever the plate's heading), top 0.08 m. The Setup's 1.125 m sphere is never tested. The spots keep clear of the same shape (`DatSpotWorld.FootprintOf`).
+  - A hot spot is no wall: it hurts while she stands in it (`TODO(maps-hotspot-ways)`).
+- **A clear line.**
+  - The slot is within the cast range's cap: `FightScenario.MaxRange`, ACE's `MaxRadarRange_Outdoors`, which `Player.VerifySpellRange` (WorldObjects/Player_Magic.cs:481-506) applies indoors too.
+  - Each cell lists the other as visible, in either direction.
+  - A bolt swept from ACE's launch point flies clear (`PhysicsShotCheck.Sweep`; `CalculatePreOffset`, WorldObject_Magic.cs:1528-1600), using the widest of the bolts the fight casts.
+- **Noticed.** A creature notices her standing there (`Player.CheckMonsters`, WorldObjects/Player_Monster.cs:17-31) when:
+  - its cell and hers are visible either way;
+  - it is within its own VisualAwarenessRange (else 18 m, Monster_Awareness.cs:377) times `mob_awareness_range`, by ACE's cylinder distance (Physics/Common/Position.cs `CylinderDistance`);
+  - no Tolerance bit keeps it idle.
+
+  The bestiary answers each kind's ranges, types and tolerance (`Bestiary.Alerting`).
+- **Alerts.** A woken creature wakes its friends, one hop (`AlertFriendly`, Monster_Awareness.cs:441-495). A friend is:
+  - in the waker's own cell's visible set;
+  - of the same CreatureType, or of the waker's FriendType;
+  - within the friend's own hearing range.
+- **Respawn.** A killed slot is free once its death animation has played (Creature_Death.cs:94-136: the motion table's Ready to Dead) and its own delay has passed (`GeneratorProfile.IsAvailable` is strictly later, Entity/GeneratorProfile.cs:106-125). It comes back at its generator's next RegenerationInterval tick (WorldObjects/WorldObject_Tick.cs:40-85). So one kill takes `R x (floor((k + a + d) / R) + 1)` seconds, where R is the tick, k is her seconds a kill plus the bolt's flight, a the death animation, and d the delay.
+- **What a generator allows.**
+  - A generator with no tick brings nothing back on a timer.
+  - A generator keeps at most its MaxGeneratedObjects standing.
+  - A generator of random rows (a Probability other than -1) fills one pick a tick (`SelectAProfile`, WorldObject_Generators.cs:108-178), shared by its rows' own Probabilities.
+
+  Its slots' kills are cut to that.
+- **Reaches her.** A woken creature is in a pack only when it reaches her (the owner, 2026-11-21: the packs as they really reach her).
+  - ACE chases straight at the target (`PhysicsObj.MoveToObject`, Monster_Navigation.cs:60-130). It gives up past `MaxChaseRange`, 96 m (lines 21 and 244-248), and cancels a move that makes no progress (lines 249-250).
+  - So a creature reaches her when its body's sphere, swept straight from its feet to where it touches her, meets no wall, floor, static or door (`DatSpotWorld.Chases`, by the bolts' own transition).
+  - A straight sweep climbs no step, so one that would step up a stair on the line counts as not reaching her.
+  - A kind that attacks from where it stands reaches her where its line to her is clear (ACE turns a ranged or in-range caster to its target: `Monster_Navigation.StartTurn`). Such a kind throws its weapon, wields a launcher, has a spell book, or has a ranged attack in a ground profile.
+  - A body that does not load counts as reaching her.
+  - The map keeps, at each candidate, way, portal and the arrival, the slots that reach her of those she could meet there (`reaches`).
+- **Safe.** The pack a shot brings is what notices her, the target, and their friends that can see her room (an alerted creature that cannot see its target goes home: Monster_Awareness.cs:143-150), of them the ones that reach her.
+  - **Fresh and held.** Her first stand at a spot and each entry of her walk in meet a fresh pack: all of it at once.
+  - **One tick brings back what she killed in one tick.** While she holds the spot, a slot she kills comes back on its generator's first tick past its delay (the respawn rule below). So the ones she kills within one tick come back together, and no more than that: the count of the pack's quickest kills that fit in the tick, and the one that spills past it.
+  - A larger pack a shot brings is judged as every mix of that many by kind, the target always one of them. She must
+    survive each mix, because any of them can come back together (`PackTick.Bursts`).
+    - Up to 64 mixes (`PackTick.MostMixes`) every one is judged.
+    - Past that, only the mixes no swap toward a kind at least as hard makes harder. "At least as hard" means a one-kind
+      death figure at least as high at every count, and treating such a swap as never making a mix easier is an
+      assumption.
+    - Past 64 of those, the shot is left out as not safe (`TODO(maps-burst-mixes)`). The spots verb prints how many
+      shots each way judged.
+    - Until 2026-11-22 the rule judged only the one mix of the hardest kinds by each kind's own death chance. That
+      missed harder mixes. At the Colossus Foundry it judged Shadow + Shadow + Virindi statues, which she survives, when
+      Grievver + Shadow + Virindi (1.5% deaths) could come (docs/session.md section 179).
+  - **Who fights.** A kind ACE does not let be attacked never fights, unless it has a TargetingTactic: ACE wakes that one anyway (`Creature.AlertMonster`, Creature_Combat.cs:1129-1132). She cannot kill it, so no pack with it is safe. A kind the simulator has no numbers for is never judged safe.
+  - **One kind, up to six.** She survives the pack when, kind by kind, its count over the most of that kind she survives at once sums to one or less. "Survives at once" is the fight simulator's death chance at or under the rank's bar of 0.005.
+  - **Mixed packs and larger ones.** A pack of more than one kind, or of more than six of one, is judged by the simulator's own fight when its verdict was read (`--packs`). Until then, a mixed pack falls back on the share rule, a larger one is not safe, and either is written to `packs.txt`.
+  - **The walk in, routed by the spawns.** No hand list says where she may walk. Her walk in is the shortest from the arrival over the ways she can take (`SpotRanking`'s walk, over the map's own walk measure). A way is hers when:
+    - its jump is one her flight clears (her Run and Jump, `JumpReach`);
+    - its drop does less falling damage than her maximum health (`SpotRanking.FallDamage`, ACE's `Player.HandleFallingDamage` at Player_Move.cs:247-276, before her resistances: 0 at 12 m, 23.5 at 18 m, 143.8 at 60 m);
+    - the pack that notices her where it puts her, with the friends they alert, is one she survives (the rule above; a pack with a kind she cannot attack that fights anyway never is);
+
+    The arrival's own pack must be one she survives too. A spot that walk does not reach scores nothing, and says what stops the shortest walk in. A spot reached by a longer walk round a pack says how much longer. Each ranked spot keeps its walk's rooms (`route`) for the runner.
+- **Best.** A spot's score is the experience an hour of the safe hits. Each kill costs her its casting and the rest to get its mana and health back (the simulator's recovery); when her hour is full, the kills that pay most a second of her time go first. Ties go to:
+  1. fewer noticing her;
+  2. the narrowest way into the room;
+  3. the shorter walk in.
+
+  The walk out is measured over the ways run backwards, so a drop counts the way it is walked.
+
+## The picture
+
+`DungeonMapPicture` draws one SVG a dungeon, with one panel a storey, north up. It shows:
+
+- floors and ways;
+- a jump over a pit (orange, dashed) and a drop (dark red, dashed) on one storey, each naming the flight it needs or its height;
+- a letter at both ends of a way between storeys, a drop's height in its name;
+- closed portals;
+- doors, levers, plates and hot spots;
+- the way in (green), out (red) and within (blue);
+- every spawn as a dot coloured by kind, with one label a generator and kind (count, name, level, time to return);
+- a spawn whose cell is no room of the map (a walkway, a pit's lip, a bridge's cell, a cell past a closed way) as a ring, in the panel of the cell it stands in or else the nearest room's; its hover names its cell;
+- the best spots, numbered.
+
+Spot 1's lines and rings are always drawn. Any spot's show on hover, and every mark names itself on hover. A label with no free place is numbered into the panel's legend.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| Rooms bench (world walk `rooms` on 77 fixed landblocks) after moving the standing places into the library | identical to master |
+| The den's layout | 567 rooms in six storeys, as its profile's draft counts |
+| The 17 dungeon profiles (`DungeonMapProfileTests`, Exhaustive) | every generator, slot and exit of each profile is the map's, every slot reached (two by where they stand); all 17 pass |
+| The hand walks' routes (`DungeonMapProfileTests`' route check, Exhaustive) | the legs the bot walks today (the arrival to each slot's cell and back, each profile's tour list in order, the walk to the exit), routed on the bot's own room graph for the profile (its cells, no-go cells, jumps and plates, with a buffed body's flight) and on the map's ways: 3,364 legs; every leg the bot routes, the map routes too, and within the profile's cells. Of 2,864 legs the runner plans, the map's walk is within 10% of the plan's metres on all but 21. Those 21 are the Redoubt's walkway, which the map drops 6 m off (8); the Holding's and the Abode's 0x...037D, where the plan is 6 m shorter by other rooms; and short legs that the two measure differently by 2 to 5 m. Before the plates were walls of the map's ways, 12 more Holding legs walked through 0x5B480369 over a plate's doorway, up to a third shorter than the plan. Four more Holding legs end on a plate, which the plan rightly refuses. The Holding's legs are routed with the live walls' plate shape on both sides. The map reaches 319 legs the bot's graph does not: slots in no-go cells (the dens, the Temples), and rooms past one-way drops (Crater Caves 6 m, the Abode and the Holding 12 m) with no walk back. The Abode's and the Holding's exit portals stand past that 12 m drop, which the profiles' walk home does not reach. |
+| The plates (`MapPlatesDatTests`) | the maps read a plate's shape as the live walls do (the Holding's: 1.596 m, top 0.08 m; a plate at 1.75 times the scale reaches 1.75 times as far); the map's graph of the Tusker Holding finds the fight's 11 standing jumps and 2 more; the Holding's map holds 13 as ways |
+| The packs as they reach her (`SpotRankingRulesTests`, the live logs) | a creature that cannot reach her is in no pack; ten that alert each other come back three at a time at 30 s a kill on a 60 s tick, six at 12 s. Against the live logs (cache/m7/maps/live-vs-sim.md): Qwinnie at levels 53 to 64 never had more than 5 attacking at once in about 25,000 hits in the Quarters, the Armory and the Barracks. The maps' fresh packs there that reach her: median 2, 90th percentile 4 to 5, most 5 to 9; those that only notice her: median 9 to 15, most 20 to 38. With her kills (13 to 14 s) on the dungeons' one 60 s generator, at most 5 come back on a tick. Ranked for her at level 64: the Quarters' best spot 3.9 M XP an hour with a largest pack of 5 (live about 4 M, 5); the Armory's 11.2 M with 4 (live about 10 M at level 60, 5); the Barracks' 3.3 M with 4 (live 3.8 to 6.1 M, 5); the Holding's 8.0 M with 2 to 3 (not fought) |
+| The walk in, by the spawns (`SpotRankingRulesTests`) | a walk goes round a pack she does not survive, through one she does; an arrival pack she does not survive keeps every spot out; a leg in a room across a wall is walked round or not at all |
+| The Abode's pit (`PitsAndDropsDatTests`) | found with the hand's 10 m gap; the runner's jump lands between the hand's samples both ways; need 10.47 m |
+| The Burrow (`SpotFactsBurrowTests`, Exhaustive) | beside the hand-chosen stand, the converter finds unnoticed places with a clear line to the tusk carrier |
+| Ranking arithmetic | `SpotRankingTests` |
+| The picture | `DungeonMapPictureTests` |
+
+
+## Open
+
+- **The two pack rules, live (M6, docs/session.md section 155):** reach and the tick are `PackReach` and `PackTick` (Maps/PackRules.cs), called by the maps and by the live fight, which works them out as she plays on the client's own physics world (report-only: `pack: live read`). Read from the files, the maps' packs undercount the live ones (the Armory: 4 at its ranked spots, 6 live), because her fight walks meet groups that built up out of her sight all at once (section 155).
+- **Wiring into the bot, when M7 opens:**
+  - a runtime loader, so the bot plans from the file instead of rebuilding the room graph at a ground's first plan;
+  - the ranking re-checked with her live numbers, report-only for one live gate first;
+  - `GroundTour`'s hold and `FightWalk`'s goal taking the chosen spot's point;
+  - GroundDraft writing the layout (tour, no-go, hold spots) from the file.
+- **The jump's arc.** Each pit is measured with Run 103 and the Jump skill raised. A body whose Run and Jump make the same level-ground flight with a higher, slower arc could meet a ceiling the measured arc clears. The need is stated as a level-ground flight, as `JumpReach` gives hers.
+- **The plate shape, corrected (closes `TODO(maps-plate-setup)`).** Commit N said the Tusker's Friend plate fires on a 2.25 m ball. That was wrong: its Setup 0x02000450 has a physics BSP, and ACE tests a body against the BSP, a flat box 2.26 m square and 7 cm high, never against the Setup's sphere (`PhysicsObj.FindObjCollisions`, PhysicsObj.cs:412-447). The Setup itself was right: the hand profile's Setup 0x02000550 belongs to the SQL's short frost swords alone. The live fix (branch `m6/plate-setup`, cherry-picked here) reads the shape with `PlateKeepOff.ShapeOf`, and the maps read it the same way. With the box, the Holding's map holds 13 standing jumps over its plates.
+- **`TODO(maps-portal-walls)`:** no walk the map measures keeps clear of the dungeon's portals. The runner keeps 3.14 m off every portal (`PortalKeepOff`: a portal takes a body on touch), except the one it walks to, and a body beside a portal may walk away from it. That depends on the walk's goal, which a way or a leg shared by every walk cannot carry. Tried and set aside: the portals as walls of the ways and the legs cut walks to the exits and out of the arrival rooms (the route check: 7 dungeons). The walks that pass a portal's room checked so far (the Abode's and the Holding's best spots by their exit) pass 7.5 m from it.
+- **`TODO(maps-plate-links)`:** the maps read no plate's links (all 862 have none in the map's objects), so a plate that opens a door is a wall like a trap.
+- **`TODO(maps-hotspot-ways)`:** a hot spot (2,272 in the maps: acid, fumes, hot and chilly air, magma) is no wall of the walk. It hurts while she stands in it, so its cost is the damage she takes crossing it, which no rule prices yet.
+- **Drops on a walk:** her walk in takes a one-way drop whose falling damage does not kill her (the Redoubt's walkway, 6 m), which the bot's planner today never does. The M7 runner must walk the drop or be given the walk without it.
+- **`TODO(maps-missing-arrival)`:** three Outer Courtyard portals name cell 0x...02EF of landblocks 0x0364, 0x0366 and 0x0368, which the dats do not hold.
+- **The mixed-pack model** is the simulator's: each creature in turn, the costliest a second of killing first, no healing during the fight (`Commands.MixedDeathChance`); the unmerged `InFight` (the client's kill order and heals) would replace it.
+- **Closed this round:** `TODO(maps-plate-ways)` (plates are walls of the ways and of the legs in rooms, their standing jumps ways); the walk in routed by the spawns, not by the hand lists' no-go cells; pits and drops found; `TODO(maps-pit-need)` (each pit measured by the runner's own jump); `TODO(maps-pit-jumps)` (the last two slots reached by where their bodies stand); `TODO(ground-draft-link-generator)` (a linked creature that is also a generator is a slot: the Cave of Alabree's 18 Shreths, DenRoomGraphTests and GroundDraftTownTests no longer special-case it; the M6 docs that list it are the M6 lead's to update); `TODO(maps-mana)`, `TODO(maps-death-anim)`, `TODO(maps-rng-weights)`, `TODO(maps-alert-sight)`, `TODO(maps-approach-wakes)`, `TODO(maps-hazards)`, `TODO(maps-mixed-pack)`, `TODO(maps-portal-max-level)`, `TODO(maps-drop-damage)` (a drop's falling damage against her maximum health), `TODO(maps-attackable)` (a kind she cannot attack fights only with a TargetingTactic, and then no pack with it is safe).

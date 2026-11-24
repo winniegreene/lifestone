@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Motion;
 using Lifestone.Data.Physics;
+using Lifestone.Data.Physics.Objects;
 using Lifestone.Data.Terrain;
 using Lifestone.Data.World;
 using Xunit.Abstractions;
@@ -88,6 +89,49 @@ public sealed class ServerPositionPolicyTests(ITestOutputHelper output)
         Assert.True(controller.Player.PlacementPending);
         Assert.Contains(controller.Player, world.LostObjects);
         Assert.Null(controller.Player.Cell);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void A_body_waiting_in_the_lost_cell_keeps_the_contact_it_teleported_with(bool jumping, bool inContact)
+    {
+        // SmartBox::HandlePlayerTeleport (11.6096 0x00452190) never takes the player out of the world, and the lost cell keeps its transient state: the log off reads that Contact (EndSessionRules).
+        var weenie = new TestPlayerWeenie { JumpVelocity = 4f };
+        var (controller, _, _) = FlatController(x: 60f, y: 60f, weenie: weenie);
+        var now = Run(controller, 0.5);
+        if (jumping)
+        {
+            controller.CommenceJump(now);
+            now = Run(controller, 0.5); // a half-charged jump: 2 m/s up (A_standing_charge_starts_a_standing_long_jump_and_the_release_jumps_with_the_bars_level)
+            controller.DoJump(now);
+            Run(controller, 0.1);
+        }
+
+        Assert.Equal(inContact, controller.InContact);
+        var far = new CellFrame(0x8080000A, new AcFrame(new Vector3(30f, 30f, 10f), Quaternion.Identity));
+        Assert.Equal(ServerPositionOutcome.Teleported, controller.Apply(Moved(far, PositionVerdict.SelfTeleport), controller.Now));
+
+        Assert.True(controller.Player.PlacementPending);
+        Assert.False(controller.Placed);
+        Assert.Equal(inContact, controller.InContact);
+    }
+
+    [Fact]
+    public void A_body_not_yet_placed_or_waiting_for_its_first_landblock_has_no_contact()
+    {
+        // gmGamePlayUI::EndSession (11.6096 0x004EAE40) refuses a log off for a player object without Contact, and only a placement's transition sets it.
+        var world = WorldOf(Flat(Block));
+        var player = new PhysicsObj(world, HumanSetup, id: PlayerGuid, new TestPlayerWeenie(), SyntheticMotion()) { LastMoveWasAutonomous = true };
+        world.SetPlayer(player);
+        var controller = new PlayerMovementController(player, new RecordingMovementSink(), MovementOptions.Default);
+        Assert.Null(player.Cell);
+        Assert.False(controller.InContact);
+
+        var unattached = new CellFrame(0x8080000A, new AcFrame(new Vector3(30f, 30f, 10f), Quaternion.Identity));
+        Assert.True(player.EnterWorld(unattached));
+        Assert.True(player.PlacementPending);
+        Assert.False(controller.InContact);
     }
 
     [Fact]

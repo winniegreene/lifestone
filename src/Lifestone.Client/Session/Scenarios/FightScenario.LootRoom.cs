@@ -75,23 +75,27 @@ public sealed partial class FightScenario
         /// The sell loot the plan may drop for the corpse's great-cantrip pieces and, M6 14 hour load, for the swaps (<see cref="CantripRoom.SellLoot"/>), or null when the corpse holds nothing she does not hold that is not money (nothing is read
         /// then). A drop ACE refused earlier in the fight is left out.
         /// </summary>
-        private List<CarriedLoot>? RoomCandidates(GameState state, List<MageLootItem> items)
+        private List<CarriedLoot>? RoomCandidates(GameState state, List<MageLootItem> items, bool quiet = false)
         {
             if (!items.Exists(i => i.GreatCantrip || (!i.Held && !i.IsMoney)))
             {
                 return null;
             }
 
-            _census.Clear();
+            if (!quiet)
+            {
+                _census.Clear();
+            }
+
             var keeps = CantripRoom.GearKeeps(state, owner._ground, owner._spells, Quartermaster.Wardrobe.For(state).KeepCastChanceIn(owner._buffOptions.CastChance)); // M6 14 (the owner, 2026-11-16): only the casters her gear rules need, the stones the kit keeps
             var casterLine = CasterKeep.Line(keeps.Verdicts);
-            if (!string.Equals(casterLine, _casterLine, StringComparison.Ordinal))
+            if (!quiet && !string.Equals(casterLine, _casterLine, StringComparison.Ordinal))
             {
                 _casterLine = casterLine;
                 log.Info(LogCategory, "loot: " + casterLine);
             }
 
-            var loot = CantripRoom.SellLoot(state, CantripRoom.FieldBook(state, owner._ground, owner._spells, rules, keeps), _census); // M6 16 E5c2: the rule book's verdict, with the field's own keeps named in one place (CantripRoom.FieldKeep)
+            var loot = CantripRoom.SellLoot(state, CantripRoom.FieldBook(state, owner._ground, owner._spells, rules, keeps), quiet ? null : _census); // M6 16 E5c2: the rule book's verdict, with the field's own keeps named in one place (CantripRoom.FieldKeep); M6 sprint (m6-cantrip-fetch): the remembered corpse's room read writes nothing
             loot.RemoveAll(c => _roomRefused.Contains(c.Guid));
             return loot;
         }
@@ -231,6 +235,23 @@ public sealed partial class FightScenario
             var free = Quartermaster.PackView.MainPackFree(state);
             if (!state.Self.Inventory.Contains(loot.Guid))
             {
+                if (_takenAt.Remove(loot.Guid, out var taken))
+                {
+                    // M6 sprint (m6-loot-next-drop, the check after): sell loot taken this fight and dropped now; the first drop since its own take is what the plan's next-drop rule should have left on its corpse
+                    TakenThenDropped++;
+                    TakenThenDroppedSeconds += Math.Max(0, clock - taken.At);
+                    var since = RoomDrops - taken.DropsBefore;
+                    if (since == 0 && _roomDrop.Swap)
+                    {
+                        NextDropMissed++;
+                        log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: check after (m6-loot-next-drop): '{loot.Name}' 0x{loot.Guid:X8} (value {loot.Value}, burden {loot.Burden}, v/b {CantripRoom.Ratio(loot.ValuePerBurden)}) was taken {clock - taken.At:0.#} s ago and is the first sell loot dropped since: the take's next-drop rule did not see it coming ({NextDropMissed} this fight)"));
+                    }
+                    else
+                    {
+                        log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: room: '{loot.Name}' 0x{loot.Guid:X8} was taken this fight {clock - taken.At:0.#} s ago, {since} room drop(s) before this one (m6-loot-next-drop)"));
+                    }
+                }
+
                 RoomDrops++;
                 RoomDroppedValue += loot.Value;
                 KeptGuids.Remove(loot.Guid);

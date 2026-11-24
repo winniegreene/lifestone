@@ -87,9 +87,16 @@ public struct PhysCylSphere : IEquatable<PhysCylSphere>
             return TransitionState.Collided;
         }
 
-        // Retail measures from the first sphere's current centre whichever sphere hit.
+        // Retail measures from the first sphere's current centre whichever sphere hit. The retail oracle (docs/retail-oracle.md, 2026-11-22), with
+        // the 11.6096 machine code at 0x0053BA10: the movement's x and y add the block offset to unrounded differences and z to a stored one; the
+        // top and bottom times are doubles; a free fall's offset is the movement times that double, stored; the side test sums y then x at 53-bit
+        // precision against the stored squared widened sum.
         var currCenter = path.GlobalCurrCenter[0];
-        var movement = LandDefs.GetBlockOffset(path.CurPos.CellId, path.CheckPos.CellId) + (checkPos.Center - currCenter);
+        var blockOffset = LandDefs.GetBlockOffset(path.CurPos.CellId, path.CheckPos.CellId);
+        var movement = new Vector3(
+            (float)(blockOffset.X + ((double)checkPos.Center.X - currCenter.X)),
+            (float)(blockOffset.Y + ((double)checkPos.Center.Y - currCenter.Y)),
+            (float)((double)blockOffset.Z + (float)((double)checkPos.Center.Z - currCenter.Z)));
         var oldDisplacement = currCenter - LowPoint;
         var widened = radiusSum + PhysicsGlobals.Epsilon;
         double time;
@@ -105,26 +112,28 @@ public struct PhysCylSphere : IEquatable<PhysCylSphere>
             if (movement.Z > 0.0f)
             {
                 collisionNormal = new Vector3(0f, 0f, -1.0f);
-                time = -((oldDisplacement.Z + checkPos.Radius) / movement.Z);
+                time = -(((double)oldDisplacement.Z + checkPos.Radius) / movement.Z);
             }
             else
             {
                 collisionNormal = new Vector3(0f, 0f, 1.0f);
-                time = (checkPos.Radius + Height - oldDisplacement.Z) / movement.Z;
+                time = (((double)checkPos.Radius + Height) - oldDisplacement.Z) / movement.Z;
             }
 
-            scaled = movement * (float)time;
-            if (((scaled.Y + oldDisplacement.Y) * (scaled.Y + oldDisplacement.Y)) + ((scaled.X + oldDisplacement.X) * (scaled.X + oldDisplacement.X))
-                >= widened * widened)
+            scaled = new Vector3((float)(movement.X * time), (float)(movement.Y * time), (float)(time * movement.Z));
+            var widenedSquared = (double)(float)((double)widened * widened);
+            var reachY = (double)scaled.Y + oldDisplacement.Y;
+            var reachX = (double)scaled.X + oldDisplacement.X;
+            if ((reachY * reachY) + (reachX * reachX) >= widenedSquared)
             {
                 // The top or bottom is missed: clip against the side instead.
-                var horizontalSquared = movement.LengthSquared2D();
-                if (MathF.Abs(horizontalSquared) < PhysicsGlobals.Epsilon)
+                var horizontalSquared = ((double)movement.Y * movement.Y) + ((double)movement.X * movement.X);
+                if (Math.Abs(horizontalSquared) < PhysicsGlobals.Epsilon)
                 {
                     return TransitionState.Collided;
                 }
 
-                if (TrySideTime(movement, oldDisplacement, widened, horizontalSquared, strict: true, out var sideTime))
+                if (TrySideTime(movement, oldDisplacement, widenedSquared, horizontalSquared, strict: true, out var sideTime))
                 {
                     time = sideTime;
                     scaled = movement * (float)sideTime;
@@ -149,8 +158,8 @@ public struct PhysCylSphere : IEquatable<PhysCylSphere>
             }
 
             time = movement.Z > 0.0f
-                ? -((oldDisplacement.Z + checkPos.Radius) / movement.Z)
-                : (checkPos.Radius + Height - oldDisplacement.Z) / movement.Z;
+                ? -(((double)oldDisplacement.Z + checkPos.Radius) / movement.Z)
+                : (((double)checkPos.Radius + Height) - oldDisplacement.Z) / movement.Z;
             if (!(time >= 0.0 && time <= 1.0))
             {
                 return TransitionState.Collided;
@@ -159,7 +168,7 @@ public struct PhysCylSphere : IEquatable<PhysCylSphere>
             return Clip(path, collisions, checkPos, currCenter + (movement * (float)time), collisionNormal);
         }
 
-        if (!TrySideTime(movement, oldDisplacement, widened, movement.LengthSquared2D(), strict: false, out time)
+        if (!TrySideTime(movement, oldDisplacement, (double)widened * widened, ((double)movement.Y * movement.Y) + ((double)movement.X * movement.X), strict: false, out time)
             || !(time >= 0.0 && time <= 1.0))
         {
             return TransitionState.Collided;
@@ -200,7 +209,7 @@ public struct PhysCylSphere : IEquatable<PhysCylSphere>
             return TransitionState.Collided;
         }
 
-        return transition.StepUp(path.LocalSpacePos.Frame.LocalToGlobalVec(collisionNormal))
+        return transition.StepUp(path.LocalSpacePos.Frame.LocalToGlobalVecPositionOrder(collisionNormal))
             ? TransitionState.OK
             : path.StepUpSlide(transition);
     }
@@ -237,24 +246,32 @@ public struct PhysCylSphere : IEquatable<PhysCylSphere>
             return TransitionState.OK;
         }
 
-        var stepScale = path.StepDownAmt * path.WalkInterp;
-        if (MathF.Abs(stepScale) < PhysicsGlobals.Epsilon)
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code at 0x0053B710: the step-down product is tested and
+        // divided by unrounded; the rise to the top is summed at 53-bit precision and divided unrounded, then stored; the interpolation is a double
+        // until it is stored; the contact point's z is the stored rise less the radius plus the centre's z, stored once.
+        var stepScale = (double)path.StepDownAmt * path.WalkInterp;
+        if (PhysicsGlobals.Epsilon > Math.Abs(stepScale))
         {
             return TransitionState.Collided;
         }
 
-        var deltaZ = Height + checkPos.Radius - displacement.Z;
-        var interp = (1.0f - (deltaZ / stepScale)) * path.WalkInterp;
-        if (interp >= path.WalkInterp || interp < -0.1f)
+        var deltaZExact = ((double)Height + checkPos.Radius) - displacement.Z;
+        var deltaZ = (float)deltaZExact;
+        var interp = (1.0 - (deltaZExact / stepScale)) * path.WalkInterp;
+        if (interp >= path.WalkInterp || interp < -0.1)
         {
             return TransitionState.Collided;
         }
 
         var collisions = transition.CollisionInfo;
-        var contactPoint = new Vector3(checkPos.Center.X, checkPos.Center.Y, checkPos.Center.Z + (deltaZ - checkPos.Radius));
+        var contactPoint = new Vector3(checkPos.Center.X, checkPos.Center.Y, (float)(((double)deltaZ - checkPos.Radius) + checkPos.Center.Z));
         collisions.SetContactPlane(PlaneMath.Through(Vector3.UnitZ, contactPoint), isWater: true);
-        collisions.ContactPlaneCellId = path.CheckPos.CellId;
-        path.WalkInterp = interp;
+        if (!transition.Compat.CylStepDownLeavesContactCellUnset)
+        {
+            collisions.ContactPlaneCellId = path.CheckPos.CellId;
+        }
+
+        path.WalkInterp = (float)interp;
         path.AddOffsetToCheckPos(new Vector3(0f, 0f, deltaZ), checkPos.Radius);
         return TransitionState.Adjusted;
     }
@@ -315,7 +332,7 @@ public struct PhysCylSphere : IEquatable<PhysCylSphere>
                     var secondDisplacement = path.GlobalSphere[1].Center - LowPoint;
                     if (CollidesWithSphere(path.GlobalSphere[1], secondDisplacement, radiusSum))
                     {
-                        return SlideSphere(transition, path.GlobalSphere[1], secondDisplacement, radiusSum, 1);
+                        return SlideSphere(transition, path.GlobalSphere[1], transition.Compat.CylSecondSphereSlidesWithFirstDisplacement ? displacement : secondDisplacement, radiusSum, 1);
                     }
                 }
             }
@@ -377,7 +394,7 @@ public struct PhysCylSphere : IEquatable<PhysCylSphere>
         var collisions = transition.CollisionInfo;
         collisions.SetContactPlane(PlaneMath.Through(Vector3.UnitZ, contactPoint), isWater: true);
         collisions.ContactPlaneCellId = path.CheckPos.CellId;
-        path.WalkInterp = interp;
+        path.WalkInterp = (float)interp;
         path.AddOffsetToCheckPos(offset, globalSphere.Radius);
         return TransitionState.Adjusted;
     }
@@ -409,15 +426,18 @@ public struct PhysCylSphere : IEquatable<PhysCylSphere>
 
     /// <summary>
     /// The time along <paramref name="movement"/> at which the moving centre, starting <paramref name="oldDisplacement"/>
-    /// from the bottom centre, reaches <paramref name="widenedSum"/> from the axis in the horizontal plane: the smaller
-    /// root when it is not negative, else the larger. False when the discriminant is negative or the horizontal movement
-    /// is too short (at most the epsilon when <paramref name="strict"/>, below it otherwise, as retail's two copies test).
+    /// from the bottom centre, reaches the widened sum (squared: <paramref name="widenedSquared"/>) from the axis in the
+    /// horizontal plane: the smaller root when it is not negative, else the larger. False when the discriminant is negative
+    /// or the horizontal movement is too short (at most the epsilon when <paramref name="strict"/>, below it otherwise, as
+    /// retail's two copies test). The sums run y then x at 53-bit precision, as the client's do (the retail oracle, 11.6096
+    /// 0x0053BA10); the free-fall copy passes the squared sum as the client stores it.
     /// </summary>
-    private static bool TrySideTime(Vector3 movement, Vector3 oldDisplacement, float widenedSum, float horizontalSquared, bool strict, out double time)
+    private static bool TrySideTime(Vector3 movement, Vector3 oldDisplacement, double widenedSquared, double horizontalSquared, bool strict, out double time)
     {
         time = 0.0;
-        var similar = -(double)movement.Dot2D(oldDisplacement);
-        var discriminant = (similar * similar) - (((double)oldDisplacement.LengthSquared2D() - ((double)widenedSum * widenedSum)) * horizontalSquared);
+        var similar = -(((double)movement.Y * oldDisplacement.Y) + ((double)movement.X * oldDisplacement.X));
+        var discriminant = (similar * similar)
+            - ((((double)oldDisplacement.Y * oldDisplacement.Y) + ((double)oldDisplacement.X * oldDisplacement.X) - widenedSquared) * horizontalSquared);
         var longEnough = strict ? horizontalSquared > PhysicsGlobals.Epsilon : horizontalSquared >= PhysicsGlobals.Epsilon;
         if (!(discriminant >= 0.0 && longEnough))
         {
@@ -433,8 +453,7 @@ public struct PhysCylSphere : IEquatable<PhysCylSphere>
     private readonly Vector3 SideNormal(Vector3 contactCenter, float widenedSum)
     {
         var normal = contactCenter - LowPoint;
-        normal.Z = 0f;
-        return normal / widenedSum;
+        return VectorMath.DivideAsRetail(new Vector3(normal.X, normal.Y, 0f), widenedSum);
     }
 
     /// <summary>Moves the check sphere's centre to <paramref name="contactCenter"/> and records the normal (retail's shared tail of collide_with_point).</summary>

@@ -9,8 +9,9 @@ namespace Lifestone.Client.RetailUi.Core;
 /// sequence (its busy state, retail's <c>teleportInProgress</c>).
 /// </summary>
 /// <remarks>
-/// <para>The count is built and drives <see cref="CursorIndex"/>; the busy pointer's picture is not yet drawn: the host has no mapping from the cursor enum to the dat's pointer image
-/// (<c>TODO(g6-busy-cursor-image)</c>, logged once when the count first goes up). Game thread only.</para>
+/// <para>Each crossing calls <see cref="UiCursorState.Update"/> (the manager wires <see cref="Crossed"/>), which draws the busy pointer (UICURSOR 14, or 15 over an object) from the dat's cursor table:
+/// Besides portal space, every use the UI sends holds the count until that use ends (<c>GameItemUse</c>; docs/retail-ui.md, "Using one item on another").
+/// Game thread only.</para>
 /// </remarks>
 public sealed class UiBusyCount(ILogSink log)
 {
@@ -21,7 +22,9 @@ public sealed class UiBusyCount(ILogSink log)
     public const int BusyCursorOverObject = 15;
 
     private readonly ILogSink _log = log ?? throw new ArgumentNullException(nameof(log));
-    private bool _imageTodoLogged;
+
+    /// <summary>Raised when the count crosses between zero and one (the manager points it at <see cref="UiCursorState.Update"/>).</summary>
+    internal Action? Crossed { get; set; }
 
     /// <summary>The count (<c>m_cBusy</c>).</summary>
     public int Count { get; private set; }
@@ -67,10 +70,6 @@ public sealed class UiBusyCount(ILogSink log)
     private void UpdateCursorState()
     {
         CursorUpdates++;
-        if (IsBusy && !_imageTodoLogged)
-        {
-            _imageTodoLogged = true;
-            _log.Warn("retailui", "TODO(g6-busy-cursor-image): the busy count is up and ClientUISystem::UpdateCursorState picks the busy pointer (cursor enum 14), but the host cannot yet draw the dat's busy pointer image; the pointer stays as it is");
-        }
+        Crossed?.Invoke();
     }
 }

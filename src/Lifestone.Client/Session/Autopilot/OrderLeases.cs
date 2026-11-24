@@ -1,0 +1,409 @@
+using System.Globalization;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot.Instructions;
+
+namespace Lifestone.Client.Session.Autopilot;
+
+/// <summary>What ends a hunt (<see cref="HuntUntil"/>).</summary>
+public enum HuntUntilKind
+{
+    /// <summary>Minutes of fight time on its ground, counted from the first kill there.</summary>
+    Minutes,
+
+    /// <summary>Kills on its ground.</summary>
+    Kills,
+
+    /// <summary>Her level (PropertyInt 25).</summary>
+    Level,
+
+    /// <summary>A held count of one weenie.</summary>
+    Item,
+}
+
+/// <summary>What ends a hunt: minutes of fight time on its ground from the first kill there, kills there, her level, or a held count of a weenie.</summary>
+/// <param name="Kind">Which end.</param>
+/// <param name="N">The minutes, the kills, the level or the count; a whole number from 1.</param>
+/// <param name="Wcid">The weenie class id with <see cref="HuntUntilKind.Item"/>, else null.</param>
+public sealed record HuntUntil(HuntUntilKind Kind, int N, uint? Wcid = null)
+{
+    /// <summary>The chat words of each kind, in the enum's order.</summary>
+    private static readonly string[] KindWords = ["minutes", "kills", "level", "item"];
+
+    /// <summary>The chat words (<c>&lt;kind&gt; &lt;n&gt; [wcid]</c>) read back, or null with the refusal by name (<c>until-required: ...</c>, <c>bad-args: ...</c>).</summary>
+    /// <param name="words">The words after the ground.</param>
+    /// <param name="refusal">The refusal, <c>&lt;token&gt;: &lt;why&gt;</c>, or null.</param>
+    public static HuntUntil? Parse(IReadOnlyList<string> words, out string? refusal)
+    {
+        ArgumentNullException.ThrowIfNull(words);
+        if (words.Count == 0)
+        {
+            refusal = "until-required: a hunt names its end: minutes <n>, kills <n>, level <n> or item <n> <wcid>";
+            return null;
+        }
+
+        var at = Array.FindIndex(KindWords, w => string.Equals(w, words[0], StringComparison.OrdinalIgnoreCase));
+        if (at < 0)
+        {
+            refusal = $"bad-args: '{words[0]}' is no end of a hunt (minutes, kills, level or item)";
+            return null;
+        }
+
+        var kind = (HuntUntilKind)at;
+        var most = kind == HuntUntilKind.Item ? 3 : 2;
+        if (words.Count < 2 || words.Count > most)
+        {
+            refusal = kind == HuntUntilKind.Item ? "bad-args: item takes <n> <wcid>" : $"bad-args: {KindWords[at]} takes <n> and nothing more";
+            return null;
+        }
+
+        if (!int.TryParse(words[1], NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n < 1)
+        {
+            refusal = $"bad-args: n must be a whole number from 1 ('{words[1]}')";
+            return null;
+        }
+
+        uint? wcid = null;
+        if (kind == HuntUntilKind.Item)
+        {
+            wcid = words.Count == 3 ? InstructionKinds.WcidArg(words[2]) : null;
+            if (wcid is null)
+            {
+                refusal = "bad-args: item takes a weenie class id (a whole number from 1) after its count";
+                return null;
+            }
+        }
+
+        refusal = null;
+        return new HuntUntil(kind, n, wcid);
+    }
+
+    /// <summary>The chat line's tail: <c>kills 200</c>, <c>item 5 1234</c>.</summary>
+    public string Words => Wcid is { } w ? string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]} {N} {w}") : string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]} {N}");
+
+    /// <summary>The dedupe key's tail: <c>kills|200|</c>, <c>item|5|1234</c>.</summary>
+    public string Key => string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]}|{N}|{Wcid}");
+}
+
+/// <summary>Where a hunt lease stands.</summary>
+public enum LeasePhase
+{
+    /// <summary>Taken: it steers her rung choice, and she has not yet fought on its ground.</summary>
+    Armed,
+
+    /// <summary>A fight frame on its ground was seen: its kills and fight time count.</summary>
+    On,
+
+    /// <summary>Its outcome is set; it steers nothing.</summary>
+    Ended,
+}
+
+/// <summary>A hunt's saved progress: the order book's per-item <c>lease</c> object. Whole seconds: the book reads whole numbers only.</summary>
+/// <param name="Kills">The kills on its ground.</param>
+/// <param name="FightSeconds">The fight seconds on its ground since the first kill there, floored.</param>
+/// <param name="FirstKillUtc">The first kill there, or null.</param>
+/// <param name="ArmedUtc">When it was first armed, or null.</param>
+/// <param name="EndAsked">The end asked and not yet made (<c>cancelled:at-lull</c>, <c>expired</c>), or null.</param>
+public sealed record LeaseProgress(int Kills, long FightSeconds, DateTimeOffset? FirstKillUtc, DateTimeOffset? ArmedUtc, string? EndAsked);
+
+/// <summary>
+/// One ordered hunt: the ground it steers her to, its end, and what it has counted there. The scenario moves it (on, kills, fight time, the end) and the runner reports it; every move raises <see cref="Revision"/>, by which the runner
+/// saves its progress (docs/instructions.md section 3, the hunt row). Every line begins <c>autopilot order: &lt;id&gt; hunt &lt;ground&gt;: </c>.
+/// </summary>
+public sealed class HuntLease
+{
+    private readonly List<string> _warnings = [];
+
+    /// <summary>A lease armed at <paramref name="armedUtc"/>, or carried on from <paramref name="saved"/> after a restart.</summary>
+    /// <param name="id">The order's id.</param>
+    /// <param name="ground">The ground's key.</param>
+    /// <param name="until">What ends it.</param>
+    /// <param name="armedUtc">The session's UTC now.</param>
+    /// <param name="saved">The progress the order book saved, or null.</param>
+    public HuntLease(string id, string ground, HuntUntil until, DateTimeOffset armedUtc, LeaseProgress? saved = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(ground);
+        ArgumentNullException.ThrowIfNull(until);
+        (Id, Ground, Until) = (id, ground, until);
+        ArmedUtc = saved?.ArmedUtc ?? armedUtc;
+        if (saved is not null)
+        {
+            Kills = Math.Max(0, saved.Kills);
+            FightSeconds = Math.Max(0, saved.FightSeconds);
+            FirstKillUtc = saved.FirstKillUtc;
+            EndAsked = saved.EndAsked;
+        }
+    }
+
+    /// <summary>The order's id.</summary>
+    public string Id { get; }
+
+    /// <summary>The ground's key.</summary>
+    public string Ground { get; }
+
+    /// <summary>What ends it.</summary>
+    public HuntUntil Until { get; }
+
+    /// <summary>When it was first armed (a restart keeps the first).</summary>
+    public DateTimeOffset ArmedUtc { get; }
+
+    /// <summary>Where it stands.</summary>
+    public LeasePhase Phase { get; private set; }
+
+    /// <summary>The kills on its ground.</summary>
+    public int Kills { get; private set; }
+
+    /// <summary>The fight seconds on its ground since the first kill there.</summary>
+    public double FightSeconds { get; private set; }
+
+    /// <summary>The first kill there (the session's UTC), or null.</summary>
+    public DateTimeOffset? FirstKillUtc { get; private set; }
+
+    /// <summary>The end asked (<c>cancelled:at-lull</c>, <c>expired</c>), made at the next lull; null when none was.</summary>
+    public string? EndAsked { get; private set; }
+
+    /// <summary>Why the end was asked, or null.</summary>
+    public string? EndAskedWhy { get; private set; }
+
+    /// <summary>The end's name once it ended, or null.</summary>
+    public string? Outcome { get; private set; }
+
+    /// <summary>The end in words, or null.</summary>
+    public string? OutcomeDetail { get; private set; }
+
+    /// <summary>The risks it runs past, each <c>&lt;token&gt;: &lt;detail&gt;</c>, one per token with its latest detail.</summary>
+    public IReadOnlyList<string> Warnings => _warnings;
+
+    /// <summary>Rises at each kill, each <see cref="InstructionLimits.LeaseProgressStep"/> of fight time, each phase change, each new or changed warning and the end asked.</summary>
+    public int Revision { get; private set; }
+
+    /// <summary>True while it steers: armed or on.</summary>
+    public bool Steers => Phase != LeasePhase.Ended;
+
+    /// <summary>What the order book saves.</summary>
+    public LeaseProgress Progress => new(Kills, (long)Math.Floor(FightSeconds), FirstKillUtc, ArmedUtc, EndAsked);
+
+    private string Prefix => $"autopilot order: {Id} hunt {Ground}: ";
+
+    /// <summary>The first fight frame on its ground: armed becomes on (logged once).</summary>
+    public void Reached(ILogSink log)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        if (Phase != LeasePhase.Armed)
+        {
+            return;
+        }
+
+        Phase = LeasePhase.On;
+        Revision++;
+        log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"{Prefix}lease on: she fights on its ground until {Until.Words} (kills={Kills}, fight_s={FightSeconds:0})"));
+    }
+
+    /// <summary>The fight on its ground made <paramref name="kills"/> kills since it was last read; the first stamps <see cref="FirstKillUtc"/> (logged once). Counted only while on.</summary>
+    /// <param name="kills">The kills the fight's own count gained.</param>
+    /// <param name="utc">The session's UTC now.</param>
+    /// <param name="log">The log.</param>
+    public void Kill(int kills, DateTimeOffset utc, ILogSink log)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        if (Phase != LeasePhase.On || kills <= 0)
+        {
+            return;
+        }
+
+        Kills += kills;
+        Revision++;
+        if (FirstKillUtc is null)
+        {
+            FirstKillUtc = utc;
+            log.Info(AutopilotScenario.LogCategory, $"{Prefix}first kill there: its fight time runs from now");
+        }
+    }
+
+    /// <summary>Adds <paramref name="seconds"/> of fight on its ground, while on and after the first kill there; finite and positive only.</summary>
+    public void Fought(double seconds)
+    {
+        if (Phase != LeasePhase.On || FirstKillUtc is null || !double.IsFinite(seconds) || seconds <= 0)
+        {
+            return;
+        }
+
+        var step = InstructionLimits.LeaseProgressStep.TotalSeconds;
+        var before = Math.Floor(FightSeconds / step);
+        FightSeconds += seconds;
+        if (Math.Floor(FightSeconds / step) > before)
+        {
+            Revision++;
+        }
+    }
+
+    /// <summary>True when its end is met; <paramref name="evidence"/> says what was read either way (the running detail and the end's).</summary>
+    /// <param name="level">Her level (PropertyInt 25).</param>
+    /// <param name="held">How many of a weenie she holds.</param>
+    /// <param name="evidence">The read, in words.</param>
+    public bool Met(int level, Func<uint, int> held, out string evidence)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        var c = CultureInfo.InvariantCulture;
+        switch (Until.Kind)
+        {
+            case HuntUntilKind.Kills:
+                evidence = string.Create(c, $"kills {Kills} of {Until.N}");
+                return Kills >= Until.N;
+            case HuntUntilKind.Minutes:
+                var of = (long)Until.N * 60;
+                evidence = string.Create(c, $"fight {Math.Floor(FightSeconds):0} s of {of} s from the first kill");
+                return FirstKillUtc is not null && FightSeconds >= of;
+            case HuntUntilKind.Level:
+                evidence = string.Create(c, $"level {level} of {Until.N} (PropertyInt 25)");
+                return level >= Until.N;
+            case HuntUntilKind.Item when Until.Wcid is { } wcid:
+                var count = held(wcid);
+                evidence = string.Create(c, $"held {count} of {Until.N} of {wcid}");
+                return count >= Until.N;
+            default:
+                evidence = $"TODO(m7-s6-hunt-until): the end {Until.Kind} has no read";
+                return false;
+        }
+    }
+
+    /// <summary>Notes a risk it runs past (<c>&lt;token&gt;: &lt;detail&gt;</c>); true when the token is new or its detail changed, so the caller logs it. Ignored once it ended.</summary>
+    public bool Warn(string warning)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(warning);
+        if (Phase == LeasePhase.Ended)
+        {
+            return false;
+        }
+
+        var token = TokenOf(warning);
+        var at = _warnings.FindIndex(w => TokenOf(w) == token);
+        if (at >= 0 && _warnings[at] == warning)
+        {
+            return false;
+        }
+
+        if (at >= 0)
+        {
+            _warnings[at] = warning;
+        }
+        else
+        {
+            _warnings.Add(warning);
+        }
+
+        Revision++;
+        return true;
+    }
+
+    /// <summary>Asks its end by <paramref name="name"/>, made at the next lull; the first ask is kept. Ignored once it ended.</summary>
+    /// <param name="name">The end's name (<c>cancelled:at-lull</c>, <c>expired</c>).</param>
+    /// <param name="why">Why, in words.</param>
+    public void AskEnd(string name, string why)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (Phase == LeasePhase.Ended || EndAsked is not null)
+        {
+            return;
+        }
+
+        (EndAsked, EndAskedWhy) = (name, why);
+        Revision++;
+    }
+
+    /// <summary>Ends it by <paramref name="outcome"/> (logged); the first end is kept.</summary>
+    /// <param name="outcome">The end's name.</param>
+    /// <param name="detail">The end in words.</param>
+    /// <param name="log">The log.</param>
+    public void End(string outcome, string detail, ILogSink log)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(outcome);
+        ArgumentNullException.ThrowIfNull(log);
+        if (Phase == LeasePhase.Ended)
+        {
+            return;
+        }
+
+        (Phase, Outcome, OutcomeDetail) = (LeasePhase.Ended, outcome, detail);
+        Revision++;
+        log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"{Prefix}lease end: {outcome}: {detail} (kills={Kills}, fight_s={FightSeconds:0}); her own rung next, through a normal rung change"));
+    }
+
+    private static string TokenOf(string warning)
+    {
+        var at = warning.IndexOf(": ", StringComparison.Ordinal);
+        return at < 0 ? warning : warning[..at];
+    }
+}
+
+/// <summary>
+/// The process's ordered hunt, one at a time. One object a process, as <see cref="ApproachHolds"/>: every run's options are copies of the parsed ones, so the lease outlives the rung moves and the host's restarts it causes. The
+/// scenario's take arms it, the rung asks read <see cref="Steering"/>, and the runner reads its end and clears it.
+/// </summary>
+public sealed class OrderLeases
+{
+    private OrderedHunt? _steering;
+    private string? _clearedGround; // the cleared lease's ground, until she leaves it or another is armed
+    private HuntLease? _left; // the ended lease whose ground she has left
+
+    /// <summary>The lease: armed, on, or ended and not yet cleared; null when none.</summary>
+    public HuntLease? Current { get; private set; }
+
+    /// <summary>What the rung asks carry while <see cref="Current"/> steers; null once it ended.</summary>
+    public OrderedHunt? Steering => Current is { Steers: true } ? _steering : null;
+
+    /// <summary>
+    /// The ground of the last lease that ended, until she leaves it (<see cref="Left"/>) or another is armed; null when none. A run on it after the end moves from it by the lease's rung change back, a hand-back after a stop among
+    /// them: <see cref="Clear"/> keeps it, since a new run's scenario knows nothing of an end the run before it saw.
+    /// </summary>
+    public string? EndedGround => Current is { Steers: false } ended ? (ReferenceEquals(ended, _left) ? null : ended.Ground) : _clearedGround;
+
+    /// <summary>Arms <paramref name="lease"/>; an <see cref="InvalidOperationException"/> while another still steers.</summary>
+    public void Arm(HuntLease lease)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        if (Current is { Steers: true } live)
+        {
+            throw new InvalidOperationException($"the hunt {live.Id} on {live.Ground} still steers; one lease at a time");
+        }
+
+        (Current, _steering, _clearedGround, _left) = (lease, new OrderedHunt(lease.Id, lease.Ground), null, null);
+    }
+
+    /// <summary>Her rung change back from <paramref name="ground"/> is made: from now on it is no ended lease's ground.</summary>
+    public void Left(string ground)
+    {
+        if (Current is { Steers: false } ended && string.Equals(ended.Ground, ground, StringComparison.Ordinal))
+        {
+            _left = ended;
+        }
+
+        if (string.Equals(_clearedGround, ground, StringComparison.Ordinal))
+        {
+            _clearedGround = null;
+        }
+    }
+
+    /// <summary>A stop: ends the lease that steers now by <paramref name="outcome"/> and returns it; null when none steers.</summary>
+    /// <param name="outcome">The end's name.</param>
+    /// <param name="why">Why, in words.</param>
+    /// <param name="log">The log.</param>
+    public HuntLease? Drop(string outcome, string why, ILogSink log)
+    {
+        if (Current is not { Steers: true } lease)
+        {
+            return null;
+        }
+
+        lease.End(outcome, why, log);
+        return lease;
+    }
+
+    /// <summary>Forgets the lease, once the runner has read its end; its ground stays <see cref="EndedGround"/>.</summary>
+    public void Clear() => (_clearedGround, Current, _steering, _left) = (EndedGround, null, null, null);
+}
+
+/// <summary>The ordered hunt a rung ask carries (<see cref="RungAsk.Ordered"/>).</summary>
+/// <param name="Id">The order's id.</param>
+/// <param name="Ground">The ground's key.</param>
+public sealed record OrderedHunt(string Id, string Ground);

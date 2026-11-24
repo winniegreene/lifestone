@@ -225,10 +225,13 @@ public sealed class FightPickerTests(ITestOutputHelper output)
     [Fact]
     public void The_measured_rates_move_the_pick()
     {
-        // A little hurt (40 missing) and nothing hitting: with the heal cheap, the bolt; once the measured heal is dear, the drain (its 40 points are worth more than its cast).
+        // A little hurt (40 missing) and nothing hitting, the Slave at a quarter (100): Drain Health Other VI's whole give there, 30 for the 40 it takes, fits (M6 drain fits). With the heal cheap, the bolt; once the measured heal is
+        // dear, the drain (its 30 points are worth more than its cast). At the full Slave its whole give of 112 does not fit the 40, and the drain waits however dear the heal (docs/session.md section 126).
         var log = new Recording();
         var p = Picker(log, healRate: 0.005, incoming: 0);
         var s = Slave(health: 260);
+        s.TargetHealthFraction = 0.25;
+        Assert.Equal(30u, FightPicker.DrainWholeGive(in s, FightDebuffs.Find(DebuffKind.DrainHealthOther, 6)!.Value));
         Assert.Equal(FightMoveKind.Bolt, p.Decide(in s, clock: 1).Kind);
 
         for (var i = 0; i < 20; i++)
@@ -238,6 +241,8 @@ public sealed class FightPickerTests(ITestOutputHelper output)
 
         Assert.Equal(0.2, p.Rates.SecondsPerHealth, 3);
         Assert.Equal(FightMoveKind.DrainHealth, p.Decide(in s, clock: 2).Kind);
+        var little = Slave(health: 260);
+        Assert.Equal(FightMoveKind.Bolt, p.Decide(in little, clock: 3).Kind);
 
         // The dance's rate starts at its seed and follows the landed dances.
         Assert.Equal(FightRates.SeedSecondsPerMana, p.Rates.SecondsPerMana);
@@ -488,6 +493,112 @@ public sealed class FightPickerTests(ITestOutputHelper output)
         Assert.False(picker.Finishing(in s, read, 7, 2.8, 0, 0).Wins);
         picker.NoteLanded(s.TargetGuid, DebuffKind.FireVulnerability, 2.0, 100);
         Assert.True(picker.Finishing(in s, read, 7, 2.8, 0, 0).Wins);
+    }
+
+    // --- M6 drain fits (docs/session.md section 126): a health drain is the fight's attack only when its whole give fits the health she is missing ---------------------------------------------------------------------
+
+    /// <summary>
+    /// Run 11 at 15:14:57.507 UTC (cache/m6/sprint/run11/step3-levelup.log, the Tusker Barracks): her health 230 of 245, mana 183 of 379, stamina 347 of 374; a Tusker Guard (400 health) the live model put at 56% (225), 2.4 m off;
+    /// Drain Health Other VI and Vitality Siphon offered; her bolt Ilservian's Flame, mean hit 172 (the in-flight line at 15:14:57.398) and 2.48 s a cast (its landed line), 2.4 m at 15 m/s. The skills, the Guard's Magic Defense and the
+    /// bolt's mana and power are this file's level-80 mage's. The decision there: <c>chosen DrainHealth Vitality Siphon 11.7 s vs bolt 12.8 s</c>, incoming 2.9 a second.
+    /// </summary>
+    private static FightSnapshot Run11(uint health = 230)
+    {
+        var s = Guard();
+        (s.Health, s.HealthMax, s.Mana, s.ManaMax, s.Stamina, s.StaminaMax) = (health, 245, 183, 379, 347, 374);
+        (s.DebuffLevel, s.DrainVI, s.DrainVII) = (7, true, true);
+        (s.TargetHealthFraction, s.Distance) = (225 / 400.0, 2.4);
+        (s.BoltName, s.BoltLevel, s.BoltMeanDamage, s.BoltCastSeconds) = ("Ilservian's Flame", 7, 172, 2.48 + (2.4 / 15.0));
+        return s;
+    }
+
+    /// <summary>
+    /// A picker logging every decision, hit at run 11's 2.9 a second, the heal at 0.7 s a point: dear enough that the cut drain's score beats the bolt, as it did live (the live rate is not on the decide line; on this file's mage the cut
+    /// Vitality Siphon's net turns positive between 0.4 and 0.5 s a point).
+    /// </summary>
+    private static FightPicker Run11Picker(Recording log)
+    {
+        var p = Picker(log, healRate: 0.7, incoming: 2.9);
+        p.LogEveryDecision = true;
+        return p;
+    }
+
+    [Fact]
+    public void M6_drain_fits_at_230_of_245_the_bolt_goes_not_Vitality_Siphon_VII_run_11()
+    {
+        var log = new Recording();
+        var p = Run11Picker(log);
+        var s = Run11();
+        var siphon = FightDebuffs.Find(DebuffKind.DrainHealthOther, 7)!.Value;
+        var six = FightDebuffs.Find(DebuffKind.DrainHealthOther, 6)!.Value;
+
+        // The score alone still takes the drain, as it did live: the heal cut to her 15 missing and the take cut with it (ACE's scaling) beat the bolt.
+        var cut = FightDebuffs.Evaluate(in siphon, p.TargetOf(in s, 1.0), p.CasterOf(in s, 1.0));
+        Assert.True(cut.Pays, $"net {cut.NetSeconds:0.00} s");
+        Assert.Equal(15.0, cut.ExpectedHeal / cut.Landing, 6);
+
+        // ACE's transfer at the target: Vitality Siphon takes round(225 x 0.5) = 112 and gives round(112 x 0.5) = 56; VI takes 90 and gives 68. Neither fits the 15 she is missing.
+        Assert.Equal(15u, FightPicker.MissingHealth(in s));
+        Assert.Equal(56u, FightPicker.DrainWholeGive(in s, in siphon));
+        Assert.Equal(68u, FightPicker.DrainWholeGive(in s, in six));
+
+        var pick = p.Decide(in s, clock: 1);
+        Assert.Equal(FightMoveKind.Bolt, pick.Kind);
+        Assert.Equal("Ilservian's Flame", pick.Spell);
+        Assert.Contains("a health drain waits", pick.Why, StringComparison.Ordinal);
+        var decide = Assert.Single(log.Lines, l => l.StartsWith("decide: ", StringComparison.Ordinal));
+        Assert.Contains(" Drain Health Other VI=waits (its whole give 68 is over the 15 health missing; not scored);", decide, StringComparison.Ordinal);
+        Assert.Contains(" Vitality Siphon=waits (its whole give 56 is over the 15 health missing; not scored);", decide, StringComparison.Ordinal);
+        Assert.Contains("| chosen Bolt Ilservian's Flame ", decide, StringComparison.Ordinal);
+        Assert.Contains("| mage health 230/245,", decide, StringComparison.Ordinal);
+
+        // Run 11's 219 of 245 at 15:02:12.256 (a Guard at 42%, 168 of 400): Vitality Siphon's whole give 42 is over the 26 missing: the bolt.
+        var earlier = Run11(health: 219);
+        earlier.TargetHealthFraction = 0.42;
+        Assert.Equal(42u, FightPicker.DrainWholeGive(in earlier, in siphon));
+        Assert.Equal(FightMoveKind.Bolt, p.Decide(in earlier, clock: 2).Kind);
+    }
+
+    [Theory]
+    [InlineData(189u, 7)] // 56 missing: Vitality Siphon's whole give fits exactly; VI's 68 does not
+    [InlineData(180u, 7)] // 65 missing: the same
+    [InlineData(150u, 6)] // 95 missing: both fit, and the score takes VI (it gives more: 68 for its 90, against 56 for 112)
+    public void M6_drain_fits_a_missing_health_that_holds_the_whole_give_takes_the_drain(uint health, int level)
+    {
+        var log = new Recording();
+        var p = Run11Picker(log);
+        var s = Run11(health);
+        var pick = p.Decide(in s, clock: 1);
+        Assert.Equal((FightMoveKind.DrainHealth, level), (pick.Kind, pick.Level));
+        Assert.Equal(level == 7 ? 56u : 68u, pick.WholeGive); // the fight's check-before line reads it
+        Assert.True(pick.WholeGive <= FightPicker.MissingHealth(in s));
+        Assert.True(pick.AllIn < pick.BoltAllIn);
+        var decide = Assert.Single(log.Lines, l => l.StartsWith("decide: ", StringComparison.Ordinal));
+        Assert.Equal(level == 7, decide.Contains(" Drain Health Other VI=waits (its whole give 68 is over the ", StringComparison.Ordinal));
+        Assert.DoesNotContain("Vitality Siphon=waits", decide, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void M6_drain_fits_reads_the_targets_drain_resistance_and_a_drain_not_offered_never_claims_the_wait()
+    {
+        var siphon = FightDebuffs.Find(DebuffKind.DrainHealthOther, 7)!.Value;
+        var s = Run11();
+        s.TargetHealthDrainResistance = 0.5; // the take is round(225 x 0.5 x 0.5) = 56 before the cap; the give round(56 x 0.5) = 28
+        Assert.Equal(28u, FightPicker.DrainWholeGive(in s, in siphon));
+        s.TargetHealthDrainResistance = 0; // an Armored Tusker's: ACE takes nothing
+        Assert.Equal(0u, FightPicker.DrainWholeGive(in s, in siphon));
+
+        var full = Run11();
+        full.TargetHealthFraction = 1.0; // 400: the take is capped at 180, the give 90
+        Assert.Equal(90u, FightPicker.DrainWholeGive(in full, in siphon));
+
+        var log = new Recording();
+        var p = Run11Picker(log);
+        var unoffered = Run11();
+        (unoffered.DrainVI, unoffered.DrainVII) = (false, false);
+        var pick = p.Decide(in unoffered, clock: 1);
+        Assert.Equal(FightMoveKind.Bolt, pick.Kind);
+        Assert.DoesNotContain("a health drain waits", pick.Why, StringComparison.Ordinal);
     }
 
     private sealed class Recording : ILogSink

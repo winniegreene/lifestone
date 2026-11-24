@@ -1376,7 +1376,6 @@
     "pull_mana_percent": 20,
     "pull_stamina_percent": 30,
     "pull_rest_until_percent": 80,
-    "pull_rest_posture": "lie",
     "pull_rest_potions": 1,
     "pull_aggro_metres": 24,
     "source": "the outskirts' pull lines verbatim (holtburg-outskirts.json fight's source, M6 7 AN): the same kind of creature at the same level (drudges, level 8) fought by the same climber. No retreat line: the simulator's hits are 0 or 1 health each (sources.targets). pull_aggro_metres 24 is the outskirts' line; the world's rows read a shorter sight here (VisualAwarenessRange 10 m, 12 m on the Prowler, sources.targets), so the line is the careful side of the rows. Not measured on this ground"

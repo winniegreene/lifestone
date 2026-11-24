@@ -40,6 +40,7 @@ internal sealed partial class GameStateReducer
         }
 
         list.SlotCount = message.SlotCount;
+        list.UseTurbineChat = message.UseTurbineChat != 0; // S05: retail tests the flag as nonzero
         var selectionLost = list.SelectedGuid != 0 && list.IndexOf(list.SelectedGuid) < 0;
         if (selectionLost)
         {

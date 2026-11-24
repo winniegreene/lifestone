@@ -28,8 +28,8 @@ public sealed partial class ResupplyStationTests
 
     /// <summary>
     /// The climber at the outskirts' home with her skills described: Arcane Lore 275 (trained), Quickness and Coordination 225 each, so her untrained Missile Defense reads 90 (the attributes are the test's). She wears
-    /// a helm with the numbers of the live log's Tenassa Breastplate as slice E5e4's tests rebuilt it (ItemDifficulty 240, a limit of 220 on Missile Defense; on the head here, for this home's robe holds the
-    /// chest), casting Major Focus, and holds a leather cap of a quarter its armour that casts a Minor Focus she can light.
+    /// a helm with the numbers of the live log's Tenassa Breastplate as slice E5e4's tests rebuilt it (ItemDifficulty 240; on the head here, for this home's robe holds the chest), made for another heritage than hers
+    /// (the live piece's limit on Missile Defense makes it no keeper since the owner's ruling of 2026-11-22), casting Major Focus, and holds a leather cap of a quarter its armour that casts a Minor Focus she can light.
     /// </summary>
     private static (FloorHome Floor, uint Dead, uint Working) WearWhatWorksWorld()
     {
@@ -43,6 +43,7 @@ public sealed partial class ResupplyStationTests
             Skills = [new SkillDesc(MageTemplate.WarMagic, 100, 1, 3u, 0, 0u, 0, 0), new SkillDesc(MageTemplate.ArcaneLore, 242, 1, 2u, 0, 0u, 0, 0)],
         });
         f.Home.Vendor.State.Self.Name = MageTemplate.ClimberName;
+        f.Home.Vendor.R.PrivateInt(SelfEquipJudge.HeritageGroupInt, 1); // her heritage: the helm is made for another (a piece that needs a defence skill is no keeper since the owner's ruling of 2026-11-22)
         f.OwnSpareWand();
         var dead = f.Home.OwnPiece("Tenassa Helm", 9_201, HeadWear, Head, value: 2_000);
         f.Home.Vendor.R.Server((p, s) => AceM3Writers.WieldObject(p, s, dead, (int)HeadWear));
@@ -50,7 +51,7 @@ public sealed partial class ResupplyStationTests
         f.Ints[dead] = new()
         {
             [28] = 400, [5] = 400, [AppraisalIds.ManaCurrent] = 600, [AppraisalIds.ManaMax] = 600, [AppraisalIds.ArcaneLore] = 240,
-            [SelfEquipJudge.ItemSkillLevelLimitInt] = 220, [SelfEquipJudge.AppraisalItemSkillInt] = 7,
+            [SelfEquipJudge.HeritageGroupInt] = 3,
         };
         f.Spells[dead] = [WorksMajorFocus];
         f.Ints[working] = new() { [28] = 100, [5] = 400, [AppraisalIds.ManaCurrent] = 600, [AppraisalIds.ManaMax] = 600, [AppraisalIds.ArcaneLore] = 100 };
@@ -82,7 +83,7 @@ public sealed partial class ResupplyStationTests
 
         var lines = string.Join("\n", f.Home.Lines);
         Assert.True(f.Home.Logged("cantrips first: it raises her core cantrips by "), lines);
-        Assert.True(f.Home.Logged("casts a great cantrip useful to her that can never light for her (its magic asks Missile Defense 220 and hers is 90: she does not hold Missile Defense trained and her plan does not train it"), lines);
+        Assert.True(f.Home.Logged("casts a great cantrip useful to her that can never light for her (its magic is for heritage 3 and hers is 1)"), lines);
         Assert.True(f.Home.Logged("equip pass: replace: 'Tenassa Helm' 0x" + dead.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) + " off to the main pack"), lines);
         Assert.Equal(working, inventory.EquippedAt(HeadWear)); // she wears what works
         Assert.Equal(1, first.EquipReplaced);
@@ -107,5 +108,35 @@ public sealed partial class ResupplyStationTests
         Assert.True(inventory.Contains(dead) && inventory.Find(dead).Kind != InventoryPlaceKind.Equipped, lines);
         Assert.DoesNotContain(dead, Sold());
         Assert.DoesNotContain(f.Home.Vendor.H.Net.Of(FakeSendKind.DropItem), s => s.Guid == dead);
+    }
+
+    private const byte MainSlotsAfterTheSort = 18;
+
+    [Fact]
+    public void A_piece_the_wear_pick_chose_is_not_sold_when_the_full_pack_refused_the_swap_and_the_equip_pass_after_the_sale_wears_it()
+    {
+        // Live fault: with no free main-pack slot the gear phase refused every replace ("nothing sent"), and the sale then offered the very pieces the pick had chosen.
+        var (f, dead, working) = WearWhatWorksWorld();
+        f.Home.Own("Tusker Tusk", 99_001, MiscType, 300); // loot the sale takes: with the pack full the sale drops the cheaper of two to open a slot for the coin, and sells the other
+        var tooth = f.Home.Own("Tusker Tooth", 99_002, MiscType, 400);
+        var vendor = f.Home.Vendor;
+        var basis = ReducerHarness.Create(VendorRig.Player, ReducerHarness.Stamps(), null, name: MageTemplate.ClimberName);
+        vendor.H.R.Reducer.OnCreateObject(
+            vendor.H.R.Context,
+            basis with { Weenie = basis.Weenie with { Header = basis.Weenie.Header | WeenieHeaderFlags.ItemsCapacity, ItemsCapacity = MainSlotsAfterTheSort } },
+            isUpdate: false); // the visit's sort moves 34 of the 51 items into the side packs (13 stay for want of room there): what is left fills the main pack exactly
+        Assert.Equal(0, Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(vendor.State));
+        List<uint> Sold() => [.. vendor.H.Net.Of(FakeSendKind.Sell).SelectMany(s => s.Items ?? []).Select(i => i.item)];
+
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true), WorksSpells, character: MageTemplate.ClimberName);
+        Assert.True(f.Run(run) == ScenarioStatus.Succeeded, run.Failure + Environment.NewLine + string.Join(Environment.NewLine, f.Home.Lines));
+
+        var lines = string.Join(Environment.NewLine, f.Home.Lines);
+        Assert.True(f.Home.Logged("nothing sent"), lines); // the gear phase did refuse for room
+        Assert.True(Sold().Contains(tooth) && !Sold().Contains(working), lines); // the sale ran (the tusk was dropped for the coin's slot) and freed the slot the swap needs
+        Assert.False(Sold().Contains(working), lines); // the picked piece was never offered
+        Assert.True(working == f.Inventory.EquippedAt(HeadWear), lines); // the pass after the sale wore it
+        Assert.Equal(1, run.EquipReplaced);
+        Assert.True(f.Inventory.Contains(dead) && f.Inventory.Find(dead).Kind != InventoryPlaceKind.Equipped, lines); // the displaced piece is what is left in the pack
     }
 }

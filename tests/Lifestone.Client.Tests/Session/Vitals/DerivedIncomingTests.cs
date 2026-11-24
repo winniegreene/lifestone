@@ -94,7 +94,10 @@ public sealed class DerivedIncomingTests(DatSetFixture fixture, ITestOutputHelpe
         var before = LosingRace.Decide(At(Incoming(whole)));
         var after = LosingRace.Decide(At(Incoming(rolled)));
         output.WriteLine($"incoming {Incoming(whole):0.#}/s: {LosingRace.Verdict(before)}; with the rolls {Incoming(rolled):0.#}/s: {LosingRace.Verdict(after)}");
-        Assert.True(before.Lost); // every strike and spell landing: over the heal's 11.9, and five golems are not killed first
+        // every strike and spell landing: over the heal's 11.9 by about 0.2 a second, so five golems are not killed first at the full incoming, but at the net loss she outlasts their 40.4 s: held (M6 the race against the kills,
+        // docs/session.md section 140; it read lost before that rule)
+        Assert.True(before.Losing && !before.KillsFirst && before.Held && !before.Lost, LosingRace.Words(At(Incoming(whole)), before));
+        Assert.True(LosingRace.Decide(At(21.7)).Lost); // the live read, 21.7 a second: 3.0 s above the line against the kills' 40.4 s, and the death-risk read; she recalled
         Assert.False(after.Lost || after.Losing);
         Assert.Equal("holding", LosingRace.Verdict(after)); // falling 2.2 a second, the heal holds: she heals and stays
     }

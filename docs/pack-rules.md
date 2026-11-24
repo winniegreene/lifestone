@@ -17,7 +17,8 @@ The rules are tried in this order. The first rule that matches decides. The tabl
 trip offers an item for sale when its row says sell, and for no other reason (`SaleVerdict.Of`,
 src/Lifestone.Client/Session/Quartermaster/SaleVerdict.cs; `ResupplyRun.SaleItems` selects by it). What a row needs from
 the trip is one object, `SaleContext`: the ground's stock, town stock and kit lines, the casters and stones her gear rules
-keep, the quest files' items, the scroll keeps, the session's sale memory and the pack layout's memory.
+keep, the quest files' items, the scroll keeps, the standing keeps and pins (`OrderKeeps`, `Wardrobe.IsPinned`), the session's sale
+memory and the pack layout's memory.
 
 ### 1. The sale's rows
 
@@ -27,11 +28,12 @@ These were the trip's own filters before the table was asked. A caster asks `gea
 | Class | Rule | Does | Buyer or place | Reason |
 |---|---|---|---|---|
 | Containers | `side-pack-held` | keep | | Inside a side pack and not a component, a healing kit or an essence. The sale reads the main pack and, in the side packs, those three kinds alone, so the kit pack's and the review pack's pieces stay where the layout put them. |
+| Quest | `order-protected` | keep | | A weenie a standing keep protects: an order fetched or bought it, or the owner keeps it (`docs/instructions.md` section 4, "Pins and keeps"). Every stack is kept while the keep stands. A pinned piece she does not wear is kept too, by its guid, while the pin stands. |
 | Gear | `gear-caster-kept` | keep | | A caster her gear rules need (`CasterKeep`: the wielded, the best for each element she casts, the floor's spare, the charged spare, a useful great cantrip, the spend's target, an unread one). Any other caster goes on as loot. A caster asks none of the next five rows. |
 | Kept aside | `kept-aside-match` | keep | | The keep-aside rule matches its appraisal (`KeepAsideRule`: a useful great cantrip, or the bonus the rule names). Worth a look; never offered. |
 | Quest | `quest-item` | keep | | An item a quest file names: a hunt-until, expected or done item. It is kept whether quests are on or off, so a quest that comes due finds it. |
 | Scrolls | `scrolls-kept` | keep | | A scroll the scroll rule keeps (`ScrollKeepRule`: her book can use it at her rung), or one the every-spell rule bought, was refused or wants. |
-| Gear | `gear-review` | keep until the next visit | the review pack | Armour, clothing or jewellery the wear pick keeps for the next visit's review: not appraised yet (never sold blind), its cantrips worth wearing behind a requirement she does not meet yet, or a swap waiting for peace mode. Judged again at the next gear phase, then worn, kept again or sold (below). |
+| Gear | `gear-review` | keep until the next visit | the review pack | Armour, clothing or jewellery the wear pick keeps for the next visit's review: not appraised yet (never sold blind), its cantrips worth wearing behind a requirement she does not meet yet, a swap waiting for peace mode, or a replace the full main pack refused (no slot to take the worn piece off into; the equip pass after the sale reads the room again and wears it). Judged again at the next gear phase, then worn, kept again or sold (below). |
 | Kept aside | `kept-aside-noted` | keep | | Noted by the loot step (`SaleMemory.KeptAside`): a find kept aside in the field, a scroll kept to read, a quest's want. The note lasts the session. |
 | Mana stones | `mana-stones` | keep | | The keep (`ItemManaKeeper`): charged stones refill her items, and the keep's empty stones capture mana from junk. |
 | Gear | `gear-rotation` | keep | the kit pack | Rotation gear: a piece the self-equip took off for an upgrade (`PackMemory.Rotation`), wherever it landed. Never a caster: the caster rule decides those. |
@@ -70,7 +72,8 @@ component's row stands after `drinks-in-use`.
 | Value 0 | `self-buff-gem` | keep | | An eternal gem that casts a lasting buff on her when used (`SelfBuffGems`): kept whatever its value or attunement, never sold or dropped, and used at home whenever its spell is absent or has under 2 h left (the owner, 2026-11-15). Example: Blackmoor's Favor (weenie 31000, spell 3811: +50 natural armour for 24 h, layered with the others). |
 | Value 0 | `value-zero-attuned` | keep | | ACE refuses both its sale (Player_Commerce.cs:275-280) and its drop (Player_Inventory.cs:1389-1393). Example: Blackmoor's Favor (attuned, bonded). |
 | Value 0 | `value-zero-gear` | keep | | A piece of gear with no value, from a quest set such as the Pathwarden's. The gear judge may wear it, and the return pass gives it back to its NPC for the reward. |
-| Value 0 | `value-zero-drop` | drop at the home | the ground | No buyer pays for it, and no rule needs it. Dropping is a normal player action. ACE leaves the item on the ground, where it rots in 5 minutes (WorldObject_Decay.cs:18, 57-61). Example: Oil of Rendering, the Academy's. |
+| Value 0 | `academy-oil` | keep | | The Oil of Rendering (weenie 12711). Its one use is the Training Wand's upgrade (m6-academy-oil), made first at the visit's gear phase; with no Training Wand held it is kept aside. ACE refuses its drop: the world database gives it Attuned 1 (PropertyInt 114) and Bonded 1 (PropertyInt 33), and Player.HandleActionDropItem refuses an item IsAttunedOrContainsAttuned with WeenieError 0x0426 (Player_Inventory.cs:1389-1393). Runs 9 to 12 tried its drop once each and were refused (docs/session.md section 149). |
+| Value 0 | `value-zero-drop` | drop at the home | the ground | No buyer pays for it, and no rule needs it. Dropping is a normal player action. ACE leaves the item on the ground, where it rots in 5 minutes (WorldObject_Decay.cs:18, 57-61). The drop step appraises an item first when it has no appraisal, because only the appraisal reads PropertyInt 114 and ACE refuses an attuned item's drop; one whose appraisal does not come is kept that visit (m6-drop-refused). |
 | Healing kits | `healing-kits` | sell | Shopkeeper Renald the Elder (Misc 0x80) | No autopilot rule uses a kit. Her Healing is untrained; she heals by spell and drink. A kit that a ground's kit or stock lists is kept by that line. |
 | Essences | `essences` | sell | Shopkeeper Renald the Elder (Misc 0x80) | A summoning essence, and she has no Summoning. |
 | Mana stones | `mana-stones-shed` | sell | Archmage Cindrue (ManaStone 0x80000) | An empty stone beyond the keep. |
@@ -90,6 +93,7 @@ stands keeps the item. A row of part 2 that keeps or drops is not changed by a g
 | Class | Rule | Does | Buyer or place | Reason |
 |---|---|---|---|---|
 | Value 0 | `value-zero-kept` | keep | | No value, on a row that would sell it (a component the rule sells). ACE refuses the sale of an item without a value (Player_Commerce.cs:275-280), and no rule drops it. |
+| Gear | `attuned-no-drop` | keep | | Attuned (PropertyInt 114, read by its appraisal), on a row that would drop it (`value-zero-drop`, `tinkering-tool`). ACE refuses the drop of an item IsAttunedOrContainsAttuned (Player.HandleActionDropItem, Player_Inventory.cs:1389-1393, WeenieError 0x0426), so no drop is offered (m6-drop-refused). |
 | Gear | `attuned-kept` | keep | | Attuned (PropertyInt 114), on a row that would sell it. ACE buys an attuned piece and only stops the vendor reselling it (Vendor.cs:626-627); it is kept back so the return pass can give it to its NPC for the reward. |
 | Gear | `retained-kept` | keep | | Retained (PropertyBool 91, or the description's Retained bit), on a row that would sell it. ACE refuses its sale (Player_Commerce.cs:268-273). |
 | Trade goods | `unsellable-class` | keep | | A weenie class ACE answers "is unsellable" whatever the vendor's mask: IsSellable 0 (WorldObject_Properties.cs:1460-1464; the sale's check, Player_Commerce.cs:268-273). Two classes are listed, each refused live and confirmed by a read-only SELECT of the world copy (`VendorStock.UnsellableClass`): Bread 259 and Arrow 31717. The wire does not carry IsSellable, so a class joins the list per confirmed refusal (`TODO(m4-vendor-issellable-wire)`). No sale takes it, so it is no sale value and the field never counts it as sell loot. |
@@ -187,7 +191,8 @@ less the set she wears now:
   to the main pack, and this table decides them at the sale: `gear-loot` sells them; an attuned one stays, and so does a
   keeper (`kept-aside-match`, by the keep-aside in force for her).
 - **Keep for review** (`gear-review`): an unread piece, one whose cantrips would be worth wearing but a wield or
-  activation requirement is unmet, or a swap that waits for peace mode.
+  activation requirement is unmet, a swap that waits for peace mode, or a replace refused for want of a free main-pack
+  slot (the sale then frees the room, and the equip pass after it wears the piece).
 - **Sell** (`gear-loot`): everything else, after it was read and judged.
 
 **A piece is scored on its own numbers** (`ArmourBase`, src/Lifestone.Client/Session/Mage/ArmourBase.cs). ACE sends an

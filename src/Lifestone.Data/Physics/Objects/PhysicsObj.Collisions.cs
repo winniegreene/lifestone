@@ -234,15 +234,17 @@ public sealed partial class PhysicsObj
                 }
                 else
                 {
+                    // The client's x87 (11.6096 0x005153E0): the dot summed z, y, x; the push unrounded; its x part added from the
+                    // register, its y and z parts stored first.
                     var normal = collisions.CollisionNormal;
-                    double into = (Velocity.Z * normal.Z) + (Velocity.Y * normal.Y) + (normal.X * Velocity.X);
+                    var into = (((double)Velocity.Z * normal.Z) + ((double)Velocity.Y * normal.Y)) + ((double)normal.X * Velocity.X);
                     if (into < 0.0)
                     {
-                        var push = -(into * (Elasticity + 1.0));
+                        var push = -(into * ((double)Elasticity + 1.0));
                         Velocity = new Vector3(
                             (float)((push * normal.X) + Velocity.X),
-                            (float)((push * normal.Y) + Velocity.Y),
-                            (float)((push * normal.Z) + Velocity.Z));
+                            (float)((double)(float)(push * normal.Y) + Velocity.Y),
+                            (float)((double)(float)(push * normal.Z) + Velocity.Z));
                     }
                 }
             }

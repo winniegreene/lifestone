@@ -1,0 +1,164 @@
+using System.Globalization;
+using System.Text.Json;
+using ACE.Entity.Enum;
+using ACE.Entity.Enum.Properties;
+using ACE.Entity.Models;
+using ACE.Database;
+using ACE.Server.Managers;
+using ACE.Server.Physics.Animation;
+using ACE.Server.WorldObjects;
+
+namespace Lifestone.FightSim;
+
+/// <summary>
+/// M7 maps (docs/dungeon-maps.md): her numbers against every creature kind the dungeon maps place, for the maps' spot ranking (the world walk's <c>spots</c> verb). For each weenie class of the list (the maps run's
+/// <c>wcids.txt</c>): the rank's own evaluation (<see cref="Ranking.Evaluate"/>: her fastest bolt, seconds a kill, her chance of dying with one to six on her at once), the experience a kill gives her, her cast range with that
+/// bolt (ACE's <c>Player.VerifySpellRange</c>, Player_Magic.cs:481-506 @95ef426d: <c>min(BaseRangeConstant + (init + ranks) x BaseRangeMod, MaxRadarRange_Outdoors)</c>) and the bolt's speed (its projectile weenie's
+/// MaximumVelocity, PropertyFloat 26). The ranking's open-ground bar (a death chance of 0.005, as <c>rank</c> keeps a ground open) goes with them. Writes one JSON file; reads no database it could write.
+/// </summary>
+internal static class Kills
+{
+    /// <summary>The death chance at or under which a pack is one she survives: <c>rank</c>'s open-ground bar (Rank.cs).</summary>
+    private const double DeathBar = 0.005;
+
+    /// <summary>With <c>--healed</c>: the share of fights not won at or under which a pack is one she can run, <c>rank</c>'s healed bar ("no creature ... ended more than 1 fight in 100 ... dead or out of mana", Rank.cs).</summary>
+    public const double HealedBar = 0.01;
+
+    /// <summary>With <c>--healed</c>: the fights with her heals at each of one to six on her (<c>--healed-fights</c>); 200 resolve the 1-in-100 bar to two fights.</summary>
+    public const int DefaultHealedFights = 200;
+
+    public static int Run(Options options)
+    {
+        var list = options.WcidList ?? throw new ArgumentException("kills needs --wcid-list FILE (the maps run's wcids.txt) and --kills-file FILE");
+        var path = options.KillsFile ?? throw new ArgumentException("kills needs --kills-file FILE");
+        var wcids = File.ReadLines(list).Select(l => l.Trim()).Where(l => l.Length > 0).Select(l => uint.Parse(l, CultureInfo.InvariantCulture)).Distinct().Order().ToArray();
+        if (options.Healed && options.HealedFights is null)
+        {
+            options = options with { HealedFights = DefaultHealedFights };
+        }
+
+        var her = World.RestoreHer(options);
+        var bolts = Strikes.BoltsOf(her, options.With);
+        var herFight = options.Healed ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)) : null;
+        var xpModifier = her.GetXPAndLuminanceModifier(XpType.Kill) * PropertyManager.GetDouble("xp_modifier").Item;
+        var war = her.GetCreatureSkill(Skill.WarMagic);
+        var initPlusRanks = war.InitLevel + war.Ranks;
+        var (level, runSkill, jumpSkill, maxHealth) = (her.Level ?? 0, her.GetCreatureSkill(Skill.Run).Current, her.GetCreatureSkill(Skill.Jump).Current, her.Health.MaxValue);
+        var quests = World.PortalQuests(her, options.Quests);
+        var herState = Ranking.HerState(her);
+        var drift = new List<string>();
+        var rows = new List<object>();
+        var done = 0;
+        foreach (var wcid in wcids)
+        {
+            if (++done % 200 == 0)
+            {
+                Console.Error.WriteLine(Line($"  {done} of {wcids.Length} creature classes..."));
+            }
+
+            // Every creature meets the same her: one that leaves her changed (a debuff that outlived its sampled fights, a dispel) is named, and she is restored afresh for the next (rank's TODO(fight-sim-rank-her-drift)).
+            var now = Ranking.HerState(her);
+            if (now != herState)
+            {
+                drift.Add(Line($"her state changed after the creature before weenie {wcid}: maximum health {herState.Health} -> {now.Health}, stamina {herState.Stamina} -> {now.Stamina}, mana {herState.Mana} -> {now.Mana}, enchantments {herState.Enchantments} -> {now.Enchantments}; restored afresh"));
+                her = World.RestoreHer(options);
+                bolts = Strikes.BoltsOf(her, options.With);
+                herFight = options.Healed ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)) : null;
+                var fresh = Ranking.HerState(her);
+                if (fresh != herState)
+                {
+                    drift.Add(Line($"TODO(fight-sim-restore-differs): restored afresh she reads maximum health {fresh.Health}, stamina {fresh.Stamina}, mana {fresh.Mana}, enchantments {fresh.Enchantments}, not the run's start; the creatures after meet this her"));
+                }
+
+                herState = fresh;
+            }
+
+            try
+            {
+                var monster = World.BuildCreature(wcid);
+                if (!(monster.GetProperty(PropertyBool.Attackable) ?? true))
+                {
+                    // ACE still wakes one with a TargetingTactic, and it fights (Creature.AlertMonster, Creature_Combat.cs:1129-1132): written, so a pack with it is not judged safe.
+                    rows.Add(new { wcid, name = monster.Name, attackable = false, targeting_tactic = (int)monster.TargetingTactic });
+                    monster.Destroy(false);
+                    continue;
+                }
+
+                if (monster.Health.MaxValue == 0)
+                {
+                    rows.Add(new { wcid, name = monster.Name, error = Line($"TODO(fight-sim-no-health): weenie {wcid} has no health; not fought") });
+                    monster.Destroy(false);
+                    continue;
+                }
+
+                var v = Ranking.Evaluate(her, monster, bolts, options, xpModifier, herFight, healedSizes: herFight is null ? 0 : 6);
+
+                // Her recovery between kills (matchup's all-in: her heals on it and their mana, her own regeneration and the stamina-to-mana dance) and its death animation (Creature_Death.cs:94-136: from Ready to Dead in the
+                // NonCombat stance, the motion table's own length), after which the slot's delay starts.
+                var (_, healthPerSecond, manaPerHealth, manaPerSecond) = Economy.Report(her, monster);
+                var deathSeconds = monster.MotionTableId != 0 ? MotionTable.GetAnimationLength(monster.MotionTableId, MotionStance.NonCombat, MotionCommand.Ready, MotionCommand.Dead) : (float?)null;
+                monster.Destroy(false);
+                var spell = bolts.FirstOrDefault(b => b.Name == v.Spell);
+                var reach = spell is null ? (double?)null : Math.Min(spell.BaseRangeConstant + (initPlusRanks * spell.BaseRangeMod), Player.MaxRadarRange_Outdoors);
+                var speed = spell is null ? null : DatabaseManager.World.GetCachedWeenie(spell.Wcid)?.GetProperty(PropertyFloat.MaximumVelocity);
+                rows.Add(new
+                {
+                    wcid,
+                    name = v.Name,
+                    level = v.Level,
+                    xp = v.Xp,
+                    spell = v.Spell,
+                    // dungeon-fit's "bolts land" column: its Magic Defense as ACE reads it (Creature.GetEffectiveMagicDefense, its buffs in) and the chance that bolt is not resisted (TryResistSpell's MagicDefenseCheck on her
+                    // War Magic, WorldObject_Magic.cs:104-168 @95ef426d); the fizzles are apart, and both are already in seconds_per_kill.
+                    magic_defense = v.MagicDefense,
+                    land = spell is null ? (double?)null : v.Land,
+                    seconds_per_kill = double.IsFinite(v.SecondsPerKill) ? v.SecondsPerKill : (double?)null,
+                    reach_m = reach,
+                    bolt_m_per_s = speed,
+                    death = v.HealedNotWon ?? v.Death, // what the spot ranking reads: with --healed the share not won with her heals, else the bolts-only race
+                    death_bolts_only = v.Death,
+                    dies_healed = v.HealedDies,
+                    out_of_mana_healed = v.HealedOutOfMana,
+                    mana_per_kill = double.IsFinite(v.ManaPerKill) ? v.ManaPerKill : (double?)null,
+                    loss_per_kill = double.IsFinite(v.LossPerKill) ? v.LossPerKill : (double?)null,
+                    health_per_s = healthPerSecond,
+                    mana_per_health = manaPerHealth,
+                    mana_per_s = manaPerSecond,
+                    death_anim_s = deathSeconds,
+                    notes = v.Notes,
+                });
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                rows.Add(new { wcid, error = Line($"TODO(fight-sim-creature-{wcid}): ACE could not fight weenie {wcid} offline ({e.GetType().Name}: {e.Message.Split('\n')[0]})") });
+            }
+        }
+
+        var stand = string.Join(string.Empty, new[] { ("--set", options.Set), ("--bars", options.Bars), ("--wield", options.Wield), ("--with", options.With), ("--quests", options.Quests) }.Where(o => o.Item2 is not null).Select(o => Line($" {o.Item1} \"{o.Item2}\"")));
+        var file = new
+        {
+            character = her.Name,
+            level, // as --set leaves it: the spot ranking opens a portal's level limits by it
+            run_skill = runSkill, // her Run and Jump as ACE holds them now, buffs in (CreatureSkill.Current): the maps' spot ranking turns them into her jump's flight
+            jump_skill = jumpSkill,
+            max_health = maxHealth, // her health as ACE holds it, buffs in: the maps' ranking judges a drop's falling damage against it
+            source = Line($"fight-sim kills --her {her.Name}{stand}{(options.Healed ? Line($" --healed ({options.HealedFights} fights with her heals at one to six on her, InFight.cs)") : string.Empty)} (ACE's combat code offline, Ranking.Evaluate; War Magic init+ranks {initPlusRanks}; each creature's attacks over {options.Fights} fights of {options.FightSeconds:0} s on {Blows.Spawns} spawns, ACE's rolls seeded, seed {options.Seed})"),
+            death_model = options.Healed ? "healed: the share of fights not won with her heals (dead, out of mana or stalled)" : "bolts only: the race with no heal and no mana count",
+            death_bar = options.Healed ? HealedBar : DeathBar,
+            quests, // the spot ranking opens a quest-held portal by these (World.PortalQuests)
+            her_restored = drift,
+            creatures = rows,
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        File.WriteAllText(path, JsonSerializer.Serialize(file, new JsonSerializerOptions { WriteIndented = true }));
+        foreach (var line in drift)
+        {
+            Console.WriteLine("TODO(fight-sim-her-drift): " + line);
+        }
+
+        Console.WriteLine(Line($"kills: {her.Name} level {level}: {rows.Count} creature classes written to {path}; her restored afresh {drift.Count} times"));
+        return 0;
+    }
+
+    private static string Line(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+}

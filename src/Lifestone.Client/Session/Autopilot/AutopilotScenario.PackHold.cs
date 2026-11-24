@@ -32,6 +32,25 @@ public sealed partial class AutopilotScenario
         }
     }
 
+    /// <summary>M6 item 17: her bank's book read back before the checkpoint's load, as the pack hold is: the pieces the bot holds are the character's, not the run's.</summary>
+    private void RecallBank()
+    {
+        var banked = AutopilotCheckpoint.ReadBanked(_checkpoints!, _context.Character, _characterGuid, out var note);
+        if (note is not null)
+        {
+            _log.Info(LogCategory, note);
+        }
+
+        if (banked is not null)
+        {
+            BuffBot.BankBook.Shared.Clear();
+            foreach (var piece in banked)
+            {
+                BuffBot.BankBook.Shared.Add(piece);
+            }
+        }
+    }
+
     /// <summary>A counted death: the creatures awake around her when she fell, read by the death tally at the victim notice, on the ground she died on.</summary>
     private void PackHoldAfterDeath()
     {

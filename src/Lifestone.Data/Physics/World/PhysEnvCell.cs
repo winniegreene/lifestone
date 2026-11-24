@@ -134,6 +134,7 @@ public sealed class PhysEnvCell : PhysCell
     /// </summary>
     internal override TransitionState FindEnvCollisions(Transition transition)
     {
+        TransitionTrace.Sink?.Invoke($"  CEnvCell::find_env_collisions 0x{Id:X8}");
         var state = CheckEntryRestrictions(transition);
         if (state != TransitionState.OK)
         {

@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Data.Animation;
+using Lifestone.Data.Magic;
 using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
@@ -27,6 +28,14 @@ public sealed class QuestStation : IStation
 
     /// <summary>The fight verdict's field when the server refused the until's item at the pick-up (M6 5 F1, review 5-R4).</summary>
     public const string UntilRefusedField = "until=refused";
+
+    /// <summary>The word of a hunt step cut between kills by a stop request (<see cref="FightStopReason.HuntCut"/>): its <c>fail=</c> is <c>hunt-until:cut:&lt;n&gt;/&lt;m&gt;</c> or <c>kill:cut:&lt;n&gt;/&lt;m&gt;</c>.</summary>
+    public const string HuntCutWord = "cut";
+
+    /// <summary>True when <paramref name="fail"/> (a quest station's <c>fail=</c>) names a hunt step cut between kills by a stop request.</summary>
+    /// <param name="fail">The token, or null.</param>
+    public static bool IsHuntCut(string? fail) =>
+        fail is not null && (fail.StartsWith("hunt-until:" + HuntCutWord + ":", StringComparison.Ordinal) || fail.StartsWith("kill:" + HuntCutWord + ":", StringComparison.Ordinal));
 
     /// <summary>The seconds a sub-run fight is expected to take (its spec's <see cref="StationSpec.ExpectedSeconds"/>; the quest station steps it itself, so the journey's limit is the quest station's own spec).</summary>
     public const double FightExpectedSeconds = 3600;
@@ -158,10 +167,14 @@ public sealed class QuestStation : IStation
     public static string UntilChat(string text) => "chat:" + text;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// M7 S5 (docs/instructions.md section 3, "How the station finds it"): the key is looked for in the journey's order quest book first (<see cref="JourneyContext.OrderQuests"/>: an order's compiled errand, put there at its take),
+    /// then in the catalog. A key in neither is still the catalog's miss (<see cref="KeyNotFoundException"/>); the scenario never starts an errand whose key the book lacks (S5 risk G1).
+    /// </remarks>
     public IStationRun Start(JourneyContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return new QuestRun(context, QuestCatalog.Get(QuestKey), From, SubRun, Steps);
+        return new QuestRun(context, context.OrderQuests.Find(QuestKey) ?? QuestCatalog.Get(QuestKey), From, SubRun, Steps);
     }
 }
 
@@ -173,7 +186,10 @@ public sealed class QuestStation : IStation
 /// </summary>
 public static class CheckedBuy
 {
-    /// <summary>The judge's answer: the row and the cost, or a refusal token (<c>vendor-closed</c>, <c>not-sold</c>, <c>stock-short</c>, <c>purse-unread</c>, <c>purse-short</c>, <c>pack-full</c>) with the reason.</summary>
+    /// <summary>The refusal token of a buy the purse covers only by spending into the coin the buy keeps (<c>keep</c>, decision E9). An order's compiled buy reads it as a warning and pays (owner ruling 5: <c>QuestRun.ReserveDip</c>).</summary>
+    public const string PurseReserve = "purse-reserve";
+
+    /// <summary>The judge's answer: the row and the cost, or a refusal token (<c>vendor-closed</c>, <c>not-sold</c>, <c>stock-short</c>, <c>purse-unread</c>, <c>purse-short</c>, <see cref="PurseReserve"/>, <c>pack-full</c>) with the reason.</summary>
     /// <param name="Entry">The row, or null on a refusal before it.</param>
     /// <param name="Price">The wire price of one, or 0.</param>
     /// <param name="Cost">The wire price of <c>count</c>, or 0.</param>
@@ -195,8 +211,13 @@ public static class CheckedBuy
     /// <param name="notesWorth">M6 16 E5b: the faces of the trade notes the buy may change (0: none held, or the buy changes none); counted only at a shop whose mask takes a note.</param>
     /// <param name="partial">M6 16 E5b: true for a partial buy: fewer in the shop than asked buys what it holds (none is still <c>stock-short</c>), and the purse is not judged here.</param>
     /// <param name="containerRoom">M6 16 E5b: the container slots free when the ware takes one (a side pack), else null: the main pack's <paramref name="freeSlots"/> are judged.</param>
-    public static Verdict Judge(VendorStock? stock, uint vendor, uint wcid, int count, long coins, int freeSlots, long notesWorth = 0, bool partial = false, int? containerRoom = null)
+    /// <param name="keep">
+    /// M7 S5 (item B6, decision E9): the coin the buy keeps (an order's errand keeps the trip's own reserve, <see cref="QuestStep.KeepCoin"/>): the coin and the notes less it must cover the cost, else <c>purse-reserve</c> (a purse that does
+    /// not cover the cost at all is still <c>purse-short</c>, named first). 0, the default: every coin and note may be spent, as for every caller before. Not read for a partial buy, whose purse is the counter's.
+    /// </param>
+    public static Verdict Judge(VendorStock? stock, uint vendor, uint wcid, int count, long coins, int freeSlots, long notesWorth = 0, bool partial = false, int? containerRoom = null, long keep = 0)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(keep);
         var c = CultureInfo.InvariantCulture;
         if (stock is null || stock.Vendor != vendor)
         {
@@ -237,6 +258,15 @@ public static class CheckedBuy
                     : string.Create(c, $"the coin {coins} does not cover {count} {entry.Name} at {price} each ({cost})") + (notesWorth > 0 && !takesNotes ? string.Create(c, $"; the shop's mask takes no trade note (the {notesWorth} held in notes are not changed here)") : string.Empty);
                 return new(entry, price, cost, "purse-short", why) { Count = count };
             }
+
+            if (coins + notes - keep < cost)
+            {
+                var left = coins + notes - keep;
+                var why = notes > 0
+                    ? string.Create(c, $"the coin {coins} and the trade notes held ({notes}) less the reserve the buy keeps ({keep}) leave {left}, short of {count} {entry.Name} at {price} each ({cost})")
+                    : string.Create(c, $"the coin {coins} less the reserve the buy keeps ({keep}) leaves {left}, short of {count} {entry.Name} at {price} each ({cost})");
+                return new(entry, price, cost, PurseReserve, why) { Count = count };
+            }
         }
 
         if (containerRoom is { } room)
@@ -256,6 +286,195 @@ public static class CheckedBuy
             : string.Create(c, $": the coin {coins} is short by {cost - coins} and the trade notes held ({notes}) cover it, so a note is changed at the counter");
         return new(entry, price, cost, null, string.Create(c, $"{entry.Name} listed at {price}, {count} cost {cost}{purse}; {freeSlots} free slots")) { Count = count };
     }
+}
+
+/// <summary>
+/// The guard of an order's wear, pure: one rule for the equip order's check before (<c>Kinds.Equip</c>) and the quest station's re-read at a compiled wear step. The take-offs are the wear's own plan (<see cref="PathwardenWear.Plan"/>
+/// over <see cref="PathwardenWear.WornOf"/>: what <see cref="QuestStepLeg.Wear"/> takes off); each is asked of the session's one wear judge (<c>Wardrobe.For(state).JudgeOn(ground, spells)</c>, its context on her live numbers:
+/// <see cref="GearContext.GreatOn"/>) with the guards' rule (<see cref="GreatOnBody.KeepsOn"/>, the autopilot's own wear choices' rule, docs/autopilot-rules.md "Gear and supplies").
+/// <para>The owner's ruling 5: a model's order may order anything. A take-off that rule would keep on is a risk the order runs past, never a refusal: it is named with its cantrips (<see cref="Verdict.KeptWarnings"/>), and every
+/// piece taken off is named (<see cref="TookOff"/>). The room is a fact: the take-offs go to the main pack (an unwield), so fewer free main-pack slots (<see cref="PackView.MainPackFree"/>) than take-offs is <see cref="PackFull"/>.</para>
+/// </summary>
+public static class CompiledWearGuard
+{
+    /// <summary>The warning's word for a take-off the great-cantrip rule would keep on: <c>keeps-great-cantrip:0x&lt;guid&gt;: &lt;the piece and the rule's words&gt;</c>.</summary>
+    public const string KeepsGreatCantrip = "keeps-great-cantrip";
+
+    /// <summary>The warning's word for a piece a wear took off: <c>took-off: &lt;the piece and its cantrips&gt;</c>.</summary>
+    public const string TookOff = "took-off";
+
+    /// <summary>The refusal token when the main pack has fewer free slots than the take-offs.</summary>
+    public const string PackFull = "pack-full";
+
+    /// <summary>The refusal token of a model's wear that would take off a pinned piece (docs/instructions.md section 4, "Pins and keeps"): a fact; a person's own wear takes it off with a warning.</summary>
+    public const string SlotPinned = "slot-pinned";
+
+    /// <summary>The named TODO of a take-off with no appraisal held: its cantrips are not read, and the judge's rule says it casts none; it comes off, named.</summary>
+    public const string UnappraisedTodo = "TODO(m7-equip-takeoff-unappraised)";
+
+    /// <summary>One take-off, named: its cantrips by name (each spell of its appraisal that the spell table's cantrip extract holds, <see cref="AceCantripStatMods"/>) and the great-cantrip rule's words when it would keep it on.</summary>
+    /// <param name="Guid">The worn piece.</param>
+    /// <param name="Name">Its name.</param>
+    /// <param name="Cantrips">Its cantrips by name, in its appraisal's order.</param>
+    /// <param name="Appraised">False when no appraisal of it is held (<see cref="UnappraisedTodo"/>).</param>
+    /// <param name="Kept">The rule's words when it would keep the piece on, else null.</param>
+    public sealed record TakeOffNote(uint Guid, string Name, IReadOnlyList<string> Cantrips, bool Appraised, string? Kept)
+    {
+        /// <summary>The piece in words: <c>'Keeper Hat' 0x80000601 (cantrips: Major Strength; the worn ... casts a great cantrip ...)</c>.</summary>
+        public string Line
+        {
+            get
+            {
+                var cantrips = !Appraised ? $"no appraisal held: its cantrips are unread ({UnappraisedTodo})" : Cantrips.Count == 0 ? "no cantrip" : "cantrips: " + string.Join(", ", Cantrips);
+                return string.Create(CultureInfo.InvariantCulture, $"'{Name}' 0x{Guid:X8} ({cantrips}{(Kept is null ? string.Empty : "; " + Kept)})");
+            }
+        }
+    }
+
+    /// <summary>The guard's answer.</summary>
+    /// <param name="Guid">The piece to wear.</param>
+    /// <param name="TakeOff">The worn pieces in its way that the wear would take off, in the plan's order.</param>
+    /// <param name="Kept">The take-offs the great-cantrip rule would keep on, each with the judge's words.</param>
+    /// <param name="Unappraised">The take-offs with no appraisal held (<see cref="UnappraisedTodo"/>).</param>
+    /// <param name="Room">The main pack's free slots.</param>
+    /// <param name="Refusal">The refusal token (<see cref="PackFull"/>), or null.</param>
+    /// <param name="Why">The answer in words, every take-off named by name and guid.</param>
+    public sealed record Verdict(uint Guid, IReadOnlyList<PathwardenWear.WornPiece> TakeOff, IReadOnlyList<(uint Guid, string Why)> Kept, IReadOnlyList<uint> Unappraised, int Room, string? Refusal, string Why)
+    {
+        /// <summary>Each take-off named, in the plan's order.</summary>
+        public IReadOnlyList<TakeOffNote> Notes { get; init; } = [];
+
+        /// <summary>A person's wear only: one warning for each pinned take-off, <c>slot-pinned:0x&lt;guid&gt;: '&lt;name&gt;' is pinned; a person's wear wins: ...</c>. A model's order is refused <see cref="SlotPinned"/> instead.</summary>
+        public IReadOnlyList<string> PinWarnings { get; init; } = [];
+
+        /// <summary>One warning for each take-off the great-cantrip rule would keep on: <c>keeps-great-cantrip:0x&lt;guid&gt;: &lt;its line&gt;, for &lt;the piece worn&gt;</c>.</summary>
+        public IReadOnlyList<string> KeptWarnings() =>
+            [.. Notes.Where(n => n.Kept is not null).Select(n => string.Create(CultureInfo.InvariantCulture, $"{KeepsGreatCantrip}:0x{n.Guid:X8}: {n.Line}; it comes off for 0x{Guid:X8} as the order asks"))];
+    }
+
+    /// <summary>
+    /// The wield requirements of wearing <paramref name="guid"/>, read from its held appraisal (<see cref="SelfEquipJudge.WieldUnmetNamed"/>), one rule for the equip order's take and the wear step. An unmet requirement ACE refuses
+    /// (CheckWieldRequirement) is a fact: <c>cant-wield:&lt;token&gt;</c> and its words. No appraisal held (<c>cant-wield:unappraised</c>) or a requirement this code cannot read (<c>cant-wield:unread</c>) is a risk the order runs
+    /// past (the owner's ruling 5): a warning, and the server's answer to the wield decides. All met: all null.
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="guid">The copy to wear.</param>
+    /// <param name="name">The copy in words: <c>'Cap' 0x80001234</c>.</param>
+    public static (string? Refusal, string? Detail, string? Warning) WieldOf(GameState state, uint guid, string name)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(name);
+        if (!state.Appraisals.TryGet(guid, out var appraisal) || appraisal.IsNotFound)
+        {
+            return (null, null, $"cant-wield:unappraised: {name} has no appraisal held: its wield requirements are unread; it is worn as the order asks, and the server's answer to the wield decides (wear:not-worn when it refuses)");
+        }
+
+        if (SelfEquipJudge.WieldUnmetNamed(appraisal, new QualitiesSkills(state.Self.Qualities), out var token) is not { } unmet)
+        {
+            return (null, null, null);
+        }
+
+        return token != SelfEquipJudge.WieldUnread
+            ? ("cant-wield:" + token, $"{name}: {unmet}", null)
+            : (null, null, $"cant-wield:{token}: {name}: {unmet}; it is worn as the order asks, and the server's answer to the wield decides (wear:not-worn when it refuses)");
+    }
+
+    /// <summary>The guard of wearing <paramref name="guid"/> now (see the class). A guid the object table does not know, or that is no piece to wear (valid locations 0), has no take-offs and no refusal: the wear names it.</summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="ground">The ground the session's wear judge reads (its keep-aside block, its plan).</param>
+    /// <param name="spells">The SpellTable's spells (the cantrips' names).</param>
+    /// <param name="guid">The held piece to wear.</param>
+    /// <param name="own">The station's own pieces (a blocker, never taken off: <see cref="PathwardenWear.Plan"/>), or null: none.</param>
+    /// <param name="personWear">True for a person's own wear: a pinned take-off comes off with a warning (<see cref="Verdict.PinWarnings"/>); false, a model's order: it is <see cref="SlotPinned"/>, a fact.</param>
+    public static Verdict Judge(GameState state, HuntingGround ground, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> spells, uint guid, ISet<uint>? own = null, bool personWear = false)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(spells);
+        var c = CultureInfo.InvariantCulture;
+        var room = PackView.MainPackFree(state);
+        if (guid == 0 || !state.Objects.TryGet(guid, out var held) || held.Weenie.ValidLocations is not (> 0 and var valid))
+        {
+            return new(guid, [], [], [], room, null, string.Create(c, $"0x{guid:X8} is no piece to wear the guard can read: nothing to take off"));
+        }
+
+        var wardrobe = Wardrobe.For(state);
+        var plan = PathwardenWear.Plan(guid, PathwardenWear.WornOf(state), PathwardenWear.CoverageOf(state, guid), valid, own ?? new HashSet<uint>(), wardrobe.IsPinned);
+        var name = held.Name ?? "?";
+
+        // a pin is the owner's standing order (docs/instructions.md section 4, "Pins and keeps"): a model's order never takes the piece off (a fact, before the room and the great-cantrip risks); a person's own wear always wins, warned
+        if (plan.Pinned.Count > 0 && !personWear)
+        {
+            var p = plan.Pinned[0];
+            return new(guid, [], [], [], room, SlotPinned, string.Create(c, $"0x{p.Guid:X8} '{p.Name}' is pinned: wearing '{name}' 0x{guid:X8} would take it off; send policy unpin 0x{p.Guid:X8} (the owner) or /unpin 0x{p.Guid:X8}"));
+        }
+
+        var pinWarnings = plan.Pinned.Select(p => string.Create(c, $"{SlotPinned}:0x{p.Guid:X8}: '{p.Name}' is pinned; a person's wear wins: it comes off and stays pinned, not worn")).ToList();
+        if (plan.Pinned.Count > 0)
+        {
+            plan = plan with { TakeOff = [.. plan.TakeOff.Concat(plan.Pinned)], Blocker = plan.Blocker is { } b && plan.Pinned.Contains(b) ? null : plan.Blocker, Pinned = [] };
+        }
+
+        if (plan.TakeOff.Count == 0)
+        {
+            return new(guid, [], [], [], room, null, string.Create(c, $"'{name}' 0x{guid:X8} takes nothing off"));
+        }
+
+        var takeOffs = string.Join(", ", plan.TakeOff.Select(d => string.Create(c, $"'{d.Name}' 0x{d.Guid:X8}")));
+        var judge = Wardrobe.For(state).JudgeOn(ground, spells).Context(new QualitiesSkills(state.Self.Qualities)); // the session's one judge, on her live numbers
+        var candidate = judge.GreatOn(guid, AppraisalOf(state, guid));
+        var kept = new List<(uint Guid, string Why)>();
+        var unappraised = new List<uint>();
+        var notes = new List<TakeOffNote>(plan.TakeOff.Count);
+        foreach (var d in plan.TakeOff)
+        {
+            var appraisal = AppraisalOf(state, d.Guid);
+            if (appraisal is null)
+            {
+                unappraised.Add(d.Guid);
+            }
+
+            var piece = new Mage.WornPiece(d.Guid, d.Name, state.Objects.TryGet(d.Guid, out var o) ? o.ItemType : 0, d.Location, d.Coverage, appraisal);
+            var why = GreatOnBody.KeepsOn(piece, judge.GreatOn(d.Guid, appraisal), candidate);
+            if (why is not null)
+            {
+                kept.Add((d.Guid, why));
+            }
+
+            notes.Add(new TakeOffNote(d.Guid, d.Name, CantripsOf(appraisal, spells), appraisal is not null, why));
+        }
+
+        var lines = string.Join(", ", notes.Select(n => n.Line));
+        if (room < plan.TakeOff.Count)
+        {
+            return new(guid, plan.TakeOff, kept, unappraised, room, PackFull, string.Create(c, $"wearing '{name}' 0x{guid:X8} takes off {plan.TakeOff.Count} worn piece(s) into the main pack, the take-offs: {takeOffs}; it has {room} free slot(s)")) { Notes = notes, PinWarnings = pinWarnings };
+        }
+
+        var risk = kept.Count == 0 ? "none keeps a great cantrip useful to her against it" : $"{kept.Count} the great-cantrip rule would keep on (owner ruling 5: an order runs past it, named)";
+        return new(guid, plan.TakeOff, kept, unappraised, room, null, string.Create(c, $"'{name}' 0x{guid:X8} takes off {plan.TakeOff.Count} worn piece(s), the take-offs: {takeOffs}; {risk}: {lines}; the main pack has {room} free slot(s)")) { Notes = notes, PinWarnings = pinWarnings };
+    }
+
+    /// <summary>The cantrips <paramref name="appraisal"/> casts, by name: each spell the cantrip extract holds, named by the SpellTable, else by the extract.</summary>
+    private static List<string> CantripsOf(Appraisal? appraisal, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> spells)
+    {
+        var names = new List<string>();
+        if (appraisal is null)
+        {
+            return names;
+        }
+
+        foreach (var id in appraisal.Spells)
+        {
+            if (AceCantripStatMods.Of(id) is { } row)
+            {
+                names.Add(spells.TryGetValue(id, out var info) && !string.IsNullOrEmpty(info.Name) ? info.Name : row.Name);
+            }
+        }
+
+        return names;
+    }
+
+    private static Appraisal? AppraisalOf(GameState state, uint guid) => state.Appraisals.TryGet(guid, out var a) ? a : null;
 }
 
 /// <summary>The quest station's run (see <see cref="QuestStation"/>).</summary>
@@ -319,6 +538,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         _quest = quest;
         _from = from;
         _subRun = subRun;
+        HuntIn = quest.Hunt;
     }
 
     /// <summary>True when the quest's done check held (the reply, the item, the stamp it names) and the completion was recorded.</summary>
@@ -326,6 +546,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     /// <summary>The steps played to their check.</summary>
     public int StepsDone => _stepsDone;
+
+    /// <summary>
+    /// M7 S5 (item B3): the index of the step running (the file's 0-based index, as <see cref="ScriptLeg.Stage"/>'s <c>&lt;i&gt;:&lt;word&gt;</c> names it), null before the first step, between steps and after the last; an errand
+    /// order's live "step n of m". Set where the stage is set; every quest's run sets it.
+    /// </summary>
+    public int? CurrentStep { get; private set; }
 
     /// <summary>The experience the reward lines named over the run (<see cref="QuestReads.Reward"/>), summed.</summary>
     public long RewardExperience => _rewardXp;
@@ -342,8 +568,71 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// <summary>The contract's "arrives" (item 5): a gift shows when its count rose over the act, never when it is merely held (review 5-R6).</summary>
     protected override bool GiftArrived(uint wcid, int before) => CountHeld(wcid) > before;
 
+    /// <summary>
+    /// M6 sprint (<c>m6-villa-held-stone</c>, docs/session.md section 148): the quest's own done item is never held enough: the done check reads it arrived (its count risen over the run, item 5's contract), so its go walks and
+    /// its floor pick-up picks up one more. An item a later step uses (the Atlan wand's stone, applied after it) is held enough, as before (M6 14).
+    /// </summary>
+    protected override bool HeldEnough(uint wcid) => _quest.Done.Item?.Wcid != wcid && base.HeldEnough(wcid);
+
     /// <inheritdoc />
-    public override string VerdictFields() => Fields() + (Failure is null ? string.Empty : " why=" + Failure.Replace(' ', '_'));
+    public override string VerdictFields() => Fields() + WarningsFieldOf(_warnings) + (Failure is null ? string.Empty : " why=" + Failure.Replace(' ', '_'));
+
+    /// <summary>The verdict's field of the warnings an order's compiled steps ran past (<see cref="Warnings"/>): <c>warnings=&lt;step&gt;:&lt;text&gt;,...</c>, each text escaped (<see cref="Uri.EscapeDataString(string)"/>), so no space or comma is in it.</summary>
+    public const string WarningsField = "warnings";
+
+    private readonly List<(int Step, string Warning)> _warnings = [];
+
+    /// <summary>
+    /// The risks an order's compiled steps ran past (the owner's ruling 5: a check that refuses only for risk warns an order and runs), each with its step's index: <c>took-off: ...</c> for every piece a wear took off,
+    /// <c>purse-reserve: ...</c> for a buy paid into the trip's reserve. Each is a Warn line when it is named, and travels in the verdict (<see cref="WarningsField"/>, read by <see cref="WarningsOf"/>). Empty for a file quest.
+    /// </summary>
+    public IReadOnlyList<(int Step, string Warning)> Warnings => _warnings;
+
+    /// <summary>The verdict field of <paramref name="warnings"/> with its leading space, or empty for none.</summary>
+    /// <param name="warnings">The warnings by step.</param>
+    public static string WarningsFieldOf(IReadOnlyList<(int Step, string Warning)> warnings)
+    {
+        ArgumentNullException.ThrowIfNull(warnings);
+        return warnings.Count == 0 ? string.Empty : " " + WarningsField + "=" + string.Join(',', warnings.Select(w => w.Step.ToString(CultureInfo.InvariantCulture) + ":" + Uri.EscapeDataString(w.Warning)));
+    }
+
+    /// <summary>The warnings a quest station's end fields carry (<see cref="WarningsField"/>), in order; empty when the field is absent.</summary>
+    /// <param name="fields">The station's verdict fields.</param>
+    /// <exception cref="FormatException">The field is there and an entry is not <c>&lt;step&gt;:&lt;escaped text&gt;</c>.</exception>
+    public static IReadOnlyList<(int Step, string Warning)> WarningsOf(string fields)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        var read = new List<(int, string)>();
+        foreach (var part in fields.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!part.StartsWith(WarningsField + "=", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (var entry in part[(WarningsField.Length + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var colon = entry.IndexOf(':', StringComparison.Ordinal);
+                if (colon <= 0 || !int.TryParse(entry.AsSpan(0, colon), NumberStyles.None, CultureInfo.InvariantCulture, out var step))
+                {
+                    throw new FormatException($"the {WarningsField} field's entry '{entry}' is not <step>:<escaped text>");
+                }
+
+                read.Add((step, Uri.UnescapeDataString(entry[(colon + 1)..])));
+            }
+        }
+
+        return read;
+    }
+
+    /// <summary>An order's compiled step runs past a risk: kept for the verdict (<see cref="Warnings"/>) and a Warn line naming the quest key and the step.</summary>
+    /// <param name="warning">The warning, <c>&lt;token&gt;: &lt;detail&gt;</c>.</param>
+    private void OrderWarn(string warning)
+    {
+        var step = CurrentStep ?? -1;
+        _warnings.Add((step, warning));
+        Context.Log.Warn("station", string.Create(CultureInfo.InvariantCulture, $"[live {Name} t={S.Clock.Now:0.0}] order warning: step {step} ({Stage}) of {_quest.Key}: {warning}"));
+    }
 
     private long XpGained => S is null ? 0 : S.State.Self.Qualities.TotalExperience - _xpStart;
 
@@ -372,12 +661,21 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
                 var step = _quest.Steps[i];
                 var word = QuestStepKinds.Word(step.Kind);
                 Stage = string.Create(CultureInfo.InvariantCulture, $"{i}:{word}");
+                CurrentStep = i;
                 var started = S.Clock.Now;
                 var mark = S.State.Chat.Total;
                 _lastStepMark = mark;
                 var doneItemBefore = _quest.Done.Item?.Wcid is { } di ? CountHeld(di) : 0;
                 _read = string.Empty;
                 foreach (var h in Guarded(DefendIfAttacked())) { yield return h; } // M5 D88: an attacker is fought before the next step
+
+                if (Failure is null && _quest.Hunt?.HoldBeforeStep == i)
+                {
+                    Stage = string.Create(CultureInfo.InvariantCulture, $"{i}:hold");
+                    foreach (var h in Guarded(Hold())) { yield return h; } // the quest's hunt: she hunts its dungeon before its way out (QuestRun.Hold.cs)
+
+                    Stage = string.Create(CultureInfo.InvariantCulture, $"{i}:{word}");
+                }
 
                 if (step.Todo is { } todo)
                 {
@@ -399,11 +697,18 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
                     }
                 }
 
-                _doneReply |= _quest.Done.Reply is { } reply && QuestReads.Replied(S.State.Chat, mark, reply);
-                _doneItem |= _quest.Done.Item?.Wcid is { } item && CountHeld(item) > doneItemBefore;
+                if (!_quest.Compiled)
+                {
+                    // M7 S5: a compiled errand's done is the sentinel (ErrandCompiler.DoneSentinel), never read: it is done when every step's check passed
+                    _doneReply |= _quest.Done.Reply is { } reply && QuestReads.Replied(S.State.Chat, mark, reply);
+                    _doneItem |= _quest.Done.Item?.Wcid is { } item && CountHeld(item) > doneItemBefore;
+                }
+
                 Log(string.Create(CultureInfo.InvariantCulture, $"quest_step: n={i} kind={word} what={Word(step.What)} ok={Yes(ok)} ms={(S.Clock.Now - started) * 1000:0} {(_read.Length == 0 ? "read=none" : _read)}{(ok ? string.Empty : " fail=" + (_failName ?? "failed"))}"));
+                CurrentStep = null; // between steps
             }
 
+            CurrentStep = null;
             if (Failure is null && (RangeIsWhole || _turnedInAtArm))
             {
                 Stage = "done-check";
@@ -422,6 +727,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
         finally
         {
+            CurrentStep = null; // a run cut in a step (disposed) names no step after it
             Emit();
         }
     }
@@ -436,7 +742,16 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var ground = here is { } at ? BodyGround(at.CellId) : null;
         var now = S.Clock.Time.GetUtcNow();
         Log(string.Create(CultureInfo.InvariantCulture, $"quest start: {_quest} from={_from}; level {S.State.Self.Qualities.Level}, experience {_xpStart}; cell 0x{here?.CellId ?? 0:X8} ({(ground is null ? "no ground" : "on the ground " + ground.Key)}); {_quest.Steps.Count} steps: {string.Join(", ", _quest.Steps.Select(s => QuestStepKinds.Word(s.Kind)))}"));
-        Log(Context.QuestTimersInUse.Line(_quest, now));
+        if (_quest.Compiled)
+        {
+            // M7 S5 (docs/instructions.md section 3): an order's compiled errand carries no timer (its key is its order's alone), so none is read and none can stop it
+            Log($"quest start: {_quest.Key}: a compiled order errand: no timer is read");
+        }
+        else
+        {
+            Log(Context.QuestTimersInUse.Line(_quest, now));
+        }
+
         if (_stepsArgument is not null)
         {
             ParseRange();
@@ -446,7 +761,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             Resume(); // M6 14 the Atlan wand: a crafted chain starts after what she holds of it
         }
 
-        if (!Context.QuestTimersInUse.IsDue(_quest, now))
+        if (!_quest.Compiled && !Context.QuestTimersInUse.IsDue(_quest, now))
         {
             // M6 5 F1 (review 5-R7): the client's own timer says not yet; named, before any walk (the server still gates the quest itself).
             Stop("start:not-due", $"the quest's timer says it is not due ({Context.QuestTimersInUse.Line(_quest, now)})");
@@ -498,7 +813,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// </summary>
     private void Resume()
     {
-        var point = QuestResume.From(_quest, CountHeld);
+        var point = QuestResume.From(_quest, CountHeld, S.State.Self.Position?.CellId >> 16);
         if (point.Step == 0)
         {
             return;
@@ -538,6 +853,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// </summary>
     private void DoneBeforeTheFailure()
     {
+        if (_quest.Compiled)
+        {
+            return; // M7 S5: a compiled errand has no done evidence of its own and records nothing; its order reads which steps passed (steps= and fail=)
+        }
+
         var done = _quest.Done;
         var replyOk = done.Reply is null || _doneReply;
         var itemOk = done.Item is null || _doneItem;
@@ -554,6 +874,21 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private IEnumerable<ActionHandle?> DoneCheck()
     {
+        if (_quest.Compiled)
+        {
+            // M7 S5 (docs/instructions.md section 3, "Compiled"): done when every step's check passed; no stamp is asked, no trophy pickup read and nothing recorded (no timer). Each item's own proof is its order's.
+            var count = _last - _first + 1;
+            QuestDone = Failure is null && _stepsDone == count;
+            _timer = "none";
+            Log(string.Create(CultureInfo.InvariantCulture, $"done: compiled: {(QuestDone ? "every step's check passed" : "not every step's check passed")} ({_stepsDone} of {count}, the range {RangeText}): done={Yes(QuestDone)}; no timer"));
+            if (!QuestDone)
+            {
+                Stop("done:steps-short", string.Create(CultureInfo.InvariantCulture, $"the compiled errand's steps passed {_stepsDone} of {count} with no failure named"));
+            }
+
+            yield break;
+        }
+
         var done = _quest.Done;
         if (done.Reply is { } doneReply && !_doneReply)
         {
@@ -617,10 +952,16 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
         if (step.Target?.Wcid is { } sought && NextPicksUp(step, sought) && CountHeld(sought) > 0)
         {
-            // M6 14 the Atlan wand: the stone held already (the stone's own errand, an earlier run): the walk to it is not made; the pick-up step says held
-            Log($"go: {step.What}: {step.Target.Name} ({sought}) is held already and the next step picks it up: no walk");
-            _read = "via=none held=yes";
-            yield break;
+            if (HeldEnough(sought))
+            {
+                // M6 14 the Atlan wand: the stone held already (the stone's own errand, an earlier run): the walk to it is not made; the pick-up step says held
+                Log($"go: {step.What}: {step.Target.Name} ({sought}) is held already and the next step picks it up: no walk");
+                _read = "via=none held=yes";
+                yield break;
+            }
+
+            // M6 sprint (m6-villa-held-stone, docs/session.md section 148): the file's own done item is what the run fetches; one held does not end it (runs 9 to 11: the stone fetch said held, then failed done:not-seen)
+            Log(string.Create(CultureInfo.InvariantCulture, $"go: {step.What}: {step.Target.Name} ({sought}) is held ({CountHeld(sought)}), and it is the quest's done item: the run fetches one more, so the walk is made (m6-villa-held-stone)"));
         }
 
         LastPlace = place;
@@ -672,7 +1013,8 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
                 via.Add("walk");
                 Log($"walking: purpose=quest ({step.What}: the quest {_quest.Key}'s step to {place.Name})");
                 Func<double?>? person = target is { } wcid ? () => NearestOfWcid(wcid) is var seen and not 0 ? Distance(seen) : null : null;
-                foreach (var h in WalkWithRecovery(new TravelRequest(Destination(place.Name, cell, point), TravelPurpose.Cell, guid, guid == 0 ? 0 : UseRange, Way: WayOf(step)), step.What, person)) { yield return h; }
+                var seek = PersonOf(step, guid, cell, point);
+                foreach (var h in WalkWithRecovery(new TravelRequest(Destination(place.Name, cell, point), TravelPurpose.Cell, guid, guid == 0 ? 0 : UseRange, Way: WayOf(step), Person: seek), step.What, person)) { yield return h; }
             }
         }
 
@@ -685,6 +1027,23 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
         var fought = WalkFightBacks - foughtBefore;
         _read = string.Create(CultureInfo.InvariantCulture, $"via={(via.Count == 0 ? "none" : string.Join("+", via))} at=0x{S.State.Self.Position?.CellId ?? 0:X8}{(fought > 0 ? " fought_back=" + fought : string.Empty)}");
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-quest-person-reach</c>; run 11 2026-11-21 14:44:05 UTC: the walk to Shoichi began at Lin's arrival 0xDC3C0011, two landblocks from him, so <c>guid</c> was 0 and the walk a point walk, <c>object=null</c>): the
+    /// go step's person, by the weenie class the step names, for a walk that begins with him out of view; the walk makes him its goal once the station's own lookup finds him (<see cref="QuestStepLeg.WorldObjectNear"/>: of his weenie
+    /// class, within <see cref="QuestStepLeg.SearchMetres"/> of his standing point in its landblock) and ends as arrived on a contact with him (<see cref="TravelPerson"/>). Null: he is in view already (the walk's goal is him from the
+    /// start), or the step names no weenie class. The log line says which.
+    /// </summary>
+    private TravelPerson? PersonOf(QuestStep step, uint guid, uint cell, Vector3 point)
+    {
+        if (guid != 0 || step.Target?.Wcid is not { } wcid)
+        {
+            return null;
+        }
+
+        Log(string.Create(CultureInfo.InvariantCulture, $"go: {step.What}: {step.Target.Name} ({wcid}) is not in view yet: the walk goes to his point in 0x{cell:X8}, and its goal becomes him once he is in view (within {SearchMetres:0} m of it) or ends on a contact with him (m6-quest-person-reach)"));
+        return new TravelPerson(step.Target.Name, wcid, () => WorldObjectNear(wcid, cell, point, SearchMetres), UseRange);
     }
 
     /// <summary>M6 14: the step after <paramref name="step"/> is a pick-up of <paramref name="wcid"/>.</summary>
@@ -743,7 +1102,13 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     {
         var npcWcid = step.Target!.Wcid!.Value;
         var item = step.Item!.Wcid!.Value;
-        var itemGuid = InPack(item).FirstOrDefault();
+        var copyGuid = NamedOf(step); // an order's compiled step gives the copy named at the take
+        if (copyGuid != 0 && !InPack(item).Contains(copyGuid))
+        {
+            Stop("give:not-held", $"the named copy 0x{copyGuid:X8} of {step.Item} is not held (the order's take named it)");
+        }
+
+        var itemGuid = copyGuid != 0 ? copyGuid : InPack(item).FirstOrDefault();
         Require(Verify(itemGuid != 0, $"give: the pack holds no {step.Item.Name} ({item})"), "give: no item");
         uint npc = 0;
         foreach (var h in Approach(npcWcid, step.Target.Name, g => npc = g)) { yield return h; }
@@ -757,7 +1122,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         for (var attempt = 0; attempt < BusyGives; attempt++)
         {
             mark = S.State.Chat.Total;
-            var give = S.Actions.Give(npc, itemGuid, 1, ActionSource.Host);
+            var give = S.Actions.Give(npc, itemGuid, 1, ActSource);
             yield return give;
             Log($"give: {step.Item.Name} (0x{itemGuid:X8}) to {npcName} (0x{npc:X8}): {Describe(give)}");
             var m = mark;
@@ -817,10 +1182,21 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private IEnumerable<ActionHandle?> UseStep(QuestStep step, long stepMark)
     {
         var wcid = step.Target!.Wcid!.Value;
+        var copyGuid = step.Item is null ? 0 : NamedOf(step); // an order's compiled step uses the copy named at the take
+        if (copyGuid != 0 && !InPack(step.Item!.Wcid!.Value).Contains(copyGuid))
+        {
+            Stop("use:not-held", $"the named copy 0x{copyGuid:X8} of {step.Item} is not held (the order's take named it)");
+        }
+
         uint target = 0;
         foreach (var h in Approach(wcid, step.Target.Name, g => target = g)) { yield return h; }
 
-        var keyGuid = step.Item?.Wcid is { } key ? InPack(key).FirstOrDefault() : 0;
+        var keyGuid = copyGuid != 0 ? (InPack(step.Item!.Wcid!.Value).Contains(copyGuid) ? copyGuid : 0) : step.Item?.Wcid is { } key ? InPack(key).FirstOrDefault() : 0;
+        if (copyGuid != 0 && keyGuid == 0)
+        {
+            Stop("use:not-held", $"the named copy 0x{copyGuid:X8} of {step.Item} left the packs on the way to {step.Target.Name}");
+        }
+
         Require(Verify(step.Item is null || keyGuid != 0, $"use: the pack holds no {step.Item?.Name}"), "use: no item");
         var giftBefore = step.Expect.Item?.Wcid is { } gw ? CountHeld(gw) : 0;
         var landblock = S.State.Self.Position?.CellId >> 16 ?? 0;
@@ -839,7 +1215,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             }
 
             var mark = S.State.Chat.Total;
-            var use = keyGuid != 0 ? S.Actions.UseWithTarget(keyGuid, target, ActionSource.Host) : S.Actions.Use(target, ActionSource.Host);
+            var use = keyGuid != 0 ? S.Actions.UseWithTarget(keyGuid, target, ActSource) : S.Actions.Use(target, ActSource);
             yield return use;
             Log($"use: {step.Target.Name} (0x{target:X8}){(keyGuid == 0 ? string.Empty : $" with {step.Item!.Name} (0x{keyGuid:X8})")}: {Describe(use)}");
             if (!named)
@@ -984,17 +1360,101 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
     }
 
+    /// <summary>
+    /// A wear, check, act, check (<see cref="QuestStepLeg.Wear"/>). An order's compiled step (<see cref="Quest.Compiled"/>) wears the copy named at the take (<see cref="QuestStep.ItemGuid"/>; one no longer held stops
+    /// <c>wear:not-held</c>), or with no pin the first held unworn copy of its weenie (none held stops <c>wear:not-held</c>: the take left it to this step, for an earlier item of the order was to bring it). It reads the one guard
+    /// before anything is sent (<see cref="GuardOrderWear"/>) and names every piece it took off (<see cref="CompiledWearGuard.TookOff"/>). A file quest's wear is unchanged: the first held copy, its take-offs unguarded (the file's
+    /// pieces are the quest's own).
+    /// </summary>
     private IEnumerable<ActionHandle?> WearStep(QuestStep step)
     {
         var item = step.Item!.Wcid!.Value;
-        foreach (var h in Wear(step.Item)) { yield return h; }
-
-        if (!WornWcid(item))
+        var copyGuid = NamedOf(step);
+        if (copyGuid != 0 && !InPack(item).Contains(copyGuid))
         {
-            Stop("wear:not-worn", $"{step.Item} is not worn after the wear");
+            Stop("wear:not-held", $"the named copy 0x{copyGuid:X8} of {step.Item} is not held (the order's take named it)");
         }
 
-        _read = "worn=yes";
+        if (_quest.Compiled && copyGuid == 0 && !WornWcid(item) && InPack(item).Count == 0)
+        {
+            Stop("wear:not-held", $"no copy of {step.Item} is held at the step (the order's take left it to this step: an earlier item of the order was to bring one)");
+        }
+
+        var guard = _quest.Compiled ? GuardOrderWear(step, copyGuid) : null;
+        foreach (var h in Wear(step.Item, copyGuid, ActSource, step.PersonWear)) { yield return h; }
+
+        foreach (var off in (guard?.Notes ?? []).Where(n => !WornGuid(n.Guid)))
+        {
+            OrderWarn(string.Create(CultureInfo.InvariantCulture, $"{CompiledWearGuard.TookOff}: {off.Line}, for {step.Item.Name} 0x{guard!.Guid:X8}")); // owner ruling 5: every piece an order's wear took off is named with its cantrips
+        }
+
+        if (!(copyGuid != 0 ? WornGuid(copyGuid) : WornWcid(item)))
+        {
+            Stop("wear:not-worn", $"{step.Item}{(copyGuid != 0 ? $" (the named copy 0x{copyGuid:X8})" : string.Empty)} is not worn after the wear");
+        }
+
+        _read = copyGuid != 0 ? string.Create(CultureInfo.InvariantCulture, $"worn=yes guid=0x{copyGuid:X8}") : "worn=yes";
+    }
+
+    /// <summary>M7 S5 (item B4): the held copy a compiled step acts on (<see cref="QuestStep.ItemGuid"/>), or 0: a file quest's step, or a compiled one that pins none, acts on the first held copy of its weenie class.</summary>
+    /// <param name="step">The step.</param>
+    private uint NamedOf(QuestStep step) => _quest.Compiled ? step.ItemGuid ?? 0 : 0;
+
+    /// <summary>
+    /// Who sends a step's wear, give and use: an order's compiled step is the automation's, so the kill switch, the loopback gate and dry run stop it as they stop every other automated act (<c>ActionApi.Accept</c>); a file
+    /// quest's step keeps the host's.
+    /// </summary>
+    private ActionSource ActSource => _quest.Compiled ? ActionSource.Automation : ActionSource.Host;
+
+    /// <summary>
+    /// An order's compiled wear reads the one guard before anything is sent (<see cref="CompiledWearGuard.Judge"/>, the equip order's check before re-read here at the step), on the copy the wear sends: fewer main-pack slots than
+    /// take-offs stops <c>wear:pack-full</c> (a fact), and a pinned take-off stops <c>wear:slot-pinned</c> for a model's order (a person's own wear takes it off, warned: <see cref="QuestStep.PersonWear"/>). A take-off the great-cantrip rule would keep on is a risk the order runs past (owner ruling 5): it comes off, named in the line and by the step's warnings after the wear. Worn
+    /// already, or not a piece to wear, is left to the wear itself (it names it): null. The judge's ground is the journey's (<see cref="JourneyContext.Dungeon"/>), its spells the journey's.
+    /// </summary>
+    /// <param name="step">The wear step.</param>
+    /// <param name="copyGuid">The named copy, or 0.</param>
+    private CompiledWearGuard.Verdict? GuardOrderWear(QuestStep step, uint copyGuid)
+    {
+        var item = step.Item!.Wcid!.Value;
+        if (copyGuid != 0 ? WornGuid(copyGuid) : WornWcid(item))
+        {
+            return null;
+        }
+
+        var guid = copyGuid != 0 ? copyGuid : InPack(item).FirstOrDefault(); // the copy Wear sends: the first held copy, none of them worn here
+        var wield = CompiledWearGuard.WieldOf(S.State, guid, string.Create(CultureInfo.InvariantCulture, $"'{(S.State.Objects.TryGet(guid, out var copy) ? copy.Name : step.Item.Name)}' 0x{guid:X8}"));
+        if (wield.Refusal is { } cant)
+        {
+            Stop("wear:" + cant, wield.Detail!); // a wield ACE refuses: a fact, before any piece comes off
+        }
+
+        if (copyGuid == 0 && wield.Warning is { } unread)
+        {
+            OrderWarn(unread); // the take read a named copy's requirements; a copy no item named (an earlier item brought it) is first read here
+        }
+
+        var guard = CompiledWearGuard.Judge(S.State, Context.Dungeon, Context.Spells, guid, OwnPieces, step.PersonWear); // OwnPieces: none on the quest station, so the plan is the take-offs the wear sends
+        foreach (var pin in guard.PinWarnings)
+        {
+            OrderWarn(pin); // a person's own wear takes a pinned piece off: named, and the pin stays
+        }
+
+        foreach (var d in guard.Unappraised)
+        {
+            Warn(Stage, string.Create(CultureInfo.InvariantCulture, $"wear: {CompiledWearGuard.UnappraisedTodo}: the take-off 0x{d:X8} has no appraisal held, so its cantrips are not read (the wear judge's rule: it casts none); it comes off for {step.Item.Name} 0x{guid:X8}"), d);
+        }
+
+        if (guard.Refusal is { } refusal)
+        {
+            Stop("wear:" + refusal, guard.Why);
+        }
+
+        if (guard.TakeOff.Count > 0)
+        {
+            Log("wear: check before: " + guard.Why);
+        }
+
+        return guard;
     }
 
     /// <summary>
@@ -1016,6 +1476,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var before = CountHeld(item);
         var counter = new VendorBuyResult();
         var host = new VendorCounterHost("buy", Log, Until, () => PackView.MainPackFree(S.State)) { CheckBefore = judge => Log($"buy: check before: {step.Target.Name} (0x{vendor:X8}) open {Describe(open)}: {judge.Why}") };
+        var reserve = _quest.Compiled ? ReserveDip(step, vendor, item, count) : null; // a file quest's buy reads no reserve
         foreach (var h in VendorCounter.Buy(S, new VendorBuyRequest(vendor, item, count) { VendorName = step.Target.Name, WareName = step.Item.Name, ArrivalSeconds = AfterSeconds }, counter, host)) { yield return h; }
 
         if (counter.Refusal == VendorCounter.Refused)
@@ -1025,6 +1486,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         else if (counter.Refusal is { } refused && refused != VendorCounter.AfterCheck)
         {
             Stop("buy:" + refused, counter.Why);
+        }
+
+        if (reserve is not null)
+        {
+            OrderWarn(reserve); // owner ruling 5: an order's buy that dips into the trip's reserve is paid, and named
         }
 
         var coins = counter.CoinBefore; // the coin at the send, after any note was changed
@@ -1042,6 +1508,26 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
         Log(string.Create(CultureInfo.InvariantCulture, $"buy: check after: {after} {step.Item.Name} (+{after - before}), paid {paid}"));
         _read = string.Create(CultureInfo.InvariantCulture, $"bought={after - before} paid={paid}");
+    }
+
+    /// <summary>
+    /// The warning of an order's compiled buy that spends into the coin its step keeps (<see cref="QuestStep.KeepCoin"/>, the trip's reserve read at the take: decision E9), or null. The counter's own judge with the keep
+    /// (<see cref="CheckedBuy.Judge"/> over the counter's purse read, <see cref="PurseNotes.Read"/>) names <see cref="CheckedBuy.PurseReserve"/>; under the owner's ruling 5 that is a risk, not a refusal, so the counter is asked with no
+    /// keep and the dip is warned once the buy is sent. A purse that cannot pay at all stays the counter's <c>purse-short</c>.
+    /// </summary>
+    private string? ReserveDip(QuestStep step, uint vendor, uint item, int count)
+    {
+        if (step.KeepCoin <= 0)
+        {
+            return null;
+        }
+
+        var purse = PurseNotes.Read(S.State);
+        var judged = CheckedBuy.Judge(S.State.Vendor, vendor, item, count, purse.Coin, PackView.MainPackFree(S.State), purse.NotesWorth, keep: step.KeepCoin);
+        Log(string.Create(CultureInfo.InvariantCulture, $"buy: the order's errand keeps {step.KeepCoin} coin (the trip's reserve, read at the take): {(judged.Refusal == CheckedBuy.PurseReserve ? "this buy dips into it: it is paid and warned (owner ruling 5)" : "the judge with the reserve says " + (judged.Refusal ?? "it fits"))}"));
+        return judged.Refusal == CheckedBuy.PurseReserve
+            ? string.Create(CultureInfo.InvariantCulture, $"{CheckedBuy.PurseReserve}: the coin before {purse.Coin}{(purse.NotesWorth > 0 ? $" and the trade notes held ({purse.NotesWorth})" : string.Empty)}, the cost {judged.Cost} ({count} {step.Item!.Name}), the reserve {step.KeepCoin}: {judged.Why}")
+            : null;
     }
 
     private IEnumerable<ActionHandle?> RecallStep(QuestStep step)
@@ -1133,6 +1619,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         Log(string.Create(CultureInfo.InvariantCulture, $"kill: counter lines {counters.Count}{(lost ? " (older lines past the chat's keep)" : string.Empty)}; the last: {(last is null ? "none" : $"\"{last.Text}\" (n={last.Killed}, complete={Yes(last.Complete)})")}; complete={Yes(complete)}"));
         foreach (var h in PeaceMode()) { yield return h; }
 
+        if (!complete && CutBetweenKills)
+        {
+            Stop(string.Create(CultureInfo.InvariantCulture, $"kill:{QuestStation.HuntCutWord}:{last?.Killed ?? 0}/{count}"), $"a stop request cut the fight between kills with {last?.Killed ?? 0} of {count} killed: the server's counter keeps them");
+        }
+
         if (!complete && NoCastable is { } nothing)
         {
             Stop("kill:" + FightScenario.NoCastableName, $"{last?.Killed ?? 0} of {count} killed: {nothing}"); // M6 7 K: the kit's or the trip's, by name
@@ -1185,6 +1676,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         foreach (var h in PeaceMode()) { yield return h; }
+
+        if (CutBetweenKills && after < count)
+        {
+            Stop(string.Create(CultureInfo.InvariantCulture, $"hunt-until:{QuestStation.HuntCutWord}:{after}/{count}"), $"a stop request cut the fight between kills with {after} of {count} {step.Item.Name} held (was {held}): they stay in her packs");
+        }
 
         if (UntilRefused && after < count)
         {
@@ -1269,7 +1765,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     {
         var up = QuestCombineChain.Of(_quest, resultWcid);
         var units = QuestCombineChain.Units(up, CountHeld);
-        var left = (int)Math.Max(0, times - units);
+        var left = QuestCombineChain.LinkUsesLeft(_quest, step, CountHeld);
         var word = QuestStepKinds.Word(step.Kind);
         if (left < times)
         {
@@ -1446,9 +1942,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         Log($"fight: {spec.Name} kind={spec.Kind} {string.Join(" ", spec.Arguments.Select(a => a.Key + "=" + a.Value))}");
         var run = _subRun!(spec, Context.WithDungeon(ground));
         _subFightRun = run;
+        CutBetweenKills = false;
         try
         {
             foreach (var h in SubRunOf(run)) { yield return h; }
+
+            CutBetweenKills = SubFight?.StopReason == FightStopReason.HuntCut;
         }
         finally
         {
@@ -1470,6 +1969,9 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     /// <summary>True when the last sub-run fight's verdict said <c>until=met</c>.</summary>
     private bool UntilMet { get; set; }
+
+    /// <summary>True when the last sub-run fight ended on <see cref="FightStopReason.HuntCut"/>: a stop request cut it between kills, and its step ends by the name <c>&lt;kind&gt;:cut:&lt;n&gt;/&lt;m&gt;</c>.</summary>
+    private bool CutBetweenKills { get; set; }
 
     /// <summary>True when the last sub-run fight's verdict said <c>until=refused</c> (the server refused the item: M6 5 F1, review 5-R4).</summary>
     private bool UntilRefused { get; set; }
@@ -1496,15 +1998,10 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// <summary>The town trip by the Town Network to the step's place (<see cref="TownNetworkTrip.Choose"/> over one candidate, the step's NPC at its place), each hop a <see cref="PortalHopLeg"/>.</summary>
     private IEnumerable<ActionHandle?> TownTrip(QuestStep step, QuestPlace place)
     {
-        var goal = place.Cell >> 16;
-        var town = Context.Routes.PlaceOf(RungRoute.Hex(goal))?.Name ?? place.Name;
-        var candidate = new TownTripCandidate(town, step.Target?.Name ?? place.Name, step.Target?.Wcid ?? 0, new ScrivenerPlace(town, 0, place.Cell, place.Cell, place.Point ?? Vector3.Zero));
+        var candidate = TripCandidate(_quest, step, place, Context.Routes);
+        var town = candidate.Town;
         var here = Here();
-        var input = new TownTripInput(
-            PlaceKey(here.CellId >> 16) ?? PlaceKey(Context.Dungeon.Home.LifestoneCell >> 16),
-            S.State.Self.Qualities.Level,
-            RecallReadiness.Of(S.State, Context.Facts, Context.Spells).Castable,
-            Context.Routes.StartLifestone.Cell >> 16 == Context.Dungeon.Home.LifestoneCell >> 16);
+        var input = TownNetworkTrip.InputOf(S.State, Context);
         var choice = TownNetworkTrip.Choose([candidate], input, Context.Routes, LeverDoors.Default);
         Log($"go: by the Town Network to {town}: {choice.Why}");
         if (choice.Chosen is not { } trip)
@@ -1535,6 +2032,27 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         {
             Stop("go:off-town", $"after the hops the body stands in cell 0x{Here().CellId:X8}, not in {town}'s place ({trip.Place.Key})");
         }
+    }
+
+    /// <summary>
+    /// The town trip's one candidate for a go step: the step's NPC at its place. A compiled errand's go to a catalog vendor's stand carries his world guid, read from the catalog vendor of the step's weenie and cell
+    /// (<see cref="Autopilot.Instructions.PlaceStands.Vendors"/>), so the trip's lever-door check (<see cref="TownNetworkTrip.Judge"/>) sees him as the take's did; every other go carries 0 and the check reads its portals alone.
+    /// </summary>
+    /// <param name="quest">The quest the step is in.</param>
+    /// <param name="step">The go step.</param>
+    /// <param name="place">The step's place.</param>
+    /// <param name="routes">The travel file.</param>
+    internal static TownTripCandidate TripCandidate(Quest quest, QuestStep step, QuestPlace place, Travel.TravelRoutes routes)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        ArgumentNullException.ThrowIfNull(step);
+        ArgumentNullException.ThrowIfNull(place);
+        ArgumentNullException.ThrowIfNull(routes);
+        var town = routes.PlaceOf(RungRoute.Hex(place.Cell >> 16))?.Name ?? place.Name;
+        var guid = quest.Compiled && step.Target?.Wcid is { } wcid
+            ? Autopilot.Instructions.PlaceStands.Vendors.FirstOrDefault(v => v.Wcid == wcid && v.Cell == place.Cell && v.Guid != 0)?.Guid ?? 0
+            : 0;
+        return new TownTripCandidate(town, step.Target?.Name ?? place.Name, step.Target?.Wcid ?? 0, new ScrivenerPlace(town, guid, place.Cell, place.Cell, place.Point ?? Vector3.Zero));
     }
 
     /// <summary>One portal hop (<see cref="PortalHopLeg"/>) as a sub-run, its <c>quest_hop:</c> line; a failure stops by name (<c>&lt;prefix&gt;:&lt;the hop's name&gt;</c>).</summary>

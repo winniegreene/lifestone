@@ -3,10 +3,10 @@ using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Vitals;
 
-/// <summary>What stands between her and lying down (<see cref="RestBlockerRule.Read"/>).</summary>
+/// <summary>What can attack her near a rest (<see cref="RestBlockerRule.Read"/>): the vitals keeper's posture for a person who names one, and the buff pass's cut.</summary>
 public enum RestBlock
 {
-    /// <summary>Nothing that can attack her within the quiet distance: she may lie down.</summary>
+    /// <summary>Nothing that can attack her within the quiet distance.</summary>
     None,
 
     /// <summary>An attackable creature is within the fight's reach: it is shot first, by the fight's rule, and she rests after.</summary>
@@ -18,14 +18,14 @@ public enum RestBlock
 
 /// <summary>
 /// M6 7 AT (live, 2026-11-06: a Drudge Skulker within 24 m of the home point held her standing for two rests of 189 s and 174 s at 0.1 stamina a second): a creature that can attack her and stands within the fight's reach is no reason to
-/// rest on her feet; the fight shoots it (the fight's own pick and cast rule), and she lies down after. Only one beyond that reach but inside the quiet distance keeps the wait as M6 7 AO wrote it. Reads the same table as the
+/// rest on her feet; the fight shoots it (the fight's own pick and cast rule), and she rests after. Only one beyond that reach but inside the quiet distance keeps the wait as M6 7 AO wrote it. Reads the same table as the
 /// vitals keeper (<see cref="WorldObjectTable.NearestAttackableCreature"/>: a town NPC is no blocker). Allocation-free.
 /// M6 16 E2b (the one world picture): with the session's live positions given, a creature stands where they say (the body the client draws when it draws one and the body can be trusted, else the server's last report), as the
 /// keeper's and the fight's awake reads take it; with none given, or from a session that draws no bodies, where the server last reported it.
 /// </summary>
 public static class RestBlockerRule
 {
-    /// <summary>Reads what blocks lying down at <paramref name="here"/>.</summary>
+    /// <summary>Reads what can attack her near <paramref name="here"/>.</summary>
     /// <param name="objects">The world objects.</param>
     /// <param name="here">Where she stands.</param>
     /// <param name="self">Her own id (skipped).</param>

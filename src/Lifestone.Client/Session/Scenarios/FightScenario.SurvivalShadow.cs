@@ -270,17 +270,16 @@ public sealed partial class FightScenario
             return false;
         }
 
-        // Who is attacking her: the board's list, each with the one picture's health and its appraisal's stamina.
+        // Who is attacking her: the board's list, each with the one picture's health and the fight's one stamina read (M6 sprint, docs/session.md section 190: StaminaOf, so the layer and the fight price the same stamina).
         var query = ThreatQuery.OnHer(HostileReach.DefaultMetres, HostileWatch.AttackQuietSeconds) with { Skip = _survivalKilled };
         board.Gather(session, in query, clock, _survivalStanders);
         _survivalAttackers.Clear();
         var picture = board.Health;
-        var appraisals = session.State.Appraisals;
         foreach (var s in _survivalStanders)
         {
             var seen = picture.Read(s.Guid, clock);
             var known = seen.Known && seen.Max > 0;
-            _survivalAttackers.Add(new SurvivalAttacker(s.Guid, s.Name, s.Metres, known ? (float)(seen.Health / seen.Max) : null, appraisals.TryGet(s.Guid, out var told) ? told.CreatureStamina : null) { Health = known ? seen.Health : null });
+            _survivalAttackers.Add(new SurvivalAttacker(s.Guid, s.Name, s.Metres, known ? (float)(seen.Health / seen.Max) : null, StaminaOf(session, s.Guid, s.Wcid, s.Name, out _)) { Health = known ? seen.Health : null });
         }
 
         // The heal's means, priced on the layer's pick; only while she is hurt (a full bar asks for no heal).

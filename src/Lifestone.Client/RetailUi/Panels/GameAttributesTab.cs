@@ -44,9 +44,8 @@ public sealed record AttributeLine(bool IsVital, uint Id, uint CurrentId, string
 /// cumulative cost of the target rank minus the experience already spent on the stat (not the difference of two list entries), and none when the rank is capped (attribute 190, vital 196). A button is
 /// ghosted (state 13) when the cost is zero or the unassigned experience does not cover it; a click sends <see cref="IActionApi.RaiseAttribute"/> or <see cref="IActionApi.RaiseVital"/> with
 /// <see cref="ActionSource.Ui"/>, ghosts the buttons and ignores further clicks until the raise's action ends (<c>m_bAwaitingRaise</c>; a vital's tick or the experience update does not end it, review 2.2-R1). Tests and play-checks click them on the stand-in only.</para>
-/// <para><b>Placeholders.</b> The header's second line (gender, heritage and title: <c>AppraisalSystem::InqGenderHeritageDisplay</c> is not read) is empty with a logged <c>TODO(m3-attribute-heritage)</c>; the player-kill status
-/// line always says non-player killer (<c>TODO(m3-pk-status)</c>); the luminance lines are empty (a character below level 200 shows none in retail); the character titles tab shows its art and logs
-/// <c>TODO(m3-character-titles)</c> once when it is selected. Not placeholders: everything else on the tab.</para>
+/// <para><b>The header</b> (retail-gap S15) is <see cref="StatHeader"/>'s: the full name with the allegiance title, the gender, heritage and display title, and the kill status from the player's bits.
+/// The luminance lines are empty (a character below level 200 shows none in retail). The character titles tab is <see cref="GameCharacterTitlesTab"/>'s. Nothing on the tab is a placeholder.</para>
 /// <para><b>Frames.</b> The rows are built when the page first shows; a change (the qualities or the enchantments) only marks the tab dirty and the redraw happens once, in <see cref="Step"/>, while the tab shows.</para>
 /// </remarks>
 public sealed class GameAttributesTab : IGamePanel, IUiElementListener, IDisposable
@@ -145,12 +144,13 @@ public sealed class GameAttributesTab : IGamePanel, IUiElementListener, IDisposa
     private readonly AttributeLine[] _lines;
     private readonly IDisposable _qualitiesSubscription;
     private readonly IDisposable _enchantmentSubscription;
+    private readonly IDisposable _titlesSubscription;
+    private readonly IDisposable _createdSubscription;
     private readonly Action<ActionHandle> _onRaiseCompleted;
     private bool _built;
     private bool _dirty = true;
     private bool _tabWasShown;
     private bool _awaitingRaise;
-    private bool _titlesLogged;
     private bool _disposed;
     private int _selected = -1;
 
@@ -175,6 +175,8 @@ public sealed class GameAttributesTab : IGamePanel, IUiElementListener, IDisposa
         _onRaiseCompleted = OnRaiseCompleted;
         _qualitiesSubscription = context.Session.Events.Subscribe<QualitiesChanged>(OnQualitiesChanged);
         _enchantmentSubscription = context.Session.Events.Subscribe<EnchantmentChanged>(OnEnchantmentChanged);
+        _titlesSubscription = context.Session.Events.Subscribe<CharacterTitlesChanged>(OnTitlesChanged); // retail-gap S15: the header's title
+        _createdSubscription = context.Session.Events.Subscribe<ObjectCreated>(OnObjectCreated); // retail-gap S15: the header's kill status reads the player's bits
         page.RegisterForElementMessages(this);
     }
 
@@ -222,6 +224,12 @@ public sealed class GameAttributesTab : IGamePanel, IUiElementListener, IDisposa
 
     /// <summary>The header's name text.</summary>
     public string NameText => _header.NameText;
+
+    /// <summary>The header's gender, heritage and title text (retail-gap S15).</summary>
+    public string HeritageText => _header.HeritageText;
+
+    /// <summary>The header's kill status text (retail-gap S15).</summary>
+    public string PkStatusText => _header.PkStatusText;
 
     /// <summary>The experience-to-level meter's position (0 to 1).</summary>
     public double ExperienceMeterPosition => _header.MeterPosition;
@@ -285,12 +293,6 @@ public sealed class GameAttributesTab : IGamePanel, IUiElementListener, IDisposa
         }
 
         _tabWasShown = shown;
-        if (_panel is { } panel && panel.OpenPageId == TitlesPageId && !_titlesLogged)
-        {
-            _titlesLogged = true;
-            _context.Manager.Services.Log.Warn("retailui", "TODO(m3-character-titles): gmCharacterTitleUI (the character titles tab) is outside M3's attributes slice; it shows the layout's art only");
-        }
-
         if (shown && _dirty)
         {
             Refresh();
@@ -431,6 +433,8 @@ public sealed class GameAttributesTab : IGamePanel, IUiElementListener, IDisposa
         _disposed = true;
         _qualitiesSubscription.Dispose();
         _enchantmentSubscription.Dispose();
+        _titlesSubscription.Dispose();
+        _createdSubscription.Dispose();
     }
 
     // ---------------------------------------------------------------- events
@@ -443,6 +447,16 @@ public sealed class GameAttributesTab : IGamePanel, IUiElementListener, IDisposa
     }
 
     private void OnEnchantmentChanged(in EnchantmentChanged change) => _dirty = true;
+
+    private void OnTitlesChanged(in CharacterTitlesChanged change) => _dirty = true;
+
+    private void OnObjectCreated(in ObjectCreated created)
+    {
+        if (created.IsSelf)
+        {
+            _dirty = true;
+        }
+    }
 
     private void OnRaiseCompleted(ActionHandle handle)
     {

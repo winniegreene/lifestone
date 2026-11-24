@@ -23,7 +23,8 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// pass both ways; a land cell may hold several regions (a wall or a cliff splits it). Regions link where a step leads
 /// from one to another (directed: a drop links one way), inside the tile and across its edges to the attached
 /// neighbours. Rebuilt per tile on <see cref="Attach"/>; <see cref="Detach"/> drops the tile and the links into it.</para>
-/// <para>Not thread-safe: attach, detach and plan on one thread (the game thread; the tile is built on a worker).
+/// <para>Not thread-safe: attach, detach and plan on one thread (the game thread; the tile is built on a worker), except while it is lent (<see cref="Lend"/>): a plan on the thinking thread
+/// reads it then, and every attach and detach waits until it is back (<see cref="NavMapLoan.Return"/>), in order. Reads on the game thread meanwhile are safe: no read writes.
 /// Not retail: Lifestone's own wayfinder; every constant is Lifestone's.</para>
 /// </remarks>
 public sealed class NavMap
@@ -65,6 +66,8 @@ public sealed class NavMap
     private int[] _regionBase = new int[4];
     private int[] _regionSlot = [];
     private int _slotCount;
+    private int _lent; // the thinking thread: loans out (Lend), the game thread's count
+    private readonly List<(NavTile? Tile, uint LandblockId)> _held = []; // the attaches (a tile) and detaches (none) made while lent, applied in order at the return
 
     /// <summary>An empty map.</summary>
     public NavMap()
@@ -84,9 +87,54 @@ public sealed class NavMap
 
     internal int SlotCapacity => _tiles.Length;
 
+    /// <summary>True while a plan on the thinking thread reads the map (<see cref="Lend"/>): attaches and detaches wait for the return.</summary>
+    public bool IsLent => _lent > 0;
+
+    /// <summary>The attaches and detaches waiting for the map's return.</summary>
+    public int HeldChanges => _held.Count;
+
+    /// <summary>
+    /// Lends the map to a plan on the thinking thread (<c>ThinkingThread</c>, the game thread): until the loan is returned every <see cref="Attach"/> and <see cref="Detach"/> is held back, so the plan reads a map
+    /// no thread writes; the return applies them in the order they came. Loans nest: the map is back when the last is returned. <see cref="Version"/> does not move while it is lent.
+    /// </summary>
+    /// <returns>The loan; return it on the game thread once the plan has ended.</returns>
+    public NavMapLoan Lend()
+    {
+        _lent++;
+        return new NavMapLoan(this);
+    }
+
+    /// <summary>The loan's return (the game thread): the last one applies the held attaches and detaches in order.</summary>
+    internal void Return()
+    {
+        if (_lent == 0)
+        {
+            throw new InvalidOperationException("the walk map was returned more often than it was lent");
+        }
+
+        if (--_lent > 0 || _held.Count == 0)
+        {
+            return;
+        }
+
+        var held = _held.ToArray();
+        _held.Clear();
+        foreach (var (tile, landblockId) in held)
+        {
+            if (tile is not null)
+            {
+                Attach(tile);
+            }
+            else
+            {
+                Detach(landblockId);
+            }
+        }
+    }
+
     /// <summary>
     /// Attaches a tile (replacing one already attached for its landblock): floods its land cells into regions and links
-    /// them inside the tile and to the attached neighbours. The tile is read, never written.
+    /// them inside the tile and to the attached neighbours. The tile is read, never written. While the map is lent (<see cref="Lend"/>) the attach waits for its return.
     /// </summary>
     public void Attach(NavTile tile)
     {
@@ -94,6 +142,12 @@ public sealed class NavMap
         if (tile.BlockX >= LandDefs.BlocksPerSide || tile.BlockY >= LandDefs.BlocksPerSide)
         {
             throw new ArgumentOutOfRangeException(nameof(tile), $"{tile} is off the map.");
+        }
+
+        if (_lent > 0)
+        {
+            _held.Add((tile, tile.LandblockId));
+            return;
         }
 
         Detach(tile.LandblockId);
@@ -111,12 +165,21 @@ public sealed class NavMap
         Version++;
     }
 
-    /// <summary>Detaches a landblock's tile and the coarse links into it; false when it was not attached.</summary>
+    /// <summary>
+    /// Detaches a landblock's tile and the coarse links into it; false when it was not attached. While the map is lent (<see cref="Lend"/>) the detach waits for its return, and the answer is whether a tile
+    /// is attached for the landblock now.
+    /// </summary>
     public bool Detach(uint landblockId)
     {
         int bx = (int)(landblockId >> 24);
         int by = (int)((landblockId >> 16) & 0xFF);
         int slot = _slotOfBlock[(bx << 8) | by];
+        if (_lent > 0)
+        {
+            _held.Add((null, landblockId));
+            return slot >= 0;
+        }
+
         if (slot < 0)
         {
             return false;
@@ -153,6 +216,28 @@ public sealed class NavMap
         int slot = SlotOfBlock((int)(landblockId >> 24), (int)((landblockId >> 16) & 0xFF));
         tile = slot >= 0 ? _tiles[slot]! : null!;
         return slot >= 0;
+    }
+
+    /// <summary>The landblocks (<c>0xXXYY0000</c>) with no attached tile on the straight line from <paramref name="from"/> to <paramref name="to"/> (global metres), in order, walked in land-cell steps.</summary>
+    /// <param name="from">One end, global metres.</param>
+    /// <param name="to">The other end, global metres.</param>
+    public IReadOnlyList<uint> MissingTilesOnLine(Vector2 from, Vector2 to)
+    {
+        var missing = new List<uint>();
+        var length = Vector2.Distance(from, to);
+        for (var s = 0f; ; s += LandCellNodes)
+        {
+            var id = NavPoint.FromGlobal(Vector2.Lerp(from, to, length <= 0f ? 1f : MathF.Min(s / length, 1f)), 0f).LandblockId & 0xFFFF0000u;
+            if (!TryGetTile(id, out _) && !missing.Contains(id))
+            {
+                missing.Add(id);
+            }
+
+            if (s >= length)
+            {
+                return missing;
+            }
+        }
     }
 
     /// <summary>The global node (gx, gy) under a point (see the remarks).</summary>
@@ -836,4 +921,29 @@ public readonly record struct NavNode(int Gx, int Gy, uint LandblockId, float Z,
 {
     /// <summary>The node's centre as a point (its z the ground's).</summary>
     public NavPoint Centre => NavPoint.FromGlobal(new Vector2(Gx + 0.5f, Gy + 0.5f), Z);
+}
+
+/// <summary>
+/// A loan of a <see cref="NavMap"/> to a plan on the thinking thread (<see cref="NavMap.Lend"/>): returned once, on the game thread, after the plan has ended; the return applies the attaches and detaches
+/// held back meanwhile. A second return does nothing.
+/// </summary>
+public sealed class NavMapLoan : IDisposable
+{
+    private NavMap? _map;
+
+    internal NavMapLoan(NavMap map) => _map = map;
+
+    /// <summary>True until returned.</summary>
+    public bool Out => _map is not null;
+
+    /// <summary>Returns the map (the game thread, after the plan has ended).</summary>
+    public void Return()
+    {
+        var map = _map;
+        _map = null;
+        map?.Return();
+    }
+
+    /// <inheritdoc/>
+    public void Dispose() => Return();
 }

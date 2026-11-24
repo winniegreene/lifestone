@@ -24,7 +24,7 @@ public sealed class PackRuleBookTests
         { 2460, "Mana Draught", 0x80, 340, false, "drinks-in-use" },
         { 27319, "Health Tincture", 0x80, 6500, false, "drinks-in-use" },
         { 377, "Potion of Healing", 0x80, 5610, false, "drinks-in-use" },
-        { 12711, "Oil of Rendering", 0x80, 0, false, "value-zero-drop" },
+        { 12711, "Oil of Rendering", 0x80, 0, false, "academy-oil" }, // M6 sprint (m6-drop-refused): its use is the Training Wand's; ACE refuses its drop (Attuned 1)
         { 15271, "Foci of Strife", 0x80, 500, false, "foci-held" },
         { 15268, "Foci of Enchantment", 0x80, 500, false, "foci-held" },
         { 49422, "Acid Spectre Essence (80)", 0x80, 5000, false, "essences" },
@@ -61,7 +61,7 @@ public sealed class PackRuleBookTests
 
         Assert.Equal(PackAction.Sell, actions["Gifted Healing Kit"]);
         Assert.Equal(PackAction.Sell, actions["Acid Spectre Essence (80)"]);
-        Assert.Equal(PackAction.Drop, actions["Oil of Rendering"]);
+        Assert.Equal(PackAction.Keep, actions["Oil of Rendering"]); // M6 sprint (m6-drop-refused): kept aside for the Training Wand; ACE refuses its drop (runs 9 to 12: 0x0426 each run)
         Assert.Equal(PackAction.Drop, actions["Ust"]);
         Assert.Equal(PackAction.Keep, actions["Blackmoor's Favor"]); // ACE refuses both its sale and its drop
         Assert.Equal(PackAction.Keep, actions["Facility Hub Portal Gem"]);

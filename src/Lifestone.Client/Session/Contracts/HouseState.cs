@@ -141,8 +141,50 @@ public sealed class OwnedHouse
     /// <summary>The house object's position (the server's House.Location).</summary>
     public AcPosition Position => Data.Position;
 
+    /// <summary>The house object's position as the data layer's frame (the retail UI may not name the net layer's position; the map page's house marker reads this).</summary>
+    public Lifestone.Data.World.CellFrame Location => new(Data.Position.CellId, new Lifestone.Data.Animation.AcFrame(Data.Position.Origin, Data.Position.Rotation));
+
+    /// <summary>True for an apartment (type 4), which <c>gmMapUI::RecvNotice_UpdateHouseData</c> (11.6096 0x004A1BA0) does not mark on the map.</summary>
+    public bool IsApartment => Type == HouseType.Apartment;
+
+    /// <summary>True when no rent is due this period whatever is paid (HouseData's maintenance-free word).</summary>
+    public bool MaintenanceFree => Data.MaintenanceFree;
+
+    /// <summary>The purchase price, line by line, as the data layer's lines (the retail UI may not name the net layer's payments; the map page's house tab reads these).</summary>
+    public IReadOnlyList<HousePaymentLine> BuyLines => _buyLines ??= HousePaymentLine.From(Data.Buy);
+
+    /// <summary>The rent, line by line, with what is paid this period, as <see cref="BuyLines"/>.</summary>
+    public IReadOnlyList<HousePaymentLine> RentLines => _rentLines ??= HousePaymentLine.From(Data.Rent);
+
     /// <summary>When it arrived (session seconds).</summary>
     public double ReceivedAt { get; }
+
+    private IReadOnlyList<HousePaymentLine>? _buyLines;
+    private IReadOnlyList<HousePaymentLine>? _rentLines;
+}
+
+/// <summary>
+/// One line of a house's price or rent (HouseData's <c>HousePayment</c>, retail's <c>HousePayment</c> with its <c>num</c>, <c>paid</c>, <c>name</c> and <c>pname</c>), without the net layer's type: what the retail UI
+/// reads (the map page's house tab).
+/// </summary>
+/// <param name="Required">How many are required.</param>
+/// <param name="Paid">How many are paid.</param>
+/// <param name="Name">The item's name.</param>
+/// <param name="PluralName">The item's plural name (empty when the server sent none).</param>
+public readonly record struct HousePaymentLine(int Required, int Paid, string Name, string PluralName)
+{
+    /// <summary>The lines of <paramref name="payments"/>, in order.</summary>
+    internal static IReadOnlyList<HousePaymentLine> From(ImmutableArray<HousePayment> payments)
+    {
+        var lines = new HousePaymentLine[payments.Length];
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var p = payments[i];
+            lines[i] = new HousePaymentLine(p.Required, p.Paid, p.Name, p.PluralName);
+        }
+
+        return lines;
+    }
 }
 
 /// <summary>The open guardian's profile arrived: a first 0x021D for a guardian that was not open (M6 villa). Read <see cref="GameState.Guardian"/>.</summary>

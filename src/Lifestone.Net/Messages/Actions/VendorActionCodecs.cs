@@ -24,9 +24,10 @@ namespace Lifestone.Net.Messages;
 /// <item>0x00C8 IdentifyObject {u32 guid}: <c>GameActionIdentifyObject.cs:9-11</c> reads <c>ReadUInt32</c>.</item>
 /// </list>
 /// Retail's senders are <c>CM_Vendor::Event_Buy</c> (11.4186 0x006AA0F0, 11.6096 0x006AB050), <c>CM_Vendor::Event_Sell</c> (11.4186
-/// 0x006AA000, 11.6096 0x006AAF60) and <c>CM_Item::Event_Appraise</c> (11.4186 0x006A8540, 11.6096 0x006A94A0); their bodies were
-/// not read, so whether retail itself ends a buy with an alternate-currency word is unknown (<c>TODO(m4-buy-trailer)</c>; ACE
-/// ignores any bytes after the last item, so the layout here is what ACE takes).
+/// 0x006AA000, 11.6096 0x006AAF60) and <c>CM_Item::Event_Appraise</c> (11.4186 0x006A8540, 11.6096 0x006A94A0). Read for the
+/// retail-gap slice S11: <c>Event_Buy</c> appends the vendor's alternate-currency id (u32) after the item list and <c>Event_Sell</c>
+/// appends nothing. ACE reads no trailer (<c>GameActionBuyItems.cs</c>, commented out), so it is not sent: adding it would change
+/// <c>IAcSession.SendBuy</c> in every implementer for no effect on the server (<c>TODO(m4-buy-trailer)</c> stays open with this reading).
 /// </summary>
 internal static class VendorActionCodecs
 {

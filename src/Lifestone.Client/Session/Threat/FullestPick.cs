@@ -47,8 +47,8 @@ public readonly record struct FullestRule(FullestVital Vital, float Band, Fulles
     public static FullestRule RingAnchor { get; } = new(FullestVital.HealthShare, 0f, FullestTie.Kept, double.NegativeInfinity, 1.0);
 
     /// <summary>
-    /// The mana loop's stamina source (<c>FightScenario.FullestStamina</c>): the stamina in points, more than none, the first met among equals; a creature whose stamina no appraisal told and whose kind was not read
-    /// is passed over.
+    /// The mana loop's stamina source (<c>FightScenario.FullestStamina</c>): the stamina in points, more than none, the first met among equals; a creature whose stamina nothing tells (no appraisal, no creature of its kind
+    /// read, no bestiary maximum: <c>FightScenario.StaminaOf</c>) is passed over.
     /// </summary>
     public static FullestRule StaminaDrain { get; } = new(FullestVital.Stamina, 0f, FullestTie.FirstMet, 0, double.NaN);
 

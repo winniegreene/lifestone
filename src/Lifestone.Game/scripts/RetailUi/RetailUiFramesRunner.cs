@@ -25,7 +25,7 @@ namespace Lifestone.Game.RetailUi;
 /// <para><b>The frames</b> (<see cref="RetailUiFramesPlan.FrameNames"/>): the data check mid-progress (the real check, then the queue place and a half-done
 /// download, which no session raises because Lifestone does not patch, so the runner raises them through the screen's own event
 /// entry), character management with a character selected, with a character pending deletion selected, after a delete, each dialog the
-/// login screens open (the typed-word delete confirmation, Please Wait, the exit confirmation, the Credits "not in M2" message, the offline
+/// login screens open (the typed-word delete confirmation, Please Wait, the exit confirmation, the credits roll (credits-rolling), the offline
 /// refusal of Enter, and a character error from the server), character creation's six pages (Create and Next clicked for real, on a character drawn
 /// with the run's seed: the appearance page's face and clothes halves with the 3D character, the start towns, the summary with the name typed through the
 /// keyboard path, the name-in-use message the stand-in answers a taken name with, and character management after a successful create), the appearance and
@@ -305,14 +305,22 @@ public partial class RetailUiFramesRunner : Node
             Expect(screen.ConfirmExitDialog == 0 && flow.CurrentMode == UiModes.CharacterManagement, "No keeps character management");
         }
 
+        // The credits (gmCreditsUI): the roll eight seconds in, then Escape back through Please Wait. The character management screen is a new one after it.
         Click(screen.Root.GetChildRecursive(CharacterManagementScreen.CreditsButtonId)!);
         Run(0.2);
-        var credits = _layer.Manager.Dialogs.OpenDialogs.FirstOrDefault();
-        if (Expect(credits is not null, "the Credits message dialog"))
+        if (Expect(flow.CurrentScreen is CreditsScreen, "the credits screen after Credits"))
         {
-            await CaptureAsync("dialog-credits-not-in-m2", "placeholder: Credits answers with a 'not in Lifestone M2' message (D38)");
-            ClickDialogButton(credits!.Context, UiMessageDialog.OkButton);
+            Run(8.0);
+            await CaptureAsync("credits-rolling", "the credits roll: the dats' credit strings and pictures");
+            _layer.Manager.Input.KeyDown(DikScanCodes.Escape);
+            _layer.Manager.Input.KeyUp(DikScanCodes.Escape);
             Run(0.2);
+            if (!Expect(flow.CurrentScreen is CharacterManagementScreen, "Escape returns to character management"))
+            {
+                return;
+            }
+
+            screen = (CharacterManagementScreen)flow.CurrentScreen!;
         }
 
         // Entering World: only seen through the factory offline (see the class remarks).
@@ -324,7 +332,7 @@ public partial class RetailUiFramesRunner : Node
         Run(0.2);
 
         // Enter, offline: the stand-in refuses, and the screen says so.
-        Click(screen.List.Items.First(i => TextOf(i) == "Stand-in Alpha"));
+        Click(screen.List!.Items.First(i => TextOf(i) == "Stand-in Alpha"));
         Run(0.2);
         Click(screen.EnterButton!);
         Run(0.2);

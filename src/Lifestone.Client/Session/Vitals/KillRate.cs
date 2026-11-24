@@ -2,6 +2,7 @@ using System.Globalization;
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.Magic;
 
@@ -25,6 +26,12 @@ public sealed class KillRate
 
     /// <summary>The longest a cast is counted for (Lifestone's own: a cast held behind another action in its lane past this is the lane's wait, not the cast).</summary>
     public const double MaxCastSeconds = 10;
+
+    /// <summary>
+    /// M6 the race against the kills (docs/session.md section 140): one bolt's seconds as the fight derives them while her casts are not measured, the fight's target switch's own (<c>FightScenario.SideOf</c>): the bolt's gesture
+    /// (<see cref="WarSpellData.EffectSeconds"/> of <see cref="WarKind.Bolt"/>, the cast plan's 2.30 s) and the picker's cast overhead (<see cref="WarPickSettings.CastOverheadSeconds"/>, 0.4 s).
+    /// </summary>
+    public static double DerivedBoltSeconds { get; } = WarSpellData.EffectSeconds(WarKind.Bolt) + new WarPickSettings().CastOverheadSeconds;
 
     private const string CastPrefix = "Cast spell=";
     private const string ResistTail = " resists your spell";
@@ -289,6 +296,24 @@ public sealed class KillRate
 
         (meanDamage, castSeconds) = (damage / hits, seconds / casts);
         return true;
+    }
+
+    /// <summary>M6 the race against the kills: the mean seconds of her War Magic casts that ended in the last <see cref="WindowSeconds"/> before <paramref name="now"/>; false with none (not measured).</summary>
+    /// <param name="now">The session clock.</param>
+    /// <param name="castSeconds">The mean seconds of a cast.</param>
+    public bool TryCastSeconds(double now, out double castSeconds)
+    {
+        var (casts, seconds) = (0, 0.0);
+        for (var i = 0; i < Ring; i++)
+        {
+            if (now - _castAt[i] <= WindowSeconds)
+            {
+                (casts, seconds) = (casts + 1, seconds + _castSeconds[i]);
+            }
+        }
+
+        castSeconds = casts > 0 && seconds > 0 ? seconds / casts : 0;
+        return casts > 0 && seconds > 0;
     }
 
     /// <summary>Her damage a second on <paramref name="kind"/>: the mean landed damage times its landing share (<see cref="LandShare"/> of ACE's <paramref name="landChance"/>) over the mean cast; false when her bolts are not measured.</summary>

@@ -2,7 +2,8 @@
 // with changes: filled from explicit arguments instead of a PhysicsObj (PH5 supplies them); the weenie flags (impenetrable,
 // player, PK, PK-lite) are passed in the state; kill_velocity records the request for the caller instead of zeroing a
 // PhysicsObj's velocity; validate_walkable re-expressed from retail OBJECTINFO::validate_walkable, including its viewer
-// branch and its walk-interp limit.
+// branch and its walk-interp limit; below a plane too steep to take, a walking object's answer stays OK as retail's does
+// (ACE answers Adjusted, deviation 28; PhysicsCompat row 22 restores it for tests).
 
 using System.Numerics;
 using Lifestone.Data.Physics.Primitives;
@@ -110,31 +111,39 @@ internal sealed class ObjectInfo
     /// </remarks>
     public TransitionState ValidateWalkable(in PhysSphere checkPos, in Plane contactPlane, bool isWater, float waterDepth, Transition transition, uint landCellId)
     {
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code at 0x0050DAE0: every distance is summed at 53-bit
+        // precision in the client's order; the viewer's depth is divided as its stored float, its movement's x and y are floats and z is kept; the
+        // walking rise is stored as a float, and the step down's share of it is a double until stored.
         var path = transition.SpherePath;
         var collisions = transition.CollisionInfo;
+        var n = contactPlane.Normal;
+        var c = checkPos.Center;
         if ((State & ObjectInfoState.IsViewer) != 0)
         {
-            var depth = contactPlane.DistanceTo(checkPos.Center) - checkPos.Radius;
+            var depth = ((double)n.X * c.X) + ((double)n.Y * c.Y) + ((double)c.Z * n.Z) + contactPlane.D - checkPos.Radius;
             if (depth > -PhysicsGlobals.Epsilon)
             {
                 return TransitionState.OK;
             }
 
-            var movement = checkPos.Center - path.GlobalCurrCenter[0];
-            var fraction = depth / Vector3.Dot(movement, contactPlane.Normal);
-            if ((fraction <= 0.0f || fraction > 1.0f) && path.HasBeginPos && (path.BeginPos.CellId & 0xFFFF) >= 0x100)
+            var curr = path.GlobalCurrCenter[0];
+            var mx = (float)((double)c.X - curr.X);
+            var my = (float)((double)c.Y - curr.Y);
+            var mz = (double)c.Z - curr.Z;
+            var fraction = (float)depth / ((mz * n.Z) + ((double)mx * n.X) + ((double)my * n.Y));
+            if ((fraction <= 0.0 || fraction > 1.0) && path.HasBeginPos && (path.BeginPos.CellId & 0xFFFF) >= 0x100)
             {
                 return TransitionState.OK;
             }
 
-            path.AddOffsetToCheckPos(movement * -fraction);
+            path.AddOffsetToCheckPos(new Vector3((float)(mx * -fraction), (float)(my * -fraction), (float)(mz * -fraction)));
             collisions.SetCollisionNormal(contactPlane.Normal);
             collisions.CollidedWithEnvironment = true;
             return TransitionState.Adjusted;
         }
 
-        var distance = contactPlane.DistanceTo(new Vector3(checkPos.Center.X, checkPos.Center.Y, checkPos.Center.Z - checkPos.Radius)) + waterDepth;
-        if (distance >= -PhysicsGlobals.Epsilon)
+        var distance = ((double)c.Y * n.Y) + (((double)c.Z - checkPos.Radius) * n.Z) + ((double)c.X * n.X) + contactPlane.D + waterDepth;
+        if (!(distance < -PhysicsGlobals.Epsilon))
         {
             if (distance > PhysicsGlobals.Epsilon)
             {
@@ -161,21 +170,23 @@ internal sealed class ObjectInfo
             return TransitionState.Collided;
         }
 
-        var result = TransitionState.OK;
-        var rise = distance / contactPlane.Normal.Z;
+        // Retail answers OK when a steep plane under a walking object is neither recorded nor risen onto; ACE answers
+        // Adjusted whatever happened (ObjectInfo.cs:169, PhysicsCompat.ValidateWalkableAlwaysAdjustsBelow).
+        var result = path.Compat.ValidateWalkableAlwaysAdjustsBelow ? TransitionState.Adjusted : TransitionState.OK;
+        var rise = (float)(distance / n.Z);
         if (path.StepDown || (State & ObjectInfoState.OnWalkable) == 0 || IsValidWalkable(contactPlane.Normal))
         {
             collisions.SetContactPlane(contactPlane, isWater);
             collisions.ContactPlaneCellId = landCellId;
             if (path.StepDown)
             {
-                var interp = (1.0f - (-1.0f / (path.StepDownAmt * path.WalkInterp) * rise)) * path.WalkInterp;
-                if (interp >= path.WalkInterp || interp < -0.1f)
+                var interp = (1.0 - (-1.0 / ((double)path.StepDownAmt * path.WalkInterp) * rise)) * path.WalkInterp;
+                if (interp >= path.WalkInterp || interp < -0.1)
                 {
                     return TransitionState.Collided;
                 }
 
-                path.WalkInterp = interp;
+                path.WalkInterp = (float)interp;
             }
 
             path.AddOffsetToCheckPos(new Vector3(0f, 0f, -rise));

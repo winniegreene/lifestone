@@ -38,7 +38,21 @@ public sealed class VillaScheduleTests
         DateTimeOffset? opens = null,
         int boundaryFetches = 0) =>
         new(now, opens ?? Opens, VillaFacts.Block1401, status, rentPaid, rentDue, status == HouseOwnership.Owned ? OwnedHouse.RentPeriodSeconds : 0, owed ?? [], VillaFacts.RentWrits, level, held ?? new PriceHeld(11_000_000, 0, 0, 1), coins, stones, half,
-            timers ?? new QuestTimers("villa-schedule-test"), WritFacts.Caves, store, reviewFree, walk, failed ?? new HashSet<VillaStep>(), done ?? new HashSet<VillaStep>(), boundaryFetches);
+            timers ?? new QuestTimers("villa-schedule-test"), WritFacts.Caves, store, reviewFree, walk, (failed ?? new HashSet<VillaStep>()).ToDictionary(s => s, _ => "failed:villa:test, failure 1 of this run; set aside for one buff cycle and weighed again in 45 min"), done ?? new HashSet<VillaStep>(), boundaryFetches);
+
+    [Fact]
+    public void Under_level_50_with_no_house_no_villa_step_runs_and_an_owned_house_still_pays_its_rent()
+    {
+        var early = VillaSchedule.Decide(Input(Monday, level: 10, opens: VillaFacts.ClimberAccountOpensVillas));
+        Assert.Equal((VillaStep.None, "under-level"), (early.Step, early.Token));
+        Assert.Contains(early.Lines, l => l.StartsWith("villa: weigh all: under-level: level 10 is under 50", StringComparison.Ordinal));
+        Assert.DoesNotContain(early.Lines, l => l.Contains(LockpickBuyStation.StationName, StringComparison.Ordinal));
+
+        Assert.NotEqual("under-level", VillaSchedule.Decide(Input(Monday, level: VillaSchedule.FromLevel, opens: VillaFacts.ClimberAccountOpensVillas)).Token);
+
+        var owned = VillaSchedule.Decide(Input(Monday, status: HouseOwnership.Owned, level: 20, rentPaid: false, rentDue: Monday.AddDays(1).ToUnixTimeSeconds(), owed: [(VillaFacts.WritWcid, "Writ of Refuge", 2)]));
+        Assert.NotEqual("under-level", owned.Token);
+    }
 
     [Fact]
     public void Open_the_purchase_opens_at_once_and_the_writs_are_wanted_now_at_the_fastest_the_caves_allow()
@@ -262,7 +276,7 @@ public sealed class VillaScheduleTests
         Assert.Equal(VillaStep.LockpickBuy, noPick.Step); // the lockpick first; the purchase is weighed again after it
         Assert.Equal(VillaStep.Purchase, VillaSchedule.Decide(Input(Opens, held: new PriceHeld(2_000_000, 0, 5, 1), done: new HashSet<VillaStep> { VillaStep.LockpickBuy })).Step);
 
-        var low = VillaSchedule.Decide(Input(Opens, held: price, level: 34));
+        var low = VillaSchedule.Decide(Input(Opens, held: price, level: 34) with { FromLevel = 0 }); // the purchase's own MinLevel, under the villa's start
         Assert.Contains(low.Lines, l => l.StartsWith("villa: weigh villa-purchase: below-level:", StringComparison.Ordinal));
 
         var owned = VillaSchedule.Decide(Input(Opens, HouseOwnership.Owned, held: price, rentDue: Opens.AddDays(30).ToUnixTimeSeconds()));
@@ -316,7 +330,8 @@ public sealed class VillaScheduleTests
         var walled = VillaSchedule.Decide(Input(Opens.AddDays(1), HouseOwnership.Owned, held: held, rentDue: house, store: 4, walk: false));
         Assert.Equal(VillaStep.None, walled.Step);
         Assert.Contains(walled.Lines, l => l.StartsWith("villa: weigh villa-storage: walk-missing:", StringComparison.Ordinal) && l.Contains("TODO(villa-house-portal-walk)", StringComparison.Ordinal));
-        Assert.False(StorageTripStation.HousePortalWalkEstablished); // the live flag stands until the walk is established
+        Assert.Equal([1423u, 1426u], VillaFacts.Block1401.Houses.Where(StorageTripStation.WalkEstablished).Select(h => h.HouseId)); // the walk is pinned per house: 1425's stands as its TODO
+        Assert.False(StorageTripStation.WalkEstablished(null)); // a house this file does not know
 
         var noHouse = VillaSchedule.Decide(Input(Monday, store: 4, held: new PriceHeld(11_000_000, 0, 7, 1)));
         Assert.Contains(noHouse.Lines, l => l.StartsWith("villa: weigh villa-storage: no-house:", StringComparison.Ordinal));
@@ -324,9 +339,18 @@ public sealed class VillaScheduleTests
     }
 
     [Fact]
-    public void The_store_list_takes_unworn_great_pieces_and_kept_aside_finds()
+    public void The_store_list_takes_unworn_great_pieces_and_kept_aside_finds_and_never_a_pinned_or_kept_one()
     {
-        var list = VillaSchedule.StoreList([(1u, false, true, false), (2u, true, true, false), (3u, false, false, true), (4u, false, false, false), (1u, false, true, false)]);
+        var list = VillaSchedule.StoreList(
+        [
+            (1u, false, true, false, null),
+            (2u, true, true, false, null), // worn
+            (3u, false, false, true, null),
+            (4u, false, false, false, null), // neither a great piece nor kept aside
+            (1u, false, true, false, null),
+            (5u, false, true, false, "pin 0x00000005"), // a pinned piece not worn is never banked, and the villa's chests are her bank (docs/autopilot-rules.md, pins and keeps)
+            (6u, false, false, true, "kept by an order (d1.1)"), // a kept weenie likewise
+        ]);
         Assert.Equal([1u, 3u], list);
     }
 

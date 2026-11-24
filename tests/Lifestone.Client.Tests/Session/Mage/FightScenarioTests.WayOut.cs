@@ -111,8 +111,9 @@ public sealed partial class FightScenarioTests
     [Fact]
     public void A_retreat_whose_recall_is_not_paid_for_waits_while_the_potions_pay_it_M6_8()
     {
-        // The sixth death: the retreat was taken at mana 1 with 104 potions held; the way home's need failed and she was killed standing. The rig's recall costs 50 (the line 60).
-        var (r, scenario, spells, _) = AtTheLine(mana: 5, stamina: 0, manaPotions: 10);
+        // The sixth death: the retreat was taken at mana 1 with 104 potions held; the way home's need failed and she was killed standing. The rig's recall costs 50; the autopilot arms what it needs (no mana reserve, the potion rule).
+        var (r, scenario, spells, _) = AtTheLine(mana: 5, stamina: 0, armed: false, manaPotions: 10);
+        scenario.ArmRecall(50);
         var drunkBefore = r.Caster.PotionsDrunk;
 
         Assert.True(scenario.DrinkForRecall(r.View)); // the autopilot asks before it stops the fight for the retreat
@@ -126,10 +127,11 @@ public sealed partial class FightScenarioTests
         Assert.True(r.Mana >= 50, $"mana {r.Mana}");
         Assert.InRange(r.Caster.PotionsDrunk - drunkBefore, 2, 3); // 5 to 50 at 25 a potion, and nothing else spent it
         Assert.DoesNotContain(spells.Skip(from), FightManaTests.Rig.IsBolt); // no bolt came before the recall was paid
-        Assert.Contains(r.Log.Lines, l => l.Contains("way out: the retreat waits for the recall's mana: mana 5 of ", StringComparison.Ordinal) && l.Contains("(m6-recall-drinks)", StringComparison.Ordinal));
+        Assert.Contains(r.Log.Lines, l => l.Contains("way out: the retreat waits for the recall's mana: mana 5 of ", StringComparison.Ordinal) && l.Contains("(" + ManaWayOut.RecallTag + ")", StringComparison.Ordinal));
         Assert.Contains(r.Log.Lines, l => l.Contains("way out: the reserve: mana 5 of ", StringComparison.Ordinal) && l.Contains("the recall, before the retreat", StringComparison.Ordinal));
 
-        var (bare, none, _, _) = AtTheLine(mana: 5, stamina: 0);
+        var (bare, none, _, _) = AtTheLine(mana: 5, stamina: 0, armed: false);
+        none.ArmRecall(50);
         Assert.False(none.DrinkForRecall(bare.View)); // no potion held: the retreat is taken as before
     }
 

@@ -53,6 +53,21 @@ public static class RenderGlobals
     /// <summary>float: highest mip level sampled (3 = retail's at most 4 levels; raise to see Godot's full chain).</summary>
     public const string MaxMipLevel = "ac_max_mip_level";
 
+    /// <summary>int: the Config tab's texture filter, <c>Render.TextureFiltering</c> (0 Bilinear, 1 Trilinear, 2 Sharp, 3 Anisotropic; <see cref="Lifestone.Client.Preferences.RenderPreferenceRules.FilterOf"/>).</summary>
+    public const string TextureFilter = "ac_tex_filter";
+
+    /// <summary>float: the filter's mip LOD bias on every sampler (Sharp's -1.4, else 0).</summary>
+    public const string TextureMipBias = "ac_tex_mip_bias";
+
+    /// <summary>float: the merged landscape texture's halvings (<c>Render.LandscapeTextureDetail</c>); the terrain samples its levels from here down.</summary>
+    public const string LandMipFloor = "ac_land_mip_floor";
+
+    /// <summary>float: a surface texture's halvings (<c>Render.EnvironmentTextureDetail</c>), each texture stopping where its shorter side would go under 8 texels.</summary>
+    public const string SurfaceMipFloor = "ac_surface_mip_floor";
+
+    /// <summary>bool: buildings and cells draw their detail pass (<c>Render.BuildingDetailTextures</c>; <c>SmartBox::SetDetailTexturing</c>).</summary>
+    public const string DetailOn = "ac_detail_on";
+
     /// <summary>The <c>global uniform</c> declarations to paste into a shader.</summary>
     public const string ShaderDeclarations =
         "global uniform vec3 ac_sun_dir;\n" +
@@ -64,7 +79,45 @@ public static class RenderGlobals
         "global uniform float ac_fog_end;\n" +
         "global uniform bool ac_fog_enabled;\n" +
         "global uniform float ac_max_mip_level;\n" +
-        "global uniform bool ac_byte_space;   // render-fidelity fix: blend in retail's byte space (ByteSpaceBlending)\n";
+        "global uniform bool ac_byte_space;   // render-fidelity fix: blend in retail's byte space (ByteSpaceBlending)\n" +
+        "global uniform int ac_tex_filter;    // the Config tab's texture filter (RenderPreferenceRules.FilterOf)\n" +
+        "global uniform float ac_tex_mip_bias;\n" +
+        "global uniform float ac_surface_mip_floor;\n" +
+        "global uniform bool ac_detail_on;\n";
+
+    /// <summary>
+    /// The one place a surface texture is sampled (docs/render-contract.md section 2.5): <c>ac_surface_sample(tex, uv, bias)</c> picks the level retail's device would. The level is the computed one plus
+    /// <c>bias</c>, clamped to the four levels retail creates (<c>ac_max_mip_level</c>) from the texture's halved top (<c>ac_surface_mip_floor</c>, never below 8 texels on the shorter side:
+    /// <c>ImgTex::CreateD3DTexture</c>, 11.6096 0x0053FB10); Bilinear samples one level (MIPFILTER POINT), Anisotropic lets the hardware filter along the long axis from gradients scaled to that level
+    /// (<c>RenderDeviceD3D::SetSamplerFilterMode</c>, 0x005A4460). Paste after <see cref="ShaderDeclarations"/>; the sampler needs the <c>filter_linear_mipmap_anisotropic</c> hint, which the
+    /// explicit-level path ignores.
+    /// </summary>
+    public static readonly string SurfaceSampleCode =
+        "float ac_surface_floor(ivec2 size) {\n" +
+        "\treturn min(ac_surface_mip_floor, max(0.0, floor(log2(float(max(min(size.x, size.y), 1)) / 8.0))));\n" +
+        "}\n\n" +
+        SampleFunction("ac_surface_sample");
+
+    /// <summary>
+    /// <see cref="SurfaceSampleCode"/>'s function again under the name <c>ac_detail_sample</c>, for the detail texture: Godot refuses one function whose sampler argument is given textures that differ in their
+    /// filter or repeat hints, and the detail texture repeats where the base may clamp. Paste after <see cref="SurfaceSampleCode"/>.
+    /// </summary>
+    public static readonly string DetailSampleCode = SampleFunction("ac_detail_sample");
+
+    private static string SampleFunction(string name) =>
+        "vec4 " + name + "(sampler2D tex, vec2 uv, float bias) {\n" +
+        "\tfloat q = textureQueryLod(tex, uv).y;\n" +
+        "\tfloat lowest = ac_surface_floor(textureSize(tex, 0));\n" +
+        "\tfloat lod = clamp(q + bias, lowest, lowest + ac_max_mip_level);\n" +
+        "\tif (ac_tex_filter == 0) {\n" +
+        "\t\tlod = floor(lod + 0.5);\n" +
+        "\t}\n" +
+        "\tif (ac_tex_filter == 3) {\n" +
+        "\t\tfloat k = exp2(lod - q);\n" +
+        "\t\treturn textureGrad(tex, uv, dFdx(uv) * k, dFdy(uv) * k);\n" +
+        "\t}\n" +
+        "\treturn textureLod(tex, uv, lod);\n" +
+        "}\n";
 
     /// <summary>
     /// The one place a shader turns its raw retail colour (bytes / 255) into what it writes: unchanged in byte space
@@ -112,7 +165,7 @@ public static class RenderGlobals
         ArgumentNullException.ThrowIfNull(sky);
         var state = sky.EvaluateAtTimeOfDay(0, dayFraction);
         Apply(state);
-        Set(MaxMipLevel, maxMipLevel);
+        SetMaxMipLevel(maxMipLevel);
         return state;
     }
 
@@ -171,6 +224,56 @@ public static class RenderGlobals
     }
 
     // --- end of the M1 sky track block ---
+
+    /// <summary>
+    /// The Config tab's texture preferences (<see cref="Lifestone.Client.Preferences.RenderPreferenceRules"/>; <c>PreferencesApplier</c> is the one caller): the filter and its bias, the landscape's and the
+    /// surfaces' halvings. Main thread.
+    /// </summary>
+    public static void ApplyTextures(Lifestone.Client.Preferences.TextureFilterRule filter, int landShift, int surfaceShift)
+    {
+        Written.TextureFilter = (int)filter.Choice;
+        Written.TextureMipBias = filter.MipBias;
+        Written.LandMipFloor = landShift;
+        Written.SurfaceMipFloor = surfaceShift;
+        Set(TextureFilter, Written.TextureFilter);
+        Set(TextureMipBias, Written.TextureMipBias);
+        Set(LandMipFloor, Written.LandMipFloor);
+        Set(SurfaceMipFloor, Written.SurfaceMipFloor);
+    }
+
+    /// <summary>Whether buildings and cells draw their detail pass (<c>Render.BuildingDetailTextures</c>). Main thread.</summary>
+    public static void ApplyDetail(bool on)
+    {
+        Written.DetailOn = on;
+        Set(DetailOn, on);
+    }
+
+    /// <summary>Sets <see cref="MaxMipLevel"/>. Main thread.</summary>
+    public static void SetMaxMipLevel(float level)
+    {
+        Written.MaxMipLevel = level;
+        Set(MaxMipLevel, level);
+    }
+
+    /// <summary>
+    /// The last values this class wrote to the option-driven globals, read back by the terrain's <see cref="Lifestone.Game.World.Terrain.TerrainRenderer.MaxMipLevel"/> and the play checks.
+    /// Godot reads no global back outside the editor (docs/session.md section 33, engine notes), and only this class writes these (docs/terrain-renderer.md, "One writer"). The starting
+    /// values are <c>project.godot</c>'s <c>[shader_globals]</c>.
+    /// </summary>
+    public static class Written
+    {
+        public static int TextureFilter { get; internal set; } = 1;
+
+        public static float TextureMipBias { get; internal set; }
+
+        public static float LandMipFloor { get; internal set; }
+
+        public static float SurfaceMipFloor { get; internal set; }
+
+        public static bool DetailOn { get; internal set; } = true;
+
+        public static float MaxMipLevel { get; internal set; } = 3f;
+    }
 
     private static void Set(string name, Variant value) => RenderingServer.GlobalShaderParameterSet(name, value);
 

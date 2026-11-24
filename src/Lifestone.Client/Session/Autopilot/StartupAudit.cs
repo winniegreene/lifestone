@@ -76,6 +76,15 @@ public sealed class StartupAudit
     /// <summary>True once the kit check started a trip for this audit (it starts one).</summary>
     public bool TripTried { get; set; }
 
+    /// <summary>M6 sprint (<c>m6-session-top-up</c>): the session's first audit's read of her supplies (<see cref="Lifestone.Client.Session.Mage.SupplyTopUp.Read"/>), or null before the kit check read the pack.</summary>
+    public Lifestone.Client.Session.Mage.TopUpReading? TopUp { get; set; }
+
+    /// <summary>M6 sprint (<c>m6-session-top-up</c>): true when the audit's trip was the top-up's (its check after is read on the pass after the trip).</summary>
+    public bool TopUpTrip { get; set; }
+
+    /// <summary>M6 sprint (<c>m6-session-top-up</c>): true once the top-up's check after was logged.</summary>
+    public bool TopUpChecked { get; set; }
+
     /// <summary>True once the corpses in view were looked at (report-only, once an audit).</summary>
     public bool CorpsesLooked { get; set; }
 
@@ -363,7 +372,11 @@ public sealed class StartupAudit
         }
 
         var (floorShort, floorStop, floorNote) = ReadFloor(state, ground, lootOn, saleMade);
-        return new KitReading(verdict, false, shortLines, lowLines, carriedShort, missing, atFloor) { FociMissing = fociMissing, FloorShort = floorShort, FloorStop = floorStop, FloorNote = floorNote, FloorRouted = floorRouted, KitRest = kitRest };
+        return new KitReading(verdict, false, shortLines, lowLines, carriedShort, missing, atFloor)
+        {
+            FociMissing = fociMissing, FloorShort = floorShort, FloorStop = floorStop, FloorNote = floorNote, FloorRouted = floorRouted, KitRest = kitRest,
+            DrinksDitched = counters.DrinksDitched, DrinksWhy = counters.DrinksWhy, // M6 sprint (m6-drinks-ditched): the counters' live read of the rule, which suspended the drink lines above
+        };
     }
 
     /// <summary>
@@ -581,4 +594,13 @@ public sealed record KitReading(LogisticsVerdict Verdict, bool Unread, IReadOnly
 
     /// <summary>M6 6 MF: the kit lines and foci held under their count that no trip buys (the gloves, the packs, the foci): named, report-only.</summary>
     public IReadOnlyList<string> KitRest { get; init; } = [];
+
+    /// <summary>
+    /// M6 sprint (<c>m6-drinks-ditched</c>): true when the counters read that the stamina dance covers her mana (<see cref="LogisticsCounters.DrinksDitched"/>, live on this session's state): no drink line is then short, low or
+    /// a reason for the audit's trip.
+    /// </summary>
+    public bool DrinksDitched { get; init; }
+
+    /// <summary>M6 sprint (<c>m6-drinks-ditched</c>): the reading in words, either way (<see cref="LogisticsCounters.DrinksWhy"/>).</summary>
+    public string DrinksWhy { get; init; } = string.Empty;
 }

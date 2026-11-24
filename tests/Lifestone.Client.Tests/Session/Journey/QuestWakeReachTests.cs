@@ -1,0 +1,148 @@
+using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Data.Animation;
+using Lifestone.Data.World;
+
+namespace Lifestone.Client.Tests.Session.Journey;
+
+/// <summary>
+/// The wake rule on the quest steps' walk (docs/session.md section 200.6): the walk of <see cref="QuestStepLeg.TravelFightingBack"/> reads the wake discs as the travel leg's guarded walk does. Over the quest rig
+/// (<see cref="QuestRig"/>) the walk to Brighteyes' room publishes a straight route 80 m east of her and an idle Armored Tusker (weenie 11540: sight 25 m by the world database) stands 40 m along it; it never attacks her. The guard's race
+/// and its read are the wake rule's own seam (<see cref="JourneyFacts.WakeRace"/>, <see cref="JourneyFacts.WakeRead"/>), at sprint run 10's live numbers (the fight-as-they-come tests'). On master the walk runs on and nothing is
+/// pulled: these tests fail there.
+/// </summary>
+public sealed class QuestWakeReachTests
+{
+    private const uint Npc = 0x7F68200D;
+    private const uint Tusker = 0x80001990;
+
+    private static QuestPlace Room => new(QuestRig.HomeCell, new Vector3(89, 12, 94), "her room");
+
+    private static QuestThing Brighteyes => new(22642, "Brighteyes, the Tailor");
+
+    private static (QuestRig Rig, QuestRun Run) Rig(double incoming, uint? indoors = null)
+    {
+        var rig = new QuestRig();
+        if (indoors is { } cell)
+        {
+            rig.Put(cell, rig.R.H.State.Self.Position!.Value.Origin); // the same spot, in a dungeon cell of the landblock
+        }
+
+        rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
+        rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+        rig.CastAt = (_, target) => rig.Kill(target);
+        var context = rig.Context();
+        var race = new LosingRaceInput(245, 0, 0, 9.4, 3.8, RecallWayOut.Seconds) { KillUnknown = "no attacker read on her" };
+        context.Facts.WakeRace = (_, _) => (race, LosingRace.Decide(in race));
+        context.Facts.WakeRead = (_, _, guid, at, heard, why) => new ComingCreature(guid, "Armored Tusker", at, heard, incoming, 11, 517, 22.6, why + "; the test's guard");
+        var owner = new object();
+        var first = true;
+        rig.Travel.RunningSteps = r =>
+        {
+            if (!first || r.Destination.Name != "her room")
+            {
+                return 0;
+            }
+
+            first = false;
+            var here = rig.R.H.State.Self.Position!.Value;
+            var end = new CellFrame(here.CellId, new AcFrame(here.Origin + new Vector3(80f, 0, 0), Quaternion.Identity));
+            rig.R.H.State.Objects.WalkAwareness.PublishRoute(owner, new NavPath(NavPathStatus.Found, [new NavWaypoint(here, false), new NavWaypoint(end, false)], null, []));
+            rig.Creature(Tusker, "Armored Tusker", 40f, wcid: 11540);
+            return 200; // a walk of 200 steps that the pull stops, else arrives
+        };
+
+        var run = new QuestRun(context, QuestRig.Quest("test-go", new QuestDone(null, "never said", null), null, QuestRig.Step(0, QuestStepKind.Go, "to Brighteyes", place: Room, target: Brighteyes), QuestRig.Step(1, QuestStepKind.Talk, "her intro", target: Brighteyes)), JourneyPlans.FromHome, null, "0-0");
+        return (rig, run);
+    }
+
+    /// <summary>A tusker she takes: judged (one at once, the race reads winning), pulled from where she stands (it is within her bolt's reach and outside its disc), killed with one bolt, and the same walk goes on and arrives.</summary>
+    [Fact]
+    public void A_group_on_the_quest_walk_is_pulled_from_her_spot_and_the_walk_goes_on()
+    {
+        var (rig, run) = Rig(incoming: 14.8 / 5);
+        var (_, status) = rig.Run(run);
+
+        var trace = string.Join(" || ", rig.R.H.Log.Lines.Where(l => l.Contains("aggro", StringComparison.Ordinal) || l.Contains("fight-back", StringComparison.Ordinal)).Take(16));
+        Assert.True(status == ScenarioStatus.Succeeded, trace);
+        Assert.Contains("1 at once: pull (1 of 1: all 1 at once: the race with them reads winning", Assert.Single(rig.Lines("aggro: group: 'Armored Tusker' 0x80001990 (class 11540)")), StringComparison.Ordinal);
+        Assert.Single(rig.Lines("the walk is stopped: aggro: pull: she stops at the spot "), l => l.Contains("opens the fight on 'Armored Tusker' 0x80001990 40.0 m off", StringComparison.Ordinal));
+        Assert.Contains("cast:", Assert.Single(rig.Events, e => e.EndsWith("@80001990", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Single(rig.Lines("aggro: pull ended: the group of 'Armored Tusker' 0x80001990: 1 of 1 dead or gone (1 kill(s) of hers)"));
+        Assert.Single(rig.Lines("walk fight-back 1: the pull is over; the same walk to to Brighteyes goes on"));
+        Assert.Contains("mode=pull bypassed=0 groups=1 pulls=1 splits=0 pull_kills=1", Assert.Single(rig.Lines("aggro: the quest walk to to Brighteyes: ")), StringComparison.Ordinal);
+        Assert.Equal(CombatModes.NonCombat, rig.R.H.State.Self.Qualities.CombatMode); // the walk goes on in peace
+    }
+
+    /// <summary>A tusker she does not take (30 a second against her heal of 9.4): walked round, no fight, not counted toward the walk's fight-back cap; the same walk goes on.</summary>
+    [Fact]
+    public void A_group_she_does_not_take_on_the_quest_walk_is_walked_round_with_no_fight()
+    {
+        var (rig, run) = Rig(incoming: 30);
+        var (_, status) = rig.Run(run);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Single(rig.Lines("the walk is stopped: aggro: reroute: the group of 'Armored Tusker' 0x80001990 (1) is more than she takes at once"));
+        Assert.Single(rig.Lines("aggro: reroute: the walk to to Brighteyes is walked again from cell 0x"));
+        Assert.DoesNotContain(rig.Events, e => e.EndsWith("@80001990", StringComparison.Ordinal));
+        Assert.Empty(rig.Lines("walk fight-back 1: check before"));
+    }
+
+    /// <summary>
+    /// A ridge between the route and the tusker stops every line of her bolt (run 20, 13:47:13 UTC: she stopped at a spot chosen by reach alone, the shot check found the line blocked, and the fight-back cast nothing): no point in
+    /// reach has a line, so she makes no stop, casts nothing, and the walk goes on to its point.
+    /// </summary>
+    [Fact]
+    public void A_group_whose_spots_in_reach_all_have_a_blocked_line_makes_no_stop_and_the_walk_goes_on()
+    {
+        var (rig, run) = Rig(incoming: 14.8 / 5);
+        rig.R.Api.UseShots(new NoLine());
+        var (_, status) = rig.Run(run);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Empty(rig.Lines("aggro: pull: she stops at the spot"));
+        Assert.Single(rig.Lines("aggro: the group of 'Armored Tusker' 0x80001990: no pull, the spot: none: "), l => l.EndsWith("the walk goes on and the run past stands for it, as before (M6 aggro reach)", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Events, e => e.EndsWith("@80001990", StringComparison.Ordinal));
+        Assert.Empty(rig.Lines("walk fight-back 1: check before"));
+        Assert.Contains("pulls=0 splits=0 pull_kills=0 reroutes=0 ran_past=1", Assert.Single(rig.Lines("aggro: the quest walk to to Brighteyes: ")), StringComparison.Ordinal);
+    }
+
+    /// <summary>A shot check whose world stops every line, on flat ground.</summary>
+    private sealed class NoLine : Lifestone.Client.Session.Casting.IShotCheck, Lifestone.Client.Session.Grounds.Maps.IReachWorld
+    {
+        public Lifestone.Client.Session.Casting.ShotBody Player => new(1.8f, 0.3f, NavCreatures.PlayerRadiusMetres);
+
+        public Lifestone.Client.Session.Casting.ShotVerdict Check(IGameSessionView session, uint spellId, uint target) => new(Lifestone.Client.Session.Casting.ShotAnswer.Blocked, "a ridge");
+
+        public Lifestone.Client.Session.Grounds.Maps.IReachWorld? ReachWorld(IGameSessionView session) => this;
+
+        public CellFrame? GroundAt(in CellFrame near, Vector2 offset) => new CellFrame(near.CellId, near.Frame with { Origin = near.Frame.Origin + new Vector3(offset, 0f) });
+
+        public bool Clear(in CellFrame caster, in CellFrame target, uint wcid) => false;
+
+        public bool Chases(in CellFrame from, in CellFrame to, uint wcid) => true;
+    }
+
+    /// <summary>Indoors the rule stands down (docs/session.md section 200.6): the tusker she would pull outdoors is neither pulled nor walked round, and the walk runs on to its point.</summary>
+    [Fact]
+    public void Indoors_the_wake_rule_stands_down_and_she_runs_on()
+    {
+        var (rig, run) = Rig(incoming: 14.8 / 5, indoors: 0xA9B40105);
+        var (_, status) = rig.Run(run);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Single(rig.Lines("aggro: she is indoors (0xA9B40105): the wake rule stands down there; she runs on and answers only what attacks her"));
+        Assert.Empty(rig.Lines("aggro: pull"));
+        Assert.Empty(rig.Lines("aggro: reroute"));
+        Assert.DoesNotContain(rig.Events, e => e.EndsWith("@80001990", StringComparison.Ordinal));
+        Assert.Empty(rig.Lines("walk fight-back 1: check before"));
+    }
+}

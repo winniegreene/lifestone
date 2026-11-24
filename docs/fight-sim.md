@@ -11,7 +11,11 @@ corpus".
   checkout, ACE 95ef426d) and builds real server objects in memory:
   - a creature from its world-database weenie, as a generator builds it (`WorldObjectFactory.CreateNewWorldObject`);
   - the character from her saved shard rows, with the constructor a login uses: her skills, enchantments, armour and
-    caster are what the server last saved (it saves a player every 300 s and at logout).
+    caster are what the server last saved (it saves a player every 300 s and at logout). A save taken mid-fight holds
+    the creatures' debuffs on her that second (Qwinnie's of 2026-11-22: 8, a Lightning Vulnerability IV among them,
+    some with 0 s left). They wear off before her next fight, so the restore takes every harmful enchantment off and
+    names them (`her save: ...`, `World.TakeOffDebuffs`). Before that, every figure on a sheet saved mid-fight was
+    worked out with them on her.
 - **Each number is a call into ACE:**
   - a spell's strike: `SpellProjectile.CalculateDamage` (the resist roll, the critical roll, the skill bonus, the
     wand's modifiers, the target's resistance), then the ratings step of `SpellProjectile.DamageTarget`;
@@ -40,6 +44,10 @@ pwsh -File tools\fight-sim.ps1 matchup --pack "11x3,22510x2,236x1"   # a mixed p
 pwsh -File tools\fight-sim.ps1 matchup 11 --trace         # every cast and vital of the first fight with her heals
 pwsh -File tools\fight-sim.ps1 rank --min-level 60        # every placed creature and ground, for her
 pwsh -File tools\fight-sim.ps1 bestiary --check           # the tracked creature tables, written again and compared
+dotnet <bin>\Lifestone.FightSim.dll kills --her <name> --wcid-list <maps run>\wcids.txt --kills-file <file>   # her numbers for the dungeon maps' spot ranking
+pwsh -File tools\fight-sim.ps1 her --set "War Magic=420,health=300,level=80"   # her sheet as a what-if, in memory only
+pwsh -File tools\fight-sim.ps1 sheet --sheet-file <file>   # her sheet as JSON (dungeon-fit's cache key)
+pwsh -File tools\dungeon-fit.ps1 -Her <name>              # which dungeons she can run (docs/dungeon-fit.md)
 pwsh -File tools\fight-sim.ps1 help                       # every option
 ```
 
@@ -79,11 +87,51 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
     line. Use it to stand a saved character in for a climber's kit (for example
     `matchup --pack "11x3,22510x2,236x1" --her Winnie --with "Stamina to Mana Self II"`): her vitals and skills stay
     the saved character's unless `--bars` sets the vitals.
-- **`--bars "health=84,stamina=154,mana=161"`** (on `her`, `cast`, `matchup` and `rank`) answers "what if her bars
+- **`--bars "health=84,stamina=154,mana=161"`** (on every command) answers "what if her bars
   were a climber's": each named maximum is set by raising or lowering her vital ranks in memory until ACE's own
   maximum reaches it, and the bar is filled, so every cast, drain and heartbeat reads it through ACE. The line printed
   first says what changed. Her attributes and skills stay the saved character's. Take the figures from a live log
   (the `[fight] vitals policy` lines give `health a/b stamina c/d mana e/f`), and name the log in the note.
+- **`--set "Focus=250,War Magic=420,Life Magic.base=350,health=320,level=80"`** (on every command) answers "what if
+  her sheet were this". It works like `--bars`, for attributes, skills (ACE's names, spaces allowed), vitals and
+  level:
+  - each figure is reached by raising or lowering her ranks in memory until ACE's own figure reaches it;
+  - a figure is the one ACE reads with her enchantments in, and `Name.base=N` the one before them;
+  - attributes go first, because skills and vitals are worked out from them;
+  - a skill she has not trained is trained in memory, and the printed line says so;
+  - the level opens or shuts portals in the dungeon maps; ACE's rolls do not read it.
+
+  `tools\dungeon-fit.ps1` passes it on ([dungeon-fit.md](dungeon-fit.md)).
+- **`sheet [--sheet-file FILE]`** writes her sheet as JSON after the stand-ins: her level, attributes, vitals and
+  trained skills, her spell book, what she wields, her enchantments without their time left, and the quests that let
+  her through a portal. dungeon-fit keys its cache by the file's SHA-256.
+- **`--healed`** (on `kills` and `packs`) makes the death figure the spot ranking reads the share of fights with her
+  heals that are not won: she died, ran out of mana or stalled. These are 200 fights at each size by default
+  (`--healed-fights`); `kills` plays one to six on her, and `packs` plays each mixed pack. The bolts-only figure stays
+  beside it (`death_bolts_only`), and the file's `death_bar` becomes `rank`'s healed bar of 1 in 100.
+- **`--quests "A;B"`** (on `kills` and `sheet`) treats these quests as held. `kills` writes `quests` (and `sheet` writes `portal_quests`): the ones she
+  holds and cannot solve again, which is ACE's portal check (Portal.cs:246-255), plus these. The spot ranking then
+  opens the portals they gate.
+- **`--packs-reuse`** (on `packs`) keeps the rows an existing packs file holds and fights only the packs it lacks.
+- **`--build FILE`** (every command) fights as a build grown on the base character: the build file's six starting
+  attributes, grown to `--build-level` (default the base's level) by the climber's own spending rules, with her buffs
+  re-cast at the grown skills (`--build-buffs self`, the default) or kept as saved (`--build-buffs base`). **`grow
+  --build FILE`** prints the grown build stat by stat beside the base as saved. See
+  [dungeon-fit.md](dungeon-fit.md), "A build at any level".
+- **`kills` rows** also hold `magic_defense`, the creature's Magic Defense as ACE reads it with its buffs in
+  (`GetEffectiveMagicDefense`), and `land`, the chance her chosen bolt is not resisted. That chance is ACE's resist
+  roll on her War Magic (WorldObject_Magic.cs `MagicDefenseCheck`). Resisted bolts are already counted in
+  `seconds_per_kill` and `mana_per_kill`; fizzles are a separate roll. dungeon-fit's report shows both fields.
+- `kills` and `packs` take `--set`, `--enchant`, `--bars`, `--wield` and `--with` (bolts as if known). Both restore her afresh from
+  the shard when a creature leaves her changed, and the file lists each restore under `her_restored`. `rank`'s own
+  drift only reports (`TODO(fight-sim-rank-her-drift)`).
+- **`--enchant "Lightning Protection Self VI;Armor Self VI"`** (on every command; on a build, after its own buffs) answers "what if this level of
+  a line were on her": each named spell (named exactly, separated by semicolons) is stood on her as her own cast, in memory only. Every
+  enchantment of its category on her is taken off first, by ACE's own `EnchantmentManager` calls, so a lower level stands in for a higher
+  one. The line printed first names what was taken off. Each sampled fight puts her registry back to this one.
+  - First use (2026-11-22, level 73, the Nubilous Golem of the Atlan wand's hunt): its Lightning Bolt IV hits her for a mean of 25.2
+    (most 46) under the buff bot's Lightning Protection VII, 25.5 (most 46) under her own VI, and 59.6 (most 96) under level I, the weakest
+    line standing for none. The live log's hits after the bot's line lapsed were 94 and 136.
 - **`--wield "<caster>"`** (on `her`, `cast`, `matchup` and `rank`) answers "what if she held that caster": the caster
   of her packs named (by its name, or its object id as `0x...` when two share a name) goes into her hands in place of
   the one she holds, in memory only, by ACE's own calls: the unwield takes the old caster's spells off her, the wield
@@ -97,6 +145,12 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   - First use (2026-11-18, level 82, a Tusker Slave): her fire line's level VII hits for a mean of 169.2 holding the
     Piercing Sceptre and 381.5 holding the Minor Smoldering Atlan Wand; a kill takes 2.93 casts and 9.9 s against
     1.58 casts and 5.3 s.
+- **`kills`** answers "what is each placed creature to her", for the dungeon maps' spot ranking (docs/dungeon-maps.md):
+  for every weenie class of the list, the rank's own evaluation (her fastest bolt, seconds a kill, her chance of
+  dying with one to six on her at once), the experience a kill gives her, her cast range with that bolt (ACE's
+  `Player.VerifySpellRange`) and the bolt's speed (its projectile's MaximumVelocity), with the rank's open-ground bar.
+  It writes one JSON file. Its options are named apart from `--out`, which the PowerShell wrapper cannot pass: run
+  the built tool directly.
 - **`rank`** answers "where is the experience": every creature the world database places, fought once each, by
   experience for her casting time, and every landblock by what clearing it over and over would pay.
   - **How many come at once** is computed, not assumed. The server's rule (Monster_Awareness.cs `AlertFriendly`): a
@@ -143,7 +197,9 @@ what its target holds now. Every cast's mana is ACE's `CalculateManaUsage` (Mana
 over the mana held is refused, as the server refuses it). Her regeneration is ACE's `VitalHeartBeat` on her every 5 s
 (from a random phase); each creature regains health and stamina every 5 s. The creatures' attacks are the race's
 sampled fights (`Blows.Sample`) landing at their own times until the creature falls; past a sampled fight's end the
-creature goes on with the second half of another (its opening, a caster's mana among it, is not played twice). Every
+creature goes on with the second half of another (its opening, a caster's mana among it, is not played twice). The sample is
+`--seconds` over `--fight-seconds` (60000 / 60: 1000 fights by default) over 20 spawns, each wielding what ACE rolled for
+it ("The samples", below). Every
 melee or missile attack thrown at her costs a point of stamina (`Player_Combat.cs`: an evade is spared it at
 Endurance's chance when her defence is trained). Cast times are the server's (`fight-sim cast`), plus
 `--cast-overhead`.
@@ -201,7 +257,9 @@ rule behind an emergency set aside after five casts that did not land; health an
 reserve and the leave itself; the buffs' upkeep; the components' level floor; the refill's Revitalize Self (the live
 fight casts it between bolts outside the vitals policy, `ManaOrder`'s refill under `--fight-stamina-full`, hooked in
 `FightScenario.BoltNeedsMana`; here her Revitalize levels only price the stamina a press takes, `VitalsPolicy.RefillPrice`,
-[session.md](session.md) section 121); walking and arrival (every creature attacks from the first second); the time between pulls, where the pull's
+[session.md](session.md) section 121); the fight picker's debuffs and its Drain Health Other as an attack (`FightPicker`:
+the drain goes only when its whole give fits her missing health, [session.md](session.md) section 126; here the drains
+are the emergency's and the vitals policy's alone); walking and arrival (every creature attacks from the first second); the time between pulls, where the pull's
 rest and dance pay back what a fight ended without (`TODO(fight-sim-between-pulls)`: a rule that moves fills out of a
 fight shows its saving here and not its cost there).
 
@@ -312,6 +370,37 @@ Checked against the live log of 2026-11-15 (the Tusker Quarters, Tusker Slaves, 
 One difference is the log's, not the simulator's: the game prints no damage line for a killing blow, so the log
 under-counts big hits and criticals. Her bolts are critical 5.2% of the time; the log shows 2.5%, and the simulator
 predicts 3.0% for the hits that are printed.
+
+### The samples
+
+Every figure the tool prints is a sample of ACE's own rolls. A sample is the same in every run, and big enough that
+another draw moves a pack's verdict little more than its fights' count allows.
+- **Seeded.** ACE draws every roll from one unseeded `Random` per thread (`ThreadSafeRandom`). The tool seeds it
+  (`AceRandom.cs`): from the creature's weenie each time one is built, and from the run's seed at each run of fights.
+  So a creature's figures depend on it and on her, not on what the process worked out before it or on how dungeon-fit
+  split the work. A start-up check proves that one seed repeats its rolls, else the tool stops.
+- **Over many spawns.** ACE rolls a spawn's wielded treasure as it builds it. An Augmented Tumerok (10807), for one,
+  holds nothing, a Heavy Crossbow, a Yumi or a melee weapon. Each creature's attacks are sampled over 20 spawns
+  (`Blows.Spawns`), each its own roll, and matchup's notes name what they held. Her bolts, its health and its defences
+  are worked out on the first spawn.
+- **`--seed N`** draws every sample again, for measuring how far a figure moves with its draw.
+
+Before 2026-11-22 every sample was unseeded and drawn from one spawn over 100 fights. Measured that day, with
+`fight-sim packs --healed --healed-fights 2000` under four seeds (0 to 3), on her saved sheet with its debuffs off and
+on two builds at 73 on their own buffs:
+
+| Pack | One spawn, unseeded, 100 fights (four processes) | 20 spawns, 100 fights | 20 spawns, 1000 fights |
+|---|---|---|---|
+| 10-Endurance build, 9 Augmented Tumerok (10807) | 0.9%, 14.3%, 32.5%, 38.1% | 38.4% to 46.3% | 36.8% to 42.5% |
+| Her build, 1 Ascendant and 4 Augmented Tumerok (10806, 10807) | | 0.15% to 0.8% | 0.35% to 0.8% |
+| Her sheet, a Grievver, a Shadow and a Virindi statue (19267, 19270, 19273) | | 3.0% to 4.95% | 4.0% to 5.4% |
+
+- One spawn was the most of it. The Tumerok's single spawn wielded nothing under one seed and a Yumi under the other
+  three, and the verdict followed it.
+- The default is 1000 fights. A packs worker of 150 creatures took 45 s and 750 MB at 1000 fights, against 30 s and
+  397 MB at 100.
+- What is left is the fights' own count: at 200 fights a pack, a verdict near the bar of 1 in 100 is a 200-fight
+  sample, the same in every run of the same sheet.
 
 **Corrected 2026-11-18 (M6 16 E5e3): her combat mode.** The mode ACE's combat code reads is the creature's own
 `CombatMode`, which a constructor leaves at NonCombat; the tool set only the property of the same name. In NonCombat

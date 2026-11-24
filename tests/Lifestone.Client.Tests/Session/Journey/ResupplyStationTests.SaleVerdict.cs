@@ -87,10 +87,12 @@ public sealed partial class ResupplyStationTests
         g["bound"] = home.Own("Bound Token", 9_109, MiscType, 0); // value-zero-attuned
         Appraise(home, g["bound"], ints: new() { [114] = 1 });
         g["sash"] = home.Own("Pathwarden Sash", 9_110, ClothingType, 0); // value-zero-gear
-        g["oil"] = home.Own("Oil of Rendering", 12711, MiscType, 0); // value-zero-drop: the junk drop's
+        g["oil"] = home.Own("Broken Trinket", 9_032, MiscType, 0); // value-zero-drop: the junk drop's (M6 sprint, m6-drop-refused: the Oil of Rendering is the academy oil's keep now)
         g["kit"] = home.Own("Gifted Healing Kit", 630, MiscType, 120); // healing-kits
         g["essence"] = home.Own("Acid Spectre Essence (80)", 49422, MiscType, 5_000); // essences
         g["ust"] = home.Own("Ust", 20646, 0x20000000, 10); // tinkering-tool: the junk drop's
+        Appraise(home, g["oil"]); // M6 sprint (m6-drop-refused): the junk drop asks an item's appraisal before its drop; these two read not attuned
+        Appraise(home, g["ust"]);
         g["salvage"] = home.Own("Salvaged Iron", 9_111, 0x40000000, 30); // tinkering-salvage
         g["scroll"] = home.Own("Scroll of Dual Wield Mastery Self VI", 9_112, 0x2000, 1_000); // scrolls
         g["shirt"] = home.Own("Shirt", 130, ClothingType, 100); // gear-loot

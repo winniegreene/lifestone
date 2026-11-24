@@ -2,8 +2,10 @@ using System.Diagnostics;
 using Godot;
 using Lifestone.Client.Play;
 using Lifestone.Client.RetailUi;
+using Lifestone.Client.RetailUi.Chat;
 using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.RetailUi.Flow;
+using Lifestone.Client.RetailUi.Input;
 using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Game.Audio;
 using Lifestone.Game.Core;
@@ -143,7 +145,18 @@ public static class RetailUiSetup
             main.AddChild(layer);
             var memoryLayouts = UseMemoryLayouts(options, services, automated);
             Log.Info("retailui", memoryLayouts ? "the window layout store is in memory: it starts empty and is gone with the process (--layout-store)" : "the window layout store is the user data (--layout-store)");
-            layer.Manager.Services.ScreenLayouts = memoryLayouts ? new MemoryScreenLayoutStore() : new GodotScreenLayoutStore(); // the in-game shell's window layout, per world, character and window size (M5 6 u1, D33; the store 6-R2)
+            IScreenLayoutStore store = memoryLayouts ? new MemoryScreenLayoutStore() : new GodotScreenLayoutStore();
+            layer.Manager.Services.ScreenLayouts = store; // the in-game shell's window layout, per world, character and window size (M5 6 u1, D33; the store 6-R2)
+            IChatFileStore chatFiles = memoryLayouts ? new MemoryChatFileStore() : new GodotChatFileStore(); // /log and /loadfile: user://chatlogs/, or memory where the layouts are
+            layer.Manager.Services.ChatFiles = new ChatFiles(chatFiles, layer.Manager.Services.Log);
+
+            // The client preferences (UserPreferences.ini, the Config tab; docs/retail-ui.md section 21.8.1) live in the same store, so a check never reads the owner's file.
+            var prefs = Preferences.ClientPreferencesHost.Load(services, store, memoryLayouts);
+            layer.Manager.Services.Preferences = prefs;
+            main.AddChild(new Preferences.PreferencesApplier(prefs, services, main, options.Glitches));
+            var memoryKeymaps = UseMemoryKeymaps(options, services, automated);
+            Log.Info("retailui", memoryKeymaps ? "the key map store is in memory: no key map file is read or written (--bindings-store)" : "the key map store is the user data (--bindings-store)");
+            layer.AttachKeyMaps(services.Dats, memoryKeymaps ? new MemoryKeymapStore() : new GodotKeymapStore()); // the key map file and the keyboard window's live map (docs/retail-ui.md section 21.8.2)
             var note = CreateNote();
             note.Visible = false;
             main.AddChild(note);
@@ -183,6 +196,32 @@ public static class RetailUiSetup
             || services.Options.Checks == GameCheckSuite.Play
             || PlayOptions.Parse(OS.GetCmdlineUserArgs()).LoginCheck is not (LoginCheckKind.None or LoginCheckKind.Keep or LoginCheckKind.ClimberStart),
     };
+
+    /// <summary>
+    /// Whether the key map files stay in memory under <c>--bindings-store auto</c>: for every automated run, check and login check (keep and climber-start too: no check, and no run the
+    /// autopilot drives through the router's keys, reads or writes the owner's key map), the user data only for interactive play.
+    /// </summary>
+    private static bool UseMemoryKeymaps(RetailUiOptions options, GameServices services, bool framesRun) => options.KeymapStore switch
+    {
+        LayoutStoreKind.Memory => true,
+        LayoutStoreKind.Disk => false,
+        _ => framesRun
+            || services.Options.IsAutomated
+            || services.Options.Checks != GameCheckSuite.None
+            || PlayOptions.Parse(OS.GetCmdlineUserArgs()).LoginCheck is not LoginCheckKind.None,
+    };
+
+    /// <summary>
+    /// The key map store of the player's own input router (no retail UI), by the same <c>--bindings-store</c> rule as the retail UI's, so both read one key map file: memory for every automated
+    /// run and check, the user data for interactive play.
+    /// </summary>
+    public static IRetailKeymapStore KeymapStoreWithoutUi(GameServices services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var memory = UseMemoryKeymaps(Parse(report: false), services, framesRun: false);
+        Log.Info("play", memory ? "the key map store is in memory: no key map file is read (--bindings-store)" : "the key map store is the user data (--bindings-store)");
+        return memory ? new MemoryKeymapStore() : new GodotKeymapStore();
+    }
 
     /// <summary>Keeps the note's text and visibility to what the screen on show says is a placeholder (a stand-in, or a screen that is built in part).</summary>
     private sealed class NoteController(CanvasLayer note, UiFlow flow)

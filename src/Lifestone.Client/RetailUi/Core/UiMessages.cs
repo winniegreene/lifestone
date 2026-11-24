@@ -164,6 +164,15 @@ public static class UiGlobalMessageIds
 
     /// <summary>3: one frame (<c>UIElementManager::UseTime</c>).</summary>
     public const uint Frame = 3;
+
+    /// <summary>
+    /// 0xC: the Gameplay tab's Use Mouse Turning Settings (<c>gmGameplayOptionsUI::ListenToElementMessage</c>, 11.6096 0x0049E390; data 0): the keyboard window's zoom rows
+    /// (<c>UIOption_ActionKeyMap::ListenToGlobalMessage</c> 0x00488D00) and the Config tab (<c>gmConfigUI::ListenToGlobalMessage</c> 0x0049EE10) take their mouse-turning values.
+    /// </summary>
+    public const uint MouseTurningDefaults = 0xC;
+
+    /// <summary>13: the UI lock changed (<c>PlayerModule::SetLockUI</c>'s callers broadcast it; each lockable window's <c>ListenToGlobalMessage</c> runs its <c>UpdateLockedStatus</c>).</summary>
+    public const uint LockUiChanged = 13;
 }
 
 /// <summary>

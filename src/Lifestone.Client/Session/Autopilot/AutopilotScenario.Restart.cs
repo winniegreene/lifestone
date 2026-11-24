@@ -3,6 +3,7 @@ using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.World;
@@ -18,7 +19,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <item><b>The hand-over</b> (<see cref="AutopilotHandOver"/>): the run the dial starts after a rung move gets what the ended run proved seconds ago, and uses each part only while its own check says it still stands.</item>
 /// <item><b>The minutes budget</b> (<see cref="MinutesBudgetRule"/>): a resumed checkpoint whose minutes are already used fails at once by name, with both numbers.</item>
 /// <item><b>A pending stop starts nothing new</b>: once a stop request is seen no trip, travel leg or fight is begun again; a station at home is cut at the first frame with nothing of hers in flight; away from home what is in flight
-/// ends at its own end, then the way home and the stop. A fight with attackers on her still waits for its lull (<c>StopWaitsForLull</c>).</item>
+/// ends at its own end, then the way home and the stop, except a quest station's hunt, which is cut at its next lull between kills (<c>HuntCutHolds</c>). A fight with attackers on her still waits for its lull (<c>StopWaitsForLull</c>).</item>
 /// </list>
 /// </summary>
 public sealed partial class AutopilotScenario
@@ -61,7 +62,7 @@ public sealed partial class AutopilotScenario
     /// What this run hands to the run the dial starts next in the same session (the move-on's restart): the bind's proof, the last whole buff pass and the last audit's kit finding, stamped with the character's guid and the session clock.
     /// The next run checks each part against the world before it uses it.
     /// </summary>
-    public AutopilotHandOver HandOver => new(_characterGuid, _ground.Key, StopName ?? "running", _clock, _bindProof, _passBookAny, _passEndedAt, _lastKit, MoveOnGateStands(), _startQuestAsked, _questFailed.Count == 0 ? null : new Dictionary<string, string>(_questFailed, StringComparer.Ordinal)); // M6 14 motes: the start quest and the quests failed this run go with it
+    public AutopilotHandOver HandOver => new(_characterGuid, _ground.Key, StopName ?? "running", _clock, _bindProof, _passBookAny, _passEndedAt, _lastKit, MoveOnGateStands(), _startQuestAsked, _aside.Carry(_clock), RunRecordNow()); // the start quest's ask and the set-asides (the quests and villa steps that failed, each with its time left and its count) go with it
 
     /// <summary>
     /// The lines of the gate of the rung this run's stop names (<c>rung-moved:&lt;rung&gt;</c>) that it read met by another's standing spell and not by the book, as <see cref="AskRung"/> read them at the stop; null for any other stop.
@@ -122,13 +123,7 @@ public sealed partial class AutopilotScenario
         }
 
         _handOver = given;
-        foreach (var (key, stop) in given.QuestsFailed ?? new Dictionary<string, string>())
-        {
-            if (_questFailed.TryAdd(key, stop))
-            {
-                _log.Info(LogCategory, $"autopilot quest: key={key}: failed earlier in this process run ({stop}), handed over: not called again this run");
-            }
-        }
+        AsideCarried(given.SetAside, "handed over", _clock - given.EndedAt); // one session clock: the time left runs on through the restart
 
         if (given.StartQuestAsked && StartQuestKey is { } startKey)
         {
@@ -137,6 +132,7 @@ public sealed partial class AutopilotScenario
         }
 
         _log.Info(LogCategory, $"{HandOverLinePrefix}received {given.Line(_clock)}; each part is checked against the world before it is used (the bind against the ground's home lifestone, the buffs line by line, the stock from the pack)");
+        CarryRunRecord(given.Record);
     }
 
     /// <summary>
@@ -404,7 +400,7 @@ public sealed partial class AutopilotScenario
     /// <summary>
     /// A stop request is pending and a station that is neither the fight (it has its own stop, which waits for the lull) nor the death (a corpse is owed) is running or about to: at home, with her present and nothing of hers sent and
     /// unanswered, it is cut here: nothing more is bought, cast or walked, and the run stops where it stands, home. Away from home it is not cut: what is in flight (a walk, a portal hop, a pass) ends at its own end, then the stop takes
-    /// the way home. Checked each frame; each hold is logged once a station.
+    /// the way home. A quest station's hunt is the exception: it is cut at its next lull between kills (<see cref="HuntCutHolds"/>). Checked each frame; each hold is logged once a station.
     /// </summary>
     private ScenarioStatus? PendingStopCut(IGameSessionView session)
     {
@@ -447,6 +443,10 @@ public sealed partial class AutopilotScenario
         {
             holds = "a portal hop is under way";
         }
+        else if (HuntCutHolds(session, asked) is { } hunt)
+        {
+            holds = hunt;
+        }
         else if (Classify(session.State, _ground) != AutopilotPlace.Home)
         {
             holds = "she is away from home: what is in flight ends at its own end, then the way home and the stop";
@@ -483,5 +483,108 @@ public sealed partial class AutopilotScenario
         }
 
         return Stop(asked, ok: true, $"the stop request cut the {name} station at home, at its safe point");
+    }
+
+    /// <summary>
+    /// The owner's ruling of 2026-11-23 (docs/autopilot-rules.md, "A stop ends a hunt between kills"): under a pending stop request the quest station's hunt (a hunt-until's or a kill step's fight, <see cref="IStationSubFight"/>) is
+    /// not waited out. At its first lull (<see cref="HuntLull"/>) its fight is asked to stop by <see cref="FightStopReason.HuntCut"/>, which ends it at the fight's own safe point with the loot in hand done; the station then
+    /// ends the step by name and <see cref="HuntCutEnded"/> takes the way home and the stop. Null when no such fight runs: a walk, a hop and a non-hunt step end at their own end. Else the hold, in words.
+    /// </summary>
+    private string? HuntCutHolds(IGameSessionView session, string asked)
+    {
+        if (_state != AutopilotState.Trip || !_questTripActive || _run is not IStationSubFight { SubFight: { } fight })
+        {
+            return null;
+        }
+
+        if (fight.StopReason == FightStopReason.HuntCut)
+        {
+            return "her hunt's fight was asked to stop between kills: it ends at its own safe point with her loot in hand done, then the way home and the stop";
+        }
+
+        if (fight.StopReason is { } other)
+        {
+            return $"her hunt's fight is ending by its own rule ({other.Name})";
+        }
+
+        if (HuntLull(session, fight) is { } notYet)
+        {
+            return $"her hunt's fight is not between kills ({notYet}): it is cut at the next point between kills";
+        }
+
+        _log.Info(LogCategory, $"{PendingStopLinePrefix} ({asked}): check before: the {_questKey} hunt's fight is between kills at {Cell(session)} ({HuntHeldWords(_questKey)}): act: its fight is asked to stop at its own safe point, its loot in hand done first; the step ends there, then the way home and the stop");
+        fight.RequestStop(FightStopReason.HuntCut);
+        return "her hunt's fight was asked to stop between kills: it ends at its own safe point with her loot in hand done, then the way home and the stop";
+    }
+
+    /// <summary>
+    /// Whether the quest station's fight is between kills, as the autopilot reads it: she is alive and present, no pull is under way, no hostile is on her or in reach, her health is over the fight's retreat line and her mana
+    /// over the way out's line. The fight's own safe point (no loot in flight, the kill notices settled) is the fight's, after its stop is asked. Null at the lull; else the first reason it is not, in words. A pending stop's
+    /// hunt cut (<see cref="HuntCutHolds"/>) and a trip order's errand cut (<see cref="OrderAtErrandLull"/>) both read it.
+    /// </summary>
+    private string? HuntLull(IGameSessionView session, IStoppableFight fight)
+    {
+        if (_deathSeen)
+        {
+            return "she is dead";
+        }
+
+        if (session.State.Self.Travel != SelfTravel.Present)
+        {
+            return "she is in portal space";
+        }
+
+        if (fight is FightScenario { PullRunning: true })
+        {
+            return "a pull is under way";
+        }
+
+        if (_hostiles is not { } watch)
+        {
+            return "no hostile watch is up to read the creatures near her";
+        }
+
+        if (watch.InReach(_clock, out var hostile))
+        {
+            return $"a hostile is on her or in reach: {hostile}";
+        }
+
+        var qualities = session.State.Self.Qualities;
+        if (qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) && max > 0)
+        {
+            var line = RetreatLineNow(session, out _, (fight as FightScenario)?.Ground);
+            if (_retreatUnder || (line > 0 && health * 100.0 < line * (double)max))
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"her health {health} of {max} is under the fight's {line}% retreat line: the retreat rule decides");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>What she holds of <paramref name="key"/>'s hunted items against the step's count, in words: <c>5 of 16 Pyreal Mote held</c>; a quest with no hunted item says its kills are the server's counter.</summary>
+    private string HuntHeldWords(string key) =>
+        QuestOf(key)?.Steps.FirstOrDefault(s => s.Kind == QuestStepKind.HuntUntil && s.Item?.Wcid is not null && s.Count is not null) is { } step
+            ? string.Create(CultureInfo.InvariantCulture, $"{HuntHeld(key)} of {step.Count} {step.Item!.Name} held")
+            : "its kills so far are kept by the server's counter";
+
+    /// <summary>
+    /// The quest station ended its hunt step on the cut a pending stop request asked (<see cref="QuestStation.IsHuntCut"/>): it is no failure. Nothing is set aside, what she gathered stays in her packs (the next call counts
+    /// from what she holds, <see cref="QuestResume"/>), a quest order ends <c>cut</c>, and the stop takes the way home.
+    /// </summary>
+    private ScenarioStatus HuntCutEnded(string key, string asked, string fail, bool errand)
+    {
+        var what = QuestOf(key)?.Steps.FirstOrDefault(s => s.Kind == QuestStepKind.HuntUntil && s.Item is not null)?.Item!.Name ?? key;
+        _log.Info(LogCategory, $"autopilot stop: the hunt of {what} is cut between kills: {HuntHeldWords(key)}, kept (fail={fail}; {asked}): nothing is set aside, the next call goes on from what she holds; the way home and the stop");
+        OrderQuestEnded(key, done: false, "cut");
+        ErrandRoomOutlived(key);
+        _villaFetchKey = null;
+        _finishWorkHeld.Add(key); // a cut sets nothing aside, as QuestCut
+        if (errand)
+        {
+            _errandChainAfter = key;
+        }
+
+        return Stop(asked, ok: true, $"the stop request cut the hunt of {what} between kills");
     }
 }

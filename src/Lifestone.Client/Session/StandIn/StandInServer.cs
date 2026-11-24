@@ -101,6 +101,71 @@ public sealed class StandInServer
     /// <summary>The next appraisal of a creature (a stand-in vendor) fails as ACE's failed roll does: success 0, the profile's health alone (M5 7 D137, the offline frame of a failed roll; a placeholder, the stand-in rolls no skill).</summary>
     public void FailNextCreatureAppraisal() => World().FailNextCreatureAppraisal = true;
 
+    /// <summary>The spellbook and component page's sends the stand-in received (retail gap S09): GameAction 0x01A8 (the spell), 0x0286 (the word) and 0x0224 (the wcid and the amount), in order.</summary>
+    public IReadOnlyList<(uint Type, uint First, int Second)> SpellbookSends => World().SpellbookSends;
+
+    /// <summary>The type of a RemoveSpell in <see cref="SpellbookSends"/> (GameAction 0x01A8).</summary>
+    public const uint RemoveSpellSend = Lifestone.Net.Messages.GameActionTypes.RemoveSpell;
+
+    /// <summary>The type of a SpellbookFilter in <see cref="SpellbookSends"/> (0x0286).</summary>
+    public const uint SpellbookFilterSend = Lifestone.Net.Messages.GameActionTypes.SpellbookFilter;
+
+    /// <summary>The type of a SetDesiredComponentLevel in <see cref="SpellbookSends"/> (0x0224).</summary>
+    public const uint SetDesiredComponentLevelSend = Lifestone.Net.Messages.GameActionTypes.SetDesiredComponentLevel;
+
+    /// <summary>Test lever (the examine re-ask's play check): the next creature appraisal answers <paramref name="health"/> as the current health.</summary>
+    public void SetNextCreatureHealth(uint health) => World().NextCreatureHealth = health;
+
+    // The stand-in trader, a person the stand-in itself creates for the secure trade checks (StandInWorld.Trade.cs; the vendors' D23 pattern, no Place).
+
+    /// <summary>The stand-in trader's guid.</summary>
+    public const uint TraderGuid = StandInTrader.Guid;
+
+    /// <summary>The guid of the Handy Healing Kit the trader offers.</summary>
+    public const uint TraderKitGuid = StandInTrader.KitGuid;
+
+    /// <summary>The trader arrives 2 m in front of the player with its kit. False when the player has no position yet.</summary>
+    public bool TraderArrives() => World().TraderArrives();
+
+    /// <summary>The trader asks the player for a trade (nothing reaches a player whose IgnoreTradeRequests option is set, as ACE).</summary>
+    public void TraderRequestsTrade() => World().TraderRequestsTrade();
+
+    /// <summary>The trader offers its kit.</summary>
+    public void TraderOffers() => World().TraderOffers();
+
+    /// <summary>The trader accepts the offer (the finalize follows when the player has accepted).</summary>
+    public void TraderAccepts() => World().TraderAccepts();
+
+    /// <summary>The trader withdraws its acceptance.</summary>
+    public void TraderDeclines() => World().TraderDeclines();
+
+    /// <summary>The trader presses Clear All.</summary>
+    public void TraderResets() => World().TraderResets();
+
+    /// <summary>The trader closes the trade.</summary>
+    public void TraderCloses() => World().TraderCloses();
+
+    /// <summary>The trader walks <paramref name="metres"/> farther away.</summary>
+    public void TraderWalksAway(float metres) => World().TraderWalksAway(metres);
+
+    /// <summary>The trader leaves the world (an open trade closes first).</summary>
+    public void TraderLeaves() => World().TraderLeaves();
+
+    /// <summary>True while the stand-in's trade is open (logs only: the checks judge the session's state).</summary>
+    public bool TradeOpen => World().TradeOpen;
+
+    /// <summary>Seats the player at the barber as ACE's <c>Player.StartBarber</c> does (a barber's emote, <c>Player_Character.cs</c> 398-402): GameEvent 0x0075 with the visit's barber's appearance. False when the visit has no barber.</summary>
+    public bool StartBarber() => World().StartBarber();
+
+    /// <summary>How many StartBarbers the stand-in sent.</summary>
+    public int BarberStarts => World().BarberStarts;
+
+    /// <summary>Every FinishBarber the stand-in received, with ACE's refusal (null when accepted, or when it came without a StartBarber and was ignored: see <see cref="StandInBarberFinish.Ignored"/>).</summary>
+    public IReadOnlyList<StandInBarberFinish> BarberFinishes => World().BarberFinishes;
+
+    /// <summary>ACE's <c>BarberActive</c>: set by a StartBarber, cleared by a FinishBarber ACE reads (accepted or refused, unless its check throws).</summary>
+    public bool BarberActive => World().BarberActive;
+
     /// <summary>Spell projectiles the stand-in has launched with ACE's model (M3 3.1 fb).</summary>
     public int BoltsLaunched => World().BoltsLaunched;
 
@@ -110,9 +175,56 @@ public sealed class StandInServer
     /// <summary>Projectiles that flew on past a missing or dead target, or had none.</summary>
     public int BoltsMissed => World().BoltsMissed;
 
+    /// <summary>
+    /// Places a chess board (<see cref="StandInChessBoard"/>) <paramref name="offset"/> metres from the player; its ChessJoin is answered as ACE's <c>ChessMatch</c> answers, with a labelled placeholder second
+    /// player as Black (<c>TODO(chess-standin-opponent)</c>). Returns where it was placed, or null when the player has no position yet.
+    /// </summary>
+    /// <param name="guid">The board's object id.</param>
+    /// <param name="offset">Metres from the player.</param>
+    public AcPosition? PlaceChessBoard(uint guid, Vector3 offset) => PlaceNear(StandInChessBoard.Make(guid), offset);
+
+    /// <summary>True (the default) when the placeholder second player joins after the player; false: the player waits at the board, as alone on a live server.</summary>
+    public bool ChessOpponent
+    {
+        get => World().ChessOpponent;
+        set => World().ChessOpponent = value;
+    }
+
+    /// <summary>The next chess move is refused with <paramref name="code"/> (ACE's -1 for a move outside its legal list).</summary>
+    public void RefuseNextChessMove(int code) => World().RefuseNextChessMove(code);
+
+    /// <summary>The chess actions the stand-in took, in order: the type (0x0269 join, 0x026A quit, 0x026B move, 0x026D pass, 0x026E stalemate) and its first two words (a move's squares as x + 8 * y).</summary>
+    public IReadOnlyList<(uint Type, uint First, uint Second)> ChessSends =>
+        [.. Responder().ActionSends.Where(static s => s.Type is >= GameActionTypesChessFirst and <= GameActionTypesChessLast).Select(static s => (s.Type, s.First, s.Second))];
+
+    /// <summary>The type of a ChessJoin in <see cref="ChessSends"/> (GameAction 0x0269).</summary>
+    public const uint ChessJoinSend = Lifestone.Net.Messages.GameActionTypes.ChessJoin;
+
+    /// <summary>The type of a ChessQuit in <see cref="ChessSends"/> (0x026A).</summary>
+    public const uint ChessQuitSend = Lifestone.Net.Messages.GameActionTypes.ChessQuit;
+
+    /// <summary>The type of a ChessMove in <see cref="ChessSends"/> (0x026B).</summary>
+    public const uint ChessMoveSend = Lifestone.Net.Messages.GameActionTypes.ChessMove;
+
+    /// <summary>The type of a ChessStalemate in <see cref="ChessSends"/> (0x026E).</summary>
+    public const uint ChessStalemateSend = Lifestone.Net.Messages.GameActionTypes.ChessStalemate;
+
+    private const uint GameActionTypesChessFirst = ChessJoinSend;
+
+    private const uint GameActionTypesChessLast = ChessStalemateSend;
+
     /// <summary>Takes an object placed by <see cref="Place"/> out of the world (a check's clean-up).</summary>
     /// <param name="guid">The object's id.</param>
     public void Remove(uint guid) => World().RemoveObject(guid);
+
+    /// <summary>The stand-in's own pop-up text (<see cref="SendPopup"/>).</summary>
+    public const string PopupText = StandInWorld.StandInPopupText;
+
+    /// <summary>The server sends a pop-up (GameEvent 0x0004) with <paramref name="text"/> after the stand-in's delay.</summary>
+    public void SendPopup(string text = PopupText) => World().SendPopup(text);
+
+    /// <summary>How many pop-ups the stand-in sent.</summary>
+    public int PopupsSent => World().PopupsSent;
 
     /// <summary>The server asks a Yes/No question now (M5 6 k1; ACE's ConfirmationManager.EnqueueSend): the context, or 0 when a question of the type is open.</summary>
     public const string QuestionText = StandInWorld.StandInQuestionText;
@@ -120,14 +232,73 @@ public sealed class StandInServer
     /// <summary>Asks the stand-in's Yes/No question with <paramref name="text"/> (default <see cref="QuestionText"/>).</summary>
     public uint AskQuestion(string text = QuestionText) => World().AskQuestion(StandInWorld.YesNoType, text);
 
+    /// <summary>The chat windows' placeholder speaker (S06): an id in the player range that no stand-in character has.</summary>
+    public const uint ChatSpeakerGuid = StandInWorld.ChatSpeakerGuid;
+
+    /// <summary>The placeholder speaker's name.</summary>
+    public const string ChatSpeakerName = StandInWorld.ChatSpeakerName;
+
+    /// <summary>The placeholder speaker says <paramref name="text"/> (a HearSpeech, chat type 2) now.</summary>
+    public void Say(string text, string speaker = ChatSpeakerName, uint guid = ChatSpeakerGuid) => World().SayNow(speaker, guid, text);
+
+    /// <summary>The placeholder speaker tells the player <paramref name="text"/> (a Tell event, chat type 3) now.</summary>
+    public void TellPlayer(string text, string sender = ChatSpeakerName, uint guid = ChatSpeakerGuid) => World().TellNow(sender, guid, text);
+
+    /// <summary>
+    /// The stand-in's fellowship invitation (ACE's <c>Fellowship.AddFellowshipMember</c>: a question of type 4 whose text is the inviter's name); Yes makes a two-member fellowship led by a
+    /// placeholder fellow outside the world. Returns the context (0 when a type-4 question is open).
+    /// </summary>
+    public uint AskFellowshipInvite(string inviter) => World().AskFellowshipInvite(inviter);
+
+    /// <summary>The social sends the stand-in took, by GameAction type.</summary>
+    public IReadOnlyDictionary<uint, int> SocialSends => World().SocialSends;
+
+    /// <summary>The members of the stand-in's last FellowshipFullUpdate (0 before one).</summary>
+    public int LastFullUpdateMembers => World().LastFullUpdateMembers;
+
+    /// <summary>The stand-in's placeholder fellow (the invitation's leader).</summary>
+    public const uint PlaceholderFellowGuid = StandInWorld.PlaceholderFellowGuid;
+
+    /// <summary>The GameAction keys of <see cref="SocialSends"/> the play checks read (the game names no network type).</summary>
+    public const uint FellowshipUpdateRequestAction = Lifestone.Net.Messages.GameActionTypes.FellowshipUpdateRequest;
+
+    /// <summary>GameAction 0x0291 FellowshipChangeOpenness, a key of <see cref="SocialSends"/>.</summary>
+    public const uint FellowshipChangeOpennessAction = Lifestone.Net.Messages.GameActionTypes.FellowshipChangeOpenness;
+
+    /// <summary>GameAction 0x0005 SetSingleCharacterOption, a key of <see cref="SocialSends"/>.</summary>
+    public const uint SetSingleCharacterOptionAction = Lifestone.Net.Messages.GameActionTypes.SetSingleCharacterOption;
+
     /// <summary>The answers the client gave to the stand-in's questions: type, context, yes or no.</summary>
     public IReadOnlyList<(uint Type, uint Context, bool Accepted)> QuestionAnswers => World().QuestionAnswers;
+
+    // Retail-gap S07 (allegiance): the play checks' hooks (StandInWorld.Allegiance.cs).
+
+    /// <summary>Replaces the stand-in's scripted allegiance (null: none); it takes effect at the next update request or change.</summary>
+    public void SetAllegiance(StandInAllegiance? allegiance) => World().SetAllegiance(allegiance);
+
+    /// <summary>The stand-in's allegiance now.</summary>
+    public StandInAllegiance? Allegiance => World().Allegiance;
+
+    /// <summary>The allegiance actions the stand-in took: 0x001D swear (target), 0x001E break (target), 0x001F update request (1 or 0).</summary>
+    public IReadOnlyList<(uint Type, uint Word)> AllegianceSends => World().AllegianceSends;
+
+    /// <summary>Someone asks to swear allegiance to the player (a type-1 question whose text is the bare name, as ACE's): the context, or 0 when one is open.</summary>
+    public uint AskSwearRequest(string name) => World().AskSwearRequest(name);
+
+    /// <summary>A login notice (GameEvent 0x027A) for <paramref name="member"/> now; the script's online mark follows it.</summary>
+    public void SendAllegianceLogin(uint member, bool online) => World().SendAllegianceLogin(member, online);
 
     /// <summary>How many 0x0276 the stand-in sent (ACE sends one only when a question times out).</summary>
     public int QuestionsClosed => World().QuestionsClosed.Count;
 
     /// <summary>The option words the stand-in stored from the client's 0x01A1, or null before one.</summary>
     public (uint One, uint Two)? StoredOptions => World().StoredOptions ?? Responder().StoredOptions;
+
+    /// <summary>How many 0x01A1 SetCharacterOptions the stand-in took this visit.</summary>
+    public int OptionBlocks => World().OptionSends;
+
+    /// <summary>The 0x0005 SetSingleCharacterOption sends the stand-in took this visit, in order: retail's id and the value (<c>StandInWorld.Options.cs</c>).</summary>
+    public IReadOnlyList<(uint Option, bool Value)> SingleOptionSends => World().SingleOptionSends;
 
     /// <summary>The emotes, tells and recalls the stand-in took, and its AFK state and message (M5 6 k1).</summary>
     public (IReadOnlyList<string> Emotes, IReadOnlyList<(string Target, string Text)> Tells, int LifestoneRecalls, int MarketplaceRecalls, bool Afk, string AfkMessage) ChatAnswers =>
@@ -136,11 +307,48 @@ public sealed class StandInServer
     /// <summary>Locks the placed chest <paramref name="chest"/> so a key of class id <see cref="KeyWcid"/> opens it (M5 6 k1; ACE's Chest lock): the client reads 0x02D2 Locked true.</summary>
     public void LockChest(uint chest) => World().LockChest(chest, StandInWorld.StandInKeyWcid);
 
+    /// <summary>
+    /// Unlocks the player's Aetheria sigil slots offline (retail-gap slice S16; a placeholder, <c>TODO(paperdoll-standin-aetheria)</c>): ACE's 0x02CD for int property 322 with <paramref name="bits"/> (1 blue, 2 yellow, 4 red), as
+    /// <c>Player.Enlightenment</c> or the admin <c>HandleEnableAetheria</c> sends it. 0 locks them all again.
+    /// </summary>
+    public void UnlockAetheria(int bits) => World().SetAetheria(bits);
+
     /// <summary>The class id of the stand-in's key; spawn it with the tools' item request (a visit's <c>Items</c> must name it: <see cref="WithKey"/>).</summary>
     public static uint KeyWcid => StandInWorld.StandInKeyWcid;
 
     /// <summary>A visit's item kinds plus the stand-in key.</summary>
     public static IReadOnlyDictionary<uint, StandInItemKind> WithKey(IReadOnlyDictionary<uint, StandInItemKind>? kinds = null) => StandInWorld.WithStandInKey(kinds ?? StandInItemKind.Default);
+
+    /// <summary>The class id of the stand-in's Book (ACE weenie 364: 50 pages; retail-gap S12); spawn it with the tools' item request (a visit's <c>Items</c> must name it: <see cref="WithBooks"/>).</summary>
+    public static uint BookWcid => StandInWorld.BookWcid;
+
+    /// <summary>The class id of the stand-in's Parchment (ACE weenie 365: 1 page; retail-gap S12).</summary>
+    public static uint ParchmentWcid => StandInWorld.ParchmentWcid;
+
+    /// <summary>A visit's item kinds plus the stand-in's Book and Parchment (retail-gap S12).</summary>
+    public static IReadOnlyDictionary<uint, StandInItemKind> WithBooks(IReadOnlyDictionary<uint, StandInItemKind>? kinds = null) => StandInWorld.WithStandInBooks(kinds ?? StandInItemKind.Default);
+
+    /// <summary>
+    /// Replaces the pages of the pack book <paramref name="book"/> with <paramref name="texts"/>, each by the made-up author <paramref name="author"/> (id <paramref name="authorId"/>; Lifestone's own placeholder text only, never a real
+    /// book's; retail-gap S12). False when it is not a stand-in book in the pack.
+    /// </summary>
+    public bool SeedBookPages(uint book, uint authorId, string author, bool ignoreAuthor, params string[] texts) =>
+        World().SeedBookPages(book, texts.Select(t => new StandInBookPage(authorId, author, "stand-in scribe account (placeholder)", ignoreAuthor, t)));
+
+    /// <summary>The pages the stand-in holds for the book <paramref name="book"/>: author id, author name and text (retail-gap S12); empty when it is not a book.</summary>
+    public IReadOnlyList<(uint AuthorId, string AuthorName, string Text)> BookPages(uint book) =>
+        World().Book(book) is { } stored ? stored.Pages.Select(static p => (p.AuthorId, p.AuthorName, p.Text)).ToList() : [];
+
+    /// <summary>The book <paramref name="book"/> takes no more pages (ACE then answers an add with nothing; retail-gap S12).</summary>
+    public bool MakeBookFull(uint book) => World().MakeBookFull(book);
+
+    /// <summary>The GameAction types of the five book requests (0x00AA BookData, 0x00AB BookModifyPage, 0x00AC BookAddPage, 0x00AD BookDeletePage, 0x00AE BookPageData), so a play check can read <see cref="BookSends"/> without the net layer.</summary>
+    public static (uint Data, uint Modify, uint Add, uint Delete, uint Page) BookSendTypes =>
+        (Lifestone.Net.Messages.GameActionTypes.BookData, Lifestone.Net.Messages.GameActionTypes.BookModifyPage, Lifestone.Net.Messages.GameActionTypes.BookAddPage, Lifestone.Net.Messages.GameActionTypes.BookDeletePage, Lifestone.Net.Messages.GameActionTypes.BookPageData);
+
+    /// <summary>The book requests the stand-in received, in order: the action type and its book (retail-gap S12).</summary>
+    public IReadOnlyList<(uint Type, uint Book, int Page)> BookSends =>
+        Responder().ActionSends.Where(static s => s.Type is >= 0x00AA and <= 0x00AE).Select(static s => (s.Type, s.First, unchecked((int)s.Second))).ToList();
 
     /// <summary>Deaths of the player the stand-in has played (a suicide counts).</summary>
     public int PlayerDeaths => World().PlayerDeaths;

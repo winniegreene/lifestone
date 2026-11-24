@@ -139,6 +139,9 @@ public sealed record GameOptions
     /// <summary>Godot vsync mode: enabled (default), disabled, mailbox or adaptive.</summary>
     public DisplayServer.VSyncMode VSync { get; init; } = DisplayServer.VSyncMode.Enabled;
 
+    /// <summary>True when <c>--vsync</c> was given: it then wins over the Config tab's <c>Display.SyncToRefresh</c> for the run.</summary>
+    public bool VSyncGiven { get; init; }
+
     /// <summary><c>--max-fps</c>: the frame cap, 0 for none; null = <see cref="FramePacing"/>'s default.</summary>
     public int? MaxFps { get; init; }
 
@@ -307,6 +310,7 @@ public sealed record GameOptions
                 case "--vsync":
                     options = options with
                     {
+                        VSyncGiven = true,
                         VSync = OptionValues.Choice(
                             argument,
                             errors,

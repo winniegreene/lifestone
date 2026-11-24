@@ -78,6 +78,7 @@ public partial class ParticleRenderer : Node3D
         var library = _library ?? throw new InvalidOperationException("ParticleRenderer.Initialize was not called.");
         var start = Stopwatch.GetTimestamp();
         DrawList.Clear();
+        TakeDegrades();
         foreach (var fx in objects)
         {
             DrawList.Add(fx, viewer, library);
@@ -102,12 +103,22 @@ public partial class ParticleRenderer : Node3D
 
         var start = Stopwatch.GetTimestamp();
         DrawList.Clear();
+        TakeDegrades();
         for (var i = 0; i < objects.Count; i++)
         {
             DrawList.Add(objects[i], viewer, library, tags?[i] ?? 0);
         }
 
         Upload(library, start);
+    }
+
+    /// <summary>The Config tab's degrade preferences (<see cref="GameServices.CurrentDegrades"/>), taken each rebuild.</summary>
+    private void TakeDegrades()
+    {
+        var degrades = GameServices.CurrentDegrades;
+        DrawList.DegradeBias = degrades.Bias;
+        DrawList.DegradeDistance = degrades.DegradeDistance;
+        DrawList.ObjectBias = degrades.ObjectBias;
     }
 
     private void Upload(ParticleMeshLibrary library, long start)

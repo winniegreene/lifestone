@@ -39,7 +39,8 @@ namespace Lifestone.Game.Player;
 /// <param name="LightTable">The light-set table shared with the server-objects layer (one table owns the shader global), or null to make one.</param>
 /// <param name="Geometry">The collision shapes already decoded (shared across arrivals and warmed at start-up), or null to start an empty library.</param>
 /// <param name="DeferFocus">True: the world's streaming focus is not set by <see cref="PlayerRig.Build"/> but by <see cref="PlayerRig.UseAsWorldFocus"/>, which the caller calls when it starts the world around the player (in a later frame, so the build and the world's start are two frames' work).</param>
-/// <param name="RunByDefault">The character's "run by default" option (retail <c>PlayerModule::ToggleRun</c>; the run key then walks). The rig keeps <c>TODO(g5-run-by-default)</c> logged only while the request leaves this default of true (the host has not read the option).</param>
+/// <param name="SteadyPhysics">The player's physics steps on the steady step (<c>MovementOptions.SteadyStepSeconds</c>; the session's <c>--pilot</c>).</param>
+/// <param name="RunByDefault">The character's "run by default" option (retail <c>PlayerModule::ToggleRun</c>; the run key then walks): the PlayerDescription's word online, retail's default word offline. A later change reaches the controller through <c>PlayerMovementController.SetRunByDefault</c>.</param>
 /// <param name="DeferKeys">True: the keys are not set up by <see cref="PlayerRig.Build"/> but by <see cref="PlayerRig.AttachKeys"/>, which the caller calls in a later frame (reading the key maps takes a few milliseconds; online the player cannot move until portal space ends).</param>
 public sealed record PlayerRigRequest(
     Node Main,
@@ -59,7 +60,8 @@ public sealed record PlayerRigRequest(
     bool DeferKeys = false,
     bool DeferFocus = false,
     IPhysicsWeenie? Weenie = null,
-    bool RunByDefault = true);
+    bool RunByDefault = true,
+    bool SteadyPhysics = false);
 
 /// <summary>
 /// The player the game plays (M2 G5, shared with play mode in G6 W9): the avatar, its meshes, the physics body with its collision streaming, the controller
@@ -71,12 +73,15 @@ public sealed class PlayerRig
 {
     private readonly Node _main;
     private readonly Lifestone.Data.Dat.DatSet _dats;
+    private readonly GameServices _services;
     private readonly WorldRoot _world;
     private readonly PlayerFocus _focus;
 
-    private PlayerRig(Node main, Lifestone.Data.Dat.DatSet dats, WorldRoot world, PlayerFocus focus, PlayerController controller, PlayerView view, ChaseCamera chase, CanvasLayer hud, PhysicsWorld physics)
+    private PlayerRig(Node main, GameServices services, Lifestone.Data.Dat.DatSet dats, WorldRoot world, PlayerFocus focus, PlayerController controller, PlayerView view, ChaseCamera chase, CanvasLayer hud,
+        PhysicsWorld physics)
     {
         _main = main;
+        _services = services;
         _dats = dats;
         _world = world;
         _focus = focus;
@@ -361,17 +366,10 @@ public sealed class PlayerRig
             var avatars = _avatars!;
             var options = _options!;
 
-            // The character's "run by default" option (PlayerModule::ToggleRun) comes with the request; a host that has not read it leaves the default (true) and the TODO is logged.
-            // P5a S4: scripted walks no longer depend on this value being guessed right: the host binds it to MoveIntents (RunByDefault) and RouteDriver and the runner
-            // hold the run key as run != RunByDefault, so "run" runs whatever it is. TODO(g5-run-by-default) stays open for its other half (the option's source: a later toggle, the offline player).
-            var movement = new MovementOptions { RunByDefault = request.RunByDefault };
-            if (request.RunByDefault)
-            {
-                Log.Warn(
-                    "play",
-                    "TODO(g5-run-by-default): retail's per-character run-by-default option (PlayerModule::ToggleRun) is not read by this host; the player runs by default and the run key (Left Shift) walks",
-                    ("run_by_default", movement.RunByDefault));
-            }
+            // The character's "run by default" option (PlayerModule::ToggleRun) comes with the request: the description's word online, retail's default word offline.
+            // The host binds it to MoveIntents, and RouteDriver and the runner hold the run key as run != RunByDefault, so "run" runs whatever it is.
+            var movement = new MovementOptions { RunByDefault = request.RunByDefault, SteadyStepSeconds = request.SteadyPhysics ? MovementOptions.SteadyStep : 0.0, EchoDelaySteps = request.SteadyPhysics ? MovementOptions.EchoDelay : 0 };
+            Log.Info("play", "the player's run by default comes from the character's ToggleRun option (offline: retail's default word)", ("run_by_default", movement.RunByDefault));
 
             var walker = OfflineWalker.Create(_dats, _physics!, log, weenie: request.Weenie, geometry: _geometry, parts: _parts!, id: request.Guid, sink: request.Sink, options: movement);
             walker.Motion.RetailNegativeRunRateCap = options.RetailRunRateCap;
@@ -430,7 +428,7 @@ public sealed class PlayerRig
             main.AddChild(chase);
             controller.Camera = chase;
             var hud = AddHud(main, controller, chase, options.PhysicsOverlay, request.StandInLabel, showKeys: request.Avatars is null);
-            var rig = new PlayerRig(main, _dats, world, worldFocus, controller, view, chase, hud, physics);
+            var rig = new PlayerRig(main, _scene.Services, _dats, world, worldFocus, controller, view, chase, hud, physics);
             if (!request.DeferKeys)
             {
                 rig.AttachKeys();
@@ -444,8 +442,11 @@ public sealed class PlayerRig
     /// <summary>Makes the player the streamed world's focus (a rig built with <see cref="PlayerRigRequest.DeferFocus"/> does not until this is called).</summary>
     public void UseAsWorldFocus() => _world.FocusSource = _focus;
 
-    /// <summary>Sets up the player's keys (retail's movement and camera maps through the input router). A failure is logged and the player stands still.</summary>
-    public void AttachKeys()
+    /// <summary>
+    /// Sets up the player's keys (retail's movement and camera maps through the input router). A failure is logged and the player stands still. With <paramref name="retailUiTakesOver"/> the caller
+    /// moves the player to the retail UI's router at once, which carries the key map its own session loaded, so the file is not read again here.
+    /// </summary>
+    public void AttachKeys(bool retailUiTakesOver = false)
     {
         if (Controller.Input is not null)
         {
@@ -454,7 +455,8 @@ public sealed class PlayerRig
 
         try
         {
-            Controller.AttachInput(PlayerInput.CreateOwn(_main, _dats, Controller, Controller, Controller.OnClientActive));
+            var keymaps = retailUiTakesOver ? null : RetailUi.RetailUiSetup.KeymapStoreWithoutUi(_services);
+            Controller.AttachInput(PlayerInput.CreateOwn(_main, _dats, keymaps, _services.Preferences, Controller, Controller, Controller.OnClientActive));
         }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or FileNotFoundException)
         {

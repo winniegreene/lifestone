@@ -59,6 +59,13 @@ internal sealed class CommandList
     /// </summary>
     public void Clear() => _entries.Clear();
 
+    /// <summary>Makes this list hold what <paramref name="source"/> holds, in its order.</summary>
+    public void CopyStateFrom(CommandList source)
+    {
+        _entries.Clear();
+        _entries.AddRange(source._entries);
+    }
+
     /// <summary>M5 7 D153: true while an entry of <paramref name="command"/> is held (a caller's check that its key is still down).</summary>
     public bool Contains(uint command)
     {

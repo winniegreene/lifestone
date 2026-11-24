@@ -1975,12 +1975,11 @@
     "pull_full_percent": 100,
     "pull_health_percent": 70,
     "pull_rest_until_percent": 90,
-    "pull_rest_posture": "lie",
     "pull_rest_potions": 1,
     "pull_potion_mana_percent": 75,
     "pull_potion_stamina_percent": 15,
     "pull_aggro_metres": 25,
-    "source": "M6 7 AX (the rule audit, Part 2: fight null, as the Cave). pull_full_percent 100, pull_rest_until_percent 90, pull_rest_posture lie, pull_health_percent 70: as the Cave. pull_aggro_metres 25: VisualAwarenessRange (PropertyFloat 31) of Goldenback Tusker 235, the widest of the ground's fighters (Crimsonback 24, Minion 15), SELECT on the world copy. pull_mana_percent 85: Goldenback 130 health over Flame Bolt IV (the live mean of III, 64, x the SQL base 52/42, 79; never seen in a fight) is about 2.5 casts a kill at 20 mana (a planning value), 50 mana; a pack of 4 is 200, with 2 drains at 10, 220 of about 260 (the survey's pool at level 30), 85%. retreat_health_percent 40: Lifestone Recall, as the Cave; a Goldenback hits 1.989 times a Male Tusker. Nothing here covers the Minion's acid (TODO(m6-acid-protection)) and this rung has no gate of its own (TODO(m6-gate-past-the-cave)). All planning values: TODO(m6-temple-fight-live)."
+    "source": "M6 7 AX (the rule audit, Part 2: fight null, as the Cave). pull_full_percent 100, pull_rest_until_percent 90, pull_health_percent 70: as the Cave. pull_aggro_metres 25: VisualAwarenessRange (PropertyFloat 31) of Goldenback Tusker 235, the widest of the ground's fighters (Crimsonback 24, Minion 15), SELECT on the world copy. pull_mana_percent 85: Goldenback 130 health over Flame Bolt IV (the live mean of III, 64, x the SQL base 52/42, 79; never seen in a fight) is about 2.5 casts a kill at 20 mana (a planning value), 50 mana; a pack of 4 is 200, with 2 drains at 10, 220 of about 260 (the survey's pool at level 30), 85%. retreat_health_percent 40: Lifestone Recall, as the Cave; a Goldenback hits 1.989 times a Male Tusker. Nothing here covers the Minion's acid (TODO(m6-acid-protection)) and this rung has no gate of its own (TODO(m6-gate-past-the-cave)). All planning values: TODO(m6-temple-fight-live)."
   },
   "tour": [
     "0x5D4302F0",

@@ -7,6 +7,7 @@ namespace Lifestone.Client.RetailUi.Core;
 public partial class UiElement
 {
     private readonly Dictionary<uint, UiProperty> _instanceProperties = [];
+    private Dictionary<uint, UiMedia[]>? _stateMedia;
     private bool _shouldBeMouseVisible;
 
     /// <summary>The current state's id (<c>m_state</c>; 0 for the element's base state).</summary>
@@ -190,7 +191,7 @@ public partial class UiElement
             Manager.ReturnPropertySet(newSet);
         }
 
-        var media = newStateDesc is not null ? newStateDesc.Media : Desc.BaseState.Media;
+        IReadOnlyList<UiMedia> media = newStateDesc is null ? Desc.BaseState.Media : _stateMedia is not null && _stateMedia.TryGetValue(state, out var own) ? own : newStateDesc.Media;
         if (media.Count != 0)
         {
             Media.Reset(media);
@@ -198,6 +199,32 @@ public partial class UiElement
 
         return true;
     }
+
+    /// <summary>
+    /// <c>UIElement::SetMediaImageForState</c> (11.6096 0x00463D10): the element's own copy of state <paramref name="stateId"/> shows the image <paramref name="file"/> alone
+    /// (<c>StateDesc::SetMediaImage</c>, 0x0069D8E0, replaces the state's media list), and an element in that state shows it at once (<c>UIElement::SetMediaImage</c>, 0x00463C80). Retail's element
+    /// owns a copy of its desc; Lifestone's descs are shared, so the image is kept per element. A state the desc lacks changes nothing (<c>ElementDesc::AccessStateDesc</c>, 0x0069BAD0): false.
+    /// </summary>
+    public bool SetMediaImageForState(uint file, UiDrawMode drawMode, uint stateId)
+    {
+        if (!Desc.States.ContainsKey(stateId))
+        {
+            return false;
+        }
+
+        UiMedia[] media = [new UiImageMedia(file, drawMode)];
+        (_stateMedia ??= [])[stateId] = media;
+        if (State == stateId)
+        {
+            Media.Reset(media);
+        }
+
+        return true;
+    }
+
+    /// <summary>The media state <paramref name="stateId"/> plays on this element: its own image (<see cref="SetMediaImageForState"/>), else the desc's; empty for a state the desc lacks.</summary>
+    public IReadOnlyList<UiMedia> MediaForState(uint stateId) =>
+        _stateMedia is not null && _stateMedia.TryGetValue(stateId, out var own) ? own : Desc.States.TryGetValue(stateId, out var desc) ? desc.Media : [];
 
     private void MergeProperties(Dictionary<uint, UiProperty> into, UiStateDesc? state)
     {

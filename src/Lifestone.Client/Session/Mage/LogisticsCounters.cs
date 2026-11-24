@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Data.Magic;
 using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Mage;
@@ -125,6 +126,9 @@ public readonly record struct LogisticsVerdict(LogisticsKind Kind, LogisticsCaus
 
     /// <summary>True when the loop must stop.</summary>
     public bool IsStop => Kind == LogisticsKind.Stop;
+
+    /// <summary>A trip for a stock line under its stop line: what the old stop restocked, and an urgent trip under fire (no stop: docs/autopilot-rules.md, "A missing supply never stops the climb").</summary>
+    public bool IsUnderStop => IsTrip && Cause == LogisticsCause.StockLow && Line is { } line && Held < line.StopUnder;
 
     /// <summary>
     /// The reason in words, naming the trigger: the line, its count and its threshold (<c>Prismatic Taper: 11 held, under its stop line 12</c>), or <c>burden 91% over the line 90%</c>. Allocates: ask on a change, not per frame.
@@ -261,6 +265,8 @@ public sealed class LearnHolds
 public sealed class LogisticsCounters
 {
     private readonly StockLine[] _lines;
+    private readonly StockLine[] _profile;
+    private readonly bool[] _spare;
     private readonly bool[] _carried;
     private readonly bool[] _floorOnly;
     private readonly bool[] _atFloor;
@@ -269,6 +275,12 @@ public sealed class LogisticsCounters
     private bool _accountOff;
     private readonly bool[] _drinkLine;
     private bool _drinksOff;
+    private bool _ditchRead;
+    private int _ditchKey;
+    private object? _ditchBook;
+    private object? _ditchTable;
+    private int _ditchSlots;
+    private string _drinksWhy = "not read yet: no counted check has read the stamina dance (" + DrinkDitch.Tag + ")";
     private readonly Func<uint, bool> _holdsFocus;
     private static readonly HashSet<uint> AllFociWcids = [.. GearKit.FociWcids];
     private long _noteFaces;
@@ -301,6 +313,7 @@ public sealed class LogisticsCounters
     private long _saleValue;
     private long _salePayout;
     private readonly List<LearnNeed> _learnQueue = new(8);
+    private readonly List<LearnNeed?> _learnFloor = new(8); // M6 sprint (m6-gate-learn-floor): each queued need's gate level, or null
     private readonly long[] _heldBackCoin;
     private readonly LootBuyer[] _buyers;
     private readonly int _tripSpendPercent;
@@ -327,6 +340,8 @@ public sealed class LogisticsCounters
         _drinkLine = new bool[stock.Count];
         _heldBackCoin = new long[stock.Count];
         _held = new int[stock.Count];
+        _spare = new bool[stock.Count];
+        _profile = [.. stock];
         for (var i = 0; i < stock.Count; i++)
         {
             _lines[i] = stock[i];
@@ -334,6 +349,11 @@ public sealed class LogisticsCounters
             _floorOnly[i] = _carried[i] && floor.Contains(stock[i].Wcid);
             _accountOnly[i] = FociComponents.IsAccountOnly(stock[i].Wcid);
             _drinkLine[i] = PackBudgetRule.DrinkBurdens.ContainsKey(stock[i].Wcid);
+            _spare[i] = !_carried[i] && IsSpare(stock[i]);
+            if (_spare[i])
+            {
+                _lines[i] = stock[i] with { Keep = SpareKeep(stock[i], 0, 0) }; // M6 sprint (m6-spare-burn): one burn over its lines before any use is measured
+            }
         }
 
         _holdsFocus = _fociHeld.Contains; // made once: Check allocates nothing
@@ -378,6 +398,7 @@ public sealed class LogisticsCounters
         (_learnBook, _learnKey, _learnDue) = (book, key, null);
         _learnCoinShort = false;
         _learnQueue.Clear();
+        _learnFloor.Clear();
         if (ScrivenerLearnPlan.RungOf(_ladder, _ground.Key, q.Level) is { } rung)
         {
             // M6 7 AT (live, 2026-11-06: five trips in 25 minutes, one scroll each): a learn trip goes when the purse pays the next two scrolls due (the first the trip would buy and the one after it in the plan's order; the one alone when it is the last) or holds the ground's learn_trip_coin, not for each scroll.
@@ -387,6 +408,9 @@ public sealed class LogisticsCounters
                 if (need is { Kind: LearnNeedKind.Due, Spell: { } spell } && !SaleMemory.Shared.LearnRefused.ContainsKey(spell.SpellId))
                 {
                     _learnQueue.Add(need);
+                    _learnFloor.Add(need is { Gate: not null, GateSpell: { } gateSpell } && !SaleMemory.Shared.LearnRefused.ContainsKey(gateSpell.SpellId)
+                        ? need with { Target = gateSpell.Level, Spell = gateSpell, Why = need.Why + ScrivenerLearnPlan.GateNote(need) + "; the gate's level: the whole purse pays it and not the plan's (m6-gate-learn-floor)" }
+                        : null); // M6 sprint (m6-gate-learn-floor): made here, so the pick below allocates nothing
                 }
             }
 
@@ -407,6 +431,11 @@ public sealed class LogisticsCounters
         var q = state.Self.Qualities;
         var purse = PurseOf(state) + extra;
         var coin = LearnPay(state); // M6 16 E5a2: a hold and the batch below read one purse: what a scrivener's counter can pay with
+        if (PickGate(q, purse, coin, extra) is { } gate)
+        {
+            return gate; // M6 sprint (m6-gate-learn-floor): the gates' scrolls first, from the whole purse
+        }
+
         for (var i = 0; i < _learnQueue.Count; i++)
         {
             var need = _learnQueue[i];
@@ -431,6 +460,49 @@ public sealed class LogisticsCounters
     }
 
     /// <summary>
+    /// M6 sprint (<c>m6-gate-learn-floor</c>, docs/session.md section 194): the gates' due scrolls (<see cref="LearnNeed.Gate"/>), asked before the plan's order and paid from the whole purse, as the first scrolls are: a gate opens only
+    /// with every scroll it wants, so the batch is all of them. At the plan's levels when the whole purse (or the learn line) pays them; else at the gates' own levels where the plan's is higher (<see cref="LearnNeed.GateSpell"/>) when
+    /// it pays those; else null, and the plan's own order decides as before. A need held (<see cref="LearnHolds"/>) is passed over. Allocation-free.
+    /// </summary>
+    private LearnNeed? PickGate(PlayerQualities q, long purse, int coin, long extra)
+    {
+        long plan = 0;
+        long floor = 0;
+        var first = -1;
+        for (var i = 0; i < _learnQueue.Count; i++)
+        {
+            var need = _learnQueue[i];
+            if (need.Gate is null || need.Spell is not { } spell)
+            {
+                continue;
+            }
+
+            var held = extra == 0 ? Held(spell.SpellId, coin, q.Level) : _learnHolds.Standing(spell.SpellId, coin + extra, q.Level);
+            if (held)
+            {
+                continue;
+            }
+
+            var price = _ground.PriceOf(spell.ScrollWcid) ?? 0;
+            plan += price;
+            floor += _learnFloor[i] is { Spell: { } gateSpell } ? _ground.PriceOf(gateSpell.ScrollWcid) ?? 0 : price;
+            first = first < 0 ? i : first;
+        }
+
+        if (first < 0)
+        {
+            return null;
+        }
+
+        if (purse >= _ground.Supplies.Purse.LearnTripCoin || plan <= purse)
+        {
+            return _learnQueue[first];
+        }
+
+        return floor <= purse ? _learnFloor[first] ?? _learnQueue[first] : null;
+    }
+
+    /// <summary>
     /// M6 14 T (no silent choices): the scrolls the plan wants and no trip is called for, in words: how many, the first by name with its price, and what releases it. Null when a learn trip is due or nothing is wanted. Allocates: the caller asks
     /// when <see cref="LearnWaitKey"/> changes, not per frame.
     /// </summary>
@@ -444,9 +516,18 @@ public sealed class LogisticsCounters
         }
 
         long total = 0;
+        long gates = 0;
         foreach (var need in _learnQueue)
         {
-            total += need.Spell is { } s && _ground.PriceOf(s.ScrollWcid) is { } p ? p : 0;
+            var price = need.Spell is { } s && _ground.PriceOf(s.ScrollWcid) is { } p ? p : 0;
+            total += price;
+            gates += need.Gate is not null ? price : 0;
+        }
+
+        if (_learnQueue.FirstOrDefault(n => n.Gate is not null)?.Gate is { } gate)
+        {
+            // M6 sprint (m6-gate-learn-floor): the gates' scrolls come first and are paid from the whole purse
+            return string.Create(CultureInfo.InvariantCulture, $"learn held back: the {gate} gate's scroll(s) are asked first ({gates} pyreals at the plan's levels) and the whole purse {PurseOf(state)} pays neither them nor the gate's own levels, nor holds the learn line {_ground.Supplies.Purse.LearnTripCoin}: no trip is called; {_learnQueue.Count} scroll(s) are wanted in all ({total} pyreals); they are bought on the next visit the coin pays, or when a sale's payout does (m6-gate-learn-floor)");
         }
 
         return string.Create(CultureInfo.InvariantCulture, $"learn held back: {_learnQueue.Count} scroll(s) are wanted ({total} pyreals; the first {first.Name}, {_ground.PriceOf(first.ScrollWcid) ?? 0}) and the purse {PurseOf(state)} does not pay the next {LearnBatch} inside the trip's share ({_tripSpendPercent}%), nor holds the learn line {_ground.Supplies.Purse.LearnTripCoin}: no trip is called for them; they are bought on the next visit the coin pays, or when a sale's payout does");
@@ -549,6 +630,7 @@ public sealed class LogisticsCounters
             return true;
         }
 
+
         var percent = _ground.Supplies.Purse.TripSpendPercent;
         var budget = percent >= 100 ? purse : purse * percent / 100;
         long cost = 0;
@@ -650,6 +732,14 @@ public sealed class LogisticsCounters
     /// <param name="index">The line's index.</param>
     public StockLine LineAt(int index) => _lines[index];
 
+    /// <summary>M6 sprint (<c>m6-spare-burn</c>): the profile's own stock line <paramref name="index"/>, before the counters raised it (a spare's one burn, the passes' needs).</summary>
+    /// <param name="index">The line's index.</param>
+    public StockLine ProfileLineAt(int index) => _profile[index];
+
+    /// <summary>M6 sprint (<c>m6-spare-burn</c>): true when the stock line <paramref name="index"/> is a spare (<see cref="IsSpare"/>), so its keep over the profile's is a margin against one burn, not a need.</summary>
+    /// <param name="index">The line's index.</param>
+    public bool IsSpareAt(int index) => _spare[index];
+
     /// <summary>True when the stock line <paramref name="index"/> is carried (no trip, only its stop).</summary>
     /// <param name="index">The line's index.</param>
     public bool IsCarried(int index) => _carried[index];
@@ -685,12 +775,131 @@ public sealed class LogisticsCounters
     /// brings the line back (the trip buys the focus back).
     /// </summary>
     /// <param name="index">The line's index.</param>
-    /// <remarks>M6 14 (the owner, 2026-11-14): also every drink's line while the stamina dance covers her mana (<see cref="PackRoomMemory.DrinksDitched"/>, read at each counted check, or set by <see cref="DrinksOff"/>).</remarks>
-    public bool IsSuspended(int index) => (_accountOff && _accountOnly[index]) || (_drinksOff && _drinkLine[index]);
+    /// <remarks>
+    /// M6 14 (the owner, 2026-11-14): also every drink's line while the stamina dance covers her mana. M6 sprint (<c>m6-drinks-ditched</c>, docs/session.md section 143): read live at each counted check
+    /// (<see cref="DrinksDitched"/>, the rule's own read), never from the resupply's memory, which a new session holds empty until a resupply runs (run 8, 2026-11-20 18:34:30 UTC: the start audit called a trip for
+    /// <c>Mana Potion 0&lt;2</c> with the dance covering her).
+    /// </remarks>
+    public bool IsSuspended(int index) => (_accountOff && _accountOnly[index]) || (_drinksOff && _drinkLine[index] && !IsKeptPotionLine(index));
 
-    /// <summary>M6 14: the station's reading that the stamina dance covers her mana, set at once (the next counted <see cref="Check"/> reads the session's memory again).</summary>
+    /// <summary>
+    /// The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "The way out has no mana reserve"): while the potion rule keeps a Mana Potion for the recall (<see cref="Vitals.ManaWayOut.KeptManaPotions"/>), its line is exempt from the
+    /// stamina dance's ditch: it keeps that count (a trip when she holds fewer, a buy up to it). Not while <see cref="KeptPotionAside"/>.
+    /// </summary>
+    /// <param name="index">The line's index.</param>
+    public bool IsKeptPotionLine(int index) => _drinksOff && _keptPotions > 0 && !KeptPotionAside && _lines[index].Wcid == FighterKit.ManaPotionWcid;
+
+    /// <summary>The Mana Potions the way out keeps at the last counted <see cref="Check"/> (0: none kept).</summary>
+    public int KeptPotions => _keptPotions;
+
+    /// <summary>Set by the caller for one buff cycle after a trip that did not bring the kept Mana Potion: its line is ditched with the others then, so no trip is called for it again and again.</summary>
+    public bool KeptPotionAside { get; set; }
+
+    private int _keptPotions;
+
+    /// <summary>M6 14: the station's reading that the stamina dance covers her mana, set at once; the next counted <see cref="Check"/> reads the rule again (<see cref="DrinksDitched"/>), on the same live state.</summary>
     /// <param name="off">True to suspend every drink's line.</param>
     public void DrinksOff(bool off) => _drinksOff = off;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-drinks-ditched</c>): true when the last counted <see cref="Check"/> read that the stamina dance covers her mana (<see cref="DrinkDitch.Now"/> on her live state, with the session's SpellTable): every drink's line
+    /// is then suspended (no stop, no trip, no buy). <see cref="DrinksWhy"/> says the reading with its numbers.
+    /// </summary>
+    public bool DrinksDitched => _drinksOff;
+
+    /// <summary>The lines under their stop line at the last counted <see cref="Check"/>, in words, or null: no stop follows (docs/autopilot-rules.md, "A missing supply never stops the climb"); the caller warns by name.</summary>
+    public string? UnderStop
+    {
+        get
+        {
+            if (_underStopDirty)
+            {
+                _underStopDirty = false;
+                _underStop = UnderStopWords();
+            }
+
+            return _underStop;
+        }
+    }
+
+    private int[] _underStopHeld = [];
+    private bool _underStopDirty;
+    private string? _underStop;
+
+    private string? UnderStopWords()
+    {
+        string? words = null;
+        for (var i = 0; i < _lines.Length; i++)
+        {
+            if (_underStopHeld[i] >= 0)
+            {
+                words = (words is null ? string.Empty : words + "; ") + string.Create(CultureInfo.InvariantCulture, $"{_lines[i].Name}: {_underStopHeld[i]} held, under its stop line {_lines[i].StopUnder}{(_carried[i] ? " (carried: no home vendor sells it)" : string.Empty)}");
+            }
+        }
+
+        return words;
+    }
+
+    /// <summary>M6 sprint (<c>m6-drinks-ditched</c>): the last reading of the stamina dance in words (<see cref="StaminaDance.Covers"/>'s), either way.</summary>
+    public string DrinksWhy => _drinksWhy;
+
+    /// <summary>M6 sprint (<c>m6-drinks-ditched</c>): the whole reads of the dance the counted checks made (one each time an input of it changed; the checks between them reuse the last).</summary>
+    public int DrinkReads { get; private set; }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-drinks-ditched</c>): the rule's read for a counted check, allocation-free while its inputs stand. The whole read (<see cref="DrinkDitch.Now"/>) runs again when one of them changed: the SpellTable stated, her book,
+    /// her level, her Mana Conversion as it stands now, her stamina and mana maxima, the foci held and the count of each stock line up to the most a cast of the dance burns of one component (the formula's slots: the level floor's
+    /// whole question, <see cref="LevelFloor.ShortOf"/>). A component no stock line holds is read again at the next change of the others.
+    /// </summary>
+    private bool DrinksDitchedNow(GameState state)
+    {
+        var table = DrinkDitch.TableOf(state, null);
+        if (table.Count == 0)
+        {
+            _drinksWhy = DrinkDitch.NotStated;
+            return false;
+        }
+
+        var q = state.Self.Qualities;
+        Vitals.ManaOrder.TryManaConversion(q, out var conversion);
+        q.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var staminaMax);
+        q.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var manaMax);
+        var book = state.Self.Spellbook.Spells;
+        var slots = ReferenceEquals(table, _ditchTable) ? _ditchSlots : DanceSlots(table);
+        var held = 0;
+        for (var i = 0; i < _held.Length; i++)
+        {
+            held = HashCode.Combine(held, Math.Min(_held[i], slots));
+        }
+
+        var key = HashCode.Combine(conversion, staminaMax, manaMax, held, _fociHeld.Count, q.Level, q.IsKnown, state.Self.Spellbook.IsKnown);
+        if (_ditchRead && key == _ditchKey && ReferenceEquals(book, _ditchBook) && ReferenceEquals(table, _ditchTable))
+        {
+            return _drinksOff;
+        }
+
+        (_ditchRead, _ditchKey, _ditchBook, _ditchTable, _ditchSlots) = (true, key, book, table, slots);
+        DrinkReads++;
+        return DrinkDitch.Now(state, table, out _drinksWhy);
+    }
+
+    /// <summary>The most component slots a dance spell's formula has in <paramref name="table"/> (Revitalize Self and Stamina to Mana Self, every level the table holds): the most of one component a cast of it can burn.</summary>
+    private static int DanceSlots(IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> table)
+    {
+        var slots = 0;
+        foreach (var ids in (IReadOnlyList<uint>[])[Vitals.VitalsMeans.RevitalizeSelf, Vitals.VitalsMeans.StaminaToManaSelf])
+        {
+            foreach (var id in ids)
+            {
+                if (table.TryGetValue(id, out var info))
+                {
+                    slots = Math.Max(slots, info.Formula.Count);
+                }
+            }
+        }
+
+        return slots;
+    }
 
     /// <summary>M6 14 pack rules: true when the last counted <see cref="Check"/> found the focus of every school she casts (the account formula's lines are suspended).</summary>
     public bool AllFociHeld => _accountOff;
@@ -898,20 +1107,30 @@ public sealed class LogisticsCounters
         }
 
         _accountOff = FociComponents.AllFociHeld(_holdsFocus); // M6 14 pack rules: every focus held, the account formula's lines are suspended
-        _drinksOff = PackRoomMemory.For(state).DrinksDitched is not null; // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys
+        _drinksOff = DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
+        _keptPotions = Vitals.ManaWayOut.KeptManaPotions(state);
 
         for (var i = 0; i < _lines.Length; i++)
         {
             _atFloor[i] = _floorOnly[i] && _held[i] < _lines[i].StopUnder; // M5 7 P7s (D148): a floor-only line under its stop drops its spells, not the run
         }
 
+        // The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "A missing supply never stops the climb"): a line under its stop line stops nothing. It is named (UnderStop, the caller's loud warning), and a trip
+        // is called for it as for a line under its trip line, when a trip can help.
+        var changed = _underStopHeld.Length != _lines.Length;
+        if (changed)
+        {
+            _underStopHeld = new int[_lines.Length];
+        }
+
         for (var i = 0; i < _lines.Length; i++)
         {
-            if (_held[i] < _lines[i].StopUnder && !_floorOnly[i] && !IsSuspended(i))
-            {
-                return new LogisticsVerdict(LogisticsKind.Stop, LogisticsCause.StockStop, _lines[i], _held[i], _lines[i].StopUnder, 0, 0, _carried[i]);
-            }
+            var under = _held[i] < _lines[i].StopUnder && !_floorOnly[i] && !IsSuspended(i) ? _held[i] : -1;
+            changed |= _underStopHeld[i] != under;
+            _underStopHeld[i] = under;
         }
+
+        _underStopDirty |= changed; // the words are built when read (UnderStop), so a check allocates nothing
 
         Array.Clear(_heldBack);
         Array.Clear(_heldBackCoin);
@@ -920,7 +1139,8 @@ public sealed class LogisticsCounters
         var due = -1;
         for (var i = 0; i < _lines.Length; i++)
         {
-            if (_carried[i] || _held[i] >= _lines[i].TripUnder || IsSuspended(i))
+            var kept = IsKeptPotionLine(i); // the way out's potion under the ditch: a trip when she holds fewer than it keeps, a buy up to that
+            if (_carried[i] || _held[i] >= (kept ? _keptPotions : Math.Max(_lines[i].TripUnder, _lines[i].StopUnder)) || IsSuspended(i))
             {
                 continue;
             }
@@ -930,7 +1150,7 @@ public sealed class LogisticsCounters
             if (_ground.PriceOf(_lines[i].Wcid) is { } price && price > 0)
             {
                 purse = purse < 0 ? PurseOf(state) : purse;
-                var cost = (long)price * (ClearOf(_lines[i]) - _held[i]);
+                var cost = (long)price * ((kept ? _keptPotions : ClearOf(_lines[i])) - _held[i]);
                 if (TripShare(purse) < cost)
                 {
                     _heldBack[i] = true;
@@ -1141,6 +1361,75 @@ public sealed class LogisticsCounters
                 _lines[i] = _lines[i] with { Keep = keep, TripUnder = trip };
             }
         }
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-spare-burn</c>, docs/session.md section 194): the count one burn of a component takes from the pack: ACE consumes one of a slot's component for each slot it burns (<c>Player.TryBurnComponents</c>,
+    /// Player_Magic.cs 1181-1213 @95ef426d: <c>TryConsumeFromInventoryWithNetworking(item, 1)</c>). An engine fact, not a sizing.
+    /// </summary>
+    public const int OneBurn = 1;
+
+    /// <summary>
+    /// M6 sprint (<c>m6-spare-burn</c>): true for a spare: a spell component's stock line whose keep stands at or under its own trip or stop line (the account formula's backups, keep 2, trip 2, stop 2 on the tusker grounds), so a single
+    /// burn takes it under its line and calls a trip (sprint run 5, cache/m6/sprint/run5/step3-levelup.log 2026-11-19 15:35:57 and 16:23:04 UTC: "Red Taper: 1 held, under its stop line 2", two trips of 304 s and 439 s).
+    /// </summary>
+    /// <param name="line">The profile's stock line.</param>
+    public static bool IsSpare(StockLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        var floor = Math.Max(line.TripUnder, line.StopUnder);
+        return floor > 0 && line.Keep <= floor && ComponentWeenies.TryGetByWcid(line.Wcid, out _);
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-spare-burn</c>): a spare's keep (<see cref="IsSpare"/>): its line (the higher of its trip and stop lines) plus the larger of one burn (<see cref="OneBurn"/>) and the owner's 75 minutes of her measured use
+    /// (<see cref="PackBudgetRule.SupplyMinutes"/>, the rule <c>m6-burned-75-min</c> of docs/session.md section 149 sizes every burned component by); so one burn never takes it under its line, and a trip that happens buys what 75 minutes
+    /// of her use burn. Any other line keeps its keep.
+    /// </summary>
+    /// <param name="line">The profile's stock line.</param>
+    /// <param name="use">The count she used of it since the last visit (<see cref="PackUseMeasure.UseOf"/>; 0: none measured).</param>
+    /// <param name="minutes">The minutes of that measure (0: none).</param>
+    public static int SpareKeep(StockLine line, int use, double minutes)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (!IsSpare(line))
+        {
+            return line.Keep;
+        }
+
+        var measured = use > 0 && minutes > 0 ? (int)Math.Min(int.MaxValue / 2, Math.Ceiling(use * PackBudgetRule.SupplyMinutes / minutes)) : 0;
+        return Math.Max(line.TripUnder, line.StopUnder) + Math.Max(OneBurn, measured);
+    }
+
+    /// <summary>
+    /// M6 sprint (<c>m6-spare-burn</c>), called by the visit once it has measured her use (<see cref="PackRoomMemory.Measure"/>): every spare's keep raised to <see cref="SpareKeep"/> on that measure (never lowered this session; a raise of
+    /// the passes' needs stands over it, <see cref="ApplyNeeds"/>). Returns one line for each keep it raised, for the visit's log.
+    /// </summary>
+    /// <param name="measure">The visit's measure, or null (the session's first visit: the one burn of the counters' start stands).</param>
+    /// <param name="stock">The ground's profile lines (<see cref="HuntingGround.Supplies"/>), by the counters' index.</param>
+    public IReadOnlyList<string> SizeSpares(PackUseMeasure? measure, IReadOnlyList<StockLine> stock)
+    {
+        ArgumentNullException.ThrowIfNull(stock);
+        var said = new List<string>();
+        for (var i = 0; i < _lines.Length && i < stock.Count; i++)
+        {
+            if (!_spare[i])
+            {
+                continue;
+            }
+
+            var use = measure?.UseOf(stock[i].Wcid) ?? 0;
+            var keep = SpareKeep(stock[i], use, measure?.Minutes ?? 0);
+            if (keep <= _lines[i].Keep)
+            {
+                continue;
+            }
+
+            said.Add(string.Create(CultureInfo.InvariantCulture, $"stock: spare {stock[i].Name} ({stock[i].Wcid}): the profile keeps {stock[i].Keep} on its own lines (trip {stock[i].TripUnder}, stop {stock[i].StopUnder}), so one burn would call a trip; keep {_lines[i].Keep} -> {keep}: its line {Math.Max(stock[i].TripUnder, stock[i].StopUnder)} plus the larger of one burn ({OneBurn}) and {PackBudgetRule.SupplyMinutes:0} min of her use ({use} in {measure?.Minutes ?? 0:0.0} min) (m6-spare-burn)"));
+            _lines[i] = _lines[i] with { Keep = keep };
+        }
+
+        return said;
     }
 
     /// <summary>M6 7 AT: the noted components that no stock line of the ground carries (a trip cannot pay that pass: <c>TODO(m6-component-unstocked)</c>, named by the caller), by weenie class id.</summary>

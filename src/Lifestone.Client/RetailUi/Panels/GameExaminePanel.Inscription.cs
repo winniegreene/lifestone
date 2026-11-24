@@ -115,6 +115,15 @@ public sealed partial class GameExaminePanel
     /// <summary><c>SetInscriptionEditableState</c> (0x004ACAA0): the player may write an inscribable item it holds when the item has no scribe or this character is its scribe (retail's admin exception is not a player's).</summary>
     private bool MayInscribe() => _inscribable && Holds(ShownGuid) && (_scribe.Length == 0 || string.Equals(_scribe, PlayerName, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary><c>gmExaminationUI::RecvNotice_ServerSaysMoveItem</c> (11.6096 0x004ADB80): the shown item moved, so its editable state is read again.</summary>
+    private void RefreshInscriptionEditable()
+    {
+        if (_inscribable && _inscription is { Visible: true })
+        {
+            SetEditable(MayInscribe());
+        }
+    }
+
     private string PlayerName => _context.Session.State.Self.Name ?? string.Empty;
 
     private bool Holds(uint guid)

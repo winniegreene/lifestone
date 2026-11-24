@@ -324,6 +324,24 @@ public sealed class Appraisal
     /// <summary>The hook profile's flags (0x1 Inscribable, 0x2 IsHealer, 0x4 IsFood, 0x8 IsLockpick; ACE <c>HookFlags</c>), or null without a hook profile (M5 7 D137).</summary>
     public uint? HookFlags => Hook?.Flags;
 
+    /// <summary>The hook profile's valid locations (the hooked item's <c>EquipMask</c>), or null without a hook profile.</summary>
+    public uint? HookValidLocations => Hook?.ValidLocations;
+
+    /// <summary>The hook profile's ammunition type, or null without a hook profile.</summary>
+    public uint? HookAmmoType => Hook?.AmmoType;
+
+    /// <summary>The weapon profile's damage modifier (a launcher's multiplier on its ammunition), or null without a weapon profile.</summary>
+    public double? WeaponDamageMod => Weapon?.DamageMod;
+
+    /// <summary>The weapon profile's maximum velocity (a launcher's), or null without a weapon profile.</summary>
+    public double? WeaponMaxVelocity => Weapon?.MaxVelocity;
+
+    /// <summary>True when the weapon profile's maximum velocity is an estimate (ACE's flag for a launcher without a known wielder strength); null without a weapon profile.</summary>
+    public bool? WeaponMaxVelocityEstimated => Weapon is { } w ? w.MaxVelocityEstimated != 0 : null;
+
+    /// <summary>The weapon profile's offense multiplier (1.0 for no bonus), or null without a weapon profile.</summary>
+    public double? WeaponOffense => Weapon?.WeaponOffense;
+
     /// <summary>A creature's maximum health from its profile, or null.</summary>
     public uint? CreatureHealthMax => Creature?.HealthMax;
 

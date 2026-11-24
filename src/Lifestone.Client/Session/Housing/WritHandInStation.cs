@@ -81,19 +81,19 @@ public sealed class WritHandInStation(bool halfPending = false) : IStation
                 }
 
                 var agent = WritFacts.HoltburgAgent;
-                var reached = false;
-                foreach (var h in Meet(agent, TravelPurpose.Cell, PathwardenRun.UseRange, QuestStepLeg.UseReachMetres, ok => reached = ok)) { yield return h; }
+                uint met = 0;
+                foreach (var h in Meet(agent, TravelPurpose.Cell, PathwardenRun.UseRange, QuestStepLeg.UseReachMetres, g => met = g)) { yield return h; }
 
-                if (!reached)
+                if (met == 0)
                 {
-                    Fail("agent-unreached", $"the Agent of the Arcanum 0x{agent.Guid:X8} was not met in reach: {LastTravelFailure ?? "not seen in reach"}");
+                    Fail("agent-unreached", $"the Agent of the Arcanum (weenie {agent.Wcid}, a generator's child at 0x{agent.Cell:X8}) was not met in reach: {LastTravelFailure ?? "not seen in reach"}");
                     yield break;
                 }
 
                 Stage = "give";
                 for (var n = 0; n < gives.Count && Failure is null; n++)
                 {
-                    foreach (var h in GiveOne(agent, gives[n], n + 1, gives.Count)) { yield return h; }
+                    foreach (var h in GiveOne(agent with { Guid = met }, gives[n], n + 1, gives.Count)) { yield return h; }
                 }
 
                 if (Failure is null)

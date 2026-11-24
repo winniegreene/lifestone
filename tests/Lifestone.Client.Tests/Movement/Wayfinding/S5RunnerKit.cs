@@ -186,9 +186,29 @@ internal sealed class S5LinePaths : INavPathSource
 
     public int ScarsSeen { get; private set; }
 
+    /// <summary>The thinking thread's tests: the managed thread of each plan, in order.</summary>
+    public List<int> PlanThreads { get; } = [];
+
+    /// <summary>The thinking thread's tests: whether the map was lent at each plan (null: no map).</summary>
+    public List<bool?> LentAtPlan { get; } = [];
+
+    /// <summary>The thinking thread's tests: when set, each plan waits for it (a slow plan).</summary>
+    public ManualResetEventSlim? Gate { get; set; }
+
+    /// <summary>The thinking thread's tests: when set, each plan throws it.</summary>
+    public Exception? ThrowWith { get; set; }
+
     public NavPath Plan(in CellFrame from, NavGoal goal, NavScars scars)
     {
         PlanCalls++;
+        PlanThreads.Add(Environment.CurrentManagedThreadId);
+        LentAtPlan.Add(Map?.IsLent);
+        Gate?.Wait(TimeSpan.FromSeconds(30));
+        if (ThrowWith is { } thrown)
+        {
+            throw thrown;
+        }
+
         ScarsSeen = scars.All.Count;
         if (FailWith is not null)
         {
@@ -211,13 +231,13 @@ internal sealed class S5Rig
 {
     public const double Dt = 1.0 / 30.0;
 
-    public S5Rig(float x = 50f, float y = 50f, float heading = 0f, NavRunnerOptions? options = null, Action<ActionHarness>? before = null)
+    public S5Rig(float x = 50f, float y = 50f, float heading = 0f, NavRunnerOptions? options = null, Action<ActionHarness>? before = null, Lifestone.Client.Diagnostics.ILogSink? log = null)
     {
         H = new ActionHarness(offline: true);
         Body = new S5KinematicBody(x, y, heading);
         before?.Invoke(H);
         H.Api.Move.Bind(Body, false);
-        Runner = new NavRunner(H.Api.Move, Body, Paths, options: options);
+        Runner = new NavRunner(H.Api.Move, Body, Paths, options: options, log: log);
     }
 
     public ActionHarness H { get; }

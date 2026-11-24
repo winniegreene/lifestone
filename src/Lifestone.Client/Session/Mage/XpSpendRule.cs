@@ -71,6 +71,16 @@ public enum XpSpendEnd
 /// Arcane Lore alone keeps off (<c>loreFacts</c>): the lore toward the lowest ItemDifficulty whose piece the wear pick would wear with it there, when that gain beats what the same experience brings her magic skills and the ranks are in reach, is
 /// bought after the floors and before every share (<see cref="LoreSpend"/>; the planner's <c>beforeShares</c>). The one skill off the named list her spend may raise, and only so. The target is the lore ACE reads at the wield, the CURRENT one
 /// (<see cref="StandingLore"/>: buffed, the bot's lines and the worn pieces' lasting spells counted, her own buffs not). Each call logs every piece's reading (<c>xp: lore:</c>) and each raise names the piece (<c>xp: raise Arcane Lore ... (the Arcane Lore rule ...)</c>).</para>
+/// <para><b>Run and Quickness</b> (docs/autopilot-rules.md, "Run speed is weighed by walking time"). For the ladder's character, given her measured walking share, her rate and the wear pick's terms (<c>runFacts</c>): a rank of Run, or of Quickness through Run, is
+/// bought while the share of her hour it saves (her standing run rate before and after, under her live burden) beats what the same experience brings her magic skills, and its price fits this allocation after the floors, the lore, the caster
+/// and the roll (<see cref="RunSpend"/>). They are bought after those and before every share, the off-list stats the walk lets through with the lore's and the roll's. Quickness keeps its 10% cap: the account holds it as every attribute. Each call
+/// logs one line (<c>xp: run:</c>; a warning while no walking is measured, <c>TODO(m6-run-walk-unmeasured)</c>), and each raise names the rule (<c>xp: raise Run ... (the run-speed rule ...)</c>).</para>
+/// <para><b>Every attribute</b> (docs/autopilot-rules.md, "Every attribute gets experience"; <see cref="AttributeFloor"/>). For the ladder's character, with <c>everyAttribute</c>: each of the six attributes is raised, after the rules above and before every
+/// share, to the ranks whose cost is within a quarter of the attribute cap of the experience earned. The account holds each as every attribute (its cap, and its percent of this allocation), so the floor fills over allocations. Each call logs one line
+/// (<c>xp: attributes:</c>): each attribute's running share, the floor's decision and what a point of it gives her; each raise names the floor.</para>
+/// <para><b>Every skill</b> (docs/autopilot-rules.md, "Every trained skill gets experience"; <see cref="SkillFloor"/>). For the ladder's character, with <c>everySkill</c>: each skill she holds trained or specialised whose experience spent is under
+/// <see cref="SkillFloor.FloorXp"/> of the experience earned is raised, after the every-attribute floor and before every share, to the first rank whose cost is at or over it. No cap binds a skill, so the floor takes nothing from the caps' stats. Each call logs one
+/// line (<c>xp: skills:</c>): each trained skill's experience spent and the floor's decision, and the skills skipped by name (untrained, or at ACE's rank cap); each raise names the floor.</para>
 /// <para><b>Bounds</b> (Lifestone's own numbers, not retail's): <see cref="MaxRaisesPerCall"/> raises and <see cref="MaxSecondsPerCall"/> seconds of the session clock a call. The time bound stops new sends; a raise in flight
 /// finishes first (the Action API times it out itself).</para>
 /// <para><b>Source.</b> The raises are <see cref="ActionSource.Automation"/>: the kill switch cancels them and dry run logs them without sending (<see cref="XpSpendEnd.DryRun"/>).</para>
@@ -134,8 +144,17 @@ public sealed class XpSpendRule
     /// </param>
     /// <param name="recipeFacts">M6 audit (fix 10): the roll a ladder errand of her band makes (<see cref="RecipeSpendFacts"/>), read at each call: its skill is raised toward <see cref="Quests.RecipeChance.RollFloor"/> before the shares (<see cref="RecipeSpend"/>). Null (the default): none.</param>
     /// <param name="huntedRung">M6 audit: the rung she hunts (the autopilot's decision), or null: the health floor reads its want when it has one (a held rung's below it), else the level's rung's (<see cref="ClimberHealthRule.NeedFor"/>).</param>
-    public XpSpendRule(XpTableData table, ILogSink? log = null, int maxRaises = MaxRaisesPerCall, double maxSeconds = MaxSecondsPerCall, bool followLevel = false, int? burdenTripPercent = null, Grounds.Ladder? healthLadder = null, Func<bool>? standingBot = null, Func<CasterSpendFacts?>? casterFacts = null, Func<LoreSpendFacts?>? loreFacts = null, Func<GameState, long>? sellLootBurden = null, Func<RecipeSpendFacts?>? recipeFacts = null, Func<Grounds.LadderRung?>? huntedRung = null)
+    /// <param name="runFacts">Her measured walking share, her rate, the wear pick's terms and the bot's stop (<see cref="RunSpendFacts"/>), read at each call's plan for the ladder's character: Run and Quickness are bought after the floors and
+    /// before every share while a rank saves more of her hour than the same experience brings her magic skills (<see cref="RunSpend"/>, the remarks' "Run and Quickness"). Null (the default): none.</param>
+    /// <param name="everyAttribute">For the ladder's character: every attribute is raised to the every-attribute floor before the shares (<see cref="AttributeFloor"/>, the remarks' "Every attribute"), each call logging its decision
+    /// (<c>xp: attributes:</c>). False (the default): no floor.</param>
+    /// <param name="everySkill">For the ladder's character: every skill she holds trained or specialised is raised to the every-skill floor before the shares (<see cref="SkillFloor"/>, the remarks' "Every skill"), each call logging its decision
+    /// (<c>xp: skills:</c>). False (the default): no floor.</param>
+    public XpSpendRule(XpTableData table, ILogSink? log = null, int maxRaises = MaxRaisesPerCall, double maxSeconds = MaxSecondsPerCall, bool followLevel = false, int? burdenTripPercent = null, Grounds.Ladder? healthLadder = null, Func<bool>? standingBot = null, Func<CasterSpendFacts?>? casterFacts = null, Func<LoreSpendFacts?>? loreFacts = null, Func<GameState, long>? sellLootBurden = null, Func<RecipeSpendFacts?>? recipeFacts = null, Func<Grounds.LadderRung?>? huntedRung = null, Func<RunSpendFacts?>? runFacts = null, bool everyAttribute = false, bool everySkill = false)
     {
+        _everyAttribute = everyAttribute;
+        _everySkill = everySkill;
+        _runFacts = runFacts;
         _recipeFacts = recipeFacts;
         _huntedRung = huntedRung;
         _sellLootBurden = sellLootBurden;
@@ -156,6 +175,19 @@ public sealed class XpSpendRule
 
     private readonly Func<RecipeSpendFacts?>? _recipeFacts;
     private readonly Func<Grounds.LadderRung?>? _huntedRung;
+    private readonly Func<RunSpendFacts?>? _runFacts;
+    private readonly bool _everyAttribute;
+    private readonly bool _everySkill;
+
+    /// <summary>The every-skill floor's line of this call (<c>skills: floor= ... | &lt;skill&gt; ... | ...</c>), or null when no floor was asked or before the plan.</summary>
+    public string? SkillsNote { get; private set; }
+
+    /// <summary>The every-attribute floor's line of this call (<c>attributes: floor= ... | &lt;attribute&gt; ... | ...</c>), or null when no floor was asked or before the plan.</summary>
+    public string? AttributesNote { get; private set; }
+    private RunSpendDecision? _allocationRun; // the run-speed decision of this allocation's first call, kept over its raise-cap calls
+
+    /// <summary>The run-speed rule's decision of this call (<see cref="RunSpend.Decide"/>), or null when none was read (no facts, or not the ladder's character).</summary>
+    public RunSpendDecision? RunDecision { get; private set; }
 
     /// <summary>The raises one call may send.</summary>
     public int MaxRaises { get; }
@@ -232,6 +264,7 @@ public sealed class XpSpendRule
             _heldNames.Clear();
             _allocation = -1;
             _allocationSpent = 0;
+            _allocationRun = null;
         }
 
         _begun = true;
@@ -249,9 +282,14 @@ public sealed class XpSpendRule
         var q = view.State.Self.Qualities;
         StrengthNote = null;
         HealthNote = null;
+        AttributesNote = null;
+        SkillsNote = null;
         SharesNote = null;
         CasterDecision = null;
         LoreDecision = null;
+        RunDecision = null;
+        RollPush = null;
+        _rollTarget = null;
         _plan = q.IsKnown ? PlanFor(q) : null;
     }
 
@@ -333,6 +371,38 @@ public sealed class XpSpendRule
         return ranks;
     }
 
+    /// <summary>ACE's seven DamageType bits a creature's hit may carry (ACE.Entity/Enum/DamageType.cs:12-18 @95ef426d): slash, pierce, bludgeon, cold, fire, acid, electric.</summary>
+    private static readonly uint[] HitTypes = [0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40];
+
+    /// <summary>
+    /// The owner's ruling of 2026-11-22 (be more graceful with the health requirement; lower the floor, not the cap): <paramref name="need"/> through her worn armour (<see cref="ClimberHealthRule.ThroughArmour"/>), at the damage
+    /// type it stops least, so the floor never under-counts the hitter's type (the ladder's hitters name none). Unchanged while her inventory or a worn piece's appraisal is not read: the unarmoured want, named once
+    /// (<c>TODO(m6-health-armour-unread)</c>), never a guessed level.
+    /// </summary>
+    private HealthNeed ThroughWornArmour(HealthNeed need)
+    {
+        if (_view?.State is not { } state || !state.Self.Inventory.IsKnown)
+        {
+            return need;
+        }
+
+        var worn = SelfEquipJudge.Worn(state);
+        var (worst, pieces) = (0.0, 0);
+        foreach (var type in HitTypes)
+        {
+            var read = ArmorReport.Read(worn, type, out var unread);
+            if (unread > 0)
+            {
+                SayOnce("health-armour", string.Create(CultureInfo.InvariantCulture, $"health: armour: TODO(m6-health-armour-unread): {unread} worn piece(s) have no appraisal held, so the floor takes the rung's unarmoured hit ({need.Hit}) this call"));
+                return need;
+            }
+
+            (worst, pieces) = (Math.Max(worst, ArmorReport.ArmourFactor(read, 0, 0, 0)), read.Count);
+        }
+
+        return pieces == 0 ? need : ClimberHealthRule.ThroughArmour(need, worst, pieces);
+    }
+
     /// <summary>
     /// M6 7 R: the health floor for the character now (<see cref="ClimberHealthRule"/>): the ladder's need at its level against the base health read from its own ranks, the purchases priced from those ranks. Null with no floor on the rung, or for a character the
     /// ladder does not bind; null and a loud line when Endurance or Max Health is not read (<c>TODO(m6-health-floor-unread)</c>).
@@ -351,6 +421,8 @@ public sealed class XpSpendRule
         {
             return null;
         }
+
+        need = ThroughWornArmour(need); // the owner, 2026-11-22: the hit as it lands through her worn armour, no spell counted
 
         if (!q.TryGetAttribute(MageTemplate.Endurance, out var endurance) || !q.TryGetVital(MageTemplate.MaxHealth, out var health))
         {
@@ -395,6 +467,8 @@ public sealed class XpSpendRule
         var health = HealthFloorBuy(q);
         var pushes = PushOf(q);
         IReadOnlyList<StatTarget>? first = null;
+        var spentByStat = SpentByStat(q);
+        var skillFloor = _everySkill && cap is not null ? TrainedSkills(q) : null;
         SpendingPlan Compute(IReadOnlyList<SkillPush> push) => MageSpendingPlanner.Compute(
             _table,
             (ulong)Math.Max(0, q.TotalExperience),
@@ -406,7 +480,11 @@ public sealed class XpSpendRule
             push,
             cap,
             _cureRanks,
-            first);
+            first,
+            cap is not null ? spentByStat : null, // the ladder's character: what she spent on the stats no share splits is off the shares' total
+            _everyAttribute && cap is not null,
+            skillFloor);
+
         var plan = Compute(pushes);
         if (_ladder is not null && _loreFacts?.Invoke() is { } lore)
         {
@@ -448,10 +526,63 @@ public sealed class XpSpendRule
             // M6 audit (fix 10, the owner's decision of 2026-11-19): a ladder errand's roll toward its 0.80 floor, after the floors, the lore and the caster, before every share, in the caster rule's reach
             var push = RecipeSpend.Push(_table, q, recipe, q.AvailableExperience, FloorsOwed(q, plan) + (LoreDecision?.Cost ?? 0) + (CasterDecision?.Cost ?? 0), out var rollLine);
             _log?.Info(LogCategory, "xp: roll: " + rollLine);
-            if (push is not null)
+            if (push is not null && q.TryGetSkill(push.Skill, out var rolled))
             {
-                plan = Compute([push, .. CasterDecision?.Pushes ?? [], .. pushes]);
+                // M6 roll push (live run 12, 2026-11-21, Qwinnie at 65 and 66: "buy first: ranks 0 -> 81" three times and no Alchemy raise): a push lands only on a stat inside a share (MageSpendingPlanner.Compute), and the roll's
+                // skill is in none, so the push was dropped without a word. It is bought as the Arcane Lore rule's target is: after the floors and the lore, before every share (the planner's beforeShares), and the walk's
+                // named list lets it through (IsRollTarget). The walk buys it before the caster's points of the magic share; its reach was priced with the caster's cost taken first (RecipeSpend.Push's owed).
+                RollPush = push;
+                _rollTarget = new StatTarget(MageStatKind.Skill, push.Skill, MageTemplate.SkillName(push.Skill), rolled.AdvancementClass >= SkillRules.SpecializedClass, push.Ranks);
+                first = [.. first ?? [], _rollTarget];
+                plan = Compute([.. CasterDecision?.Pushes ?? [], .. pushes]);
             }
+        }
+
+        if (_ladder is not null && _allocationRun is { } kept)
+        {
+            // a call that follows a raise-cap end goes on with its allocation's decision, as with its account: the walk buys the ranks in the plan's order, not the decision's, so a decision made again midway could stop elsewhere
+            RunDecision = kept;
+            _log?.Info(LogCategory, "xp: run: this allocation's decision goes on: " + kept.Line);
+            if (kept.Targets.Count > 0)
+            {
+                first = [.. first ?? [], .. kept.Targets];
+                plan = Compute([.. CasterDecision?.Pushes ?? [], .. pushes]);
+            }
+        }
+        else if (_ladder is not null && _runFacts?.Invoke() is { } run)
+        {
+            // Run and Quickness by the walking minutes an hour a rank saves, against the same experience on her magic skills; after the floors, the lore, the caster and the roll, before every share.
+            var owed = FloorsOwed(q, plan) + (LoreDecision?.Cost ?? 0) + (CasterDecision?.Cost ?? 0) + (_rollTarget is { } roll ? Owed(q, roll) : 0);
+            var capacity = _view is { } seen ? Fighter.LootContext.CapacityOf(seen.State, buffed: true) : 0; // her live load, as the client's run reads it
+            var decision = RunSpend.Decide(_table, q, run, _view?.State.Self.Inventory.Burden, capacity, q.AvailableExperience, owed, cap, _allocation, _spentHere.GetValueOrDefault((MageStatKind.Attribute, MageTemplate.Quickness)));
+            RunDecision = decision;
+            _allocationRun = decision.Loud ? null : decision; // a decision that measured nothing is made again at the next call
+            if (decision.Loud)
+            {
+                _log?.Warn(LogCategory, "xp: run: " + decision.Line);
+            }
+            else
+            {
+                _log?.Info(LogCategory, "xp: run: " + decision.Line);
+            }
+
+            if (decision.Targets.Count > 0)
+            {
+                first = [.. first ?? [], .. decision.Targets];
+                plan = Compute([.. CasterDecision?.Pushes ?? [], .. pushes]);
+            }
+        }
+
+        if (_everyAttribute && cap is not null)
+        {
+            AttributesNote = AttributesLine(q, plan, cap);
+            _log?.Info(LogCategory, "xp: " + AttributesNote);
+        }
+
+        if (skillFloor is not null)
+        {
+            SkillsNote = SkillsLine(q, plan);
+            _log?.Info(LogCategory, "xp: " + SkillsNote);
         }
 
         if (cap is not null && _floorBurden is { } f && floor > 0 && q.TryGetAttribute(MageTemplate.Strength, out var strength))
@@ -488,6 +619,126 @@ public sealed class XpSpendRule
         return owed;
     }
 
+    /// <summary>The experience she has spent on each attribute, vital and skill, as the server's records hold it.</summary>
+    private static Dictionary<(MageStatKind Kind, uint Id), ulong> SpentByStat(PlayerQualities q)
+    {
+        var spent = new Dictionary<(MageStatKind Kind, uint Id), ulong>();
+        foreach (var (id, a) in q.Attributes)
+        {
+            spent[(MageStatKind.Attribute, id)] = a.Experience;
+        }
+
+        foreach (var (id, v) in q.Vitals)
+        {
+            spent[(MageStatKind.Vital, id)] = v.Experience;
+        }
+
+        foreach (var (id, s) in q.Skills)
+        {
+            spent[(MageStatKind.Skill, id)] = s.Experience;
+        }
+
+        return spent;
+    }
+
+    /// <summary>The experience <paramref name="t"/>'s target still wants over what she has spent on the stat, 0 when it is reached or not read.</summary>
+    private long Owed(PlayerQualities q, StatTarget t) =>
+        Read(q, t, out var ranks, out var spent, out var list, out _) && ranks < t.Ranks && t.Ranks < list!.Count ? Math.Max(0, (long)list[t.Ranks] - spent) : 0;
+
+    /// <summary>True for a target of the every-attribute floor (<see cref="SpendingPlan.AttributeFloors"/>): Coordination and Quickness are off the named list, and the floor raises them.</summary>
+    private bool IsAttributeFloor(StatTarget t) => _plan?.AttributeFloors.Contains(t) == true;
+
+    /// <summary>The raise line's note for a rank of the every-attribute floor, else empty.</summary>
+    private string AttributeFloorRaiseNote(StatTarget t) =>
+        IsAttributeFloor(t) && _ladder?.StatCap is { } cap ? $" (the every-attribute floor: {AttributeFloor.PercentText(cap)} of the experience earned each, before the shares)" : string.Empty;
+
+    /// <summary>
+    /// The every-attribute floor's line: the floor, then each attribute with its base, its running share of the experience earned against its cap, the floor's decision (met, the ranks it raises to and the experience still to go,
+    /// or short), and what a point of it gives her (<see cref="AttributeFloor.Worth"/>).
+    /// </summary>
+    private string AttributesLine(PlayerQualities q, SpendingPlan plan, StatCap cap)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var total = (ulong)Math.Max(0, q.TotalExperience);
+        var parts = new List<string>();
+        foreach (var (id, name) in AttributeFloor.Attributes)
+        {
+            if (!q.TryGetAttribute(id, out var a))
+            {
+                parts.Add(name + " not read");
+                continue;
+            }
+
+            var run = total > 0 ? (100.0 * a.Experience / total).ToString("0.0", c) + "%" : "n/a";
+            var want = Math.Min(plan.AttributeFloorXp, cap.Limit(MageStatKind.Attribute, id, total));
+            var decision = plan.AttributeFloors.FirstOrDefault(t => t.Id == id) is { } floor && floor.Ranks > (int)a.Ranks
+                ? string.Create(c, $"floor raises ranks {a.Ranks} -> {floor.Ranks} ({Math.Max(0, (long)_table.AttributeXpList[floor.Ranks] - a.Experience):N0} to go)")
+                : a.Experience >= want ? "floor met" : string.Create(c, $"under the floor ({a.Experience:N0} of {want:N0}): its next rank passes it or what the total pays");
+            parts.Add(string.Create(c, $"{name} {a.Start + a.Ranks} run {run}/{cap.LimitPercent(MageStatKind.Attribute, id)}% {decision}; gives {AttributeFloor.Worth(id, q)}"));
+        }
+
+        return string.Create(c, $"attributes: floor={AttributeFloor.PercentText(cap)} of the {total:N0} earned each ({plan.AttributeFloorXp:N0}; a quarter of the {cap.MaxPercent}% attribute cap, the owner's ruling) | {string.Join(" | ", parts)}");
+    }
+
+    /// <summary>The skills she holds trained or specialised (ACE raises no other: <c>Player.HandleActionRaiseSkill</c>, Player_Skills.cs:21-29 @95ef426d), each priced by its class's list.</summary>
+    private static List<StatTarget> TrainedSkills(PlayerQualities q) =>
+        [.. q.Skills.Where(k => k.Value.AdvancementClass >= SkillRules.TrainedClass).Select(k => new StatTarget(MageStatKind.Skill, k.Key, RetailUi.Panels.GameExaminePanel.SkillName((int)k.Key), k.Value.AdvancementClass >= SkillRules.SpecializedClass, 0))];
+
+    /// <summary>True for a target of the every-skill floor (<see cref="SpendingPlan.SkillFloors"/>): Jump and Loyalty are off the named list, and the floor raises them.</summary>
+    private bool IsSkillFloor(StatTarget t) => _plan?.SkillFloors.Contains(t) == true;
+
+    /// <summary>The raise line's note for a rank of the every-skill floor, else empty.</summary>
+    private string SkillFloorRaiseNote(StatTarget t) =>
+        IsSkillFloor(t) ? $" (the every-skill floor: {SkillFloor.PercentText} of the experience earned each, before the shares)" : string.Empty;
+
+    /// <summary>
+    /// The every-skill floor's line: the floor, then each trained or specialised skill in the floor's order with its experience spent as a share of the experience earned and the floor's decision (met, the ranks it raises to and the
+    /// experience still to go, or short), then the skills skipped by name: at ACE's rank cap (<c>CreatureSkill.IsMaxRank</c>), and untrained (ACE raises none: <c>Player.HandleActionRaiseSkill</c>).
+    /// </summary>
+    private string SkillsLine(PlayerQualities q, SpendingPlan plan)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var total = (ulong)Math.Max(0, q.TotalExperience);
+        var parts = new List<string>();
+        var capped = new List<string>();
+        foreach (var t in SkillFloor.Order(TrainedSkills(q), id => q.TryGetSkill(id, out var k) ? k.Experience : 0))
+        {
+            _ = q.TryGetSkill(t.Id, out var s);
+            var list = t.XpList(_table);
+            if (s.Ranks + 1 >= list.Count)
+            {
+                capped.Add(t.Name);
+                continue;
+            }
+
+            var run = total > 0 ? (100.0 * s.Experience / total).ToString("0.00", c) + "%" : "n/a";
+            var decision = plan.SkillFloors.FirstOrDefault(f => f.Id == t.Id) is { } floor && floor.Ranks > s.Ranks
+                ? string.Create(c, $"floor raises ranks {s.Ranks} -> {floor.Ranks} ({Math.Max(0, (long)list[floor.Ranks] - s.Experience):N0} to go)")
+                : s.Experience >= plan.SkillFloorXp ? "floor met" : string.Create(c, $"under the floor ({s.Experience:N0} of {plan.SkillFloorXp:N0}): its next rank passes it or what the total pays");
+            parts.Add(string.Create(c, $"{t.Name} spent {s.Experience:N0} ({run}) {decision}"));
+        }
+
+        if (capped.Count > 0)
+        {
+            parts.Add("at its rank cap, skipped: " + string.Join(", ", capped));
+        }
+
+        var untrained = q.Skills.Where(k => k.Value.AdvancementClass < SkillRules.TrainedClass).OrderBy(k => k.Key).Select(k => RetailUi.Panels.GameExaminePanel.SkillName((int)k.Key)).ToList();
+        if (untrained.Count > 0)
+        {
+            parts.Add("untrained, skipped: " + string.Join(", ", untrained));
+        }
+
+        return string.Create(c, $"skills: floor={SkillFloor.PercentText} of the {total:N0} earned each ({plan.SkillFloorXp:N0}; the owner's ruling of 2026-11-24) | {string.Join(" | ", parts)}");
+    }
+
+    /// <summary>The run-speed rule's targets of this call: Run and Quickness, the stats off the named list it may raise.</summary>
+    private bool IsRunTarget(StatTarget t) => RunDecision?.Targets.Any(r => r.Kind == t.Kind && r.Id == t.Id) == true;
+
+    /// <summary>The raise line's note for the run-speed rule's ranks, else empty.</summary>
+    private string RunRaiseNote(StatTarget t, int ranks) =>
+        RunDecision is { } d && d.Targets.FirstOrDefault(r => r.Kind == t.Kind && r.Id == t.Id) is { } target && ranks < target.Ranks ? d.Note : string.Empty;
+
     /// <summary>M6 14 (<c>m6-caster-spend</c>): the caster decision of this call (<see cref="CasterSpend.Decide"/>), or null when no caster was read (no facts, or not the ladder's character).</summary>
     public CasterSpendDecision? CasterDecision { get; private set; }
 
@@ -499,6 +750,18 @@ public sealed class XpSpendRule
 
     /// <summary>M6 14 (<c>m6-lore-spend</c>): true for the Arcane Lore rule's target of this call: the one stat off the named list the ladder's character's spend may raise.</summary>
     private bool IsLoreTarget(StatTarget t) => LoreDecision?.Target is { } lore && t.Kind == lore.Kind && t.Id == lore.Id;
+
+    /// <summary>M6 roll push: the ranks this call buys for a ladder errand's roll (<see cref="RecipeSpend.Push"/>), or null when none is bought (no roll in her band, untrained, at the floor, or out of reach).</summary>
+    public SkillPush? RollPush { get; private set; }
+
+    private StatTarget? _rollTarget;
+
+    /// <summary>M6 roll push: true for the roll's skill of this call, the other stat off the named list the ladder's character's spend may raise.</summary>
+    private bool IsRollTarget(StatTarget t) => _rollTarget is { } roll && t.Kind == roll.Kind && t.Id == roll.Id;
+
+    /// <summary>M6 roll push: the raise line's note for the roll's ranks, else empty.</summary>
+    private string RollRaiseNote(StatTarget t, int ranks) =>
+        RollPush is { } push && IsRollTarget(t) && ranks < push.Ranks ? $" ({push.Why}, before the shares)" : string.Empty;
 
     /// <summary>M6 14 (<c>m6-lore-spend</c>): the raise line's note for the Arcane Lore rule's ranks, else empty.</summary>
     private string LoreRaiseNote(StatTarget t, int ranks) =>
@@ -615,7 +878,7 @@ public sealed class XpSpendRule
                 return Finish(XpSpendEnd.PoolCoversNothing, null);
         }
 
-        _log?.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"xp: raise {next.Name} {ranks} -> {ranks + 1} for {cost:N0} of {q.AvailableExperience:N0} unassigned{(next.Floor ? (next.Id == MageTemplate.Strength && next.Kind == MageStatKind.Attribute ? (_cureOverCap ? " (the Strength floor's run-line cure, over the cap: she cannot run under this load)" : " (the Strength floor, before the shares)") : " (the health floor, before the shares)") : CasterRaiseNote(next, ranks) + LoreRaiseNote(next, ranks))}"));
+        _log?.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"xp: raise {next.Name} {ranks} -> {ranks + 1} for {cost:N0} of {q.AvailableExperience:N0} unassigned{(next.Floor ? (next.Id == MageTemplate.Strength && next.Kind == MageStatKind.Attribute ? (_cureOverCap ? " (the Strength floor's run-line cure, over the cap: she cannot run under this load)" : " (the Strength floor, before the shares)") : " (the health floor, before the shares)") : CasterRaiseNote(next, ranks) + LoreRaiseNote(next, ranks) + RollRaiseNote(next, ranks) + RunRaiseNote(next, ranks) + AttributeFloorRaiseNote(next) + SkillFloorRaiseNote(next))}"));
         _pendingTarget = next;
         _pendingCost = cost;
         _pending = next.Kind switch
@@ -666,9 +929,9 @@ public sealed class XpSpendRule
                 continue;
             }
 
-            if (_ladder is not null && !MageTemplate.OnClimberList(t.Kind, t.Id) && !IsLoreTarget(t))
+            if (_ladder is not null && !MageTemplate.OnClimberList(t.Kind, t.Id) && !IsLoreTarget(t) && !IsRollTarget(t) && !IsRunTarget(t) && !IsAttributeFloor(t) && !IsSkillFloor(t))
             {
-                OffList(t); // M6 item 14: the named list is a rule of the spend, whatever a plan lists; M6 14 (m6-lore-spend): the Arcane Lore rule's target is the one exception
+                OffList(t); // M6 item 14: the named list is a rule of the spend, whatever a plan lists; the exceptions are the Arcane Lore rule's target, the roll's skill, the run-speed rule's Run and Quickness and the two floors' targets
                 continue;
             }
 

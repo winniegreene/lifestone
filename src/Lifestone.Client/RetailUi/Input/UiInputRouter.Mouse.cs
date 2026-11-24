@@ -92,6 +92,15 @@ public sealed partial class UiInputRouter
         SwitchMouseOver(null);
     }
 
+    /// <summary>True while the window has the focus and the mouse is inside it (no <see cref="MouseLeave"/> since the last move).</summary>
+    public bool IsMouseInWindow => ClientActive && !_mouseHasLeftWindow;
+
+    /// <summary>
+    /// True while the mouse is inside the window over the 3D view: no element under it, or the world's viewport hole. The pointer's hover search (<c>UiCursorState</c>, retail's
+    /// <c>UIElement_SmartBoxWrapper::FindObject</c> 0x004E60C0) asks the world only then (retail asks it behind every window too: <c>--retail-target-use</c>).
+    /// </summary>
+    public bool IsMouseOverWorld => IsMouseInWindow && (ElementLastOver is null || IsWorldHole(ElementLastOver));
+
     /// <summary>How many mouse presses the router has taken (every button down): lets a listener tell the two list messages of one press from two presses.</summary>
     public long MousePresses { get; private set; }
 
@@ -117,6 +126,11 @@ public sealed partial class UiInputRouter
 
         var extra = down && doubleClick ? DoubleClickDown | NearbyDown : 0u;
         FireInputEvent(RetailKeyBindings.Mouse(button), down, extra);
+        if (_keyHitTaken)
+        {
+            return true; // the key-hit handler ate it (slice S03): neither the UI nor the world hears the button
+        }
+
         if (!down && _worldButtons.Remove(button))
         {
             // The press went to the world, so the release does too, after the input maps ended the button's action.
@@ -155,7 +169,7 @@ public sealed partial class UiInputRouter
             var control = RetailKeyBindings.Wheel(up);
             var mapped = FireInputEvent(control, down: true, 0);
             FireInputEvent(control, down: false, 0);
-            if (mapped)
+            if (mapped || _keyHitTaken)
             {
                 taken = true;
                 continue;

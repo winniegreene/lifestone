@@ -23,8 +23,14 @@ public static class TestAccounts
     /// <summary>The local model's own account (the owner's decision): Qwinnie, and no lane of any gate.</summary>
     public const string Qwinnie = "qwinnie";
 
-    /// <summary>The account keys, in lane order, the model's own last.</summary>
-    public static IReadOnlyList<string> Keys { get; } = [Test, Melee, Archer, Tools, Qwinnie];
+    /// <summary>The real buff bot's account (M6 D142, the owner, 2026-11-21): Koji the Enchanter, run only by its own windowless client and its own tools, and no lane of any gate.</summary>
+    public const string BuffBot = "buffbot";
+
+    /// <summary>The real buff bot's character (M6 D142).</summary>
+    public const string BuffBotCharacter = "Koji the Enchanter";
+
+    /// <summary>The account keys, in lane order, the model's own and the bot's last.</summary>
+    public static IReadOnlyList<string> Keys { get; } = [Test, Melee, Archer, Tools, Qwinnie, BuffBot];
 
     /// <summary>Per account key, its characters.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<string>> Characters { get; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
@@ -34,9 +40,10 @@ public static class TestAccounts
         [Archer] = ["Holtburg Archer"],
         [Tools] = ["Lifestone Throwaway", "Lifestone Tools"],
         [Qwinnie] = ["Qwinnie"],
+        [BuffBot] = [BuffBotCharacter],
     };
 
-    /// <summary>True when <paramref name="account"/> is one of the four keys (ordinal, case-sensitive).</summary>
+    /// <summary>True when <paramref name="account"/> is one of the keys (ordinal, case-sensitive).</summary>
     public static bool IsTestAccount(string? account) => account is not null && Characters.ContainsKey(account);
 
     /// <summary>The account key that holds <paramref name="characterName"/> (ignoring case), or null when no test account does.</summary>

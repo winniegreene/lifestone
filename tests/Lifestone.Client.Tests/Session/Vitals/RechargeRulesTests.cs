@@ -327,21 +327,21 @@ public sealed class FightRechargeTests
     }
 
     [Fact]
-    public void In_the_Lodge_she_lies_down_and_no_pull_comes_until_stamina_and_mana_are_full()
+    public void In_the_Lodge_she_waits_standing_and_no_pull_comes_until_stamina_and_mana_are_full()
     {
         var (r, spy) = Rig(mana: 150);
         r.AddTusker(y: 48); // over the 24 m of sight
         var scenario = r.Scenario();
-        r.Run(scenario, 5, 0.1, () => spy.Posture != 0);
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
 
-        Assert.Equal(VitalsKeeper.LieCommand, spy.Posture);
-        Assert.Equal("0x8000003D down", spy.Calls[0]); // the walker's stance first
+        Assert.True(scenario.PullRestWaiting);
         Assert.Empty(r.BoltAnswers);
         r.Run(scenario, 600, 0.1, () => r.BoltAnswers.Any());
 
         Assert.Contains(r.BoltAnswers, _ => true);
         Assert.True(r.Mana + 60 >= MaxMana(r), $"the pull came at {r.Mana} of {MaxMana(r)}");
-        Assert.Contains(r.Log.Lines, l => l.Contains("rest: stretch: posture lie", StringComparison.Ordinal) && l.Contains("ACE 1.8", StringComparison.Ordinal));
+        Assert.Contains(r.Log.Lines, l => l.Contains("rest: stretch: standing in peace", StringComparison.Ordinal) && l.Contains("ACE 0.6", StringComparison.Ordinal)); // StaminaRate 3 a 5 s heartbeat, stance factor 1 (Creature_Vitals.cs:227-228)
+        Lifestone.Client.Tests.Session.Mage.FightPullRestTests.NoPosture(spy);
     }
 
     [Fact]
@@ -353,8 +353,8 @@ public sealed class FightRechargeTests
         r.Run(scenario, 10, 0.1, () => r.BoltAnswers.Any());
 
         Assert.Empty(r.BoltAnswers);
-        Assert.Equal(0u, spy.Posture);
-        Assert.Contains(r.Log.Lines, l => l.Contains("a standing rest", StringComparison.Ordinal));
+        Lifestone.Client.Tests.Session.Mage.FightPullRestTests.NoPosture(spy);
+        Assert.Contains(r.Log.Lines, l => l.Contains("she waits on her feet, and only an attack ends the wait", StringComparison.Ordinal));
         Assert.Equal(0, scenario.PullRestsRefused);
 
         r.Run(scenario, 600, 0.1, () => r.BoltAnswers.Any());

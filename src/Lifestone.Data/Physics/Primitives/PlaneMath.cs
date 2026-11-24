@@ -36,7 +36,9 @@ public static class PlaneMath
     /// Retail <c>Plane::Plane(normal, point)</c> (11.4186 0x00536A20, 11.6096 0x00537760): the plane through
     /// <paramref name="point"/> with <paramref name="normal"/>.
     /// </summary>
-    public static Plane Through(Vector3 normal, Vector3 point) => new(normal, -Vector3.Dot(normal, point));
+    /// <remarks>The distance sums z, y, x at 53-bit precision and is stored negated (the 11.6096 machine code, read by the retail oracle).</remarks>
+    public static Plane Through(Vector3 normal, Vector3 point) =>
+        new(normal, (float)-(((double)point.Z * normal.Z) + ((double)point.Y * normal.Y) + ((double)point.X * normal.X)));
 
     /// <summary>
     /// Retail <c>Plane::which_side(point, epsilon)</c> (11.4186 0x00444720, 11.6096 0x00444880):
@@ -46,8 +48,10 @@ public static class PlaneMath
     /// </summary>
     public static Sidedness WhichSide(this in Plane plane, Vector3 point, float epsilon)
     {
-        var distance = plane.DistanceTo(point);
-        return distance > epsilon ? Sidedness.Positive : distance < -epsilon ? Sidedness.Negative : Sidedness.InPlane;
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22): retail sums the distance on the x87 stack at 53-bit precision, z then y then x then d; a
+        // single-precision distance (DistanceTo) read a point a hair off the plane as on it, 6,685 of 100,000 samples.
+        var distance = ((double)point.Z * plane.Normal.Z) + ((double)point.Y * plane.Normal.Y) + ((double)point.X * plane.Normal.X) + plane.D;
+        return distance <= epsilon ? (distance >= -epsilon ? Sidedness.InPlane : Sidedness.Negative) : Sidedness.Positive; // retail's order of tests (a NaN reads as positive)
     }
 
     /// <summary>
@@ -56,15 +60,20 @@ public static class PlaneMath
     /// </summary>
     public static bool ComputeTimeOfIntersection(this in Plane plane, in Ray ray, out double time)
     {
+        // The retail oracle (docs/retail-oracle.md, 2026-11-22), with the 11.6096 machine code: both dot products sum z, y, x at 53-bit precision; an angle
+        // at the epsilon still counts, and only a time below zero is refused.
         time = 0.0;
-        double angle = Vector3.Dot(ray.Direction, plane.Normal);
-        if (Math.Abs(angle) < PhysicsGlobals.Epsilon)
+        var d = ray.Direction;
+        var n = plane.Normal;
+        var angle = ((double)d.Z * n.Z) + ((double)d.Y * n.Y) + ((double)d.X * n.X);
+        if (PhysicsGlobals.Epsilon > Math.Abs(angle))
         {
             return false;
         }
 
-        time = (Vector3.Dot(ray.Point, plane.Normal) + plane.D) * (-1.0 / angle);
-        return time >= 0.0;
+        var p = ray.Point;
+        time = (((double)p.Z * n.Z) + ((double)p.Y * n.Y) + ((double)p.X * n.X) + plane.D) * (-1.0 / angle);
+        return !(time < 0.0);
     }
 
     /// <summary>
@@ -146,8 +155,9 @@ public static class PlaneMath
     /// </summary>
     public static Plane LocalToGlobal(in Plane local, in CellFrame to, in CellFrame from)
     {
-        var normal = from.Frame.LocalToGlobalVec(local.Normal);
+        // As the client computes it: the normal turned summing z, y, x; the distance the dot summed z, y, x at 53 bits, negated, stored once.
+        var normal = from.Frame.LocalToGlobalVecZyx(local.Normal.X, local.Normal.Y, local.Normal.Z);
         var point = to.LocalToGlobal(from, local.Normal * -local.D);
-        return new Plane(normal, -Vector3.Dot(normal, point));
+        return new Plane(normal, (float)-((((double)normal.Z * point.Z) + ((double)normal.Y * point.Y)) + ((double)normal.X * point.X)));
     }
 }
