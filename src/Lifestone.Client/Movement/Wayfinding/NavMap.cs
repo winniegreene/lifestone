@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using Lifestone.Data.Animation;
+using Lifestone.Data.Physics;
 using Lifestone.Data.World;
 
 namespace Lifestone.Client.Movement.Wayfinding;
@@ -18,7 +19,8 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// with no carry between the id's bytes.</para>
 /// <para><b>Steps.</b> A step goes to one of the 8 neighbours. It needs the target not blocked; a diagonal also needs
 /// both orthogonal nodes it passes not blocked (no corner cutting); a rise over <see cref="StepUpMetres"/> or a drop over
-/// <see cref="MaxDropMetres"/> blocks the step (a drop under it is allowed and costed by the planner).</para>
+/// <see cref="MaxDropMetres"/> blocks the step (a drop under it is allowed and costed by the planner), except a rise up the land's walkable
+/// slope (<see cref="StepRule"/>).</para>
 /// <para><b>The coarse graph.</b> Each tile's 24 m land cells (8 x 8) are flood-filled into regions over the steps that
 /// pass both ways; a land cell may hold several regions (a wall or a cliff splits it). Regions link where a step leads
 /// from one to another (directed: a drop links one way), inside the tile and across its edges to the attached
@@ -29,11 +31,23 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// </remarks>
 public sealed class NavMap
 {
+    /// <summary>
+    /// The version of the tiles and their coarse regions, which a world routes file records (<see cref="WorldRoutes.TileVersion"/>) and whose loader refuses another by name. Raise it in the change that alters what
+    /// <see cref="NavTileBuilder"/> blocks or how <see cref="RegionsOf"/> splits the land; <c>NavTileVersionDatTests</c> fails on a change of the tiles without it.
+    /// </summary>
+    public const int TileVersion = 1;
+
     /// <summary>The highest rise a step may climb, in metres (the body's step-up). Not retail: Lifestone's own. The one definition: <see cref="NavBuildOptions.StepUp"/> takes its default from here.</summary>
     public const float StepUpMetres = 0.6f;
 
     /// <summary>The deepest drop a step may take, in metres; deeper is blocked. Not retail: Lifestone's own conservatism.</summary>
     public const float MaxDropMetres = 2f;
+
+    /// <summary>
+    /// The steepest rise a metre of the land's walkable slope gives: the gradient of a plane whose normal z is <see cref="PhysicsGlobals.FloorZ"/>, about 1.13 m a metre (48.4 degrees).
+    /// The body runs up any land triangle at least that flat (<c>CPhysicsObj::is_valid_walkable</c>).
+    /// </summary>
+    public static readonly float WalkableSlopeRise = MathF.Sqrt(1f - (PhysicsGlobals.FloorZ * PhysicsGlobals.FloorZ)) / PhysicsGlobals.FloorZ;
 
     /// <summary>The lattice line of sight's sample spacing in metres. Not retail: Lifestone's own.</summary>
     public const float SightSampleMetres = 0.5f;
@@ -497,14 +511,38 @@ public sealed class NavMap
             }
         }
 
-        return StepRule(Z(from), Z(to));
+        return StepRule(Z(from), Z(to), dir >= 4, Flags(from), Flags(to));
     }
 
-    internal static bool StepRule(float zFrom, float zTo)
+    /// <summary>
+    /// Whether a step from a node at <paramref name="zFrom"/> to its neighbour at <paramref name="zTo"/> passes: a drop up to <see cref="MaxDropMetres"/>, and a rise up to <see cref="StepUpMetres"/> or, up the land's
+    /// walkable slope (an end <see cref="NavFlags.Slope"/>), up to <see cref="WalkableSlopeRise"/> over the step's length. A node's z is the land's plane at its centre, so between two open nodes the land is continuous;
+    /// with neither square on a too-steep land triangle (<see cref="NavFlags.SteepEdge"/>), the line between the centres lies on walkable triangles only and the body runs up it. The 41-degree land east of the Aerlinthe
+    /// Reservoir Portal's well in 0xB5EA (x 144 to 168, y 48 to 72) rises 0.87 m a metre, and a bare body runs up it (<c>A_bare_body_runs_forward_from_the_named_place</c> from 0xB5EA0033 (165, 60), west).
+    /// </summary>
+    /// <param name="zFrom">The start node's z.</param>
+    /// <param name="zTo">The neighbour's z.</param>
+    /// <param name="diagonal">A diagonal step (1.41 m) rather than an orthogonal one (1 m).</param>
+    /// <param name="fromFlags">The start node's flags.</param>
+    /// <param name="toFlags">The neighbour's flags.</param>
+    internal static bool StepRule(float zFrom, float zTo, bool diagonal, NavFlags fromFlags, NavFlags toFlags)
     {
         float rise = zTo - zFrom;
-        return rise <= StepUpMetres && -rise <= MaxDropMetres;
+        if (-rise > MaxDropMetres)
+        {
+            return false;
+        }
+
+        if (rise <= StepUpMetres)
+        {
+            return true;
+        }
+
+        var both = fromFlags | toFlags;
+        return (both & NavFlags.Slope) != 0 && (both & NavFlags.SteepEdge) == 0 && rise <= WalkableSlopeRise * (diagonal ? Sqrt2 : 1f);
     }
+
+    private const float Sqrt2 = 1.41421356f;
 
     internal static int Opposite(int dir) => dir < 4 ? (dir + 2) & 3 : 4 + ((dir - 2) & 3);
 
@@ -572,13 +610,13 @@ public sealed class NavMap
 
             if (prev >= 0)
             {
-                if (!StepRule(Z(prev), tile.Z[i]))
+                int dx = gx - prevGx;
+                int dy = gy - prevGy;
+                if (!StepRule(Z(prev), tile.Z[i], dx != 0 && dy != 0, Flags(prev), flags))
                 {
                     return false;
                 }
 
-                int dx = gx - prevGx;
-                int dy = gy - prevGy;
                 if (dx != 0 && dy != 0)
                 {
                     if (!TryNodeG(prevGx + dx, prevGy, out int h) || !TryNodeG(prevGx, prevGy + dy, out int v) || !Walkable(h) || !Walkable(v))
@@ -762,7 +800,7 @@ public sealed class NavMap
                                     continue;
                                 }
 
-                                if (!StepRule(z[i], z[j]) || !StepRule(z[j], z[i]))
+                                if (!StepRule(z[i], z[j], d >= 4, flags[i], flags[j]) || !StepRule(z[j], z[i], d >= 4, flags[j], flags[i]))
                                 {
                                     continue;
                                 }

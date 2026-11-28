@@ -44,7 +44,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'lib\LifestoneServer.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'lib/LifestoneServer.psm1') -Force
 $cfg = Get-LsConfig
 $withMod = -not $DatabaseOnly -and -not $AllowNoMod
 
@@ -135,7 +135,7 @@ try {
         $logOffset = 0L
         if (Test-Path -LiteralPath $cfg.AceLog) { $logOffset = (Get-Item -LiteralPath $cfg.AceLog).Length }
         $dotnetRoot = Get-LsDotnetRoot
-        $ace = Start-LsBackgroundProcess -FilePath $cfg.AceExe -WorkingDirectory $cfg.AceDir -Environment @{ DOTNET_ROOT = $dotnetRoot }
+        $ace = Start-LsBackgroundProcess -FilePath $cfg.AceExe -WorkingDirectory $cfg.AceDir -Environment @{ DOTNET_ROOT = $dotnetRoot } -StdInPath $cfg.AceStdinFifo -StdOutPath (Join-Path $cfg.Logs 'ACE_Console.txt')
         $startedHere += $ace
         Save-Pids
         Write-LsInfo "ACE PID $($ace.Id) (DOTNET_ROOT=$dotnetRoot); waiting for boot and the Lifestone mod (log: $($cfg.AceLog))"
@@ -187,15 +187,15 @@ try {
         if ($t.LocalAddress -ne '127.0.0.1') { $bad += "mariadb TCP listener on $($t.LocalAddress)" }
     }
     if ($tcp.Count -eq 0) { $bad += "nothing listening on TCP $($cfg.DbPort)" }
-    $dbOther = @(Get-NetTCPConnection -OwningProcess $db.Id -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -ne $cfg.DbPort })
+    $dbOther = @(Get-LsProcessTcpListeners $db.Id | Where-Object { $_.LocalPort -ne $cfg.DbPort })
     foreach ($t in $dbOther) { $bad += "mariadbd also listens on $($t.LocalAddress):$($t.LocalPort)" }
     if ($ace) {
-        $udpAll = @(Get-NetUDPEndpoint -OwningProcess $ace.Id -ErrorAction SilentlyContinue)
+        $udpAll = @(Get-LsProcessUdpEndpoints $ace.Id)
         foreach ($u in $udpAll) {
             Write-LsInfo ("UDP {0}:{1} pid {2}" -f $u.LocalAddress, $u.LocalPort, $u.OwningProcess)
             if ($u.LocalAddress -ne '127.0.0.1') { $bad += "ACE UDP endpoint on $($u.LocalAddress):$($u.LocalPort)" }
         }
-        $aceTcp = @(Get-NetTCPConnection -OwningProcess $ace.Id -State Listen -ErrorAction SilentlyContinue)
+        $aceTcp = @(Get-LsProcessTcpListeners $ace.Id)
         foreach ($t in $aceTcp) { $bad += "ACE TCP listener on $($t.LocalAddress):$($t.LocalPort)" }
     }
     if ($bad.Count -gt 0) { throw ("Non-loopback or unexpected listeners detected:`n  " + ($bad -join "`n  ")) }

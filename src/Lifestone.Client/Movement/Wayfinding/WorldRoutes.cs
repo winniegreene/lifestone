@@ -11,7 +11,10 @@ namespace Lifestone.Client.Movement.Wayfinding;
 public sealed class WorldRoutes
 {
     /// <summary>The file's first word; a different one is a different format and refuses to load by name.</summary>
-    public const int Magic = 0x3152574C;
+    public const int Magic = 0x3252574C;
+
+    /// <summary>The first word of the format before the tile version was recorded: refused by name, as built by tiles of no known version.</summary>
+    private const int MagicBeforeTileVersions = 0x3152574C;
 
     private readonly int[] _blockIndex;
     private readonly int[] _regionBase;
@@ -25,8 +28,9 @@ public sealed class WorldRoutes
     private readonly int[] _linkOffset;
     private readonly int[] _links;
 
-    private WorldRoutes(ushort[] blockIds, int[] regionBase, int[] componentBase, ushort[] regionComponent, byte[] regionCell, ushort[] componentBlock, int[] componentNodes, float[] componentX, float[] componentY, int[] linkOffset, int[] links)
+    private WorldRoutes(int tileVersion, ushort[] blockIds, int[] regionBase, int[] componentBase, ushort[] regionComponent, byte[] regionCell, ushort[] componentBlock, int[] componentNodes, float[] componentX, float[] componentY, int[] linkOffset, int[] links)
     {
+        TileVersion = tileVersion;
         _blockIndex = new int[ushort.MaxValue + 1];
         Array.Fill(_blockIndex, -1);
         for (var i = 0; i < blockIds.Length; i++)
@@ -38,18 +42,39 @@ public sealed class WorldRoutes
             (regionBase, componentBase, regionComponent, regionCell, componentBlock, componentNodes, componentX, componentY, linkOffset, links);
     }
 
+    /// <summary>The <see cref="NavMap.TileVersion"/> of the tiles the file was built from.</summary>
+    public int TileVersion { get; }
+
     /// <summary>How many components the world has.</summary>
     public int Components => _componentBlock.Length;
 
-    /// <summary>Reads the file; the host opens it (Lifestone.Client does no file I/O).</summary>
+    /// <summary>Reads the file, built from this build's tiles; the host opens it (Lifestone.Client does no file I/O).</summary>
     /// <param name="file">The bytes the world walk's <c>graph</c> verb wrote, read from the start.</param>
-    /// <exception cref="InvalidDataException">The bytes are not this format.</exception>
-    public static WorldRoutes Load(Stream file)
+    /// <exception cref="InvalidDataException">The bytes are not this format, or were built from tiles of another version than <see cref="NavMap.TileVersion"/>.</exception>
+    public static WorldRoutes Load(Stream file) => Load(file, NavMap.TileVersion);
+
+    /// <summary>Reads the file, refusing one built from tiles of another version than <paramref name="tileVersion"/>.</summary>
+    /// <param name="file">The bytes the world walk's <c>graph</c> verb wrote, read from the start.</param>
+    /// <param name="tileVersion">The tile version the file must record.</param>
+    /// <exception cref="InvalidDataException">The bytes are not this format, or record another tile version.</exception>
+    public static WorldRoutes Load(Stream file, int tileVersion)
     {
         using var reader = new BinaryReader(file, System.Text.Encoding.UTF8, leaveOpen: true);
-        if (reader.ReadInt32() != Magic)
+        var magic = reader.ReadInt32();
+        if (magic == MagicBeforeTileVersions)
+        {
+            throw new InvalidDataException("stale world routes: built before the tile version was recorded; rebuild it with the world walk's graph verb");
+        }
+
+        if (magic != Magic)
         {
             throw new InvalidDataException("not a world routes file of this format");
+        }
+
+        var built = reader.ReadInt32();
+        if (built != tileVersion)
+        {
+            throw new InvalidDataException(FormattableString.Invariant($"stale world routes: built from tiles of version {built}, and this build's tiles are version {tileVersion} (NavMap.TileVersion); rebuild it with the world walk's graph verb"));
         }
 
         var blocks = reader.ReadInt32();
@@ -57,6 +82,7 @@ public sealed class WorldRoutes
         var components = reader.ReadInt32();
         var links = reader.ReadInt32();
         return new WorldRoutes(
+            built,
             Read<ushort>(file, blocks),
             Read<int>(file, blocks + 1),
             Read<int>(file, blocks + 1),
@@ -70,11 +96,16 @@ public sealed class WorldRoutes
             Read<int>(file, links));
     }
 
-    /// <summary>Writes the file. Each array is as the fields above name it.</summary>
-    public static void Write(Stream file, ReadOnlySpan<ushort> blockIds, ReadOnlySpan<int> regionBase, ReadOnlySpan<int> componentBase, ReadOnlySpan<ushort> regionComponent, ReadOnlySpan<byte> regionCell, ReadOnlySpan<ushort> componentBlock, ReadOnlySpan<int> componentNodes, ReadOnlySpan<float> componentX, ReadOnlySpan<float> componentY, ReadOnlySpan<int> linkOffset, ReadOnlySpan<int> links)
+    /// <summary>Writes the file, recording <see cref="NavMap.TileVersion"/>. Each array is as the fields above name it.</summary>
+    public static void Write(Stream file, ReadOnlySpan<ushort> blockIds, ReadOnlySpan<int> regionBase, ReadOnlySpan<int> componentBase, ReadOnlySpan<ushort> regionComponent, ReadOnlySpan<byte> regionCell, ReadOnlySpan<ushort> componentBlock, ReadOnlySpan<int> componentNodes, ReadOnlySpan<float> componentX, ReadOnlySpan<float> componentY, ReadOnlySpan<int> linkOffset, ReadOnlySpan<int> links) =>
+        Write(file, NavMap.TileVersion, blockIds, regionBase, componentBase, regionComponent, regionCell, componentBlock, componentNodes, componentX, componentY, linkOffset, links);
+
+    /// <summary>Writes the file recording <paramref name="tileVersion"/> (a test's stale file). Each array is as the fields above name it.</summary>
+    public static void Write(Stream file, int tileVersion, ReadOnlySpan<ushort> blockIds, ReadOnlySpan<int> regionBase, ReadOnlySpan<int> componentBase, ReadOnlySpan<ushort> regionComponent, ReadOnlySpan<byte> regionCell, ReadOnlySpan<ushort> componentBlock, ReadOnlySpan<int> componentNodes, ReadOnlySpan<float> componentX, ReadOnlySpan<float> componentY, ReadOnlySpan<int> linkOffset, ReadOnlySpan<int> links)
     {
         using var writer = new BinaryWriter(file, System.Text.Encoding.UTF8, leaveOpen: true);
         writer.Write(Magic);
+        writer.Write(tileVersion);
         writer.Write(blockIds.Length);
         writer.Write(regionComponent.Length);
         writer.Write(componentBlock.Length);

@@ -96,6 +96,20 @@ public sealed class GhostBody
         Controller.SetHoldRun(on);
     }
 
+    /// <summary>The jump key down (<see cref="PlayerMovementController.CommenceJump"/>) at the ghost's time.</summary>
+    public void CommenceJump()
+    {
+        _world.ClockState = _clock;
+        Controller.CommenceJump(_clock.CurrentTime);
+    }
+
+    /// <summary>The jump key up (<see cref="PlayerMovementController.DoJump"/>) at the ghost's time.</summary>
+    public void DoJump()
+    {
+        _world.ClockState = _clock;
+        Controller.DoJump(_clock.CurrentTime);
+    }
+
     /// <summary>One frame at <paramref name="now"/> (<see cref="PlayerMovementController.Tick"/>).</summary>
     /// <returns>True when physics ran.</returns>
     public bool Tick(double now)

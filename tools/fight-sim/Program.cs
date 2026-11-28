@@ -36,7 +36,10 @@ internal static class Program
                                                          her kill time, experience, cast range and death chances (1 to 6 at once) against each creature of the list, for the dungeon maps' spot ranking
           packs    --pack-list FILE --packs-file FILE [--her NAME] [--healed] [--packs-reuse]
                                                          her chance of dying against each mixed pack of the list (236x3,22589x2), for the dungeon maps' spot ranking
-          sheet    [--her NAME] [--sheet-file FILE]      her sheet as JSON (level, attributes, vitals, skills, spells, what she wields, her enchantments without their time left): what dungeon-fit keys its cache by
+          sheet    [--her NAME] [--sheet-file FILE]      her sheet as JSON (level, attributes, vitals, skills, spells, what she wields, her enchantments without their time left): what dungeon-fit keys its cache by;
+                                                         then her save, the rows she was restored from, so --her-sheet can fight on the file
+          sheet    --round-trip --sheet-file FILE --pack "A x N,..." [--her NAME] [--save-dump FILE]
+                                                         the proof: the sheet written, her built from it and written again (identical text), and the pack fought by both hers from one seed (identical report)
           grow     --build FILE [--build-level N] [--her NAME]
                                                          a build (its six starting attributes) grown to a level by the climber's own rules on the base character, stat by stat beside the base as saved
 
@@ -45,6 +48,8 @@ internal static class Program
                               with --build: her buffs as she casts them herself at the build's skills (self, the default), or the base's as saved (base, the buff bot's included)
 
           --her NAME          the character (default: the character that logged in last)
+          --her-sheet FILE    every command: her built from a sheet file's save (fight-sim sheet wrote it) instead of the shard: her rows through ACE's own restore, checked against the figures the file records
+          --save-dump FILE    every command: her read from a shard backup (mariadb-dump, server\runtime\backups\*.sql) instead of the shard; the file is read, never run
           --casts N           sampled casts of each of her spells (default 20000)
           --seconds S         simulated seconds of the creature attacking her, split into separate fights over 20 spawns, each its own roll of wielded treasure (default 60000: 1000 fights)
           --fight-seconds S   how long each of those fights runs; each starts with the creature fresh, its mana full (default 60)
@@ -116,6 +121,13 @@ internal static class Program
     {
         AceOffline.Boot(_aceDir);
         AceRandom.Start(options.Seed);
+        if (options.HerSheet is not null && options.SaveDump is not null)
+        {
+            throw new ArgumentException("--her-sheet and --save-dump are two sources of her; give one");
+        }
+
+        Saves.SheetFile = options.HerSheet;
+        Saves.DumpFile = options.SaveDump;
         return options.Command switch
         {
             "her" => Commands.Her(options),
@@ -196,6 +208,15 @@ internal sealed record Options
     /// <summary>sheet: the JSON file to write.</summary>
     public string? SheetFile { get; init; }
 
+    /// <summary>Every command: build her from this sheet file's save instead of the shard (<see cref="Saves"/>).</summary>
+    public string? HerSheet { get; init; }
+
+    /// <summary>Every command: read her from this shard backup instead of the shard (<see cref="Saves"/>).</summary>
+    public string? SaveDump { get; init; }
+
+    /// <summary>sheet: write the sheet, build her from it, and prove both her and a fight the same (<see cref="Sheet"/>).</summary>
+    public bool RoundTrip { get; init; }
+
     /// <summary>kills, sheet: quests to treat as held, separated by semicolons (<see cref="World.PortalQuests"/>).</summary>
     public string? Quests { get; init; }
 
@@ -258,6 +279,9 @@ internal sealed record Options
                 "--healed" => o with { Healed = true },
                 "--packs-reuse" => o with { PacksReuse = true },
                 "--sheet-file" => o with { SheetFile = Path.GetFullPath(Next()) },
+                "--her-sheet" => o with { HerSheet = Path.GetFullPath(Next()) },
+                "--save-dump" => o with { SaveDump = Path.GetFullPath(Next()) },
+                "--round-trip" => o with { RoundTrip = true },
                 "--build" => o with { Build = Path.GetFullPath(Next()) },
                 "--build-level" => o with { BuildLevel = Int() },
                 "--build-buffs" => o with { BuildBaseBuffs = Next() switch { "base" => true, "self" => false, var v => throw new ArgumentException($"--build-buffs takes self or base, not '{v}'") } },

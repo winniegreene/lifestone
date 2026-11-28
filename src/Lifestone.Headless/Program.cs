@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Credentials;
@@ -191,6 +192,25 @@ internal static class Program
 
 
         var console = new TextLogSink(error, options.LogLevel, environment.Time);
+
+        // The land graph (docs/wayfinding.md, "The land graph"), read before any leg plans, as the game reads it.
+        try
+        {
+            if (LandGraph.Given(CommandLineArgument.ParseAll(args)) is { } landGraph)
+            {
+                var path = Path.GetFullPath(landGraph);
+                using var file = File.Exists(path) ? File.OpenRead(path) : null;
+                var routes = LandGraph.Load(landGraph, file);
+                LandGraph.Supply(routes);
+                console.Info("headless", $"the land graph from '{landGraph}': tile version {routes.TileVersion}, {routes.Components} components");
+            }
+        }
+        catch (InvalidDataException e)
+        {
+            error.WriteLine("headless: " + e.Message);
+            return BadArgumentsExitCode;
+        }
+
         if (options.Workers is not null)
         {
             console.Warn("headless", "--workers has no effect in the headless host: it decodes the destination on the game thread (DataOnlyAttachments)");

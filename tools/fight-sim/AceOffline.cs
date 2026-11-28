@@ -98,27 +98,36 @@ internal static class AceOffline
         return session;
     }
 
-    /// <summary>Each character's shard rows as first read this process (<see cref="RestorePlayer"/>), by name as ACE matches it.</summary>
-    private static readonly Dictionary<string, (ACE.Database.Models.Shard.Biota Row, ACE.Database.Entity.PossessedBiotas Possessions, ACE.Database.Models.Shard.Character Character)> SavedRows = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Each character's saved rows as first read this process (<see cref="RestorePlayer"/>), by name as ACE matches it.</summary>
+    private static readonly Dictionary<string, Saves.Rows> SavedRows = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The rows <see cref="RestorePlayer"/> restored <paramref name="name"/> from, with the account name her session was given.</summary>
+    public static (Saves.Rows Rows, string AccountName) SavedRowsOf(string name) => (SavedRows[name], AccountNames[name]);
+
+    private static readonly Dictionary<string, string> AccountNames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Forgets the rows read so far, so the next restore reads the source in force again (<see cref="Saves"/>).</summary>
+    public static void ForgetSavedRows()
+    {
+        SavedRows.Clear();
+        AccountNames.Clear();
+    }
 
     /// <summary>
-    /// The character as the server last saved her (ACE saves a player every few minutes and at logout): her own row, her inventory and what she wields, read from the shard database with ACE's own reads (no SaveChanges
-    /// is ever called), and restored with the constructor a login uses (WorldManager.cs:157). Her enchantments are the saved registry: the spells on her at the save.
+    /// The character as the server last saved her (ACE saves a player every few minutes and at logout): her own row, her inventory and what she wields, read with ACE's own reads from the shard database
+    /// (no SaveChanges is ever called), or from a sheet file's save or a shard backup (<see cref="Saves"/>), and restored with the constructor a login uses (WorldManager.cs:157). Her enchantments are the
+    /// saved registry: the spells on her at the save.
     /// </summary>
     /// <param name="name">The character's name.</param>
     /// <remarks>
-    /// dungeon-fit: her rows are read from the shard once a process and kept; every later restore of her builds a new player from those same rows (ACE's constructor converts each row into new objects:
+    /// dungeon-fit: her rows are read once a process and kept; every later restore of her builds a new player from those same rows (ACE's constructor converts each row into new objects:
     /// BiotaConverter.ConvertToEntityBiota, WorldObjectFactory), so a character playing live, whom ACE saves every 300 s, is the same her for a whole run, and "restored afresh" means as she was at its start.
     /// </remarks>
     public static Player RestorePlayer(string name)
     {
         if (!SavedRows.TryGetValue(name, out var rows))
         {
-            var shard = new ShardDatabase();
-            var stub = shard.GetCharacterStubByName(name) ?? throw new ArgumentException($"no character named '{name}' in the shard database (deleted characters do not count)");
-            var character = shard.GetCharacter(stub.Id);
-            var row = shard.GetBiota(stub.Id, doNotAddToCache: true) ?? throw new ArgumentException($"the character '{name}' has no saved row");
-            rows = (row, shard.GetPossessedBiotasInParallel(stub.Id), character);
+            rows = Saves.Read(name);
             SavedRows[name] = rows;
         }
 
@@ -126,9 +135,11 @@ internal static class AceOffline
         var player = new Player(BiotaConverter.ConvertToEntityBiota(rows.Row), rows.Possessions.Inventory, rows.Possessions.WieldedItems, rows.Character, session);
 
         // A spell's component order, and so its gestures and cast time, is hashed from the account's name (SpellFormula.GetPlayerFormula reads Session.Account). The name goes from the account row ACE's constructor
-        // loaded into the muted session; it is never printed.
-        (typeof(Session).GetProperty(nameof(Session.Account)) ?? throw new InvalidOperationException("Session.Account is not in this ACE build")).SetValue(session, player.Account.AccountName);
-
+        // loaded into the muted session, or from the sheet that recorded it; it is never printed.
+        var account = rows.AccountName ?? player.Account?.AccountName
+            ?? throw new ArgumentException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{rows.Source}: her account (id {rows.Character.AccountId}) is not in the authentication database, and her casts' formulas need its name"));
+        AccountNames[name] = account;
+        (typeof(Session).GetProperty(nameof(Session.Account)) ?? throw new InvalidOperationException("Session.Account is not in this ACE build")).SetValue(session, account);
         // How she stands in a fight, stated: on the ground (not jumping: Player.IsJumping halves her defence), in magic combat mode with her caster out (Player_Combat.cs GetDefenseStanceMod is 1 in a combat mode;
         // SpellProjectile.GetAbsorbMod reads the mode for a caster's absorption). The physics object is the one entering the world makes; she is placed nowhere.
         player.InitPhysicsObj();

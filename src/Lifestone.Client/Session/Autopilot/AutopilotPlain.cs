@@ -564,6 +564,180 @@ public static partial class AutopilotPlain
     public static string QuestBeforeWalkOut(string quest, string ground, int opensAt) =>
         string.Create(CultureInfo.InvariantCulture, $"Doing {quest} before heading out to {Place(ground)}: it opens at level {opensAt}, her next, and already lets her in, so one walk out and back is saved.");
 
+    /// <summary>An ordered quest needs a skill she has not trained: she trains it from her unspent credits before setting out.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="quest">The quest's name.</param>
+    /// <param name="credits">The credits it costs.</param>
+    public static string TrainsSkillFor(string skill, string quest, int credits) =>
+        string.Create(CultureInfo.InvariantCulture, $"Training {skill} for {quest} ({credits} {(credits == 1 ? "credit" : "credits")}).");
+
+    /// <summary>An ordered quest needs a skill higher than hers: she raises it with her unspent experience before setting out.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="level">The level the quest asks.</param>
+    /// <param name="quest">The quest's name.</param>
+    public static string RaisesSkillFor(string skill, uint level, string quest) =>
+        string.Create(CultureInfo.InvariantCulture, $"Raising {skill} to {level} for {quest}.");
+
+    /// <summary>An ordered quest is refused: she has too few skill credits to train what it needs. Nothing was spent.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="needed">The credits it costs.</param>
+    /// <param name="has">The credits she has.</param>
+    public static string SkillCreditsShort(string skill, int needed, int has) =>
+        string.Create(CultureInfo.InvariantCulture, $"Needs {needed} skill credits for {skill}; she has {has}.");
+
+    /// <summary>An ordered quest is refused: her unspent experience cannot raise the skill it needs high enough. Nothing was spent.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="level">The level the quest asks.</param>
+    /// <param name="quest">The quest's name.</param>
+    /// <param name="cost">The experience the raise costs.</param>
+    /// <param name="has">Her unspent experience.</param>
+    public static string SkillExperienceShort(string skill, uint level, string quest, long cost, long has) =>
+        string.Create(CultureInfo.InvariantCulture, $"Raising {skill} to {level} for {quest} costs {cost:N0} experience; she has {has:N0} to spend.");
+
+    /// <summary>An ordered quest is refused: the skill it needs cannot be raised that high at all. Nothing was spent.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="level">The level the quest asks.</param>
+    /// <param name="quest">The quest's name.</param>
+    public static string SkillOutOfReach(string skill, uint level, string quest) =>
+        string.Create(CultureInfo.InvariantCulture, $"{skill} cannot be raised to {level} for {quest}.");
+
+    /// <summary>She picks a lock in her way, with what she has left to pick with.</summary>
+    /// <param name="what">The door or chest by name.</param>
+    /// <param name="usesLeft">The uses her lockpicks have left, read live.</param>
+    public static string PicksLock(string what, int usesLeft) =>
+        string.Create(CultureInfo.InvariantCulture, $"Picking the lock on the {what} ({usesLeft} lockpick {(usesLeft == 1 ? "use" : "uses")} left).");
+
+    /// <summary>She pulled a lever that opens a door for a short time: she goes through before it shuts.</summary>
+    /// <param name="door">The door by name.</param>
+    /// <param name="seconds">How long it stays open.</param>
+    public static string LeverOpensDoor(string door, int seconds) =>
+        string.Create(CultureInfo.InvariantCulture, $"Pulled the lever: the {door} stays open {seconds} seconds, going through now.");
+
+    /// <summary>A quest's reward is kept unworn: its spells need more Arcane Lore than she has, both read live.</summary>
+    /// <param name="item">The item's name.</param>
+    /// <param name="need">The Arcane Lore its spells need.</param>
+    /// <param name="lore">Her Arcane Lore now.</param>
+    public static string KeepsUntilLore(string item, int need, int lore) =>
+        string.Create(CultureInfo.InvariantCulture, $"Keeping {item} in her pack for now: its magic needs Arcane Lore {need}, and hers is {lore}. She puts it on once her lore gets there.");
+
+    /// <summary>A quest's chest holds a piece that would make her pack too heavy: she leaves it.</summary>
+    /// <param name="item">The piece's name.</param>
+    /// <param name="chest">The chest's name.</param>
+    public static string LeavesInChest(string item, string chest) => $"Left the {item} in the {chest}: it would make her pack too heavy.";
+
+    /// <summary>A trap on her walk hurt her, drained her mana or stripped her buffs: she stops to put it right before she goes on.</summary>
+    /// <param name="stop">The stop: heal, mana or rebuff.</param>
+    /// <param name="where">Where the walk goes.</param>
+    public static string TrapStop(string stop, string where) => stop switch
+    {
+        "heal" => $"A trap hurt her on the way {where}: healing to full before she goes on.",
+        "mana" => $"A trap drained her mana on the way {where}: waiting for it to come back before she goes on.",
+        _ => $"A trap stripped her spells on the way {where}: casting them again before she goes on.",
+    };
+
+    /// <summary>The chest a single key opens: what she will take from it, in order, before it shuts again.</summary>
+    /// <param name="chest">The chest's name.</param>
+    /// <param name="takes">The pieces she takes, in order.</param>
+    /// <param name="seconds">How long it stays open.</param>
+    public static string ChestTakes(string chest, IReadOnlyList<string> takes, int seconds) =>
+        string.Create(CultureInfo.InvariantCulture, $"Opening the {chest} with its one key: taking {string.Join(", ", takes)} in that order before it shuts in {seconds} seconds.");
+
+    /// <summary>The chest shut before she took a piece the quest needs, and no second key comes to her.</summary>
+    /// <param name="item">The piece left in it.</param>
+    /// <param name="chest">The chest's name.</param>
+    public static string ChestShutOn(string item, string chest) => $"The {chest} shut with {item} still in it, and she has no second key: she stops here.";
+
+    /// <summary>She lowers a skill one step at the Temple of Forgetfulness, with what it gives back, read live.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="from">Its class now ("specialized", "trained").</param>
+    /// <param name="to">Its class after.</param>
+    /// <param name="temple">The temple's name.</param>
+    /// <param name="credits">The skill credits it frees.</param>
+    /// <param name="experience">The experience it gives back.</param>
+    public static string DowngradesSkill(string skill, string from, string to, string temple, int credits, long experience) =>
+        string.Create(CultureInfo.InvariantCulture, $"Downgrading {skill} from {from} to {to} at {temple} (frees {credits} skill {(credits == 1 ? "credit" : "credits")}; {experience:N0} experience back).");
+
+    /// <summary>The downgrade is done, with what came back.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="now">Its class now.</param>
+    /// <param name="credits">The credits freed.</param>
+    /// <param name="experience">The experience back.</param>
+    public static string SkillDowngraded(string skill, string now, int credits, long experience) =>
+        string.Create(CultureInfo.InvariantCulture, $"{skill} is {now} now: {credits} skill {(credits == 1 ? "credit" : "credits")} and {experience:N0} experience back.");
+
+    /// <summary>A downgrade refused: the skill is not trained.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string SkillNotTrained(string skill) => $"{skill} is not trained.";
+
+    /// <summary>A downgrade refused: the game keeps the skill trained.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string CannotUntrain(string skill) => $"{skill} can't be untrained.";
+
+    /// <summary>A downgrade refused: an augmentation holds the skill specialized.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string SpecialisedByAugmentation(string skill) => $"{skill} is specialized by an augmentation and can't be lowered.";
+
+    /// <summary>A downgrade refused: a quest she may still do needs the skill.</summary>
+    /// <param name="skill">The skill's name.</param>
+    /// <param name="quest">The quest's name.</param>
+    public static string SkillStillNeeded(string skill, string quest) => $"{skill} is still needed for {quest}.";
+
+    /// <summary>A downgrade refused: she wears an item that needs the skill.</summary>
+    /// <param name="item">The item's name.</param>
+    /// <param name="skill">The skill's name.</param>
+    public static string WieldsItemNeeding(string item, string skill) => $"She wields the {item}, which needs {skill}.";
+
+    /// <summary>A downgrade refused by the game: something she wields needs the skill.</summary>
+    /// <param name="skill">The skill's name.</param>
+    public static string WieldsSomethingNeeding(string skill) => $"She wields something that needs {skill}.";
+
+    /// <summary>A trip refused: no way there is known.</summary>
+    /// <param name="place">The place's name.</param>
+    public static string NoWayTo(string place) => $"No known way to {place}.";
+
+    /// <summary>A warden of the temple has no gem for her yet, in his own words.</summary>
+    /// <param name="warden">The warden's name.</param>
+    /// <param name="line">His line.</param>
+    public static string WardenWaits(string warden, string line) => $"The {warden} has no gem for her yet: \"{line}\"";
+
+    /// <summary>She buys the herbs the temple's Guardian may ask for, with the count and the cost read live.</summary>
+    /// <param name="count">The herbs she lacks.</param>
+    /// <param name="vendor">The vendor's name.</param>
+    /// <param name="cost">What they cost, in pyreals.</param>
+    /// <param name="guardian">The Guardian's name.</param>
+    public static string BuysHerbs(int count, string vendor, long cost, string guardian) =>
+        string.Create(CultureInfo.InvariantCulture, $"Buying {count} {(count == 1 ? "herb" : "herbs")} from {vendor} for {cost:N0} pyreals: the {guardian} asks for one of them.");
+
+    /// <summary>A downgrade refused: her coin and notes do not pay for the herbs.</summary>
+    /// <param name="count">The herbs she lacks.</param>
+    /// <param name="cost">What they cost.</param>
+    /// <param name="purse">Her coin and trade notes.</param>
+    public static string HerbsCostMore(int count, long cost, long purse) =>
+        string.Create(CultureInfo.InvariantCulture, $"Not enough money for the Guardian's herbs: {count} cost {cost:N0} pyreals, and she has {purse:N0}.");
+
+    /// <summary>A downgrade refused: no way is known to the vendor of the herbs.</summary>
+    /// <param name="vendor">The vendor's name.</param>
+    public static string NoWayToHerbs(string vendor) => $"No known way to {vendor}, who sells the Guardian's herbs.";
+
+    /// <summary>The temple's Guardian turned her away, in his own words.</summary>
+    /// <param name="guardian">The Guardian's name.</param>
+    /// <param name="line">His line.</param>
+    public static string GuardianRefuses(string guardian, string line) => $"The {guardian} turned her away: \"{line}\"";
+
+    /// <summary>The temple's Guardian named his herb: she gives it to him.</summary>
+    /// <param name="guardian">The Guardian's name.</param>
+    /// <param name="herb">The herb's name.</param>
+    public static string GuardianAsks(string guardian, string herb) => $"The {guardian} asks for {herb}: giving it to him.";
+
+    /// <summary>She is inside the temple, on her way to the wardens.</summary>
+    /// <param name="temple">The temple's name.</param>
+    /// <param name="portal">The portal to the wardens' rooms.</param>
+    public static string InsideTemple(string temple, string portal) => $"Inside {temple}: going down to the {portal}.";
+
+    /// <summary>A quest part with a time limit ran past it: she stops the quest.</summary>
+    /// <param name="quest">The quest's name.</param>
+    public static string OutOfTime(string quest) => $"Ran out of time on {quest}: stopping it.";
+
     /// <summary>After shopping, a job that starts in town is due: she does it before heading back out.</summary>
     /// <param name="what">The job in a player's words.</param>
     public static string StaysInTownFor(string what) => $"Staying in town after shopping: {what} starts here, so she does it before heading back out.";

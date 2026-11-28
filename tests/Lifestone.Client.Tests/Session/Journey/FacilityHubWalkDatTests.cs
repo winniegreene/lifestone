@@ -111,7 +111,7 @@ public sealed class FacilityHubWalkDatTests(DatSetFixture fixture, ITestOutputHe
         {
             // M6 villa: TODO(villa-blackmire-portal-ground) was pinned here as failing. Merged onto m6/14 (the climber's walker), the body run arrived: the front leg clean (101.5 m, no rung), the seek leg's last 7.9 m with
             // 2 rungs of the stuck ladder and no wall frame. m6-holding-walk (docs/session.md section 192.2): a walk inside one room that fails the room's floor test is planned round, not straight, and the seek leg is
-            // clean too (3.0 m, 1.9 s, no rung), as is the hop theory's walk (TownNetworkWalkDatTests.Known lost its row). The Stinging cave's route keeps TODO(villa-stinging-cave-walk) (VillaFacts).
+            // clean too (3.0 m, 1.9 s, no rung), as is the hop theory's walk (TownNetworkWalkDatTests.Known lost its row). The Stinging cave's own walk reaches too (TownNetworkWalkDatTests.Villa).
             // Pinned as it stands: a change in either number is a finding.
             Assert.True(end.Arrived, end.Line);
             Assert.Equal(0, end.Rungs);

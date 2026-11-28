@@ -1137,7 +1137,7 @@ public static class AutoGround
     /// <param name="quests">The quest flags she holds.</param>
     /// <param name="proven">The portals that are already edges of the travel file (their guids). Null: none.</param>
     /// <param name="known">The travel file, whose routes to the entry portal are taken when the short search finds no chain, and whose places tell a hub from another dungeon. Null: no route is looked for, and no walk is a crossing.</param>
-    /// <param name="surface">True for a landblock whose dat record holds a building (<c>LandblockStatics.Buildings</c>): its indoor cells are a building's, in the surface's frame, though no portal stands outdoors there. Null: only a landblock with a portal or a portal's destination outdoors is surface.</param>
+    /// <param name="surface">True for an indoor cell joined to a building's door (<see cref="BuildingCells"/>): a building's, in the surface's frame; a dungeon's cell is not, even on a landblock with a building or an outdoor portal. Null: every cell of a landblock with a portal or a portal's destination outdoors is surface.</param>
     /// <param name="refusedWalks">The walks the walk proof refused, each from a portal's drop (its guid; 0 for the start) to a portal (its guid): no chain takes one. Null: none.</param>
     /// <param name="crossing">Judges a walk through another dungeon (the hop, its <see cref="AutoHop.Crossing"/> with the landblock and metres): the map's walk by the ranking's rules, or why it is not judged. Null: every crossing is unjudged.</param>
     /// <param name="reachesOutside">True for an indoor cell whose rooms, joined by their portals, reach a way out a standing human fits through: a building's, or a cave mouth's. An indoor cell for which it is false is a dungeon's own room, though it stand in a
@@ -1155,7 +1155,8 @@ public static class AutoGround
             return new AutoRoute([], $"TODO(auto-ground-way-in): no placed portal's destination is {Hex(arrival)}", shut);
         }
 
-        // A landblock with a portal or an arrival in an outdoor cell is a piece of the surface, and so is one whose dat record holds a building: an indoor cell there is a building's, placed in the landblock's own frame, so the straight line to it is a walk's hint.
+        // With the dats' rule an indoor cell is on the surface when it is a building's (placed in the landblock's own frame, so the straight line to it is a walk's hint), and a dungeon's cell is not, whatever else its landblock holds.
+        // Without it, a landblock with a portal or an arrival in an outdoor cell is a piece of the surface, every cell of it.
         var outdoors = portals.Where(p => Outdoor(p.Cell)).Select(p => p.Cell >> 16).Concat(portals.Where(p => Outdoor(p.Destination)).Select(p => p.Destination >> 16)).ToHashSet();
         var built = new Dictionary<uint, bool>();
         bool OnSurface(uint cell)
@@ -1170,19 +1171,14 @@ public static class AutoGround
                 return false; // a dungeon's own room in a surface landblock: reached through the dungeon, never on foot from the land
             }
 
-            if (outdoors.Contains(cell >> 16))
-            {
-                return true;
-            }
-
             if (surface is null)
             {
-                return false;
+                return outdoors.Contains(cell >> 16);
             }
 
-            if (!built.TryGetValue(cell >> 16, out var has))
+            if (!built.TryGetValue(cell, out var has))
             {
-                built[cell >> 16] = has = surface(cell >> 16);
+                built[cell] = has = surface(cell);
             }
 
             return has;
@@ -1198,7 +1194,8 @@ public static class AutoGround
                 return metres <= cap ? (metres, false, false) : null;
             }
 
-            return fromCell >> 16 == to.Cell >> 16 ? (Vector3.Distance(from, to.Point), true, known is not null && known.PlaceAt((ushort)(fromCell >> 16)) is null) : null;
+            // A place's goal (WayTo) is where the walk ends, not a way through another dungeon: the walk to it inside its own dungeon is no crossing, whatever the travel file holds.
+            return fromCell >> 16 == to.Cell >> 16 ? (Vector3.Distance(from, to.Point), true, to.Guid != PlaceGoal && known is not null && known.PlaceAt((ushort)(fromCell >> 16)) is null) : null;
         }
 
         // The crossings judged so far, by the walk's two guids, and the ones she is not judged to survive: no chain takes those.
@@ -1353,6 +1350,34 @@ public static class AutoGround
         return new AutoRoute([], known is null
             ? refusal
             : $"{refusal}; and no route of {TravelRoutes.FileName} that her level passes runs to an entry portal she passes ({tried}). TODO(auto-ground-way-in-tie): a route of the file with no leg, the recall to a tie she holds, names no portal, so it is matched to no dungeon, and no walk proves that the tie can be made", shut);
+    }
+
+    /// <summary>The guid <see cref="WayTo"/> gives the goal it walks to: no placed object has it.</summary>
+    public const uint PlaceGoal = 0xFFFFFFFF;
+
+    /// <summary>
+    /// The way to a point that no portal puts her at (a quest's place, docs/session.md section 217.8): <see cref="WayIn"/> to a goal of guid <see cref="PlaceGoal"/> standing at the point, so the chain's last hop is the walk from
+    /// the last portal's drop to it. The walk to the goal follows the way-in's rules for a walk between two portals, except that it may end inside a dungeon that is no place of <paramref name="known"/>.
+    /// </summary>
+    /// <param name="portals">Every placed portal with its gates (<c>MapWorld.Portals</c>).</param>
+    /// <param name="startCell">Where she starts.</param>
+    /// <param name="startPoint">Its point.</param>
+    /// <param name="goalCell">The goal's cell.</param>
+    /// <param name="goalPoint">The goal's point.</param>
+    /// <param name="name">What the goal is, for the lines.</param>
+    /// <param name="level">Her level.</param>
+    /// <param name="quests">The quest flags she holds.</param>
+    /// <param name="proven">The portals that are already edges of the travel file. Null: none.</param>
+    /// <param name="known">The travel file. Null: none.</param>
+    /// <param name="surface">As <see cref="WayIn"/>'s.</param>
+    /// <param name="refusedWalks">As <see cref="WayIn"/>'s.</param>
+    public static AutoRoute WayTo(IReadOnlyList<MapPortal> portals, uint startCell, Vector3 startPoint, uint goalCell, Vector3 goalPoint, string name, int level, IReadOnlySet<string> quests, IReadOnlySet<uint>? proven = null,
+        TravelRoutes? known = null, Func<uint, bool>? surface = null, IReadOnlySet<(uint From, uint To)>? refusedWalks = null)
+    {
+        ArgumentNullException.ThrowIfNull(portals);
+        var goal = new MapPortal(PlaceGoal, 0, name, goalCell, goalPoint, PlaceGoal, goalPoint, null, null, null);
+        var route = WayIn([.. portals, goal], startCell, startPoint, PlaceGoal, level, quests, proven, known, surface, refusedWalks);
+        return route.Refusal is { } refusal ? route with { Refusal = refusal.Replace(Hex(PlaceGoal), $"{Hex(goalCell)} ({name})", StringComparison.Ordinal) } : route;
     }
 
     /// <summary>

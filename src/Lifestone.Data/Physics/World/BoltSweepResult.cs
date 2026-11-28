@@ -18,4 +18,5 @@ public enum BoltLine
 /// <summary>A bolt's sweep: the answer and where it ended.</summary>
 /// <param name="Line">The answer.</param>
 /// <param name="Reached">Where the sphere ended (the start when nothing was swept).</param>
-public readonly record struct BoltSweepResult(BoltLine Line, CellFrame Reached);
+/// <param name="StartInNoCell">True when the start lies indoors in no cell its cell sees, so nothing was swept and the line is blocked (<see cref="PhysicsWorld.SweepBolt"/>).</param>
+public readonly record struct BoltSweepResult(BoltLine Line, CellFrame Reached, bool StartInNoCell = false);

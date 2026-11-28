@@ -45,6 +45,11 @@ public sealed class QuestFileException : Exception
 /// <c>wait_reply</c> (a task on its timer: the station stops <c>talk:on-timer</c>), refused on the other kinds. Optional (item 8): a combine's or an apply's <c>count</c> (the repeats), <c>fail_item</c> (<c>{wcid, name}</c>, never null when present) and
 /// <c>fail_reply</c> (the recipe row's whole fail line), the last two refused on the other kinds; an apply needs <c>fail_reply</c>, and a <c>fail_item</c> needs it too (the field rules are on <see cref="QuestStep"/>). Optional (item 8, D118): the quest's <c>ladder</c> <c>{from_level, before_level, once}</c> (<see cref="QuestLadder"/>: all three required, <c>before_level</c> above <c>from_level</c>), null when absent. Optional: the quest's <c>hunt</c> <c>{landblock, hold_before_step, idle_seconds, source}</c> (<see cref="QuestHunt"/>: a hold needs the
 /// quest's <c>ladder</c> and <c>experience</c> and its <c>idle_seconds</c>; no hold, no <c>idle_seconds</c>), null when absent. M6 0's optional <c>carry</c> and M6 2's <c>returns</c> stay.
+/// Optional: the quest's <c>needs_skill</c> <c>{skill, at_least, source}</c> (<see cref="QuestSkillNeed"/>) and <c>timed_part</c> <c>{from_step, to_step, seconds, source}</c> (<see cref="QuestTimedPart"/>); a use step's <c>opens</c>
+/// <c>{door, seconds, source}</c> (<see cref="QuestOpens"/>; never on the last step). The <c>unlock</c> kind needs its target by wcid and names no item. A thing's optional <c>guid</c> (<c>"0x701F50E4"</c>, beside its wcid) is
+/// the placed object's landblock_instance guid, which ACE keeps as its world guid (<c>WorldObjectFactory.CreateNewWorldObjects</c>): the step acts on that object, never on the nearest of its class.
+/// Optional: the done's <c>reward_line</c> (true or false; true needs a fixed <c>experience</c>, <see cref="QuestDone.RewardLine"/>), a done reply's <see cref="QuestDone.Her"/>, and the quest's <c>route</c>, the route
+/// check's leg list, kept as data.
 /// </remarks>
 public static class QuestCatalog
 {
@@ -120,6 +125,16 @@ public static class QuestCatalog
         if (quests.Count == 0)
         {
             throw new InvalidOperationException($"no quest file is embedded (resource prefix {ResourcePrefix}; Lifestone.Client.csproj)");
+        }
+
+        foreach (var downgrade in DowngradeSkills.Quests)
+        {
+            if (quests.Any(q => q.Key == downgrade.Key))
+            {
+                throw new InvalidOperationException($"the quest file {downgrade.Key}.json takes a key the downgrade template makes (DowngradeSkills)");
+            }
+
+            quests.Add(downgrade); // one on-demand quest per skill, from the template over downgrade-skills.json
         }
 
         return quests.AsReadOnly();
@@ -252,7 +267,7 @@ public static class QuestCatalog
             var i = 0;
             foreach (var s in stepsElement.EnumerateArray())
             {
-                steps.Add(Step(new Section(this, s, $"$.steps[{i}]"), i));
+                steps.Add(Step(new Section(this, s, $"$.steps[{i}]"), i, stepsElement.GetArrayLength()));
                 i++;
             }
 
@@ -265,19 +280,23 @@ public static class QuestCatalog
             _ = q.TakeOptional("armour"); // M6 item 14: the chest's armour set worn in place of the robe, read as data by ArmourSet (Mage/ArmourSet.cs), not part of the quest's shape
             _ = q.TakeOptional("armour_plate_off"); // M6 item 14: the plate set, off by the owner's order: kept as data (ArmourSet.OfKey), read by nothing as the armour form
             _ = q.TakeOptional("leather"); // M6 item 14: the leather set bought in the giver's town and worn in the robe's place, read as data by LeatherSet (Mage/LeatherSet.cs)
+            _ = q.TakeOptional("route"); // the route check's leg list, read by the world walk's spots --route (docs/dungeon-fit.md, "Routes"); QuestRouteFileTests holds it to the steps
             var level = Level(q.TakeOptional("level"));
             var experience = Experience(q.TakeOptional("experience"));
             var ladder = Ladder(q.TakeOptional("ladder"));
             var hunt = Hunt(q.TakeOptional("hunt"), steps.Count, ladder, experience);
+            var needsSkill = NeedsSkill(q.TakeOptional("needs_skill"));
+            var timedPart = TimedPart(q.TakeOptional("timed_part"), steps.Count);
             q.End();
+            Require(!done.RewardLine || experience is { Kind: QuestExperienceKind.Fixed }, "$.done.reward_line", "is true with no fixed experience: the reward line is read against the file's fixed amount");
             return new Quest
             {
                 Key = key, Name = name, Giver = giver, Start = start, Steps = steps.AsReadOnly(), Done = done, TimerSeconds = timer, Sources = sources, Carry = carry,
-                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt,
+                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart,
             };
         }
 
-        private QuestStep Step(Section s, int index)
+        private QuestStep Step(Section s, int index, int stepsTotal)
         {
             var word = s.Text("kind");
             var kind = QuestStepKinds.Parse(word)
@@ -313,6 +332,10 @@ public static class QuestCatalog
             var carriers = Carriers(s.TakeOptional("carriers"), s.Path + ".carriers"); // M6 14 want loot: the creatures whose create list can hold the hunted item, each with its row's shade
             var killRate = KillRate(s.TakeOptional("kill_rate"), s.Path + ".kill_rate");
             var way = Way(s, kind, place);
+            var opens = Opens(s.TakeOptional("opens"), s.Path + ".opens", todo);
+            var chest = Chest(s.TakeOptional("chest"), s.Path + ".chest");
+            var burden = s.TakeOptional("burden") is { } burdenElement ? (burdenElement.ValueKind == JsonValueKind.Number && burdenElement.TryGetInt32(out var b) && b >= 0 ? b : throw Fail(s.Path + ".burden", "is not a burden (a whole number, 0 or more)")) : (int?)null;
+            var traps = Traps(s.TakeOptional("traps"), s.Path + ".traps");
             s.End();
 
             // Item 5 (Q1): the new fields only on the kinds that use them (the contract between the slices, cache/m6/5/notes.md).
@@ -328,6 +351,10 @@ public static class QuestCatalog
             Unused(recipeDifficulty, kind is QuestStepKind.Combine or QuestStepKind.Apply, word, s.Path + ".difficulty", "difficulty", "combine and apply");
             Unused(carriers, kind is QuestStepKind.HuntUntil, word, s.Path + ".carriers", "carriers", "hunt-until");
             Unused(killRate, kind is QuestStepKind.HuntUntil, word, s.Path + ".kill_rate", "kill_rate", "hunt-until");
+            Unused(opens, kind is QuestStepKind.Use, word, s.Path + ".opens", "opens", "use");
+            Unused(chest, kind is QuestStepKind.Use && item is not null, word, s.Path + ".chest", "chest", "a use with a key");
+            Unused(burden, kind is QuestStepKind.PickUp && target is not null, word, s.Path + ".burden", "burden", "a pick-up from a container");
+            Unused(traps, kind is QuestStepKind.Go or QuestStepKind.Unlock, word, s.Path + ".traps", "traps", "go and unlock");
             Require(killRate is null || (carriers is not null && carriers.Exists(c => c.Wcid == killRate.Wcid)), s.Path + ".kill_rate.wcid", "names no carrier of the step: the rate is of a creature whose create list gives the item");
             Require((recipeSkill is null) == (recipeDifficulty is null), s.Path + ".skill", "and difficulty come together: a recipe with a roll names both (RecipeManager.HasDifficulty), one with none names neither");
 
@@ -344,7 +371,8 @@ public static class QuestCatalog
                     break;
                 case QuestStepKind.Use:
                     Require(target is not null, s.Path + ".target", "is null: a use step needs the object used");
-                    Require(!expect.IsEmpty || place is not null || todo is not null, s.Path + ".expect", "is empty: a use step needs a check (a reply, stamp, item or arrival place), or a todo naming why not");
+                    Require(!expect.IsEmpty || place is not null || opens is not null || todo is not null, s.Path + ".expect", "is empty: a use step needs a check (a reply, stamp, item, arrival place or the door it opens), or a todo naming why not");
+                    Require(opens is null || index + 1 < stepsTotal, s.Path + ".opens", "is on the last step: the step after a lever goes through its door");
                     break;
                 case QuestStepKind.Give:
                     Require(target is not null, s.Path + ".target", "is null: a give step needs the NPC");
@@ -393,6 +421,11 @@ public static class QuestCatalog
                     Forbid(target, s.Path + ".target", "a wear step acts on no object");
                     Forbid(place, s.Path + ".place", "a wear step has no place");
                     break;
+                case QuestStepKind.Unlock:
+                    Require(target is not null && target.Wcid is not null, s.Path + ".target", "is null: an unlock step needs the door or chest by wcid");
+                    Forbid(item, s.Path + ".item", "an unlock step names no pick: she uses the best she holds (lockpicks.json)");
+                    Forbid(expect.Item, s.Path + ".expect.item", "an unlock step's check is the lock, not an item");
+                    break;
                 case QuestStepKind.Combine:
                 case QuestStepKind.Apply:
                     Require(item is not null, s.Path + ".item", $"is null: a {word} step needs the source item");
@@ -411,7 +444,7 @@ public static class QuestCatalog
             return new QuestStep
             {
                 Index = index, Kind = kind, What = what, Place = place, Target = target, Item = item, Expect = expect, Source = source, Todo = todo,
-                Way = way, Count = count, Ground = ground, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
+                Way = way, Opens = opens, Chest = chest, Burden = burden, Traps = traps, Count = count, Ground = ground, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
                 RecipeSkill = (uint?)recipeSkill, RecipeDifficulty = (uint?)recipeDifficulty, Carriers = carriers, KillRate = killRate,
             };
         }
@@ -437,6 +470,132 @@ public static class QuestCatalog
             Require(way.Count >= 2 && place is not null && way[^1].Cell == place.Cell && way[^1].Point == place.Point && way.All(w => w.Point is not null), path, "needs at least two points with a point each, the last the step's place");
             return way;
         }
+
+        /// <summary>A use step's <c>opens</c>: <c>{"door": {wcid, name}, "seconds", "source"}</c>, the seconds above 0.</summary>
+        private QuestChest? Chest(JsonElement? e, string path)
+        {
+            if (e is not { } element)
+            {
+                return null;
+            }
+
+            var section = new Section(this, element, path);
+            var seconds = Seconds(section.Take("reset_seconds"), path + ".reset_seconds");
+            var source = section.Text("source");
+            section.End();
+            return new QuestChest(seconds, source);
+        }
+
+        private List<QuestTrap>? Traps(JsonElement? e, string path)
+        {
+            if (e is not { } element)
+            {
+                return null;
+            }
+
+            if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() == 0)
+            {
+                throw Fail(path, "is not a list of trap plates (at least one)");
+            }
+
+            var traps = new List<QuestTrap>();
+            var i = 0;
+            foreach (var t in element.EnumerateArray())
+            {
+                var at = $"{path}[{i++}]";
+                var section = new Section(this, t, at);
+                var plateText = section.Text("plate");
+                if (!plateText.StartsWith("0x", StringComparison.Ordinal) || plateText.Length != 10 || !uint.TryParse(plateText.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var plate))
+                {
+                    throw Fail(at + ".plate", $"is '{plateText}', not a plate's guid (0xXXXXXXXX)");
+                }
+
+                var name = section.Text("name");
+                var stopText = section.Text("stop");
+                var stop = stopText switch
+                {
+                    "heal" => QuestTrapStop.Heal,
+                    "mana" => QuestTrapStop.Mana,
+                    "rebuff" => QuestTrapStop.Rebuff,
+                    _ => throw Fail(at + ".stop", $"is '{stopText}', not heal, mana or rebuff"),
+                };
+                var seconds = section.TakeOptional("seconds") is { } se ? Seconds(se, at + ".seconds") : 0;
+                var source = section.Text("source");
+                section.End();
+                traps.Add(new QuestTrap(plate, name, stop, seconds, source));
+            }
+
+            return traps;
+        }
+
+        private QuestOpens? Opens(JsonElement? e, string path, string? todo)
+        {
+            if (e is not { } element)
+            {
+                return null;
+            }
+
+            var section = new Section(this, element, path);
+            var door = ThingOf(section.Object("door"), todo);
+            var seconds = Seconds(section.Take("seconds"), path + ".seconds");
+            var source = section.Text("source");
+            section.End();
+            return new QuestOpens(door, seconds, source);
+        }
+
+        /// <summary>The quest's <c>needs_skill</c>: <c>{"skill", "at_least", "source"}</c>, the skill by its name (ids 1 to 54, the examine panel's names) and the base level above 0.</summary>
+        private QuestSkillNeed? NeedsSkill(JsonElement? e)
+        {
+            if (e is not { } element)
+            {
+                return null;
+            }
+
+            var section = new Section(this, element, "$.needs_skill");
+            var name = section.Text("skill");
+            var atLeast = Count(section.Take("at_least"), "$.needs_skill.at_least")!.Value;
+            var source = section.Text("source");
+            section.End();
+            for (var id = 1; id < 55; id++)
+            {
+                if (string.Equals(RetailUi.Panels.GameExaminePanel.SkillName(id), name, StringComparison.Ordinal))
+                {
+                    return new QuestSkillNeed((uint)id, name, (uint)atLeast, source);
+                }
+            }
+
+            throw Fail("$.needs_skill.skill", $"is '{name}', not a skill's name (as the character panel writes it: Lockpick, Alchemy, ...)");
+        }
+
+        /// <summary>The quest's <c>timed_part</c>: <c>{"from_step", "to_step", "seconds", "source"}</c>, two step indexes in order and the seconds above 0.</summary>
+        private QuestTimedPart? TimedPart(JsonElement? e, int stepCount)
+        {
+            if (e is not { } element)
+            {
+                return null;
+            }
+
+            var section = new Section(this, element, "$.timed_part");
+            var fromElement = section.Take("from_step");
+            var toElement = section.Take("to_step");
+            var seconds = Seconds(section.Take("seconds"), "$.timed_part.seconds");
+            var source = section.Text("source");
+            section.End();
+            if (fromElement.ValueKind != JsonValueKind.Number || !fromElement.TryGetInt32(out var from) || from < 0 || from >= stepCount)
+            {
+                throw Fail("$.timed_part.from_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index of the file (0 to {stepCount - 1})"));
+            }
+
+            if (toElement.ValueKind != JsonValueKind.Number || !toElement.TryGetInt32(out var to) || to < from || to >= stepCount)
+            {
+                throw Fail("$.timed_part.to_step", string.Create(CultureInfo.InvariantCulture, $"is not a step index from {from} (the from_step) to {stepCount - 1}"));
+            }
+
+            return new QuestTimedPart(from, to, seconds, source);
+        }
+
+        private double Seconds(JsonElement e, string path) =>
+            e.ValueKind == JsonValueKind.Number && double.IsFinite(e.GetDouble()) && e.GetDouble() > 0 ? e.GetDouble() : throw Fail(path, "is not a number of seconds above 0");
 
         private void Unused(object? value, bool used, string word, string path, string field, string users)
         {
@@ -797,8 +956,20 @@ public static class QuestCatalog
             }
 
             var label = section.Text("name");
+            uint? guid = null;
+            if (section.TakeOptional("guid") is { } guidElement)
+            {
+                var text = guidElement.ValueKind == JsonValueKind.String ? guidElement.GetString()! : string.Empty;
+                if (!text.StartsWith("0x", StringComparison.Ordinal) || text.Length != 10 || !uint.TryParse(text.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var g) || g == 0 || wcid is null)
+                {
+                    throw Fail($"{section.Path}.guid", $"is '{text}', not a placed object's guid (0xXXXXXXXX) beside a weenie class id");
+                }
+
+                guid = g;
+            }
+
             section.End();
-            return new QuestThing(wcid, label);
+            return new QuestThing(wcid, label) { Guid = guid };
         }
 
         private QuestPlace Place(Section p)
@@ -843,13 +1014,16 @@ public static class QuestCatalog
             var stamp = d.OptionalText("stamp");
             var reply = d.OptionalText("reply");
             var item = Thing(d, "item", nullable: true, todo: null);
+            var rewardLine = d.TakeOptional("reward_line") is { } rewardElement
+                ? rewardElement.ValueKind is JsonValueKind.True or JsonValueKind.False ? rewardElement.GetBoolean() : throw Fail(d.Path + ".reward_line", $"is {rewardElement.ValueKind}, not true or false")
+                : false;
             d.End();
             if (stamp is null && reply is null && item is null)
             {
                 throw Fail(d.Path, "names no stamp, reply or item: a quest needs a done condition");
             }
 
-            return new QuestDone(stamp, reply, item);
+            return new QuestDone(stamp, reply, item) { RewardLine = rewardLine };
         }
 
         private QuestCarry? Carry(JsonElement? e)

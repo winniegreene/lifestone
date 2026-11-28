@@ -62,7 +62,15 @@ internal sealed class LaneStairs
     /// <param name="sill">The portal's centre on its sill.</param>
     /// <param name="outward">The way out of the door.</param>
     public (IReadOnlyList<Vector3> Points, IReadOnlyList<int> Nodes)? Find(Vector3 sill, Vector2 outward) =>
-        Search(sill, outward) is { Count: >= 3 } path ? Lane(path) : null;
+        Search(sill, outward, fromSill: false) is { Count: >= 3 } path ? Lane(path) : null;
+
+    /// <summary>
+    /// The walk from a body standing on the shell at <paramref name="start"/> down to the ground, as <see cref="Find"/>'s (the outer end on the ground first, the point after the start last), or null when the body does not stand on
+    /// the shell there or no floor leads down: a drop on a deck no door opens onto (the Aerlinthe landing, building 0x01000F67 at 0xBAE8, its deck 2 m over the land, which its north side ramps down to).
+    /// </summary>
+    /// <param name="start">Where the body stands.</param>
+    public (IReadOnlyList<Vector3> Points, IReadOnlyList<int> Nodes)? FindFrom(Vector3 start) =>
+        Search(start, Vector2.UnitX, fromSill: true) is { Count: >= 3 } path ? Lane(path) : null;
 
     private void Gather(PhysBuilding building)
     {
@@ -128,14 +136,14 @@ internal sealed class LaneStairs
         }
     }
 
-    /// <summary>The shortest walk from just past the sill to the terrain, the sill first, or null.</summary>
-    private List<Vector3>? Search(Vector3 sill, Vector2 outward)
+    /// <summary>The shortest walk from just past the sill (with <paramref name="fromSill"/>, from the sill itself) to the terrain, the sill first, or null.</summary>
+    private List<Vector3>? Search(Vector3 sill, Vector2 outward, bool fromSill)
     {
         var origin = new Vector2(sill.X, sill.Y);
         var seed = Vector2.Zero;
         var height = float.NaN;
-        var run = (int)MathF.Round(_o.LaneLength / Sample);
-        for (var k = 1; k <= run && float.IsNaN(height); k++)
+        var run = fromSill ? 0 : (int)MathF.Round(_o.LaneLength / Sample);
+        for (var k = fromSill ? 0 : 1; k <= run && float.IsNaN(height); k++)
         {
             var point = origin + (outward * (k * Sample));
             if (FloorAt(point, sill.Z) is { Ground: false } floor && Stands(point, floor.Z))

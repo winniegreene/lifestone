@@ -35,7 +35,8 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// <remarks>
 /// Test data, read-only from the pinned world database (ACE-World-Database-v0.9.296, <c>landblock_instance</c>): the hall's doors, both wcid 412 (Setup 0x020019FF, UseRadius 2), the front door 0x7A9B4009 at
 /// (148.525, 131.611, 66) turned (w -0.924213, z 0.381878) and the east door 0x7A9B400A at (159.73, 133.93, 66) turned (w 0.381878, z 0.924213). The starts are the live ones: the stall at (159.2, 133.4, 66.005) with the
-/// live heading, and live check 2's start after Monyra, (155.42, 134.31, 66.01).
+/// live heading, and a start 2.4 m east of live check 2's start after Monyra (155.42, 134.31, 66.01), at (157.8, 133.8, 66.01). From live check 2's own start the leg now plans out by the front door: the land's walkable
+/// slope south-west of it is climbed (<c>NavMap.StepRule</c>), and that walk arrives (the D141 run from there used the front door and reached the Scrivener). The east door's rules are proved from the start nearer it.
 /// </remarks>
 [Trait("Tier", "Exhaustive")]
 public sealed class CindrueHallExitDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
@@ -53,7 +54,7 @@ public sealed class CindrueHallExitDatTests(DatSetFixture fixture, ITestOutputHe
     private static readonly Quaternion EastDoorTurn = new(0f, 0f, 0.924213f, 0.381878f);
     private static readonly Vector3 LiveStall = new(159.2f, 133.4f, 66.005f);
     private static readonly Quaternion LiveHeading = new(0f, 0f, -0.3922f, 0.9199f);
-    private static readonly Vector3 AfterMonyra = new(155.42f, 134.31f, 66.01f);
+    private static readonly Vector3 AfterMonyra = new(157.8f, 133.8f, 66.01f);
 
     private DatSet Dats => fixture.Dats;
 
@@ -75,7 +76,7 @@ public sealed class CindrueHallExitDatTests(DatSetFixture fixture, ITestOutputHe
     }
 
     /// <summary>
-    /// From live check 2's start after Monyra the route runs 5.6 m to the doorway; along the route the old stop (1.3 m before the crossing) lies within half a metre of the doorway in a straight line, in the panel's
+    /// From the start east of live check 2's (the remarks) the route runs to the doorway; along the route the old stop (1.3 m before the crossing) lies within half a metre of the doorway in a straight line, in the panel's
     /// contact; the new stop stands 1.3 m from it in a straight line (<c>stop_rule=straight</c>). The body stops there, Uses the door without a stall, and walks out to the Scrivener.
     /// </summary>
     [RequiresDatsFact]

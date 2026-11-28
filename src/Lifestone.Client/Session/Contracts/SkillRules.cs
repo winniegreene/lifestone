@@ -74,6 +74,20 @@ public static class SkillRules
     }
 
     /// <summary>
+    /// The formula's part of a skill over her raw attributes, whatever its advancement class: the base an untrained skill has once trained, with no ranks and no start level (ACE <c>Player.TrainSkill</c>, <c>Player_Skills.cs</c>, sets
+    /// both 0). False when the read model lacks an attribute of the formula.
+    /// </summary>
+    /// <param name="q">The player's qualities.</param>
+    /// <param name="formula">The skill's formula (the SkillTable's).</param>
+    /// <param name="part">The formula's part.</param>
+    public static bool TryFormulaPart(PlayerQualities q, in SkillTableFormula formula, out uint part)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        part = 0;
+        return q.IsKnown && TryRawAttributes(q, in formula, out var a1, out var a2) && formula.TryCalculate(a1, a2, out part);
+    }
+
+    /// <summary>
     /// The current value of a skill (see the class remarks): false when the read model lacks an attribute of its formula (a skill the description lacks counts as untrained with no ranks, as retail's default).
     /// </summary>
     /// <param name="q">The player's qualities.</param>

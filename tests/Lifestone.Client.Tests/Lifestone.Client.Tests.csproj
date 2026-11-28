@@ -46,6 +46,12 @@
       InFight.cs, which plays each cast through ACE, is not compiled here.
     -->
     <Compile Include="..\..\tools\fight-sim\InFightRules.cs" LinkBase="Tools\FightSim" />
+    <!--
+      What a sheet file must hold before a fight is built on it (docs/fight-sim.md, "Her sheet as a file"): plain C# over the
+      file's JSON, compiled here so SheetCheckTests proves the refusals. The build from the save (SheetSave.cs, SaveRows.cs)
+      needs ACE and is proved by SheetRoundTripRunTests (Tier=Tool).
+    -->
+    <Compile Include="..\..\tools\fight-sim\SheetCheck.cs" LinkBase="Tools\FightSim" />
   </ItemGroup>
 
 </Project>

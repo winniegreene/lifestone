@@ -159,8 +159,17 @@ public sealed class AutoGroundRuleTests
         // An entry in a building one landblock north, 192 m from the start, on a landblock where nothing stands outdoors.
         MapPortal[] world = [Portal(20, 0xA9B50103, new(84, 7.7f, 94), Arrival, new(160, -90, 0))];
         Assert.NotNull(AutoGround.WayIn(world, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>()).Refusal);
-        var found = AutoGround.WayIn(world, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), surface: landblock => landblock == 0xA9B5);
+        var found = AutoGround.WayIn(world, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), surface: cell => cell >> 16 == 0xA9B5);
         Assert.Equal((20u, 192.0, false, false), (found.Hops.Single().Portal.Guid, found.Hops[0].WalkMetres, found.Hops[0].InDungeon, found.Long));
+    }
+
+    [Fact]
+    public void A_dungeon_s_cell_on_a_landblock_with_an_outdoor_portal_is_surface_only_without_the_dats()
+    {
+        // 0xB5F0's case: a portal stands outdoors on the landblock, and the entry stands in its dungeon, joined to no building's door (BuildingCells).
+        MapPortal[] world = [Portal(21, 0xA9B50021, new(10, 10, 94), 0x01230100, new(0, 0, 0)), Portal(20, 0xA9B50103, new(84, 7.7f, 94), Arrival, new(160, -90, 0))];
+        Assert.Equal(20u, AutoGround.WayIn(world, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>()).Hops.Single().Portal.Guid);
+        Assert.NotNull(AutoGround.WayIn(world, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), surface: _ => false).Refusal);
     }
 
     [Fact]
@@ -483,21 +492,43 @@ internal sealed class AutoGroundHost(DatSetFixture dats, MapWorld world)
         }
     }
 
+    /// <summary>The variable naming the land graph the walk proofs plan by (<c>--autopilot-land-graph</c>'s file; tools/auto-ground.ps1 -LandGraph). Unset: the attached tiles alone, as a run without the option.</summary>
+    public const string LandGraphVariable = "LIFESTONE_AUTO_GROUND_LAND_GRAPH";
+
+    private static readonly Lazy<WorldRoutes?> LandFile = new(() => Environment.GetEnvironmentVariable(LandGraphVariable) is { Length: > 0 } path
+        ? LoadLand(path)
+        : null);
+
+    private static WorldRoutes LoadLand(string path)
+    {
+        using var file = File.Exists(path) ? File.OpenRead(path) : null;
+        return LandGraph.Load(path, file);
+    }
+
+    /// <summary>The land graph <see cref="LandGraphVariable"/> names, loaded once, as the host loads it: a missing or stale file throws by name.</summary>
+    public static WorldRoutes? Land => LandFile.Value;
+
+    /// <summary>Records in a proof's cache key the land graph its walks were planned by (<see cref="GeneratedGrounds.LandGraphKey"/>), so a run without it refuses the proof; none: the entry is dropped.</summary>
+    public static void MarkLand(Dictionary<string, string> parts, List<string> lines)
+    {
+        if (Land is { } land)
+        {
+            parts[GeneratedGrounds.LandGraphKey] = land.TileVersion.ToString(CultureInfo.InvariantCulture);
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"the walks plan by the land graph '{Environment.GetEnvironmentVariable(LandGraphVariable)}' (tile version {land.TileVersion}, {land.Components} components): a run uses this proof only with {LandGraph.Option}"));
+        }
+        else
+        {
+            parts.Remove(GeneratedGrounds.LandGraphKey);
+        }
+    }
+
     /// <summary>The variable naming the file of the walks the way-in walk proof refused: the command sets it, the walk proof adds to the file, and the generator's next run takes none of its walks.</summary>
     public const string RefusedWalksVariable = "LIFESTONE_AUTO_GROUND_REFUSED";
 
-    private readonly Dictionary<uint, bool> _built = [];
+    private BuildingCells? _built;
 
-    /// <summary>True when the landblock's dat record holds a building (<see cref="LandblockStatics.Buildings"/>): its indoor cells are then a building's on the surface, not a dungeon's.</summary>
-    public bool HasBuildings(uint landblock)
-    {
-        if (!_built.TryGetValue(landblock, out var has))
-        {
-            _built[landblock] = has = LandblockStatics.Read(dats.Dats, new LandblockCoord((byte)(landblock >> 8), (byte)(landblock & 0xFF))) is { Buildings.Count: > 0 };
-        }
-
-        return has;
-    }
+    /// <summary>True when the indoor cell is joined to a building's door (<see cref="BuildingCells"/>): a building's on the surface, not a dungeon's.</summary>
+    public bool IsBuildingCell(uint cell) => (_built ??= new BuildingCells(dats.Dats)).Contains(cell);
 
     private readonly Dictionary<uint, LandblockCellSet> _cellSets = [];
 
@@ -976,7 +1007,7 @@ public sealed class AutoGroundRunTests(DatSetFixture dats, MapWorldFixture sql, 
         var travel = TravelRoutes.Default;
         var refusedWalks = AutoGroundHost.RefusedWalks();
         var her = fit is null ? null : AutoGroundHost.HerOf(fit, level);
-        var route = AutoGround.WayIn(world.Portals, lifestone.Cell, lifestone.Point, map.Header.Arrival, level, quests, travel.Edges.Select(e => e.Guid).ToHashSet(), travel, host.HasBuildings, refusedWalks.Select(w => (w.From, w.To)).ToHashSet(),
+        var route = AutoGround.WayIn(world.Portals, lifestone.Cell, lifestone.Point, map.Header.Arrival, level, quests, travel.Edges.Select(e => e.Guid).ToHashSet(), travel, host.IsBuildingCell, refusedWalks.Select(w => (w.From, w.To)).ToHashSet(),
             AutoGroundHost.CrossingJudge(fit, her, map.Header.Key), host.ReachesOutside);
         var inputs = host.Inputs(key, map, home, route.Entry?.Guid, arrival) with
         {
@@ -1148,6 +1179,7 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
         var standing = before["refusals"]!.AsArray().Select(r => r!.GetValue<string>()).Where(r => !r.StartsWith("TODO(auto-ground-body-run)", StringComparison.Ordinal) && !r.StartsWith("TODO(auto-ground-way-in-walk)", StringComparison.Ordinal));
         var parts = before["cache_key"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>());
         var level = parts.TryGetValue("level", out var keyed) ? int.Parse(keyed, CultureInfo.InvariantCulture) : 0;
+        AutoGroundHost.MarkLand(parts, lines);
         var wayIn = failed == 0 ? WayInWalks(key, GroundCatalog.Parse(key + ".json", profile.ToJsonString()), File.ReadAllText(Path.ChangeExtension(file, ".travel.json")), level, lines) : (bool?)null;
         File.WriteAllText(proofPath, GeneratedGrounds.ProofJson(key, File.ReadAllText(file), standing, failed == 0, wayIn, parts, lines.Where(l => !l.StartsWith("tour leg", StringComparison.Ordinal) || !l.Contains(" Arrived ", StringComparison.Ordinal))));
 
@@ -1157,7 +1189,7 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
             output.WriteLine(line.Length <= 700 ? line : line[..700]);
         }
 
-        var usable = GeneratedGrounds.Check(key, File.ReadAllText(file), File.ReadAllText(proofPath), out _);
+        var usable = GeneratedGrounds.Check(key, File.ReadAllText(file), File.ReadAllText(proofPath), AutoGroundHost.Land?.TileVersion, out _);
         output.WriteLine(usable is null ? $"{key}: the proof stands; a run may hunt it" : $"{key}: refused: {usable}");
         Assert.Equal(0, failed);
     }
@@ -1188,9 +1220,9 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
                 continue;
             }
 
-            // A leg: its goal, where it puts her (null: where the body stops), the file's own way for a walk the planner has none for (null: the planner's), and the portal a hop walks to and seeks (null: a walk to a point).
-            var goals = new List<(string Name, uint Cell, Vector3 Point, CellFrame? Lands, IReadOnlyList<CellFrame>? Way, RungPortal? Hop)>();
-            void Points(string what, IReadOnlyList<TravelVia> points) => goals.AddRange(points.Select((p, i) => ($"{what} {i + 1}", p.Cell, p.Origin, (CellFrame?)null, (IReadOnlyList<CellFrame>?)null, (RungPortal?)null)));
+            // A leg: its goal, where it puts her (null: where the body stops), and the file's own way for a walk the planner has none for (null: the planner's).
+            var goals = new List<WalkGoal>();
+            void Points(string what, IReadOnlyList<TravelVia> points) => AddPoints(goals, what, points);
             CellFrame at;
             if (route.Start == travel.StartPlace)
             {
@@ -1211,14 +1243,7 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
             // An edge's walk in and walk out are the hop's own (PortalHopLeg): the door's front by the planner, the rest of the walk in as the file's way, then the hop; after the drop, each point of the walk out in turn.
             foreach (var edge in route.Steps.Select(s => s.Edge))
             {
-                if (edge.WalkIn is { Count: > 0 } walkIn)
-                {
-                    goals.Add(($"'{edge.Key}' walk-in front", walkIn[0].Cell, walkIn[0].Origin, null, null, null));
-                    goals.Add(($"'{edge.Key}' walk-in way", walkIn[^1].Cell, walkIn[^1].Origin, null, [.. walkIn.Skip(1).Select(p => new CellFrame(p.Cell, new AcFrame(p.Origin, Quaternion.Identity)))], null));
-                }
-
-                goals.Add((edge.Name, edge.Cell, edge.Origin, new CellFrame(edge.DestCell, new AcFrame(edge.DestOrigin, Quaternion.Identity)), null, RungPortal.Of(edge, travel)));
-                Points($"'{edge.Key}' walk-out point", edge.WalkOut ?? []);
+                AddEdge(goals, edge, travel);
             }
 
             if (run.Via is { } via && level < via.BelowLevel)
@@ -1227,80 +1252,15 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
             }
 
             // The rung change's last legs (RungRoute.Out): the run to the profile's entry front, then the entry's hop (RungRoute.EntryPortal), which starts within reach of it.
+            var entryPortal = new RungPortal("entry:" + key, run.EntryName, run.EntryWcid, run.EntryGuid, run.EntryCell, run.EntryOrigin, 0, null, null, [], run.EntryFacing?.Forward);
             if (ground.Entry is { } entry && entry.Guid == run.EntryGuid)
             {
-                goals.Add(($"'{run.EntryName}' entry front", entry.FrontCell, entry.Front, null, null, null));
+                goals.Add(new WalkGoal($"'{run.EntryName}' entry front", entry.FrontCell, entry.Front, null, null, 0u) { TakenBy = entryPortal });
             }
 
-            var entryPortal = new RungPortal("entry:" + key, run.EntryName, run.EntryWcid, run.EntryGuid, run.EntryCell, run.EntryOrigin, 0, null, null, [], run.EntryFacing?.Forward);
-            goals.Add((run.EntryName, run.EntryCell, run.EntryOrigin, null, null, entryPortal));
-            var entryFrontName = $"'{run.EntryName}' entry front";
-            var arrivedAll = true;
-            var (taken, touchedLast) = (false, false);
-            var lastPortal = 0u; // the portal whose drop the walk starts at; 0: the route's start
-            var (legs, wallSeconds) = (0, 0.0);
-            foreach (var goal in goals)
-            {
-                legs++;
-                string? failed = null;
-                var from = at;
-                void Leg(string name, uint cell, Vector3 point, NavGoal navGoal, IReadOnlyList<CellFrame>? way, PortalKeepOff? keep, NavPoint? touch)
-                {
-                    var start = from;
-                    var walk = rig.Walk(new OfflineWalkRequest("way-in", start, navGoal, 900)
-                    {
-                        RunSkill = RunSkill,
-                        PathSource = way is { } w ? _ => new AuthoredWaySource(w) : map => new JourneyLegPlanner(dats.Dats).SourceFor(start.CellId, JourneyLegPlanner.GoalCellOf(navGoal), map),
-                        JourneyKeepOff = true,
-                        KeepOff = keep,
-                        TouchAt = touch,
-                    });
-                    var arrived = walk.Touched || walk.State == NavRunState.Arrived || (walk.State == NavRunState.ArrivedWithoutSight && !navGoal.NeedSight);
-                    lines.Add(string.Create(CultureInfo.InvariantCulture, $"way in: route '{route.Key}': 0x{start.CellId:X8} ({start.Frame.Origin.X:0.#}, {start.Frame.Origin.Y:0.#}, {start.Frame.Origin.Z:0.#}) -> '{name}' in 0x{cell:X8} ({point.X:0.#}, {point.Y:0.#}, {point.Z:0.#}): {(walk.Touched ? "Touched the portal" : arrived ? "Arrived" : walk.State?.ToString() ?? "not started")} in {walk.SimSeconds:0.0} s, walked {walk.WalkedMetres:0.0} m, route {walk.RouteMetres:0.0} m, {walk.LeftMetres:0.0} m left, rungs {walk.Rungs}, refusals {walk.ConfirmFailures}, body in 0x{walk.EndCellId:X8}{(walk.Reason is { } reason ? " -- " + reason : string.Empty)}{(walk.RefusedWhy.Count > 0 ? " -- " + walk.RefusedWhy[0] : string.Empty)}"));
-                    wallSeconds += walk.WallMilliseconds / 1000;
-                    failed = arrived ? null : walk.Reason ?? walk.State?.ToString() ?? "not started";
-                    touchedLast = walk.Touched;
-                    if (arrived)
-                    {
-                        from = walk.End; // the next leg starts where the body stands, as the journey's next leg does
-                    }
-                }
-
-                if (goal.Hop is not { } portal)
-                {
-                    // The run to the entry's front keeps off the other portals, and the entry takes her on touch on the way (RungChangeStation's run leg: taken=touch).
-                    var toFront = goal.Name == entryFrontName;
-                    Leg(goal.Name, goal.Cell, goal.Point, NavGoal.ToPoint(new NavPoint(goal.Cell & 0xFFFF0000u, goal.Point), goal.Cell), goal.Way,
-                        toFront ? entryPortal.KeepOffTheOthers() : null, toFront ? new NavPoint(entryPortal.Cell & 0xFFFF0000u, entryPortal.Origin) : null);
-                    taken = toFront && touchedLast;
-                }
-                else
-                {
-                    HopWalks(portal, goal.Name, () => from, Leg, () => failed is null);
-                }
-
-                if (taken)
-                {
-                    lines.Add($"way in: route '{route.Key}': the entry took the body on touch on the run to its front, as the run leg's taken=touch: the entry's hop is not walked");
-                    break;
-                }
-
-                arrivedAll &= failed is null;
-                if (failed is not null)
-                {
-                    // The legs after a leg that did not arrive would start where the body never came, so they are not walked. A generated chain's refused walk between two portals is handed to the generator for its next-best chain.
-                    var guid = goal.Hop?.Guid ?? (goal.Name == entryFrontName ? entryPortal.Guid : 0u); // the run to the entry's front is the walk to the entry
-                    if (route.Key == GeneratedRouteKey && guid != 0 && route.Start == travel.StartPlace && AutoGroundHost.AddRefusedWalk(lastPortal, guid, failed))
-                    {
-                        lines.Add($"way in: the walk from 0x{lastPortal:X8} to 0x{guid:X8} is refused: the generator's next run takes a chain without it");
-                    }
-
-                    break;
-                }
-
-                at = goal.Lands ?? from;
-                lastPortal = goal.Lands is null ? lastPortal : goal.Hop?.Guid ?? lastPortal;
-            }
+            goals.Add(new WalkGoal(run.EntryName, run.EntryCell, run.EntryOrigin, null, null, run.EntryGuid) { Hop = entryPortal });
+            var refuses = route.Key == GeneratedRouteKey && route.Start == travel.StartPlace;
+            var (arrivedAll, legs, wallSeconds) = WalkGoals(rig, at, goals, $"route '{route.Key}'", lines, refuses);
 
             walked++;
             ok &= arrivedAll;
@@ -1389,6 +1349,144 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
 
     private static uint OutdoorCellOf(uint cell, Vector3 point) => GroundDraft.OutdoorCell(cell, point);
 
+    /// <summary>A leg of a way's walk: its goal, where it puts her (null: where the body stops), the file's own way for a walk the planner has none for (null: the planner's), the portal it ends at (0: none), and whether a walk inside one dungeon goes by its rooms (a place's goal).</summary>
+    private sealed record WalkGoal(string Name, uint Cell, Vector3 Point, CellFrame? Lands, IReadOnlyList<CellFrame>? Way, uint Portal, bool Rooms = false)
+    {
+        /// <summary>The portal the leg walks to and seeks as the live hop does (<see cref="HopWalks"/>); null: a walk to the point.</summary>
+        public RungPortal? Hop { get; init; }
+
+        /// <summary>The portal whose touch takes her on the walk to the point, every other portal kept off (the rung change's run to the entry's front, taken=touch); null: none.</summary>
+        public RungPortal? TakenBy { get; init; }
+    }
+
+    private static void AddPoints(List<WalkGoal> goals, string what, IReadOnlyList<TravelVia> points) => goals.AddRange(points.Select((p, i) => new WalkGoal($"{what} {i + 1}", p.Cell, p.Origin, null, null, 0u)));
+
+    /// <summary>An edge's legs, as the hop walks them (PortalHopLeg): the walk in's front by the planner, the rest of the walk in as the file's way, then the hop; after the drop, each point of the walk out in turn.</summary>
+    private static void AddEdge(List<WalkGoal> goals, TravelEdge edge, TravelRoutes travel)
+    {
+        if (edge.Walk)
+        {
+            goals.Add(new WalkGoal($"'{edge.Key}' walk to its end", edge.DestCell, edge.DestOrigin, null, null, 0u)); // a walk-only join: the hop walks to its end by the planner (PortalHopLeg.WalkJoin)
+            return;
+        }
+
+        if (edge.WalkIn is { Count: > 0 } walkIn)
+        {
+            goals.Add(new WalkGoal($"'{edge.Key}' walk-in front", walkIn[0].Cell, walkIn[0].Origin, null, null, 0u));
+            goals.Add(new WalkGoal($"'{edge.Key}' walk-in way", walkIn[^1].Cell, walkIn[^1].Origin, null, [.. walkIn.Skip(1).Select(p => new CellFrame(p.Cell, new AcFrame(p.Origin, Quaternion.Identity)))], 0u));
+        }
+
+        goals.Add(new WalkGoal(edge.Name, edge.Cell, edge.Origin, new CellFrame(edge.DestCell, new AcFrame(edge.DestOrigin, Quaternion.Identity)), null, edge.Guid) { Hop = RungPortal.Of(edge, travel) });
+        AddPoints(goals, $"'{edge.Key}' walk-out point", edge.WalkOut ?? []);
+    }
+
+    /// <summary>
+    /// The room graph for a walk between two rooms of one dungeon landblock (no building in its dat record), at the buildings' doorway lean; null for any other walk. The journeys' planner plans a walk only by a lane
+    /// outdoors, so a quest place's walk inside a dungeon (the Temple of Forgetfulness's drop to a warden) goes by the rooms, as a ground's walk proof does.
+    /// </summary>
+    private RoomGraph? InDungeon(uint from, uint to)
+    {
+        if (from >> 16 != to >> 16 || !DungeonSplit.IsRoom(from) || !DungeonSplit.IsRoom(to))
+        {
+            return null;
+        }
+
+        var coord = new LandblockCoord((byte)(from >> 24), (byte)((from >> 16) & 0xFF));
+        return LandblockStatics.Read(dats.Dats, coord) is { Buildings.Count: > 0 } ? null : new RoomGraph(LandblockCellSet.Load(new CellStructureLibrary(dats.Dats), coord), RoomGraph.BuildingDoorwayLean);
+    }
+
+    /// <summary>
+    /// The legs in turn on the offline walk rig, each from where the one before put her, by the journeys' planner. The legs after one that does not arrive are not walked. With <paramref name="refuses"/>, a walk between two
+    /// portals that does not arrive is written to the refused walks' file (<see cref="AutoGroundHost.AddRefusedWalk"/>) for the search's next-best chain.
+    /// </summary>
+    private (bool Arrived, int Legs, double WallSeconds) WalkGoals(OfflineWalkRig rig, CellFrame at, IReadOnlyList<WalkGoal> goals, string label, List<string> lines, bool refuses)
+    {
+        var lastPortal = 0u; // the portal whose drop the walk starts at; 0: the start
+        var (legs, wallSeconds) = (0, 0.0);
+        WalkGoal? before = null;
+        foreach (var goal in goals)
+        {
+            legs++;
+            var from = at;
+            if (goal.Hop is null && before is { Lands: null, Hop: null } walked && walked.Cell == goal.Cell && Vector3.Distance(walked.Point, goal.Point) < 0.01f)
+            {
+                lines.Add(string.Create(CultureInfo.InvariantCulture, $"way in: {label}: '{goal.Name}' in 0x{goal.Cell:X8} is the end of the leg before ('{walked.Name}'): Arrived by it, walked 0 m"));
+                continue;
+            }
+
+            before = goal;
+            if (goal.Hop is null && lastPortal != 0 && goal.Cell == from.CellId && Vector3.Distance(goal.Point, from.Frame.Origin) < 0.01f)
+            {
+                // The goal is the drop the last portal put her at: the portal reaches it. A drop in the air (the Aerlinthe Reservoir Portal's 0x02EE03D2 (80, -110, 6), 24 m over its floor) is where the server
+                // places her before she falls, and no walk climbs back to it.
+                lines.Add(string.Create(CultureInfo.InvariantCulture, $"way in: {label}: '{goal.Name}' in 0x{goal.Cell:X8} ({goal.Point.X:0.#}, {goal.Point.Y:0.#}, {goal.Point.Z:0.#}) is the drop of 0x{lastPortal:X8}: Arrived by the portal, walked 0 m"));
+                continue;
+            }
+
+            string? failed = null;
+            var touchedLast = false;
+            void Leg(string name, uint cell, Vector3 point, NavGoal navGoal, IReadOnlyList<CellFrame>? way, PortalKeepOff? keep, NavPoint? touch)
+            {
+                var start = from;
+                var walk = rig.Walk(new OfflineWalkRequest("way-in", start, navGoal, 900)
+                {
+                    RunSkill = RunSkill,
+                    PathSource = way is { } w
+                        ? _ => new AuthoredWaySource(w)
+                        : goal.Rooms && InDungeon(start.CellId, cell) is { } rooms
+                            ? _ => new RoomPathSource(rooms)
+                            : map => new JourneyLegPlanner(dats.Dats) { Land = AutoGroundHost.Land }.SourceFor(start.CellId, JourneyLegPlanner.GoalCellOf(navGoal), map),
+                    JourneyKeepOff = true,
+                    KeepOff = keep,
+                    TouchAt = touch,
+                });
+                var arrived = walk.Touched || walk.State == NavRunState.Arrived || (walk.State == NavRunState.ArrivedWithoutSight && !navGoal.NeedSight);
+                lines.Add(string.Create(CultureInfo.InvariantCulture, $"way in: {label}: 0x{start.CellId:X8} ({start.Frame.Origin.X:0.#}, {start.Frame.Origin.Y:0.#}, {start.Frame.Origin.Z:0.#}) -> '{name}' in 0x{cell:X8} ({point.X:0.#}, {point.Y:0.#}, {point.Z:0.#}): {(walk.Touched ? "Touched the portal" : arrived ? "Arrived" : walk.State?.ToString() ?? "not started")} in {walk.SimSeconds:0.0} s, walked {walk.WalkedMetres:0.0} m, route {walk.RouteMetres:0.0} m, {walk.LeftMetres:0.0} m left, rungs {walk.Rungs}, refusals {walk.ConfirmFailures}, body in 0x{walk.EndCellId:X8}{(walk.Reason is { } reason ? " -- " + reason : string.Empty)}{(walk.RefusedWhy.Count > 0 ? " -- " + walk.RefusedWhy[0] : string.Empty)}"));
+                wallSeconds += walk.WallMilliseconds / 1000;
+                failed = arrived ? null : walk.Reason ?? walk.State?.ToString() ?? "not started";
+                touchedLast = walk.Touched;
+                if (arrived)
+                {
+                    from = walk.End; // the next leg starts where the body stands, as the journey's next leg does
+                }
+            }
+
+            if (goal.Hop is { } portal)
+            {
+                HopWalks(portal, goal.Name, () => from, Leg, () => failed is null);
+            }
+            else
+            {
+                // The run to the entry's front keeps off the other portals, and the entry takes her on touch on the way (RungChangeStation's run leg: taken=touch).
+                Leg(goal.Name, goal.Cell, goal.Point, NavGoal.ToPoint(new NavPoint(goal.Cell & 0xFFFF0000u, goal.Point), goal.Cell), goal.Way,
+                    goal.TakenBy?.KeepOffTheOthers(), goal.TakenBy is { } by ? new NavPoint(by.Cell & 0xFFFF0000u, by.Origin) : null);
+            }
+
+            if (goal.TakenBy is not null && touchedLast)
+            {
+                lines.Add($"way in: {label}: the entry took the body on touch on the run to its front, as the run leg's taken=touch: the entry's hop is not walked");
+                return (true, legs, wallSeconds);
+            }
+
+            if (failed is not null)
+            {
+                // The legs after a leg that did not arrive would start where the body never came, so they are not walked. A refused walk to a portal is handed to the generator for its next-best chain.
+                var guid = goal.Hop?.Guid ?? goal.TakenBy?.Guid ?? goal.Portal; // the run to the entry's front is the walk to the entry
+                if (refuses && guid != 0 && AutoGroundHost.AddRefusedWalk(lastPortal, guid, failed))
+                {
+                    lines.Add($"way in: the walk from 0x{lastPortal:X8} to 0x{guid:X8} is refused: the generator's next run takes a chain without it");
+                }
+
+                return (false, legs, wallSeconds);
+            }
+
+            at = goal.Lands ?? from;
+            lastPortal = goal.Lands is null ? lastPortal : goal.Hop?.Guid ?? goal.Portal;
+        }
+
+        return (true, legs, wallSeconds);
+    }
+
     /// <summary>One run of the whole walk on a fresh body: the legs not arrived, and the cells where the collision stopped the body on a planned way.</summary>
     private (int Failed, IReadOnlyList<string> RefusedIn) Walk(HuntingGround ground, List<string> lines)
     {
@@ -1452,6 +1550,86 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
         lines.Add(string.Create(CultureInfo.InvariantCulture, $"{ground.Key}: the tour's {ground.Tour.Count} legs, {metres:0.0} m, {failed} leg(s) not arrived (the hold spot's two legs counted), Run {RunSkill}"));
         return (failed, [.. refusedIn]);
     }
+    /// <summary>
+    /// The walk proof of a quest place (docs/session.md section 217.8): the trip a run would take to the place's first goal (<see cref="TownNetworkTrip.Judge"/> over the travel file with every place of the places' folder
+    /// merged in), each hop's edge walked as the hop walks it, then the walk to each goal in turn, on the offline walk rig from the place's start. The proof is written again with what arrived. A tool: <c>Tier=Tool</c>, skipped
+    /// without the place command's variable.
+    /// </summary>
+    [AutoPlaceFact]
+    [Trait("Tier", "Tool")]
+    public void A_body_walks_the_generated_place_s_way()
+    {
+        var folder = Environment.GetEnvironmentVariable(AutoPlaceFiles.Variable)!;
+        var key = AutoPlaceFiles.Read(folder).Key;
+        var overlayText = File.ReadAllText(Path.Combine(folder, key + ".travel.json"));
+        var overlay = JsonNode.Parse(overlayText)!.AsObject();
+        var proofPath = Path.Combine(folder, key + ".proof.json");
+        var before = JsonNode.Parse(File.ReadAllText(proofPath))!;
+        var standing = before["refusals"]!.AsArray().Select(r => r!.GetValue<string>()).Where(r => !r.StartsWith("TODO(auto-ground-way-in-walk)", StringComparison.Ordinal)).ToList();
+        var parts = before["cache_key"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>());
+        var level = int.Parse(parts["level"], CultureInfo.InvariantCulture);
+        var lines = new List<string>();
+        AutoGroundHost.MarkLand(parts, lines);
+        bool? passed = null;
+        static Vector3 V(JsonNode n) => new(n["x"]!.GetValue<float>(), n["y"]!.GetValue<float>(), n["z"]!.GetValue<float>());
+        if (standing.Count > 0)
+        {
+            lines.Add("place: not walked: the generation's refusals stand");
+        }
+        else
+        {
+            var (_, text, _, _) = AutoPlaceFiles.Known(Path.GetDirectoryName(folder)!, key);
+            if (GeneratedGrounds.MergePlace(text, overlay, out var merged) is { } why)
+            {
+                lines.Add($"place: not walked: {why}");
+                passed = false;
+            }
+            else
+            {
+                var travel = TravelRoutes.Parse(TravelRoutes.FileName, merged!);
+                var goals = overlay["goals"]!.AsArray().Select(g => new WalkGoal(g!["name"]!.GetValue<string>(), Convert.ToUInt32(g["cell"]!.GetValue<string>(), 16), V(g["point"]!), null, null, 0u, Rooms: true)).ToList();
+                goals[0] = goals[0] with { Portal = AutoGround.PlaceGoal }; // the search's goal: a walk to it that does not arrive is refused for the next-best chain
+                var startCell = Convert.ToUInt32(overlay["start"]!["cell"]!.GetValue<string>(), 16);
+                var startPoint = V(overlay["start"]!["point"]!);
+                var startPlace = TownNetworkTrip.PlaceKeyOf(startCell >> 16, travel);
+                var first = goals[0];
+                var trip = TownNetworkTrip.Judge(new TownTripCandidate(overlay["name"]?.GetValue<string>() ?? key, first.Name, 0, new ScrivenerPlace(key, 0, first.Cell, first.Cell, first.Point)),
+                    new TownTripInput(startPlace, level, parts.GetValueOrDefault("lifestone_recall") == "yes", true), travel, LeverDoors.Default);
+                lines.Add($"place: the trip from {startPlace ?? "no place"} at level {level}: {trip.Why}");
+                if (trip.Plan is not { } plan)
+                {
+                    passed = false;
+                }
+                else
+                {
+                    var legs = new List<WalkGoal>();
+                    foreach (var hop in plan.Hops)
+                    {
+                        AddEdge(legs, travel.Edge(hop.Key), travel);
+                    }
+
+                    legs.AddRange(goals);
+                    var geometry = new PhysicsGeometryLibrary(dats.Dats);
+                    var rig = new OfflineWalkRig(dats.Dats, geometry, new DatAnimationSource(dats.Dats), new LandblockCollisionBuilder(dats.Dats, geometry).Build, NullLogSink.Instance);
+                    var (arrived, walked, wall) = WalkGoals(rig, new CellFrame(OutdoorCellOf(startCell, startPoint), new AcFrame(startPoint, Quaternion.Identity)), legs, $"place '{key}'", lines, refuses: true);
+                    lines.Add(string.Create(CultureInfo.InvariantCulture, $"place '{key}': {walked} of {legs.Count} leg(s) walked in {wall:0.0} s of the machine's time, {(arrived ? "every leg arrived" : "the last did not arrive and the rest were not walked")}, Run {RunSkill}; no server object in the walk's world (TODO(auto-ground-way-in-doors))"));
+                    passed = arrived;
+                }
+            }
+        }
+
+        File.WriteAllText(proofPath, GeneratedGrounds.PlaceProofJson(key, overlayText, standing, passed, parts, lines));
+        File.WriteAllLines(Path.Combine(folder, key + ".walk.txt"), lines);
+        foreach (var line in lines)
+        {
+            output.WriteLine(line.Length <= 700 ? line : line[..700]);
+        }
+
+        var usable = GeneratedGrounds.CheckPlace(overlayText, File.ReadAllText(proofPath), AutoGroundHost.Land?.TileVersion);
+        output.WriteLine(usable is null ? $"{key}: the proof stands; a run may travel to it" : $"{key}: refused: {usable}");
+        Assert.True(passed == true, usable);
+    }
+
     /// <summary>
     /// A bare body's run, for a leg the walk proof refuses: <c>LIFESTONE_AUTO_GROUND_PROBE=cell,x,y,z,turn,seconds</c> places a body there, turned <c>turn</c> degrees about z from the frame's own facing, and holds
     /// run forward. It prints where the body is twice a second: no planner, no confirmer, only the collision.

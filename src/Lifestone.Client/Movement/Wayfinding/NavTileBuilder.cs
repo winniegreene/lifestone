@@ -249,6 +249,7 @@ public static class NavTileBuilder
         var o = options ?? NavBuildOptions.Default;
         stats = new NavBuildStats();
         var tile = new NavTile(((uint)block.Coord.X << 24) | ((uint)block.Coord.Y << 16));
+        tile.Descent = at => DescentFrom(block, tile, o, at);
 
         StampGround(tile, block, o, stats);
         StampBesideSteepLand(tile, block, Vector2.Zero, o, stats);
@@ -1156,6 +1157,65 @@ public static class NavTileBuilder
         return false;
     }
 
+    /// <summary>
+    /// The walk down from a body standing on a building's shell at <paramref name="at"/> (<see cref="LaneStairs.FindFrom"/>): of the buildings whose shell reaches over the point, nearest first, the first whose floors lead
+    /// down to the ground; the outer end on the ground first. Null when none does. Asked at plan time, for a start the tile has no node or climb for (<see cref="NavTile.Descent"/>).
+    /// </summary>
+    private static (IReadOnlyList<Vector3> Points, IReadOnlyList<int> Nodes)? DescentFrom(LandblockCollision block, NavTile tile, NavBuildOptions o, Vector3 at)
+    {
+        var point = new Vector2(at.X, at.Y);
+        foreach (var building in block.Buildings.OrderBy(b => Vector2.Distance(new Vector2(b.Part.Position.Frame.Origin.X, b.Part.Position.Frame.Origin.Y), point)))
+        {
+            var bounds = building.Part.Shape.Bounds;
+            var scale = building.Part.GfxObjScale;
+            var size = Vector3.Max(Vector3.Abs(bounds.Min * scale), Vector3.Abs(bounds.Max * scale)).Length();
+            if (Vector2.Distance(new Vector2(building.Part.Position.Frame.Origin.X, building.Part.Position.Frame.Origin.Y), point) > size)
+            {
+                continue;
+            }
+
+            if (new LaneStairs(block, tile, building, o).FindFrom(at) is { } down)
+            {
+                return down;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The cheap test before a level portal's lanes are searched (<see cref="LevelExits"/>): a walkable physics polygon of the cell (normal Z at least <c>PhysicsGlobals.FloorZ</c>) rises to within the step-up under the
+    /// portal's plane, in the cell's own frame. A hole in a roof over a room has none; the Olthoi tunnels' bowl does. Without it Holtburg's tile took 397 ms to build, not 24 ms (NavTileDatTests), for no lane.
+    /// </summary>
+    private static bool FloorUnderLid(PhysEnvCell cell, Vector3[] lid)
+    {
+        if (cell.Physics is not { } physics)
+        {
+            return false;
+        }
+
+        var plane = lid.Average(v => v.Z);
+        foreach (var polygon in physics.Polygons)
+        {
+            if (polygon.Plane.Normal.Z < PhysicsGlobals.FloorZ || polygon.NumPoints == 0)
+            {
+                continue;
+            }
+
+            var top = float.MinValue;
+            foreach (var v in polygon.Vertices)
+            {
+                top = MathF.Max(top, v.Z);
+            }
+
+            if (top <= plane + 0.05f && top >= plane - CellRoutePlanner.StepUpMetres)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
     private static void CutDoorwayLanes(NavTile tile, LandblockCollision block, int buildingIndex, float infl, NavBuildOptions o, NavBuildStats stats)
     {
         var building = block.Buildings[buildingIndex];
@@ -1183,6 +1243,29 @@ public static class NavTileBuilder
             var normal = frame.LocalToGlobalVec(outside.Plane.Normal);
             if (normal.LengthSquared() < 1e-8f || MathF.Abs(Vector3.Normalize(normal).Z) > MathF.Max(CellRoutePlanner.UprightNormalZ, o.DoorwayLean))
             {
+                // A hole in the land (LevelExits): a lane over its rim wherever the shell leads down from the rim to the ground.
+                if (normal.LengthSquared() >= 1e-8f && FloorUnderLid(cell, vertices) && LevelExits.Rims([.. vertices.Select(frame.LocalToGlobal)], Vector3.Normalize(normal).Z) is { Count: > 0 } rims)
+                {
+                    var cut = 0;
+                    foreach (var (rim, rimOutward) in rims)
+                    {
+                        lanesStairs ??= new LaneStairs(block, tile, building, o);
+                        if (lanesStairs.Find(rim, rimOutward) is { } over)
+                        {
+                            OpenLane(tile, over.Nodes);
+                            tile.DoorwayLanes.Add(new NavDoorwayLane(buildingIndex, portal.OtherCellId, rim, rimOutward, over.Nodes, over.Points));
+                            stats.LanesBuilt++;
+                            stats.LanesByStairs++;
+                            cut++;
+                        }
+                    }
+
+                    if (cut > 0)
+                    {
+                        continue;
+                    }
+                }
+
                 stats.PortalsImpassable++;
                 stats.PortalSkips.Add((portal.OtherCellId, "tilted"));
                 continue;

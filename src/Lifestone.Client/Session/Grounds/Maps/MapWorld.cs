@@ -53,9 +53,10 @@ internal sealed class MapWorld
             [Instances] = r => DungeonSplit.IsRoom((uint)r.L("obj_Cell_Id")),
             ["weenie_properties_string"] = r => r.L("type") is GroundDraft.NameProperty or QuestRestrictionProperty,
             ["weenie_properties_float"] = r => r.L("type") is GroundDraft.RegenerationIntervalProperty or GroundDraft.SellPriceProperty or DefaultScaleProperty,
-            ["weenie_properties_d_i_d"] = r => r.L("type") == SetupProperty,
+            ["weenie_properties_d_i_d"] = r => r.L("type") is SetupProperty or LinkedPortalOneProperty or LinkedPortalTwoProperty,
+            ["spell"] = r => DungeonSplit.IsRoom((uint)r.L("position_Obj_Cell_ID")),
+            ["weenie_properties_emote"] = _ => true,
         };
-        wanted.Remove("spell");
         wanted.Remove("weenie_properties_create_list");
         var tables = WorldSqlDump.ReadZip(zip, wanted);
 
@@ -116,8 +117,49 @@ internal sealed class MapWorld
             });
         }
 
-        return new MapWorld(source, tables, columns, rows, [.. portals.OrderBy(p => p.Guid)]);
+        // The portals placed nowhere that a weenie links (a creature's death or an NPC's emote summons them): each a way in with no guid and no cell, recorded with the weenies that link it.
+        var placedWcids = portals.Select(p => p.Wcid).ToHashSet();
+        var summoned = Rows("weenie_properties_d_i_d").Where(r => r.L("type") is LinkedPortalOneProperty or LinkedPortalTwoProperty).GroupBy(r => (uint)r.L("value"))
+            .Where(g => portalWeenies.Contains(g.Key) && !placedWcids.Contains(g.Key) && destinations.TryGetValue(g.Key, out var d) && d.L("obj_Cell_Id") != 0)
+            .Select(g =>
+            {
+                var d = destinations[g.Key];
+                var to = new Vector3((float)d.F("origin_X"), (float)d.F("origin_Y"), (float)d.F("origin_Z"));
+                return new MapPortal(0, g.Key, names.GetValueOrDefault(g.Key, "(no name)"), 0, Vector3.Zero, GroundDraft.OutdoorCell((uint)d.L("obj_Cell_Id"), to), to, minLevels.TryGetValue(g.Key, out var min) ? min : null, maxLevels.TryGetValue(g.Key, out var max) ? max : null, quests.GetValueOrDefault(g.Key))
+                {
+                    Bitmask = bitmasks.TryGetValue(g.Key, out var bits) ? bits : null,
+                    SummonedBy = [.. g.Select(r => (uint)r.L("object_Id")).Distinct().Order()],
+                };
+            });
+        return new MapWorld(source, tables, columns, rows, [.. portals.OrderBy(p => p.Guid)]) { Summoned = [.. summoned.Concat(CastArrivals(Rows)).OrderBy(p => p.Wcid).ThenBy(p => p.Spell)] };
     }
+
+    /// <summary>
+    /// The ways in an NPC casts on her: each spell whose spell table row puts her in a room (its position), cast by a CastSpell or CastSpellInstant emote action (ACE <c>EmoteManager.ExecuteEmote</c>), with the weenies whose
+    /// emotes cast it. Like a summoned portal, it has no guid, no cell and no portal weenie.
+    /// </summary>
+    private static IEnumerable<MapPortal> CastArrivals(Func<string, IEnumerable<SqlRow>> rows)
+    {
+        var casters = rows("weenie_properties_emote").ToDictionary(r => (uint)r.L("id"), r => (uint)r.L("object_Id"));
+        var bySpell = rows("weenie_properties_emote_action").Where(a => a.L("type") is GroundDraft.CastSpellAction or GroundDraft.CastSpellInstantAction && casters.ContainsKey((uint)a.L("emote_Id"))).GroupBy(a => (uint)a.L("spell_Id")).ToDictionary(g => g.Key, g => g.Select(a => casters[(uint)a.L("emote_Id")]).Distinct().Order().ToArray());
+        foreach (var spell in rows("spell"))
+        {
+            var id = (uint)spell.L("id");
+            if (!bySpell.TryGetValue(id, out var by))
+            {
+                continue; // no emote casts it: a player's own recall, or an item's
+            }
+
+            var to = new Vector3((float)spell.F("position_Origin_X"), (float)spell.F("position_Origin_Y"), (float)spell.F("position_Origin_Z"));
+            yield return new MapPortal(0, 0, spell.S("name") ?? "(no name)", 0, Vector3.Zero, (uint)spell.L("position_Obj_Cell_ID"), to, null, null, null) { SummonedBy = by, Spell = id };
+        }
+    }
+
+    /// <summary>Every portal weenie with a destination that no row places and a weenie links (<see cref="MapPortal.SummonedBy"/>), by weenie class.</summary>
+    public IReadOnlyList<MapPortal> Summoned { get; private init; } = [];
+
+    /// <summary>PropertyDataId LinkedPortalOne 31 and LinkedPortalTwo 48 (ACE.Entity/Enum/Properties/PropertyDataId.cs:49, 67 @95ef426d): the portal a summon spell of link 1 or 2 opens for its caster.</summary>
+    internal const int LinkedPortalOneProperty = 31, LinkedPortalTwoProperty = 48;
 
     /// <summary>The doors, levers, pressure plates and hot spots placed in <paramref name="cells"/> of <paramref name="landblock"/>, with what each is linked to, by guid.</summary>
     /// <param name="landblock">The landblock's high word.</param>

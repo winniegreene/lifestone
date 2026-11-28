@@ -10,8 +10,9 @@ namespace Lifestone.Client.Movement;
 /// thinking thread must not. Not retail: Lifestone's own.
 /// </summary>
 /// <remarks>
-/// A plan presses forward, the turn keys and the run key only, so a jump's speed and stamina are never asked of it. They
-/// answer "not known" and count the ask (<see cref="JumpAsks"/>): a ghost that jumped would be a defect to see, not a guess to make.
+/// A walk's plan presses forward, the turn keys and the run key only, so a jump's speed and stamina are never asked of it. They
+/// answer "not known" and count the ask (<see cref="JumpAsks"/>): a ghost that jumped would be a defect to see, not a guess to make. A leg
+/// that jumps is planned on the game thread on ghosts of her live weenie (<c>NavRunner.Legs</c>), never on this copy.
 /// </remarks>
 public sealed class PilotWeenie : IPhysicsWeenie
 {
@@ -44,7 +45,7 @@ public sealed class PilotWeenie : IPhysicsWeenie
     /// <inheritdoc/>
     public bool IsImpenetrable { get; private set; }
 
-    /// <summary>How often a ghost asked a jump question (TODO(pilot-jump): the pilot plans no jump; 0 in every plan).</summary>
+    /// <summary>How often a ghost asked a jump question: a walk's plan makes no jump, so 0 in every plan.</summary>
     public int JumpAsks { get; private set; }
 
     /// <summary>Reads <paramref name="live"/> again (the game thread, while no plan is being made on another).</summary>

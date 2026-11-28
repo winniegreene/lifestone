@@ -24,7 +24,7 @@ public sealed class ErrandCompilerTests
     public void Every_catalog_quest_reads_back_from_its_written_file_to_an_equal_quest_field_by_field()
     {
         Assert.NotEmpty(QuestCatalog.All);
-        foreach (var quest in QuestCatalog.All)
+        foreach (var quest in QuestCatalog.All.Where(q => q.Downgrades is null)) // a downgrade quest is the template's, never a file
         {
             var back = QuestCatalog.Parse(quest.Key + ".json", ErrandCompiler.Json(quest));
             var faults = new List<string>();

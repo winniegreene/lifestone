@@ -172,6 +172,34 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   - The full tables go to `cache\fight-sim\rank-<name>-<levels>.tsv` (every creature class) and `.grounds.tsv` (every
     landblock).
 
+## Her sheet as a file
+
+`sheet --sheet-file FILE` writes her figures (what dungeon-fit keys its cache by) and then her save: the shard rows
+ACE's login restore took, which are her character row and its rows, her biota and its rows, and every item she carries
+or wields with its rows. It also records the order ACE read the items in and her account's name, which her casts'
+gestures are hashed from (SpellFormula.GetPlayerFormula). The rows are written and read through ACE's own shard model
+(ShardDbContext's tables, columns and keys: `tools/fight-sim/SaveRows.cs`), so a row comes back as the object ACE's
+query builds.
+
+`--her-sheet FILE` on any command builds her from that save instead of the shard. It uses the constructor a login
+uses, then the same stand-ins and the same debuff removal as a save (`tools/fight-sim/SheetSave.cs`). Use it when her
+save has moved on: a climber re-created, or a sheet kept from a level.
+- **Refused by name:** a sheet that lacks what a fight needs (`SheetCheck.Lacks`). That means no save, another format,
+  no account name, or a missing row for her character, her biota, her attributes, vitals or skills, or an item she
+  holds. A sheet written before the save was recorded holds her gear's names only, so it is refused.
+- **Checked against its figures:** the her the save builds, with the command's stand-ins, must give the figures the
+  file records. A sheet written with `--set` and read without it is refused, naming each figure that differs.
+- **A shard backup:** `--save-dump FILE --her NAME` reads her rows from a backup of the shard
+  (`server\runtime\backups\*.sql`, mariadb-dump). It picks her rows as ACE's reads pick them: her Container and Wielder
+  rows, and a container's own. The file is read, never run. `sheet --save-dump ... --sheet-file` turns a backup into a
+  sheet.
+
+**The proof:** `sheet --round-trip --sheet-file FILE --pack "A x N,..."` writes the sheet and builds her from it. It
+writes it again, and the text must be the same. Then it fights the pack with both hers from one seed, and the two
+reports must be the same to the byte (exit 0, or 1 with the first line that differs).
+`SheetRoundTripRunTests` (Tier=Tool) runs it on BSD Mage. On 2026-11-28 both were identical for BSD Mage (`7179x1`),
+for Qwinnie as saved at level 11, and for Qwinnie at level 80 read from the backup
+`ace_shard-20261128T0210Z-before-fresh-m6.sql` (`7092x2,7178x3,7179x3`, 100 healed fights).
 ## With her heals
 
 The race above asks "how hard does it hit against how fast she kills it, if she never heals". The fights with her heals

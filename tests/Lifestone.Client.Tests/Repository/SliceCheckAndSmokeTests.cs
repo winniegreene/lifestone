@@ -1057,7 +1057,8 @@ public sealed class SliceCheckAndSmokeTests
         var godot = File.ReadAllText(RepositoryFiles.PathOf("tools", "godot.ps1"));
 
         Assert.Contains("[string] $UserDataSlot = ''", godot, StringComparison.Ordinal);
-        Assert.Contains("$dataRoot = if ($UserDataSlot) { Join-Path $repoRoot \"cache\\godot\\slot-$UserDataSlot\" } else { Join-Path $repoRoot 'cache\\godot' }", godot, StringComparison.Ordinal);
+        Assert.Contains("$godotCache = Join-Path (Join-Path $repoRoot 'cache') 'godot'", godot, StringComparison.Ordinal);
+        Assert.Contains("$dataRoot = if ($UserDataSlot) { Join-Path $godotCache \"slot-$UserDataSlot\" } else { $godotCache }", godot, StringComparison.Ordinal);
         Assert.Contains("[switch] $IsolateUserData", godot, StringComparison.Ordinal);
     }
 

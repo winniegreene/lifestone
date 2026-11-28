@@ -33,7 +33,10 @@ public sealed class QuestCatalogSqlTests
     /// <summary>M6 8 B2b: the wand's chain, the stone, Burun and the two offline fetches, checked by <see cref="Every_value_of_the_chain_and_offline_files_is_what_the_pinned_world_SQL_holds"/>.</summary>
     private static readonly string[] ChainKeys = ["atlan-wand", "minor-smoldering-stone", "burun-history", "repaired-shadow-stone", "shield-of-yanshi", "minor-shivering-stone", "minor-sparking-stone", "minor-stinging-stone"]; // M6 villa: the three other minor stones
 
-    private static IReadOnlyList<Quest> ItemFive() => QuestCatalog.All.Where(q => q.Experience is not null && !FetchKeys.Contains(q.Key) && !ChainKeys.Contains(q.Key)).ToList();
+    /// <summary>The Lady Aerfalle quest, checked by <see cref="LadyAerfalleQuestSqlTests"/>.</summary>
+    private static readonly string[] LadyKeys = ["lady-aerfalle-easy"];
+
+    private static IReadOnlyList<Quest> ItemFive() => QuestCatalog.All.Where(q => q.Experience is not null && !FetchKeys.Contains(q.Key) && !ChainKeys.Contains(q.Key) && !LadyKeys.Contains(q.Key)).ToList();
 
     private static IEnumerable<QuestThing> Things(Quest q)
     {

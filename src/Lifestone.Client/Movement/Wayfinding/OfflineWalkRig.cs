@@ -169,6 +169,9 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
     private WorldRouteSearch? _routeSearch;
 
     private const double Fps = 60.0;
+
+    /// <summary>The most simulated seconds a start in the air is let fall before the walk plans. Not retail: Lifestone's own.</summary>
+    private const double FallSeconds = 10.0;
     private const double FollowSeconds = 0.5;
 
     /// <summary>Walks one request to its end.</summary>
@@ -203,6 +206,17 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
             {
                 host.Create(o.Description, o.Position);
             }
+        }
+
+        // A start in the air falls before the walk plans, as the body does once the server places it: the Aerlinthe Reservoir Portal's destination 0x02EE03D2 (80, -110, 6) lies in the floorless shaft cell 0x02EE04D5, 24 m over the
+        // floor of 0x02EE03D2, and a plan from the air finds no room to start in. Bounded by FallSeconds; a body still in the air then plans from there and fails by the runner's own name.
+        for (var fall = 0.0; !walker.Physics.OnWalkable && fall < FallSeconds; fall += 1.0 / Fps)
+        {
+            now += 1.0 / Fps;
+            time.Advance(1.0 / Fps);
+            streamer.Pump();
+            walker.Controller.Tick(now);
+            session.Tick(now);
         }
 
         using var confirmer = new RouteConfirmer(world, walker.Physics.Setup!);

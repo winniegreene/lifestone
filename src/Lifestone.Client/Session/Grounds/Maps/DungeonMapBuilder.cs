@@ -147,6 +147,11 @@ public static class DungeonMapBuilder
             var graph = graphOf(part.Landblock);
             lean = graph.MaxLean;
             var partObjects = objectsOf?.Invoke(part.Landblock, part.Cells) ?? [];
+            if (objectsOf is not null)
+            {
+                partObjects = [.. partObjects, .. LeversStandingIn(graph, part.Cells, objectsOf(part.Landblock, NextTo(graph, part.Cells)), bodyCellOf?.Invoke(part.Landblock))];
+            }
+
             var plates = platesOf?.Invoke(partObjects) ?? [];
             var inner = plan.Inner.Select((p, k) => (p, k)).Where(x => part.Cells.Contains(x.p.Destination)).Select(x => (Index: -2 - x.k, Cell: x.p.Destination, Point: x.p.DestinationPoint));
             var entries = (part == plan.Parts[0] ? [(-1, part.Arrival, plan.Parts[0].Into.FirstOrDefault(p => p.Destination == part.Arrival)?.DestinationPoint ?? Vector3.Zero)] : Array.Empty<(int, uint, Vector3)>()).Concat(inner).ToArray();
@@ -227,6 +232,17 @@ public static class DungeonMapBuilder
 
         return reached;
     }
+
+    /// <summary>The cells outside <paramref name="cells"/> with a portal into one of them.</summary>
+    private static HashSet<uint> NextTo(RoomGraph graph, IReadOnlySet<uint> cells) =>
+        [.. graph.Cells.Cells.Where(c => !cells.Contains(c.Id) && c.Portals.Any(p => !p.LeadsOutside && cells.Contains(p.OtherCellId))).Select(c => c.Id)];
+
+    /// <summary>
+    /// The levers among <paramref name="near"/> (objects in cells next to the part) that a body placed at their point stands in the part at (<see cref="StandsInOf"/>), each with <see cref="MapObject.StandsIn"/> set. Tenkarrdun
+    /// Foundry's levers 0x701160F4 and 0x701160F5 stand at z -60 in 0x011601E0, the cell that holds the floor's polygons of the walkway above the hall 0x011601E2; a body on that floor is in 0x01160244 (FoundryLeverCellDatTests).
+    /// </summary>
+    private static IEnumerable<MapObject> LeversStandingIn(RoomGraph graph, IReadOnlySet<uint> cells, IReadOnlyList<MapObject> near, Func<uint, Vector3, uint?>? bodyCell) =>
+        near.Where(o => o.Kind == "lever").Select(o => StandsInOf(graph, cells, o.Cell, o.Point, bodyCell) is { } s ? o with { StandsIn = s } : null).OfType<MapObject>();
 
     /// <summary>
     /// Where a slot stands when the part does not reach its own cell (<see cref="MapSlot.StandsIn"/>): only for a cell with a portal into the part. A body placed at its point (<paramref name="bodyCell"/>, the client's physics) that

@@ -46,6 +46,9 @@ public sealed record AutopilotHostOptions
     /// <summary><c>--autopilot-grounds-dir=PATH</c>: the folder of generated grounds a run may hunt, which the host reads and hands to <see cref="Grounds.GeneratedGrounds.Supply"/> (docs/session.md section 217.6); null: only the embedded profiles.</summary>
     public string? GroundsDirectory { get; init; }
 
+    /// <summary><c>--autopilot-land-graph=FILE</c>: the world routes file the host loads at its start (<see cref="Movement.Wayfinding.LandGraph"/>); null: none.</summary>
+    public string? LandGraphFile { get; init; }
+
     /// <summary>
     /// <c>--autopilot-stats-dir=PATH</c> (the play host only): the stats root, one folder per character (docs/autopilot-steer-contract.md, "The stats record"). The path is the output-path rule's; null: <c>stats</c> beside the steer
     /// desk's run folder. No desk: no record, whatever this says.
@@ -124,6 +127,17 @@ public sealed record AutopilotHostOptions
                     else
                     {
                         o = o with { GroundsDirectory = argument.Value.Trim() };
+                    }
+
+                    break;
+                case "--autopilot-land-graph":
+                    if (string.IsNullOrWhiteSpace(argument.Value))
+                    {
+                        errors.Add($"{argument.Name}: needs a file path (--name=VALUE)");
+                    }
+                    else
+                    {
+                        o = o with { LandGraphFile = argument.Value.Trim() };
                     }
 
                     break;

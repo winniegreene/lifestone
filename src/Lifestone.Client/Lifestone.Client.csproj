@@ -53,6 +53,8 @@
     <EmbeddedResource Include="Session\Scenarios\Journey\lever-doors.json" LogicalName="Lifestone.Client.Session.Scenarios.Journey.lever-doors.json" />
     <!-- M6 item 0 a2 (DoD 7, D26): the quest files, one JSON file per quest, read once by Session/Quests/QuestCatalog.cs. -->
     <EmbeddedResource Include="Session\Quests\quests\*.json" LogicalName="Lifestone.Client.Session.Quests.quests.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Session\Quests\lockpicks.json" LogicalName="Lifestone.Client.Session.Quests.lockpicks.json" />
+    <EmbeddedResource Include="Session\Quests\downgrade-skills.json" LogicalName="Lifestone.Client.Session.Quests.downgrade-skills.json" />
   </ItemGroup>
 
   <ItemGroup>

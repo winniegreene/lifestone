@@ -193,16 +193,27 @@ public static class QuestResume
     {
         ArgumentNullException.ThrowIfNull(quest);
         var uses = new HashSet<uint>();
+        var bought = quest.Steps.Where(s => s.Kind == QuestStepKind.Buy && s.Item?.Wcid is not null).Select(s => s.Item!.Wcid!.Value).ToHashSet();
         foreach (var step in quest.Steps)
         {
             foreach (var (wcid, _) in InputsOf(step))
             {
+                if (step.Kind == QuestStepKind.Give && bought.Contains(wcid))
+                {
+                    continue; // given as bought (Garaena's Trade Note): the quest's own buy fetches it, so a held one stays her purse's
+                }
+
                 uses.Add(wcid);
             }
 
             if (ProductOf(step) is { } product)
             {
                 uses.Add(product.Wcid);
+            }
+
+            if (step.Kind == QuestStepKind.Unlock)
+            {
+                uses.UnionWith(Lockpicks.All.Select(p => p.Wcid)); // any pick she holds opens the lock
             }
         }
 

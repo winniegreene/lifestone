@@ -35,11 +35,11 @@ public sealed class QuestProfileTests
         Assert.All(QuestCatalog.All.Where(q => itemZero.Contains(q.Key)), q => Assert.True(q.Level is null && q.Experience is null, q.Key)); // M6 5 Q1: the three item-0 files name neither optional quest field
         Assert.All(QuestCatalog.All.Where(q => itemZero.Contains(q.Key)), q => Assert.All(q.Steps, s => Assert.True(s.Count is null && s.Ground is null && s.Spell is null && s.Answer is null, s.ToString())));
         string[] noAward = ["atlan-wand", "minor-shivering-stone", "minor-smoldering-stone", "minor-sparking-stone", "minor-stinging-stone"]; // M6 8 B2b: two errands with no award and no level gate (the chain is once, the stone's timer an hour); M6 villa: the other three minor stones
-        Assert.All(QuestCatalog.All.Where(q => !itemZero.Contains(q.Key) && !noAward.Contains(q.Key)), q => Assert.True(q.Level is not null && q.Experience is not null && q.TimerSeconds == 72000, q.Key)); // M6 5 Q6a: the kill tasks and the tusks carry a level, an award and the 20-hour timer
+        Assert.All(QuestCatalog.All.Where(q => q.Downgrades is null && !itemZero.Contains(q.Key) && !noAward.Contains(q.Key)), q => Assert.True(q.Level is not null && q.Experience is not null && q.TimerSeconds == 72000, q.Key)); // M6 5 Q6a: the kill tasks and the tusks carry a level, an award and the 20-hour timer
         Assert.Equal(
-            ["academy-skip", "academy", "atlan-wand", "blood-shreth-kill-task", "burun-history", "four-stones-of-jojii", "lubziklan-stolen-goods", "minor-shivering-stone", "minor-smoldering-stone", "minor-sparking-stone", "minor-stinging-stone", "nen-ai-pet-drudge", "pathwarden", "repaired-shadow-stone", "shield-of-yanshi", "tusk-armored", "tusk-crimsonback", "tusk-female", "tusk-goldenback", "tusk-guard", "tusk-liberator", "tusk-male", "tusk-rampager", "tusk-redeemer", "tusk-slave", "tusker-guard-kill-task", "worcer-heirlooms"],
-            QuestCatalog.All.Select(q => q.Key)); // M6 villa: the Shivering, Sparking and Stinging stones; M6 8 B2b: the wand, the stone, Burun and the two offline fetches; M6 8 B2a: the three low-level fetches; M6 8 B2c: the Stolen Goods; M6 0 F7: the skip's file sorts by its file name ('-' before '.'); M6 5 Q6a: the kill tasks and the nine profiled tusks (the five unprofiled have TODO(m6-tusk-unprofiled-grounds))
-        Assert.Same(QuestCatalog.Get("pathwarden"), QuestCatalog.All[12]);
+            ["academy-skip", "academy", "atlan-wand", "blood-shreth-kill-task", "burun-history", "four-stones-of-jojii", "lady-aerfalle-easy", "lubziklan-stolen-goods", "minor-shivering-stone", "minor-smoldering-stone", "minor-sparking-stone", "minor-stinging-stone", "nen-ai-pet-drudge", "pathwarden", "repaired-shadow-stone", "shield-of-yanshi", "tusk-armored", "tusk-crimsonback", "tusk-female", "tusk-goldenback", "tusk-guard", "tusk-liberator", "tusk-male", "tusk-rampager", "tusk-redeemer", "tusk-slave", "tusker-guard-kill-task", "worcer-heirlooms"],
+            QuestCatalog.All.Where(q => q.Downgrades is null).Select(q => q.Key)); // the files; the downgrade template's quests follow them (QuestDowngradeTests). M6 villa: the Shivering, Sparking and Stinging stones; M6 8 B2b: the wand, the stone, Burun and the two offline fetches; M6 8 B2a: the three low-level fetches; M6 8 B2c: the Stolen Goods; M6 0 F7: the skip's file sorts by its file name ('-' before '.'); M6 5 Q6a: the kill tasks and the nine profiled tusks (the five unprofiled have TODO(m6-tusk-unprofiled-grounds))
+        Assert.Same(QuestCatalog.Get("pathwarden"), QuestCatalog.All[13]);
         Assert.All(QuestCatalog.All, q => Assert.All(q.Steps, s => Assert.True(QuestStepKinds.IsImplemented(s.Kind))));
         Assert.Contains("no-such-quest", Assert.Throws<KeyNotFoundException>(() => QuestCatalog.Get("no-such-quest")).Message, StringComparison.Ordinal);
     }
@@ -232,13 +232,13 @@ public sealed class QuestProfileTests
     }
 
     [Fact]
-    public void The_vocabulary_has_thirteen_words_all_implemented()
+    public void The_vocabulary_has_fourteen_words_all_implemented()
     {
-        Assert.Equal(13, QuestStepKinds.Words.Count);
+        Assert.Equal(14, QuestStepKinds.Words.Count);
         Assert.All(QuestStepKinds.Words, w => Assert.Equal(w, QuestStepKinds.Word(QuestStepKinds.Parse(w)!.Value)));
         Assert.Equal(
-            [QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Use, QuestStepKind.Give, QuestStepKind.PickUp, QuestStepKind.HuntUntil, QuestStepKind.Kill, QuestStepKind.Buy, QuestStepKind.Combine, QuestStepKind.Apply, QuestStepKind.Recall, QuestStepKind.Confirm, QuestStepKind.Wear],
-            QuestStepKinds.Implemented); // M6 5 Q1: item 5's six; M6 8 A: combine and apply
+            [QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Use, QuestStepKind.Give, QuestStepKind.PickUp, QuestStepKind.HuntUntil, QuestStepKind.Kill, QuestStepKind.Buy, QuestStepKind.Combine, QuestStepKind.Apply, QuestStepKind.Recall, QuestStepKind.Confirm, QuestStepKind.Wear, QuestStepKind.Unlock],
+            QuestStepKinds.Implemented); // M6 5 Q1: item 5's six; M6 8 A: combine and apply; unlock
         Assert.True(QuestStepKinds.IsImplemented(QuestStepKind.Combine));
         Assert.True(QuestStepKinds.IsImplemented(QuestStepKind.Apply));
         var file = Pathwarden();

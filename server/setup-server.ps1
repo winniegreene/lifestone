@@ -56,7 +56,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-Import-Module (Join-Path $PSScriptRoot 'lib\LifestoneServer.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot $(if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { 'lib\LifestoneServer.psm1' } else { 'lib/LifestoneServer.psm1' })) -Force
 
 $cfg = Get-LsConfig
 $v = $cfg.Versions
@@ -78,7 +78,7 @@ if ($AddAccount) {
 if ($ModOnly -and ($RebuildAce -or $ReimportWorld -or $ResetEmptyDatabases)) { throw '-ModOnly builds and installs the server mod only; it cannot be combined with -RebuildAce, -ReimportWorld or -ResetEmptyDatabases.' }
 $modRoot = $cfg.ModRoot
 if ($ModSource) {
-    $modRoot = [System.IO.Path]::GetFullPath($ModSource).TrimEnd('\')
+    $modRoot = [System.IO.Path]::GetFullPath($ModSource).TrimEnd('\', '/')
     foreach ($f in @('Lifestone.ServerMod\Lifestone.ServerMod.csproj', 'Lifestone.ServerMod\Meta.json', 'Shared\ToolsWire.cs')) {
         if (-not (Test-Path -LiteralPath (Join-Path $modRoot $f) -PathType Leaf)) { throw "-ModSource $modRoot is not a server\mod folder of a Lifestone checkout (no $f)." }
     }
@@ -94,7 +94,7 @@ if ($running.Count -gt 0) {
     throw "Server processes are running (PIDs: $(($running | ForEach-Object Id) -join ', ')). Run stop-server.ps1 first."
 }
 foreach ($d in @($cfg.Runtime, $cfg.Downloads, $cfg.Logs, $cfg.AceModsDir, $cfg.TmpDir, $cfg.FilesDir)) { New-LsDirectory $d }
-$git = (Get-Command git.exe -ErrorAction Stop).Source
+$git = (Get-Command "git$(if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { '.exe' } else { '' })" -ErrorAction Stop).Source
 Write-LsInfo "Runtime: $($cfg.Runtime)"
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -134,10 +134,10 @@ $built = $null
 if (Test-Path -LiteralPath $cfg.AceBuildInfo) { $built = Get-Content -LiteralPath $cfg.AceBuildInfo -Raw | ConvertFrom-Json }
 if ($RebuildAce -or -not (Test-Path -LiteralPath $cfg.AceExe) -or -not $built -or $built.commit -ne $v.ace.commit) {
     $dotnetRoot = Get-LsDotnetRoot
-    $dotnet = Join-Path $dotnetRoot 'dotnet.exe'
+    $dotnet = Join-Path $dotnetRoot $(if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { 'dotnet.exe' } else { 'dotnet' })
     # No telemetry, and none of the SDK's first-run changes to the user PATH or certificates (Get-LsDotnetEnvironment).
     $dotnetEnv = Get-LsDotnetEnvironment $dotnetRoot
-    $proj = Join-Path $cfg.AceSourceDir 'Source\ACE.Server\ACE.Server.csproj'
+    $proj = Join-Path (Join-Path (Join-Path $cfg.AceSourceDir 'Source') 'ACE.Server') 'ACE.Server.csproj'
     $sdk = (Invoke-LsTool -FilePath $dotnet -Arguments @('--version') -Environment $dotnetEnv).StdOut.Trim()
     Write-LsInfo "dotnet SDK $sdk at $dotnetRoot"
     Write-LsInfo 'dotnet restore (nuget.org)...'
@@ -162,6 +162,19 @@ Save-LsState $cfg $state
 
 # ----------------------------------------------------------------------------------------------------------------
 Write-LsStep "MariaDB $($v.mariadb.version) binaries"
+if (-not ([System.Environment]::OSVersion.Platform -eq 'Win32NT')) {
+    # The pinned MariaDB ZIP is a Windows build and MariaDB publishes no macOS binaries: macOS/Linux run the
+    # system's MariaDB (brew install mariadb), which offers the same mariadbd/mariadb/mariadb-admin/
+    # mariadb-install-db commands. Everything else (my.ini, datadir, users, databases) is identical.
+    if (-not (Get-LsNativeMariaDbPrefix)) {
+        throw ("No system MariaDB found (tried LIFESTONE_MARIADB_PREFIX, 'brew --prefix mariadb', /opt/homebrew/opt/mariadb, " +
+               "/usr/local/opt/mariadb). Install the pinned $($v.mariadb.version) series (e.g. 'brew install mariadb') or set LIFESTONE_MARIADB_PREFIX.")
+    }
+    $verLine = (Invoke-LsTool -FilePath $cfg.MariaDbd -Arguments @('--version')).StdOut.Trim()
+    $pinnedSeries = (($v.mariadb.version -split '\.')[0..1] -join '.')
+    if ($verLine -notmatch [regex]::Escape($pinnedSeries)) { Write-LsWarn "the system MariaDB is not the pinned series $pinnedSeries ($verLine); Lifestone is tested against $($v.mariadb.version)" }
+    Write-LsInfo "Using system MariaDB: $verLine"
+} else {
 $mdbMarker = Join-Path $cfg.MariaDbDir '.lifestone-version.json'
 $mdbOk = (Test-Path -LiteralPath $cfg.MariaDbd) -and (Test-Path -LiteralPath $mdbMarker) -and ((Get-Content -LiteralPath $mdbMarker -Raw | ConvertFrom-Json).sha256 -eq $v.mariadb.sha256)
 if (-not $mdbOk) {
@@ -198,6 +211,7 @@ if (-not $mdbOk) {
 } else {
     Write-LsInfo "Skip: $($cfg.MariaDbDir) already holds the verified $($v.mariadb.version) ZIP"
 }
+}
 foreach ($exe in @($cfg.MariaDbd, $cfg.MariaDbClient, $cfg.MariaDbAdmin, $cfg.MariaDbInstall)) { Assert-LsNoElevation $exe }
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -227,6 +241,7 @@ $ini = Expand-LsTemplate (Join-Path $cfg.Templates 'my.template.ini') @{
     HOST     = $cfg.Host
     PORT     = $cfg.DbPort
 }
+if (-not ([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { $ini = $ini -replace '(?m)^named-pipe=OFF\s*\r?\n', '' }   # named pipes are Windows-only
 Write-LsUtf8File $cfg.MyIni $ini
 Assert-LsMyIniLoopback $cfg
 Write-LsInfo "Rendered $($cfg.MyIni) (bind-address=$($cfg.Host), port=$($cfg.DbPort))"
@@ -312,7 +327,7 @@ try {
         Write-LsWarn 'Dropping ace_auth, ace_shard and ace_world (no accounts or characters present).'
         Invoke-LsSql -Cfg $cfg -Cnf $cfg.RootCnf -Sql 'DROP DATABASE IF EXISTS ace_auth; DROP DATABASE IF EXISTS ace_shard; DROP DATABASE IF EXISTS ace_world;' | Out-Null
         foreach ($type in @('Authentication', 'Shard', 'World')) {
-            Remove-Item -LiteralPath (Join-Path $scripts "Updates\$type\applied_updates.txt") -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-LsRel $scripts 'Updates' $type 'applied_updates.txt') -Force -ErrorAction SilentlyContinue
         }
         $dbs = @($dbs | Where-Object { $_ -notin @('ace_auth', 'ace_shard', 'ace_world') })
     }
@@ -324,7 +339,7 @@ try {
             Write-LsInfo "Skip: $($pair[0]) exists (never re-imported, it holds accounts/characters)"
         } else {
             Write-LsInfo "Creating $($pair[0]) from $($pair[1])"
-            Invoke-LsSql -Cfg $cfg -Cnf $cfg.RootCnf -SourceFile (Join-Path $scripts "Base\$($pair[1])") | Out-Null
+            Invoke-LsSql -Cfg $cfg -Cnf $cfg.RootCnf -SourceFile (Join-LsRel $scripts 'Base' $pair[1]) | Out-Null
         }
     }
 
@@ -343,7 +358,7 @@ try {
             Remove-Item -LiteralPath $wzip -Force
         }
         if (-not (Test-Path -LiteralPath $wzip)) {
-            $gh = Get-Command gh.exe -ErrorAction SilentlyContinue
+            $gh = Get-Command "gh$(if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { '.exe' } else { '' })" -ErrorAction SilentlyContinue
             if ($gh) {
                 Write-LsInfo "gh release download $($v.world.tag) -R $($v.world.repo)"
                 Invoke-LsTool -FilePath $gh.Source -Arguments @('release', 'download', $v.world.tag, '-R', $v.world.repo, '-p', $v.world.assetName, '-D', $wdl) -TimeoutSec 1800 | Out-Null
@@ -367,7 +382,7 @@ try {
 
         if (-not ($dbs -contains 'ace_world')) {
             Write-LsInfo 'Creating ace_world schema from WorldBase.sql'
-            Invoke-LsSql -Cfg $cfg -Cnf $cfg.RootCnf -SourceFile (Join-Path $scripts 'Base\WorldBase.sql') | Out-Null
+            Invoke-LsSql -Cfg $cfg -Cnf $cfg.RootCnf -SourceFile (Join-LsRel $scripts 'Base' 'WorldBase.sql') | Out-Null
         }
         Write-LsInfo "Importing $($v.world.sqlName) ($([math]::Round((Get-Item -LiteralPath $wsql).Length / 1MB)) MB) into ace_world (drops and recreates ace_world)..."
         $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -384,7 +399,7 @@ try {
 
     foreach ($type in @('Authentication', 'Shard', 'World')) {
         $db = @{ Authentication = 'ace_auth'; Shard = 'ace_shard'; World = 'ace_world' }[$type]
-        $dir = Join-Path $scripts "Updates\$type"
+        $dir = Join-LsRel $scripts 'Updates' $type
         $appliedFile = Join-Path $dir 'applied_updates.txt'
         if ($type -eq 'World' -and $worldImported -and (Test-Path -LiteralPath $appliedFile)) { Remove-Item -LiteralPath $appliedFile -Force }
         $applied = @()
@@ -436,8 +451,9 @@ finally {
 # ----------------------------------------------------------------------------------------------------------------
 Write-LsStep 'ACE configuration'
 $j = { param($s) ConvertTo-Json -InputObject ([string]$s) -Compress }
-$datDir = [System.IO.Path]::GetFullPath($cfg.DatDir).TrimEnd('\') + '\'
-$modsDir = [System.IO.Path]::GetFullPath($cfg.AceModsDir).TrimEnd('\') + '\'
+$sep = [System.IO.Path]::DirectorySeparatorChar
+$datDir = [System.IO.Path]::GetFullPath($cfg.DatDir).TrimEnd('\', '/') + $sep
+$modsDir = [System.IO.Path]::GetFullPath($cfg.AceModsDir).TrimEnd('\', '/') + $sep
 $js = Expand-LsTemplate (Join-Path $cfg.Templates 'Config.template.js') @{
     WORLD_NAME  = & $j $v.server.worldName
     HOST        = & $j $cfg.Host
@@ -453,6 +469,7 @@ Write-LsUtf8File $cfg.AceConfig $js
 Protect-LsFile $cfg.AceConfig
 Assert-LsAceConfigLoopback $cfg
 $l4n = Expand-LsTemplate (Join-Path $cfg.Templates 'log4net.template.config') @{ LOGDIR = $cfg.Logs }
+if (-not ([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { $l4n = $l4n.Replace('\ACE_Log', '/ACE_Log') }   # '\' is not a path separator on Unix
 Write-LsUtf8File $cfg.AceLog4net $l4n
 Write-LsInfo "Rendered $($cfg.AceConfig) (Host $($cfg.Host):$($cfg.AcePort), DatFilesDirectory $datDir, world '$($v.server.worldName)')"
 Write-LsInfo "Rendered $($cfg.AceLog4net) (logs -> $($cfg.Logs))"

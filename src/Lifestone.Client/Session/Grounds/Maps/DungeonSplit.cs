@@ -42,11 +42,14 @@ public static class DungeonSplit
     /// <summary>Splits the destinations of <paramref name="portals"/> into dungeons.</summary>
     /// <param name="portals">Every placed portal with a destination.</param>
     /// <param name="reach">The cells a destination cell reaches in its landblock (the arrival included); called once a part.</param>
+    /// <param name="summoned">Portals placed nowhere (<see cref="MapPortal.SummonedBy"/>). One starts a part only where no placed portal's part reaches: the dungeons the placed portals split stay as they are, and
+    /// such a part is a dungeon of its own, its summoned portals its entries.</param>
     /// <returns>The dungeons, by key.</returns>
-    public static IReadOnlyList<DungeonPlan> Split(IReadOnlyList<MapPortal> portals, Func<uint, IReadOnlySet<uint>> reach)
+    public static IReadOnlyList<DungeonPlan> Split(IReadOnlyList<MapPortal> portals, Func<uint, IReadOnlySet<uint>> reach, IReadOnlyList<MapPortal>? summoned = null)
     {
         ArgumentNullException.ThrowIfNull(portals);
         ArgumentNullException.ThrowIfNull(reach);
+        summoned ??= [];
 
         // The parts: each landblock's destinations in id order, a new part for a destination no earlier part reaches. The graph's ways need not run both ways (a jump, a drop, a stair one side accepts), so a later
         // destination's reach can meet an earlier part's cells: the two are one part (a union of their cells), so no cell is in two parts.
@@ -74,6 +77,37 @@ public static class DungeonSplit
             }
         }
 
+        // The summoned destinations, after every placed one: a part that meets only summoned parts merges with them; one that meets a placed portal's part is left to that part.
+        var bySummons = new HashSet<int>();
+        foreach (var cell in summoned.Select(p => p.Destination).Where(IsRoom).Distinct().Order())
+        {
+            if (partOf.ContainsKey(cell))
+            {
+                continue;
+            }
+
+            var cells = new HashSet<uint>(reach(cell)) { cell };
+            var met = cells.Where(partOf.ContainsKey).Select(c => partOf[c]).Distinct().ToArray();
+            if (met.Any(m => !bySummons.Contains(m)))
+            {
+                continue;
+            }
+
+            var index = parts.Count;
+            foreach (var m in met)
+            {
+                cells.UnionWith(parts[m]!.Value.Cells);
+                parts[m] = null;
+            }
+
+            parts.Add(((ushort)(cell >> 16), cells));
+            bySummons.Add(index);
+            foreach (var reached in cells)
+            {
+                partOf[reached] = index;
+            }
+        }
+
         // Keep the parts left after the merges, renumbered.
         var kept = parts.Select((p, i) => (p, i)).Where(x => x.p is not null).Select(x => x.i).ToArray();
         var renumber = kept.Select((old, i) => (old, i)).ToDictionary(x => x.old, x => x.i);
@@ -94,6 +128,15 @@ public static class DungeonSplit
         foreach (var portal in portals.OrderBy(p => p.Guid))
         {
             if (PartAt(portal.Destination) is { } i)
+            {
+                into[i].Add(portal);
+            }
+        }
+
+        var summonedParts = bySummons.Where(renumber.ContainsKey).Select(i => renumber[i]).ToHashSet();
+        foreach (var portal in summoned.OrderBy(p => p.Wcid))
+        {
+            if (PartAt(portal.Destination) is { } i && summonedParts.Contains(i))
             {
                 into[i].Add(portal);
             }

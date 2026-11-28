@@ -186,7 +186,8 @@ public sealed class ScriptLoopRemainderTests
         Assert.Contains("$slot = @('p1', 'p2', 'p3') | Where-Object { $used -notcontains $_ } | Select-Object -First 1", smoke, StringComparison.Ordinal);
         Assert.Contains("'-UserDataSlot', $Slot", smoke, StringComparison.Ordinal);
         Assert.Contains("if ($UserDataSlot) { $arguments += @('-UserDataSlot', $UserDataSlot) }", smoke, StringComparison.Ordinal);
-        Assert.Contains("$dataRoot = if ($UserDataSlot) { Join-Path $repoRoot \"cache\\godot\\slot-$UserDataSlot\" } else { Join-Path $repoRoot 'cache\\godot' }", godot, StringComparison.Ordinal);
+        Assert.Contains("$godotCache = Join-Path (Join-Path $repoRoot 'cache') 'godot'", godot, StringComparison.Ordinal);
+        Assert.Contains("$dataRoot = if ($UserDataSlot) { Join-Path $godotCache \"slot-$UserDataSlot\" } else { $godotCache }", godot, StringComparison.Ordinal);
         Assert.Contains("$godotEnv['APPDATA'] = $roaming", godot, StringComparison.Ordinal);
         Assert.Contains("$godotEnv['LOCALAPPDATA'] = $local", godot, StringComparison.Ordinal);
         Assert.Contains("-IsolateUserData", smoke[smoke.IndexOf("function Invoke-Godot", StringComparison.Ordinal)..], StringComparison.Ordinal);

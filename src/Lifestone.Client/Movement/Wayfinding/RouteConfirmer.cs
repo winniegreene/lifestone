@@ -493,7 +493,7 @@ public sealed class RouteConfirmer : IDisposable
         var ga = a.Point.Global;
         var gb = b.Point.Global;
         var length = Vector2.Distance(ga, gb);
-        if (a.Jump is not null)
+        if (a.Jump is not null || a.Leg is not null)
         {
             // M6 14 pits: the step from a take-off to its landing is a jump's flight, not a walk: no ground under it to sample (the pit). The runner checks the body's flight before it jumps and
             // the landing after it; the flight itself is proven on the dats (PitJumpDatTests). The samples go on from the landing.

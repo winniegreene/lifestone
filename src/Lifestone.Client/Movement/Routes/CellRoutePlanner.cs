@@ -25,7 +25,15 @@ public sealed record CellRoute(IReadOnlyList<uint> Cells, IReadOnlyList<CellFram
 {
     /// <summary>M6 14 pits: the jumps of the route (<see cref="CellRoutePlanner.JumpsFrom"/>), each at the index of its take-off waypoint (the next waypoint is its landing); empty for a walk.</summary>
     public IReadOnlyList<RouteJump> Jumps { get; init; } = [];
+
+    /// <summary>The legs of the route that are no walk (<see cref="Wayfinding.RoomGraph.Legs"/>: a drop, a leap, a jump planned on her ghost), each at the index of its start waypoint (the next waypoint is its landing); empty for a walk.</summary>
+    public IReadOnlyList<RouteLeg> Legs { get; init; } = [];
 }
+
+/// <summary>A leg of a <see cref="CellRoute"/> that is no walk: <see cref="CellRoute.Waypoints"/>[<paramref name="Start"/>] is where it begins and the waypoint after it the landing.</summary>
+/// <param name="Start">The start waypoint's index.</param>
+/// <param name="Leg">The leg.</param>
+public readonly record struct RouteLeg(int Start, Wayfinding.PilotLeg Leg);
 
 /// <summary>M6 14 pits: a jump of a <see cref="CellRoute"/>: <see cref="CellRoute.Waypoints"/>[<paramref name="TakeOff"/>] is the brink and the waypoint after it the landing.</summary>
 /// <param name="TakeOff">The take-off waypoint's index.</param>
@@ -694,7 +702,43 @@ public sealed class CellRoutePlanner
             }
         }
 
-        return StaticFloorPoint(floorCell, doorway, side) is not null || StepsDownPast(floorCell, doorway, side) is not null;
+        return StaticFloorPoint(floorCell, doorway, side) is not null || StepsDownPast(floorCell, doorway, side) is not null || GroundAtSill(floorCell, doorway, side);
+    }
+
+    /// <summary>
+    /// How far past a doorway <see cref="GroundAtSill"/> asks the physics for ground, in metres: past the body's radius (<see cref="HumanHalfWidth"/>), so the foot sphere does not rest on the brink of the floor
+    /// before the doorway. Not retail: Lifestone's own.
+    /// </summary>
+    private static readonly float[] GroundAtSillMetres = [0.75f, 1f];
+
+    /// <summary>
+    /// True when the landblock's fixed world gives a body ground in <paramref name="floorCell"/> past <paramref name="doorway"/> (<see cref="GroundAtSillMetres"/> on the side <paramref name="side"/>), within
+    /// <see cref="StepUpMetres"/> of the sill (retail's step down, <c>CTransition::step_down</c>, 11.6096 0x0050BD70): a floor that is no polygon of the cell's own. Zaikhal's stair 0x7F900104 has one floor polygon, at 144.0,
+    /// under a ramp the physics finds rising to 147.18 at the sill of its doorway to 0x7F900105 (147.2), so the polygons called that doorway a 3.2 m pit edge and Kuyiza's floor was reached by no plan, though a body walks it both ways.
+    /// The ground must lead on down, each sample within the step-up of the last (<see cref="Follow"/>), to more than the step-up under the sill or to a floor polygon of the cell or a cell it joins: the ramp does, to its landing
+    /// at 145.2 in 0x7F90010C, and the top of a static in the hall 0x7F900119 under its balconies (3.2 m up) does not. A drop keeps no ground within the step-up, so it stays the pit stub's. Needs the dats.
+    /// </summary>
+    private bool GroundAtSill(EnvCellData floorCell, Doorway doorway, float side)
+    {
+        if (_cells.Structures.Dats is null || World() is not { } world)
+        {
+            return false;
+        }
+
+        lock (world)
+        {
+            foreach (var distance in GroundAtSillMetres)
+            {
+                var at = (doorway.Centre + (doorway.Outward * (distance * side))) with { Z = doorway.Sill };
+                if (Ground(world, at, floorCell.Id) is { } ground && ground.Cell == floorCell.Id && MathF.Abs(ground.Point.Z - doorway.Sill) <= StepUpMetres
+                    && Follow(world, ground, stack: null, descend: true, (p, c) => p.Z < doorway.Sill - StepUpMetres || (FootRestOn(_cells.GetCell(c)!, p + new Vector3(0f, 0f, 0.05f)) is { } f && p.Z <= f + 0.05f)) is not null)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>How far past a doorway (and either side of its centre) a static object of the room must stand to be asked as the doorway's steps (<see cref="StepsDownPast"/>), in metres. Not retail: Lifestone's own.</summary>
@@ -1679,7 +1723,6 @@ public sealed class CellRoutePlanner
             }
         }
 
-        Stair? best = null;
         // A ramp floor under the hole (M6 5 w): of tops equally near the plane (within StairTopBandMetres: the foot sphere resting on the hole's lip finds the lip's own height
         // all round it), the ones nearest the ramp's centre line (through the hole's middle, downhill) first, so the descent runs down the ramp's middle and not off the lip at
         // its side (the Cave of Alabree's ramp: the first tops in the grid's order lay 0.5 m from its south wall, and the body could not be placed there). A static stair keeps
@@ -1688,26 +1731,37 @@ public sealed class CellRoutePlanner
         var ordered = ramp is { } downhill
             ? tops.OrderBy(t => MathF.Floor(MathF.Abs(t.Point.Z - plane) / StairTopBandMetres)).ThenBy(t => MathF.Abs(Cross(new Vector2(t.Point.X, t.Point.Y) - middle, downhill)))
             : tops.OrderBy(t => MathF.Abs(t.Point.Z - plane));
-        foreach (var top in ordered.Take(StairTops))
-        {
-            // Over a ramp, a foot need not rest on the cell's own floor polygon: in the entrance caves of environment 0x0D0003DF the physics' ramp lies over the floor polygon
-            // of 0x...0101 (0xC5800101: 0.80 m over it at (36.32, 107.98), 0.23 m at (40.82, 107.98) by the doorway into the portal room 0x...0102), so no sample rested on it. There the foot is the first sample in the
-            // cell below that lies the step-up under the hole's plane: the body has gone down through the hole and stands on the walkable ground the physics gives.
-            var stack = below.Concat(above).ToHashSet();
-            var overRamp = ramp is not null;
-            var down = Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && FootRestOn(_cells.GetCell(c)!, p + new Vector3(0f, 0f, 0.05f)) is { } f && p.Z <= f + 0.05f, retry: overRamp)
-                ?? (overRamp ? Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && p.Z <= plane - StepUpMetres, retry: true) : null);
-            var up = Follow(world, top, stack, descend: false, (p, c) => above.Contains(c) && p.Z >= plane - 0.05f, retry: overRamp);
-            if (down is { } foot && up is { } landing && (best is not { } known || foot.Run + landing.Run < known.Length))
-            {
-                var chain = foot.Samples.AsEnumerable().Reverse().Concat(landing.Samples.Skip(1)).ToList();
-                var every = Math.Max(1, (int)MathF.Round(StairWaypointMetres / StairSampleMetres));
-                var climb = chain.Where((_, i) => i % every == 0 || i == chain.Count - 1).Select(c => new CellFrame(c.Cell, new AcFrame(c.Point, Quaternion.Identity))).ToList();
-                best = new Stair(foot.Point, foot.Beyond, landing.Point, landing.Beyond, foot.Run + landing.Run, Up: true, climb);
-            }
-        }
+        // A stair a static carries over the lower cell's own floor polygon never rests on that polygon: the Aerlinthe Reservoir Portal's well 0xB5EA0101 has a ramp polygon 0.9 m under the
+        // static's walk, which runs on down into 0xB5EA0102. Only when no top's descent rests on a floor is the foot the first sample more than the step-up under the hole that stands over a floor of the cell below.
+        var stack = below.Concat(above).ToHashSet();
+        var candidates = ordered.Take(StairTops).ToList();
+        var overRamp = ramp is not null;
+        return Search(rests: true) ?? Search(rests: false);
 
-        return best;
+        Stair? Search(bool rests)
+        {
+            Stair? found = null;
+            foreach (var top in candidates)
+            {
+                // Over a ramp, a foot need not rest on the cell's own floor polygon: in the entrance caves of environment 0x0D0003DF the physics' ramp lies over the floor polygon
+                // of 0x...0101 (0xC5800101: 0.80 m over it at (36.32, 107.98), 0.23 m at (40.82, 107.98) by the doorway into the portal room 0x...0102), so no sample rested on it. There the foot is the first sample in the
+                // cell below that lies the step-up under the hole's plane: the body has gone down through the hole and stands on the walkable ground the physics gives.
+                var down = rests
+                    ? Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && FootRestOn(_cells.GetCell(c)!, p + new Vector3(0f, 0f, 0.05f)) is { } f && p.Z <= f + 0.05f, retry: overRamp)
+                        ?? (overRamp ? Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && p.Z <= plane - StepUpMetres, retry: true) : null)
+                    : Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && p.Z < plane - StepUpMetres && FootRestOn(_cells.GetCell(c)!, p + new Vector3(0f, 0f, 0.05f)) is not null, retry: overRamp);
+                var up = Follow(world, top, stack, descend: false, (p, c) => above.Contains(c) && p.Z >= plane - 0.05f, retry: overRamp);
+                if (down is { } foot && up is { } landing && (found is not { } known || foot.Run + landing.Run < known.Length))
+                {
+                    var chain = foot.Samples.AsEnumerable().Reverse().Concat(landing.Samples.Skip(1)).ToList();
+                    var every = Math.Max(1, (int)MathF.Round(StairWaypointMetres / StairSampleMetres));
+                    var climb = chain.Where((_, i) => i % every == 0 || i == chain.Count - 1).Select(c => new CellFrame(c.Cell, new AcFrame(c.Point, Quaternion.Identity))).ToList();
+                    found = new Stair(foot.Point, foot.Beyond, landing.Point, landing.Beyond, foot.Run + landing.Run, Up: true, climb);
+                }
+            }
+
+            return found;
+        }
     }
 
     /// <summary>

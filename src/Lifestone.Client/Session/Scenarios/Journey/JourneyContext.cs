@@ -445,6 +445,12 @@ public sealed class JourneyFacts
     public Func<bool>? BuffBotOn { get; set; }
 
     /// <summary>
+    /// Her own buff cycle, for a station's rebuff where it stands (a quest walk's dispel plate, docs/session.md section 218, "Trap plates"; docs/autopilot-rules.md, "Her own buffs, not the bot's"), or null when the run has none:
+    /// the autopilot sets it to its cycle.
+    /// </summary>
+    public Func<IGameSessionView, Mage.BuffCycle>? OwnBuffs { get; set; }
+
+    /// <summary>
     /// M6 14 (<c>m6-caster-spend</c>): the casters the climber holds short of a wield requirement, scored as if wielded, and her measured rate (<see cref="Mage.CasterSpendFacts"/>): the trip's experience spend buys the points of the best one worth it
     /// first, as the level-up spend does (<see cref="Mage.XpSpendRule"/>'s <c>casterFacts</c>). The autopilot's level up job sets it; null (a plain journey): no caster is read.
     /// </summary>

@@ -51,6 +51,9 @@ public enum QuestStepKind
 
     /// <summary><c>wear</c>: wear or wield an item from the pack (spec DoD 2's pieces are worn by item 0's station a3, not by a step; item 5).</summary>
     Wear = 12,
+
+    /// <summary><c>unlock</c>: pick the lock of a door or a chest with a held lockpick (<see cref="UnlockRead"/>, <see cref="Lockpicks"/>).</summary>
+    Unlock = 13,
 }
 
 /// <summary>The step vocabulary's words and which kinds are implemented.</summary>
@@ -71,13 +74,14 @@ public static class QuestStepKinds
         (QuestStepKind.Recall, "recall", "5"),
         (QuestStepKind.Confirm, "confirm", "5"),
         (QuestStepKind.Wear, "wear", "5"),
+        (QuestStepKind.Unlock, "unlock", "lock"),
     ];
 
     /// <summary>Every word of the vocabulary, in enum order.</summary>
     public static IReadOnlyList<string> Words { get; } = Table.Select(t => t.Word).ToArray();
 
-    /// <summary>The kinds M6 items 0, 5 and 8 implement: all thirteen words (go, talk, use, give, pick-up, hunt-until, kill, buy, recall, confirm, wear, combine and apply).</summary>
-    public static IReadOnlyList<QuestStepKind> Implemented { get; } = Table.Where(t => t.Item is "0" or "5" or "8").Select(t => t.Kind).ToArray();
+    /// <summary>The kinds implemented: all fourteen words (go, talk, use, give, pick-up, hunt-until, kill, buy, recall, confirm, wear, combine, apply and unlock).</summary>
+    public static IReadOnlyList<QuestStepKind> Implemented { get; } = Table.Where(t => t.Item is "0" or "5" or "8" or "lock").Select(t => t.Kind).ToArray();
 
     /// <summary>The file word of <paramref name="kind"/> (<c>pick-up</c> for <see cref="QuestStepKind.PickUp"/>).</summary>
     /// <param name="kind">The kind.</param>
@@ -98,7 +102,7 @@ public static class QuestStepKinds
         return null;
     }
 
-    /// <summary>True for the kinds items 0, 5 and 8 implement (<see cref="Implemented"/>).</summary>
+    /// <summary>True for the implemented kinds (<see cref="Implemented"/>).</summary>
     /// <param name="kind">The kind.</param>
     public static bool IsImplemented(QuestStepKind kind) => Implemented.Contains(kind);
 
@@ -116,6 +120,9 @@ public static class QuestStepKinds
 /// <param name="Name">The label.</param>
 public sealed record QuestThing(uint? Wcid, string Name)
 {
+    /// <summary>The placed object's guid (its landblock_instance guid, which ACE keeps as its world guid), or null: the step takes the nearest object of <see cref="Wcid"/>.</summary>
+    public uint? Guid { get; init; }
+
     /// <summary>The label and the wcid as the logs print them: <c>Pathwarden Thorolf (33596)</c>, or <c>... (wcid unknown)</c>.</summary>
     public override string ToString() => Wcid is { } w ? string.Create(CultureInfo.InvariantCulture, $"{Name} ({w})") : $"{Name} (wcid unknown)";
 }
@@ -190,6 +197,9 @@ public sealed record QuestExpect(string? Reply, string? Stamp, QuestThing? Item)
 /// <see cref="QuestExpect.Reply"/> the recipe row's whole success line, both required (the items decide, the line supports: recipe 6068's two lines are one text, and recipe 789's differ only in "of high quality", so a line is compared whole, never as a part);
 /// <see cref="Count"/> how many times the step repeats (1 when absent); <see cref="FailItem"/> and <see cref="FailReply"/> the recipe row's fail result and whole fail line. An <c>apply</c> names <see cref="FailReply"/> (it may roll); a <c>combine</c> may, and one
 /// with a roll (recipe 789) does; a <see cref="FailItem"/> needs its <see cref="FailReply"/>. No place, no stamp (the check is the items).</item>
+/// <item><c>unlock</c>: <see cref="Target"/> (the door or chest by wcid); <see cref="Place"/> optional (its cell and point); no item (the pick is chosen from those held, <see cref="Lockpicks.Choose"/>);
+/// the check is the lock's state (docs/session.md section 80, "unlock").</item>
+/// <item><c>use</c> with <see cref="Opens"/>: a lever; its check is the door opening, and the next step must end inside the window.</item>
 /// </list>
 /// The item-5 fields <see cref="Count"/>, <see cref="Ground"/>, <see cref="Spell"/> and <see cref="Answer"/> and item 8's <see cref="FailItem"/> and <see cref="FailReply"/> are optional in the file and refused on a
 /// kind that does not use them. An expected item (<see cref="QuestExpect.Item"/>, <see cref="QuestDone.Item"/>) means "arrives": its count in the pack
@@ -289,6 +299,18 @@ public sealed record QuestStep
     /// </summary>
     public long KeepCoin { get; init; }
 
+    /// <summary>A lever's <c>use</c> only (the file's <c>opens</c>): the door it opens and how long the door stays open, or null.</summary>
+    public QuestOpens? Opens { get; init; }
+
+    /// <summary>A key's <c>use</c> on a chest only (the file's <c>chest</c>): how long the chest stays open after its first open, or null (docs/session.md section 218, "The chest").</summary>
+    public QuestChest? Chest { get; init; }
+
+    /// <summary>A pick-up from a chest only (the file's <c>burden</c>): the piece's burden from the world database, so the take is decided before the key is used; null when the file names none.</summary>
+    public int? Burden { get; init; }
+
+    /// <summary>A go or unlock step only (the file's <c>traps</c>): the trap plates the route check meets on its walk and the stop it prices after each, or null.</summary>
+    public IReadOnlyList<QuestTrap>? Traps { get; init; }
+
     /// <summary>The step as one log line: <c>step 3 give Pathwarden Token (33613) to Pathwarden Thorolf (33596); expect ...</c>.</summary>
     public override string ToString()
     {
@@ -305,6 +327,7 @@ public sealed record QuestStep
             QuestStepKind.Recall => $"recall by spell {Spell} to {Place}",
             QuestStepKind.Confirm => $"confirm {(Answer is true ? "yes" : "no")}",
             QuestStepKind.Wear => $"wear {Item}",
+            QuestStepKind.Unlock => $"unlock {Target}{(Place is null ? string.Empty : " at " + Place)}",
             QuestStepKind.Combine or QuestStepKind.Apply => $"{QuestStepKinds.Word(Kind)} {Item} on {Target}{(Count is { } times ? $" x{times}" : string.Empty)}",
             _ => QuestStepKinds.Word(Kind),
         };
@@ -323,8 +346,24 @@ public sealed record QuestStep
 /// <param name="Item">The item in the pack that ends the quest, or null.</param>
 public sealed record QuestDone(string? Stamp, string? Reply, QuestThing? Item)
 {
+    /// <summary>The word a done reply holds where the server prints her own name (a world broadcast's <c>%s</c>, ACE <c>EmoteManager.Replace</c>).</summary>
+    public const string Her = "{her}";
+
+    /// <summary>
+    /// The file's optional <c>reward_line</c>: true when the quest is done only once a reward line (<c>You've earned ... experience.</c>, <see cref="QuestReads.Reward"/>) of at least the quest's fixed
+    /// <see cref="Quest.Experience"/> has arrived since a step's start.
+    /// </summary>
+    public bool RewardLine { get; init; }
+
+    /// <summary>
+    /// <see cref="Reply"/> with <see cref="Her"/> replaced by <paramref name="name"/>. With no name read the word stays, so the reply matches no line and the done check fails by name.
+    /// </summary>
+    /// <param name="name">Her character's name, or null when it is not read.</param>
+    public string? ReplyFor(string? name) =>
+        Reply is { } reply && name is { Length: > 0 } ? reply.Replace(Her, name, StringComparison.Ordinal) : Reply;
+
     /// <summary>The done condition as one log fragment.</summary>
-    public override string ToString() => new QuestExpect(Reply, Stamp, Item).ToString();
+    public override string ToString() => new QuestExpect(Reply, Stamp, Item) + (RewardLine ? ", reward line" : string.Empty);
 }
 
 /// <summary>
@@ -366,6 +405,15 @@ public sealed record Quest
 
     /// <summary>M6 0 F8: the burden gate of the quest's pick-ups, or null for none (the file's optional <c>carry</c> object).</summary>
     public QuestCarry? Carry { get; init; }
+
+    /// <summary>The skill an ordered run of the quest needs, trained and raised at its start (the file's optional <c>needs_skill</c>), or null.</summary>
+    public QuestSkillNeed? NeedsSkill { get; init; }
+
+    /// <summary>A downgrade quest's skill (<see cref="DowngradeSkills"/>), or null: no file sets it; the template does.</summary>
+    public QuestDowngrade? Downgrades { get; init; }
+
+    /// <summary>A run of steps that must end within a time (the file's optional <c>timed_part</c>), or null.</summary>
+    public QuestTimedPart? TimedPart { get; init; }
 
     /// <summary>Item 5: the character levels the quest is for (the file's optional <c>level</c>; items 6 and 9 filter the menu and the round by it), or null.</summary>
     public QuestLevel? Level { get; init; }
@@ -650,3 +698,45 @@ public enum QuestTimerFrom
     /// <summary>At the pickup of the hunt-until step's item, whose own Quest string the server stamps then (the file's <c>"pickup"</c>).</summary>
     Pickup,
 }
+
+/// <summary>
+/// The skill a quest needs before it leaves home (the file's <c>needs_skill</c>): trained from her unspent credits when it is not, then raised with her unassigned experience to <paramref name="AtLeast"/>, the base skill
+/// (<see cref="Contracts.SkillRules.TryBase"/>: no buffs). The order is refused, changing nothing, when either falls short (<see cref="QuestSkillPlan"/>).
+/// </summary>
+/// <param name="Skill">ACE's skill id.</param>
+/// <param name="Name">The skill's name as the file writes it.</param>
+/// <param name="AtLeast">The base skill the quest asks.</param>
+/// <param name="Source">Where the level comes from.</param>
+public sealed record QuestSkillNeed(uint Skill, string Name, uint AtLeast, string Source);
+
+/// <summary>A run of steps that must end within <paramref name="Seconds"/> of the start of <paramref name="FromStep"/> (the file's <c>timed_part</c>): passed, the quest stops <c>deadline:passed</c>.</summary>
+/// <param name="FromStep">The first step of the run; the clock starts when it starts.</param>
+/// <param name="ToStep">The last step; the run is inside the time when this step has ended.</param>
+/// <param name="Seconds">The time.</param>
+/// <param name="Source">Where the time comes from.</param>
+public sealed record QuestTimedPart(int FromStep, int ToStep, double Seconds, string Source);
+
+/// <summary>A lever's door (the <c>use</c> step's <c>opens</c>): the door it opens and the seconds it stays open, within which the next step must end.</summary>
+/// <param name="Door">The door.</param>
+/// <param name="Seconds">How long it stays open.</param>
+/// <param name="Source">Where the seconds come from.</param>
+public sealed record QuestOpens(QuestThing Door, double Seconds, string Source);
+
+/// <summary>A key's chest (the file's <c>chest</c>): it shuts and resets <paramref name="ResetSeconds"/> after its first open (ACE <c>Chest.Open</c> and <c>Reset</c>), with where that comes from.</summary>
+public sealed record QuestChest(double ResetSeconds, string Source);
+
+/// <summary>The stop the route check prices after a trap plate (docs/session.md section 218, "Trap plates").</summary>
+public enum QuestTrapStop
+{
+    /// <summary>A damage plate: heal to full before she walks on.</summary>
+    Heal,
+
+    /// <summary>A mana blight: her mana back before she walks on.</summary>
+    Mana,
+
+    /// <summary>A dispel: her own buffs again before she walks on.</summary>
+    Rebuff,
+}
+
+/// <summary>A trap plate on a step's walk (the file's <c>traps</c>): the plate's guid, its trap's name, the stop after it, the seconds the route check prices for it (0: none priced), and where that comes from.</summary>
+public sealed record QuestTrap(uint Plate, string Name, QuestTrapStop Stop, double Seconds, string Source);

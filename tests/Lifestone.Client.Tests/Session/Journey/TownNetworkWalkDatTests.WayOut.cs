@@ -158,11 +158,13 @@ public sealed partial class TownNetworkWalkDatTests
         Assert.Equal(NavPathStatus.Found, plan.Status);
         Assert.Contains(plan.Waypoints, w => w.At.CellId == 0xD8540103); // up in the door hall before the door
 
+        // Without the file's way the room graph now plans out of this room too: the stair's floors the physics gives (CellRoutePlanner.GroundAtSill, docs/wayfinding.md "Floors the physics finds").
         var without = new IndoorOutdoorPathSource(new PathPlanner(rig.Map), rig.Planner.CellsOf(portalRoom.CellId));
         var own = without.Plan(portalRoom, outside, new NavScars());
         Assert.Equal(NavPathStatus.Found, own.Status);
         Assert.Contains(own.Waypoints, w => w.At.CellId == 0xD8540103);
 
+        // A room the room graph cannot leave and the file does not name: Renald's back room 0xA9B40141 behind its 1 m thresholds (TODO(room-steps)).
         var backRoom = new CellFrame(0xA9B40141, new AcFrame(new Vector3(139.234f, 18.3293f, 94.005f), Quaternion.Identity)); // Renald's own place (the world SQL row, HuntScriptRig.Shops)
         using var holtburg = Rig(backRoom);
         var street = holtburg.PointGoal(0xA9B40019, new Vector3(84f, 7.7f, 94f));

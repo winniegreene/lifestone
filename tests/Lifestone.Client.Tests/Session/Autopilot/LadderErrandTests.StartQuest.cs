@@ -60,6 +60,22 @@ public sealed partial class LadderErrandTests
         Assert.Equal(1, autopilot.LadderErrands);
     }
 
+    /// <summary>The run's own start quest is asked by name, so the sprint's selection (<c>--autopilot-ladder-quests=off</c>) does not hold it back: an on-demand quest such as Lady Aerfalle starts in a sprint by -StartQuest.</summary>
+    [Fact]
+    public void The_start_quest_runs_in_a_sprint_whose_selection_runs_no_quest_of_its_own()
+    {
+        var quest = Errand();
+        var timers = new QuestTimers("Winnie");
+        var (w, autopilot) = TrophyQuestTests.MakeClimber(output, tusk: false, spec => Completes(spec, quest, timers), timers, options: new AutopilotOptions { Job = AutopilotJob.LevelUp, StartQuest = Key, LadderQuests = false });
+        autopilot.TrophyQuests = [quest];
+        w.Run(autopilot, a => a.LadderErrands > 0 && a.State == AutopilotState.Fight, 20000);
+        autopilot.RequestStop("test");
+        w.Run(autopilot, null, 20000);
+
+        Assert.Single(Quests(w));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("start-quest: refused", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_start_quest_out_of_its_band_is_refused_by_name_and_the_ladder_goes_on()
     {

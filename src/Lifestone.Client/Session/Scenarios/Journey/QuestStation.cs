@@ -507,6 +507,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private string? _failName;
     private bool _doneReply;
     private bool _doneItem;
+    private bool _doneReward;
     private long _lastStepMark;
     private bool _lined;
     private string _read = string.Empty;
@@ -656,6 +657,9 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
                 yield return h;
             }
 
+            foreach (var h in Guarded(SkillNeedReady())) { yield return h; } // the file's needs_skill, before any walk (QuestRun.Lock.cs)
+            foreach (var h in Guarded(DowngradeReady())) { yield return h; } // a downgrade quest's checks, before any walk (QuestRun.Downgrade.cs)
+
             for (var i = _first; i <= _last && Failure is null && !_turnedInAtArm; i++)
             {
                 var step = _quest.Steps[i];
@@ -667,6 +671,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
                 _lastStepMark = mark;
                 var doneItemBefore = _quest.Done.Item?.Wcid is { } di ? CountHeld(di) : 0;
                 _read = string.Empty;
+                OpenTimedPart(i);
                 foreach (var h in Guarded(DefendIfAttacked())) { yield return h; } // M5 D88: an attacker is fought before the next step
 
                 if (Failure is null && _quest.Hunt?.HoldBeforeStep == i)
@@ -684,7 +689,15 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
                 if (Failure is null)
                 {
+                    BeginTraps(step);
                     foreach (var h in Guarded(StepOf(step, i, mark))) { yield return h; }
+
+                    foreach (var h in Guarded(EndTraps(step))) { yield return h; } // a plate's stop the walk's end left due (QuestRun.Traps.cs)
+                }
+
+                if (Failure is null)
+                {
+                    EndDeadlines(i);
                 }
 
                 var ok = Failure is null;
@@ -700,8 +713,9 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
                 if (!_quest.Compiled)
                 {
                     // M7 S5: a compiled errand's done is the sentinel (ErrandCompiler.DoneSentinel), never read: it is done when every step's check passed
-                    _doneReply |= _quest.Done.Reply is { } reply && QuestReads.Replied(S.State.Chat, mark, reply);
+                    _doneReply |= DoneReply is { } reply && QuestReads.Replied(S.State.Chat, mark, reply);
                     _doneItem |= _quest.Done.Item?.Wcid is { } item && CountHeld(item) > doneItemBefore;
+                    _doneReward |= RewardLineSeen(mark);
                 }
 
                 Log(string.Create(CultureInfo.InvariantCulture, $"quest_step: n={i} kind={word} what={Word(step.What)} ok={Yes(ok)} ms={(S.Clock.Now - started) * 1000:0} {(_read.Length == 0 ? "read=none" : _read)}{(ok ? string.Empty : " fail=" + (_failName ?? "failed"))}"));
@@ -709,10 +723,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             }
 
             CurrentStep = null;
+            SayWardenWaits();
             if (Failure is null && (RangeIsWhole || _turnedInAtArm))
             {
                 Stage = "done-check";
-                foreach (var h in Guarded(DoneCheck())) { yield return h; }
+                foreach (var h in Guarded(_quest.Downgrades is null ? DoneCheck() : DowngradeDone())) { yield return h; }
             }
             else if (Failure is not null && RangeIsWhole)
             {
@@ -830,12 +845,20 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private IEnumerable<ActionHandle?> StepOf(QuestStep step, int index, long mark) => step.Kind switch
     {
+        QuestStepKind.Go when HerbGoNotNeeded(step) => HerbGoSkipped(step),
         QuestStepKind.Go => Go(step),
+        QuestStepKind.Talk when _quest.Downgrades?.Way.Guardian.Wcid == step.Target?.Wcid => GuardianTalk(step, mark),
         QuestStepKind.Talk => TalkStep(step, index, mark),
+        QuestStepKind.Give when _quest.Downgrades is not null && step.Item is null => HerbGive(step),
         QuestStepKind.Give => GiveStep(step),
+        QuestStepKind.Use when step.Opens is not null => LeverStep(step, mark),
+        QuestStepKind.Use when _quest.Downgrades?.Gem.Wcid == step.Target?.Wcid => GemUse(step, mark),
         QuestStepKind.Use => UseStep(step, mark),
+        QuestStepKind.Unlock => UnlockStep(step),
         QuestStepKind.PickUp => PickUpStep(step),
         QuestStepKind.Wear => WearStep(step),
+        QuestStepKind.Buy when HerbHeld(step) => HerbNotBought(step),
+        QuestStepKind.Buy when !_quest.Compiled && step.Item?.Wcid is { } bought && CountHeld(bought) >= step.Count => HeldNotBought(step),
         QuestStepKind.Buy => BuyStep(step),
         QuestStepKind.Recall => RecallStep(step),
         QuestStepKind.Confirm => ConfirmStep(step),
@@ -861,7 +884,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var done = _quest.Done;
         var replyOk = done.Reply is null || _doneReply;
         var itemOk = done.Item is null || _doneItem;
-        if (!replyOk || !itemOk || (done.Reply is null && done.Item is null))
+        if (!replyOk || !itemOk || (done.RewardLine && !_doneReward) || (done.Reply is null && done.Item is null))
         {
             return;
         }
@@ -890,12 +913,19 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         var done = _quest.Done;
-        if (done.Reply is { } doneReply && !_doneReply)
+        if (DoneReply is { } doneReply && !_doneReply)
         {
             // The done line may follow the last step's reply by a moment (San Ming's "Congratulations!" is the emote chain's last Tell, at a delay of 1 s: facts.md section 3).
             foreach (var h in Until(() => QuestReads.Replied(S.State.Chat, _lastStepMark, doneReply), AfterSeconds)) { yield return h; }
 
             _doneReply = QuestReads.Replied(S.State.Chat, _lastStepMark, doneReply);
+        }
+
+        if (done.RewardLine && !_doneReward)
+        {
+            foreach (var h in Until(() => RewardLineSeen(_lastStepMark), AfterSeconds)) { yield return h; }
+
+            _doneReward = RewardLineSeen(_lastStepMark);
         }
 
         var stampHeld = false;
@@ -912,12 +942,15 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var replyOk = done.Reply is null || _doneReply;
         var itemOk = done.Item is null || _doneItem;
         var stampOk = done.Stamp is null || stampHeld || !stampRead;
-        QuestDone = replyOk && itemOk && stampOk && (done.Reply is not null || done.Item is not null || stampHeld);
-        Log($"done: {done}: reply={(done.Reply is null ? "-" : Yes(_doneReply))} item={(done.Item is null ? "-" : Yes(_doneItem))} stamp={(done.Stamp is null ? "-" : stampRead ? Yes(stampHeld) : "unread")}: done={Yes(QuestDone)}");
+        var rewardOk = !done.RewardLine || _doneReward;
+        QuestDone = replyOk && itemOk && stampOk && rewardOk && (done.Reply is not null || done.Item is not null || stampHeld);
+        Log($"done: {done}: reply={(done.Reply is null ? "-" : Yes(_doneReply))} item={(done.Item is null ? "-" : Yes(_doneItem))} stamp={(done.Stamp is null ? "-" : stampRead ? Yes(stampHeld) : "unread")}{(done.RewardLine ? " reward_line=" + Yes(_doneReward) : string.Empty)}: done={Yes(QuestDone)}");
         if (!QuestDone)
         {
-            Stop("done:not-seen", $"the quest's done check did not hold ({done})");
+            Stop("done:not-seen", $"the quest's done check did not hold ({done}{(DoneReply != done.Reply ? $"; the reply read as \"{DoneReply}\"" : string.Empty)})");
         }
+
+        foreach (var h in KeepsUntilLore()) { yield return h; }
 
         var how = stampHeld ? QuestTimers.HowServerStamp : _doneReply ? QuestTimers.HowReply : QuestTimers.HowItem;
         var pickups = TrophyPickups.For(S.State);
@@ -1181,7 +1214,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private IEnumerable<ActionHandle?> UseStep(QuestStep step, long stepMark)
     {
-        var wcid = step.Target!.Wcid!.Value;
+        _ = step.Target ?? throw new InvalidOperationException($"use: step {step.Index} names no target (the loader requires one)");
+        if (step.Chest is not null)
+        {
+            PlanChest(step); // check before: what she takes from the chest is decided before its one key is used (QuestRun.Chest.cs)
+        }
+
         var copyGuid = step.Item is null ? 0 : NamedOf(step); // an order's compiled step uses the copy named at the take
         if (copyGuid != 0 && !InPack(step.Item!.Wcid!.Value).Contains(copyGuid))
         {
@@ -1189,7 +1227,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         uint target = 0;
-        foreach (var h in Approach(wcid, step.Target.Name, g => target = g)) { yield return h; }
+        foreach (var h in Approach(step.Target, g => target = g)) { yield return h; }
 
         var keyGuid = copyGuid != 0 ? (InPack(step.Item!.Wcid!.Value).Contains(copyGuid) ? copyGuid : 0) : step.Item?.Wcid is { } key ? InPack(key).FirstOrDefault() : 0;
         if (copyGuid != 0 && keyGuid == 0)
@@ -1200,10 +1238,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         Require(Verify(step.Item is null || keyGuid != 0, $"use: the pack holds no {step.Item?.Name}"), "use: no item");
         var giftBefore = step.Expect.Item?.Wcid is { } gw ? CountHeld(gw) : 0;
         var landblock = S.State.Self.Position?.CellId >> 16 ?? 0;
+        var cellBefore = S.State.Self.Position?.CellId ?? 0;
         bool Seen(long m) =>
             (step.Expect.Reply is not null && Replied(step.Expect, m))
             || (step.Expect.Item?.Wcid is { } g && CountHeld(g) > giftBefore)
-            || (step.Place is { } p && p.Cell >> 16 != landblock && S.State.Self.Position is { } now && now.CellId >> 16 == p.Cell >> 16 && S.State.Self.Travel == SelfTravel.Present);
+            || (step.Place is { } p && S.State.Self.Position is { } now && S.State.Self.Travel == SelfTravel.Present
+                && (p.Cell >> 16 != landblock ? now.CellId >> 16 == p.Cell >> 16 : ArrivedWithin(p, cellBefore))); // a portal inside one landblock (the temple's Inner Sanctum): its drop's cell
         var named = step.Expect.Reply is not null || step.Expect.Item is not null || step.Place is not null;
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -1211,7 +1251,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             {
                 Recoveries++;
                 Log($"recovery=use-again: nothing showed {AfterSeconds:0} s after the use of {step.Target.Name}; walking up again and using once more");
-                foreach (var h in Approach(wcid, step.Target.Name, g => target = g)) { yield return h; }
+                foreach (var h in Approach(step.Target, g => target = g)) { yield return h; }
             }
 
             var mark = S.State.Chat.Total;
@@ -1229,6 +1269,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             if (Seen(mark))
             {
                 foreach (var h in StampCheck(step)) { yield return h; }
+
+                if (step.Chest is not null && step.Item?.Wcid is { } usedKey)
+                {
+                    Log($"use: {step.Item.Name} after the unlock: {CountHeld(usedKey)} held (ACE UnlockerHelper.ConsumeUnlocker takes a key of Structure 1 from the pack)");
+                }
 
                 _read = string.Create(CultureInfo.InvariantCulture, $"used=yes at=0x{S.State.Self.Position?.CellId ?? 0:X8}");
                 yield break;
@@ -1269,6 +1314,13 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         if (InPack(item).Count > 0 || WornWcid(item))
         {
             Log($"pick-up: {step.Item.Name} ({item}) is held already: the chest is left shut");
+            yield break;
+        }
+
+        if (InChestRun(step))
+        {
+            foreach (var h in ChestPickUp(step)) { yield return h; }
+
             yield break;
         }
 
@@ -1314,7 +1366,13 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         Log($"pick-up: {step.Target.Name} holds {S.State.Containers.Viewed!.Entries.Count} entries ({Contents(chest)}); {step.Item.Name} ({item}): {(wanted == 0 ? "none" : $"0x{wanted:X8}")}");
         var heldBefore = CountHeld(item);
         ActionHandle? take = null;
+        var left = false;
         if (wanted != 0)
+        {
+            foreach (var h in CarryGate(step, wanted, l => left = l)) { yield return h; }
+        }
+
+        if (wanted != 0 && !left)
         {
             take = S.Actions.PickUp(wanted, 0, 0, ActionSource.Host);
             yield return take;
@@ -1337,6 +1395,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         if (wanted == 0)
         {
             Stop("pick-up:not-in-container", $"{step.Target.Name} (0x{chest:X8}) holds no {step.Item}");
+        }
+
+        if (left)
+        {
+            Say(Autopilot.AutopilotPlain.LeavesInChest(step.Item.Name, step.Target.Name));
+            yield break;
         }
 
         if (held <= heldBefore)
@@ -1461,6 +1525,50 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// A buy, check, act, check: the vendor met, the shop opened, then the vendor counter's buy (M6 16 E5b: <see cref="VendorCounter.Buy"/>: <see cref="CheckedBuy.Judge"/> before, a trade note she holds changed at this
     /// counter when the coin is short and the shop takes notes (M6 16 E5a2: a side pack's too), one Buy), after the count risen by the step's count and the coin down; a refusal is by name, never retried.
     /// </summary>
+    /// <summary>
+    /// The file's burden gate (<see cref="Quest.Carry"/>) on a piece in an open container: check (her burden and capacity, <see cref="Fighter.LootContext"/>; the piece's burden from the object, else from one appraisal), then <paramref name="left"/> true
+    /// when it does not fit and is not one the file always takes. A burden that is not read leaves the piece by name: the gate does not guess. No carry, or a piece always taken: never left.
+    /// </summary>
+    private IEnumerable<ActionHandle?> CarryGate(QuestStep step, uint piece, Action<bool> left)
+    {
+        var wcid = step.Item!.Wcid!.Value;
+        if (_quest.Carry is not { } carry || carry.TakesAlways(wcid))
+        {
+            left(false);
+            yield break;
+        }
+
+        int? own = S.State.Objects.TryGet(piece, out var o) && o.Weenie.Burden is { } b ? b : null;
+        if (own is null)
+        {
+            var ask = S.Actions.Identify(piece, ActionSource.Host);
+            yield return ask;
+            foreach (var h in Until(() => S.TryGetAppraisal(piece, out var seen) && seen.Burden is not null, AfterSeconds)) { yield return h; }
+
+            own = S.TryGetAppraisal(piece, out var appraisal) ? appraisal.Burden : null;
+        }
+
+        var load = Fighter.LootContext.Of(S.State);
+        if (own is null)
+        {
+            Log($"pick-up: {step.Item.Name} ({wcid}) left in {step.Target!.Name}: its burden is not read from the object or its appraisal; the burden gate does not guess");
+            left(true);
+            yield break;
+        }
+
+        var fits = carry.Fits(load.Burden, load.Capacity, own.Value);
+        Log(string.Create(CultureInfo.InvariantCulture, $"pick-up: {step.Item.Name} ({wcid}): burden {load.Burden} + {own} + the reserve {carry.ReserveBurden} against {carry.LinePercent}% of the capacity {load.Capacity}: {(fits ? "fits" : "left in " + step.Target!.Name)}"));
+        left(!fits);
+    }
+
+    /// <summary>A buy whose count she already holds (a Trade Note kept from an earlier run): not bought.</summary>
+    private IEnumerable<ActionHandle?> HeldNotBought(QuestStep step)
+    {
+        Log(string.Create(CultureInfo.InvariantCulture, $"buy: {step.Item!.Name} ({step.Item.Wcid}): {CountHeld(step.Item.Wcid!.Value)} held of the {step.Count} the step buys: not bought"));
+        _read = "bought=0 held=yes";
+        yield break;
+    }
+
     private IEnumerable<ActionHandle?> BuyStep(QuestStep step)
     {
         var vendorWcid = step.Target!.Wcid!.Value;
@@ -2117,6 +2225,49 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private bool SamePlace(uint landblock, uint goal) => landblock == goal || (PlaceKey(landblock) is { } a && a == PlaceKey(goal));
 
+    /// <summary>The done reply with her name in place of <see cref="QuestDone.Her"/> (a world broadcast names its killer).</summary>
+    private string? DoneReply => _quest.Done.ReplyFor(S.State.Self.Name);
+
+    /// <summary>True when the done needs a reward line and one of at least the file's fixed experience has arrived since <paramref name="mark"/> (ACE prints the amount after the server's modifiers, 1 or more here).</summary>
+    private bool RewardLineSeen(long mark) =>
+        _quest.Done.RewardLine && _quest.Experience is { Kind: QuestExperienceKind.Fixed, Amount: { } amount } && QuestReads.Reward(S.State.Chat, mark) is { } reward && reward.Experience >= amount;
+
+    /// <summary>
+    /// After the done: a done item she holds unworn whose spells need more Arcane Lore than hers (its ItemDifficulty, PropertyInt 109, against her current Arcane Lore) is kept for later, and the HUD says why. The wardrobe
+    /// wears it once her lore reaches it. Check (the appraisal: one Identify when none is held), then the sentence; an item with no ItemDifficulty says nothing.
+    /// </summary>
+    private IEnumerable<ActionHandle?> KeepsUntilLore()
+    {
+        if (_quest.Done.Item is not { Wcid: { } wcid } item || WornWcid(wcid) || InPack(wcid).FirstOrDefault() is not (var guid and not 0))
+        {
+            yield break;
+        }
+
+        if (!S.State.Appraisals.TryGet(guid, out _))
+        {
+            var ask = S.Actions.Identify(guid, ActionSource.Host);
+            yield return ask;
+            foreach (var h in Until(() => S.State.Appraisals.TryGet(guid, out _), AfterSeconds)) { yield return h; }
+        }
+
+        if (!S.State.Appraisals.TryGet(guid, out var appraisal))
+        {
+            Log($"done: {item} (0x{guid:X8}): no appraisal {AfterSeconds:0} s after the Identify: whether her Arcane Lore lights it is not read");
+            yield break;
+        }
+
+        var need = appraisal.Int(AppraisalIds.ArcaneLore) ?? 0;
+        if (need <= 0 || S.SkillTable is not { } skills || !skills.TryGetSkill(Fighter.FighterTemplate.ArcaneLore, out var entry)
+            || !SkillRules.TryCurrent(S.State.Self.Qualities, Fighter.FighterTemplate.ArcaneLore, entry!.Formula, entry.MinLevel, out var lore) || lore >= need)
+        {
+            Log(string.Create(CultureInfo.InvariantCulture, $"done: {item} (0x{guid:X8}): ItemDifficulty {need}: kept for the wardrobe to judge"));
+            yield break;
+        }
+
+        Say(Autopilot.AutopilotPlain.KeepsUntilLore(item.Name, need, (int)lore));
+        Log(string.Create(CultureInfo.InvariantCulture, $"done: {item} (0x{guid:X8}) kept unworn: its ItemDifficulty {need} is above her current Arcane Lore {lore}, so its spells would not activate (ACE CheckUseRequirements); a quest's done item is never sold (ResupplyRun.QuestItemWcids)"));
+    }
+
     /// <summary>Stops the run by name: the failed check is logged, the name kept for <c>fail=</c>, and the step ends (the guard turns the throw into the failure).</summary>
     private void Stop(string name, string why)
     {
@@ -2137,6 +2288,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         for (;;)
         {
             var more = false;
+            if (_deadlines.Passed(S.Clock.Now) is { } late)
+            {
+                DeadlinePassed(late); // the file's timed part or a lever's window ran out in the middle of a step
+                yield break;
+            }
+
             try
             {
                 more = e.MoveNext();

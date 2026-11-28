@@ -28,6 +28,11 @@
 .PARAMETER Her
     The character on the shard whose sheet is the start (fight-sim --her).
 
+.PARAMETER HerSheet
+    A sheet file fight-sim wrote (fight-sim sheet --sheet-file, or --save-dump from a shard backup): her save in it is
+    what every fight-sim step builds her from, in place of the shard (fight-sim --her-sheet, docs/fight-sim.md, "Her
+    sheet as a file"). For a character whose save has moved on: a climber re-created, a sheet kept from a level.
+
 .PARAMETER Set
     A what-if sheet: "Name=N,..." of attributes, skills (ACE's names, spaces allowed), health/stamina/mana and level,
     as ACE reads them with her enchantments in; "Name.base=N" before them (fight-sim --set, docs/fight-sim.md).
@@ -80,6 +85,23 @@
     as she spends experience, so an exact key rarely holds. Without -Nearest the run names that nearest run and its
     differences, then works her numbers out afresh.
 
+.PARAMETER Route
+    Check a quest's route in place of ranking the dungeons: the legs of the quest file src\Lifestone.Client\Session\Quests\quests\<Route>.json (its route), else of <cache>\routes\<Route>.json, or -RouteFile, each judged for her: the way
+    there over the world's portals, the map walk inside each dungeon to its goals and exit (doors, levers, jumps, packs), and the fights the legs
+    name (docs/dungeon-fit.md, "Routes"). The report is route.md in the level's folder under route-<Route>.
+
+.PARAMETER RouteFile
+    The leg list for -Route, in place of the quest file's route or <cache>\routes\<Route>.json.
+
+.PARAMETER Lockpick
+    With -Route: her Lockpick as a what-if, in place of her sheet's (untrained when the sheet has none).
+
+.PARAMETER PickBonus
+    With -Route: the pick's LockpickMod (default 0: a Plain pick, weenie 513).
+
+.PARAMETER LockTries
+    With -Route: her tries at one lock (default 20: a Plain pick's uses, weenie 513 Structure).
+
 .PARAMETER Refresh
     Work out her numbers again even when the cache holds them for this key.
 
@@ -92,6 +114,7 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory)][string]$Her,
+    [string]$HerSheet,
     [string]$Set,
     [string]$Bars,
     [string]$Wield,
@@ -106,6 +129,11 @@ param(
     [int]$SvgTop = 25,
     [int]$Level,
     [switch]$Nearest,
+    [string]$Route,
+    [string]$RouteFile,
+    [int]$Lockpick = -1,
+    [int]$PickBonus = 0,
+    [int]$LockTries = 20,
     [switch]$Refresh,
     [switch]$RefreshMaps,
     [string]$CacheRoot,
@@ -216,7 +244,8 @@ if ($Set) {
     $Set = (@($entries | Where-Object { $_ -notmatch '^level\s*=' }) -join ',')
 }
 $stand = [System.Collections.Generic.List[string]]::new()
-foreach ($pair in @(@('--set', $Set), @('--bars', $Bars), @('--wield', $Wield), @('--with', $With), @('--quests', $Quests))) {
+if ($HerSheet) { $HerSheet = (Resolve-Path $HerSheet).Path }
+foreach ($pair in @(@('--her-sheet', $HerSheet), @('--set', $Set), @('--bars', $Bars), @('--wield', $Wield), @('--with', $With), @('--quests', $Quests))) {
     if ($pair[1]) { $stand.Add($pair[0]); $stand.Add($pair[1]) }
 }
 if ($Build) {
@@ -236,9 +265,10 @@ $sheetText = Get-Content $sheetTmp -Raw
 $sheet = $sheetText | ConvertFrom-Json
 $model = if ($BoltsOnly) { 'bolts-only' } else { "healed-$HealedFights" }
 
-# The key is what her fights read: the sheet without her level and her portal quests, which only open or shut ways in (the ranking takes them fresh each run: --level, --quests).
+# The key is what her fights read: the sheet without her level and her portal quests, which only open or shut ways in (the ranking takes them fresh each run: --level, --quests), and without her save, the rows
+# she is built from (fight-sim checks the her they build against the figures: CheckFigures).
 function FightSheet($s) {
-    $copy = $s | Select-Object * -ExcludeProperty level, portal_quests
+    $copy = $s | Select-Object * -ExcludeProperty level, portal_quests, save
     $copy.stand_ins = $s.stand_ins | Select-Object * -ExcludeProperty quests
     return $copy | ConvertTo-Json -Depth 10 -Compress
 }
@@ -368,8 +398,84 @@ try {
         [ordered]@{ character = $sheet.character; sheet_level = $sheet.level; fight_code = $fightKey; model = $model; stand_ins = ($stand -join ' '); kills_utc = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content (Join-Path $runDir 'run.json')
     }
 
-    # --- 4. The spot ranking, and the packs it asks about ---------------------------------------------------------
     $packsFile = Join-Path $runDir 'packs.json'
+    if ($Route) {
+        # --- 4r. A quest's route in place of the ranking (docs/dungeon-fit.md, "Routes") --------------------------------
+        $quote = { param($text) '"' + ($text -replace '"', '\"') + '"' }
+        # One simulator process for a short list (a route asks about few kinds and packs): its file written to $part.
+        function RunSim([string]$verb, [string[]]$list, [string]$listFlag, [string]$fileFlag, [string]$part) {
+            $chunk = "$part.txt"
+            $list | Set-Content $chunk
+            $argv = @((& $quote $fightSimDll), $verb, '--her', (& $quote $Her)) + @($stand | ForEach-Object { & $quote $_ }) + $healed + @($listFlag, (& $quote $chunk), $fileFlag, (& $quote $part))
+            $proc = Start-Process -FilePath $dotnet -ArgumentList $argv -WorkingDirectory $checkout -NoNewWindow -PassThru -RedirectStandardOutput "$part.out" -RedirectStandardError "$part.err"
+            $proc.WaitForExit()
+            if ($proc.ExitCode -ne 0) { Get-Content "$part.err" -Tail 20 | Write-Host; throw "fight-sim $verb for the route failed (exit $($proc.ExitCode))" }
+            $read = Get-Content $part -Raw | ConvertFrom-Json
+            Remove-Item $chunk, $part, "$part.out", "$part.err" -Force
+            return $read
+        }
+
+        if (-not $RouteFile) {
+            # The quest file holds its own leg list (its route), so the route checked is the steps' route; a cache leg list stands for a quest with no file yet.
+            $questFile = Join-Path $checkout "src\Lifestone.Client\Session\Quests\quests\$Route.json"
+            $RouteFile = if ((Test-Path $questFile) -and (Get-Content $questFile -Raw | ConvertFrom-Json).PSObject.Properties['route']) { $questFile } else { Join-Path $CacheRoot "routes\$Route.json" }
+        }
+        if (-not (Test-Path $RouteFile)) { throw "no leg list for the route '$Route' at $RouteFile" }
+        $legs = Get-Content $RouteFile -Raw | ConvertFrom-Json
+        if ($legs.PSObject.Properties['route']) { $legs = $legs.route }
+
+        # The kinds the legs fight that the maps place none of: her numbers for them, kept beside the run's kills.
+        $routeKinds = @($legs.legs | ForEach-Object { if ($_.PSObject.Properties['fights']) { $_.fights } } | ForEach-Object { $_.pack -split ',' } | ForEach-Object { ($_ -split 'x')[0].Trim() } | Sort-Object -Unique)
+        $routeKillsFile = Join-Path $runDir 'kills-route.json'
+        $have = [System.Collections.Generic.HashSet[string]]::new([string[]]@((Get-Content $killsFile -Raw | ConvertFrom-Json).creatures | ForEach-Object { "$($_.wcid)" }), [StringComparer]::Ordinal)
+        if (Test-Path $routeKillsFile) { foreach ($c in (Get-Content $routeKillsFile -Raw | ConvertFrom-Json).creatures) { [void]$have.Add("$($c.wcid)") } }
+        $lack = @($routeKinds | Where-Object { -not $have.Contains($_) })
+        if ($lack.Count) {
+            Step 'kills' "fight-sim kills against the route's $($lack.Count) kinds the maps place none of ($($lack -join ', '))"
+            $new = RunSim 'kills' $lack '--wcid-list' '--kills-file' (Join-Path $runDir 'kills-route-part.json')
+            if (Test-Path $routeKillsFile) { $new.creatures = @((Get-Content $routeKillsFile -Raw | ConvertFrom-Json).creatures) + @($new.creatures) }
+            $new | ConvertTo-Json -Depth 8 | Set-Content $routeKillsFile
+        }
+
+        # Her kills for the verb: the run's, with the route's kinds added.
+        $merged = Get-Content $killsFile -Raw | ConvertFrom-Json
+        if (Test-Path $routeKillsFile) { $merged.creatures = @($merged.creatures) + @((Get-Content $routeKillsFile -Raw | ConvertFrom-Json).creatures) }
+        $pickSkill = if ($Lockpick -ge 0) { "$Lockpick" } else {
+            $lp = @($sheet.skills) | Where-Object { $_.name -eq 'Lockpick' -and $_.advancement -in 'Trained', 'Specialized' } | Select-Object -First 1
+            if ($lp) { "$($lp.current)" } else { 'untrained' }
+        }
+        $routeDir = Join-Path $viewDir ("route-$Route" + $(if ($Lockpick -ge 0) { "-lockpick$Lockpick" } else { '' }))
+        New-Item -ItemType Directory -Force $routeDir | Out-Null
+        $mergedFile = Join-Path $routeDir 'kills.json'
+        $merged | ConvertTo-Json -Depth 8 | Set-Content $mergedFile
+        $travelFile = Join-Path $checkout 'src\Lifestone.Client\Session\Travel\travel-routes.json'
+        for ($round = 1; $round -le 3; $round++) {
+            $routeArgs = @('spots', "--out=$mapsDir", "--kills=$mergedFile", "--route=$RouteFile", "--route-out=$routeDir", "--world-sql=$worldSql", "--level=$rankLevel", "--quests=$(@($sheet.portal_quests) -join ';')",
+                "--lockpick=$pickSkill", "--pick-bonus=$PickBonus", "--lock-tries=$LockTries", "--travel-file=$travelFile", "--dat-dir=$datDir", "--sheet=$(Join-Path $viewDir 'sheet.json')")
+            if (Test-Path $packsFile) { $routeArgs += "--packs=$packsFile" }
+            Step 'route' "round $round`: world walk spots --route ($Route, level $rankLevel, Lockpick $pickSkill)"
+            $out = & $dotnet $worldWalkDll @routeArgs 2>&1
+            $out | Set-Content (Join-Path $routeDir ("route-round{0}.log" -f $round))
+            if ($LASTEXITCODE -ne 0) { $out | Select-Object -Last 20 | Write-Host; throw "the world walk's route check failed (exit $LASTEXITCODE)" }
+            $known = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            if (Test-Path $packsFile) { foreach ($row in (Get-Content $packsFile -Raw | ConvertFrom-Json).packs) { [void]$known.Add($row.pack) } }
+            $todo = @(Get-Content (Join-Path $routeDir 'packs.txt') | Where-Object { $_.Trim() -and -not $known.Contains($_) })
+            if (-not $todo.Count -or $round -eq 3) { $out | Where-Object { "$_" -match '^route:' } | ForEach-Object { Say "  $_" }; break }
+
+            # The mixed packs the route asks about, fought and merged into the run's packs file (the ranking reads the same file).
+            Step 'packs' "fight-sim packs: $($todo.Count) new packs the route asks about ($model)"
+            $new = RunSim 'packs' $todo '--pack-list' '--packs-file' (Join-Path $runDir 'packs-route-part.json')
+            $header = if (Test-Path $packsFile) { Get-Content $packsFile -Raw | ConvertFrom-Json } else { $new }
+            $rows = @(if (Test-Path $packsFile) { $header.packs }) + @($new.packs)
+            $restored = @(@($header.her_restored) + @(if ($header -ne $new) { $new.her_restored }) | Where-Object { $_ })
+            [ordered]@{ character = $header.character; level = $header.level; source = $header.source; death_model = $header.death_model; her_restored = $restored; packs = $rows } | ConvertTo-Json -Depth 6 | Set-Content $packsFile
+        }
+
+        Say "report: $(Join-Path $routeDir 'route.md')"
+        return
+    }
+
+    # --- 4. The spot ranking, and the packs it asks about ---------------------------------------------------------
     $spotsDir = Join-Path $viewDir 'spots'
     $maxRounds = 10
     if ($Refresh -and (Test-Path $packsFile)) { Remove-Item $packsFile -Force }

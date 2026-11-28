@@ -81,7 +81,12 @@ from the corpse and the trip planned 201 m into the rock).
 
 **Steps.** A step goes to one of 8 neighbours. A diagonal needs both orthogonal nodes open (no corner cutting). A rise over
 0.6 m (`NavMap.StepUpMetres`, the body's step-up, the one definition: the builder's `NavBuildOptions.StepUp` takes its default from it) or a drop over 2 m
-(`NavMap.MaxDropMetres`, a conservatism) blocks the step.
+(`NavMap.MaxDropMetres`, a conservatism) blocks the step. The exception is the land's walkable slope (`NavMap.StepRule`): with an end
+flagged Slope and neither end SteepEdge, a rise passes up to `NavMap.WalkableSlopeRise` (1.126 m a metre, the gradient of a plane of
+normal z `PhysicsGlobals.FloorZ`) times the step's length. A node's z is the land's plane at its centre, so the land between two open
+nodes is continuous, and with no too-steep triangle under either square the body runs up it. Before this rule every slope over 31
+degrees was one way, down: the 41-degree land up to the Aerlinthe Reservoir Portal's well in 0xB5EA (0.87 m a metre, which a bare
+body runs up) left the portal's plateau with no way in.
 
 **The coarse graph (level one).** Each tile's 64 land cells (24 m) are flood-filled into regions over the steps that pass
 both ways, so a wall or a ledge splits a cell into several regions. Regions link where a step leads from one to the next
@@ -125,6 +130,24 @@ outer edge that the start reaches on the coarse graph and that lies nearest the 
 60 m of the route's end (`PathPlanner.HorizonReplanMetres`), plans again to the real goal. At a horizon with no new tiles the
 body stands and the keys are released; no rung is taken. A room goal works the same way (M6 4 W1, `m6-walk-goal-tile`): when the goal room's landblock has no tile attached, `IndoorOutdoorRoute.Plan` plans the outdoor part toward the room's **land point** (`IndoorOutdoorRoute.LandPoint`: the outer end its door's lane will have, 2.5 m out from the sill along the outward direction, known from the room graph's `ExitsToOutside` alone) as a horizon, and the runner's horizon replan builds the lane and room route once the tile attaches. Of the room graph's exits whose rooms reach the goal, the shortest straight walk (start to land point, then the rooms) is planned toward; the result is always `Horizon` (never an arrival), with `Outdoor` and `Exit` set and no lane, no rooms and nothing inside.
 
+**The land graph.** The attached tiles cannot know the way round a lake or a crater's rim, so a walk whose way leaves them
+turned back between dead ends. With the world's land as a whole (`PathPlanner.WorldRoutes`: the world walk's `world-routes.bin`,
+each landblock's ground gathered into the parts a body walks round both ways inside it, and the steps between them;
+docs/world-walk.md), a far goal's horizon is the first step of the land's route that leaves the attached tiles
+(`TryWorldHorizon`), and a goal in view that the fine search cannot reach is walked toward the furthest step of that route the
+search did reach (`TryWorldRoundBy`); the route's next landblocks go to the streamer. Without it, the planner is as above.
+- **Loading.** `--autopilot-land-graph=<file>` names it. The game's play host (`LandGraphHost`, first in `Main._Ready`) and the
+  headless host read it once at the start and hand it to `LandGraph.Supply`. Every leg's planner then takes it
+  (`JourneyLegPlanner.Land`, a search of its own per planner, since a search is not thread-safe). A missing file, another format
+  or another tile version stops the start by name.
+- **The tile version.** The file records `NavMap.TileVersion`, and `WorldRoutes.Load` refuses another ("stale world routes"),
+  and a file from before versions were recorded. `NavTileVersionDatTests` fingerprints four real landblocks' tiles and regions
+  at that version: a change to the tile builder or the regions fails it until the version is raised, and the graph is then
+  built again (`graph`, docs/world-walk.md).
+- **The proofs.** `tools/auto-ground.ps1 -LandGraph <file>` plans the walk proofs of a ground's way in or a quest place by the
+  same file. The proof's cache key then records `land_graph` (its tile version), and a run without the land graph, or with
+  one of another version, refuses that ground or place by name (`GeneratedGrounds.LandGraphRefusal`).
+
 **The tiles still loading (M6 7 N).** A plan that fails `no-path` or `no-horizon` while a landblock on the straight line from the body to the goal has no tile waits: keys up and the route dropped, while the host's corridor feed goes on. Each map change plans again (`why=tiles`). Every tile there and still no way is a genuine no-path at once. The bound is `HorizonWaitSeconds` (30 s), and the failure then names the tiles. The cause seen live was `CollisionStreamer`'s kept corridor landblock (`KeepBehind` 1): it kept the last dropped landblock attached across teleports, so the goal's tile stood alone beside the ring round the Refuge and the planner could not reach it.
 
 **Named failures** (`NavPlanResult.Reason`): start-not-attached, start-blocked, goal-blocked, goal-scarred,
@@ -159,6 +182,8 @@ One planner serves every room: the Academy, the shops and the Black Spawn Den. `
 
 **Floors below, stairs and pits (M6 4 W6b).** A cell with no floor polygon stands on the floor of the cell under a level portal in its floor when that floor lies within the step-up under it (Tusker Abode's corridor 0x5C4501AE to 0x1B2 over its bridge); a real cell with no physics polygons at all is no floor (the Abode's crossroads 0x1B7 over a 6 m pit). A level portal a stair or ramp climbs through is walked when the physics' ground (the fixed world's step down, which sees the stair's static object) runs from the cell below's floor through the hole to where a body stands in the cell above, each 0.25 m sample within the step-up of the last (`CellRoutePlanner.StairOf`): Holtburg's inner stair 0xA9B30103 to 0x10A (the static Setup 0x020001B4, a ramp of about 46 degrees) and Archmage Cindrue's 0xA9B40117 to 0x11B; the climb's points are walked between the approach and the push. A drop is never walked: a walking body stops at a pit's brink (retail's edge slide, `CTransition::edge_slide`, 11.6096 0x0050BEA0), and the client's port has no fall-damage rule (ACE's `HandleFallingDamage` is the server's), so the Abode's far half is reached by a jump (M6 14 pits: a profile's `jumps`, `CellRoutePlanner.JumpsFrom`, `NavRunner.Jumps.cs`) and its lower level only by a drop, one way (`TODO(m6-abode-lower-level)`).
 
+**Floors the physics finds (the Lady Aerfalle quest's places).** Where neither cell's polygons hold a floor at a doorway's sill, the landblock's fixed world is asked (`CellRoutePlanner.GroundAtSill`): ground in the cell 0.75 m and 1 m past the sill, past the body's radius, within the step-up of the sill, from which the ground leads on down (each sample within the step-up of the last) to more than the step-up under the sill or onto a floor polygon. Zaikhal's stair 0x7F900104 has one floor polygon at 144.0 under a ramp rising to 147.18 at its doorway to 0x7F900105 (147.2), so Kuyiza bint Zayi's room 0x7F900112 was a pit edge away; it is now planned from the street door by the stair, and the body walks it (one rung). The top of a static in the hall 0x7F900119 under its balconies is no such floor: no ground leads down from it. A stair through a hole whose static runs over the lower cell's floor polygon and on into the next room (the Aerlinthe Reservoir Portal's well 0xB5EA0101, the static's walk 0.9 m over its ramp polygon) never rests on that polygon, so its foot is the first sample more than the step-up under the hole over a floor of the cell below (`ClimbHole`'s second descent); the portal cell 0xB5EA0102 is planned from the door 0xB5EA0104 by 0103, 0100 and 0101, and walked.
+
 **A hole over a ramp floor (M6 5 W).** A level portal with no static object under it is probed as a stair when a cell under it has a sloping walkable floor polygon (normal Z from retail's FloorZ 0.664 to under 0.99, `CellRoutePlanner.RampMaxNormalZ`) reaching under the hole: the Cave of Alabree's mouth floor 0xA7B30103 (z 30.12) opens through a hole into the slab 0xA7B30102 (0.12 m), and a second hole onto the ramp floor of 0xA7B30101 (normal Z 0.79, z 30.12 down to 24.80 over 6.9 m), which ends at the portal room 0xA7B30100's doorway. The foot of such a stair is found on the ramp itself: a body standing on a slope rests 0.48 x (1/normal Z - 1) over the plane under its centre (0.13 m on the ramp), `CellRoutePlanner.FootRestOn`. Over a ramp the stair's tops, taken in 0.05 m bands of height (`StairTopBandMetres`), are tried nearest the ramp's centre line first, so the descent runs down the ramp's middle and not off the hole's lip; a static stair keeps the plane's order. The room graph now plans 0xA7B30104, 0103, 0102, 0101 and 0100, and a walking body goes down the ramp into the portal room and out by the mouth (`AlabreeEntryCaveDatTests`). The physics does not yet let the confirmer walk it: see `TODO(m6-ramp-step-down)`.
 
 **The other entrance caves (way-in walks).** The same cave turned another way, and the caves of environment 0x0D0003DF, were no stair, so every walk to their portals failed `no-doorway-lane-reaches-the-goal` at its first plan, from however far (the generated ground a-cave-018b: from 0xAD9B003E, 1,470.6 m out; docs/session-log.md section 217 has the run). Two causes, both in the stair search (`CellRoutePlanner.StairOf`). A ground probe whose start sphere overlaps the hole's lip finds nothing, so the samples down the ramp depended on their phase: from 0xB59D0103's lip at (84.575, 131.885) a probe from z 55.05 to 55.70 found nothing and one from 55.75 to 56.05 the ramp at 55.479. Over a ramp floor the stair's probe now tries again from 0.3 m higher and from 0.6 m lower, counting only ground within the step-up (`GroundRetryLifts`); over a static stair it does not, since there the retries found climbs a body walks badly (Holtburg's cellar stair 0xA9B40147 to 0x0146, hugging its wall: the world walk's place walk from the cellar to Scribe Renald the Younger took 10 recovery moves where it had walked round by the street clean). In 0x0D0003DF the physics' ramp lies over the cell's floor polygon (0xC5800101: 0.80 m over it at (36.32, 107.98), 0.23 m by the doorway into the portal room), so no sample rested on it; over a ramp, when no sample does, the foot is the first sample in the cell below that lies the step-up under the hole's plane. A static stair keeps the first rule alone. Pinned by `EntranceCaveStairDatTests`: five caves in both environments and four facings plan mouth to portal room, a far walk to a cave's portal plans a horizon toward its mouth, and a body on the offline rig walks from the land into two portal rooms with no rung and no refusal.
@@ -175,6 +200,10 @@ sill, and 0.48 m either side at 1 m) is the same test the tile's lane cutter use
 the room graph has an exit a human fits. The lintel probe is the same too: the cutter probes 5 cm under 1.8 m, as the room graph does (`NavBuildOptions.HeadSlack`,
 the world walk's W8): it probed at the full 1.8 m, so a door 2.5 m wide and 1.79 m tall, a design found across the dats (0xE74E01A7), was an exit with no lane,
 and every walk through it ended no-path though the body walks it both ways. Holtburg 0xA9B4 gains the lane of 0xA9B40177 (20 lanes).
+
+**Holes in the land.** A level portal that leads outside is no doorway, but its cell's floors may run down from its rim: the Olthoi tunnels' building 0x01004031 (0x18B4, 0x7F8F and others) opens through one level polygon 13 by 12 m, 2.2 m over the cell's origin, onto a bowl of 14 floors down to a hole onto the ramp 0x18B40100. `LevelExits.Rims` gives eight ways over the rim, each 0.5 m inside the edge; the room graph makes each an exit where the cell's floor lies within the step-up under it, and the tile builder cuts a lane for each that `LaneStairs` walks down the shell to the ground (its points are the lane's climb). Both cut the same points, so they join as a door's lane and exit do. From outside the mound, Garaena's tunnel 0x18B40102 is planned over the rim and walked (24.5 m, rung 0).
+
+**A start on a deck.** A start more than the step-up over a blocked node, on no lane's climb, walks down the shell it stands on when its floors lead to the ground (`NavTile.DescentFrom`, the builder's `LaneStairs.FindFrom` from the body itself, kept per quarter metre; the tile holds its landblock's collision for it). 7413's drop at the Aerlinthe landing, (84, 105, 26) in 0xBAE8001D on building 0x01000F67's deck 2 m over the land, was `start-blocked`; the deck's north side ramps down, and the walk off it arrives.
 
 **Doors that open into each other.** Where buildings stand wall to wall (Viamont 0x31D6 and 101 other landblocks over the dats), a door of one opens straight
 into a door of the next, with no ground between; each door's lane runs into the other building, so no plan joined the two rooms. Two exits of different cells
@@ -664,9 +693,94 @@ Indoors only, as the hub walk's.
   dungeon walk (`GhostPilotLiveDatTests`, a 0.6 s stall at frames 110 to 340) four do not end clean. At three the plan made again runs
   past the walk's last bend, rests against a wall 1.6 m from the spot and stops short there, and the other steerings, finishing, touch a
   wall once or twice. At one the keys she holds meet something inside the plan's lead.
-- `TODO(pilot-jump)`: a route with a jump is not the pilot's (`PilotWeenie` counts any jump question a ghost asks).
+- A pit or a plate on a hunting ground stays the jump driver's (`NavRunner.Jumps.cs`); a hunting ground's walk is given no leg (below, "The live walk's legs"). `PilotWeenie` counts any jump question a walk's ghost asks (0 in every plan).
+- `TODO(maps-floorless-walks)`: the room graph joins a shaft's air by a doorway (the Lower Reservoir's 0x02ED011F to 0x02ED011B), and a walk into it falls. A dungeon's leg out of such a cell is given to no walk and taken by no route (its start is where no walk stands her), but the doorway itself stays a walk of the graph and of the maps.
 - What moves is frozen in the mirror at the plan's start: a creature that walks onto the route, a door, a server correction show as a
   difference at the step they happen, and the plan is made again from there.
+
+### Jump and drop legs
+
+A leg of a route that is no walk (`PilotLegs`, `Movement/Wayfinding/PilotLegs.cs`) is planned key by key on the ghost of her body before the
+first key, as the pilot plans a walk, then played on the body with each physics step's place checked against the plan's (1 mm, 0.05
+degrees). It is walked only when the body ends at rest in the far room: on its floor's height within the step-up for a jump, a step or a
+leap, anywhere on the far room's floor below the brink for a drop. The keys are a player's: forward, the turn keys, the run key and the
+jump key, whose press charges the bar (`ClientCombatSystem::CommenceJump`, 11.6096 0x0056BCD0, `PlayerMovementController.CommenceJump`)
+and whose release jumps with the bar's level (`ClientCombatSystem::DoJump`, 0x0056BE50). A walking or running body is held at a brink by
+retail's edge slide (`CTransition::edge_slide`, 0x0050BEA0), and a jump leaves with the motion's state velocity
+(`CMotionInterp::get_leave_ground_velocity`, 0x00528CD0), so a body held at the brink with run forward down jumps at its run's speed.
+
+- **The turn.** She starts where the walk before left her. When she does not face the leg's direction within 3 degrees
+  (`NavRunner.JumpAlignDegrees`), the turn key is held on the ghost until a fork of it, let go and come to rest, faces it, and the turn
+  is left to end.
+- **A running jump** (a pit: run-up, brink and landing, `PitJump`). Refused before a key when her full-bar flight (`JumpReach`, her
+  Run and Jump) is shorter than the pit's need (`leg-reach`, both numbers named). Run forward and the jump key go down together; every
+  step from her reaching the brink (within `NavRunner.JumpReleaseMetres`, or held there by the edge slide) to 8 steps past a full bar is a
+  release, each tried on a fork; the fullest bar whose flight comes to rest in the far room is the plan's. A full bar that flies past the
+  far room is let go earlier: Qwinnie's 21.31 m flight over Crater Caves' 10.92 m pit lands at bar 0.63.
+- **A standing jump** (over pressure plates, `PlateJumps`): the jump key alone at rest, then run forward held (the standing long jump),
+  let go at each bar from full down; the first whose first touch of the ground is past the plates' far walls and that comes to rest
+  in the far room.
+- **A drop** (a hop off a brink: a walking body cannot step off one). For each heading (the leg's own, then 30 and 60 degrees to either
+  side: a narrow ledge below is landed on along its length) and a walk, then a run: forward held until the edge slide holds her, then a
+  hop at each bar from the lowest; the first that comes to rest on the floor below is the plan's. A **leap** is a drop-kind leg that
+  must land across a gap at the brink's own height.
+- **A step** (a doorway the room graph does not walk onto ground at the sill's height): forward held at a walk, let go on the first step
+  whose coast, run on a fork, rests on the far floor within 1 m of the landing.
+- **The fall.** Each leg records its flight (from leaving the ground to its first touch), its fall (the highest point to the rest), the
+  landing speed (the larger of the body's own fastest fall and a fall from rest of that height) and ACE's falling damage for it
+  (`FallingDamage.AtSpeed`, `Player.HandleFallingDamage`, Player_Move.cs:247-276 @95ef426d): none under 15.75 m/s, a fall of 12.65 m.
+
+**The live walk's legs** (`NavRunner.Legs.cs`). A room graph may be given legs (`RoomGraph.Legs`): each a one-way edge from its room to its far
+room, walked to its start; the route's start waypoint carries it (`NavWaypoint.Leg`) and the route check does not sample the step to its
+landing. A plan takes a leg only when no walk reaches the goal (`RoomGraph.Plan` searches without them first), so a walk that reached its goal
+before is the same walk.
+
+- **Who gets them.** A journey's walk in a dungeon that is no hunting ground (a quest's, a house errand's: `JourneyLegPlanner.GiveDungeonLegs`):
+  the indoor-outdoor source over one landblock's rooms, both ends rooms of it and neither a building's (`BuildingCells`). Its graph is given a
+  `RoomGraph.LegSource`, asked at the first plan that finds no walk: the landblock's ways that are no walk as the maps search them (the pits' jumps,
+  the drops, steps and leaps, the jumps up and across: [dungeon-maps.md](dungeon-maps.md)), each played by her body at her Run and Jump then, buffs
+  counted (`DungeonLegs`, `MapWayLegs`, a body of its own a proof at no load). A way her body walks is a leg; one it refuses is not offered. The
+  leg's log line names the legs given, and the line `dungeon legs: worked out` the ways, the legs and the time: the Lower Reservoir's 28 ways, 26
+  walked at Run 322 and Jump 352 and 22 at Run 10 and Jump 10, in 3.1 s on the thread that plans (`DungeonLegsDatTests`).
+- **Who does not.** A hunting ground's walk is planned over the ground's own graph (`RoomPathSource`), never given a leg nor a source of them, and its
+  walks are as before (`DungeonLegsDatTests`: the Holtburg Redoubt's walk, and a Holtburg shop's, take none and read no skill).
+- **The walk to the start.** The walk hands a leg over within `NavRunner.JumpTriggerMetres` (1.5 m) of its start; the plan walks her to within
+  `PilotLegs.ApproachMetres` (0.2 m) of it first on the ghost (the turn in place, then forward at a walk let go on the first step whose coast rests
+  there), since a jump through a narrow opening is made from its start alone. A start the walk does not come to rest at (a placement that settles off
+  it) is begun from where she stands.
+- **A chain.** A jump that lands on a ledge above the far room's floor (a window's sill) carries the hop off it (`PilotLeg.Then`): both are planned on
+  one ghost and played as one plan, and the far room is the hop's. The fall is measured each landing on its own.
+
+Check, act, check:
+
+- **Before.** Within `NavRunner.JumpTriggerMetres` of the start she lets every key go and comes to rest (`LegSettleSeconds`, 3 s, else
+  `leg-settle`). A hostile creature whose awareness disc holds her on her storey refuses the leg before a key (`leg-in-a-fight`): no jump is taken
+  in a fight, and the fight's rule comes first. Her position, facing, Run and Jump (`JumpReachMetres`) and health (`NavRunnerOptions.Health`, the
+  journeys' hosts read the session's vitals) are read and logged. The plan is made on the game thread on ghosts of her live weenie in the pilot's
+  mirror (`PilotLegs.PlanOn`; the walk pilot's frozen `PilotWeenie` answers no jump). A fall that does damage is not taken with her health unknown
+  (`leg-health-unknown`) or when it would leave her under `SpotRanking.FallHealthShare` of it (`leg-fall-health`).
+- **The plan's line** (`leg: planned on her ghost`): her heading and the take-off's, the bar, the run key, the flight, the fall, the landing speed,
+  the planned falling damage and where the plan rests.
+- **Act.** The plan's keys one physics step at a time through the player's keys (`ChargeJump` and `Jump` for the jump key), each step's place
+  checked (1 mm, 0.05 degrees). A step off the plan lets every key go (a charging bar is dropped, never released) and she is judged where she rests.
+  The jump bar is read at the host's frame time and the ghost's at its physics step, so a flight may differ from the plan by a millimetre; the
+  landing line says whether a difference came on the ground (`off_plan_on_ground`).
+- **After.** She rests (`LegLandSeconds`, 6 s) in the far room on its floor (`PilotLegs.RestsInFarRoom`), else the leg is missed. Her health is read
+  `LegHealthWatchSeconds` (2 s) after the landing, or at the run's end when that comes first, against the planned damage; a loss over it is logged
+  as a finding.
+- **A miss** (refused on the ghost, or resting elsewhere): one recovery. The leg is refused for the rest of the run (`RoomGraph.RefuseLeg`) and the
+  walk planned again from where she is; with no way on from there, or on a second miss in the run, the run ends `leg-missed` with the cell named.
+  The leg is never tried again. A pause during a leg's keys or its landing is logged, and `JumpCommitted` and `JumpInFlight` hold for a leg as for
+  a jump.
+
+`LiveLegsDatTests` prove it on the offline rig over the Lower Reservoir: a leg reached, a leg missed in mid-air (her velocity stopped by a
+correction) and the walk planned again from the shaft's floor by the drop to the golem, the same miss with no way on stopped by name, and a leg
+refused with a placed Magma Golem's awareness on her.
+
+A refusal is named: `leg-reach`, `leg-no-stand`, `leg-turn`, `leg-run-up`, `leg-off-the-brink`, `leg-no-landing`, `leg-step-held`,
+`leg-step-missed`, `leg-off-plan`, and for the body's end `leg-in-the-air`, `leg-elsewhere`, `leg-off-the-floor`. The route check proves
+every such way of a walk with her body (docs/dungeon-fit.md, "Routes"); `PilotLegsDatTests` prove a pit jumped, a pit too wide refused
+with its numbers, a turned start, a drop's falling damage counted, a drop not climbed back, and Tenkarrdun Foundry's trap corridor.
 
 ## The creature layer (nav-creature-avoid)
 
@@ -777,7 +891,10 @@ landblocks around it. `HeadlessStreamer` (`Movement/Wayfinding/`) replaces that 
   which no walk does between two focus updates; m6-holding-walk, docs/session.md section 192): they named a route from where the
   body was, and sprint run 10's kept 0xEA7B, the Holding's goal tile, through a recall and three hops to the Barracks drop.
 - **The hysteresis.** `SetFocus` keeps the old focus while the body is in the edge row or column of the next landblock (one
-  land cell). A route hugging a border attached 39 landblocks over a 124 m walk without it, and 9 with it.
+  land cell). A route hugging a border attached 39 landblocks over a 124 m walk without it, and 9 with it. A diagonal move is
+  held only while the body is in the edge on both axes it crossed: held by either, the walk to the Aerlinthe crater stood in
+  0xB6EC's north-east cell with the focus still on 0xB7EB, a landblock south-east, and the corridor (which leaves out the ring
+  round the body's landblock) named no tile the focus lacked, so the horizon waited 30 s for 0xB6ED and the walk failed.
 - **Workers.** The streamer runs over `WorkerPool(2)` and is pumped once a frame on a 4 ms `FrameBudgetScheduler`
   (`Pump()`). A landblock build runs on a worker; the game thread pays only the attach (0.1 to 2 ms measured) and the tile
   attach (5 to 9 ms in Debug). `EnsureNow(cell)` is the synchronous form, used when the body is placed by a teleport and by
@@ -864,7 +981,7 @@ A closed door on a route is a stop, not a wall. `DoorCrossings` (`Movement/Wayfi
 
 Sight: an object goal whose sight line passes a closed door's doorway ends `ArrivedWithoutSight` ("closed door 0x.. stands between"). That closes the door half of `TODO(nav-sight-no-physics)`; the statics half stays open.
 
-Locks: a CreateObject carries no lock (ACE `WorldObject_Networking.cs:845-892` @95ef426d), so Locked is known only from a property update, and a door never appraised reads as unlocked (`TODO(door-locked-unknown)`). ACE opens a locked door used from behind (`Door.cs:104-107`), which the runner does not use (`TODO(door-locked-behind)`). A locked door is not routed round (`TODO(door-locked-replan)`).
+Locks: a CreateObject carries no lock (ACE `WorldObject_Networking.cs:845-892` @95ef426d), so Locked is known only from a property update, and a door never appraised reads as unlocked (`TODO(door-locked-unknown)`). ACE opens a locked door used from behind (`Door.cs:86-101`: the user in the door's back quadrant, `WorldObject.GetRelativeDir`), and the runner uses one its route meets from behind (`DoorCrossings.Behind`). A locked door is not routed round (`TODO(door-locked-replan)`).
 
 Extents: `DoorCrossings.SetupExtents(dats)` is built once per host (headless and game) and returned as `IJourneyLegBody.SetupExtent`, closing `TODO(door-extent-host)` (d2); the fight walks and the death leg's walk take it too (F2).
 
@@ -888,7 +1005,6 @@ A door whose CreateObject says it cannot be used (Usable No) is never Used: the 
 | `TODO(placement-cell-edge)` | a placement on a land cell's edge is refused (Collided) on flat ground; not traced to retail or the port |
 | `TODO(nav-sight-no-physics)` | an object goal's sight is judged by the sweep only, not by physics. The door half is closed (d1): a closed door in the sight line is `ArrivedWithoutSight`; the statics half is open |
 | `TODO(door-locked-unknown)` | a CreateObject carries no lock, so a door is read as unlocked until a property update says otherwise (ACE `WorldObject_Networking.cs:845-892`) |
-| `TODO(door-locked-behind)` | ACE opens a locked door used from behind (`Door.cs:104-107`); the runner does not use it |
 | `TODO(door-locked-replan)` | a locked door is blocked at the plan rather than routed round; the planner does not yet plan round a locked door |
 | `TODO(hunt-crossing-stall)` | the hunt follower waits for a landblock crossing at most `HuntFollow.CrossingWaitSeconds` while the net pump runs, then builds it at once and logs this |
 | `TODO(m4-caster-value)` | the caster's Value is not read |

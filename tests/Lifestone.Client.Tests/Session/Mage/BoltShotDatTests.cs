@@ -11,6 +11,7 @@ using Lifestone.Data.Physics.World;
 using Lifestone.Data.Terrain;
 using Lifestone.Data.Tests;
 using Lifestone.Data.World;
+using Lifestone.Data.World.Cells;
 using Lifestone.Data.World.Scenery;
 using Xunit.Abstractions;
 
@@ -110,6 +111,38 @@ public sealed class BoltShotDatTests(DatSetFixture fixture, ITestOutputHelper ou
 
         Assert.Equal(ShotAnswer.Blocked, hill.Answer);
         Assert.Equal(ShotAnswer.Clear, fair.Answer);
+    }
+
+    /// <summary>
+    /// The Holtburg Redoubt's two casts that ended with no projectile (the sprint's one-window log, 12:33:08.562Z and 12:33:33.360Z: Flame Bolt III, "the server ended the cast without a projectile", no Missile object created) and the
+    /// check between them. Her feet and the targets' are worked back from the logged start and end of each check, which these rebuild to 0.1 m. Each start lies 1.16 m out from her, inside the wall, in no cell of the landblock:
+    /// ACE leaves such a projectile out of the world (<see cref="PhysicsWorld.SweepBolt"/>), and the sweep begun there read Clear. Her Setup is 0x0200004E (her biota's DID 1); the Sneaker's scale is 1.2 (weenie 940) and the
+    /// Skulker's 0.95 (weenie 7), PropertyFloat 39 by SELECT in the pinned world.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(1.2f, 9.33f, -45.13f, -0.81f, -47.54f)] // at the Drudge Sneaker, refused at 12:33:08.562Z
+    [InlineData(1.2f, 9.04f, -46.07f, 3.79f, -47.12f)] // at the Sneaker again from the same spot, 12:33:08.564Z
+    [InlineData(0.95f, 9.16f, -46.10f, 4.09f, -46.10f)] // at the Drudge Skulker, refused at 12:33:33.360Z
+    public void A_bolt_that_would_start_inside_the_wall_is_blocked_as_the_Redoubts_refused_casts(float drudgeScale, float x, float y, float targetX, float targetY)
+    {
+        var geometry = new PhysicsGeometryLibrary(fixture.Dats);
+        var world = new PhysicsWorld();
+        world.Attach(new LandblockCollisionBuilder(fixture.Dats, geometry, new CellStructureLibrary(fixture.Dats)).Build(new LandblockCoord(0x01, 0x63)));
+        var me = PhysicsShotCheck.BodyOf(PhysicsSetup.Load(fixture.Dats, 0x0200004E, geometry)!, 1f);
+        var it = PhysicsShotCheck.BodyOf(PhysicsSetup.Load(fixture.Dats, DrudgeSetup, geometry)!, drudgeScale);
+        var bolt = PhysicsShotCheck.BoltOf(fixture.Dats, geometry, 82)!.Value; // Flame Bolt III
+        var caster = At(0x01630110, x, y, -18f);
+        var target = At(0x0163010A, targetX, targetY, -18f);
+        var start = BoltLaunch.Start(in caster, in me, in target, in it, in bolt);
+        var cell = start;
+
+        var verdict = PhysicsShotCheck.Sweep(world, in caster, in me, in target, in it, in bolt);
+
+        output.WriteLine($"start {start.Frame.Origin}: {verdict.Answer}: {verdict.Why}");
+        Assert.NotNull(world.GetCell(caster.CellId));
+        Assert.Null(world.AdjustPosition(ref cell, bolt.Sphere.Center, searchCells: true));
+        Assert.Equal(ShotAnswer.Blocked, verdict.Answer);
+        Assert.Contains("inside the wall", verdict.Why, StringComparison.Ordinal);
     }
 
     [Fact]

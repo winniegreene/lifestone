@@ -64,6 +64,9 @@
     A quest started at once (M6 14, the owner's ruling, 2026-11-16: start the quest on request (a way to trigger the autopilot to start the quest at once); off by default): passes --autopilot-start-quest=<key> to the level up job, which runs that quest's
     errand from home at the run's start (after its first audit, trip and buff pass), then goes on with the ladder; when the errand ends, done, failed or cut, the ladder resumes and the errand's retry rules apply. The game checks the
     key against the quest catalog and the quest's level gate and refuses by name. Not with -DenRun or -DenRunRehearse. Use it with -SkipCreate (for example -StartQuest atlan-wand).
+    The run's quest selection (-NoQuests, -Quests) does not hold the start quest back: it is asked by name. An on-demand quest is started only this way or by an order,
+    never by -Quests. Lady Aerfalle needs her quest places and the land graph: -StartQuest lady-aerfalle-easy -GroundsDir cache\auto-ground\places
+    -LandGraph cache\world-walk\lady-graph\world-routes.bin (docs\session.md section 218).
 
 .PARAMETER HoldGrounds
     Grounds held for the session (M6 14; default none): passes --autopilot-hold-grounds=<key,key> to the level up job, whose every way out then holds each by name (a crossing given up) and hunts the rung's other ground or the
@@ -86,6 +89,11 @@
     The end goals the level stop waits for (default none): passes --autopilot-finish=<list> to the level up job. The list names wand (the Atlan wand's errand), villa (the purchase of her house) and turn-ins (a held trophy
     that is due, a kill task whose kills are complete), or all. While a named goal is open, -TargetLevel does not stop the run: the wand and the villa stay open until they are done (a failure only sets a step aside for
     one buff cycle), and only a goal the stop level puts out of reach is closed, with a warning at the run's start. A held trophy alone holds nothing: the stop's way home hands it in. A stop request and -Minutes stop the run as always (docs\session.md section 213). Not with -DenRun or -DenRunRehearse.
+
+.PARAMETER LandGraph
+    The land graph (off by default; the lead turns it on): passes --autopilot-land-graph=<file> to the level up job, whose walks then follow the land's own way round water and ridges past the
+    attached tiles (docs\wayfinding.md, "The land graph"). The file is the world walk's world-routes.bin, a path relative to the repository with no space. A missing file is refused here; one of
+    another tile version stops the game's start by name. A generated ground or quest place proved with -LandGraph on tools\auto-ground.ps1 is refused by a run without it.
 
 .PARAMETER DenRun
     The den run's order (M6 item 14, off by default): passes --autopilot-den-run to the level up job, which then does one thing and stops: the trip home with its sale, the buff bot (the word all), her own pass, one run to the Black
@@ -156,6 +164,7 @@ param(
     [string] $GroundsDir = '',
     [ValidatePattern('^(none|all|(wand|villa|turn-ins)(,(wand|villa|turn-ins))*)$')]
     [string] $Finish = 'none',
+    [string] $LandGraph = '',
     [switch] $RungHoldsReport,
     [switch] $DenRun,
     [switch] $DenRunRehearse,
@@ -178,11 +187,16 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $pwshExe = (Get-Process -Id $PID).Path
-Import-Module (Join-Path $PSScriptRoot 'lib\Climb.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/Climb.psm1') -Force -DisableNameChecking
 $timeoutMinutes = if ($Minutes -gt 0) { $Minutes } else { 10080 }   # no time rule: the game's timeout is --autopilot-minutes' maximum, a week
 $playTimeout = $timeoutMinutes * 60 + 900   # the stop rule fires at a safe point; the rest is the walk home and the log off
 $minutesText = if ($Minutes -gt 0) { "$Minutes" } else { 'none' }
 if ($Quests -and $NoQuests) { Write-Host '[climb] REFUSED: -Quests is a selection and -NoQuests the sprint: give one of them'; exit 1 }
+foreach ($questKey in @($Quests -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+    # An on-demand quest (its file trains a skill for the order, needs_skill) is never the ladder's: the selection cannot run it, so naming it there is refused (docs/autopilot-rules.md, 'Lady Aerfalle on demand').
+    $questFile = Join-Path $repoRoot "src\Lifestone.Client\Session\Quests\quests\$questKey.json"
+    if ((Test-Path $questFile) -and (Get-Content $questFile -Raw | ConvertFrom-Json).PSObject.Properties['needs_skill']) { Write-Host "[climb] REFUSED: -Quests names $questKey, an on-demand quest the ladder never runs: start it with -StartQuest $questKey (or order it)"; exit 1 }
+}
 if (-not $Record -and ($RecordDir -or $PSBoundParameters.ContainsKey('RecordSegmentSeconds'))) { Write-Host '[climb] REFUSED: -RecordDir and -RecordSegmentSeconds are read only with -Record'; exit 1 }
 if ($OneWindow -and $SkipCreate) { Write-Host '[climb] REFUSED: -OneWindow is the whole run from the climber''s re-creation; -SkipCreate resumes an existing climber: give one of them'; exit 1 }
 if (-not $OneWindow -and $PSBoundParameters.ContainsKey('CreationPace')) { Write-Host '[climb] REFUSED: -CreationPace is read only with -OneWindow'; exit 1 }
@@ -255,8 +269,20 @@ if ($Finish -ne 'none') {
     $commands.LevelUp = $levelUp
     Write-Host "[climb] finish: $Finish (-Finish: the level stop waits while a named goal is open and can still move)"
 }
+if ($LandGraph) {
+    if ($DenRun -or $DenRunRehearse) { Write-Host '[climb] REFUSED: -LandGraph is the level up job''s own loop; the den run is a task of its own'; exit 1 }
+    if ($LandGraph -match '\s') { Write-Host "[climb] REFUSED: -LandGraph '$LandGraph' has a space; the game's arguments are split on spaces"; exit 1 }
+    if (-not (Test-Path (Join-Path $repoRoot $LandGraph) -PathType Leaf)) { Write-Host "[climb] REFUSED: -LandGraph: no file '$LandGraph' under the repository: build it with the world walk's graph verb (docs\world-walk.md)"; exit 1 }
+    $levelUp = @($commands.LevelUp)
+    $at = -1
+    for ($i = 0; $i -lt $levelUp.Count; $i++) { if ($levelUp[$i] -like '-GameArgs:*') { $at = $i } }
+    if ($at -lt 0) { Write-Host '[climb] REFUSED: the level up command has no -GameArgs: to add --autopilot-land-graph to'; exit 1 }
+    $levelUp[$at] += " --autopilot-land-graph=$LandGraph"
+    $commands.LevelUp = $levelUp
+    Write-Host "[climb] land graph: $LandGraph (-LandGraph: the walks follow the land's way round past the attached tiles)"
+}
 
-if (-not $OutDir) { $OutDir = Join-Path $repoRoot ('cache\m6\climb\' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')) }
+if (-not $OutDir) { $OutDir = Join-Path $repoRoot ('cache/m6/climb/' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')) }
 if ($Record) {
     # The recording (-Record): step 3 only, where the window exists. The marker is one white frame and a log line, for lining the take up with the log.
     $recordFolder = if ($RecordDir) { [IO.Path]::GetFullPath($RecordDir) } else { Join-Path $OutDir 'record' }
@@ -312,12 +338,12 @@ if ($PlanOnly) {
 # --- the toolchain, as the gate sets it ---
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'; $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-Import-Module (Join-Path $PSScriptRoot 'lib\Toolchain.psm1') -Force -DisableNameChecking
-Import-Module (Join-Path $PSScriptRoot 'lib\GateHost.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/GateHost.psm1') -Force -DisableNameChecking
 $env:DOTNET_ROOT = Find-LifestoneDotnetRoot -DotnetRoot ''
-$env:PATH = "$($env:DOTNET_ROOT);$env:PATH"
+$env:PATH = "$($env:DOTNET_ROOT)$([IO.Path]::PathSeparator)$env:PATH"
 $env:LIFESTONE_DOTNET_ROOT = $env:DOTNET_ROOT
-$dotnetExe = Join-Path $env:DOTNET_ROOT 'dotnet.exe'
+$dotnetExe = Join-Path $env:DOTNET_ROOT (Get-LifestoneExe)
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $climbLog = Join-Path $OutDir 'climb.log'
@@ -326,6 +352,12 @@ function Write-Climb([string] $Line) { Write-Host $Line; Add-Content -LiteralPat
 function Stop-Climb([string] $Message, [int] $Code = 1) {
     Write-Climb "[climb] REFUSED: $Message"
     exit $Code
+}
+
+function Get-ClimbIsolatedLogsFolder {
+    # -IsolateUserData points Windows at cache/godot/roaming (APPDATA) and macOS/Linux at cache/godot/home (HOME, under Library/Application Support) — the same rule as tools/play.ps1.
+    if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { return Join-Path $repoRoot 'cache/godot/roaming/Godot/app_userdata/Lifestone/logs' }
+    return Join-Path $repoRoot 'cache/godot/home/Library/Application Support/Godot/app_userdata/Lifestone/logs'
 }
 
 if ($Record) {
@@ -337,13 +369,13 @@ if ($Record) {
 
 # --- the backend is the lead's: read its state (read-only), never start or stop it ---
 $runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot
-Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib\LifestoneServer.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib/LifestoneServer.psm1') -Force -DisableNameChecking
 $state = Get-LsBackendState (Get-LsConfig)
 if (-not ([bool]$state.Ace -and [bool]$state.ModReady)) { Stop-Climb 'the backend is not up with the Lifestone mod ready; the lead starts it (this script never starts or stops it)' }
 Write-Climb "[climb] start out=$OutDir minutes=$minutesText target_level=$TargetLevel skip_create=$([bool]$SkipCreate) one_window=$([bool]$OneWindow) quests=$(if ($NoQuests) { 'off' } elseif ($Quests) { $Quests } else { 'on' }) buff_bot=$(if ($NoBuffBot) { 'off' } else { 'on' })"
 if ($SteerRun) {
     # The clean way to end a watched run early: the game looks for this file every 5 s. One left from an earlier run would end this one at once.
-    $stopFile = Join-Path $repoRoot "cache\avatar\$SteerRun\stop"
+    $stopFile = Join-Path $repoRoot "cache/avatar/$SteerRun/stop"
     if (Test-Path -LiteralPath $stopFile) { Stop-Climb "a stop file is already there and would end the run at once: $stopFile" }
     Write-Climb "[climb] stop file: $stopFile"
 }
@@ -351,9 +383,13 @@ if ($SteerRun) {
 # Which code this is, so a fault of the merge can be told from a fault of the climb.
 Write-Climb "[climb] build commit=$((& git -C $repoRoot rev-parse HEAD).Trim()) parents=$((& git -C $repoRoot log -1 --format=%P).Trim()) dirty_files=$(@(& git -C $repoRoot status --porcelain).Count)"
 foreach ($branch in @('m6/8', 'm6/avatar')) {
+    # A clone without the branch (a shallow or single-branch one) has nothing to read: name it absent, never stop the climb over this diagnostic.
+    $branchHead = ''
+    & git -C $repoRoot rev-parse --verify -q $branch 2>$null | ForEach-Object { $branchHead = "$_".Trim() }
+    if (-not $branchHead) { Write-Climb "[climb] source $branch=absent in_build=n/a"; continue }
     & git -C $repoRoot merge-base --is-ancestor $branch HEAD
     $inBuild = if ($LASTEXITCODE -eq 0) { 'yes' } else { 'no' }
-    Write-Climb "[climb] source $branch=$((& git -C $repoRoot rev-parse $branch).Trim()) in_build=$inBuild"
+    Write-Climb "[climb] source $branch=$branchHead in_build=$inBuild"
 }
 
 function Invoke-ClimbProcess {
@@ -403,7 +439,7 @@ function Read-ClimbLog {
     param([string] $LogFile, [datetime] $Since, [string[]] $Needed, [string] $Patterns)
     $text = Get-Content -LiteralPath $LogFile -Raw
     if (@($Needed | Where-Object { $text -notmatch [regex]::Escape($_) }).Count -gt 0) {
-        $logs = Join-Path $repoRoot 'cache\godot\roaming\Godot\app_userdata\Lifestone\logs'
+        $logs = Get-ClimbIsolatedLogsFolder
         if (Test-Path -LiteralPath $logs) {
             $files = @(Get-ChildItem -LiteralPath $logs -File -Filter 'lifestone*.log' | Where-Object { $_.LastWriteTime -ge $Since.AddSeconds(-5) } | Sort-Object LastWriteTime)
             if ($files.Count -gt 0) { $text += "`n" + ((Select-String -LiteralPath $files.FullName -Pattern $Patterns | ForEach-Object { $_.Line }) -join "`n") }
@@ -495,7 +531,7 @@ try {
         $text = Get-Content -LiteralPath (Join-Path $OutDir 'step3-levelup.log') -Raw
         if ($text -notmatch 'autopilot done ok=') {
             # --log-copies keeps Info lines off the console: the isolated user data's own log has them (the lines read are only the climb's).
-            $logs = Join-Path $repoRoot 'cache\godot\roaming\Godot\app_userdata\Lifestone\logs'
+            $logs = Get-ClimbIsolatedLogsFolder
             if (Test-Path -LiteralPath $logs) {
                 $files = @(Get-ChildItem -LiteralPath $logs -File -Filter 'lifestone*.log' | Where-Object { $_.LastWriteTime -ge $stepStart.AddSeconds(-5) } | Sort-Object LastWriteTime)
                 if ($files.Count -gt 0) { $text += "`n" + ((Select-String -LiteralPath $files.FullName -Pattern '\[ladder\] at=|autopilot done ok=|autopilot cycle n=' | ForEach-Object { $_.Line }) -join "`n") }

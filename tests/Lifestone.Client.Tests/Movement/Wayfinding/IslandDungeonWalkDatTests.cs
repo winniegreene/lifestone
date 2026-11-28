@@ -65,9 +65,9 @@ public sealed class IslandDungeonWalkDatTests(DatSetFixture fixture, ITestOutput
         ["quarters"] = new("Tusker Quarters", 0x5B4A, 0x5B4A0210, new(148.551f, -1.84039f, 0.005f), 0x5B4A010E, 196, 196, 4),
         ["holding"] = new("The Holding", 0x5B48, 0x5B480384, new(325.98f, -99.5934f, 0.005f), 0x5B4802B9, 560, 166, 305),
         ["armory"] = new("Tusker Armory", 0x5948, 0x594801AB, new(40f, -170f, 0.005f), 0x59480128, 290, 290, 290), // M6 14 armory: the far slot a tusk carrier's beside the exit, five storeys down
-        // M6 retreat: 22694's Destination; the far slot is the Male Tusker in 0x01E9 (212 m by the room graph's room middles, the south-east corner of z 12). Its 11 other floored cells are pockets no walk reaches at any lean
-        // (the z 6 ring round the shaft over 0x0126 and three z 0 ledges over the z -6 rooms: tusker-retreat.json sources.walk).
-        ["retreat"] = new("Tusker Retreat", 0x5C49, 0x5C490138, new(89.8429f, -116.371f, 0.005f), 0x5C4901E9, 180, 169, 169),
+        // M6 retreat: 22694's Destination; the far slot is the Male Tusker in 0x01E9 (212 m by the room graph's room middles, the south-east corner of z 12). Its 8 other floored cells are pockets no walk reaches at any lean
+        // (the z 6 ring round the shaft over 0x0126: tusker-retreat.json sources.walk); the three z 0 ledges over the z -6 rooms are reached since the physics gives their doorways' floors (CellRoutePlanner.GroundAtSill).
+        ["retreat"] = new("Tusker Retreat", 0x5C49, 0x5C490138, new(89.8429f, -116.371f, 0.005f), 0x5C4901E9, 180, 172, 169),
     };
 
     /// <summary>The other rooms whose floor crossings are confirmed too: the Black Spawn Den's plazas (leaning doorways) and the Training Academy's hive (from its deepest room).</summary>

@@ -1,0 +1,13 @@
+{
+  "key": "lockpicks",
+  "source": "ace_world, read-only SELECT of weenie_properties_int types 88 (LockpickMod), 91 (MaxStructure) and 92 (Structure) and weenie_properties_float type 40 (LockpickMod) for the weenie type 23 lockpicks 511, 512, 513, 514, 515, 516 and 545: every float is 1, so ACE's GetEffectiveLockpickSkill (WorldObjects/Lock.cs) adds the int bonus to the skill",
+  "picks": [
+    { "wcid": 511, "name": "Crude Lockpick", "bonus": -10, "uses": 20 },
+    { "wcid": 513, "name": "Plain Lockpick", "bonus": 0, "uses": 20 },
+    { "wcid": 545, "name": "Reliable Lockpick", "bonus": 0, "uses": 35 },
+    { "wcid": 512, "name": "Good Lockpick", "bonus": 5, "uses": 35 },
+    { "wcid": 514, "name": "Excellent Lockpick", "bonus": 10, "uses": 35 },
+    { "wcid": 515, "name": "Superb Lockpick", "bonus": 10, "uses": 50 },
+    { "wcid": 516, "name": "Peerless Lockpick", "bonus": 20, "uses": 50 }
+  ]
+}

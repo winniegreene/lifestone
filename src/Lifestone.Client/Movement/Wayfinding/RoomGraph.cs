@@ -121,6 +121,9 @@ public sealed class RoomGraph
     /// <summary>M6 14 pits: the crossing number of a jump (<see cref="CellRoutePlanner.JumpsFrom"/>) in an arrival's key: past a run's.</summary>
     private const int JumpVia = 3;
 
+    /// <summary>A leg's index among the jump crossings in an arrival's key: past every jump's.</summary>
+    private const int LegIndexBase = 512;
+
     /// <summary>The crossing number of a <see cref="PairedDoors"/> crossing in an arrival's key: past a jump's (the key holds a crossing number in three bits, <see cref="ViaKey"/>).</summary>
     private const int PairVia = 4;
 
@@ -147,6 +150,8 @@ public sealed class RoomGraph
     private PlateKeepOff? _plates;
     private Dictionary<uint, List<DirectedJump>>? _plateJumps;
     private readonly HashSet<string> _refusedPlateJumps = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _refusedLegs = new(StringComparer.Ordinal);
+    private IReadOnlyList<PilotLeg> _legs = [];
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(uint Cell, Vector3 From, Vector3 To), (IReadOnlyList<CellFrame> Vias, bool Unwalked)> _detours = new();
 
     /// <summary>A graph over <paramref name="cells"/>: the doorways a standing human fits, those leaning up to <paramref name="maxLean"/> too.</summary>
@@ -367,6 +372,29 @@ public sealed class RoomGraph
     /// <summary>The cells planned over.</summary>
     public LandblockCellSet Cells => _cells;
 
+    /// <summary>
+    /// The one-way legs that are no walk (docs/wayfinding.md, "The live walk's legs"): a drop, a leap, a jump a dungeon's ways hold, each an edge from its <see cref="PilotLeg.FromCell"/> to its <see cref="PilotLeg.ToCell"/>,
+    /// walked to its start and then played by the runner on her ghost's plan. A plan takes a leg only when no walk reaches the goal. Empty for every graph a caller gives none: a hunting ground's walks take no such leg.
+    /// </summary>
+    public IReadOnlyList<PilotLeg> Legs
+    {
+        get => _legs;
+        set => _legs = value ?? [];
+    }
+
+    /// <summary>
+    /// Where <see cref="Legs"/> come from when a plan finds no walk and the graph holds none yet (a quest's dungeon walk: <c>JourneyLegPlanner</c> gives the dungeon's legs proved for her body), or null. Asked once; its answer
+    /// becomes <see cref="Legs"/>.
+    /// </summary>
+    public Func<IReadOnlyList<PilotLeg>>? LegSource { get; set; }
+
+    /// <summary>The legs refused for the rest of the run (<see cref="RefuseLeg"/>).</summary>
+    public IReadOnlyCollection<string> RefusedLegs => _refusedLegs;
+
+    /// <summary>Takes the leg named <paramref name="name"/> out of the graph's plans for the rest of the run (a leg her body missed); false when it was out already.</summary>
+    /// <param name="name">The leg's name (<see cref="PilotLeg.Name"/>).</param>
+    public bool RefuseLeg(string name) => _refusedLegs.Add(name);
+
     /// <summary>M6 14 pits: the pits a running jump crosses (<see cref="CellRoutePlanner.Jumps"/>): the ground's profile sets them (<c>GroundRooms</c>); empty for every other graph.</summary>
     public IReadOnlyList<PitJump> Jumps
     {
@@ -435,6 +463,23 @@ public sealed class RoomGraph
     /// <param name="to">The goal, landblock-local.</param>
     /// <param name="ignoreCreature">The creature left out of the cost, or 0.</param>
     public CellRoute? Plan(uint fromCell, Vector3 from, uint toCell, Vector3 to, uint ignoreCreature)
+    {
+        // A leg that is no walk is taken only when no walk reaches the goal: a walk that reached it before the legs were given is the same walk.
+        if (Search(fromCell, from, toCell, to, ignoreCreature, legs: false) is { } walk)
+        {
+            return walk;
+        }
+
+        if (_legs.Count == 0 && LegSource is { } source)
+        {
+            LegSource = null;
+            _legs = source() ?? [];
+        }
+
+        return _legs.Count > 0 ? Search(fromCell, from, toCell, to, ignoreCreature, legs: true) : null;
+    }
+
+    private CellRoute? Search(uint fromCell, Vector3 from, uint toCell, Vector3 to, uint ignoreCreature, bool legs)
     {
         fromCell = StandingRoom(fromCell, from); // M6 14 pit-hold: a body on a pit's lip walks off it from the room whose brink it stands at
         if (_cells.GetCell(fromCell) is null || _cells.GetCell(toCell) is null)
@@ -621,6 +666,31 @@ public sealed class RoomGraph
                 nodes.Add(new Arrival(jump.To.Cell, jump.Landing.Origin, index, cost, approach, jump.Landing, IsGoal: false, key.Via) { Vias = legVias, Climb = [jump.TakeOff], Jump = jump });
                 queue.Enqueue(nodes.Count - 1, cost);
             }
+
+            for (var l = 0; legs && l < _legs.Count; l++)
+            {
+                // A leg that is no walk: walk to its start, then the runner plays its plan to the landing (one way).
+                var leg = _legs[l];
+                var last = leg.Last(); // a chain (a jump onto a ledge and the hop off it) ends where its last leg does
+                if (leg.FromCell != node.Cell || last.ToCell == 0 || _cells.GetCell(last.ToCell) is null || _refusedLegs.Contains(leg.Name))
+                {
+                    continue;
+                }
+
+                var legVias = Detour(node.Cell, node.Point, leg.Start);
+                var cost = node.Cost + CrossingMetres + JumpMetres + LegCost(node.Point, legVias, leg.Start, layer, patches, ignoreCreature) + Vector3.Distance(leg.Start, last.Landing);
+                var key = (last.ToCell, Via: ViaKey(cell.Id, JumpVia, LegIndexBase + l));
+                if (float.IsInfinity(cost) || (best.TryGetValue(key, out var known) && known <= cost))
+                {
+                    continue;
+                }
+
+                best[key] = cost;
+                var start = new CellFrame(leg.FromCell, new AcFrame(leg.Start, Quaternion.Identity));
+                var landing = new CellFrame(last.ToCell, new AcFrame(last.Landing, Quaternion.Identity));
+                nodes.Add(new Arrival(last.ToCell, last.Landing, index, cost, start, landing, IsGoal: false, key.Via) { Vias = legVias, Leg = leg });
+                queue.Enqueue(nodes.Count - 1, cost);
+            }
         }
 
         return null;
@@ -797,7 +867,7 @@ public sealed class RoomGraph
 
     /// <summary>
     /// The portals that lead outside and that a standing human fits through (<see cref="CellRoutePlanner.Fits"/>), in cell-id order:
-    /// the cell, the sill point and the outward direction. Computed once.
+    /// the cell, the sill point and the outward direction; and the ways over the rim of a level one (<see cref="LevelExits"/>), each sill over the cell's floor. Computed once.
     /// </summary>
     public IReadOnlyList<RoomExit> ExitsToOutside => _exits ??= FindExits();
 
@@ -909,6 +979,17 @@ public sealed class RoomGraph
                 if (portal.LeadsOutside && _planner.Fits(cell, portal) && _planner.DoorwayOf(cell, portal) is { } doorway)
                 {
                     exits.Add(new RoomExit(id, portal.PolygonId, new Vector3(doorway.Centre.X, doorway.Centre.Y, doorway.Sill), new Vector2(doorway.Outward.X, doorway.Outward.Y)));
+                }
+                else if (portal.LeadsOutside && _cells.GetStructure(cell).GetPortal(portal.PolygonId) is { } polygon)
+                {
+                    // A hole in the land (LevelExits): a way over its rim where the cell's floor lies within the step-up under the rim's sill.
+                    foreach (var (sill, outward) in LevelExits.Rims([.. polygon.Vertices.Select(cell.Frame.LocalToParent)], cell.Frame.RotateToParent(polygon.Plane.Normal).Z))
+                    {
+                        if (_planner.RoomFloorUnder(id, sill + new Vector3(0f, 0f, 0.05f)) is { } floor && floor >= sill.Z - CellRoutePlanner.StepUpMetres)
+                        {
+                            exits.Add(new RoomExit(id, portal.PolygonId, sill with { Z = floor }, outward));
+                        }
+                    }
                 }
             }
         }
@@ -1173,10 +1254,16 @@ public sealed class RoomGraph
         var cells = new List<uint>(chain.Count);
         var waypoints = new List<CellFrame>();
         var jumps = new List<RouteJump>();
+        var legs = new List<RouteLeg>();
         foreach (var arrival in chain)
         {
             cells.Add(arrival.Cell);
             waypoints.AddRange(arrival.Vias);
+            if (arrival.Leg is { } leg)
+            {
+                legs.Add(new RouteLeg(waypoints.Count, leg)); // the approach is the leg's start; the push (the landing) follows it
+            }
+
             if (arrival.Approach is { } approach)
             {
                 waypoints.Add(approach);
@@ -1195,7 +1282,7 @@ public sealed class RoomGraph
         }
 
         waypoints.AddRange(nodes[goal].Vias);
-        return new CellRoute(cells, waypoints) { Jumps = jumps };
+        return new CellRoute(cells, waypoints) { Jumps = jumps, Legs = legs };
     }
 
     /// <summary>
@@ -1215,5 +1302,8 @@ public sealed class RoomGraph
 
         /// <summary>M6 14 pits: the jump this arrival crossed (its climb is the take-off, its approach the run-up, its push the landing), or null.</summary>
         public DirectedJump? Jump { get; init; }
+
+        /// <summary>The leg that is no walk this arrival crossed (its approach is the leg's start, its push the landing), or null.</summary>
+        public PilotLeg? Leg { get; init; }
     }
 }

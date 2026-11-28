@@ -115,7 +115,7 @@ public static class MageTemplate
 
     /// <summary>Skill ids.</summary>
     public const uint MeleeDefense = 6, ArcaneLore = 14, MagicDefense = 15, ManaConversion = 16, Jump = 22, Run = 24,
-        CreatureEnchantment = 31, ItemEnchantment = 32, LifeMagic = 33, WarMagic = 34, Loyalty = 36, Salvaging = 40;
+        CreatureEnchantment = 31, ItemEnchantment = 32, LifeMagic = 33, WarMagic = 34, Loyalty = 36, Salvaging = 40, Lockpick = 23;
 
     /// <summary>The creation values of Strength, Endurance and Quickness.</summary>
     public const uint LowAttribute = 10;
@@ -250,6 +250,7 @@ public static class MageTemplate
         Loyalty => "Loyalty",
         Salvaging => "Salvaging",
         Alchemy => "Alchemy",
+        Lockpick => "Lockpick",
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, "TODO(m3-template-credits): a skill the mage template has no name for"),
     };
 
@@ -562,6 +563,12 @@ public static class MageTemplate
     /// its <c>needed</c> names it, so the credits bank until then. The creation trains none.
     /// </summary>
     public static IReadOnlyList<uint> ClimberCreditsOnNeed { get; } = [Alchemy];
+
+    /// <summary>
+    /// The skills only an ordered quest that names one trains and raises (its <c>needs_skill</c>, at the order's start; docs/autopilot-rules.md, "Lockpick"): Lockpick. The credit order never lists one
+    /// (<see cref="SkillCreditPlan.OrderOf"/>) and the level-up spend never raises one, not even by the every-skill floor (<see cref="SkillFloor.Raises"/>).
+    /// </summary>
+    public static IReadOnlyList<uint> OrderedQuestOnly { get; } = [Lockpick];
 
     /// <summary>
     /// The order the climber's creation credits are spent in after War Magic specialised: Life Magic first (the

@@ -118,18 +118,19 @@ public sealed partial class NavRunner
     /// to the brink) until its landing check has run (<see cref="Land"/>: landed on the far floor, or failed by name). The body is then in the air on the jump's line and a player can do nothing useful: ACE refuses a cast
     /// while the body is off walkable ground (0x04EB, <c>Player.cs</c>:49-62 and <c>Player_Magic.cs</c>:105-109 @95ef426d), and retail's movement keys change no motion without contact but a turn
     /// (<c>CMotionInterp::contact_allows_move</c>, 11.6096 0x00528E50). A caller holds every rule that would
-    /// pause or drop the run while this is true (the fight's, <c>FightScenario.Airborne.cs</c>); a <see cref="Pause"/> that comes anyway is logged, named.
+    /// pause or drop the run while this is true (the fight's, <c>FightScenario.Airborne.cs</c>); a <see cref="Pause"/> that comes anyway is logged, named. A leg that is no walk (<c>NavRunner.Legs</c>) counts while its keys
+    /// play or she lands and she is off the ground.
     /// </summary>
-    public bool JumpInFlight => _jumpRun is { Phase: JumpPhase.Air };
+    public bool JumpInFlight => _jumpRun is { Phase: JumpPhase.Air } || (LegCommitted && !_body.OnGround);
 
     /// <summary>
     /// M6 14 pit-hold (live 2026-11-13 14:53:48 UTC, the Tusker Abode, <c>cache/m6/14/live/abode5</c>): true from the run for the brink with the jump key down (the charge) until the landing check has run: <see cref="JumpInFlight"/> and
     /// the run before it. The fight's sight rule dropped the walk 0.8 s into that run, before the bar was full: the body ran on to the brink, where the edge slide held it with its centre past the doorway, in the floorless pit cell
     /// 0x5C4502A9, and no walk could be planned from there (the pit is in no storey). A run once charged ends only by its release or by a named failure (<c>jump-bar</c>, <c>jump-run-up</c>), each bounded
     /// (<see cref="JumpBarSeconds"/>, <see cref="JumpRunSeconds"/>), so a caller that holds its drop rules while this is true holds them at most a few seconds. The turn at the run-up (<c>Align</c>) is not committed: a drop there
-    /// leaves the body on the near floor.
+    /// leaves the body on the near floor. A leg that is no walk counts from its first key to its landing check.
     /// </summary>
-    public bool JumpCommitted => _jumpRun is { Phase: JumpPhase.Run or JumpPhase.Air or JumpPhase.Charge or JumpPhase.Press };
+    public bool JumpCommitted => _jumpRun is { Phase: JumpPhase.Run or JumpPhase.Air or JumpPhase.Charge or JumpPhase.Press } || LegCommitted;
 
     /// <summary>The jumps of the current plan, in route order (M6 14 pits).</summary>
     private void NoteJumps(NavPath path)

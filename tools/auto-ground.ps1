@@ -26,7 +26,7 @@
     The character, as tools\dungeon-fit.ps1 -Her names her.
 
 .PARAMETER Dungeon
-    The dungeon: its map key (colossus-foundry-portal-5457) or its landblock (5457 or 0x5457).
+    For a ground: the dungeon: its map key (colossus-foundry-portal-5457) or its landblock (5457 or 0x5457).
 
 .PARAMETER Level
     The level of the dungeon-fit run to read. Default: the level of her newest run.
@@ -44,16 +44,60 @@
     The most chains of portals tried for the way in, the first included. Default 3: each try is a whole
     generation and walk proof, and a dungeon whose three best ways all fail stays refused by name.
 
+.PARAMETER Place
+    In place of -Dungeon: makes a quest place of this key (docs/session.md section 217.8), a travel-only overlay with no hunting
+    profile: the way to its goals by the same search, then its walk proof. The files go to <main checkout>\cache\auto-ground\places\<key>\.
+    Every other place of that folder is read first, so a place starts from the places made before it.
+
+.PARAMETER Landblock
+    With -Place: the goal is the one arrival a placed portal gives this landblock (a dungeon's). Without -Cell.
+
+.PARAMETER Cell
+    With -Place: the goals' cells in walk order (0x5D48016B), each with its -Point.
+
+.PARAMETER Point
+    With -Place: the goals' points, "x,y,z" each, in the cells' order.
+
+.PARAMETER Name
+    With -Place: the place's name. Default: the key.
+
+.PARAMETER From
+    With -Place: where the way starts, "0xCELL@x,y,z" (an arrival no portal chain reaches, such as a summoned portal's drop). Default: the
+    travel file's start lifestone. With -Join: where the join's walk starts, in the place it leaves.
+
+.PARAMETER Join
+    In place of -Place: makes a walk-only join of this key (docs/session.md section 217.8, "Joins"): a travel edge with no portal from the
+    place that holds -From to the place that holds -To, proved by the same walk proof as a place. -Cell and -Point name the proof's goals
+    after the trip (default: the join's end), so the proof can walk on through the next portal. The files go to the places' folder.
+
+.PARAMETER To
+    With -Join: the join's end, "0xCELL@x,y,z", in the place it leads to: the point the hop walks to.
+
 .EXAMPLE
     pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Dungeon 5457 -Kit tusker-armory
+
+.EXAMPLE
+    pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Place temple-of-forgetfulness -Cell 0x5D480192 -Point "40.5,4.4,18"
+
+.EXAMPLE
+    pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Join join-foundry-crater -From "0xB4EE001A@92.422,45.823,47.192" -To "0xB9F0001A@88.75,44.66,93.68" -LandGraph cache\world-walk\lady-graph\world-routes.bin
 #>
 param(
     [Parameter(Mandatory)][string]$Her,
-    [Parameter(Mandatory)][string]$Dungeon,
+    [string]$Dungeon,
+    [string]$Place,
+    [string]$Landblock,
+    [string[]]$Cell = @(),
+    [string[]]$Point = @(),
+    [string]$Name,
+    [string]$From,
+    [string]$Join,
+    [string]$To,
     [int]$Level,
     [string]$HomeLandblock = '0xA9B4',
     [string]$Kit,
     [ValidateRange(1, 10)][int]$WayInChains = 3,
+    [string]$LandGraph,
     [string]$DotnetRoot
 )
 
@@ -79,6 +123,15 @@ $common = (& git -C $checkout rev-parse --path-format=absolute --git-common-dir)
 $main = Split-Path -Parent $common
 function Say([string]$text) { Write-Host "[auto-ground] $text" }
 
+# The land graph the walk proofs plan by, as --autopilot-land-graph gives it to a run; the proof's loader refuses a stale one by name.
+if ($LandGraph) {
+    $landFile = if ([System.IO.Path]::IsPathRooted($LandGraph)) { $LandGraph } else { Join-Path $main $LandGraph }
+    if (-not (Test-Path $landFile -PathType Leaf)) { throw "-LandGraph: no file '$LandGraph': build it with the world walk's graph verb (docs/world-walk.md)" }
+    $env:LIFESTONE_AUTO_GROUND_LAND_GRAPH = (Resolve-Path $landFile).Path
+    Say "the walks plan by the land graph $($env:LIFESTONE_AUTO_GROUND_LAND_GRAPH)"
+}
+else { $env:LIFESTONE_AUTO_GROUND_LAND_GRAPH = '' }
+
 # Her newest dungeon-fit run at the level asked: the folder with a manifest.json, newest finished first.
 $runs = Join-Path $main "cache\dungeon-fit\runs\$Her"
 if (-not (Test-Path $runs)) { throw "no dungeon-fit run of '$Her' under cache\dungeon-fit\runs: run tools\dungeon-fit.ps1 -Her $Her first" }
@@ -89,6 +142,65 @@ $manifests = @(Get-ChildItem $runs -Recurse -Filter manifest.json | Where-Object
 if ($manifests.Count -eq 0) { throw "no dungeon-fit run of '$Her'$(if ($Level) { " at level $Level" }) has a manifest.json: run tools\dungeon-fit.ps1 -Her $Her$(if ($Level) { " -Level $Level" })" }
 $fit = $manifests[0]
 Say "her run: $($fit.Folder.Substring($main.Length + 1)) (level $($fit.Level), finished $($fit.Finished.ToUniversalTime().ToString('u')))"
+
+if ($Join) {
+    if ($Place) { throw 'name -Place (a place) or -Join (a join), not both' }
+    if (-not $From -or -not $To) { throw '-Join needs -From (where its walk starts) and -To (its end)' }
+    $Place = $Join
+}
+elseif ($To) { throw '-To is the end of a -Join' }
+
+if ($Place) {
+    # --- A quest place or a join: the request, the generation, the walk proof (at most -WayInChains chains) ----------------------
+    if ($Place -notmatch '^[a-z0-9][a-z0-9-]*$') { throw "-Place is a key of lower-case letters, digits and dashes, not '$Place'" }
+    if ($Cell.Count -ne $Point.Count) { throw "-Cell and -Point name the goals pairwise: $($Cell.Count) cell(s), $($Point.Count) point(s)" }
+    if ($Cell.Count -eq 0 -and -not $Landblock -and -not $Join) { throw '-Place needs -Landblock (a dungeon) or -Cell and -Point (the goals)' }
+    function Xyz([string]$text) { $v = @($text -split ',' | ForEach-Object { [double]::Parse($_.Trim(), [cultureinfo]::InvariantCulture) }); if ($v.Count -ne 3) { throw "a point is x,y,z, not '$text'" }; return , $v }
+    $request = [ordered]@{ key = $Place; name = $(if ($Name) { $Name } else { $Place }); goals = @() }
+    for ($i = 0; $i -lt $Cell.Count; $i++) { $request.goals += [ordered]@{ name = "goal $($i + 1)"; cell = $Cell[$i]; point = (Xyz $Point[$i]) } }
+    if ($Landblock) { $request.landblock = $Landblock }
+    if ($Join) {
+        $cellText, $pointText = $To -split '@', 2
+        if (-not $pointText) { throw "-To is 0xCELL@x,y,z, not '$To'" }
+        $request.join = [ordered]@{ cell = $cellText; point = (Xyz $pointText) }
+    }
+    if ($From) {
+        $cellText, $pointText = $From -split '@', 2
+        if (-not $pointText) { throw "-From is 0xCELL@x,y,z, not '$From'" }
+        $request.from = [ordered]@{ cell = $cellText; point = (Xyz $pointText) }
+    }
+
+    $placeDir = Join-Path $main "cache\auto-ground\places\$Place"
+    New-Item -ItemType Directory -Force -Path $placeDir | Out-Null
+    $request | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $placeDir 'request.json')
+    $env:LIFESTONE_AUTO_PLACE = $placeDir
+    $env:LIFESTONE_AUTO_GROUND_FIT = $fit.Folder.Substring($main.Length + 1).Replace('\', '/')
+    $tests = Join-Path $checkout 'tests\Lifestone.Client.Tests\Lifestone.Client.Tests.csproj'
+    Say 'building the tool'
+    & $dotnet build $tests --disable-build-servers -v q | Where-Object { $_ -match ' error |Build succeeded' } | ForEach-Object { Say $_ }
+    if ($LASTEXITCODE -ne 0) { throw 'the build failed' }
+
+    $refused = Join-Path $placeDir 'way-in-refused.json'
+    if (Test-Path $refused) { Remove-Item $refused }
+    $env:LIFESTONE_AUTO_GROUND_REFUSED = $refused
+    for ($chain = 1; $chain -le $WayInChains; $chain++) {
+        $before = if (Test-Path $refused) { (Get-Item $refused).Length } else { 0 }
+        foreach ($step in @(@('the place generator', 'FullyQualifiedName~AutoPlaceRunTests'), @('the place walk proof', 'FullyQualifiedName~AutoGroundWalkTests.A_body_walks_the_generated_place'))) {
+            Say "running $($step[0])$(if ($chain -gt 1) { " (chain $chain of at most $WayInChains)" })"
+            & $dotnet test $tests --disable-build-servers --no-build --filter $step[1] | Where-Object { $_ -match 'Passed!|Failed!|Error Message|Skipped ' } | ForEach-Object { Say $_.Trim() }
+        }
+        $after = if (Test-Path $refused) { (Get-Item $refused).Length } else { 0 }
+        if ($after -eq $before) { break }
+        if ($chain -lt $WayInChains) { Say 'the walk proof refused a walk of the way: the next-best chain is tried' }
+    }
+
+    $proof = Get-Content (Join-Path $placeDir "$Place.proof.json") -Raw | ConvertFrom-Json
+    Say "the place: $($placeDir.Substring($main.Length + 1)) ($Place.travel.json, $Place.proof.json, $Place.txt, $Place.walk.txt)"
+    if (@($proof.refusals).Count -eq 0) { Say "proved: a run reaches it with --autopilot-grounds-dir=cache/auto-ground/places (several folders joined by ';')$(if ($LandGraph) { " and --autopilot-land-graph=$LandGraph" })" }
+    else { Say 'refused:'; foreach ($r in $proof.refusals) { Say "  $r" } }
+    return
+}
+if (-not $Dungeon) { throw 'name -Dungeon (a ground) or -Place (a quest place)' }
 
 # The dungeon's arrival cell, from the run's maps catalogue.
 $index = Get-Content (Join-Path $fit.Maps 'index.json') -Raw | ConvertFrom-Json

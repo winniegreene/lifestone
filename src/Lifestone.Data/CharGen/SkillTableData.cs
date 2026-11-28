@@ -74,6 +74,10 @@ public sealed record SkillTableEntry(
 /// </remarks>
 public sealed class SkillTableData
 {
+    /// <summary>A table of <paramref name="skills"/>, for a test that draws no dats.</summary>
+    /// <param name="skills">The skills.</param>
+    internal static SkillTableData Of(IEnumerable<SkillTableEntry> skills) => new(skills);
+
     /// <summary>The SkillTable's DID.</summary>
     public const uint DataId = 0x0E000004u;
 

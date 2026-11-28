@@ -36,9 +36,13 @@ Like the fight simulator, it is safe to run anywhere:
    result as JSON. The file holds:
    - her level, attributes, vitals and trained skills;
    - her spell book, what she wields, and her enchantments without the time they have left;
-   - the quests that let her through a portal.
+   - the quests that let her through a portal;
+   - her save, the rows she was restored from ([fight-sim.md](fight-sim.md), "Her sheet as a file").
 
-   The run's key is the SHA-256 of that file, leaving out her level and her portal quests. Neither changes a fight,
+   `-HerSheet FILE` builds her from a sheet file's save in place of the shard, for every simulator step. Use it when
+   her save has moved on, as when a climber is re-created.
+
+   The run's key is the SHA-256 of that file, leaving out her level, her portal quests and her save. Neither changes a fight,
    and the ranking reads both fresh each time (`spots --level`, `--quests`). Three more things go into the key:
    - a hash of the simulator's sources and of the client folders it imports (`Session.Casting`, `Grounds`, `Mage`,
      `Scenarios`, `Vitals`);
@@ -291,6 +295,156 @@ Every rank is within 3 of hers.
 - Her spell book and gear are the base's at every level. A spell she knows but cannot cast well is still chosen only by
   its cast chance (the war pick and the buff bar read it).
 
+## Routes (`-Route`)
+
+Before a character is sent on a quest, `-Route <key>` checks the whole chain in place of the ranking: can she travel
+to each place, walk each dungeon to its goals and out, and survive the fights on the way.
+
+```powershell
+pwsh -File tools\dungeon-fit.ps1 -Her Qwinnie -Nearest -Route lady-aerfalle-easy
+pwsh -File tools\dungeon-fit.ps1 -Her Qwinnie -Nearest -Route lady-aerfalle-easy -Level 60
+pwsh -File tools\dungeon-fit.ps1 -Her Qwinnie -Nearest -Route lady-aerfalle-easy -Lockpick 360   # a what-if Lockpick
+pwsh -File tools\dungeon-fit.ps1 -Her Qwinnie -HerSheet <sheet.json> -Route lady-aerfalle-easy   # on a kept sheet (-HerSheet)
+```
+
+A run fights the packs the route asks about for at most three rounds. When its last line still counts mixed packs to
+fight, the same command again reuses the cached kills and packs and fights the rest.
+
+The legs are read from the quest file's `route` when `src\Lifestone.Client\Session\Quests\quests\<key>.json` has one
+(so the route checked is the one the quest's steps follow, held together by the quest's tests: session.md section 218),
+else from `<cache>\routes\<key>.json`, a small untracked list written from the quest's notes, or from `-RouteFile`.
+The world walk's `spots --route` takes either form. Each leg may name:
+
+- `travel`: `travel_file` (a dungeon of the travel file, whose proven routes are listed), or the stops to reach in
+  order: `via` places and a `to` place (`cell`, `point`) or `arrival` cell; without `to`, the dungeon's arrival;
+- `dungeon`: the landblock whose map is walked, with `goals` (`name`, `cell`, `point`), `exit` (walk to the nearest
+  exit too) and `start` (where the walk starts, else the arrival);
+- `fights`: packs as `wcid x count` (`7372x1,7178x2`), each judged as the ranking judges a pack;
+- `end`: where the leg leaves her, when no map says (an exit's destination, from its SELECT);
+- on a goal, a fight or the leg: `needs` (the server events that must be on at that step), and `starts` and `stops`
+  (the events her step there switches: a give, a death; from the emote's StartEvent 23 and StopEvent 24 actions).
+
+**The world's events.** The quest switches server events as it goes, and a generator with a GeneratorEvent
+(PropertyString 34) runs only while its event is on (ACE `CheckEventStatus`). The route starts from the event table's
+states at world start (state 4 On; the live server's may differ) and applies each step's `starts` and `stops` in the leg
+list's order: a leg's goals in order, then its fights, then the leg's own. Each goal is judged with the spawns standing
+at its step (`RouteEvents`, `SpotRouteEvents.cs`): a generator whose event is off made none, unless it was on earlier and
+its GeneratorEndDestructionType (PropertyInt 145) is not Destroy 2 or Kill 3, which remove the spawns when the event
+stops (`DisableGenerator`, `ProcessGeneratorDestructionDirective`). A generator with no event, or one the event table
+does not hold, always runs. The report gives each leg's events at its start and names, at each goal, the creatures not
+standing there. A step whose `needs` are off at that point is blocked by name (a switch out of order), and a switch ACE
+refuses (an event the table lacks or holds disabled) is `TODO(route-events)`.
+
+`summoned` at the top lists the portals an NPC or a death summons (wcid, where it stands); their destinations and level
+limits are read from the world SQL. The other slice's quest file can write the same list.
+
+**Getting there.** The chain of portals from where the last leg left her is `AutoGround.WayIn`'s: the fewest portals,
+then the fewest metres, every portal's level limit and quest at her level. An indoor cell is on the land when the cell
+portals join it to a door of a building of the landblock's dat record (`BuildingCells`, `LandblockStatics.Buildings`, read
+through `--dat-dir`, which the command passes), and a dungeon's cell on the same landblock is not (0xB5F0), as the
+ground generator's search takes it (docs/session.md section 217.1, "the way in"). Without the dats the
+route check names `TODO(route-buildings)`, and a portal in a building on a landblock with nothing else outdoors is taken
+for a dungeon's: that was why the Aerlinthe Reservoir Portal (0x7B5EA00A, in the indoor cell 0xB5EA0102) read as
+unreached. A stop the chain cannot reach with walks of at most 400 m is `TODO(route-long-walk)` when both ends are on
+the land (the straight line's metres are given), else blocked. The route check reads the hand travel file only; the
+quest places (docs/session.md section 217.8) are not read by it.
+
+**Inside.** The walk is the ranking's own (`SpotFacts.Distances` with the ranking's ways: a jump her flight clears, a
+drop that does not kill her, a pack she survives coming into each room), with the doors on it (`SpotRanking.Route`,
+`SpotRoute.cs`). A door stands in a way when it is within 1.5 m of the way's line (the route's own setting). Its facts
+are its weenie's and its row's, read from the world SQL:
+
+- **A locked door** (PropertyBool Locked) opens to her Lockpick when 20 tries (a Plain pick's uses, weenie 513
+  Structure) fail at most 1 time in 100, the packs' own bar. One try's chance is ACE's
+  `SkillCheck.GetSkillChance` (1 - 1 / (1 + e^(0.03 (skill - ResistLockpick)))); each try uses up the pick, won or
+  lost, and an untrained Lockpick is refused (Lock.cs). For a ResistLockpick of 162 that is Lockpick 117; for 402, 357.
+  A ResistLockpick of 9999 or more, or none, is never picked (`Lock.IsPickable`): the key is named. ACE opens a locked
+  door to a player behind it (`Door.ActOnUse`), so a locked door is open the way back. `-PickBonus` and `-LockTries`
+  set the pick.
+- **A lever or plate door** (ItemUseable No) opens only by what is linked to it (landblock_instance_link, the door
+  the parent; ACE's link sets the child's ActivationTarget to the door, `Door.SetLinkProperties`). A lever her walk
+  reaches opens it, and so does a pressure plate: her collision fires the plate (`PressurePlate.OnCollideObject`, for
+  a player only), whose activation calls the door's `ActOnUse` with her as the user (`WorldObject.OnActivate`), which
+  opens an unlocked door and shuts it again after its ResetInterval. Either is a stop: the lever's or the plate's room
+  is reached first, and the walk from it to the door must fit in the door's ResetInterval at her run. A locked door
+  is not opened by its lever or plate. The maps keep every plate a wall ([dungeon-maps.md](dungeon-maps.md), "The
+  rules it applies"); the route walks straight over the plates of a room whose only plates open doors, since she
+  steps on those on purpose, and names any other object the same plate fires. With the dats it reads each plate's
+  wall as the maps' builder kept it (its footprint, her radius and the plate body's stop, `PlateKeepOff.ReachOf`), and
+  with it: a leg in another room that only the walls of plates she steps on meet is walked straight too (a plate just
+  past a doorway walls the room before it); and a doorway the map closed for a wall (`MapClosed` "wall") whose
+  crossing meets only door plates, with no trap plate in either room, is a way again, the map's way back through it
+  walked the other way, with the pack any way into that room meets (`SpotRanking.DoorPlateDoorways`). A door with
+  several openers is opened by the one her walk reached first: a lever behind the door is reached only after another
+  opened it.
+- **Lever order.** Her walk is redone with each lever or plate it reaches pulled, until no new one is reached, so a
+  lever reached by another way than its door, or past another lever door (a chain), opens its door in that order.
+  Each lever stop names the trip to it from her start and the trap plates on that trip. When the walk back from a
+  lever to its door passes another lever door again, that door must still be open: the walk from its own lever to
+  this one and on to it fits its ResetInterval, or the goal is not known yet. A lever her walk never reaches is named
+  with where it stands: no room of the map (a lever on a floor whose polygons another cell holds is walked to in the
+  map's cell a body there stands in: [dungeon-maps.md](dungeon-maps.md), "Levers"; else, when a room lies under it, ACE's use check from right under it:
+  `Position.CylinderDistance` of her body and its Setup against its UseRadius, PropertyFloat 54,
+  `WorldObject_Use.IsWithinUseRadiusOf`), reached by no walk, behind the door it opens, or past her limits, which are
+  named by the same rule as a blocked goal's.
+- **A trap plate** (a plate that opens no door) fires what is linked under it and its own generator
+  (`PressurePlate.OnActivate`, then `WorldObject.OnActivate` by its ActivationResponse, PropertyInt 83): a spell (CastSpell,
+  its SpellDID) or a spawn (Generate, its generator's profiles, at most MaxGeneratedObjects 81). Her walk takes a way
+  round the trap plates first (a way round the plate's wall, a standing jump over it her body walks); only when none
+  reaches the goal does it walk over the trap plates she can take (`RouteTraps.Judge`, her sheet's figures, `--sheet`):
+  - a projectile spell is judged on a bound: every projectile reaching her at its MaxDamage with a crit (1.5 times,
+    `SpellProjectile.CalculateDamage`) and her resistances at 1; each lands by ACE's `MagicDefenseCheck` of the trap's
+    ItemSpellcraft (PropertyInt 106) against her Magic Defense; her death chance is at most the chance enough land to
+    take her health, and past the packs' bar it is a wall. Otherwise a stop: heal what it took;
+  - a dispel (the spell row's number and max_Power) takes every enchantment ACE does not hold for an item
+    (`EnchantmentManager.SelectDispel`, Duration -1 kept): a rebuff stop of her self-buffs (her enchantments' spells in
+    her book). The other plates of a room with a dispel trap are judged on her base Magic Defense and health;
+  - a negative mana boost takes her mana: a stop to regain it at her rest's rate (the simulator's `mana_per_s`);
+  - a creature spawn is judged as a pack (`SpotRanking.Judge`), and its fight is a stop;
+  - a beneficial spell (the SpellTable's flag) costs nothing; a plate that fires nothing costs nothing.
+
+  A trap she cannot take stays a wall and is named with its numbers. Without her sheet, or for a trap whose facts or
+  spell kind the route does not read, it stays a wall named `TODO(route-trap-sheet)` or `TODO(route-trap-kind)`.
+- **A jump, a drop, a leap or a step** on the walk (a way of the map that is no walk: a pit, a standing jump over plates, a
+  hop off a brink onto a floor below or across a gap, a doorway the room graph does not walk) is walked by her body
+  (`MapWayLegs`, `PilotLegs`: [wayfinding.md](wayfinding.md), "Jump and drop legs"), with her Run and Jump from the kills
+  file in the landblock's physics. A leg her body refuses is no way of hers: the walk goes round it, or the goal is
+  blocked and the refusal is named with its numbers. A fall must leave her half her maximum health
+  (`SpotRanking.FallHealthShare`, Lifestone's own margin) after ACE's falling damage on the body's own landing speed.
+  Each leg's line names its keys (physics steps planned on the ghost and played on the body), its bar, its flight,
+  its fall and its damage. Without the dats each such way is `TODO(route-jumps)`.
+- **At each goal**, every shot in line from the nearest candidate is judged as the ranking judges a spot, on where
+  she stands and the shots only: the walk in is the route's own.
+
+- **An arrival's landing** (the portal's cell holds no floor at its point, [dungeon-maps.md](dungeon-maps.md),
+  "Arrivals") is no walk: it is named, with its fall's height and falling damage.
+
+A goal the walk does not reach is blocked, with what stops her on the shortest walk taken with her limits aside: each
+door and its Lockpick, each jump, drop and pack, and each lever door's levers with where they stand. That walk goes
+over the trap plates she can take, each named with its cost; when it is cut only by plates no way round avoids, it is
+taken over them, and each trap she cannot take is named with its numbers. When a door her walk does not open stops
+that walk, the shortest walk round the door is explained the same way after it. When no single way on that walk stops
+her, the route names where her own walk leaves it: the first of its rooms she does not reach, and why each way into it
+is not hers there (a rule of her walk, a door, or the leg across the room before from where her walk came in, which a
+plate's wall meets: her walk keeps one way into each room).
+A leg whose landblock is a part of a larger map (the Lower Reservoir in the Reservoir's) walks that map from
+the part's arrival. A goal no way of the map reaches at all is a gap of the maps
+([dungeon-maps.md](dungeon-maps.md), "Open"). A jump up a wall or across a shaft (a `running-jump` or `standing-jump` way, found by the
+maps' reach body) is walked by her body like any leg, and a leg out of a cell with no floor (a shaft's air) is not taken
+(`TODO(maps-floorless-walks)`). A dungeon whose only ways in are summoned has a
+map built from the summoned portal's destination ([dungeon-maps.md](dungeon-maps.md), "What a dungeon is"). A dungeon
+with no map at all (`TODO(route-no-map)`) or a map with no rooms (`TODO(maps-empty-dungeon)`) is not known yet.
+
+**The verdicts.** Each goal, travel and fight is one of `passes`, `passes with stops`, `not known yet` (a named TODO
+stands in the way) or `blocked`; a leg takes the worst of its parts. The report ends with the highest portal level the
+chains found need and the hardest lock on her walks. Level changes only the portal limits (her fight numbers do not
+read it), so `-Level` what-ifs cost the route check only.
+
+**The run.** It reuses the run's kills and packs. The kinds the legs fight that no map places are fought once into
+`kills-route.json` beside the run's kills, and the mixed packs the route asks about are fought and merged into the
+run's `packs.json`, up to three rounds. The report is `route.md` (and `route.json`) in
+`level-<N>\route-<key>\` of her run.
+
 ## The cache
 
 Everything is under `<repo>/cache/dungeon-fit/` of the main checkout, whichever worktree runs the command. It is
@@ -300,6 +454,8 @@ gitignored: the maps are dat-derived and never committed.
 |---|---|
 | `maps/<key>/` | the world's dungeon maps (about 600 MB); `maps/<key>.complete.json` beside it once built |
 | `runs/<name>/<key>/` | one sheet's fight numbers: `sheet.json` (the sheet they are for), `run.json` (the simulator code, model and time, which `-Nearest` matches by), `kills.json`, `packs.json`, the logs |
+| `runs/<name>/<key>/level-<N>/route-<route>/` | one route check at level N: `route.md`, `route.json`, `kills.json` (the run's with the route's kinds), `packs.txt`, the rounds' logs |
+| `routes/<route>.json` | a route's leg list, written by hand from the quest's notes, for a quest with no file of its own yet |
 | `runs/<name>/<key>/level-<N>/` | one ranking of them at level N: `sheet.json` (the sheet it was asked for), `spots/` (`spots.json`, `best-spots.json`, the best `-SvgTop` pictures with her spots drawn), `fit.md`, `fit.tsv`, `manifest.json` |
 | `index.tsv` | one line a run: when, who, level, model, stand-ins, folder, the best open dungeon and its rate |
 | `archive/` | earlier runs kept by hand, each with a README of what it found |
@@ -358,5 +514,10 @@ portal quest alone does not change it either.
   mix says where it really sits.
 - **`TODO(maps-burst-mixes)`:** a pack with more than 64 mixes is judged only by the mixes no swap makes harder, which
   is an assumption. Past 64 of those, the shot is left out as not safe. The spots log counts both.
+- **Routes (`-Route`):** `TODO(route-jumps)` (no dats), `TODO(route-long-walk)`, `TODO(route-no-map)`,
+  `TODO(maps-empty-dungeon)`, `TODO(maps-floorless-pit)`, `TODO(maps-floorless-walks)`, `TODO(route-trap-plates)` (no trap facts),
+  `TODO(route-trap-sheet)`, `TODO(route-trap-kind)`, `TODO(route-dispel-items)` (the sheet does not say which enchantments are an item's),
+  `TODO(route-lever-above)` and `TODO(route-events)` are what a route cannot judge yet
+  ("Routes").
 - **Quest steps are not modelled.** A quest-gated dungeon is listed as shut, with the quest named. `-Quests` shows what
   it would pay; what the quest takes is a separate question.

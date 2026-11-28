@@ -264,7 +264,8 @@ public static class IndoorOutdoorRoute
 
     /// <summary>
     /// A start up a raised door's stairs or on its deck (M6 7 A): the walk down the nearest <see cref="NavDoorwayLane.Climb"/>, <paramref name="from"/> first and the lane's outer end last, or null for a start that
-    /// is on neither (more than the step-up over the ground under it is not a place the tile knows: the tile is the ground, and a plan from the node below walks into the stairs). A goal back through that door
+    /// is on neither (more than the step-up over the ground under it is not a place the tile knows: the tile is the ground, and a plan from the node below walks into the stairs). A start raised over a blocked node and on no climb
+    /// walks down the shell it stands on (<see cref="NavTile.DescentFrom"/>) when one leads to the ground. A goal back through that door
     /// is walked down and up again: correct, not short, and only a replan or a resume on the stairs meets it.
     /// </summary>
     /// <param name="map">The map holding the start's tile.</param>
@@ -272,13 +273,40 @@ public static class IndoorOutdoorRoute
     public static IReadOnlyList<NavWaypoint>? DownTheStairs(NavMap map, in CellFrame from)
     {
         ArgumentNullException.ThrowIfNull(map);
-        if (!LandDefs.IsOutdoorCell(from.CellId) || !map.TryGetTile(from.CellId & 0xFFFF0000u, out var tile) || tile.DoorwayLanes.TrueForAll(static l => l.Climb is null))
+        if (!LandDefs.IsOutdoorCell(from.CellId) || !map.TryGetTile(from.CellId & 0xFFFF0000u, out var tile))
         {
             return null;
         }
 
         var (x, y) = NavTile.NodeAt(new Vector2(from.Origin.X, from.Origin.Y));
         if (!NavTile.InBounds(x, y) || from.Origin.Z - tile.Z[NavTile.Index(x, y)] <= new NavBuildOptions().StepUp)
+        {
+            return null;
+        }
+
+        if (OnAClimb(tile, from) is { } climbing)
+        {
+            return climbing;
+        }
+
+        // A raised start on a blocked node and on no climb: a deck no door's lane climbs to (the Aerlinthe landing at 0xBAE8, 7413's drop at (84, 105, 26) on building 0x01000F67's deck 2 m over the land), whose shell is walked down.
+        if (tile.IsWalkable(x, y) || tile.DescentFrom(from.Origin) is not { } deck)
+        {
+            return null;
+        }
+
+        var down = new List<NavWaypoint> { new(new CellFrame(from.CellId, new AcFrame(from.Origin, Quaternion.Identity)), Doorway: false) };
+        for (var i = deck.Points.Count - 1; i >= 0; i--)
+        {
+            down.Add(new NavWaypoint(NavMap.ToCellFrame(new NavPoint(tile.LandblockId, deck.Points[i])), Doorway: false));
+        }
+
+        return down;
+    }
+
+    private static IReadOnlyList<NavWaypoint>? OnAClimb(NavTile tile, in CellFrame from)
+    {
+        if (tile.DoorwayLanes.TrueForAll(static l => l.Climb is null))
         {
             return null;
         }

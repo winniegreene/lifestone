@@ -22,7 +22,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'lib\LifestoneServer.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'lib/LifestoneServer.psm1') -Force
 $cfg = Get-LsConfig
 
 $pids = Get-LsPids $cfg

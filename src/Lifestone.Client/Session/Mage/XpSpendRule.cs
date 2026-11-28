@@ -711,7 +711,7 @@ public sealed class XpSpendRule
 
     /// <summary>The skills she holds trained or specialised (ACE raises no other: <c>Player.HandleActionRaiseSkill</c>, Player_Skills.cs:21-29 @95ef426d), each priced by its class's list.</summary>
     private static List<StatTarget> TrainedSkills(PlayerQualities q) =>
-        [.. q.Skills.Where(k => k.Value.AdvancementClass >= SkillRules.TrainedClass).Select(k => new StatTarget(MageStatKind.Skill, k.Key, RetailUi.Panels.GameExaminePanel.SkillName((int)k.Key), k.Value.AdvancementClass >= SkillRules.SpecializedClass, 0))];
+        [.. q.Skills.Where(k => k.Value.AdvancementClass >= SkillRules.TrainedClass && SkillFloor.Raises(k.Key)).Select(k => new StatTarget(MageStatKind.Skill, k.Key, RetailUi.Panels.GameExaminePanel.SkillName((int)k.Key), k.Value.AdvancementClass >= SkillRules.SpecializedClass, 0))];
 
     /// <summary>True for a target of the every-skill floor (<see cref="SpendingPlan.SkillFloors"/>): Jump and Loyalty are off the named list, and the floor raises them.</summary>
     private bool IsSkillFloor(StatTarget t) => _plan?.SkillFloors.Contains(t) == true;

@@ -70,7 +70,7 @@ public sealed record PortalExit(
         var best = (Cell: from, Depth: 0);
         foreach (var id in Cells.Ids.OrderBy(i => i))
         {
-            if (exclude?.Contains(id) != true && planner.FindPath(from, id) is { } path && path.Count - 1 > best.Depth)
+            if (exclude?.Contains(id) != true && HasFloor(id) && planner.FindPath(from, id) is { } path && path.Count - 1 > best.Depth)
             {
                 best = (id, path.Count - 1);
             }
@@ -96,7 +96,7 @@ public sealed record PortalExit(
         var best = (Cell: portalCell, Depth: 0);
         foreach (var id in Cells.Ids.OrderBy(i => i))
         {
-            if (planner.FindPath(id, portalCell) is { } path && path.Count - 1 is var depth && depth <= maxDoorways && depth > best.Depth)
+            if (HasFloor(id) && planner.FindPath(id, portalCell) is { } path && path.Count - 1 is var depth && depth <= maxDoorways && depth > best.Depth)
             {
                 best = (id, depth);
             }
@@ -112,7 +112,14 @@ public sealed record PortalExit(
             return null;
         }
 
-        var floor = Cells.GetStructure(cell).Floors.OrderByDescending(f => f.Area).First();
+        if (Cells.GetStructure(cell).Floors.OrderByDescending(f => f.Area).FirstOrDefault() is not { } floor)
+        {
+            return null;
+        }
+
         return new CellFrame(cell.Id, new AcFrame(cell.Frame.LocalToParent(floor.Centroid), Quaternion.Identity));
     }
+
+    // The route planner also walks cells with no floor polygon (a physics ramp, a stair's top); none is a room to stand in.
+    private bool HasFloor(uint cellId) => Cells.GetCell(cellId) is { } cell && Cells.GetStructure(cell).Floors.Count > 0;
 }

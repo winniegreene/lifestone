@@ -70,9 +70,9 @@ public static class SkillCreditPlan
     {
         ArgumentNullException.ThrowIfNull(creation);
         return [.. creation.Unpaid
-            .Where(u => u.WantedClass == HeadlessCharacter.TrainedSkill && !Never.Contains(u.Skill) && !MageTemplate.ClimberCreditsOnNeed.Contains(u.Skill) && creation.ClassOf(u.Skill) is null)
+            .Where(u => u.WantedClass == HeadlessCharacter.TrainedSkill && !Never.Contains(u.Skill) && !MageTemplate.ClimberCreditsOnNeed.Contains(u.Skill) && !MageTemplate.OrderedQuestOnly.Contains(u.Skill) && creation.ClassOf(u.Skill) is null)
             .Select(u => new CreditLine(u.Skill, u.Cost)),
-            .. (creation.Last ?? []).Where(l => !Never.Contains(l.Skill) && creation.ClassOf(l.Skill) is null && needed?.Invoke(l.Skill) == true)];
+            .. (creation.Last ?? []).Where(l => !Never.Contains(l.Skill) && !MageTemplate.OrderedQuestOnly.Contains(l.Skill) && creation.ClassOf(l.Skill) is null && needed?.Invoke(l.Skill) == true)];
     }
 
     /// <summary>The credits ACE grants on reaching <paramref name="level"/> (the XpTable's entry; level 1's is never granted: the creation is level 1).</summary>

@@ -45,22 +45,23 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
-Import-Module (Join-Path $PSScriptRoot 'lib\LifestoneServer.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'lib/LifestoneServer.psm1') -Force
 
 $repo = Split-Path -Parent $PSScriptRoot
-Import-Module (Join-Path $repo 'tools\lib\Toolchain.psm1') -Force
+Import-Module (Join-Path $repo 'tools/lib/Toolchain.psm1') -Force
 $cfg = Get-LsConfig
-$project = Join-Path $PSScriptRoot 'mod\Lifestone.ServerMod\Lifestone.ServerMod.csproj'
+$project = Join-Path $PSScriptRoot 'mod/Lifestone.ServerMod/Lifestone.ServerMod.csproj'
 
 # ----------------------------------------------------------------------------------------------------------------
 Write-LsStep 'Lifestone server mod: compile check'
-$cache = [IO.Path]::GetFullPath((Join-Path $repo 'cache')).TrimEnd('\') + '\'
+$ds = [IO.Path]::DirectorySeparatorChar
+$cache = [IO.Path]::GetFullPath((Join-Path $repo 'cache')).TrimEnd('\', '/') + $ds
 if (-not $OutDir) { $OutDir = Join-Path $cache 'server-mod' }
 if (-not [IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path (Get-Location).ProviderPath $OutDir }
-$OutDir = [IO.Path]::GetFullPath($OutDir).TrimEnd('\')
+$OutDir = [IO.Path]::GetFullPath($OutDir).TrimEnd('\', '/')
 # The folder and its intermediates sibling (<OutDir>.obj) are emptied before the build, so they must be this script's
 # own: inside cache\, named server-mod*.
-if (-not ($OutDir + '\').StartsWith($cache, [StringComparison]::OrdinalIgnoreCase) -or ($OutDir + '\') -eq $cache -or
+if (-not ($OutDir + $ds).StartsWith($cache, [StringComparison]::OrdinalIgnoreCase) -or ($OutDir + $ds) -eq $cache -or
     -not (Split-Path -Leaf $OutDir).StartsWith('server-mod', [StringComparison]::OrdinalIgnoreCase)) {
     Write-Host "build-mod: -OutDir must be a folder inside $cache whose name starts with server-mod (got $OutDir)." -ForegroundColor Red
     exit 1
@@ -76,7 +77,7 @@ if (-not $AceDir -or -not (Test-Path -LiteralPath (Join-Path $AceDir 'ACE.Server
     Write-Host "build-mod: SKIP - no ACE build in $where to compile against. Set the backend up once from the main checkout: pwsh -NoProfile -File server\setup-server.ps1" -ForegroundColor Yellow
     exit 3
 }
-$AceDir = [IO.Path]::GetFullPath($AceDir).TrimEnd('\')
+$AceDir = [IO.Path]::GetFullPath($AceDir).TrimEnd('\', '/')
 
 $stampFile = Join-Path $AceDir 'lifestone-build.json'
 if (-not (Test-Path -LiteralPath $stampFile -PathType Leaf)) {
@@ -94,7 +95,7 @@ Write-LsInfo "ACE $($pinned.Substring(0, 8)) in $AceDir (ACE.Server.dll SHA-256 
 
 # ----------------------------------------------------------------------------------------------------------------
 $dotnetRoot = Get-LsDotnetRoot
-$dotnet = Join-Path $dotnetRoot 'dotnet.exe'
+$dotnet = Join-Path $dotnetRoot $(if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { 'dotnet.exe' } else { 'dotnet' })
 # No telemetry, and none of the SDK's first-run changes to the user PATH or certificates (CLAUDE.md, ".NET").
 $dotnetEnv = Get-LsDotnetEnvironment $dotnetRoot
 if (-not $BuildKey) { $BuildKey = 'none' }
@@ -103,7 +104,7 @@ foreach ($dir in @($OutDir, $objDir)) { if (Test-Path -LiteralPath $dir) { Remov
 # BaseIntermediateOutputPath is a global property, so it holds from the SDK's first props on, restore included.
 $arguments = @(
     'build', $project, '-c', 'Release', '-o', $OutDir,
-    '--disable-build-servers', '-nodeReuse:false', '-p:UseSharedCompilation=false', "-p:BaseIntermediateOutputPath=$objDir\",
+    '--disable-build-servers', '-nodeReuse:false', '-p:UseSharedCompilation=false', "-p:BaseIntermediateOutputPath=$objDir$ds",
     "-p:AceDir=$AceDir", "-p:AceServerDllSha256=$aceSha", "-p:AceCommit=$pinned", "-p:LifestoneModBuildKey=$BuildKey"
 )
 Write-LsInfo "dotnet build -> $OutDir (intermediates in $objDir)"

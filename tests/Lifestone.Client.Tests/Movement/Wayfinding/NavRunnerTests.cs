@@ -700,10 +700,12 @@ public sealed class NavRunnerTests(ITestOutputHelper output)
     // M5 item 5, d1: doors on the routes. The scripted body walks north from (50, 50); a door stands in a doorway at y 65 (the crossing is given, the unit rig has no tile and no rooms).
     private const float DoorY = 65f;
 
+    /// <summary>A door across the walk north; it faces south, toward her (ACE's front quadrant), so a lock bars her (a locked door used from behind opens: <see cref="DoorCrossings.Behind"/>).</summary>
     private static ScriptedDoors DoorAhead(S5Rig rig, bool open = false, bool? locked = null, bool unusable = false)
     {
         var block = MovementTestKit.Block.LandBlockId;
-        var door = new NavDoor(0x7A000001, new CellFrame(block | 0x29, new AcFrame(new Vector3(50f, DoorY, 0f), Quaternion.Identity)), 1f, open, locked, unusable);
+        var facingHer = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI);
+        var door = new NavDoor(0x7A000001, new CellFrame(block | 0x29, new AcFrame(new Vector3(50f, DoorY, 0f), facingHer)), 1f, open, locked, unusable);
         var doors = new ScriptedDoors { FixedCrossings = d => [new DoorCrossing(d[0], block, block | 0x29, new Vector3(50f, DoorY, 0f), new Vector2(0f, 1f), null, 0f)] }.With(door);
         doors.Where = () => rig.Body.Position;
         return doors;

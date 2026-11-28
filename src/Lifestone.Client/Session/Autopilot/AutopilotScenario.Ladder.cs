@@ -2372,12 +2372,17 @@ public sealed partial class AutopilotScenario
     /// M6 14 the Atlan wand: the quest station's expected seconds: <see cref="QuestTripSeconds"/>, and for a ladder errand (D118, a whole trip of its own) each hunt-until step's sub-run fight (<see cref="QuestStation.FightExpectedSeconds"/>):
     /// the wand's 16 Pyreal Motes are about 400 Nubilous Golem kills (a 4% drop, the world database's create list row 46840), past the 900 s a turn-in is sized for. A trophy turn-in's hunt is the fight's own (its station only
     /// turns in), so it keeps <see cref="QuestTripSeconds"/>. The Trip state's watchdog (no progress for 900 s) still bounds a stall. A quest's hold (<see cref="QuestHunt.HoldBeforeStep"/>) is a hunt too, and gets one fight's seconds.
+    /// A quest's timed part (<see cref="Quest.TimedPart"/>) adds its seconds, ladder or not: the Lady Aerfalle Keep's 5,400 s would otherwise outlast the turn-in's 900.
     /// </summary>
     /// <param name="key">The quest's key.</param>
-    public static double QuestSeconds(string key) =>
-        QuestCatalog.All.FirstOrDefault(q => q.Key == key) is { Ladder: not null } quest
-            ? QuestTripSeconds + ((quest.Steps.Count(s => s.Kind == QuestStepKind.HuntUntil) + (quest.Hunt?.HoldBeforeStep is null ? 0 : 1)) * QuestStation.FightExpectedSeconds)
-            : QuestTripSeconds;
+    public static double QuestSeconds(string key)
+    {
+        var quest = QuestCatalog.All.FirstOrDefault(q => q.Key == key);
+        var timed = quest?.TimedPart?.Seconds ?? 0;
+        return quest is { Ladder: not null }
+            ? QuestTripSeconds + timed + ((quest.Steps.Count(s => s.Kind == QuestStepKind.HuntUntil) + (quest.Hunt?.HoldBeforeStep is null ? 0 : 1)) * QuestStation.FightExpectedSeconds)
+            : QuestTripSeconds + timed;
+    }
 
     /// <summary>The trophy rule's inputs from the session (the level up job on a ground rung only), else null.</summary>
     private TrophyQuestInput? TrophyInput() => QuestInput(needRung: true);

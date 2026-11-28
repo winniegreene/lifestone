@@ -1,0 +1,852 @@
+{
+ "key": "downgrade-skills",
+ "source": "ace_world, read-only SELECT: each weenie whose class_Name ends 'wardenofforgetfulness' (weenie_properties_string type 1 its name), its landblock_instance row (guid, obj_Cell_Id, origin), the item its category 12 ForgetfulnessGems1 emote gives (emote action type 3), and that gem's weenie_properties_int 185 TypeOfAlteration 2 (Lower) and 186 SkillToBeAltered",
+ "temple": {
+  "landblock": "0x5D48",
+  "name": "the Temple of Forgetfulness"
+ },
+ "offer": "You may receive up to",
+ "wait": "It has not yet been",
+ "replies_source": "the wardens' category 12 Tell lines (emote action type 10): each of the 38 says the same six lines; ForgetfulnessGems1 to 4 give a gem, Forgetfulness6days, 13days and 20days refuse with 'It has not yet been a week.' (two weeks, three weeks)",
+ "skills": [
+  {
+   "skill": 6,
+   "warden": {
+    "wcid": 32433,
+    "name": "Melee Defense Warden of Forgetfulness",
+    "guid": "0x75D48418",
+    "cell": "0x5D48016B",
+    "point": [
+     42.111,
+     4.4714,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22339,
+    "name": "Melee Defense Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 7,
+   "warden": {
+    "wcid": 32434,
+    "name": "Missile Defense Warden of Forgetfulness",
+    "guid": "0x75D4841A",
+    "cell": "0x5D48016B",
+    "point": [
+     44.3774,
+     4.3671,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22340,
+    "name": "Missile Defense Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 14,
+   "warden": {
+    "wcid": 32409,
+    "name": "Arcane Lore Warden of Forgetfulness",
+    "guid": "0x75D48402",
+    "cell": "0x5D480192",
+    "point": [
+     74.4586,
+     -27.8843,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22316,
+    "name": "Arcane Lore Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 15,
+   "warden": {
+    "wcid": 32430,
+    "name": "Magic Defense Warden of Forgetfulness",
+    "guid": "0x75D4841B",
+    "cell": "0x5D48016B",
+    "point": [
+     35.5392,
+     2.93,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22336,
+    "name": "Magic Defense Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 16,
+   "warden": {
+    "wcid": 32432,
+    "name": "Mana Conversion Warden of Forgetfulness",
+    "guid": "0x75D48419",
+    "cell": "0x5D48016B",
+    "point": [
+     39.569,
+     4.4714,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22338,
+    "name": "Mana Conversion Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 18,
+   "warden": {
+    "wcid": 32422,
+    "name": "Item Tinkering Warden of Forgetfulness",
+    "guid": "0x75D48415",
+    "cell": "0x5D480170",
+    "point": [
+     35.5381,
+     -27.9186,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22328,
+    "name": "Item Tinkering Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 19,
+   "warden": {
+    "wcid": 32435,
+    "name": "Assess Person Warden of Forgetfulness",
+    "guid": "0x75D483FC",
+    "cell": "0x5D480192",
+    "point": [
+     73.0176,
+     -34.4678,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22341,
+    "name": "Assess Person Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 20,
+   "warden": {
+    "wcid": 32419,
+    "name": "Deception Warden of Forgetfulness",
+    "guid": "0x75D483FB",
+    "cell": "0x5D480192",
+    "point": [
+     65.5332,
+     -34.3571,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22325,
+    "name": "Deception Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 21,
+   "warden": {
+    "wcid": 32421,
+    "name": "Healing Warden of Forgetfulness",
+    "guid": "0x75D48414",
+    "cell": "0x5D480170",
+    "point": [
+     37.059,
+     -34.408,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22327,
+    "name": "Healing Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 22,
+   "warden": {
+    "wcid": 32424,
+    "name": "Jump Warden of Forgetfulness",
+    "guid": "0x75D48411",
+    "cell": "0x5D480170",
+    "point": [
+     35.63,
+     -25.5699,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22330,
+    "name": "Jump Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 23,
+   "warden": {
+    "wcid": 32427,
+    "name": "Lockpick Warden of Forgetfulness",
+    "guid": "0x75D48417",
+    "cell": "0x5D48016B",
+    "point": [
+     35.5286,
+     -2.086,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22333,
+    "name": "Lockpick Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 24,
+   "warden": {
+    "wcid": 32400,
+    "name": "Run Warden of Forgetfulness",
+    "guid": "0x75D48409",
+    "cell": "0x5D48018D",
+    "point": [
+     67.866,
+     4.4714,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22342,
+    "name": "Run Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 27,
+   "warden": {
+    "wcid": 32415,
+    "name": "Assess Creature Warden of Forgetfulness",
+    "guid": "0x75D483FE",
+    "cell": "0x5D480192",
+    "point": [
+     74.4654,
+     -32.9304,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22321,
+    "name": "Assess Creature Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 28,
+   "warden": {
+    "wcid": 32408,
+    "name": "Weapon Tinkering Warden of Forgetfulness",
+    "guid": "0x75D4840B",
+    "cell": "0x5D48018D",
+    "point": [
+     66.206,
+     -4.4632,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22349,
+    "name": "Weapon Tinkering Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 29,
+   "warden": {
+    "wcid": 32410,
+    "name": "Armor Tinkering Warden of Forgetfulness",
+    "guid": "0x75D48400",
+    "cell": "0x5D480192",
+    "point": [
+     74.4664,
+     -30.3841,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22317,
+    "name": "Armor Tinkering Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 30,
+   "warden": {
+    "wcid": 32431,
+    "name": "Magic Item Tinkering Warden of Forgetfulness",
+    "guid": "0x75D4841C",
+    "cell": "0x5D48016B",
+    "point": [
+     37.0332,
+     4.4597,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22337,
+    "name": "Magic Item Tinkering Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 31,
+   "warden": {
+    "wcid": 32416,
+    "name": "Creature Enchantment Warden of Forgetfulness",
+    "guid": "0x75D483FD",
+    "cell": "0x5D480192",
+    "point": [
+     67.9215,
+     -34.4631,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22322,
+    "name": "Creature Enchantment Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 32,
+   "warden": {
+    "wcid": 32423,
+    "name": "Item Enchantment Warden of Forgetfulness",
+    "guid": "0x75D48412",
+    "cell": "0x5D480170",
+    "point": [
+     35.5375,
+     -30.353,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22329,
+    "name": "Item Enchantment Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 33,
+   "warden": {
+    "wcid": 32426,
+    "name": "Life Magic Warden of Forgetfulness",
+    "guid": "0x75D4840F",
+    "cell": "0x5D480170",
+    "point": [
+     44.4714,
+     -26.6176,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22332,
+    "name": "Life Magic Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 34,
+   "warden": {
+    "wcid": 32407,
+    "name": "War Magic Warden of Forgetfulness",
+    "guid": "0x75D4840C",
+    "cell": "0x5D48018D",
+    "point": [
+     74.3777,
+     -4.4459,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22348,
+    "name": "War Magic Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 35,
+   "warden": {
+    "wcid": 32425,
+    "name": "Leadership Warden of Forgetfulness",
+    "guid": "0x75D48413",
+    "cell": "0x5D480170",
+    "point": [
+     43.7919,
+     -25.5394,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22331,
+    "name": "Leadership Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 36,
+   "warden": {
+    "wcid": 32428,
+    "name": "Loyalty Warden of Forgetfulness",
+    "guid": "0x75D4841D",
+    "cell": "0x5D48016B",
+    "point": [
+     35.5366,
+     0.4446,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22334,
+    "name": "Loyalty Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 37,
+   "warden": {
+    "wcid": 32420,
+    "name": "Fletching Warden of Forgetfulness",
+    "guid": "0x75D4840E",
+    "cell": "0x5D480170",
+    "point": [
+     39.568,
+     -34.4714,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22326,
+    "name": "Fletching Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 38,
+   "warden": {
+    "wcid": 32398,
+    "name": "Alchemy Warden of Forgetfulness",
+    "guid": "0x75D48401",
+    "cell": "0x5D480192",
+    "point": [
+     74.3647,
+     -25.6265,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22315,
+    "name": "Alchemy Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 39,
+   "warden": {
+    "wcid": 32413,
+    "name": "Cooking Warden of Forgetfulness",
+    "guid": "0x75D483FF",
+    "cell": "0x5D480192",
+    "point": [
+     70.429,
+     -34.4714,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22320,
+    "name": "Cooking Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 40,
+   "warden": {
+    "wcid": 32401,
+    "name": "Salvaging Warden of Forgetfulness",
+    "guid": "0x75D4840A",
+    "cell": "0x5D48018D",
+    "point": [
+     70.4493,
+     4.4643,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 28926,
+    "name": "Salvaging Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 41,
+   "warden": {
+    "wcid": 41743,
+    "name": "Two Handed Warden of Forgetfulness",
+    "guid": "0x75D48408",
+    "cell": "0x5D48018D",
+    "point": [
+     74.461,
+     -2.1001,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 41739,
+    "name": "Two Handed Combat Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 43,
+   "warden": {
+    "wcid": 43401,
+    "name": "Void Magic Warden of Forgetfulness",
+    "guid": "0x75D48407",
+    "cell": "0x5D48018D",
+    "point": [
+     65.5349,
+     -3.3526,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 43402,
+    "name": "Void Magic Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 44,
+   "warden": {
+    "wcid": 32404,
+    "name": "Heavy Weapons Warden of Forgetfulness",
+    "guid": "0x75D48416",
+    "cell": "0x5D480170",
+    "point": [
+     35.5305,
+     -32.8843,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22345,
+    "name": "Heavy Weapons Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 45,
+   "warden": {
+    "wcid": 32411,
+    "name": "Light Weapons Warden of Forgetfulness",
+    "guid": "0x75D4841F",
+    "cell": "0x5D48016B",
+    "point": [
+     35.5922,
+     -4.399,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22318,
+    "name": "Light Weapons Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 46,
+   "warden": {
+    "wcid": 32418,
+    "name": "Finesse Weapons Warden of Forgetfulness",
+    "guid": "0x75D48410",
+    "cell": "0x5D480170",
+    "point": [
+     42.1391,
+     -34.4673,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22324,
+    "name": "Finesse Weapons Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 47,
+   "warden": {
+    "wcid": 32412,
+    "name": "Missile Weapons Warden of Forgetfulness",
+    "guid": "0x75D4841E",
+    "cell": "0x5D48016B",
+    "point": [
+     44.3925,
+     -4.3825,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 22319,
+    "name": "Missile Weapons Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 48,
+   "warden": {
+    "wcid": 45388,
+    "name": "Shield Warden of Forgetfulness",
+    "guid": "0x75D48405",
+    "cell": "0x5D48018D",
+    "point": [
+     72.8964,
+     4.4612,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 45378,
+    "name": "Shield Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 49,
+   "warden": {
+    "wcid": 45386,
+    "name": "Dual Wield Warden of Forgetfulness",
+    "guid": "0x75D4840D",
+    "cell": "0x5D480170",
+    "point": [
+     44.437,
+     -34.346,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 45376,
+    "name": "Dual Wield Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 50,
+   "warden": {
+    "wcid": 45387,
+    "name": "Recklessness Warden of Forgetfulness",
+    "guid": "0x75D48406",
+    "cell": "0x5D48018D",
+    "point": [
+     65.6396,
+     4.4158,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 45377,
+    "name": "Recklessness Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 51,
+   "warden": {
+    "wcid": 45389,
+    "name": "Sneak Attack Warden of Forgetfulness",
+    "guid": "0x75D48404",
+    "cell": "0x5D48018D",
+    "point": [
+     74.4695,
+     2.9629,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 45379,
+    "name": "Sneak Attack Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 52,
+   "warden": {
+    "wcid": 45385,
+    "name": "Dirty Fighting Warden of Forgetfulness",
+    "guid": "0x75D483FA",
+    "cell": "0x5D480192",
+    "point": [
+     65.5367,
+     -25.6643,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 45375,
+    "name": "Dirty Fighting Gem of Forgetfulness"
+   }
+  },
+  {
+   "skill": 54,
+   "warden": {
+    "wcid": 49482,
+    "name": "Summoning Warden of Forgetfulness",
+    "guid": "0x75D48403",
+    "cell": "0x5D48018D",
+    "point": [
+     74.4714,
+     0.4473,
+     18.0
+    ]
+   },
+   "gem": {
+    "wcid": 49481,
+    "name": "Summoning Gem of Forgetfulness"
+   }
+  }
+ ],
+ "way": {
+  "source": "ace_world, read-only SELECTs: the Guardian 22754's emotes (weenie_properties_emote joined to weenie_properties_emote_action): category 7 Use tests level 1 to 24 (type 36 Test_Level_Too_Low, min 1 max 24; category 22 says the too-young line), category 23 picks one of 15 lines 'Bring me the essence of <name>' and stamps TempleForgetfulness<Herb>, category 6 Give of each herb's wcid asks that stamp (type 21), category 12 erases it, gives 22764 and 22949, says the accepted line and casts spell 2940, category 13 says the wrong-herb line; spell 2940's position (spell table); landblock_instance rows of 22754, 22761 (Inner Sanctum, two placed) and 22760 (Surface, the temple's exit) with their weenie_properties_position type 2 destinations, no MinLevel or MaxLevel row (types 86, 87)",
+  "vendor": {
+   "wcid": 2304,
+   "name": "Archmage Cindrue",
+   "cell": "0xA9B40117",
+   "point": [
+    152.3,
+    132.5,
+    66.0
+   ],
+   "source": "the holtburg-outskirts profile's vendor row: landblock_instance guid 0x7A9B4033 in 0xA9B4011B, her stop cell and point (ResupplyRouteDatTests); weenie_properties_create_list object_Id 2304 destination_Type 4 holds all 15 herbs"
+  },
+  "herb_price": 14,
+  "herb_price_source": "weenie_properties_int type 19 Value 10 of each herb and weenie_properties_float type 38 SellPrice 1.35 of 2304: ACE Vendor.GetSellCost max(1, ceil(1.35 x 10 - 0.1)) = 14",
+  "guardian": {
+   "wcid": 22754,
+   "name": "Guardian of the Temple of Forgetfulness",
+   "cell": "0x7FEE0000",
+   "point": [
+    92.293,
+    93.271,
+    106.232
+   ],
+   "min_level": 25,
+   "ask": "Bring me the essence of ",
+   "too_young": "You are too young, child.",
+   "wrong": "That is not what I asked for!",
+   "accepted": "Remember -- once you have chosen your path",
+   "spell": 2940
+  },
+  "drop": {
+   "cell": "0x5D48017F",
+   "point": [
+    50.0,
+    -120.0,
+    18.005
+   ]
+  },
+  "sanctum": {
+   "wcid": 22761,
+   "name": "Inner Sanctum",
+   "guid": "0x75D483EC",
+   "cell": "0x5D480100",
+   "point": [
+    -3.627,
+    -53.641,
+    -0.063
+   ],
+   "drop": {
+    "cell": "0x5D480183",
+    "point": [
+     60.803,
+     -20.171,
+     18.005
+    ]
+   }
+  },
+  "exit": {
+   "wcid": 22760,
+   "name": "Surface",
+   "guid": "0x75D483ED",
+   "cell": "0x5D480175",
+   "point": [
+    46.464,
+    -6.36,
+    17.937
+   ],
+   "drop": {
+    "cell": "0x7FEE0024",
+    "point": [
+     102.3,
+     73.5,
+     108.0
+    ]
+   }
+  },
+  "herbs": [
+   {
+    "essence": "Yanoi",
+    "wcid": 766,
+    "name": "Bistort"
+   },
+   {
+    "essence": "Shurov",
+    "wcid": 767,
+    "name": "Comfrey"
+   },
+   {
+    "essence": "Feazh",
+    "wcid": 768,
+    "name": "Damiana"
+   },
+   {
+    "essence": "Quavosh",
+    "wcid": 769,
+    "name": "Dragonsblood"
+   },
+   {
+    "essence": "Volae",
+    "wcid": 770,
+    "name": "Eyebright"
+   },
+   {
+    "essence": "Cruath",
+    "wcid": 625,
+    "name": "Ginseng"
+   },
+   {
+    "essence": "Zojak",
+    "wcid": 772,
+    "name": "Hawthorn"
+   },
+   {
+    "essence": "Malar",
+    "wcid": 774,
+    "name": "Hyssop"
+   },
+   {
+    "essence": "Equin",
+    "wcid": 775,
+    "name": "Mandrake"
+   },
+   {
+    "essence": "Boquar",
+    "wcid": 776,
+    "name": "Mugwort"
+   },
+   {
+    "essence": "Jevak",
+    "wcid": 777,
+    "name": "Myrrh"
+   },
+   {
+    "essence": "Puish",
+    "wcid": 778,
+    "name": "Saffron"
+   },
+   {
+    "essence": "Tugak",
+    "wcid": 779,
+    "name": "Vervain"
+   },
+   {
+    "essence": "Helkas",
+    "wcid": 780,
+    "name": "Wormwood"
+   },
+   {
+    "essence": "Roiga",
+    "wcid": 781,
+    "name": "Yarrow"
+   }
+  ]
+ }
+}

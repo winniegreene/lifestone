@@ -1,0 +1,1070 @@
+{
+  "key": "lady-aerfalle-easy",
+  "name": "Lady Aerfalle (the easy version: the Weakened Apprentice, Aerfalle's Pallium and the token for Kuyiza)",
+  "giver": null,
+  "start": {
+    "cell": "0xA9B40019",
+    "point": [84.0, 7.7, 94.0],
+    "name": "Holtburg's lifestone point"
+  },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "to Archmage Cindrue for the Trade Note",
+      "place": { "cell": "0xA9B40117", "point": [152.3, 132.5, 66.0], "name": "Archmage Cindrue's counter, Holtburg" },
+      "target": { "wcid": 2304, "name": "Archmage Cindrue" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x7A9B4033 (weenie 2304) in 0xA9B4011B; her stop cell and point are the holtburg-outskirts profile's vendor row (downgrade-skills.json way.vendor)",
+      "todo": null
+    },
+    {
+      "kind": "buy",
+      "what": "a Trade Note (50,000) for Garaena's portal",
+      "place": null,
+      "target": { "wcid": 2304, "name": "Archmage Cindrue" },
+      "item": { "wcid": 2626, "name": "Trade Note (50,000)" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_create_list id 21065 (object 2304, weenie 2626, destination 4 Shop, stack -1); 2626's Value 50,000 (int 19) and ItemType 262144 PromissoryNote (int 1): ACE Vendor.GetSellCost sells a note at 1.15 whatever the vendor's SellPrice, ceil(1.15 x 50,000 - 0.1) = 57,500 pyreals; Garaena 7402 takes only 2626 (emote 24804) or 2627 with change (24803), and gives back the smaller notes 2621-2625 (24805-24809); a note already held is not bought (the buy's hold rule)",
+      "todo": null,
+      "count": 1
+    },
+    {
+      "kind": "go",
+      "what": "to Crater Lake Village",
+      "place": { "cell": "0x90D0001C", "point": [72.0, 84.0, 282.0], "name": "Crater Lake Village's street, off the Crater Pathway building's porch" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "atlan-wand.json step 0 (travel-routes.json: the place crater-lake by the chain network-to-glenden, glenden-to-highland, highland-to-pathway, pathway-to-crater-lake)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to Geldeb Finol for the lockpicks",
+      "place": { "cell": "0x90D00100", "point": [60.0, 107.0, 282.0], "name": "inside the tower door" },
+      "target": { "wcid": 2499, "name": "Geldeb Finol the Weaponsmith" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x790D0004 (weenie 2499) in 0x90D00100 (57.271, 105.264, 282.005), 3.5 m from atlan-wand.json's 'inside the tower door' point",
+      "todo": null
+    },
+    {
+      "kind": "buy",
+      "what": "two Excellent Lockpicks for the route's locks",
+      "place": null,
+      "target": { "wcid": 2499, "name": "Geldeb Finol the Weaponsmith" },
+      "item": { "wcid": 514, "name": "Excellent Lockpick" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_create_list id 21970 (object 2499, weenie 514, destination 4): the nearest seller of a +10 pick on her way (no Peerless 516 or Superb 515 seller is placed in Holtburg, Crater Lake Village or Zaikhal: SELECT of create_list destination 4 weenies 514-516 joined to landblock_instance); 514 LockpickMod +10 and 35 uses (lockpicks.json), Value 750 at 2499's SellPrice 1.7: ceil(1.7 x 750 - 0.1) = 1,275 pyreals each. Two give 70 uses; the most the route's locks take is 52: Lockpicks.Tries at effective Lockpick 357 is 20 at ResistLockpick 402 (Doors 1302 0x701160AB and 4460 0x702EE06F), 4 at 322 (Doors 1301 0x702EE001 and 0x701F50C7) and 2 at 242 (Door 1300 0x7011614D, met twice), by ACE SkillCheck.GetSkillChance (factor 0.03) to 0.99",
+      "todo": null,
+      "count": 2
+    },
+    {
+      "kind": "go",
+      "what": "round the crater lake by the north shore",
+      "place": { "cell": "0x8FD20010", "point": [40.0, 178.0, 279.75], "name": "the crater lake's north shore" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "atlan-wand.json step 1 (travel-routes.json grounds.crater-caves routes[0].run.via)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Crater Caves portal",
+      "place": { "cell": "0x8FD20007", "point": [15.239, 154.71, 277.943], "name": "in front of the Crater Caves portal" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "atlan-wand.json step 2 (landblock_instance guid 0x78FD2000, weenie 2387)",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "enter the Crater Caves",
+      "place": { "cell": "0x019A02CA", "point": [40, -150, 0], "name": "the arrival of the Crater Caves" },
+      "target": { "wcid": 2387, "name": "Crater Caves Dungeon" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "atlan-wand.json step 3 (weenie_properties_position 2387 type 2: 0x019A02CA (40, -150, 0), no level gate)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Pyreal Forge Bellows",
+      "place": { "cell": "0x019A010E", "point": [152.754, -98.026, -77.995], "name": "where the bellows lie" },
+      "target": { "wcid": 7411, "name": "Pyreal Forge Bellows" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x7019A00F (weenie 7411) in 0x019A010E; the route check (cache/dungeon-fit/runs/Qwinnie/e9d0073e9304/level-80/route-lady-aerfalle-easy-lockpick357/route.md, 'Crater Caves'): 532 m over 81 rooms, a 6 m drop and the leap 0x019A010C to 0x019A010E walked by her body, the largest pack 4",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Pyreal Forge Bellows from the floor",
+      "place": null,
+      "target": null,
+      "item": { "wcid": 7411, "name": "Pyreal Forge Bellows" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie 7411: burden 600 (int 5), no Quest string (string 33); the Smithing Golem 7405 takes it (emote 4893)",
+      "todo": null
+    },
+    {
+      "kind": "recall",
+      "what": "home by Lifestone Recall, the bellows in the pack",
+      "place": { "cell": "0xA9B40019", "point": [84.0, 7.7, 94.0], "name": "Holtburg's lifestone point" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "Fighter/RecallHome.cs LifestoneRecallSpell (1635); the quest places' way home is Lifestone Recall (docs/session.md section 217.8, TODO(auto-place-way-home)); her lifestone is Holtburg's",
+      "todo": null,
+      "spell": 1635
+    },
+    {
+      "kind": "go",
+      "what": "to Garaena the Emissary",
+      "place": { "cell": "0x2D110000", "point": [82.69, 171.34, 56.01], "name": "Garaena's stand" },
+      "target": { "wcid": 7402, "name": "Garaena the Emissary" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance of 7402 at 0x2D110000 (82.7, 171.3, 56.0); the quest place garaena (cache/auto-ground/places/garaena, docs/session.md 217.8): Holtburg, the Town Network, the Portal to Zaikhal, two Olthoi Tunnels, then 129 m",
+      "todo": null
+    },
+    {
+      "kind": "give",
+      "what": "the Trade Note to Garaena for the portal to Aerlinthe",
+      "place": null,
+      "target": { "wcid": 7402, "name": "Garaena the Emissary" },
+      "item": { "wcid": 2626, "name": "Trade Note (50,000)" },
+      "expect": { "reply": "Ai, this will serve.", "stamp": null, "item": null },
+      "source": "weenie_properties_emote id 24804 (object 7402, category 6 Give, weenie 2626): LocalBroadcast (type 17) of the reply, then CastSpell (14) spell 157 Summon Primary Portal I at a delay of 3 s, which summons her LinkedPortalOneDID 7413 for 60 s (the dats' SpellTable PortalLifetime; notes step 0b)",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "Garaena's portal to Aerlinthe",
+      "place": { "cell": "0xBAE8001D", "point": [84, 105, 26], "name": "the landing on Aerlinthe" },
+      "target": { "wcid": 7413, "name": "Aerlinthe Island Portal" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_position 7413 type 2: 0xBAE8001D (84, 105, 26); MinLevel 40 (int 86); summoned for 60 s, so this use follows the give at once; the quest place aerlinthe-landing is its drop",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to Tenkarrdun Foundry",
+      "place": { "cell": "0x0116042F", "point": [71.28, -114.0, -5.995], "name": "the Foundry's arrival" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the quest place tenkarrdun-foundry (217.8): from the landing 2,716 m on the land to the Tenkarrdun Foundry Portal 0x7B4EE003 (7488, in 0xB4EE0100, MinLevel 40), proved with the land graph only (--autopilot-land-graph, cache_key land_graph=1); its drop 0x0116042F (weenie_properties_position 7488 type 2)",
+      "todo": null
+    },
+    {
+      "kind": "unlock",
+      "what": "the Foundry's locked door on the way to the bar",
+      "place": { "cell": "0x011602A1", "point": [80.0, -45.25, -48.0], "name": "Door 0x7011614D" },
+      "target": { "wcid": 1300, "name": "Door", "guid": "0x7011614D" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x7011614D (weenie 1300) in 0x011602A1; ResistLockpick 242 (int 38); the route check: 96.9 % a try at Lockpick 357 (needs 197); the walk passes the plain Door 0x70116185 (5626, opens on use) and a 15.4 m leap 0x011602D1 to 0x011602E7 walked by her body",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Sluice Gate Bar",
+      "place": { "cell": "0x011601DA", "point": [71.942, -23.587, -65.9], "name": "where the bar lies" },
+      "target": { "wcid": 7412, "name": "Sluice Gate Bar" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701160E2 (weenie 7412) in 0x011601DA; the route check, 'To Aerlinthe and Tenkarrdun Foundry': 525 m over 94 rooms, a plate-jump 0x011601E3 to 0x011601DF walked by her body, the largest pack 7",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Sluice Gate Bar from the floor",
+      "place": null,
+      "target": null,
+      "item": { "wcid": 7412, "name": "Sluice Gate Bar" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie 7412: burden 1,080 (int 5), no Quest string; the Repair Golem 7404 takes it (emote 4889)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Foundry's Surface Portal",
+      "place": { "cell": "0x0116010A", "point": [90.0, -160.0, -144.0], "name": "the Foundry's Surface Portal" },
+      "target": { "wcid": 7489, "name": "Surface Portal" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x70116001 (weenie 7489) in 0x0116010A; the route check's way out: 151 m over 28 rooms through the plain Door 0x701161E7",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "out of Tenkarrdun Foundry",
+      "place": { "cell": "0xB4EE001A", "point": [92.422, 45.823, 47.192], "name": "below the Foundry on Aerlinthe" },
+      "target": { "wcid": 7489, "name": "Surface Portal" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_position 7489 type 2: 0xB4EE001A (92.422, 45.823, 47.192)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to Aerlinthe Reservoir",
+      "place": { "cell": "0x02EE03D2", "point": [80.0, -110.0, 6.0], "name": "the Reservoir's arrival" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the quest place aerlinthe-reservoir (217.8): from 0xB4EE001A, 931 m on the land into the Aerlinthe Reservoir Portal's cell 0xB5EA0102 (guid 0x7B5EA00A, 7289, MinLevel 40); its drop 0x02EE03D2 (weenie_properties_position 7289 type 2)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "onto the pressure plate that opens the Reservoir's door",
+      "place": { "cell": "0x02EE031F", "point": [149.903, -68.913, -36.0], "name": "the plate 0x702EE08F" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance_link: Door 4455 0x702EE090 (0x02EE0322 (150, -65.502, -36)) is the parent of plate 0x702EE08F (2131); ACE PressurePlate.OnCollideObject fires the door's ActOnUse, and the door shuts 60 s after (ResetInterval, float 11); the route check: the trip to the plate 177 m, the plate to the door 5 m, 0 s at her run, so the next step's walk passes the door in its window",
+      "todo": null
+    },
+    {
+      "kind": "unlock",
+      "what": "the Reservoir's locked door before the dagger",
+      "place": { "cell": "0x02EE0288", "point": [165.652, -80.0, -41.995], "name": "Door 0x702EE06F" },
+      "target": { "wcid": 4460, "name": "Door", "guid": "0x702EE06F" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x702EE06F (weenie 4460) in 0x02EE0288; ResistLockpick 402 (int 38): the route's hardest lock, 20.6 % a try at Lockpick 357, 99.0 % within 20 tries (RouteLockpick.Needs: 357)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Sacrificial Dagger",
+      "place": { "cell": "0x02EE025B", "point": [147.654, -77.558, -41.931], "name": "where the dagger lies" },
+      "target": { "wcid": 28065, "name": "Sacrificial Dagger" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x702EE0D7 (weenie 28065) in 0x02EE025B; the route check, 'Aerlinthe Reservoir': 262 m over 53 rooms, the largest pack 6",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Sacrificial Dagger from the floor",
+      "place": null,
+      "target": null,
+      "item": { "wcid": 28065, "name": "Sacrificial Dagger" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie 28065: burden 120, Quest string GalaeralDagger (string 33; quest row min_Delta 72000, max_Solves -1): the server refuses a second within 20 h (pick-up:too-recent); the Ghost of Dylaeral 40932 takes it (emote 40103)",
+      "todo": null
+    },
+    {
+      "kind": "unlock",
+      "what": "the Reservoir's locked door before the portal down",
+      "place": { "cell": "0x02EE0107", "point": [170.034, -135.224, -71.995], "name": "Door 0x702EE001" },
+      "target": { "wcid": 1301, "name": "Door", "guid": "0x702EE001" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x702EE001 (weenie 1301) in 0x02EE0107; ResistLockpick 322: 74.1 % a try at Lockpick 357 (needs 277); the walk passes the plain Door 0x702EE023 (5627)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "down to the Aerlinthe Lower Reservoir Portal",
+      "place": { "cell": "0x02EE0101", "point": [170.0, -130.0, -76.629], "name": "the Lower Reservoir Portal's room" },
+      "target": { "wcid": 7508, "name": "Aerlinthe Lower Reservoir Portal" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x702EE000 (weenie 7508) in 0x02EE0101; the route check: 448 m over 78 rooms, the 6 m drop 0x02EE0103 to 0x02EE0101 walked by her body (falling damage 0), the largest pack 13",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "into the Lower Reservoir",
+      "place": { "cell": "0x02ED01B5", "point": [70.0, -30.0, -72.0], "name": "the Lower Reservoir's arrival" },
+      "target": { "wcid": 7508, "name": "Aerlinthe Lower Reservoir Portal" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_position 7508 type 2: 0x02ED01B5 (70, -30, -72); the physics stands her in 0x02ED01B0 after a fall of 12 m, falling damage 0 (the route check)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Repair Golem",
+      "place": { "cell": "0x02ED0105", "point": [52.8, -0.9, -132.0], "name": "the Sluice Golem Gen's point" },
+      "target": { "wcid": 7404, "name": "Repair Golem" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_generator: Sluice Golem Gen 7368 makes 7404 at 0x02ED0105 (52.8, -0.9, -132.0); its event SluiceGolemGen is on at world start (event state 4); the route check, 'Aerlinthe Lower Reservoir': 172 m, drops of 6, 6, 18 (falling damage 32 of 264) and 9.8 m walked by her body",
+      "todo": null
+    },
+    {
+      "kind": "give",
+      "what": "the Sluice Gate Bar to the Repair Golem",
+      "place": null,
+      "target": { "wcid": 7404, "name": "Repair Golem" },
+      "item": { "wcid": 7412, "name": "Sluice Gate Bar" },
+      "expect": { "reply": "The golem turns and fuses the bar into the Sluice Gate.", "stamp": null, "item": null },
+      "source": "weenie_properties_emote 4889 (category 6, weenie 7412): InqQuest AerlintheSluice; 4891 (category 13, not stamped): the reply, StampQuest AerlintheSluice, StartEvent ForgeGolemGen, StopEvent SluiceGolemGen; 4890 (category 12, stamped within the quest row's min_Delta 72000 s): 'You have completed this quest too recently' and the bar back, so a repeat within 20 h stops give:no-reply by name",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "out of the Lower Reservoir by its four jumps",
+      "place": { "cell": "0x02ED0112", "point": [43.028, -20.0, -125.995], "name": "the Lower Reservoir's Surface Portal" },
+      "target": { "wcid": 7446, "name": "Surface Portal" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x702ED00E (weenie 7446) in 0x02ED0112; the route check's way out: 185 m over 28 rooms, the drops and the standing long jump 0x02ED0118 to 0x02ED011C walked by her body (the live legs, docs/wayfinding.md 'The live walk's legs')",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "up to the crater's shore",
+      "place": { "cell": "0xB6EB003C", "point": [179.859, 80.599, 25.018], "name": "the Lower Reservoir's exit on Aerlinthe" },
+      "target": { "wcid": 7446, "name": "Surface Portal" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_position 7446 type 2: 0xB6EB003C (179.859, 80.599, 25.018)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "back to Tenkarrdun Foundry",
+      "place": { "cell": "0x0116042F", "point": [71.28, -114.0, -5.995], "name": "the Foundry's arrival" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the Town Network trip over the quest places (217.8, 'Joins'): the join join-aerlinthe-crater-landing, a walk with no portal from 0xB6EB003C to below the Foundry 0xB4EE001A, then the Tenkarrdun Foundry Portal 0x7B4EE003 to 0x0116042F, level 40+; the join's proof walks the whole trip with the land graph: 1,112.5 m in 119.1 s, then 1,568.0 m in 175.4 s to the portal (cache/auto-ground/places/join-aerlinthe-crater-landing)",
+      "todo": null
+    },
+    {
+      "kind": "unlock",
+      "what": "the Foundry's locked door again",
+      "place": { "cell": "0x011602A1", "point": [80.0, -45.25, -48.0], "name": "Door 0x7011614D" },
+      "target": { "wcid": 1300, "name": "Door", "guid": "0x7011614D" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the same door as step 15; the chain's doors of ResistLockpick 162 to 402 lock again 300 s after (notes, 'Locks'); one still unlocked or open is passed with no pick (unlock's check before)",
+      "todo": null
+    },
+    {
+      "kind": "unlock",
+      "what": "the Foundry's locked door before the Smithing Golem",
+      "place": { "cell": "0x0116019F", "point": [34.701, -50.0, -65.995], "name": "Door 0x701160AB" },
+      "target": { "wcid": 1302, "name": "Door", "guid": "0x701160AB" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701160AB (weenie 1302) in 0x0116019F; ResistLockpick 402: 20.6 % a try at Lockpick 357, 99.0 % within 20 tries; picked before the lever, so the picking never runs in the lever's 60 s",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the lever on the walkway",
+      "place": { "cell": "0x01160244", "point": [72.0, -48.045, -60.0], "name": "the walkway by lever 0x701160F4" },
+      "target": { "wcid": 2609, "name": "Lever" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701160F4 (weenie 2609) in 0x011601E0 (72, -48.045, -60); she stands in the walkway cell 0x01160244 to pull it, within its UseRadius 2.5 m (float 54; notes, 'Foundry lever cell'); the lever 0x701160F5 of the same weenie stands 4 m away and opens another door, so the go names the point",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "the lever that opens the Foundry's lever door",
+      "place": null,
+      "target": { "wcid": 2609, "name": "Lever", "guid": "0x701160F4" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance_link: Door 4145 0x7011609E (0x01160190) is the parent of levers 0x701160AD and 0x701160F4; the route check opens it by 0x701160F4 (the first opener her walk reaches)",
+      "todo": null,
+      "opens": {
+        "door": { "wcid": 4145, "name": "Door", "guid": "0x7011609E" },
+        "seconds": 60,
+        "source": "weenie 4145's ResetInterval 60 s (float 11); ACE Door.ActOnUse starts the close at the pull; the route check: the lever to the door 284 m, 26 s at her run (10.90 m/s)"
+      }
+    },
+    {
+      "kind": "go",
+      "what": "through the lever door before it shuts",
+      "place": { "cell": "0x01160190", "point": [20.0, -85.237, -65.995], "name": "Door 0x7011609E" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x7011609E (weenie 4145) in 0x01160190; the route check: 284 m from the lever, 26 s of its 60 s",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Smithing Golem",
+      "place": { "cell": "0x01160158", "point": [60.0, -160.5, -72.0], "name": "the Forge Golem Gen's point" },
+      "target": { "wcid": 7405, "name": "Smithing Golem" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_generator: Forge Golem Gen 7366 makes 7405 at 0x01160158 (60, -160.5, -72); its event ForgeGolemGen is started by the Repair Golem (step 29); the route check, 'Back to Tenkarrdun Foundry': passes with stops, the four Flame Bolt V plates in 0x0116018D taken at most 0.00 % deadly, the Exploding Magma Ambush 6645x1 fought",
+      "todo": null,
+      "traps": [
+        { "plate": "0x70116092", "name": "Flame Bolt V", "stop": "heal", "source": "landblock_instance_link: trap 7444 trapfirelvl5 (SpellDID 84 Flame Bolt V, 68 + 68) is the parent of plate 0x70116092 (2131) in 0x0116018D; the route check prices a heal after it" },
+        { "plate": "0x70116093", "name": "Flame Bolt V", "stop": "heal", "source": "landblock_instance_link: trap 7444 trapfirelvl5 (SpellDID 84 Flame Bolt V, 68 + 68) is the parent of plate 0x70116093 (2131) in 0x0116018D; the route check prices a heal after it" },
+        { "plate": "0x70116094", "name": "Flame Bolt V", "stop": "heal", "source": "landblock_instance_link: trap 7444 trapfirelvl5 (SpellDID 84 Flame Bolt V, 68 + 68) is the parent of plate 0x70116094 (2131) in 0x0116018D; the route check prices a heal after it" },
+        { "plate": "0x70116095", "name": "Flame Bolt V", "stop": "heal", "source": "landblock_instance_link: trap 7444 trapfirelvl5 (SpellDID 84 Flame Bolt V, 68 + 68) is the parent of plate 0x70116095 (2131) in 0x0116018D; the route check prices a heal after it" }
+      ]
+    },
+    {
+      "kind": "give",
+      "what": "the bellows to the Smithing Golem",
+      "place": null,
+      "target": { "wcid": 7405, "name": "Smithing Golem" },
+      "item": { "wcid": 7411, "name": "Pyreal Forge Bellows" },
+      "expect": { "reply": "The golem, obeying ancient directives, turns and ignites the forges.", "stamp": null, "item": null },
+      "source": "weenie_properties_emote 4893 (category 6, weenie 7411): InqQuest AerlintheBellows; 4895 (category 13): the reply, StampQuest AerlintheBellows, StartEvent EruptTenkarrdunGen, EruptDungeonMagmaGen, MegaMagmaGen, the two FX gens and EruptTenkarrdunBossGen, StopEvent ForgeGolemGen; 4894 (category 12, within min_Delta 72000 s): the bellows back",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Foundry's Surface Portal",
+      "place": { "cell": "0x0116010A", "point": [90.0, -160.0, -144.0], "name": "the Foundry's Surface Portal" },
+      "target": { "wcid": 7489, "name": "Surface Portal" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "as step 18: landblock_instance guid 0x70116001 (weenie 7489)",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "out of Tenkarrdun Foundry",
+      "place": { "cell": "0xB4EE001A", "point": [92.422, 45.823, 47.192], "name": "below the Foundry on Aerlinthe" },
+      "target": { "wcid": 7489, "name": "Surface Portal" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_position 7489 type 2: 0xB4EE001A",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Tenkarrdun Hellfire on the crater's rim",
+      "place": { "cell": "0xB9F0001A", "point": [88.75, 44.66, 93.68], "name": "the Erupt Tenkarrdun Boss Gen's point" },
+      "target": { "wcid": 7373, "name": "Tenkarrdun Hellfire" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_generator of Erupt Tenkarrdun Boss Gen 7363 makes 7373; the gen's landblock_instance at 0xB9F00000 (88.7, 44.7, 93.7), the outdoor cell 0xB9F0001A by its x and y; its event EruptTenkarrdunBossGen is started by the Smithing Golem; the Town Network trip over the quest places (217.8, 'Joins'): the join join-aerlinthe-landing-crater, a walk with no portal from below the Foundry 0xB4EE001A to this point, proved with the land graph: 1,511.7 m in 163.6 s (cache/auto-ground/places/join-aerlinthe-landing-crater)",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Red Fire Infusion from the Tenkarrdun Hellfire",
+      "place": null,
+      "target": { "wcid": 7373, "name": "Tenkarrdun Hellfire" },
+      "item": { "wcid": 7442, "name": "Red Fire Infusion" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the kill and the loot (a pick-up from a creature, QuestStepLeg.KillAndLoot): weenie_properties_create_list of 7373 holds 7442 at shade 1 (destination 9, nine sets); his Death emote starts EruptPortGen and EruptPortBossGen and stops EruptTenkarrdunGen and EruptTenkarrdunBossGen (notes, 'The switches'); fight-sim (the route check): alone 0.0 % deaths, with the 7365's crowd 7373x1,199x1,23082x1,7092x2 0.0 % not won",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Relic Watchman in Relic Town",
+      "place": { "cell": "0xB8EB000C", "point": [47.01, 94.99, 36.01], "name": "the Erupt Port Boss Gen's point" },
+      "target": { "wcid": 7372, "name": "Relic Watchman" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_generator of Erupt Port Boss Gen 7361 makes 7372; the gen's landblock_instance at 0xB8EB0000 (47.0, 95.0, 36.0), the outdoor cell 0xB8EB000C; the quest place aerlinthe-crater's goal 2 (1,370 m from 0xB6EB003C, round the rim, with the land graph); the route check: 939 m from the Hellfire's point",
+      "todo": null
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Ring of the Watchman from the Relic Watchman",
+      "place": null,
+      "target": { "wcid": 7372, "name": "Relic Watchman" },
+      "item": { "wcid": 28056, "name": "Ring of the Watchman" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the kill and the loot: weenie_properties_create_list of 7372 holds 28056 at shade 1 (destination 9); his Death emote casts spell 1637 Summon Primary Portal III (Aerfalle Keep Portal 7417, 300 s, 3 m in front of him) and starts AerfalleUberGen, SluiceGolemGen and AerfalleKeepStopgapGen (notes, step 0b); fight-sim (the route check): 7372x1,7178x2,7179x2 and 7372x1,199x2,7178x4,7179x4 0.0 % not won",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "the portal the Watchman's death opened, into Aerfalle Keep",
+      "place": { "cell": "0x01F50229", "point": [50.0, -180.0, 0.0], "name": "the Keep's arrival" },
+      "target": { "wcid": 7417, "name": "Aerfalle Keep Portal" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_position 7417 type 2: 0x01F50229 (50, -180, 0); no MinLevel or MaxLevel row; spell 1637's PortalLifetime 300 s (the dats' SpellTable): the loot of step 45 is the only act between, and a portal gone is use:nothing-seen by name",
+      "todo": null
+    },
+    {
+      "kind": "unlock",
+      "what": "the Keep's locked door past the arrival hall",
+      "place": { "cell": "0x01F50225", "point": [50.0, -144.75, 0.0], "name": "Door 0x701F50C7" },
+      "target": { "wcid": 1301, "name": "Door", "guid": "0x701F50C7" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701F50C7 (weenie 1301) in 0x01F50225; ResistLockpick 322: 74.1 % a try at Lockpick 357; on the way the Flame Barrier plate 0x701F50D3 (0x01F50228): 10 Slithering Flames bolts, each landing 1.7 %, 3 landing at most 0.06 % (the route check)",
+      "todo": null,
+      "traps": [
+        { "plate": "0x701F50D3", "name": "Flame Barrier", "stop": "heal", "source": "landblock_instance_link: trap 0x701F50CD (7443 trapfirewall, SpellDID 1841 Slithering Flames, 10 bolts of 35 + 35) is the parent of plate 0x701F50D3 in 0x01F50228 (50.03, -166.14, 0); the route check: a heal stop" }
+      ]
+    },
+    {
+      "kind": "go",
+      "what": "to the lever that opens the way to Dylaeral",
+      "place": { "cell": "0x01F50262", "point": [42.242, -115.609, 7.332], "name": "lever 0x701F50E4" },
+      "target": { "wcid": 285, "name": "Lever" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701F50E4 (weenie 285) in 0x01F50262; the walk crosses the mana blight plate 0x701F50CB (all 412 mana, 11 s to regain at 36.9 a second) and the dispel plate 0x701F50CC (her 41 self-buffs), passes Door 1302 0x701F50C8 from behind (ACE Door.ActOnUse) and the plain Door 0x701F50D6 (the route check: 119 m from the arrival)",
+      "todo": null,
+      "traps": [
+        { "plate": "0x701F50CB", "name": "Mana Blight", "stop": "mana", "seconds": 11, "source": "landblock_instance_link: trap 0x701F50C9 (7562 trap-manablight, SpellDID 1991 Mana Blight, boost -5000) is the parent of plate 0x701F50CB in 0x01F50225 (50.02, -141.37, 0); the route check: all 412 mana, 11 s at 36.9 a second on her level-80 sheet" },
+        { "plate": "0x701F50CC", "name": "Nullify All Magic", "stop": "rebuff", "source": "landblock_instance_link: trap 0x701F50CA (7561 trap-dispellall, SpellDID 1877 Nullify All Magic Other, max power 999, 99 spells) is the parent of plate 0x701F50CC in 0x01F50225 (50.04, -139.03, 0); the route check: her 41 self-buffs, a rebuff stop" }
+      ]
+    },
+    {
+      "kind": "use",
+      "what": "the lever that opens the door to Dylaeral",
+      "place": null,
+      "target": { "wcid": 285, "name": "Lever", "guid": "0x701F50E4" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance_link: Door 4139 0x701F50F9 (0x01F50286) is the parent of levers 0x701F50E4 (285) and 0x701F50F2 (286); the use takes the lever by its guid, for 0x701F50E3 of the same weenie stands 1.24 m away and opens Door 0x701F508E",
+      "todo": null,
+      "opens": {
+        "door": { "wcid": 4139, "name": "Door", "guid": "0x701F50F9" },
+        "seconds": 60,
+        "source": "weenie 4139's ResetInterval 60 s (float 11); the route check: the lever to the door 49 m, 5 s"
+      }
+    },
+    {
+      "kind": "go",
+      "what": "through the lever door before it shuts",
+      "place": { "cell": "0x01F50286", "point": [70.0, -115.25, 6.0], "name": "Door 0x701F50F9" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701F50F9 (weenie 4139) in 0x01F50286",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the Ghost of Dylaeral",
+      "place": { "cell": "0x01F5028C", "point": [77.8, -122.5, 6.0], "name": "Dylaeral's point" },
+      "target": { "wcid": 40932, "name": "Ghost of Dylaeral" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_generator of Aerfalle Uber Gen 28281 (where_Create 4): 40932 at 0x01F5028C (77.8, -122.5, 6.0); its event AerfalleUberGen is started by the Watchman's death; the route check: 114 m over 19 rooms through the plain Door 0x701F50FD, the largest pack 8, every shot in line one she survives",
+      "todo": null
+    },
+    {
+      "kind": "give",
+      "what": "the Sacrificial Dagger to Dylaeral",
+      "place": null,
+      "target": { "wcid": 40932, "name": "Ghost of Dylaeral" },
+      "item": { "wcid": 28065, "name": "Sacrificial Dagger" },
+      "expect": { "reply": "Light is not lost on this world yet.", "stamp": null, "item": null },
+      "source": "weenie_properties_emote 40103 (object 40932, category 6, weenie 28065): Tell the reply, StartEvent AerfalleGen, StopEvent AerfalleUberGen; 28281's GeneratorEndDestructionType 2 (int 145) destroys its spawns (ACE DisableGenerator), and Aerfalle Gen 7351 makes the Weakened Apprentice at 0x01F50101",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the lever on Dylaeral's side of the door",
+      "place": { "cell": "0x01F50281", "point": [74.398, -117.904, 7.5], "name": "lever 0x701F50F2" },
+      "target": { "wcid": 286, "name": "Lever" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701F50F2 (weenie 286) in 0x01F50281 (74.398, -117.904, 7.5), the second child of Door 4139 0x701F50F9 (landblock_instance_link); weenie 4139 is ItemUseable No, so the way back opens only by a lever",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "the lever that opens that door again",
+      "place": null,
+      "target": { "wcid": 286, "name": "Lever", "guid": "0x701F50F2" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance_link: Door 4139 0x701F50F9 is the parent of 0x701F50F2",
+      "todo": null,
+      "opens": {
+        "door": { "wcid": 4139, "name": "Door", "guid": "0x701F50F9" },
+        "seconds": 60,
+        "source": "weenie 4139's ResetInterval 60 s (float 11)"
+      }
+    },
+    {
+      "kind": "go",
+      "what": "back through the door to the lever for the Apprentice's way",
+      "place": { "cell": "0x01F50262", "point": [43.486, -115.607, 7.332], "name": "lever 0x701F50E3" },
+      "target": { "wcid": 285, "name": "Lever" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701F50E3 (weenie 285) in 0x01F50262; Door 0x701F50F9 lies between, 28 m from this lever",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "the lever that opens the door toward the Apprentice",
+      "place": null,
+      "target": { "wcid": 285, "name": "Lever", "guid": "0x701F50E3" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance_link: Door 4145 0x701F508E (0x01F501CA) is the parent of levers 0x701F508D (286) and 0x701F50E3 (285); the use takes the lever by its guid, for 0x701F50E4 of the same weenie stands 1.24 m away",
+      "todo": null,
+      "opens": {
+        "door": { "wcid": 4145, "name": "Door", "guid": "0x701F508E" },
+        "seconds": 60,
+        "source": "weenie 4145's ResetInterval 60 s (float 11); the route check: the lever to the door 64 m, 6 s"
+      }
+    },
+    {
+      "kind": "go",
+      "what": "through the lever door before it shuts",
+      "place": { "cell": "0x01F501CA", "point": [50.0, -74.105, -17.995], "name": "Door 0x701F508E" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701F508E (weenie 4145) in 0x01F501CA",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to the lever for the lower floor's door",
+      "place": { "cell": "0x01F5013A", "point": [74.392, -53.262, -28.5], "name": "lever 0x701F5025" },
+      "target": { "wcid": 285, "name": "Lever" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701F5025 (weenie 285) in 0x01F5013A; the route check: the trip to it 203 m from the arrival",
+      "todo": null
+    },
+    {
+      "kind": "use",
+      "what": "the lever that opens the lower floor's door",
+      "place": null,
+      "target": { "wcid": 285, "name": "Lever", "guid": "0x701F5025" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance_link: Door 4139 0x701F5094 (0x01F501CD) is the parent of lever 0x701F5025",
+      "todo": null,
+      "opens": {
+        "door": { "wcid": 4139, "name": "Door", "guid": "0x701F5094" },
+        "seconds": 60,
+        "source": "weenie 4139's ResetInterval 60 s (float 11); the route check: the lever to the door 88 m, 8 s"
+      }
+    },
+    {
+      "kind": "go",
+      "what": "through the lever door before it shuts",
+      "place": { "cell": "0x01F501CD", "point": [63.23, -70.0, -17.995], "name": "Door 0x701F5094" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701F5094 (weenie 4139) in 0x01F501CD",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "onto the pressure plate that opens the Apprentice's door",
+      "place": { "cell": "0x01F50114", "point": [150.027, -77.573, -35.995], "name": "the plate 0x701F5010" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance_link: Door 4145 0x701F500F (0x01F50114 (150, -75.259, -35.995)) is the parent of plate 0x701F5010 alone (notes, 'The last doors'); the route check: the trip to the plate 230 m from the arrival through the plain Door 0x701F503A, the plate to the door 3 m",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to Aerfalle's Weakened Apprentice",
+      "place": { "cell": "0x01F50101", "point": [184.09, -6.97, -41.99], "name": "the Aerfalle Gen's point" },
+      "target": { "wcid": 7369, "name": "Aerfalle's Weakened Apprentice" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_generator of Aerfalle Gen 7351 makes 7369; the gen's landblock_instance at 0x01F50101 (184.1, -7.0, -42.0); its event AerfalleGen is started by Dylaeral; the route check: 353 m over 50 rooms, two mana blight plates in 0x01F5012C (11 s each), the largest pack 13",
+      "todo": null,
+      "traps": [
+        { "plate": "0x701F501D", "name": "Mana Blight", "stop": "mana", "seconds": 11, "source": "landblock_instance_link: trap 0x701F501E (7562 trap-manablight, Mana Blight) is the parent of plate 0x701F501D in 0x01F5012C; the route check: 11 s for her mana" },
+        { "plate": "0x701F501C", "name": "Mana Blight", "stop": "mana", "seconds": 11, "source": "landblock_instance_link: trap 0x701F501F (7562 trap-manablight, Mana Blight) is the parent of plate 0x701F501C in 0x01F5012C; the route check: 11 s for her mana" }
+      ]
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Ashen Key from Aerfalle's Weakened Apprentice",
+      "place": null,
+      "target": { "wcid": 7369, "name": "Aerfalle's Weakened Apprentice" },
+      "item": { "wcid": 7409, "name": "Ashen Key" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the kill and the loot: weenie_properties_create_list of 7369 holds 7409 at shade 1 (destination 9, nine sets); 7409's Quest string KeyAerfalle (min_Delta 72000); her Death emote 74126 broadcasts to the world (EmoteType 16 WorldBroadcast, ACE EmoteManager: ChatMessageType 0x14) the line naming her killer (%s, EmoteManager.Replace), then stops AerfalleGen and AerfalleKeepStopgapGen; fight-sim (the route check): alone 0.0 %, 2 at once 0.5 %",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "back onto the plate that opens the Apprentice's door",
+      "place": { "cell": "0x01F50114", "point": [150.027, -77.573, -35.995], "name": "the plate 0x701F5010" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the plate opens Door 0x701F500F from either side (ACE PressurePlate.OnCollideObject, the link's ActivationTarget); weenie 4145 is ItemUseable No ('This door cannot be activated from here.', string 14)",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "to Lady of Aerlinthe's Chest",
+      "place": { "cell": "0x01F5016C", "point": [107.0, -94.0, -29.995], "name": "the chest" },
+      "target": { "wcid": 7408, "name": "Lady of Aerlinthe's Chest", "guid": "0x701F5059" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance guid 0x701F5059 (weenie 7408) in 0x01F5016C; the route check: 201 m from the arrival, the mana blight plate 0x701F504A in 0x01F5015A on the way",
+      "todo": null,
+      "traps": [
+        { "plate": "0x701F504A", "name": "Mana Blight", "stop": "mana", "seconds": 11, "source": "landblock_instance_link: trap 0x701F504D (7562 trap-manablight, Mana Blight) is the parent of plate 0x701F504A in 0x01F5015A (100.06, -73.82, -30); the route check: 11 s for her mana" }
+      ]
+    },
+    {
+      "kind": "use",
+      "what": "the Ashen Key on the chest",
+      "place": null,
+      "target": { "wcid": 7408, "name": "Lady of Aerlinthe's Chest", "guid": "0x701F5059" },
+      "item": { "wcid": 7409, "name": "Ashen Key" },
+      "expect": { "reply": "has been unlocked.", "stamp": null, "item": null },
+      "source": "7408: ResistLockpick 5000 (int 38) and LockCode keyaerfalle, so only the key opens it; the key's Structure 1 (int 92): one use (ACE UnlockerHelper.ConsumeUnlocker); ACE Lock.cs: 'The {name} has been unlocked.'",
+      "todo": null,
+      "chest": { "reset_seconds": 30, "source": "7408's ResetInterval 30 s (weenie_properties_float type 11): ACE Chest.Open queues Reset 30 s after the first open, and Reset shuts it, locks it again (DefaultLocked, bool 35) and makes its contents anew; the Ashen Key 7409 has MaxStructure 1 and Structure 1 (int 91, 92), so UnlockerHelper.ConsumeUnlocker uses it up on the unlock, and its pick-up stamp KeyAerfalle (min_Delta 72000) gives no second within 20 h" }
+    },
+    {
+      "kind": "pick-up",
+      "what": "Aerfalle's Pallium from the chest",
+      "place": null,
+      "target": { "wcid": 7408, "name": "Lady of Aerlinthe's Chest", "guid": "0x701F5059" },
+      "item": { "wcid": 28045, "name": "Aerfalle's Pallium" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "weenie_properties_generator of 7408: 9010, 28058, 28045, 28066, 40913 and 317; 28045: burden 200, Quest string PalliumObtained (min_Delta 72000), ItemDifficulty 275 (int 109, the Arcane Lore its spells need), ItemSpellcraft 275; taken first: the five pick-ups are decided before the key is used and taken in one open, inside the 30 s the chest stays open (the key step's chest); burdens of the five from weenie_properties_int type 5",
+      "todo": null,
+      "burden": 200
+    },
+    {
+      "kind": "pick-up",
+      "what": "Aerfalle's Token from the chest, for Kuyiza",
+      "place": null,
+      "target": { "wcid": 7408, "name": "Lady of Aerlinthe's Chest", "guid": "0x701F5059" },
+      "item": { "wcid": 40913, "name": "Aerfalle's Token" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the chest's generator row of 40913; 40913: burden 20, Value 0, Quest string AerfalleTokenPickup (min_Delta 72000)",
+      "todo": null,
+      "burden": 20
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Unreadable Scroll from the chest",
+      "place": null,
+      "target": { "wcid": 7408, "name": "Lady of Aerlinthe's Chest", "guid": "0x701F5059" },
+      "item": { "wcid": 9010, "name": "Unreadable Scroll" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the chest's generator row of 9010; burden 50, Value 10, Quest string aercyno (AerCyno, min_Delta 72000); taken when the burden gate lets it (the file's carry)",
+      "todo": null,
+      "burden": 50
+    },
+    {
+      "kind": "pick-up",
+      "what": "the Staff of Aerfalle from the chest",
+      "place": null,
+      "target": { "wcid": 7408, "name": "Lady of Aerlinthe's Chest", "guid": "0x701F5059" },
+      "item": { "wcid": 28058, "name": "Staff of Aerfalle" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the chest's generator row of 28058; burden 250, Value 10,150, Quest string AerfalleStaffObtained (min_Delta 72000); taken when the burden gate lets it (the file's carry)",
+      "todo": null,
+      "burden": 250
+    },
+    {
+      "kind": "pick-up",
+      "what": "Ashbane from the chest",
+      "place": null,
+      "target": { "wcid": 7408, "name": "Lady of Aerlinthe's Chest", "guid": "0x701F5059" },
+      "item": { "wcid": 28066, "name": "Ashbane" },
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "the chest's generator row of 28066; burden 450, Value 10,190, wield RawSkill (int 158 = 2) skill 45 at 250; taken when the burden gate lets it (the file's carry)",
+      "todo": null,
+      "burden": 450
+    },
+    {
+      "kind": "recall",
+      "what": "out of the Keep by Lifestone Recall",
+      "place": { "cell": "0xA9B40019", "point": [84.0, 7.7, 94.0], "name": "Holtburg's lifestone point" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "Fighter/RecallHome.cs LifestoneRecallSpell (1635); the Keep's own exit 7627 (guid 0x701F50EA in 0x01F50273, to 0xB7EB0024) lies behind Door 0x701F50F9 and is in no quest place, and the quest place zaikhal-kuyiza starts from Holtburg",
+      "todo": null,
+      "spell": 1635
+    },
+    {
+      "kind": "go",
+      "what": "to Kuyiza bint Zayi the Translator in Zaikhal",
+      "place": { "cell": "0x7F900112", "point": [100.79, 153.96, 147.21], "name": "Kuyiza's room" },
+      "target": { "wcid": 5695, "name": "Kuyiza bint Zayi the Translator" },
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "landblock_instance of 5695 at 0x7F900112 (100.8, 154.0, 147.2); the quest place zaikhal-kuyiza (217.8): Holtburg, the Town Network, the Portal to Zaikhal, then 184 m up the stair",
+      "todo": null
+    },
+    {
+      "kind": "give",
+      "what": "Aerfalle's Token to Kuyiza for the experience",
+      "place": null,
+      "target": { "wcid": 5695, "name": "Kuyiza bint Zayi the Translator" },
+      "item": { "wcid": 40913, "name": "Aerfalle's Token" },
+      "expect": { "reply": "I know people who would be interested in this.", "stamp": null, "item": null },
+      "source": "weenie_properties_emote 44652 (object 5695, category 6, weenie 40913): DirectBroadcasts and Tells, the reply at action 5, then AwardNoShareXP (type 62) amount_64 15,000,000 at action 6; no quest stamp and no cap row",
+      "todo": null
+    }
+  ],
+  "done": {
+    "stamp": null,
+    "reply": "But the bold {her} has driven back the apprentice",
+    "item": { "wcid": 28045, "name": "Aerfalle's Pallium" },
+    "reward_line": true
+  },
+  "timer_seconds": 72000,
+  "sources": [
+    "the facts and every SELECT: cache/m6/lady-aerfalle/notes.md (read-only SELECTs of ace_world, 2026-11-27 and 2026-11-28); the order of the steps is the route check's leg list (the file's route, below), proved for Qwinnie's level-80 sheet at Lockpick 357: cache/dungeon-fit/runs/Qwinnie/e9d0073e9304/level-80/route-lady-aerfalle-easy-lockpick357/route.md, every leg passes",
+    "giver: none; no NPC hands the quest out, and no quest row covers the whole chain",
+    "level: 40 and up, the MinLevel (int 86) of Garaena's portal 7413, the Tenkarrdun Foundry Portal 7488 and the Aerlinthe Reservoir Portal 7289; no MaxLevel on any portal of the way",
+    "timer_seconds: 72000, the quest rows of the run's own stamps (PalliumObtained, AerfalleTokenPickup, KeyAerfalle, GalaeralDagger, AerlintheSluice, AerlintheBellows: min_Delta 72000, max_Solves -1); recorded at Kuyiza, after every pickup, so the next due time is never early",
+    "done: the Pallium arriving in her pack (its pick-up), the world broadcast naming her ({her} is her own name: the Apprentice's Death emote 74126, WorldBroadcast with %s the killer), and the reward line of Kuyiza's 15,000,000 (reward_line: a 'You've earned ... experience.' line since a step's start of at least the file's experience, ACE Player_Xp.cs; the server's xp_modifier is 1 or more, docs/session.md section 80)",
+    "experience: AwardNoShareXP 15,000,000 (Kuyiza's emote 44652 action 6, amount_64); ACE EmoteManager.AwardNoShareXP grants it whole, no share and no level cap row",
+    "needs_skill: Lockpick at_least 347 = the route's effective 357 less the Excellent Lockpick's +10 (514's LockpickMod, lockpicks.json; ACE Lock.cs GetEffectiveLockpickSkill adds it to the current skill): 356 leaves the Reservoir and the Smithing Golem blocked (notes, 'The last doors'); at_least is the base skill, which never exceeds her current one, so 347 base keeps the effective at 357 or more",
+    "on demand only (docs/autopilot-rules.md, 'Lady Aerfalle on demand'): no ladder band, so the ladder never schedules it; an order, the menu, --autopilot-task quest:lady-aerfalle-easy and climb.ps1 -StartQuest run it",
+    "the Pallium is worn by the wardrobe only when her Arcane Lore reaches its 275 (ItemDifficulty); until then it is kept unworn as the quest's done item (ResupplyRun.QuestItemWcids), and the station says so (AutopilotPlain.KeepsUntilLore)",
+    "carry: line 90 % of her capacity and no restock reserve (the quest ends at Kuyiza and her next town trip restocks); always the Pallium 28045 and the token 40913, the quest's own; the scroll, the staff and Ashbane are taken lightest first when they fit",
+    "hard and uber are not written: their steps share this file's first 45 (to the Watchman) and differ in the Keep (Aerfalle Uber Gen 28281's Dark Guardians, Lich Oppressors and Chimera at level 160, the Ornate Ashen Key 28057, the Supreme Pallium 28046); a shared prefix is a later change to QuestCatalog (docs/session.md section 218)"
+  ],
+  "level": { "min": 40, "max": null },
+  "experience": {
+    "amount": 15000000,
+    "kind": "fixed",
+    "max": null,
+    "percent": null,
+    "source": "weenie_properties_emote 44652 (object 5695, category 6 Give, weenie 40913), action 6: type 62 AwardNoShareXP, amount_64 15000000"
+  },
+  "needs_skill": {
+    "skill": "Lockpick",
+    "at_least": 347,
+    "source": "the route check passes every leg at effective Lockpick 357 and no lower (356 blocks the Reservoir and the Smithing Golem); she holds Excellent Lockpicks (514, LockpickMod +10, lockpicks.json), so 357 - 10 = 347 base"
+  },
+  "timed_part": {
+    "from_step": 45,
+    "to_step": 63,
+    "seconds": 5400,
+    "source": "Aerfalle's Keep Stopgap! 9275's HeartBeat emote: StopEvent AerfalleGen after a delay of 5400 s; its generator 9265 is started by the Watchman's death (step 45) and Aerfalle Gen's end destruction 2 then removes the Apprentice, so the Apprentice must die (step 63) within it; the clock starts at the kill step's start, before his death, so it ends early, never late (notes, step 0b)"
+  },
+  "carry": {
+    "line_percent": 90,
+    "reserve_burden": 0,
+    "always": [28045, 40913]
+  },
+  "route": {
+    "quest": "lady-aerfalle-easy",
+    "source": "cache/m6/lady-aerfalle/notes.md (step 0, step 0b, the switches and the Keep's two generators; read-only SELECTs of ace_world)",
+    "summoned": [
+      {
+        "wcid": 7413,
+        "cell": "0x2D110000",
+        "point": [82.69, 171.34, 56.01],
+        "by": "Garaena the Emissary 7402 on a Trade Note (50,000): spell 157 Summon Primary Portal I, 60 s"
+      },
+      {
+        "wcid": 7417,
+        "cell": "0xB8EB0000",
+        "point": [47.01, 94.99, 36.01],
+        "by": "the Relic Watchman 7372's death: spell 1637 Summon Primary Portal III, 300 s, 3 m in front of him (he stands within 20 m of his generator's point)"
+      }
+    ],
+    "legs": [
+      {
+        "name": "Crater Caves: the Pyreal Forge Bellows",
+        "travel": { "travel_file": "crater-caves" },
+        "dungeon": "019A",
+        "goals": [
+          { "name": "Pyreal Forge Bellows 7411", "cell": "0x019A010E", "point": [152.75, -98.03, -78.0] }
+        ],
+        "exit": true
+      },
+      {
+        "name": "To Aerlinthe and Tenkarrdun Foundry: the Sluice Gate Bar",
+        "note": "Garaena the Emissary 7402 (0x2D110000) takes a Trade Note (50,000) and summons portal 7413 to Aerlinthe.",
+        "travel": {
+          "via": [
+            { "name": "Garaena the Emissary 7402", "cell": "0x2D110000", "point": [82.69, 171.34, 56.01] },
+            { "arrival": "0xBAE8001D", "name": "Aerlinthe, by Garaena's portal 7413" }
+          ]
+        },
+        "dungeon": "0116",
+        "goals": [
+          { "name": "Sluice Gate Bar 7412", "cell": "0x011601DA", "point": [71.94, -23.59, -65.9] }
+        ],
+        "exit": true,
+        "end": {
+          "cell": "0xB4EE001A",
+          "point": [92.422, 45.823, 47.192],
+          "why": "Tenkarrdun Foundry Exit 7489's destination (weenie_properties_position object_Id 7489 type 2)"
+        }
+      },
+      {
+        "name": "Aerlinthe Reservoir: the Sacrificial Dagger and the portal down",
+        "travel": {},
+        "dungeon": "02EE",
+        "goals": [
+          { "name": "Sacrificial Dagger 28065", "cell": "0x02EE025B", "point": [147.65, -77.56, -41.93] }
+        ]
+      },
+      {
+        "name": "Aerlinthe Reservoir: from the dagger to the portal down",
+        "note": "The quest walks on from where the dagger lies, not from the arrival: Door 4455 (the plate's) behind her, Door 0x702EE001 picked on the way.",
+        "dungeon": "02EE",
+        "start": { "cell": "0x02EE025B", "point": [147.65, -77.56, -41.93] },
+        "goals": [
+          { "name": "Aerlinthe Lower Reservoir Portal 7508", "cell": "0x02EE0101", "point": [170.0, -130.0, -76.63] }
+        ]
+      },
+      {
+        "name": "Aerlinthe Lower Reservoir: the Repair Golem and the way out",
+        "note": "The Repair Golem 7404 stands at Sluice Golem Gen 7368 (SluiceGolemGen on at world start, state 4). Given the bar he starts ForgeGolemGen and stops SluiceGolemGen (his emote, actions 4 and 6).",
+        "dungeon": "02ED",
+        "goals": [
+          {
+            "name": "Repair Golem 7404 (Sluice Golem Gen 7368)",
+            "cell": "0x02ED0105",
+            "point": [52.8, -0.9, -132.0],
+            "needs": ["SluiceGolemGen"],
+            "starts": ["ForgeGolemGen"],
+            "stops": ["SluiceGolemGen"]
+          }
+        ],
+        "exit": true,
+        "end": {
+          "cell": "0xB6EB003C",
+          "point": [179.859, 80.599, 25.018],
+          "why": "Aerlinthe Reservoir Exit 7446's destination (weenie_properties_position object_Id 7446 type 2)"
+        }
+      },
+      {
+        "name": "Back to Tenkarrdun Foundry: the Smithing Golem",
+        "note": "The Smithing Golem 7405 stands at Forge Golem Gen 7366 once the Repair Golem has the bar (ForgeGolemGen). Given the bellows he starts EruptTenkarrdunGen, EruptDungeonMagmaGen, MegaMagmaGen, the two flare effects and EruptTenkarrdunBossGen, and stops ForgeGolemGen (his emote, actions 5 to 12); the leg list switches the three whose generators the route meets or names.",
+        "travel": {},
+        "dungeon": "0116",
+        "goals": [
+          {
+            "name": "Smithing Golem 7405 (Forge Golem Gen 7366)",
+            "cell": "0x01160158",
+            "point": [60.0, -160.5, -72.0],
+            "needs": ["ForgeGolemGen"],
+            "starts": ["EruptTenkarrdunGen", "EruptDungeonMagmaGen", "EruptTenkarrdunBossGen"],
+            "stops": ["ForgeGolemGen"]
+          }
+        ],
+        "exit": true,
+        "end": {
+          "cell": "0xB4EE001A",
+          "point": [92.422, 45.823, 47.192],
+          "why": "Tenkarrdun Foundry Exit 7489's destination (weenie_properties_position object_Id 7489 type 2)"
+        }
+      },
+      {
+        "name": "The crater: Tenkarrdun Hellfire",
+        "note": "The Hellfire's generator 7363 at 0xB9F00000 (88.7, 44.7, 93.7), radius 3 m; the EruptTenkarrdunGen 7365 2.7 m from it makes up to 4 more. His death starts EruptPortGen and EruptPortBossGen and stops EruptTenkarrdunGen and EruptTenkarrdunBossGen (his Death emote, actions 1, 2, 7, 8).",
+        "travel": {
+          "to": { "name": "Erupt Tenkarrdun Boss Gen 7363", "cell": "0xB9F00000", "point": [88.75, 44.66, 93.68] }
+        },
+        "fights": [
+          { "name": "Tenkarrdun Hellfire alone", "pack": "7373x1", "needs": ["EruptTenkarrdunBossGen"] },
+          {
+            "name": "the Hellfire with the crowd of the EruptTenkarrdunGen beside it",
+            "pack": "7373x1,199x1,23082x1,7092x2",
+            "needs": ["EruptTenkarrdunBossGen", "EruptTenkarrdunGen"],
+            "note": "the 7365 at (91.3, 45.2, 93.8), 2.7 m from the boss gen: Magma Golem 199, Nubilous Golem 23082, Firestorm Elemental 7092 x2"
+          }
+        ],
+        "starts": ["EruptPortGen", "EruptPortBossGen"],
+        "stops": ["EruptTenkarrdunGen", "EruptTenkarrdunBossGen"]
+      },
+      {
+        "name": "Relic Town: the Relic Watchman and the port crowd",
+        "note": "His death starts AerfalleUberGen, SluiceGolemGen and AerfalleKeepStopgapGen, and stops EruptDungeonMagmaGen, the flare effects, EruptPortGen and EruptPortBossGen (his Death emote, actions 2 to 9).",
+        "travel": {
+          "to": { "name": "Erupt Port Boss Gen 7361", "cell": "0xB8EB0000", "point": [47.01, 94.99, 36.01] }
+        },
+        "fights": [
+          {
+            "name": "the Watchman with the port gen 23.9 m from his generator",
+            "pack": "7372x1,7178x2,7179x2",
+            "needs": ["EruptPortBossGen", "EruptPortGen"],
+            "note": "at the boss gen's point: the bones' VisualAwarenessRange 24 m reaches the gen at 23.9 m, the Magma Golem's 17 m does not (notes, step 0b)"
+          },
+          {
+            "name": "the Watchman scattered 20 m, every port gen within 49 m",
+            "pack": "7372x1,199x2,7178x4,7179x4",
+            "needs": ["EruptPortBossGen", "EruptPortGen"],
+            "note": "24 m awareness + 5 m gen radius + 20 m boss radius: the gens at 23.9 and 41.4 m"
+          }
+        ],
+        "starts": ["AerfalleUberGen", "SluiceGolemGen", "AerfalleKeepStopgapGen"],
+        "stops": ["EruptDungeonMagmaGen", "EruptPortGen", "EruptPortBossGen"]
+      },
+      {
+        "name": "Aerfalle Keep: Dylaeral, the Weakened Apprentice and the chest",
+        "note": "The Watchman's death summons Aerfalle Keep Portal 7417 for 300 s and starts AerfalleKeepStopgapGen: AerfalleGen stops 5402 s after the Stopgap's first heartbeat. Aerfalle Uber Gen 28281 (in 0x01F50101) makes the Dark Guardians, the Lich Oppressors, the Chimera, the hard Apprentice and the two ghosts; Dylaeral stands at 0x01F5028C. Given the dagger he starts AerfalleGen and stops AerfalleUberGen, whose end destruction 2 (Destroy) removes its spawns; AerfalleGen 7351 then makes the Weakened Apprentice at 0x01F50101. The chest 7408 at 0x01F5016C opens only to the Ashen Key (ResistLockpick 5000). The Apprentice's death stops AerfalleGen and AerfalleKeepStopgapGen.",
+        "travel": { "to": { "arrival": "0x01F50229" } },
+        "dungeon": "01F5",
+        "no_map": "its way in is the portal the Watchman's death summons (the maps build it from 7417's destination, a summoned way in)",
+        "goals": [
+          {
+            "name": "Ghost of Dylaeral 40932 (Aerfalle Uber Gen 28281), given the dagger",
+            "cell": "0x01F5028C",
+            "point": [77.8, -122.5, 6.0],
+            "needs": ["AerfalleUberGen"],
+            "starts": ["AerfalleGen"],
+            "stops": ["AerfalleUberGen"]
+          }
+        ]
+      },
+      {
+        "name": "Aerfalle Keep: from Dylaeral back by the levers to the Weakened Apprentice",
+        "note": "The quest walks on from Dylaeral: back through Door 0x701F50F9 by its lever 0x701F50F2 on his side, to the lever 0x701F50E3, and on to the Apprentice; each goal is judged from Dylaeral's point.",
+        "dungeon": "01F5",
+        "no_map": "its way in is the portal the Watchman's death summons (the maps build it from 7417's destination, a summoned way in)",
+        "start": { "cell": "0x01F5028C", "point": [77.8, -122.5, 6.0] },
+        "goals": [
+          { "name": "Lever 285 0x701F50E3", "cell": "0x01F50262", "point": [43.486, -115.607, 7.332] },
+          {
+            "name": "Aerfalle's Weakened Apprentice 7369 (Aerfalle Gen 7351)",
+            "cell": "0x01F50101",
+            "point": [184.09, -6.97, -41.99],
+            "needs": ["AerfalleGen"]
+          }
+        ],
+        "fights": [
+          { "name": "Aerfalle's Weakened Apprentice", "pack": "7369x1", "needs": ["AerfalleGen"] }
+        ],
+        "stops": ["AerfalleGen", "AerfalleKeepStopgapGen"]
+      },
+      {
+        "name": "Aerfalle Keep: from the Apprentice's wing to the chest, and the way out",
+        "note": "The quest walks on from the Apprentice's point, back over the plate 0x701F5010 that opens Door 0x701F500F from either side, to the chest.",
+        "dungeon": "01F5",
+        "no_map": "its way in is the portal the Watchman's death summons (the maps build it from 7417's destination, a summoned way in)",
+        "start": { "cell": "0x01F50101", "point": [184.09, -6.97, -41.99] },
+        "goals": [
+          { "name": "Lady of Aerlinthe's Chest 7408", "cell": "0x01F5016C", "point": [107.0, -94.0, -30.0] }
+        ],
+        "exit": true,
+        "end": {
+          "cell": "0xB7EB0024",
+          "point": [111.0, 95.6, 25.3],
+          "why": "Aerfalle Keep exit 7627's destination (weenie_properties_position object_Id 7627 type 2)"
+        }
+      },
+      {
+        "name": "Zaikhal: Kuyiza bint Zayi the Translator",
+        "travel": {
+          "to": { "name": "Kuyiza 5695", "cell": "0x7F900112", "point": [100.79, 153.96, 147.21] }
+        }
+      }
+    ]
+  }
+}

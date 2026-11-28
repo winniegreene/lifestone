@@ -759,7 +759,12 @@ public sealed partial class ResupplyStationTests
         var i = 0;
         while (Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(home.Vendor.State) > free)
         {
-            Appraise(home, home.Own("Filler " + ++i, 9_000 + (uint)i, MiscType, 0)); // M6 sprint (m6-drop-refused): appraised, not attuned: the junk drop asks the appraisal before it drops
+            if (Lifestone.Client.Session.Quests.QuestMaterials.Of(Lifestone.Client.Session.Quests.QuestCatalog.All).QuestOf(9_000 + (uint)++i) is not null)
+            {
+                continue; // a quest uses this weenie (the Lady Aerfalle chest's Unreadable Scroll 9010), so the sale keeps it: no filler
+            }
+
+            Appraise(home, home.Own("Filler " + i, 9_000 + (uint)i, MiscType, 0)); // M6 sprint (m6-drop-refused): appraised, not attuned: the junk drop asks the appraisal before it drops
         }
     }
 

@@ -98,14 +98,21 @@ internal static class World
     /// <summary>The character the options name, with every in-memory stand-in they ask for (<c>--wield</c>, <c>--enchant</c>, <c>--set</c>, <c>--bars</c>), as <see cref="RestoreHer(string?, string?, string?, string?, string?)"/>.</summary>
     public static Player RestoreHer(Options options)
     {
-        if (options.Build is null)
+        var her = options.Build is null ? RestoreHer(options.Her, options.Wield, bars: options.Bars, enchant: options.Enchant, set: options.Set) : RestoreBuild(options);
+        if (options.HerSheet is { } sheet)
         {
-            return RestoreHer(options.Her, options.Wield, bars: options.Bars, enchant: options.Enchant, set: options.Set);
+            Saves.CheckFigures(her, sheet);
         }
+
+        return her;
+    }
+
+    private static Player RestoreBuild(Options options)
+    {
 
         // dungeon-fit: a build grown to a level on the base (Build.Apply), after her caster and before the stand-in enchantments, the what-if sheet and the bars, so each stands on the build (its own buffs take every other off).
         var her = RestoreHer(options.Her, options.Wield);
-        Console.WriteLine(Build.Apply(her, options.Build, options.BuildLevel ?? her.Level ?? 1, options.BuildBaseBuffs));
+        Console.WriteLine(Build.Apply(her, options.Build!, options.BuildLevel ?? her.Level ?? 1, options.BuildBaseBuffs));
         if (options.Enchant is not null)
         {
             Console.WriteLine(SetEnchantments(her, options.Enchant));
@@ -131,6 +138,7 @@ internal static class World
     /// <param name="set">Her attributes, skills, vitals and level as a stand-in (<c>--set</c>, <see cref="SetSheet"/>), set after the enchantments, so its figures are read with them on, or null; what was done is printed.</param>
     public static Player RestoreHer(string? name, string? wield = null, string? bars = null, string? enchant = null, string? set = null)
     {
+        name ??= Saves.SheetCharacter() ?? (Saves.DumpFile is not null ? throw new ArgumentException("--save-dump needs --her NAME: the backup holds every character") : null);
         if (name is null)
         {
             using var shard = new ShardDbContext();

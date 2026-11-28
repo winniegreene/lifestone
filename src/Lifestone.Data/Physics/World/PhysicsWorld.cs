@@ -446,6 +446,11 @@ public sealed class PhysicsWorld : IGroundProbe, IPhysicsCellSource
     /// <param name="end">Where the path must reach.</param>
     /// <param name="sphere">The bolt's first collision sphere, already scaled.</param>
     /// <returns>Clear, blocked with where it stopped, or not attached (no answer: a landblock of the path is not streamed in).</returns>
+    /// <remarks>
+    /// A start indoors that lies in no cell the start's cell sees (inside a wall) is blocked at once, with <see cref="BoltSweepResult.StartInNoCell"/>: ACE never adds that projectile. Its
+    /// <c>PhysicsObj.SetPositionInternal</c> (@95ef426d Physics/PhysicsObj.cs:1281-1289) gets no cell from <c>AdjustPosition</c> and leaves the object out of every cell, so <c>WorldObject.AddPhysicsObj</c>
+    /// (WorldObjects/WorldObject.cs:211) and <c>LandblockManager.AddObject</c> (WorldObject_Magic.cs:1824) fail and the cast ends with no projectile made. A sweep begun there passes out of the wall's back faces.
+    /// </remarks>
     public BoltSweepResult SweepBolt(in CellFrame start, in CellFrame end, in PhysSphere sphere)
     {
         var begin = start;
@@ -458,6 +463,10 @@ public sealed class PhysicsWorld : IGroundProbe, IPhysicsCellSource
         if (AdjustPosition(ref begin, sphere.Center, searchCells: true) is { } found)
         {
             beginCell = found;
+        }
+        else if (beginCell is PhysEnvCell { SeenOutside: false })
+        {
+            return new BoltSweepResult(BoltLine.Blocked, start, StartInNoCell: true);
         }
         else
         {

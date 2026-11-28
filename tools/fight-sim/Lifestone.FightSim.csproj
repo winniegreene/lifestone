@@ -53,6 +53,7 @@
     <Reference Include="ACE.DatLoader" HintPath="$(_LsAceDir)ACE.DatLoader.dll" Private="false" />
     <Reference Include="log4net" HintPath="$(_LsAceDir)log4net.dll" Private="false" />
     <Reference Include="Microsoft.EntityFrameworkCore" HintPath="$(_LsAceDir)Microsoft.EntityFrameworkCore.dll" Private="false" />
+    <Reference Include="Microsoft.EntityFrameworkCore.Relational" HintPath="$(_LsAceDir)Microsoft.EntityFrameworkCore.Relational.dll" Private="false" />
   </ItemGroup>
 
   <!--

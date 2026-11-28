@@ -72,7 +72,8 @@ public enum RungLegKind
 /// <param name="Facing">The unit vector the portal faces on the ground plane (the placement's rotation, <see cref="PortalFacing.Forward"/>), or null when the file gives none: the hop's front point is then on the approach side (M6 4 T3a).</param>
 /// <param name="WalkOut">M6 8 B1: the edge's walk out of the drop's room (<see cref="TravelEdge.WalkOut"/>), or null.</param>
 /// <param name="WalkIn">M6 8 B1: the edge's way to its portal's room (<see cref="TravelEdge.WalkIn"/>), or null.</param>
-public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, uint Cell, Vector3 Origin, uint DestLandblock, int? MinLevel, int? MaxLevel, IReadOnlyList<ushort> FromLandblocks, Vector2? Facing = null, IReadOnlyList<TravelVia>? WalkOut = null, IReadOnlyList<TravelVia>? WalkIn = null)
+/// <param name="Walk">A walk-only join (<see cref="TravelEdge.Walk"/>): no portal; the hop walks to <paramref name="Cell"/> and <paramref name="Origin"/>, the join's end.</param>
+public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, uint Cell, Vector3 Origin, uint DestLandblock, int? MinLevel, int? MaxLevel, IReadOnlyList<ushort> FromLandblocks, Vector2? Facing = null, IReadOnlyList<TravelVia>? WalkOut = null, IReadOnlyList<TravelVia>? WalkIn = null, bool Walk = false)
 {
     /// <summary>True when <paramref name="level"/> passes the gate (ACE <c>Portal.CheckUseRequirements</c>, @95ef426d WorldObjects/Portal.cs:166-176).</summary>
     /// <param name="level">The character's level.</param>
@@ -122,7 +123,7 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
     private static KeptPortal[] KnownPortals()
     {
         var routes = TravelRoutes.Default;
-        var all = new List<KeptPortal>(routes.Edges.Select(e => Kept(e.Name, e.Cell, e.Origin)));
+        var all = new List<KeptPortal>(routes.Edges.Where(e => !e.Walk).Select(e => Kept(e.Name, e.Cell, e.Origin)));
         foreach (var key in routes.GroundKeys)
         {
             all.AddRange(routes.RoutesFor(key).Where(r => r.Run is not null).Select(r => Kept(r.Run!.EntryName, r.Run.EntryCell, r.Run.EntryOrigin)));
@@ -186,7 +187,10 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
     {
         ArgumentNullException.ThrowIfNull(edge);
         ArgumentNullException.ThrowIfNull(routes);
-        return new(edge.Key, edge.Name, edge.Wcid, edge.Guid, edge.Cell, edge.Origin, edge.DestCell >> 16, edge.MinLevel, edge.MaxLevel, routes.PlaceOf(edge.From)?.Landblocks ?? [], edge.Facing?.Forward, edge.WalkOut, edge.WalkIn);
+        var from = routes.PlaceOf(edge.From)?.Landblocks ?? [];
+        return edge.Walk
+            ? new(edge.Key, edge.Name, 0, 0, edge.DestCell, edge.DestOrigin, edge.DestCell >> 16, null, null, from, Walk: true)
+            : new(edge.Key, edge.Name, edge.Wcid, edge.Guid, edge.Cell, edge.Origin, edge.DestCell >> 16, edge.MinLevel, edge.MaxLevel, from, edge.Facing?.Forward, edge.WalkOut, edge.WalkIn);
     }
 }
 

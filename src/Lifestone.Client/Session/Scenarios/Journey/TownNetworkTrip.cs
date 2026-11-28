@@ -166,7 +166,27 @@ public sealed record TownTripCandidate(string Town, string Name, uint Wcid, Scri
 /// <param name="Level">The character's level.</param>
 /// <param name="KnowsLifestoneRecall">The spellbook holds Lifestone Recall (the way home).</param>
 /// <param name="HomeIsTravelStart">The ground's home town is the travel file's start (the portals' way home ends there).</param>
-public sealed record TownTripInput(string? StartPlace, int Level, bool KnowsLifestoneRecall, bool HomeIsTravelStart);
+public sealed record TownTripInput(string? StartPlace, int Level, bool KnowsLifestoneRecall, bool HomeIsTravelStart)
+{
+    /// <summary>The other places that hold her landblock (two quest places of one island list 0xB4EE), tried after <see cref="StartPlace"/> when no edge leads from it; empty when none.</summary>
+    public IReadOnlyList<string> AlsoStart { get; init; } = [];
+
+    // A record compares a list member by reference; two inputs naming the same places in the same order are the same input.
+    public bool Equals(TownTripInput? other) =>
+        other is not null && StartPlace == other.StartPlace && Level == other.Level && KnowsLifestoneRecall == other.KnowsLifestoneRecall
+        && HomeIsTravelStart == other.HomeIsTravelStart && AlsoStart.SequenceEqual(other.AlsoStart);
+
+    public override int GetHashCode()
+    {
+        var hash = HashCode.Combine(StartPlace, Level, KnowsLifestoneRecall, HomeIsTravelStart);
+        foreach (var place in AlsoStart)
+        {
+            hash = HashCode.Combine(hash, place);
+        }
+
+        return hash;
+    }
+}
 
 /// <summary>A trip by the Town Network: the town's travel place, the portals out in order, the drop, the straight metres from the drop to the vendor, and the way home.</summary>
 /// <param name="Candidate">The town and the vendor.</param>
@@ -250,11 +270,15 @@ public static class TownNetworkTrip
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(context);
         var here = state.Self.Position ?? throw new InvalidOperationException("the body's position is unknown");
+        var start = PlaceKeyOf(here.CellId >> 16, context.Routes) ?? PlaceKeyOf(context.Dungeon.Home.LifestoneCell >> 16, context.Routes);
         return new TownTripInput(
-            PlaceKeyOf(here.CellId >> 16, context.Routes) ?? PlaceKeyOf(context.Dungeon.Home.LifestoneCell >> 16, context.Routes),
+            start,
             state.Self.Qualities.Level,
             RecallReadiness.Of(state, context.Facts, context.Spells).Castable,
-            context.Routes.StartLifestone.Cell >> 16 == context.Dungeon.Home.LifestoneCell >> 16);
+            context.Routes.StartLifestone.Cell >> 16 == context.Dungeon.Home.LifestoneCell >> 16)
+        {
+            AlsoStart = [.. context.Routes.PlacesAt((ushort)(here.CellId >> 16)).Select(p => p.Key).Where(k => k != start)],
+        };
     }
 
     /// <summary>The verdict for one candidate (see the class).</summary>
@@ -280,9 +304,19 @@ public static class TownNetworkTrip
         }
 
         var hops = HopsTo(place, start, input.Level, routes);
+        foreach (var other in input.AlsoStart)
+        {
+            if (hops is not null || place.Key == start)
+            {
+                break;
+            }
+
+            hops = HopsTo(place, other, input.Level, routes); // another place of her landblock: its edges leave from where she stands too
+        }
+
         if (hops is null)
         {
-            return new(candidate, null, "no-route", $"no edge of {TravelRoutes.FileName} leads from {start} to {place.Key}");
+            return new(candidate, null, "no-route", $"no edge of {TravelRoutes.FileName} leads from {string.Join(" or ", new[] { start }.Concat(input.AlsoStart))} to {place.Key}");
         }
 
         foreach (var hop in hops)
@@ -358,14 +392,14 @@ public static class TownNetworkTrip
             return [];
         }
 
-        foreach (var into in routes.Edges.Where(e => e.To == place.Key))
+        foreach (var into in routes.Edges.Where(e => e.To == place.Key).OrderBy(e => e.Walk)) // a portal before a walk-only join (217.8, "Joins"): the hand file's way wins
         {
             List<TravelEdge>? before = null;
             if (into.From == start)
             {
                 before = [];
             }
-            else if (routes.Edges.FirstOrDefault(e => e.From == start && e.To == into.From) is { } direct)
+            else if (routes.Edges.Where(e => e.From == start && e.To == into.From).OrderBy(e => e.Walk).FirstOrDefault() is { } direct)
             {
                 before = [direct];
             }
@@ -383,7 +417,7 @@ public static class TownNetworkTrip
         return ChainTo(place, start, routes);
     }
 
-    /// <summary>M6 8 B1: the fewest hops of the file's edges from <paramref name="start"/> into <paramref name="place"/>, when the rule above finds none (the chains of outdoor portals to Crater Lake and to the stone cave); the file's order breaks a tie; null when none leads there.</summary>
+    /// <summary>M6 8 B1: the fewest hops of the file's edges from <paramref name="start"/> into <paramref name="place"/>, when the rule above finds none (the chains of outdoor portals to Crater Lake and to the stone cave); a walk-only join counts as a hop, a portal before a join and then the file's order break a tie; null when none leads there.</summary>
     private static List<RungPortal>? ChainTo(TravelPlace place, string start, TravelRoutes routes)
     {
         var cameBy = new Dictionary<string, TravelEdge>(StringComparer.Ordinal);
@@ -393,7 +427,7 @@ public static class TownNetworkTrip
         while (frontier.Count > 0)
         {
             var at = frontier.Dequeue();
-            foreach (var e in routes.Edges.Where(e => e.From == at))
+            foreach (var e in routes.Edges.Where(e => e.From == at).OrderBy(e => e.Walk))
             {
                 if (!seen.Add(e.To))
                 {

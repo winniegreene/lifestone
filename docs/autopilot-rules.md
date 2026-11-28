@@ -234,6 +234,22 @@ section of [session.md](session.md).
   Mastery Self of the roll's skill that she knows, and her chance is weighed with it counted.
 - **Alchemy** (M6 D136; confirmed 2026-11-22). Her level-up credits bank. She trains Alchemy from them only when a job
   she takes needs it (the Atlan wand is the first). It is never trained at creation and never granted.
+- **Lockpick** (2026-11-27; session.md section 80, "A skill, a lock, a lever and a deadline"). She trains Lockpick only
+  at the start of an ordered quest that needs it (the file's `needs_skill`), and raises it with her unspent experience to
+  the level the file asks. Her credit order and her level-up spend never train or raise it, not even by the every-skill
+  floor. When her credits or experience fall short, the order is refused and nothing is spent.
+- **Downgrading a skill** (2026-11-27; session.md section 80, "Downgrading a skill"). She lowers a skill one step
+  (specialized to trained, or trained to untrained) only when ordered by name (`downgrade-<skill>`), at the Temple of
+  Forgetfulness. The Lockpick order never does it for her: short of credits it only refuses. A downgrade is refused,
+  with nothing spent, when the skill is untrained, when the game keeps it trained, when an augmentation holds it
+  specialized, when a quest she may still run needs it, when she wields something that needs it, and when the
+  warden has no gem for her that week. After a downgrade her climb goes on as before (2026-11-27): her credit order
+  may train the skill again when credits allow, and her experience spend may buy back ranks in any skill still
+  trained. Nothing re-specializes.
+- **Lady Aerfalle on demand** (2026-11-27; session.md section 218). She runs the Lady Aerfalle quest only when ordered
+  (an order, the menu, a start quest), never on her own climb. The easy version is the one written; the hard and uber
+  versions come later as their own orders. Its Lockpick follows the Lockpick rule above, and a downgrade afterwards is
+  a separate order.
 - **The Atlan wand from 60** (2026-11-25, amended 2026-11-26; session.md section 131). The wand's job runs from level
   60, when her sixth skill credit since level 40 pays Alchemy's 6. Her
   level-up spend reaches the wand's wield requirement by then. The requirement is the job file's (`ladder.wield`, the

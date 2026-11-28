@@ -1017,6 +1017,34 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     }
 
     /// <summary>
+    /// Finds <paramref name="thing"/> and walks up to it when it is out of reach: the placed object its <see cref="QuestThing.Guid"/> names (two levers of one class stand 1.24 m apart in Aerfalle Keep), checked to be of its
+    /// weenie class, or with no guid the nearest of its class (<see cref="Approach(uint, string, Action{uint})"/>). Not in view, or of another class, stops by name.
+    /// </summary>
+    protected IEnumerable<ActionHandle?> Approach(QuestThing thing, Action<uint> found)
+    {
+        ArgumentNullException.ThrowIfNull(thing);
+        if (thing.Guid is not { } placed)
+        {
+            foreach (var h in Approach(thing.Wcid!.Value, thing.Name, found)) { yield return h; }
+
+            yield break;
+        }
+
+        foreach (var h in Until(() => S.State.Objects.TryGet(placed, out _), NpcSeconds)) { yield return h; }
+
+        var seen = S.State.Objects.TryGet(placed, out var o);
+        Require(Verify(seen, $"{thing.Name} 0x{placed:X8} is not in the object table {NpcSeconds:0} s after the go step to {LastPlace}"), $"{thing.Name} not in view");
+        Require(Verify(o!.Weenie.WeenieClassId == thing.Wcid, $"0x{placed:X8} is weenie {o.Weenie.WeenieClassId} ({o.Name}), not {thing}"), $"{thing.Name}: another object");
+        Log(string.Create(CultureInfo.InvariantCulture, $"approach: {thing} by its placed guid 0x{placed:X8}, {Distance(placed):0.0} m away"));
+        if (Distance(placed) > UseRange + 1)
+        {
+            foreach (var h in WalkTo(placed, thing.Name, UseRange)) { yield return h; }
+        }
+
+        found(placed);
+    }
+
+    /// <summary>
     /// Brings the player to the object <paramref name="guid"/> for the Use, PickUp or Open the caller sends next (never a place). M6 0 F4, check, act, check: within <paramref name="range"/> nothing is done; within <see cref="UseReachMetres"/> the walk is skipped and the
     /// caller's act lets the server's move-to walk the rest (<c>reach=use</c>); beyond it the journey's runner walks (<c>reach=walk</c>) with one named recovery (<see cref="WalkWithRecovery"/>). Each choice is logged with the distance.
     /// </summary>
@@ -1151,6 +1179,15 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     yield break;
                 }
 
+                if (_ownStopped)
+                {
+                    // a stop the subclass names (the quest's trap plates): taken where she stands, then the same walk goes on, not counted as a fight
+                    _ownStopped = false;
+                    foreach (var h in TakeOwnWalkStop(stopped, what)) { yield return h; }
+
+                    continue;
+                }
+
                 if (Wake.TakeReroute(stopped))
                 {
                     // another way round a group she does not take at once: the same walk again, no fight, not counted toward the cap
@@ -1188,7 +1225,27 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
 
         // with no attacker to stop for, a creature she sees in the quest's hunt (QuestStepLeg.Hunt.cs); else a group the route cannot keep out of is pulled on purpose at its spot, or walked round (QuestStepLeg.WakeReach.cs)
-        return AttackerOnTheWalk() ?? SeenStopsWalk() ?? WakeStops();
+        return AttackerOnTheWalk() ?? SeenStopsWalk() ?? WakeStops() ?? OwnStopNow();
+    }
+
+    private bool _ownStopped;
+
+    private string? OwnStopNow()
+    {
+        var why = OwnWalkStop();
+        _ownStopped = why is not null;
+        return why;
+    }
+
+    /// <summary>A stop the walk makes for the subclass's own reason (the quest's trap plates, <c>QuestRun.Traps.cs</c>), read each frame of a walk after the attackers: its reason, or null.</summary>
+    protected virtual string? OwnWalkStop() => null;
+
+    /// <summary>The subclass's stop, taken where the walk stopped (<see cref="OwnWalkStop"/>); the same walk goes on after it.</summary>
+    /// <param name="why">The stop's reason.</param>
+    /// <param name="what">The walk's words.</param>
+    protected virtual IEnumerable<ActionHandle?> TakeOwnWalkStop(string why, string what)
+    {
+        yield break;
     }
 
     /// <summary>The walk's own attacker rule (see <see cref="AttackerStopsWalk"/>): the stop's words for an attacker the fight-back would take, or null.</summary>

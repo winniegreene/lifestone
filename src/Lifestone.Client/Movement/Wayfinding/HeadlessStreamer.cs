@@ -292,9 +292,13 @@ public sealed class HeadlessStreamer : IDisposable
             return false;
         }
 
+        // A diagonal step is held only while the body is in the edge on both axes it crossed: the walk to the Aerlinthe crater stood in 0xB6EC's north-east cell 0x0040, a whole landblock north of the
+        // held focus 0xB7EB, and the corridor, which leaves out the ring round the body's own landblock, named neither 0xB6ED nor any tile the focus lacked, so the horizon waited 30 s for none.
         var low = (int)(cellId & 0xFFFF) - 1;
         int cx = low / 8, cy = low % 8;
-        return (dx == 1 && cx < 1) || (dx == -1 && cx > 6) || (dy == 1 && cy < 1) || (dy == -1 && cy > 6);
+        var heldX = dx == 0 || (dx == 1 && cx < 1) || (dx == -1 && cx > 6);
+        var heldY = dy == 0 || (dy == 1 && cy < 1) || (dy == -1 && cy > 6);
+        return heldX && heldY;
     }
 
     /// <summary>

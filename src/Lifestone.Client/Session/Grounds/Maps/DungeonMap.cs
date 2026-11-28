@@ -60,7 +60,12 @@ public sealed record MapLeg(int In, int Out, float? Metres);
 /// <param name="Links">The guids it is linked to (landblock_instance_link: a lever's door), empty for none.</param>
 /// <param name="Setup">Its Setup (PropertyDataId 1), 0 when the data has none.</param>
 /// <param name="Scale">Its DefaultScale (PropertyFloat 39), 1 when the data has none.</param>
-public sealed record MapObject(string Kind, uint Guid, uint Wcid, string Name, uint Cell, Vector3 Point, IReadOnlyList<uint> Links, uint Setup = 0, float Scale = 1f);
+/// <param name="StandsIn">For a lever whose own cell is no cell of the map: the map's cell a body placed at its point stands in (a floor whose polygons the cell below holds), else null (docs/dungeon-maps.md, "Levers").</param>
+public sealed record MapObject(string Kind, uint Guid, uint Wcid, string Name, uint Cell, Vector3 Point, IReadOnlyList<uint> Links, uint Setup = 0, float Scale = 1f, uint? StandsIn = null)
+{
+    /// <summary>The cell a walk to it ends in: <see cref="StandsIn"/> when it has one, else its own.</summary>
+    public uint WalkCell => StandsIn ?? Cell;
+}
 
 /// <summary>What a dungeon file is and what made it.</summary>
 /// <param name="Key">The file's key: the entry's name as a slug and the arrival's landblock (<c>tusker-burrow-5748</c>).</param>
@@ -104,7 +109,7 @@ public sealed record MapStorey(string Name, float Z, int Rooms);
 public sealed record MapRoom(uint Cell, string Storey, float Area, Vector3 Middle, Vector3? Stand, IReadOnlyList<IReadOnlyList<Vector3>> Floors, IReadOnlyList<uint> Visible, bool Ledge);
 
 /// <summary>A way from one room to another (<c>RoomEdge</c>).</summary>
-/// <param name="Kind">doorway, floor-crossing, stair, paired-door, static-run or jump.</param>
+/// <param name="Kind">doorway, floor-crossing, stair, paired-door, static-run, jump, plate-jump, drop, step, leap (a hop across a gap, one way), running-jump or standing-jump (a jump up a wall or across a shaft from a room's floor, one way: docs/dungeon-maps.md, "Jumps up and across") or arrival.</param>
 /// <param name="From">The room left.</param>
 /// <param name="To">The room entered.</param>
 /// <param name="Approach">The waypoint before the way, or null.</param>
@@ -116,7 +121,8 @@ public sealed record MapRoom(uint Cell, string Storey, float Area, Vector3 Middl
 /// <param name="DropMetres">A drop's height, or null for a way that is no drop (a drop is one way only).</param>
 /// <param name="Wakes">The slots whose creatures notice her where the way puts her (its push, in the room entered), or null when not read (<c>SpotFacts</c>): the pack the walk meets coming in this way.</param>
 /// <param name="Reaches">Of those and the friends they alert, the slots whose creature reaches her there by ACE's straight chase (<c>ISpotWorld.Chases</c>), or null when not read.</param>
-public sealed record MapWay(string Kind, uint From, uint To, Vector3? Approach, Vector3 Push, IReadOnlyList<Vector3> Climb, float Length, float? Width, float? NeedMetres = null, float? DropMetres = null, IReadOnlyList<int>? Wakes = null, IReadOnlyList<int>? Reaches = null);
+/// <param name="Ledge">Where a running or standing jump comes to rest on a ledge above the far room's floor (a window's sill), from which a hop off it ends at <paramref name="Push"/>; null for a way that ends where it lands.</param>
+public sealed record MapWay(string Kind, uint From, uint To, Vector3? Approach, Vector3 Push, IReadOnlyList<Vector3> Climb, float Length, float? Width, float? NeedMetres = null, float? DropMetres = null, IReadOnlyList<int>? Wakes = null, IReadOnlyList<int>? Reaches = null, Vector3? Ledge = null);
 
 /// <summary>A portal between two rooms the room graph does not walk.</summary>
 /// <param name="From">The room.</param>
@@ -147,6 +153,18 @@ public sealed record MapPortal(uint Guid, uint Wcid, string Name, uint Cell, Vec
     /// <summary>The weenie's PortalBitmask (PropertyInt 111), or null when it has none (ACE reads Unrestricted, Portal_Properties.cs:10 @95ef426d) or it was not read. Not written to a map's file.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public int? Bitmask { get; init; }
+
+    /// <summary>
+    /// For a portal placed nowhere, the weenies that link it as their LinkedPortalOneDID or LinkedPortalTwoDID (PropertyDataId 31, 48): a summon spell of link 1 or 2 they cast opens it (ACE
+    /// <c>WorldObject_Magic.SummonPortal</c> @95ef426d); null for a placed portal. Its <see cref="Guid"/>, <see cref="Cell"/> and <see cref="Point"/> are 0: where it opens is the caster's.
+    /// </summary>
+    public IReadOnlyList<uint>? SummonedBy { get; init; }
+
+    /// <summary>
+    /// For a way in an NPC casts on her, the teleport spell (a spell table row with a position, cast by a CastSpell 14 or CastSpellInstant 19 emote action of each of <see cref="SummonedBy"/>), or null for a portal. Its
+    /// <see cref="Wcid"/> is 0: no portal weenie is involved. The Temple of Forgetfulness is one: spell 2940 Entering the Temple, cast by its Guardian 22754.
+    /// </summary>
+    public uint? Spell { get; init; }
 }
 
 /// <summary>A generator placed in the dungeon.</summary>

@@ -181,6 +181,30 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
     }
 
     [RequiresDatsFact]
+    public void A_locked_door_the_route_meets_from_behind_is_used_and_from_its_front_it_blocks()
+    {
+        // The same locked door turned both ways: ACE's Door.ActOnUse opens it for a user in its back quadrant (WorldObject.GetRelativeDir) and refuses one in front.
+        var turned = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI);
+        var legs = new[] { Quaternion.Identity, turned }.Select(q =>
+        {
+            var doors = new ScriptedDoors().With(Door(FrontDoor, FrontDoorAt, locked: true) with { At = new CellFrame(0xA9B40000, new AcFrame(FrontDoorAt, q)) });
+            var leg = Run("door-locked-behind", doors, Renald(), LifestoneStart(), 120);
+            var step = Assert.Single(leg.Runner.DoorSteps);
+            return (Behind: DoorCrossings.Behind(step.Crossing.Door.At, step.From!.Value), leg, doors);
+        }).ToArray();
+
+        Assert.Single(legs, l => l.Behind); // the two turns put her behind it once
+        var behind = legs.Single(l => l.Behind);
+        Assert.True(behind.leg.Runner.State == NavRunState.Arrived, behind.leg.Runner.FailureReason);
+        Assert.Single(behind.doors.Used);
+        Assert.Contains(behind.leg.Log.Lines, l => l.Contains("the route comes to it from behind", StringComparison.Ordinal));
+        var front = legs.Single(l => !l.Behind);
+        Assert.Equal(NavRunState.Blocked, front.leg.Runner.State);
+        Assert.Contains("door-locked", front.leg.Runner.FailureReason, StringComparison.Ordinal);
+        Assert.Empty(front.doors.Used);
+    }
+
+    [RequiresDatsFact]
     public void An_unknown_door_is_appraised_once_before_the_walk_and_one_that_reads_not_locked_opens_as_before()
     {
         var doors = new ScriptedDoors { OpenDelaySeconds = 0.6, AppraisalSays = false }.With(Door(FrontDoor, FrontDoorAt));
@@ -541,6 +565,20 @@ internal sealed class ScriptedDoors : INavDoorFeed
 public sealed class DoorFeedTests
 {
     private const uint Door = 0x7A9B4015;
+
+    [Theory]
+    [InlineData(0f, -1f, true)] // south of a door facing north: behind
+    [InlineData(0f, 1f, false)] // north of it: in front
+    [InlineData(1f, -0.01f, true)] // a hair past the side line on the back: behind (ACE's dot below 0)
+    [InlineData(1f, 0.01f, false)]
+    public void Behind_is_aces_back_quadrant_the_user_against_the_doors_heading(float dx, float dy, bool behind)
+    {
+        var at = new Vector3(132.56f, 17.115f, 94f);
+        var global = NavMap.FromCellFrame(new CellFrame(0xA9B40000, new AcFrame(at, Quaternion.Identity))).Global;
+        Assert.Equal(behind, DoorCrossings.Behind(new CellFrame(0xA9B40000, new AcFrame(at, Quaternion.Identity)), global + new Vector2(dx, dy)));
+        var turned = new CellFrame(0xA9B40000, new AcFrame(at, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI))); // the door turned round: front and back swap
+        Assert.Equal(!behind, DoorCrossings.Behind(turned, global + new Vector2(dx, dy)));
+    }
 
     private static WorldObject Make(uint guid, uint flags, PhysicsState state, bool placed = true, uint? setup = null, float? scale = null)
     {

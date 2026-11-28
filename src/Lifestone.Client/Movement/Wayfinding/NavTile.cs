@@ -115,6 +115,34 @@ public sealed class NavTile
     /// <summary>The doorway lanes of the landblock's buildings.</summary>
     public List<NavDoorwayLane> DoorwayLanes { get; } = new();
 
+    private readonly Dictionary<(int X, int Y, int Z), (IReadOnlyList<Vector3> Points, IReadOnlyList<int> Nodes)?> _descents = [];
+
+    /// <summary>The builder's search for <see cref="DescentFrom"/> (the landblock's collision held for it); null for a tile made without one (the unit tests' tiles).</summary>
+    internal Func<Vector3, (IReadOnlyList<Vector3> Points, IReadOnlyList<int> Nodes)?>? Descent { get; set; }
+
+    /// <summary>
+    /// The walk from a body standing on a building's shell at <paramref name="at"/> (landblock-local) down to the ground, the outer end on the ground first, or null: a drop on a deck no door's lane climbs to
+    /// (<c>LaneStairs.FindFrom</c>). Kept per quarter metre.
+    /// </summary>
+    public (IReadOnlyList<Vector3> Points, IReadOnlyList<int> Nodes)? DescentFrom(Vector3 at)
+    {
+        if (Descent is not { } search)
+        {
+            return null;
+        }
+
+        var key = ((int)MathF.Round(at.X * 4f), (int)MathF.Round(at.Y * 4f), (int)MathF.Round(at.Z * 4f));
+        lock (_descents)
+        {
+            if (!_descents.TryGetValue(key, out var found))
+            {
+                _descents[key] = found = search(at);
+            }
+
+            return found;
+        }
+    }
+
     /// <summary>How long the builder took, in milliseconds (reported by the streamer).</summary>
     public double BuildMilliseconds { get; set; }
 

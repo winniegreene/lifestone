@@ -1212,7 +1212,7 @@ public sealed class PathPlanner
                 }
 
                 float zt = z[j];
-                if (!NavMap.StepRule(zn, zt) || (_scarCount > 0 && ScarBlocks(node, nb)))
+                if (!NavMap.StepRule(zn, zt, d >= 4, flags[i], flags[j]) || (_scarCount > 0 && ScarBlocks(node, nb)))
                 {
                     continue;
                 }

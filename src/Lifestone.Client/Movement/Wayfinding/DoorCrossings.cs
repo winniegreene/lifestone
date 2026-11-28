@@ -64,6 +64,9 @@ public readonly record struct DoorStep(DoorCrossing Crossing, float CrossArc, fl
     /// <summary>The door's id.</summary>
     public uint Guid => Crossing.Door.Guid;
 
+    /// <summary>The route's point before the doorway, global metres: the side she comes from and uses the door from, or null when the step was not made from a path.</summary>
+    public Vector2? From { get; init; }
+
     /// <summary>
     /// How the stop was placed, for the step's log line: <c>along</c> when it lies the stand-off before the doorway along the route (a route straight into the doorway), <c>straight</c> when the route bends
     /// back on itself before the doorway so the stop was moved earlier to stand the stand-off away in a straight line (P7l), <c>start</c> when the route starts within the stand-off.
@@ -124,7 +127,7 @@ public interface INavDoorFeed
 /// door's extent of the sill's centre. The route's arc length there is the step's <see cref="DoorStep.CrossArc"/>.</para>
 /// <para><b>Locked.</b> ACE does not send the lock in the CreateObject (<c>WorldObject_Networking.cs:845-892</c> sets no door-lock bit); the client knows it only from a public
 /// property update (<see cref="WorldObject.Locked"/>). A door that was never appraised or updated is read as not locked: <c>TODO(door-locked-unknown)</c>, and the runner's
-/// open timeout names a door that stays shut. ACE opens a locked door used from behind it (<c>Door.cs:104-107</c>): <c>TODO(door-locked-behind)</c>, the runner does not use it.</para>
+/// open timeout names a door that stays shut. ACE opens a locked door used from behind it (<c>Door.cs:86-101</c>), so a locked door the route meets from its back is used like any shut door (<see cref="Behind"/>).</para>
 /// </remarks>
 public static class DoorCrossings
 {
@@ -165,6 +168,27 @@ public static class DoorCrossings
     }
 
     private static readonly ConditionalWeakTable<RoomGraph, List<Candidate>> RoomCandidates = [];
+
+    /// <summary>
+    /// Whether a use from <paramref name="from"/> (global metres) is made from behind the door at <paramref name="door"/>: ACE's <c>Door.ActOnUse</c> opens a locked door when the user is behind it
+    /// (<c>Door.cs:86-101</c> @95ef426d), and behind is the back quadrant of <c>WorldObject.GetRelativeDir</c> (<c>WorldObject.cs:990-1009</c>): on the ground plane, the user less the door, against the door's heading
+    /// (<c>AFrame.get_vector_heading</c>, the frame's +Y), below 0.
+    /// </summary>
+    /// <param name="door">The door's frame.</param>
+    /// <param name="from">Where the use is made from, global metres.</param>
+    public static bool Behind(in CellFrame door, Vector2 from)
+    {
+        var at = NavMap.FromCellFrame(door).Global;
+        var heading = Vector3.Transform(Vector3.UnitY, door.Frame.Orientation);
+        var toUser = from - at;
+        var flat = new Vector2(heading.X, heading.Y);
+        return flat.LengthSquared() > 0f && toUser.LengthSquared() > 0f && Vector2.Dot(Vector2.Normalize(toUser), Vector2.Normalize(flat)) < 0f;
+    }
+
+    /// <summary>Whether the closed door of <paramref name="step"/> bars the walk: the server says it is locked and the route does not come to it from behind (<see cref="Behind"/>).</summary>
+    /// <param name="step">The door step.</param>
+    /// <param name="door">The door now.</param>
+    public static bool LockedAgainst(in DoorStep step, in NavDoor door) => !door.Open && door.Locked == true && !(step.From is { } from && Behind(door.At, from));
 
     /// <summary>Whether <paramref name="o"/> is a door the client can place: the Door description bit and a position.</summary>
     /// <param name="o">The object.</param>
@@ -284,7 +308,7 @@ public static class DoorCrossings
                     var at = arc[i] + (t * (arc[i + 1] - arc[i]));
                     var cross = Vector2.Lerp(xy[i], xy[i + 1], t);
                     var (stop, straight) = StopBefore(xy, arc, i, cross, at, standOffMetres);
-                    steps.Add(new DoorStep(crossing, at, stop, straight));
+                    steps.Add(new DoorStep(crossing, at, stop, straight) { From = xy[i] });
                     break;
                 }
             }
@@ -509,6 +533,9 @@ public sealed class SessionDoorFeed(IGameSessionView session, ILogSink? log = nu
 /// </summary>
 internal static class DoorRefusals
 {
+    /// <summary>The <see cref="NavDoor.LockedFrom"/> of a lock read from the refusal's sound.</summary>
+    public const string RefusedUse = "refused-use";
+
     private static readonly ConditionalWeakTable<ActionLog, IDisposable> Attached = [];
 
     /// <summary>Starts reading the session's door refusals (once).</summary>
@@ -519,7 +546,7 @@ internal static class DoorRefusals
             if (e.SoundId == Lifestone.Client.Session.Actions.Trackers.OpenContainerTracker.LockedSound && session.State.Objects.TryGet(e.Guid, out var o) && (o.DescriptionFlags & DoorCrossings.DoorFlag) != 0)
             {
                 o.Locked = true;
-                o.LockedFrom = "refused-use";
+                o.LockedFrom = RefusedUse;
             }
         }));
     }

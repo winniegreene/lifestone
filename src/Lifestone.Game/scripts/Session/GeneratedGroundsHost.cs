@@ -28,25 +28,30 @@ public static class GeneratedGroundsHost
             return;
         }
 
-        var folder = Path.GetFullPath(given.Trim());
-        if (!Directory.Exists(folder))
-        {
-            throw new DirectoryNotFoundException($"{GeneratedGrounds.Option}: no folder '{given}'");
-        }
-
+        // Several folders may be named, separated by ';': a grounds' cache-key folder and the quest places' folder (docs/session.md section 217.8).
         var files = new List<GeneratedGroundFiles>();
-        foreach (var dir in Directory.EnumerateDirectories(folder).Order(StringComparer.Ordinal))
+        foreach (var part in given.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var key = Path.GetFileName(dir);
-            string? Text(string extension) => Path.Combine(dir, key + extension) is var path && File.Exists(path) ? File.ReadAllText(path) : null;
-            if (Text(".json") is { } profile)
+            var folder = Path.GetFullPath(part);
+            if (!Directory.Exists(folder))
             {
-                files.Add(new GeneratedGroundFiles(key, profile, Text(".proof.json"), Text(".travel.json")));
+                throw new DirectoryNotFoundException($"{GeneratedGrounds.Option}: no folder '{part}'");
+            }
+
+            foreach (var dir in Directory.EnumerateDirectories(folder).Order(StringComparer.Ordinal))
+            {
+                var key = Path.GetFileName(dir);
+                string? Text(string extension) => Path.Combine(dir, key + extension) is var path && File.Exists(path) ? File.ReadAllText(path) : null;
+                var (profile, travel) = (Text(".json"), Text(".travel.json"));
+                if (profile is not null || travel is not null)
+                {
+                    files.Add(new GeneratedGroundFiles(key, profile, Text(".proof.json"), travel)); // no profile: a quest place
+                }
             }
         }
 
         GeneratedGrounds.Supply(files);
         var refused = GeneratedGrounds.Refused;
-        Log.Info(LogCategory, $"autopilot: generated grounds from '{given}': {files.Count} read, {files.Count - refused.Count} taken{(refused.Count == 0 ? string.Empty : "; refused: " + string.Join("; ", refused.Select(r => r.Key + ": " + r.Value)))}");
+        Log.Info(LogCategory, $"autopilot: generated grounds and places from '{given}': {files.Count} read, {files.Count - refused.Count} taken ({GeneratedGrounds.Places.Count} of them places){(refused.Count == 0 ? string.Empty : "; refused: " + string.Join("; ", refused.Select(r => r.Key + ": " + r.Value)))}");
     }
 }

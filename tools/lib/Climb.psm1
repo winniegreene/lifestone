@@ -249,7 +249,7 @@ function Get-ClimbCommands {
     return @{
         Create  = $headless + $createArgs
         Journey = $headless + @('--scenario=journey', "--journey=$journey", "--account=$account")
-        LevelUp = @('-NoProfile', '-File', 'tools\play.ps1', '-Account', $account, '-Character', $Climber, '-Offscreen', '-IsolateUserData', '-KeepServer', '-NoBuild', '-TimeoutSeconds', "$PlayTimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
+        LevelUp = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', $account, '-Character', $Climber, '-Offscreen', '-IsolateUserData', '-KeepServer', '-NoBuild', '-TimeoutSeconds', "$PlayTimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
     }
 }
 

@@ -64,6 +64,11 @@ public static class ErrandCompiler
             w.WriteString("stamp", quest.Done.Stamp);
             w.WriteString("reply", quest.Done.Reply);
             Thing(w, "item", quest.Done.Item);
+            if (quest.Done.RewardLine)
+            {
+                w.WriteBoolean("reward_line", true);
+            }
+
             w.WriteEndObject();
             Number(w, "timer_seconds", quest.TimerSeconds);
             if (quest.TimerFrom != QuestTimerFrom.TurnIn)
@@ -141,6 +146,25 @@ public static class ErrandCompiler
                 Number(w, "hold_before_step", hunt.HoldBeforeStep);
                 Number(w, "idle_seconds", hunt.IdleSeconds);
                 w.WriteString("source", hunt.Source);
+                w.WriteEndObject();
+            }
+
+            if (quest.NeedsSkill is { } need)
+            {
+                w.WriteStartObject("needs_skill");
+                w.WriteString("skill", need.Name);
+                w.WriteNumber("at_least", need.AtLeast);
+                w.WriteString("source", need.Source);
+                w.WriteEndObject();
+            }
+
+            if (quest.TimedPart is { } part)
+            {
+                w.WriteStartObject("timed_part");
+                w.WriteNumber("from_step", part.FromStep);
+                w.WriteNumber("to_step", part.ToStep);
+                w.WriteNumber("seconds", part.Seconds);
+                w.WriteString("source", part.Source);
                 w.WriteEndObject();
             }
 
@@ -351,6 +375,49 @@ public static class ErrandCompiler
             w.WriteEndObject();
         }
 
+        if (step.Opens is { } opens)
+        {
+            w.WriteStartObject("opens");
+            Thing(w, "door", opens.Door);
+            w.WriteNumber("seconds", opens.Seconds);
+            w.WriteString("source", opens.Source);
+            w.WriteEndObject();
+        }
+
+        if (step.Chest is { } chest)
+        {
+            w.WriteStartObject("chest");
+            w.WriteNumber("reset_seconds", chest.ResetSeconds);
+            w.WriteString("source", chest.Source);
+            w.WriteEndObject();
+        }
+
+        if (step.Burden is { } burden)
+        {
+            w.WriteNumber("burden", burden);
+        }
+
+        if (step.Traps is { } traps)
+        {
+            w.WriteStartArray("traps");
+            foreach (var t in traps)
+            {
+                w.WriteStartObject();
+                w.WriteString("plate", string.Create(CultureInfo.InvariantCulture, $"0x{t.Plate:X8}"));
+                w.WriteString("name", t.Name);
+                w.WriteString("stop", t.Stop.ToString().ToLowerInvariant());
+                if (t.Seconds > 0)
+                {
+                    w.WriteNumber("seconds", t.Seconds);
+                }
+
+                w.WriteString("source", t.Source);
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+        }
+
         if (step.Way is { } way)
         {
             w.WriteStartArray("way");
@@ -376,6 +443,11 @@ public static class ErrandCompiler
         w.WriteStartObject(name);
         Number(w, "wcid", thing.Wcid);
         w.WriteString("name", thing.Name);
+        if (thing.Guid is { } guid)
+        {
+            w.WriteString("guid", string.Create(CultureInfo.InvariantCulture, $"0x{guid:X8}"));
+        }
+
         w.WriteEndObject();
     }
 

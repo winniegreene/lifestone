@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text.Json;
 using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Routes;
+using Lifestone.Client.Movement.Wayfinding;
 
 namespace Lifestone.Client.Session.Grounds.Maps;
 
@@ -84,6 +85,12 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
     /// <summary>Her maximum health (ACE's, buffs in), or null when the numbers do not say.</summary>
     public double? MaxHealth { get; init; }
 
+    /// <summary>Her Run skill, buffs counted, or null when the numbers do not say (her body's legs are then not walked: <see cref="MapWayLegs"/>).</summary>
+    public int? RunSkill { get; init; }
+
+    /// <summary>Her Jump skill, buffs counted, or null when the numbers do not say.</summary>
+    public int? JumpSkill { get; init; }
+
     /// <summary>Her run speed in metres a second, from her Run skill as the client runs her (<see cref="Lifestone.Data.Motion.MotionInterpreter.RunAnimSpeed"/> times her run rate), or null when the numbers do not say. A tour's walks are timed by it.</summary>
     public double? RunMetresPerSecond { get; init; }
 
@@ -148,6 +155,8 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
         return new SpotHer(root.GetProperty("character").GetString() ?? "(no name)", root.GetProperty("level").GetInt32(), root.GetProperty("source").GetString() ?? string.Empty, root.GetProperty("death_bar").GetDouble(), kills)
         {
             JumpFlightMetres = flight,
+            RunSkill = root.TryGetProperty("run_skill", out var runS) ? runS.GetInt32() : null,
+            JumpSkill = root.TryGetProperty("jump_skill", out var jumpS) ? jumpS.GetInt32() : null,
             RunMetresPerSecond = runSpeed,
             MaxHealth = root.TryGetProperty("max_health", out var health) && health.ValueKind == JsonValueKind.Number ? health.GetDouble() : null,
             Quests = root.TryGetProperty("quests", out var quests) && quests.ValueKind == JsonValueKind.Array
@@ -210,18 +219,21 @@ public static partial class SpotRanking
     /// <param name="seconds">The seconds from the spawn to the slot being free.</param>
     public static double Returns(double tick, double seconds) => tick * (Math.Floor(seconds / tick) + 1);
 
-    /// <summary>
-    /// The damage ACE does to a player landing from a fall of <paramref name="dropMetres"/> (<c>Player.HandleFallingDamage</c>, Player_Move.cs:247-276 @95ef426d, re-expressed: the landing speed under the client's gravity, past the
-    /// jump velocity ACE fixes at 11.25434 m/s plus 4.5 m/s of leeway, over that jump velocity, times 87.29381; nothing below that speed). Before her resistances (<c>TakeDamage_Falling</c>): the most it can do.
-    /// </summary>
-    /// <param name="dropMetres">The fall's height.</param>
-    public static double FallDamage(double dropMetres)
+    /// <summary>The share of her maximum health a fall must leave her: the route's safety margin, so a pack at the landing meets her no weaker than half. Not retail: Lifestone's own.</summary>
+    public const double FallHealthShare = 0.5;
+
+    /// <summary>Whether the falling damage of <paramref name="proof"/>'s landing leaves her <see cref="FallHealthShare"/> of <paramref name="maxHealth"/> (true when her health is not known and the fall does no damage).</summary>
+    /// <param name="proof">Her body's leg.</param>
+    /// <param name="maxHealth">Her maximum health, or null.</param>
+    public static bool FallLeavesHer(LegProof proof, double? maxHealth)
     {
-        const double JumpVelocity = 11.25434, Leeway = 4.5, DamageScale = 87.293810; // ACE's own constants, Player_Move.cs:254, 259, 270
-        var landing = Math.Sqrt(2 * -Lifestone.Data.Physics.PhysicsGlobals.Gravity * Math.Max(dropMetres, 0));
-        var ratio = -(JumpVelocity - landing + Leeway) / JumpVelocity;
-        return ratio > 0 ? ratio * DamageScale : 0;
+        ArgumentNullException.ThrowIfNull(proof);
+        return proof.FallDamage <= 0 || (maxHealth is { } health && health - proof.FallDamage >= health * FallHealthShare);
     }
+
+    /// <summary>The damage ACE does to a player landing from a fall of <paramref name="dropMetres"/> from rest (<see cref="FallingDamage.FromHeight"/>).</summary>
+    /// <param name="dropMetres">The fall's height.</param>
+    public static double FallDamage(double dropMetres) => FallingDamage.FromHeight(dropMetres);
 
     /// <summary>A pack's key: its kinds and counts, the kinds in order, as <c>236x3,22589x2</c>.</summary>
     /// <param name="pack">The pack's kinds, one a creature.</param>
@@ -411,6 +423,21 @@ public static partial class SpotRanking
         private readonly Dictionary<int, Stand> _stands = [];
         private Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)>? _walk;
         private string? _arrivalWhy;
+        private HashSet<int> _absent = [];
+
+        /// <summary>Judges the map with the slots of <paramref name="generators"/> not standing (a route's goal after an event stopped them, <see cref="RouteEvents"/>); null or empty for every slot. Forgets what was judged before.</summary>
+        private void SetAbsent(IReadOnlySet<uint>? generators)
+        {
+            var absent = generators is { Count: > 0 } ? map.Slots.Where(s => generators.Contains(s.Generator)).Select(s => s.Id).ToHashSet() : [];
+            if (absent.SetEquals(_absent))
+            {
+                return;
+            }
+
+            (_absent, _walk, _arrivalWhy) = (absent, null, null);
+            _safe.Clear();
+            _stands.Clear();
+        }
 
         /// <summary>
         /// Her walk in: the map's walk (<see cref="SpotFacts.Distances"/>) from the arrival over the ways and portals she can take (<see cref="Opens"/>); empty when the arrival's own pack is one she does not survive. Worked out once.
@@ -432,9 +459,30 @@ public static partial class SpotRanking
             return _walk = SpotFacts.Distances(map, [(map.Header.Arrival, map.Header.ArrivalPoint)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.Reaches));
         }
 
-        /// <summary>Whether her walk takes <paramref name="way"/>: a jump her flight clears, a drop whose falling damage does not kill her (<see cref="FallDamage"/>), an entry whose pack she survives.</summary>
+        /// <summary>
+        /// The route check's body (<see cref="MapWayLegs.Prove"/>): her proof of a way that is no walk, or null for none. Set, a leg her body refuses is no way of hers, and a fall must leave her
+        /// <see cref="FallHealthShare"/> of her health.
+        /// </summary>
+        public Func<MapWay, LegProof?>? Legs { get; set; }
+
+        /// <summary>Whether her walk takes <paramref name="way"/>: a jump her flight clears, a drop whose falling damage does not kill her (<see cref="FallDamage"/>), an entry whose pack she survives; with <see cref="Legs"/>, a leg her body walks.</summary>
         private bool Opens(MapWay way)
         {
+            if (Legs is { } legs && MapWayLegs.IsLeg(way) && legs(way) is { } proof && (!proof.Walked || !FallLeaves(proof)))
+            {
+                return false;
+            }
+
+            if (Legs is not null && MapWayLegs.IsLeg(way) && map.Rooms.Count > 0 && !RoomCells.Contains(way.From))
+            {
+                return false; // a leg out of a cell with no floor (a shaft's air the room graph joins by a doorway) starts where no walk stands her: TODO(maps-floorless-walks)
+            }
+
+            if (Legs is null && way.Kind is MapWayLegs.RunningJumpKind or MapWayLegs.StandingJumpKind)
+            {
+                return false; // found by the search's own body (DatSpotWorld.ReachBodyRunSkill): a way of hers only when her body walks it
+            }
+
             if (way.NeedMetres is { } need and > 0f && (her.JumpFlightMetres is not { } flight || flight < need))
             {
                 return false;
@@ -448,10 +496,52 @@ public static partial class SpotRanking
             return Safe(way.Wakes, way.To, way.Reaches);
         }
 
+        /// <summary>Why <see cref="Opens"/> refuses <paramref name="way"/>, rule by rule in its order, or null when it takes it: the route check names the limit with it.</summary>
+        private string? Refusal(MapWay way)
+        {
+            if (Legs is { } legs && MapWayLegs.IsLeg(way) && legs(way) is { } proof && (!proof.Walked || !FallLeaves(proof)))
+            {
+                return proof.Walked ? $"her body walks it, but the fall leaves her under {FallHealthShare:P0} of her health" : $"her body refuses it: {proof.Why}";
+            }
+
+            if (Legs is not null && MapWayLegs.IsLeg(way) && map.Rooms.Count > 0 && !RoomCells.Contains(way.From))
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"it starts in 0x{way.From:X8}, a cell with no floor of its own, where no walk stands her (TODO(maps-floorless-walks))");
+            }
+
+            if (Legs is null && way.Kind is MapWayLegs.RunningJumpKind or MapWayLegs.StandingJumpKind)
+            {
+                return "a jump of the search's body, and her body's walk of it is not known (no dats)";
+            }
+
+            if (way.NeedMetres is { } need and > 0f && (her.JumpFlightMetres is not { } flight || flight < need))
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"it needs a flight of {need:0.##} m, which hers ({her.JumpFlightMetres:0.##} m) does not clear");
+            }
+
+            if (way.DropMetres is { } fall && FallDamage(fall) is var hurt and > 0 && (her.MaxHealth is not { } health || hurt >= health))
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"a drop of {fall:0.#} m: ACE's falling damage {hurt:0} kills her");
+            }
+
+            return Safe(way.Wakes, way.To, way.Reaches) ? null : $"the pack coming into 0x{way.To:X8}: {Judge(PackOf(way.Wakes!, way.To, way.Reaches).Select(s => _slots[s].Wcid), her, asked)}";
+        }
+
+        private bool FallLeaves(LegProof proof) => FallLeavesHer(proof, her.MaxHealth);
+
+        /// <summary>True when the walk in is judged by the caller (the route check's own walk, with its doors, levers and plates): a spot is then judged on where she stands and the shots in line only.</summary>
+        public bool WalkInJudged { get; init; }
+
+        /// <summary>The map's rooms (cells with a floor).</summary>
+        private HashSet<uint> RoomCells => _roomCells ??= [.. map.Rooms.Select(r => r.Cell)];
+
+        private HashSet<uint>? _roomCells;
+
         /// <summary>
         /// Whether she survives the pack that notices her entering <paramref name="room"/> (<paramref name="wakes"/> and the friends they alert, of them the ones that reach her there: <paramref name="reaches"/>, <see cref="Judge"/>); true for
         /// none. A fresh pack: no generator's tick spaces it.
         /// </summary>
+
         private bool Safe(IReadOnlyList<int>? wakes, uint room, IReadOnlyList<int>? reaches)
         {
             if (wakes is not { Count: > 0 })
@@ -613,11 +703,12 @@ public static partial class SpotRanking
         private HashSet<int> PackOf(IEnumerable<int> woken, uint room, IReadOnlyList<int>? reaches = null)
         {
             var pack = new HashSet<int>(woken);
+            pack.ExceptWith(_absent);
             foreach (var w in pack.ToArray())
             {
                 foreach (var friend in _slots[w].Alerts ?? [])
                 {
-                    if (Sees(_slots[friend].Cell, room))
+                    if (!_absent.Contains(friend) && Sees(_slots[friend].Cell, room))
                     {
                         pack.Add(friend);
                     }
@@ -663,7 +754,7 @@ public static partial class SpotRanking
             // Every pack the spot asks about is judged before the spot is (so one pass names every pack the simulator must fight): her walk in's (Walk), where she stands, then each hit's below.
             var walk = Walk();
             var unreachedSurvives = false;
-            var walkWhy = walk.ContainsKey(c.Cell) ? null : Unreached(c, out unreachedSurvives);
+            var walkWhy = walk.ContainsKey(c.Cell) || WalkInJudged ? null : Unreached(c, out unreachedSurvives);
             if (walkWhy is not null && unreachedSurvives && asked is null)
             {
                 return Nothing(true, walkWhy);
@@ -681,7 +772,7 @@ public static partial class SpotRanking
             var hits = new List<Hit>();
             var unsafeShots = new List<int>();
             var worst = standing.Count;
-            foreach (var line in c.Lines.Where(l => l.Clear))
+            foreach (var line in c.Lines.Where(l => l.Clear && !_absent.Contains(l.Slot)))
             {
                 var slot = _slots[line.Slot];
                 if (!her.Kills.TryGetValue(slot.Wcid, out var kill) || !kill.Attackable || kill.SecondsPerKill is not { } spk || kill.ReachMetres is not { } reach || line.Metres > reach

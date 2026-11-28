@@ -49,6 +49,29 @@ public sealed class MageTemplateDatTests(DatSetFixture fixture, ITestOutputHelpe
     }
 
     [RequiresDatsFact]
+    public void Every_skill_the_skill_table_can_train_has_its_warden_and_gem_of_forgetfulness()
+    {
+        var skills = SkillTableData.Load(fixture.Dats);
+        var trainable = skills.Skills.Where(s => s.TrainedCost > 0 || s.SpecializedCost > 0).Select(s => s.Id).ToHashSet();
+        var rows = Lifestone.Client.Session.Quests.DowngradeSkills.Rows.Select(r => r.Skill).ToHashSet();
+        output.WriteLine($"trainable {trainable.Count}, rows {rows.Count}; without a row: {string.Join(", ", trainable.Except(rows))}");
+        Assert.Empty(trainable.Except(rows));
+    }
+
+    [RequiresDatsFact]
+    public void Lockpick_trains_for_6_credits_in_the_skill_table_and_the_heritage_agrees()
+    {
+        // An ordered quest's needs_skill trains it at this cost (ACE's HandleActionTrainSkill insists on the SkillTable's trained cost).
+        var charGen = CharGenData.Load(fixture.Dats);
+        var skills = SkillTableData.Load(fixture.Dats);
+        Assert.True(skills.TryGetSkill(MageTemplate.Lockpick, out var lockpick));
+        output.WriteLine($"Lockpick: trained {lockpick.TrainedCost}, specialised {lockpick.SpecializedCost}, min level {lockpick.MinLevel}");
+        Assert.Equal("Lockpick", lockpick.Name);
+        Assert.Equal(6, lockpick.TrainedCost);
+        Assert.Equal(lockpick.TrainedCost, charGen.GetSkillTrainedCost(MageTemplate.Lockpick, Aluvian, skills));
+    }
+
+    [RequiresDatsFact]
     public void The_later_training_costs_34_credits_the_skill_table_prices_and_level_126_pays_for_it()
     {
         var charGen = CharGenData.Load(fixture.Dats);

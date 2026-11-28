@@ -213,7 +213,11 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
 
     /// <summary>The ghost pilot and the thinking thread on a runner's options: every journey walk of this host has them, and the fight's walk.</summary>
     private NavRunnerOptions PilotOptions(IGameSessionView session, PlayerMovementController controller, NavRunnerOptions options) =>
-        options with { Thinking = _thinking, Pilot = PilotOf(session, controller), PilotStepsPerStep = PilotStepsAFrame, PilotDoors = session.State.Objects.WalkAwareness.GhostPilotDoors };
+        options with { Thinking = _thinking, Pilot = PilotOf(session, controller), PilotStepsPerStep = PilotStepsAFrame, PilotDoors = session.State.Objects.WalkAwareness.GhostPilotDoors, Health = () => HealthOf(session) };
+
+    /// <summary>Her health now and at most (the vital 1, <c>PropertyAttribute2nd</c> MaxHealth), or null before the qualities arrive: a walk's leg that is no walk reads it before and after a fall.</summary>
+    private static (int Current, int Max)? HealthOf(IGameSessionView session) =>
+        session.State.Self.Qualities.TryGetVitalLevels(1, out var current, out var max) && max > 0 ? ((int)current, (int)max) : null;
 
     /// <inheritdoc />
     /// <remarks>True: the walker is the play's player, the body the screen draws (M6 14 body).</remarks>

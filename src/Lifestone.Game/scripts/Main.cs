@@ -50,7 +50,8 @@ public partial class Main : Node3D
 
     public override void _Ready()
     {
-        Sessions.GeneratedGroundsHost.Supply(OS.GetCmdlineUserArgs()); // first: the grounds and the travel routes are read once
+        Sessions.LandGraphHost.Supply(OS.GetCmdlineUserArgs()); // first: a generated ground's proof reads whether the land graph it was walked by is loaded
+        Sessions.GeneratedGroundsHost.Supply(OS.GetCmdlineUserArgs()); // the grounds and the travel routes are read once
 
         // --- infra (M1 wave 3): --help (GameServices printed it and quits) and bad arguments in automated runs ---
         if (GameServices.Instance.Options is { ShowHelp: true } || FailOnBadArguments(GameServices.Instance.Options))

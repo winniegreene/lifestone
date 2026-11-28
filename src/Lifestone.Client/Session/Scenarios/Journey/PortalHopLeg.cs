@@ -216,6 +216,16 @@ internal abstract partial class TravelLeg
             Fail(key + ":not-at-start", string.Create(CultureInfo.InvariantCulture, $"the player stands in landblock 0x{from.CellId >> 16:X4}, not in the portal's place ({string.Join(", ", portal.FromLandblocks.Select(l => "0x" + l.ToString("X4", CultureInfo.InvariantCulture)))})"));
         }
 
+        if (portal.Walk)
+        {
+            foreach (var h in WalkJoin(portal, outcome, from, life, why))
+            {
+                yield return h;
+            }
+
+            yield break;
+        }
+
         foreach (var h in WalkInOf(portal, why))
         {
             yield return h;
@@ -742,6 +752,30 @@ internal abstract partial class TravelLeg
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// A walk-only join (<see cref="RungPortal.Walk"/>, docs/session.md section 217.8, "Joins"): no portal, so no front and no Use. Check, act, check: the walk to the join's end by the ordinary planner (the land graph when the run
+    /// has it, as the join's proof walked it), then the body in the To place's landblock, else <c>&lt;key&gt;:walk-off</c>.
+    /// </summary>
+    private IEnumerable<ActionHandle?> WalkJoin(RungPortal portal, HopOutcome outcome, CellFrame from, LifeMark life, string why)
+    {
+        var key = portal.Key;
+        HopStep = key + ":walk";
+        Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: a walk with no portal from cell 0x{from.CellId:X8} to cell 0x{portal.Cell:X8} ({portal.Origin.X:0.#}, {portal.Origin.Y:0.#}, {portal.Origin.Z:0.#}) in landblock 0x{portal.DestLandblock:X4}"));
+        foreach (var h in WalkGuarded(HopLegKind, "hop:" + key, key + "-walk", portal.Cell, portal.Origin, TravelPurpose.Cell, $"{portal.Name} ({why})", knownLife: life, moveWhat: "hop " + key))
+        {
+            yield return h;
+        }
+
+        var now = S.State.Self.Position ?? throw new InvalidOperationException("the body's position is unknown after the walk");
+        outcome.WalkMetres = MetresBetween(from, now);
+        if (now.CellId >> 16 != portal.DestLandblock)
+        {
+            Fail(key + ":walk-off", string.Create(CultureInfo.InvariantCulture, $"the walk ended in cell 0x{now.CellId:X8}, not in landblock 0x{portal.DestLandblock:X4}"));
+        }
+
+        Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: check after: in cell 0x{now.CellId:X8} (landblock 0x{portal.DestLandblock:X4}), walked {outcome.WalkMetres:0} m"));
     }
 
     /// <summary>

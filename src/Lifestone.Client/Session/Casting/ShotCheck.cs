@@ -241,6 +241,7 @@ public sealed class PhysicsShotCheck : IShotCheck
         var from = string.Create(CultureInfo.InvariantCulture, $"from 0x{start.CellId:X8} [{start.Frame.Origin.X:0.0} {start.Frame.Origin.Y:0.0} {start.Frame.Origin.Z:0.0}] to [{end.Frame.Origin.X:0.0} {end.Frame.Origin.Y:0.0} {end.Frame.Origin.Z:0.0}]");
         return swept.Line switch
         {
+            BoltLine.Blocked when swept.StartInNoCell => new ShotVerdict(ShotAnswer.Blocked, string.Create(CultureInfo.InvariantCulture, $"{from}: the bolt would start inside the wall, in no room 0x{start.CellId:X8} sees, so the server makes no projectile")),
             BoltLine.Clear => new ShotVerdict(ShotAnswer.Clear, from),
             BoltLine.Blocked => new ShotVerdict(ShotAnswer.Blocked, string.Create(CultureInfo.InvariantCulture, $"{from}: the world stops it {start.GetOffset(swept.Reached).Length():0.0} m out, in 0x{swept.Reached.CellId:X8}")),
             _ => new ShotVerdict(ShotAnswer.NotChecked, from + ": a landblock of the path is not attached"),

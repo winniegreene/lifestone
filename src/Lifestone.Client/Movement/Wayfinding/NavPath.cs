@@ -34,6 +34,9 @@ public readonly record struct NavWaypoint(CellFrame At, bool Doorway)
     /// </summary>
     public Lifestone.Client.Movement.Routes.DirectedJump? Jump { get; init; }
 
+    /// <summary>On a leg's start waypoint, the leg that is no walk the runner plays here (<see cref="RoomGraph.Legs"/>); the next waypoint is its landing. Null for every other waypoint.</summary>
+    public PilotLeg? Leg { get; init; }
+
     /// <summary>True when the position is in an EnvCell (indoors: the room graph's, not the lattice's).</summary>
     public bool Indoor => !LandDefs.IsOutdoorCell(At.CellId);
 
@@ -158,7 +161,14 @@ internal sealed class AvoidableRooms
             Jumps = old.Jumps, // M6 14 pits: the jumps stay
             PlateList = old.PlateList, // M6 14 holding plates: the walls stay, and the jumps a plate fired on stay refused
             PlateSpeedMetresPerSecond = old.PlateSpeedMetresPerSecond,
+            Legs = old.Legs,
+            LegSource = old.LegSource,
         };
+        foreach (var refused in old.RefusedLegs)
+        {
+            Graph.RefuseLeg(refused);
+        }
+
         foreach (var refused in old.RefusedPlateJumps)
         {
             Graph.RefusePlateJump(refused);
@@ -652,6 +662,11 @@ public sealed class RoomPathSource : INavPathSource, INavCellAvoider, INavRoomSo
         foreach (var jump in route.Jumps)
         {
             points[jump.TakeOff + 1] = points[jump.TakeOff + 1] with { Jump = jump.Jump }; // M6 14 pits: the start point comes first
+        }
+
+        foreach (var leg in route.Legs)
+        {
+            points[leg.Start + 1] = points[leg.Start + 1] with { Leg = leg.Leg };
         }
 
         points.Add(new NavWaypoint(new CellFrame(toCell, new AcFrame(goal.Point.Local, Quaternion.Identity)), Doorway: false));

@@ -344,9 +344,12 @@ public static class SpotFacts
     /// <param name="reverse">True to measure each room's walk to the sources over the ways run backwards (a drop or a one-way portal counts the way it is walked).</param>
     /// <param name="opens">Whether the walk may take a way (a ranking's walk in: <c>SpotRanking</c>), or null for every way.</param>
     /// <param name="portalOpens">Whether the walk may take a portal within the dungeon, or null for every one.</param>
+    /// <param name="overPlates">True to walk a leg no way round a plate's wall meets straight, over the plate (a route's walk with her limits aside, naming the plates it crosses).</param>
+    /// <param name="overPlatesIn">The rooms whose legs are walked straight over their plates' walls whatever <paramref name="overPlates"/> says: a route's rooms whose only plates open a door, which she steps on on purpose; null for none.</param>
+    /// <param name="overLegs">The legs (<see cref="MapLeg.In"/>, <see cref="MapLeg.Out"/>) walked straight whatever the others say: a route's legs whose walls are only plates she steps on (a plate in the next room whose wall reaches this one); null for none.</param>
     /// <remarks>A leg in a room the map lists (<see cref="DungeonMap.Legs"/>: one a straight step would take through a plate's wall) is walked as the plan walks it, round, or not at all; the
     /// way each room was entered by is kept for that. The step to a source (the way out's exit) and the step into a portal the walk takes are straight.</remarks>
-    internal static Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> Distances(DungeonMap map, IEnumerable<(uint Cell, Vector3 Point)> sources, bool reverse, Func<MapWay, bool>? opens = null, Func<MapPortal, bool>? portalOpens = null)
+    internal static Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> Distances(DungeonMap map, IEnumerable<(uint Cell, Vector3 Point)> sources, bool reverse, Func<MapWay, bool>? opens = null, Func<MapPortal, bool>? portalOpens = null, bool overPlates = false, IReadOnlySet<uint>? overPlatesIn = null, IReadOnlySet<(int In, int Out)>? overLegs = null)
     {
         var legs = (map.Legs ?? []).ToDictionary(l => (l.In, l.Out), l => l.Metres);
         var index = new Dictionary<MapWay, int>(ReferenceEqualityComparer.Instance);
@@ -407,7 +410,8 @@ public static class SpotFacts
                 var w = index[way];
                 var key = reverse ? (w, here) : (here, w);
                 var start = way.Approach ?? way.Push;
-                var leg = legs.TryGetValue(key, out var round) ? round : Vector3.Distance(node.At, reverse ? way.Push : start);
+                var straight = Vector3.Distance(node.At, reverse ? way.Push : start);
+                var leg = legs.TryGetValue(key, out var round) ? round ?? (overPlates || overPlatesIn?.Contains(node.Cell) == true || overLegs?.Contains(key) == true ? straight : null) : straight;
                 if (leg is not { } walked)
                 {
                     continue; // a wall meets every way round inside the room

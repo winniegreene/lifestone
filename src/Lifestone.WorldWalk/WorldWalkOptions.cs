@@ -62,6 +62,27 @@ internal sealed record WorldWalkOptions
     /// <summary>dungeon-fit, spots: <c>--pace=STAND,PAUSE,SHARE</c>, the seconds a kill between kills where she stands, the pause before each walk of a round, and her speed on a walk as a share of her run, in place of the live measure (<c>SpotPace.MeasuredLive</c>); <c>--pace=0,0,1</c> for none.</summary>
     public Lifestone.Client.Session.Grounds.Maps.SpotPace? Pace { get; private init; }
 
+    /// <summary>dungeon-fit, spots: <c>--route=FILE</c>, a route's leg list to check in place of the ranking (<c>SpotRouteRun</c>, docs/dungeon-fit.md, "Routes").</summary>
+    public string? Route { get; private init; }
+
+    /// <summary>dungeon-fit, spots with <see cref="Route"/>: the folder the route's report goes to.</summary>
+    public string? RouteOut { get; private init; }
+
+    /// <summary>dungeon-fit, spots with <see cref="Route"/>: her Lockpick as ACE reads it, or null when untrained.</summary>
+    public int? Lockpick { get; private init; }
+
+    /// <summary>dungeon-fit, spots with <see cref="Route"/>: the pick's LockpickMod (default 0: a Plain pick, weenie 513).</summary>
+    public int PickBonus { get; private init; }
+
+    /// <summary>dungeon-fit, spots with <see cref="Route"/>: her tries at one lock (default 20: a Plain pick's uses, weenie 513 Structure).</summary>
+    public int LockTries { get; private init; } = 20;
+
+    /// <summary>dungeon-fit, spots with <see cref="Route"/>: the travel file (<c>travel-routes.json</c>) a leg may name its way in from.</summary>
+    public string? TravelFile { get; private init; }
+
+    /// <summary>dungeon-fit, spots with <see cref="Route"/>: her sheet (<c>sheet.json</c>, the simulator's <c>her</c>), which a trap plate's cost to her reads: her Magic Defense, vitals and buffs.</summary>
+    public string? Sheet { get; private init; }
+
     public string? Trace { get; private init; }
 
     public string? Routes { get; private init; }
@@ -167,6 +188,27 @@ internal sealed record WorldWalkOptions
                     }
 
                     o = o with { Pace = new Lifestone.Client.Session.Grounds.Maps.SpotPace(stand, pause, share) };
+                    break;
+                case "--route":
+                    o = o with { Route = value };
+                    break;
+                case "--route-out":
+                    o = o with { RouteOut = value };
+                    break;
+                case "--lockpick":
+                    o = o with { Lockpick = value == "untrained" ? null : int.Parse(value, CultureInfo.InvariantCulture) };
+                    break;
+                case "--pick-bonus":
+                    o = o with { PickBonus = int.Parse(value, CultureInfo.InvariantCulture) };
+                    break;
+                case "--lock-tries":
+                    o = o with { LockTries = int.Parse(value, CultureInfo.InvariantCulture) is var tries and > 0 ? tries : throw new ArgumentException("--lock-tries is 1 or more") };
+                    break;
+                case "--travel-file":
+                    o = o with { TravelFile = value };
+                    break;
+                case "--sheet":
+                    o = o with { Sheet = value };
                     break;
                 case "--world-sql":
                     o = o with { WorldSql = value };

@@ -19,6 +19,10 @@ public static class SkillFloor
     /// <summary>The floor's percent as the lines print it ("0.5%").</summary>
     public static string PercentText => (PerThousand / 10.0).ToString("0.##", CultureInfo.InvariantCulture) + "%";
 
+    /// <summary>True for a trained skill the floor raises: every one but an ordered quest's own (<see cref="MageTemplate.OrderedQuestOnly"/>: Lockpick), which only that quest's order raises.</summary>
+    /// <param name="skill">ACE's skill id.</param>
+    public static bool Raises(uint skill) => !MageTemplate.OrderedQuestOnly.Contains(skill);
+
     /// <summary>
     /// The order the floor buys in: the least experience spent first, then the skill id. The most neglected skill is raised first, so a pool too small for all of them goes to the skills at no ranks before one already part of the way.
     /// </summary>

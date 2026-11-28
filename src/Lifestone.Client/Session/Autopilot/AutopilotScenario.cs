@@ -522,6 +522,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         _log = context.Log;
         _ground = context.Dungeon;
+        context.Facts.OwnBuffs ??= s => BuffReads(s); // a quest walk's rebuff after a dispel plate is her own cycle's (QuestRun.Traps.cs)
         _manaWatch = new WornManaWatch(_log, LogCategory);
         var formulaAccount = JourneyStations.IsHostFactory(factory) ? JourneyStations.AccountNameFor(factory, context.Log) : context.Account; // M6 1 w, 1-R9: the name the server hashes (the host's login name; null, with a warning, when the host gave none: the foci rule), not the account key h1 passed; a scripted factory (a test's) keeps the context's
         context.Facts.FormulaAccount = formulaAccount; // M6, the recall's components: every way-home decision of the run judges Lifestone Recall's components on this account's formula (RecallReadiness)

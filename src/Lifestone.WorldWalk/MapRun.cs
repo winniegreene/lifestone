@@ -46,8 +46,12 @@ internal static class MapRun
         var only = options.Landblocks?.Select(Census.IdOf).ToHashSet(StringComparer.Ordinal);
         bool Wanted(uint cell) => only is null || only.Contains(((cell >> 16) & 0xFFFF).ToString("X4", CultureInfo.InvariantCulture));
         var portals = world.Portals.Where(p => !DungeonSplit.IsRoom(p.Destination) || Wanted(p.Destination)).ToArray();
-        var byLandblock = portals.Select(p => p.Destination).Where(DungeonSplit.IsRoom).Distinct().GroupBy(c => (ushort)(c >> 16)).OrderBy(g => g.Key).ToArray();
-        store.Note(string.Create(CultureInfo.InvariantCulture, $"maps: world SQL {world.Source} read in {clock.Elapsed.TotalSeconds:F0} s: {world.Portals.Count} placed portals, {byLandblock.Length} landblocks with a destination in a room"));
+        var summoned = world.Summoned.Where(p => DungeonSplit.IsRoom(p.Destination) && Wanted(p.Destination)).ToArray();
+        var placedCells = portals.Select(p => p.Destination).Where(DungeonSplit.IsRoom).ToHashSet();
+        var byLandblock = portals.Concat(summoned).Select(p => p.Destination).Where(DungeonSplit.IsRoom).Distinct().GroupBy(c => (ushort)(c >> 16)).OrderBy(g => g.Key).ToArray();
+        // Where each destination puts a body (RoomDrops.Arrival): the row's cell need not hold the point's floor.
+        var arrivalPoints = portals.Concat(summoned).Where(p => DungeonSplit.IsRoom(p.Destination)).GroupBy(p => p.Destination).ToDictionary(g => g.Key, g => (IReadOnlyList<Vector3>)[.. g.Select(p => p.DestinationPoint).Distinct()]);
+        store.Note(string.Create(CultureInfo.InvariantCulture, $"maps: world SQL {world.Source} read in {clock.Elapsed.TotalSeconds:F0} s: {world.Portals.Count} placed portals, {world.Summoned.Count} placed nowhere that a weenie links ({summoned.Length} into a room), {byLandblock.Length} landblocks with a destination in a room"));
 
         // Her body and the bolt the lines are swept with (phase A's walker and phase C's facts read them). The bolt lines are swept with the widest bolt the fight casts (WarSpellData.BoltLineIds, each spell's projectile Setup times its scale), so a line clear for it is clear for every bolt.
         var bolt = DatSpotWorld.WidestBolt(context.Dats, context.Geometry);
@@ -71,7 +75,7 @@ internal static class MapRun
             var group = byLandblock[i];
             try
             {
-                var host = new DatSpotWorld(context.Dats, context.Geometry, context.Animations, context.Structures, coord => context.Store.Get(coord), player ?? default, bolt ?? default);
+                var host = new DatSpotWorld(context.Dats, context.Geometry, context.Animations, context.Structures, coord => context.Store.Get(coord), player ?? default, bolt ?? default) { ArrivalPoints = arrivalPoints, Clock = TimeProvider.System };
                 var graph = host.GraphOf(group.Key);
                 Interlocked.Add(ref pitDirections, host.PitDirections);
                 Interlocked.Add(ref pitUnlanded, host.PitDirectionsUnlanded);
@@ -89,7 +93,7 @@ internal static class MapRun
 
                 var drops = host.DropsOf(group.Key);
                 var covered = new HashSet<uint>();
-                foreach (var cell in group.Order())
+                foreach (var cell in group.OrderBy(c => placedCells.Contains(c) ? 0 : 1).ThenBy(c => c)) // the placed portals' destinations first, as the split takes them
                 {
                     if (covered.Contains(cell))
                     {
@@ -109,12 +113,13 @@ internal static class MapRun
 
         store.Note(string.Create(CultureInfo.InvariantCulture, $"maps: pits measured by the runner's jump: {pitDirections} directions, {pitUnlanded} with no landing ({string.Join(", ", pitMisses.OrderBy(m => m.Key).Select(m => $"{m.Key} {m.Value}"))}); {pitJumps} pits kept as jumps; {pitTrials} jumps tried, at {clock.Elapsed.TotalMinutes:F1} min"));
         File.WriteAllLines(Path.Combine(store.Folder, "pits.tsv"), ["pit	from	to	gap_m	square	outcome	shortest_landing_m	run_up_m	runs", .. pitLines.Order(StringComparer.Ordinal)]); // every measured jump direction
-        var plans = DungeonSplit.Split(portals, cell => reach.TryGetValue(cell, out var reached) ? reached : new HashSet<uint> { cell });
+        var plans = DungeonSplit.Split(portals, cell => reach.TryGetValue(cell, out var reached) ? reached : new HashSet<uint> { cell }, summoned);
         store.Note(string.Create(CultureInfo.InvariantCulture, $"maps: {plans.Count} dungeons ({plans.Count(p => p.Parts.Count > 1)} of more than one part) at {clock.Elapsed.TotalMinutes:F1} min"));
 
         // Phase C: each dungeon's map, with its spot facts.
         var failures = 0;
         var (waysTried, waysStopped, waysUnsure, waysNotPlaced, waysClosed, dungeonsClosed) = (0, 0, 0, 0, 0, 0);
+        var (jumpTargets, jumpsTried, jumpsLanded, jumpMs, jumpWays) = (0, 0, 0, 0L, 0);
         var closedLines = new ConcurrentBag<string>();
         var wayLines = new ConcurrentBag<string>();
         var kinds = new ConcurrentDictionary<uint, byte>();
@@ -140,12 +145,17 @@ internal static class MapRun
             var start = Stopwatch.GetTimestamp();
             try
             {
-                var host = new DatSpotWorld(context.Dats, context.Geometry, context.Animations, context.Structures, coord => context.Store.Get(coord), player ?? default, bolt ?? default);
+                var host = new DatSpotWorld(context.Dats, context.Geometry, context.Animations, context.Structures, coord => context.Store.Get(coord), player ?? default, bolt ?? default) { ArrivalPoints = arrivalPoints, Clock = TimeProvider.System };
                 var map = DungeonMapBuilder.Build(plan, host.GraphOf, world.Draft, world.Source, host.StandOf, world.ObjectsIn, host.DropsOf, host.BodyCellOf, host.PlatesOf, host.WalksOf);
                 Interlocked.Add(ref waysTried, host.WaysTried);
                 Interlocked.Add(ref waysStopped, host.WaysStopped);
                 Interlocked.Add(ref waysUnsure, host.WaysUnsure);
                 Interlocked.Add(ref waysNotPlaced, host.WaysNotPlaced);
+                Interlocked.Add(ref jumpTargets, host.JumpTargets);
+                Interlocked.Add(ref jumpsTried, host.JumpsTried);
+                Interlocked.Add(ref jumpsLanded, host.JumpsLanded);
+                Interlocked.Add(ref jumpMs, host.JumpSearchMilliseconds);
+                Interlocked.Add(ref jumpWays, map.Ways.Count(w => w.Kind is MapWayLegs.RunningJumpKind or MapWayLegs.StandingJumpKind));
                 foreach (var line in host.WayLines)
                 {
                     wayLines.Add(plan.Key + "\t" + line);
@@ -192,6 +202,7 @@ internal static class MapRun
         File.WriteAllLines(Path.Combine(store.Folder, "ways-closed.tsv"), ["dungeon\tfrom\tto\tstart_x\tstart_y\tstart_z", .. closedLines.Order(StringComparer.Ordinal)]);
         File.WriteAllLines(Path.Combine(store.Folder, "ways-stopped.tsv"), ["dungeon\tanswer\tkind\tfrom\tto\tstopped_x\tstopped_y\tstopped_z", .. wayLines.Order(StringComparer.Ordinal)]);
         store.Note(string.Create(CultureInfo.InvariantCulture, $"maps: ways walked by a body: {waysTried}; {waysClosed} closed by the collision in {dungeonsClosed} dungeons (stopped both ways); {waysStopped - waysClosed} stopped one way only and {waysUnsure} where a body-wide sweep passes, left open; {waysNotPlaced} with no body placed before them, left open"));
+        store.Note(string.Create(CultureInfo.InvariantCulture, $"maps: jumps up and across (DatSpotWorld.JumpsFrom, the reach body Run {DatSpotWorld.ReachBodyRunSkill} and Jump {DatSpotWorld.ReachBodyJumpSkill}): {jumpTargets} targets, {jumpsTried} jumps proved, {jumpsLanded} landed; {jumpWays} ways in the maps; {jumpMs / 1000.0:F1} s of the threads' time"));
         WriteIndex(store.Folder);
         File.WriteAllLines(Path.Combine(store.Folder, "wcids.txt"), kinds.Keys.Order().Select(w => w.ToString(CultureInfo.InvariantCulture))); // fight-sim kills --wcid-list
         store.Note(string.Create(CultureInfo.InvariantCulture, $"maps ended: {store.DoneCount} of {plans.Count} in {clock.Elapsed.TotalMinutes:F1} min, {failures} threw"));

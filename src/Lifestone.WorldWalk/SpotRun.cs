@@ -20,6 +20,11 @@ internal static class SpotRun
             return 2;
         }
 
+        if (options.Route is not null)
+        {
+            return SpotRouteRun.Run(options);
+        }
+
         var clock = Stopwatch.StartNew();
         var her = SpotHer.FromJson(File.ReadAllText(options.Kills));
         if (options.Packs is not null)
@@ -212,6 +217,7 @@ internal static class SpotRun
     /// Why no way in lets her through, or null when one does: ACE's portal refuses a player under its MinLevel (Portal.cs:166 @95ef426d), over a MaxLevel that is not 0 (Portal.cs:172, under the server property
     /// <c>use_portal_max_level_requirement</c>: ACE's default true, PropertyManager.cs:608, and the bundled shard's own row 1, a read-only SELECT of ace_shard.config_properties_boolean on 2026-11-19), and one without its
     /// QuestRestriction's quest (Portal.cs:246-255; with <paramref name="quests"/>, the quests her numbers say let her through: a way held by one of them is open; without them a quest-held way counts as closed).
+    /// A summoned way in (<see cref="MapPortal.SummonedBy"/>) counts as closed: it opens only where and when its caster summons it.
     /// </summary>
     private static string? ClosedToHer(DungeonMap map, int level, IReadOnlySet<string>? quests)
     {
@@ -220,7 +226,12 @@ internal static class SpotRun
             return "no portal leads in";
         }
 
-        if (map.Entries.Any(e => (e.MinLevel ?? 0) <= level && (e.MaxLevel is null or 0 || level <= e.MaxLevel) && (e.Quest is null || quests?.Contains(e.Quest) == true)))
+        if (map.Entries.All(e => e.SummonedBy is not null))
+        {
+            return "its ways in are summoned (by weenie " + string.Join(", ", map.Entries.SelectMany(e => e.SummonedBy!).Distinct().Order()) + ")";
+        }
+
+        if (map.Entries.Where(e => e.SummonedBy is null).Any(e => (e.MinLevel ?? 0) <= level && (e.MaxLevel is null or 0 || level <= e.MaxLevel) && (e.Quest is null || quests?.Contains(e.Quest) == true)))
         {
             return null;
         }

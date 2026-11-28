@@ -93,6 +93,6 @@ public sealed class PitsAndDropsDatTests(DatSetFixture fixture, ITestOutputHelpe
 
         var drop = Assert.Single(drops, d => d.ToCell == 0x5C45010Fu); // the plain step off, straight down to the shaft's floor
         Assert.Equal(18f, drop.DropMetres, 1);
-        Assert.All(drops, d => Assert.True(d.DropMetres > 0.6f, $"0x{d.ToCell:X8}"));
+        Assert.All(drops.Where(d => !d.Level), d => Assert.True(d.DropMetres > 0.6f, $"0x{d.ToCell:X8}"));
     }
 }

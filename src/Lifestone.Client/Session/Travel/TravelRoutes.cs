@@ -80,7 +80,7 @@ public sealed record TravelGem(string Key, string Name, uint Wcid, uint Spell, s
 }
 
 /// <summary>
-/// One portal of the world as a travel edge: where it stands, where it drops and what it admits (every value a world SQL row, named in <see cref="Source"/>).
+/// One portal of the world as a travel edge: where it stands, where it drops and what it admits (every value a world SQL row, named in <see cref="Source"/>); or a walk-only join of two places (<see cref="Walk"/>).
 /// </summary>
 /// <param name="Key">The edge's key.</param>
 /// <param name="Name">The portal's name.</param>
@@ -100,6 +100,7 @@ public sealed record TravelGem(string Key, string Name, uint Wcid, uint Spell, s
 /// <param name="Facing">The placement's rotation (<c>landblock_instance</c> angles), or null when the file gives none.</param>
 /// <param name="WalkIn">M6 8 B1: the way the hop walks before its portal's front when the room graph has no way to the portal's room (the Crater Pathway's door and stair): the first point by the ordinary walk (the door's front), the rest as an authored way (<c>AuthoredWaySource</c>), or null.</param>
 /// <param name="WalkOut">M6 8 B1: the points the body walks to in turn after it arrives (the room graph has no way out of the drop's room: the Crater Pathway's top building), or null; each point a <see cref="TravelVia"/> checked by <c>WalkToPoint</c>.</param>
+/// <param name="Walk">A walk-only join (<c>"kind": "walk"</c>): no portal; <see cref="Cell"/> and <see cref="Origin"/> are where its proof's walk started, <see cref="DestCell"/> and <see cref="DestOrigin"/> the point the hop walks to (docs/session.md section 217.8, "Joins").</param>
 public sealed record TravelEdge(
     string Key,
     string Name,
@@ -118,8 +119,12 @@ public sealed record TravelEdge(
     string? Note,
     PortalFacing? Facing = null,
     IReadOnlyList<TravelVia>? WalkOut = null,
-    IReadOnlyList<TravelVia>? WalkIn = null)
+    IReadOnlyList<TravelVia>? WalkIn = null,
+    bool Walk = false)
 {
+    /// <summary>The <c>kind</c> of a walk-only join.</summary>
+    public const string WalkKind = "walk";
+
     /// <summary>
     /// Every flag of ACE's PortalBitmask, Unrestricted 0x01 to NoNewAccounts 0x200 (ACE.Entity/Enum/PortalBitmask.cs:6-21 @95ef426d).
     /// The world's rows reach it: BIT_OR of weenie_properties_int type 111 is 1023, its largest value 893.
@@ -466,6 +471,10 @@ public sealed class TravelRoutes
     /// <param name="landblock">The landblock (a cell id's high word).</param>
     public TravelPlace? PlaceAt(ushort landblock) => _placeAt.GetValueOrDefault(landblock);
 
+    /// <summary>Every place one of whose landblocks is <paramref name="landblock"/>, in the file's order (two quest places of one island can list the same landblock; <see cref="PlaceAt"/> answers the first).</summary>
+    /// <param name="landblock">The landblock (a cell id's high word).</param>
+    public IReadOnlyList<TravelPlace> PlacesAt(ushort landblock) => [.. Places.Where(p => p.Landblocks.Contains(landblock))];
+
     /// <summary>The place whose key or landblock is <paramref name="placeOrLandblock"/>, or null.</summary>
     /// <param name="placeOrLandblock">A place key or a landblock in hex.</param>
     public TravelPlace? PlaceOf(string placeOrLandblock)
@@ -697,6 +706,17 @@ public sealed class TravelRoutes
 
         private TravelEdge ReadEdge(Obj o, string path, Dictionary<string, TravelPlace> places)
         {
+            var kind = o.OptionalText("kind") ?? "portal";
+            if (kind == TravelEdge.WalkKind)
+            {
+                return ReadWalk(o, path, places);
+            }
+
+            if (kind != "portal")
+            {
+                throw Fail(path + ".kind", $"'{kind}' is neither portal nor {TravelEdge.WalkKind}");
+            }
+
             var key = o.Text("key");
             var name = o.Text("name");
             var from = o.Text("from");
@@ -710,7 +730,7 @@ public sealed class TravelRoutes
             var destOrigin = o.Vector("dest_origin");
             var min = o.IntOrNull("min_level", 1, 275);
             var max = o.IntOrNull("max_level", 1, 275);
-            var bitmask = o.Int("bitmask", 0, TravelEdge.BitmaskAllFlags);
+            var bitmask = o.Int("bitmask", 0, TravelEdge.BitmaskAllFlags); // the Olthoi Tunnels carry 0x33D. TODO(travel-bitmask-gates): NoVitae and NoNewAccounts (Portal.cs:221-227) are not read for a hop
             var source = o.Text("source");
             var note = o.OptionalText("note");
             var walkOut = o.OptionalList("walk_out", ReadVia);
@@ -752,6 +772,48 @@ public sealed class TravelRoutes
             }
 
             return new TravelEdge(key, name, from, to, wcid, guid, cell, origin, destCell, destOrigin, min, max, bitmask, source, note, facing, walkOut, walkIn);
+        }
+
+        /// <summary>A walk-only join: no portal, no facing, no walk in or out; its start in the From place and its end in the To place.</summary>
+        private TravelEdge ReadWalk(Obj o, string path, Dictionary<string, TravelPlace> places)
+        {
+            var key = o.Text("key");
+            var name = o.Text("name");
+            var from = o.Text("from");
+            var to = o.Text("to");
+            var cell = o.Hex("cell");
+            var origin = o.Vector("origin");
+            var destCell = o.Hex("dest_cell");
+            var destOrigin = o.Vector("dest_origin");
+            var source = o.Text("source");
+            var note = o.OptionalText("note");
+            o.End();
+            if (!places.TryGetValue(from, out var fromPlace))
+            {
+                throw Fail(path + ".from", $"'{from}' is not a place");
+            }
+
+            if (!places.TryGetValue(to, out var toPlace))
+            {
+                throw Fail(path + ".to", $"'{to}' is not a place");
+            }
+
+            if (from == to)
+            {
+                throw Fail(path + ".to", $"a walk joins two places, and '{to}' is its from");
+            }
+
+            if (!fromPlace.Landblocks.Contains((ushort)(cell >> 16)))
+            {
+                throw Fail(path + ".cell", $"landblock 0x{cell >> 16:X4} is not a landblock of place '{from}'");
+            }
+
+            if (!toPlace.Landblocks.Contains((ushort)(destCell >> 16)))
+            {
+                throw Fail(path + ".dest_cell", $"landblock 0x{destCell >> 16:X4} is not a landblock of place '{to}'");
+            }
+
+            return new TravelEdge(key, name, from, to, 0, 0, cell, origin, destCell, destOrigin, null, null, 0, source, note, Walk: true);
         }
 
         private RoomWayOut ReadWayOut(Obj o, string path)

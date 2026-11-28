@@ -146,7 +146,14 @@ public sealed class AcademyExitScenarioTests(DatSetFixture fixture, ITestOutputH
             }
 
             var candidate = cells.GetCell(id)!;
-            var area = cells.GetStructure(candidate).Floors.Max(f => f.Area);
+            // The planner also reaches cells with no floor polygon (a physics ramp, a stair's top); none of them is a spot to stand the portal.
+            var floors = cells.GetStructure(candidate).Floors;
+            if (floors.Count == 0)
+            {
+                continue;
+            }
+
+            var area = floors.Max(f => f.Area);
             if (area > bestArea)
             {
                 (best, bestArea) = (candidate, area);

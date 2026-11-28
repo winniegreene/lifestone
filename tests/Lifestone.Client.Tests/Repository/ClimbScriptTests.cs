@@ -288,7 +288,7 @@ public sealed class ClimbScriptTests
         var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-OneWindow", "-Climber", "Qwinnie", "-NoQuests", "-Minutes", "90", "-TargetLevel", "80");
 
         Assert.Equal(0, plan.ExitCode);
-        Assert.Contains("[climb] one window: pwsh -NoProfile -File tools\\play.ps1 -Account qwinnie -Offscreen -IsolateUserData -KeepServer -NoBuild -TimeoutSeconds 8700 ", plan.Output, StringComparison.Ordinal); // the level up job's 6300 s and -HeadlessTimeoutSeconds' 2400
+        Assert.Contains("[climb] one window: pwsh -NoProfile -File tools/play.ps1 -Account qwinnie -Offscreen -IsolateUserData -KeepServer -NoBuild -TimeoutSeconds 8700 ", plan.Output, StringComparison.Ordinal); // the level up job's 6300 s and -HeadlessTimeoutSeconds' 2400
         Assert.Contains("\"-GameArgs:--login-check=climber-start --video-pace=1.8 --autopilot-job=level-up --autopilot-start --autopilot-minutes=90 --autopilot-level=80 --max-fps=60 --mute --fight-loot=on --autopilot-climber=Qwinnie --autopilot-ladder-quests=off\"", plan.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("-Character Qwinnie", plan.Output, StringComparison.Ordinal); // the climber is created in the window
         Assert.DoesNotContain("[climb] step 1 create:", plan.Output, StringComparison.Ordinal);

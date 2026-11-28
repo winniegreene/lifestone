@@ -182,6 +182,12 @@ public sealed record NavRunnerOptions
     /// it off and takes the plan when its own frames say so.
     /// </summary>
     public bool PilotLeadDeadline { get; init; } = true;
+
+    /// <summary>
+    /// Her health now and at most, read from the session's vitals, or null when not known (docs/wayfinding.md, "Jump and drop legs"). A leg that is no walk reads it before its first key and after its landing: a planned fall
+    /// that does damage is not taken with her health unknown, nor when it would leave her less than <see cref="Session.Grounds.Maps.SpotRanking.FallHealthShare"/> of it. Null (the default): no reader.
+    /// </summary>
+    public Func<(int Current, int Max)?>? Health { get; init; }
 }
 
 /// <summary>
@@ -1048,6 +1054,7 @@ public sealed partial class NavRunner : IDisposable
         _lockAsked.Clear();
         _plannedJumps.Clear(); // M6 14 pits
         _jumpRun = null;
+        ResetLegs();
         _curveHeld = false;
         _reachHeld = false;
         _tracking = false;
@@ -1220,6 +1227,13 @@ public sealed partial class NavRunner : IDisposable
                     new LogField("jump", committed.Jump.Name));
             }
 
+            if (LegCommitted)
+            {
+                _log.Warn(LogCategory, "leg: the run was paused during a leg's keys or its landing: its landing check does not run (the caller did not wait for JumpCommitted)", new LogField("name", Options.Name), new LogField("leg", _legRun!.Leg.Name));
+            }
+
+            LetGoLeg();
+            _legRun = null; // a paused leg is not resumed; the resumed run replans from where the body stands
             ReleaseAll();
             _rung = Rung.None;
             _jumpRun = null; // M6 14 pits: a paused jump is not resumed; the resumed run replans from where the body stands
@@ -1425,6 +1439,12 @@ public sealed partial class NavRunner : IDisposable
 
         // M6 14 pits: a jump drives the body from its run-up to its landing (NavRunner.Jumps.cs); nothing else steers meanwhile.
         if (StepJump(now, position, here))
+        {
+            return;
+        }
+
+        // A leg that is no walk (a drop, a leap, a jump of the room graph's legs) drives the body from its start to its landing (NavRunner.Legs.cs).
+        if (StepLeg(now, position, here))
         {
             return;
         }
@@ -1808,10 +1828,15 @@ public sealed partial class NavRunner : IDisposable
             new LogField("stop_m", step.StopArc),
             new LogField("stop_straight_m", step.StopStraightMetres),
             new LogField("stop_rule", step.StopRule));
-        if (!door.Open && door.Locked == true)
+        if (DoorCrossings.LockedAgainst(step, door))
         {
             EndLocked(step, door, "the route crosses", now);
             return false;
+        }
+
+        if (!door.Open && door.Locked == true)
+        {
+            _log.Info(LogCategory, "the closed door is locked and the route comes to it from behind: the Use opens it (ACE Door.ActOnUse)", new LogField("name", Options.Name), new LogField("door", "0x" + door.Guid.ToString("X8", CultureInfo.InvariantCulture)), new LogField("door_name", door.Name ?? "?"));
         }
 
         if (!door.Open && !door.Unusable && door.Locked is null && _lockAsked.Add(door.Guid))
@@ -2018,7 +2043,7 @@ public sealed partial class NavRunner : IDisposable
                 return true;
             }
 
-            if (door.Locked == true)
+            if (DoorCrossings.LockedAgainst(step, door) || (door.Locked == true && door.LockedFrom == DoorRefusals.RefusedUse))
             {
                 // The Use was refused (sound 0x94, read by the feed): known locked at the first Use, no second Use and no open timeout.
                 EndLocked(step, door, "stopped at", now);
@@ -2059,7 +2084,7 @@ public sealed partial class NavRunner : IDisposable
             return false;
         }
 
-        if (door.Locked == true)
+        if (DoorCrossings.LockedAgainst(step, door))
         {
             // Known locked, from the appraisal asked at the plan or the server's word since: stop here by name, not at the door (M6 8 C).
             EndLocked(step, door, "the route crosses", now);
@@ -2123,11 +2148,11 @@ public sealed partial class NavRunner : IDisposable
         var reach = Vector2.Distance(here.Global, cross.Global);
         var rise = MathF.Abs(here.Z - cross.Z); // a doorway a storey above or below is not in reach
         var guid = "0x" + step.Guid.ToString("X8", CultureInfo.InvariantCulture);
-        if (reach > Options.DoorUseReachMetres || rise > Options.DoorUseReachMetres || door.Locked == true)
+        if (reach > Options.DoorUseReachMetres || rise > Options.DoorUseReachMetres || DoorCrossings.LockedAgainst(step, door))
         {
             _log.Info(
                 LogCategory,
-                door.Locked == true ? "stalled before a shut door the server says is locked: the ladder climbs (D141)" : "stalled before a shut door out of use reach: the ladder climbs (D141)",
+                DoorCrossings.LockedAgainst(step, door) ? "stalled before a shut door the server says is locked: the ladder climbs (D141)" : "stalled before a shut door out of use reach: the ladder climbs (D141)",
                 new LogField("name", Options.Name),
                 new LogField("door", guid),
                 new LogField("reach_m", reach),
@@ -2635,6 +2660,7 @@ public sealed partial class NavRunner : IDisposable
         _path = path;
         _route = path.ToRoute();
         NoteJumps(path); // M6 14 pits
+        NoteLegs(path);
         _rooms = (_paths as INavRoomSource)?.Rooms; // read again after the plan (M6 4 W2, W1's note 1): a two-landblock source's Rooms follows the plan's start, so a plan from outdoors runs straight in the goal's rooms
         SweepRooms(path);
         if (!PlanDoors(path, now))
@@ -4518,6 +4544,7 @@ public sealed partial class NavRunner : IDisposable
 
     private NavRunState End(NavRunState state, string? why, double now)
     {
+        WatchLegHealth(now, atEnd: true); // a landing's health read still due is made now, before the run's last line
         if (state is not NavRunState.Arrived || Options.Stop || _goal?.IsObject == true)
         {
             ReleaseAll();

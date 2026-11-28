@@ -78,6 +78,14 @@ public sealed class HeadlessStreamerDatTests(DatSetFixture fixture, ITestOutputH
         Assert.Equal(InEast(1), streamer.Collision.FocusCellId);
         streamer.SetFocus(lifestone.CellId); // the first cell of the west side of the border: held by the same rule from the other side
         Assert.Equal(lifestone.CellId, streamer.Collision.FocusCellId);
+
+        // A diagonal step is held only while the body is in the edge on both axes it crossed: the north-east landblock's corner cell keeps the focus, its cell on the west edge but in the far row takes it.
+        uint InNorthEast(int cellX, int cellY) => ((uint)(holtburg.X + 1) << 24) | ((uint)(holtburg.Y + 1) << 16) | (uint)((cellX * 8) + cellY + 1);
+        streamer.SetFocus(InNorthEast(0, 0));
+        Assert.Equal(lifestone.CellId, streamer.Collision.FocusCellId);
+        streamer.SetFocus(InNorthEast(0, 7));
+        Assert.Equal(InNorthEast(0, 7), streamer.Collision.FocusCellId);
+        streamer.Collision.SetFocus(lifestone.CellId);
         streamer.EnsureNow(lifestone.CellId);
         Assert.Equal(9, world.AttachedCount);
 

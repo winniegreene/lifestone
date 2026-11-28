@@ -96,8 +96,8 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $pwshExe = (Get-Process -Id $PID).Path
 $godotScript = Join-Path $PSScriptRoot 'godot.ps1'
-Import-Module (Join-Path $PSScriptRoot 'lib\Toolchain.psm1') -Force -DisableNameChecking
-Import-Module (Join-Path $PSScriptRoot 'lib\Play.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/Play.psm1') -Force -DisableNameChecking
 
 function Invoke-PlayChild {
     <# Runs a PowerShell script as a child process on this console and returns its exit code. The arguments go through ArgumentList, so a quoted value (a character name with spaces) reaches the child whole. #>
@@ -129,7 +129,7 @@ if ($game.Problems.Count -gt 0) { Stop-Refused ($game.Problems -join "`n  ") }
 # --- 2. The backend: the main checkout's (a worktree has no runtime of its own). ---
 $runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot
 $serverRoot = Split-Path -Parent $runtime
-Import-Module (Join-Path $serverRoot 'lib\LifestoneServer.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $serverRoot 'lib/LifestoneServer.psm1') -Force -DisableNameChecking
 $cfg = Get-LsConfig
 try { Assert-PlayLoopback $cfg.Versions } catch { Stop-Refused $_.Exception.Message }
 # The game talks to the port the backend was configured with (not its compiled default): the two cannot disagree.
@@ -186,7 +186,8 @@ try {
         if (-not $audioVerdict.Ok -and $IsolateUserData -and $GameArgs -match '--log-copies=file') {
             # M5 item 7: --log-copies=file keeps Info lines off the console, so the audio line is read from the run's own log (the isolated user data's). D126 (c): from the run's start, the oldest of its
             # rolled files (a long run's lifestone.log has rolled into lifestone.1.log and further; soak round 12 ended with exit code 3 on a clean run).
-            $isolatedLogs = Join-Path $repoRoot 'cache\godot\roaming\Godot\app_userdata\Lifestone\logs'
+            # -IsolateUserData points Windows at cache/godot/roaming (APPDATA) and macOS/Linux at cache/godot/home (HOME, under Library/Application Support).
+            $isolatedLogs = if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { Join-Path $repoRoot 'cache/godot/roaming/Godot/app_userdata/Lifestone/logs' } else { Join-Path $repoRoot 'cache/godot/home/Library/Application Support/Godot/app_userdata/Lifestone/logs' }
             $runHead = Get-PlayRunLogHead -LogsFolder $isolatedLogs -Since $gameStartedAt
             if ($runHead) { $audioVerdict = Get-PlayAudioVerdict $runHead }
         }

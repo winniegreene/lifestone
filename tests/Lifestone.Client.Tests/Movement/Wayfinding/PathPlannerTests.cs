@@ -110,6 +110,28 @@ public sealed class PathPlannerTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// A rise over the step-up passes up the land's walkable slope: a 20 m ramp across the tile, each row higher by <paramref name="rise"/>, climbs to a plateau only when the ramp is flagged
+    /// <see cref="NavFlags.Slope"/>, no node is <see cref="NavFlags.SteepEdge"/> and the rise is within <see cref="NavMap.WalkableSlopeRise"/> over the step (1.7 m passes neither an orthogonal nor a diagonal step).
+    /// </summary>
+    [Theory]
+    [InlineData(0.87f, NavFlags.Slope, true)]
+    [InlineData(0.87f, NavFlags.None, false)]
+    [InlineData(0.87f, NavFlags.Slope | NavFlags.SteepEdge, false)]
+    [InlineData(1.7f, NavFlags.Slope, false)]
+    public void A_rise_up_the_land_s_walkable_slope_passes(float rise, NavFlags flags, bool passes)
+    {
+        var tile = Flat().Height(0, 121, 191, 191, 21 * rise).Mark(0, 100, 191, 120, flags);
+        for (var y = 100; y <= 120; y++)
+        {
+            tile.Height(0, y, 191, y, (y - 99) * rise);
+        }
+
+        var result = new PathPlanner(Map(tile)).Plan(P(50.5f, 50.5f), NavGoal.ToPoint(P(50.5f, 150.5f)));
+        Assert.Equal(passes ? NavStatus.Found : NavStatus.NoPath, result.Status);
+        Assert.InRange(NavMap.WalkableSlopeRise, 1.12f, 1.13f);
+    }
+
     [Theory]
     [InlineData(2.5f, false)]
     [InlineData(1.5f, true)]

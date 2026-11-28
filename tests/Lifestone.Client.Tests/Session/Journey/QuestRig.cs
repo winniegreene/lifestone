@@ -106,9 +106,9 @@ internal sealed class QuestRig
     public bool OwnKillLoop { get; set; }
 
     /// <summary>A context over the rig: no grounds hold Holtburg, the store in memory.</summary>
-    public JourneyContext Context(MemoryCheckpointStore? store = null, IReadOnlyList<HuntingGround>? grounds = null)
+    public JourneyContext Context(MemoryCheckpointStore? store = null, IReadOnlyList<HuntingGround>? grounds = null, Lifestone.Client.Session.Travel.TravelRoutes? routes = null)
     {
-        var context = new JourneyContext { Character = "Winnie", Account = "test-tools", Log = R.H.Log, Travel = Travel, Spells = Caster.Table, Grounds = grounds ?? [], QuestStore = store };
+        var context = new JourneyContext { Character = "Winnie", Account = "test-tools", Log = R.H.Log, Travel = Travel, Spells = Caster.Table, Grounds = grounds ?? [], QuestStore = store, Routes = routes ?? Lifestone.Client.Session.Travel.TravelRoutes.Default };
         context.Facts.QuestOwnKillLoop = OwnKillLoop;
         return context;
     }
@@ -120,6 +120,9 @@ internal sealed class QuestRig
 
     /// <summary>The xp table the rig's views answer with (a dat test loads it), or null: none, as before.</summary>
     public Lifestone.Data.CharacterCreation.XpTableData? XpTable { get; set; }
+
+    /// <summary>The SkillTable the rig's views answer with, or null: none, as before.</summary>
+    public Lifestone.Data.CharacterCreation.SkillTableData? SkillTable { get; set; }
 
     /// <summary>Her total experience property set to <paramref name="total"/> (Int64 1), with no reward line.</summary>
     public void SetExperience(long total)
@@ -426,6 +429,8 @@ internal sealed class QuestRig
         public LivePositions Live => owner.Live ?? LivePositions.ReportsOnly; // read at each ask: a test draws bodies in the middle of a step
 
         public Lifestone.Data.CharacterCreation.XpTableData? XpTable => owner.XpTable;
+
+        public Lifestone.Data.CharacterCreation.SkillTableData? SkillTable => owner.SkillTable;
     }
 
     /// <summary>The travel seam: each request moves the body to its point (an object goal: one metre beside the object) and arrives.</summary>

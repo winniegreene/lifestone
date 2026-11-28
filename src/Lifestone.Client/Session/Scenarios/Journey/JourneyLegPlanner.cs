@@ -46,6 +46,12 @@ public sealed class JourneyLegPlanner
         _graphSource = graphSource;
     }
 
+    /// <summary>
+    /// The world's land as a whole, which every outdoor planner of a leg reads for a walk past the attached tiles' reach (<see cref="PathPlanner.WorldRoutes"/>; docs/wayfinding.md, "The land graph"). Default: the host's
+    /// (<see cref="LandGraph.Routes"/>, from <c>--autopilot-land-graph</c>); null: the attached tiles alone.
+    /// </summary>
+    public WorldRoutes? Land { get; init; } = LandGraph.Routes;
+
     /// <summary>The ground's room graph (its walkable cells at its doorway lean, <see cref="GroundRooms"/>), loaded once per ground.</summary>
     /// <param name="ground">The ground.</param>
     /// <exception cref="InvalidOperationException">The host's graph source has no graph (it was not built), or the planner has no dats.</exception>
@@ -132,7 +138,7 @@ public sealed class JourneyLegPlanner
     public (Func<int> Work, int Walks)? HubWarmUp(TravelRoutes routes, string hub)
     {
         ArgumentNullException.ThrowIfNull(routes);
-        var drops = routes.Edges.Where(e => e.To == hub).Select(e => (Cell: e.DestCell, At: e.DestOrigin)).Distinct().ToList();
+        var drops = routes.Edges.Where(e => e.To == hub && !e.Walk).Select(e => (Cell: e.DestCell, At: e.DestOrigin)).Distinct().ToList();
         if (drops.Count == 0 || !LandDefs.IsEnvCell(drops[0].Cell))
         {
             return null;
@@ -140,7 +146,7 @@ public sealed class JourneyLegPlanner
 
         var landblock = drops[0].Cell >> 16;
         drops.RemoveAll(d => d.Cell >> 16 != landblock || !LandDefs.IsEnvCell(d.Cell));
-        var portals = routes.Edges.Where(e => e.From == hub && e.Cell >> 16 == landblock && LandDefs.IsEnvCell(e.Cell)).Select(e => RungPortal.Of(e, routes)).ToList();
+        var portals = routes.Edges.Where(e => e.From == hub && !e.Walk && e.Cell >> 16 == landblock && LandDefs.IsEnvCell(e.Cell)).Select(e => RungPortal.Of(e, routes)).ToList();
         if (portals.Count == 0)
         {
             return null;
@@ -301,6 +307,10 @@ public sealed class JourneyLegPlanner
         }
 
         var planner = new PathPlanner(map ?? throw new InvalidOperationException("the leg has no nav map to plan on"));
+        if (Land is { } land)
+        {
+            planner.WorldRoutes = new WorldRouteSearch(land); // its own: a search is not thread-safe, and a plan may run on the thinking thread
+        }
         if (!LandDefs.IsOutdoorCell(toCell) || !LandDefs.IsOutdoorCell(fromCell))
         {
             uint indoor;
@@ -333,6 +343,90 @@ public sealed class JourneyLegPlanner
 
         why = "outdoor: both ends are outdoor cells";
         return new OutdoorPathSource(planner);
+    }
+
+    /// <summary>
+    /// Whether a walk in a dungeon that is no hunting ground (a quest's, a house errand's) takes the dungeon's ways that are no walk (<see cref="GiveDungeonLegs(INavPathSource, uint, uint, IGameSessionView, ILogSink, string)"/>). Default on with the dats; off: those walks take none, as a
+    /// hunting ground's.
+    /// </summary>
+    public bool GivesDungeonLegs { get; init; } = true;
+
+    private Grounds.Maps.DungeonLegs? _dungeonLegs;
+    private Grounds.BuildingCells? _buildings;
+    private Lifestone.Data.CharacterCreation.SkillTableData? _skillTable;
+
+    /// <summary>
+    /// Gives a walk in a dungeon that is no hunting ground its dungeon's legs (docs/wayfinding.md, "The live walk's legs"): when <paramref name="source"/> is the indoor-outdoor source over one landblock's rooms, both ends are rooms
+    /// of that landblock, and neither is a building's (<see cref="Grounds.BuildingCells"/>), its room graph is given a <see cref="RoomGraph.LegSource"/>: at the first plan that finds no walk, the landblock's ways that are no
+    /// walk (the maps' search) proved by her body at her Run and Jump now (buffs counted), as <see cref="Grounds.Maps.DungeonLegs"/> works them out. A hunting ground's walk is planned over the ground's own graph
+    /// (<see cref="RoomPathSource"/>), which is never given any. The line for the leg's log, or null when the walk takes none.
+    /// </summary>
+    /// <param name="source">The leg's path source (<see cref="SourceFor(uint, uint, NavMap?, out string)"/>).</param>
+    /// <param name="fromCell">The body's cell.</param>
+    /// <param name="toCell">The goal's cell.</param>
+    /// <param name="session">The session (her skills).</param>
+    /// <param name="log">The log, for the legs' line when they are worked out.</param>
+    /// <param name="category">The log category.</param>
+    public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, IGameSessionView session, ILogSink log, string category)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return GiveDungeonLegs(source, fromCell, toCell, () => HerSkills(session, log), log, category);
+    }
+
+    /// <summary>Her Run and Jump now, buffs counted (the session's <see cref="QualitiesWeenie"/> over the dats' SkillTable rows, as the runner's body reads them); 0 for a skill not read yet.</summary>
+    private (int Run, int Jump) HerSkills(IGameSessionView session, ILogSink log)
+    {
+        _skillTable ??= Lifestone.Data.CharacterCreation.SkillTableData.Load(_dats!);
+        var her = QualitiesWeenie.FromSkillTable(session.State.Self.Qualities, _skillTable, log);
+        return (her.RunSkill, her.JumpSkill);
+    }
+
+    /// <summary><see cref="GiveDungeonLegs(INavPathSource, uint, uint, IGameSessionView, ILogSink, string)"/> with her Run and Jump read by <paramref name="her"/> (only when the walk is one that takes legs).</summary>
+    /// <param name="source">The leg's path source.</param>
+    /// <param name="fromCell">The body's cell.</param>
+    /// <param name="toCell">The goal's cell.</param>
+    /// <param name="her">Her Run and Jump, buffs counted.</param>
+    /// <param name="log">The log, for the legs' line when they are worked out.</param>
+    /// <param name="category">The log category.</param>
+    public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, Func<(int Run, int Jump)> her, ILogSink log, string category)
+    {
+        ArgumentNullException.ThrowIfNull(her);
+        ArgumentNullException.ThrowIfNull(log);
+        if (!GivesDungeonLegs || _dats is not { } dats || source is not IndoorOutdoorPathSource { StartRooms: null } indoors || !LandDefs.IsEnvCell(fromCell) || !LandDefs.IsEnvCell(toCell) || fromCell >> 16 != toCell >> 16
+            || (JourneyGrounds.DungeonOf(toCell, _ground) ?? JourneyGrounds.DungeonOf(fromCell, _ground)) is not null)
+        {
+            return null;
+        }
+
+        _buildings ??= new Grounds.BuildingCells(dats);
+        if (_buildings.Contains(fromCell) || _buildings.Contains(toCell))
+        {
+            return null; // a building's rooms: no dungeon's
+        }
+
+        var (run, jump) = her();
+        if (run <= 0 || jump <= 0)
+        {
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"TODO(dungeon-legs-skills): her Run ({run}) and Jump ({jump}) are not read yet, so the dungeon's legs are not given to this walk");
+        }
+
+        var legs = _dungeonLegs ??= new Grounds.Maps.DungeonLegs(dats, _structures);
+        var landblock = (ushort)(toCell >> 16);
+        indoors.Rooms.LegSource = () =>
+        {
+            try
+            {
+                var found = legs.For(landblock, run, jump, out var line);
+                log.Info(category, "dungeon legs: worked out for a walk no walk reaches", new LogField("legs", found.Count), new LogField("how", line));
+                return found;
+            }
+            catch (InvalidOperationException e)
+            {
+                log.Error(category, "dungeon legs: none given", new LogField("why", e.Message));
+                return [];
+            }
+        };
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the dungeon's legs of 0x{landblock:X4} at her Run {run} and Jump {jump}, taken only when no walk reaches the goal");
     }
 
     /// <summary>True when a finished run counts as the leg's arrival: arrived, or arrived without a sight line the request does not need.</summary>

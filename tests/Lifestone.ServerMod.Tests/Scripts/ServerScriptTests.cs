@@ -116,7 +116,7 @@ public sealed partial class ServerScriptTests
             Assert.Contains("Get-LsDotnetEnvironment", text, StringComparison.Ordinal);
 
             // Each build folder has its own intermediates (<output>.obj), never the project's shared obj\ (SM2).
-            Assert.Matches(@"""-p:BaseIntermediateOutputPath=\$\w+\\""", text);
+            Assert.Matches(@"""-p:BaseIntermediateOutputPath=\$\w+(\\|\$ds|\$\(\$script:DS\))""", text); // the separator: \ on Windows, the platform's elsewhere
         }
 
         var environment = File.ReadAllText(Path.Combine(Server, "lib", "LifestoneServer.psm1"));

@@ -31,7 +31,7 @@ namespace Lifestone.Client.Session.Grounds.Maps;
 /// <param name="collision">A landblock's collision (the host's store, or a builder).</param>
 /// <param name="player">Her body (<see cref="PlayerBody"/>).</param>
 /// <param name="bolt">The bolt the lines are swept with (<see cref="WidestBolt"/>).</param>
-public sealed class DatSpotWorld(DatSet dats, PhysicsGeometryLibrary geometry, DatAnimationSource animations, CellStructureLibrary structures, Func<LandblockCoord, LandblockCollision> collision, ShotBody player, BoltBody bolt) : ISpotWorld
+public sealed partial class DatSpotWorld(DatSet dats, PhysicsGeometryLibrary geometry, DatAnimationSource animations, CellStructureLibrary structures, Func<LandblockCoord, LandblockCollision> collision, ShotBody player, BoltBody bolt) : ISpotWorld
 {
     private readonly Dictionary<ushort, Block> _blocks = [];
     private readonly Dictionary<uint, ShotBody?> _bodies = [];
@@ -85,21 +85,74 @@ public sealed class DatSpotWorld(DatSet dats, PhysicsGeometryLibrary geometry, D
         return (cellId, middle) => RoomStanding.Stand(block.Walker, block.World, block.Graph, block.Rooms, middle, out _, out _, out _)?.Frame.Origin;
     }
 
-    /// <summary>A landblock's drops (<see cref="RoomDrops"/>), as ways one way only, found once a cell.</summary>
+    /// <summary>The portals' destination points by cell (<see cref="ArrivalWay"/>): where a portal puts a player, so a cell's ways include where the body comes to rest from each. Empty for none.</summary>
+    public IReadOnlyDictionary<uint, IReadOnlyList<Vector3>> ArrivalPoints { get; init; } = new Dictionary<uint, IReadOnlyList<Vector3>>();
+
+    /// <summary>
+    /// A landblock's drops (<see cref="RoomDrops"/>), as ways one way only, found once a cell: each a <c>drop</c>, or a <c>step</c> through a doorway the graph does not walk onto ground at the sill's height
+    /// (<see cref="Movement.Wayfinding.RoomDrop.Level"/>); the leaps across a drop's brink (<see cref="LeapsOf"/>); the jumps up and across from the cell's floor (<see cref="JumpsFrom"/>); and from a cell of
+    /// <see cref="ArrivalPoints"/>, the <c>arrival</c> way to where the body rests from each of its points.
+    /// </summary>
     /// <param name="landblock">The landblock's high word.</param>
     public Func<uint, IReadOnlyList<MapWay>> DropsOf(ushort landblock)
     {
         var block = Of(landblock);
-        return cellId =>
+        return cellId => [.. CellDrops(block, cellId), .. JumpsFrom(block, cellId)];
+    }
+
+    /// <summary>A cell's drops, steps, leaps and arrivals (<see cref="DropsOf"/> without the jumps), found once.</summary>
+    private IReadOnlyList<MapWay> CellDrops(Block block, uint cellId)
+    {
+        if (!_drops.TryGetValue(cellId, out var ways))
         {
-            if (!_drops.TryGetValue(cellId, out var ways))
+            var arrivals = ArrivalPoints.TryGetValue(cellId, out var points) ? points.Select(p => RoomDrops.Arrival(block.Walker, block.Graph, new CellFrame(cellId, new AcFrame(p, Quaternion.Identity)), ref _clock)).OfType<Movement.Wayfinding.RoomDrop>().Select(ArrivalWay) : [];
+            var drops = RoomDrops.From(block.Walker, block.Graph, cellId, ref _clock);
+            ways = [.. drops.Select(d => d.Level
+                ? new MapWay("step", d.FromCell, d.ToCell, d.Start, d.Landing, [], Vector3.Distance(d.Start, d.Landing), null)
+                : new MapWay("drop", d.FromCell, d.ToCell, d.Start, d.Landing, [], Vector3.Distance(d.Start, d.Landing), null, DropMetres: d.DropMetres)), .. LeapsOf(block, drops), .. arrivals];
+            _drops[cellId] = ways;
+        }
+
+        return ways;
+    }
+
+    /// <summary>Leaps tried (<see cref="LeapsOf"/>) in the landblocks read so far.</summary>
+    public int LeapsTried { get; private set; }
+
+    /// <summary>Of those, the ones that landed on another room's floor at the brink's height: a <c>leap</c> way each.</summary>
+    public int LeapsLanded { get; private set; }
+
+    /// <summary>
+    /// The ledges across a brink (docs/dungeon-maps.md, "Leaps"): from each drop's start, toward its landing, the pilot's hop off the brink (<see cref="PilotLegs.Prove"/>, its quick search: a walking hop on the lowest bar, then a
+    /// running jump on a full one) by the plate body (<see cref="DungeonMapBuilder.PlateBodyRunSkill"/>, <see cref="DungeonMapBuilder.PlateBodyJumpSkill"/>). One that comes to rest on another room's floor within the step-up of the
+    /// brink is a <c>leap</c>, one way: a gap whose far side is a floor the room graph does not join, a cell of no floor polygons where a body stands too (Tenkarrdun Foundry's trap corridor, 0x0116018E to 0x0116018F).
+    /// </summary>
+    private IEnumerable<MapWay> LeapsOf(Block block, IReadOnlyList<Movement.Wayfinding.RoomDrop> drops)
+    {
+        var found = new List<MapWay>();
+        foreach (var d in drops.Where(d => !d.Level).DistinctBy(d => (d.FromCell, d.Start)))
+        {
+            LeapsTried++;
+            var leg = new PilotLeg(PilotLegKind.Drop, $"leap 0x{d.FromCell:X8}", d.FromCell, d.Start, 0, d.Landing with { Z = d.Start.Z }) { Level = true, Quick = true }; // toward the drop's landing, at the brink's height
+            var proof = MapWayLegs.ProveFresh(dats, geometry, animations, block.Collision, new OfflinePlayerWeenie(DungeonMapBuilder.PlateBodyRunSkill, DungeonMapBuilder.PlateBodyJumpSkill), leg);
+            if (!proof.Walked || proof.EndCell == d.ToCell || block.Graph.Cells.GetCell(proof.EndCell) is null || found.Any(w => w.To == proof.EndCell))
             {
-                ways = [.. RoomDrops.From(block.Walker, block.Graph, cellId, ref _clock).Select(d => new MapWay("drop", d.FromCell, d.ToCell, d.Start, d.Landing, [], Vector3.Distance(d.Start, d.Landing), null, DropMetres: d.DropMetres))];
-                _drops[cellId] = ways;
+                continue;
             }
 
-            return ways;
-        };
+            LeapsLanded++;
+            found.Add(new MapWay("leap", d.FromCell, proof.EndCell, d.Start, proof.End, [], Vector3.Distance(d.Start, proof.End), null, NeedMetres: proof.RunKey ? proof.FlightMetres : null));
+        }
+
+        return found;
+    }
+
+    /// <summary>The map's way for a portal's arrival (<see cref="RoomDrops.Arrival"/>): kind <c>arrival</c>, with the fall's height when it is more than a step (ACE's falling damage applies to it as to any fall).</summary>
+    /// <param name="landing">The arrival's landing.</param>
+    public static MapWay ArrivalWay(Movement.Wayfinding.RoomDrop landing)
+    {
+        ArgumentNullException.ThrowIfNull(landing);
+        return new MapWay("arrival", landing.FromCell, landing.ToCell, landing.Start, landing.Landing, [], Vector3.Distance(landing.Start, landing.Landing), null, DropMetres: landing.Level ? null : landing.DropMetres);
     }
 
     /// <summary>The ways a body was placed on in the landblocks read so far (<see cref="WalksOf"/>): walked, stopped, or stopped with the sweep passing.</summary>
@@ -272,7 +325,8 @@ public sealed class DatSpotWorld(DatSet dats, PhysicsGeometryLibrary geometry, D
 
         var coord = new LandblockCoord((byte)(landblock >> 8), (byte)(landblock & 0xFF));
         var physics = new PhysicsWorld();
-        physics.Attach(collision(coord));
+        var blocks = collision(coord);
+        physics.Attach(blocks);
         var weenie = new JumpTrialWeenie(); // the placeholder skills until a pit's trials set theirs (RoomJumps)
         var walker = OfflineWalker.Create(dats, physics, NullLogSink.Instance, weenie, geometry, animations);
         physics.UseTime(0.0);
@@ -307,10 +361,11 @@ public sealed class DatSpotWorld(DatSet dats, PhysicsGeometryLibrary geometry, D
             }
         }
 
-        return _blocks[landblock] = new Block(graph, physics, walker, rooms);
+        return _blocks[landblock] = new Block(graph, physics, walker, weenie, rooms, blocks);
     }
 
-    private sealed record Block(RoomGraph Graph, PhysicsWorld World, OfflineWalker Walker, Dictionary<uint, CellFrame> Rooms);
+    /// <summary>A landblock as the maps read it; <paramref name="Collision"/> is its collision, which a proof's world of its own attaches too (<see cref="MapWayLegs.ProveFresh"/>).</summary>
+    private sealed record Block(RoomGraph Graph, PhysicsWorld World, OfflineWalker Walker, JumpTrialWeenie Weenie, Dictionary<uint, CellFrame> Rooms, LandblockCollision Collision);
 
     /// <summary>Whether nothing stands across a pit's jump: a body-wide sphere (<see cref="CellRoutePlanner.HumanHalfWidth"/>) swept from just inside one brink to just inside the other at <see cref="PitFinder.LineHeightMetres"/> over the sill.</summary>
     private static bool JumpLineClear(PhysicsWorld world, PitJump pit)
