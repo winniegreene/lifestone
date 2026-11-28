@@ -8,8 +8,15 @@
 #>
 Set-StrictMode -Version Latest
 
-$script:GodotFileName = 'Godot_v4.7.2-stable_mono_win64.exe'
-$script:GodotFolderName = 'Godot_v4.7.2-stable_mono_win64'
+# macOS/Linux: the same tools without the .exe suffix; Godot ships as a .app bundle there.
+$script:ExeSuffix = if ($IsWindows) { '.exe' } else { '' }
+$script:GodotFileName = if ($IsWindows) { 'Godot_v4.7.2-stable_mono_win64.exe' } else { 'Godot' }
+$script:GodotFolderName = if ($IsWindows) { 'Godot_v4.7.2-stable_mono_win64' } else { 'Godot_v4.7.2-stable_mono_macos' }
+
+function Get-LifestoneExe {
+    <# The dotnet executable name on this platform ('dotnet.exe' on Windows, 'dotnet' elsewhere). #>
+    'dotnet' + $script:ExeSuffix
+}
 
 function Get-LifestoneCheckouts {
     <#
@@ -75,7 +82,7 @@ function Find-LifestoneServerRuntime {
 
     $tried = [Collections.Generic.List[string]]::new()
     foreach ($checkout in $checkouts) {
-        $runtime = Join-Path $checkout 'server\runtime'
+        $runtime = Join-Path (Join-Path $checkout 'server') 'runtime'
         if (Test-Path -LiteralPath $runtime -PathType Container) { return $runtime }
         $tried.Add($runtime)
     }
@@ -91,26 +98,28 @@ function Find-LifestoneDotnetRoot {
         install %LOCALAPPDATA%\Microsoft\dotnet, else $env:DOTNET_ROOT, else the folder of dotnet.exe on PATH.
     #>
     param([string] $DotnetRoot = '')
+    $dotnetName = Get-LifestoneExe
     foreach ($explicit in @(@('-DotnetRoot', $DotnetRoot), @('LIFESTONE_DOTNET_ROOT', $env:LIFESTONE_DOTNET_ROOT))) {
         if (-not $explicit[1]) { continue }
-        if (Test-Path -LiteralPath (Join-Path $explicit[1] 'dotnet.exe') -PathType Leaf) { return [IO.Path]::GetFullPath($explicit[1]) }
-        throw "$($explicit[0]) is '$($explicit[1])', but it holds no dotnet.exe."
+        if (Test-Path -LiteralPath (Join-Path $explicit[1] $dotnetName) -PathType Leaf) { return [IO.Path]::GetFullPath($explicit[1]) }
+        throw "$($explicit[0]) is '$($explicit[1])', but it holds no $dotnetName."
     }
 
     $tried = [Collections.Generic.List[string]]::new()
     $candidates = @()
     if ($env:LOCALAPPDATA) { $candidates += , @('per-user install', (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet')) }
+    if (-not $IsWindows -and $HOME) { $candidates += , @('~/.dotnet', (Join-Path $HOME '.dotnet')) }
     if ($env:DOTNET_ROOT) { $candidates += , @('DOTNET_ROOT', $env:DOTNET_ROOT) }
     foreach ($candidate in $candidates) {
-        if (Test-Path -LiteralPath (Join-Path $candidate[1] 'dotnet.exe') -PathType Leaf) { return [IO.Path]::GetFullPath($candidate[1]) }
+        if (Test-Path -LiteralPath (Join-Path $candidate[1] $dotnetName) -PathType Leaf) { return [IO.Path]::GetFullPath($candidate[1]) }
         $tried.Add("$($candidate[0]): $($candidate[1])")
     }
 
-    $onPath = Get-Command -Name 'dotnet.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $onPath = Get-Command -Name $dotnetName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($onPath) { return (Split-Path -Parent $onPath.Source) }
-    $tried.Add('dotnet.exe on PATH')
+    $tried.Add("$dotnetName on PATH")
 
-    throw ("The .NET SDK (dotnet.exe) was not found. Tried:`n  -DotnetRoot and LIFESTONE_DOTNET_ROOT (not set)`n  " +
+    throw ("The .NET SDK ($dotnetName) was not found. Tried:`n  -DotnetRoot and LIFESTONE_DOTNET_ROOT (not set)`n  " +
         ($tried -join "`n  ") + "`nInstall the .NET 10 SDK (global.json), a per-user install is enough, or pass -DotnetRoot <folder>.")
 }
 
@@ -132,19 +141,29 @@ function Find-LifestoneGodot {
     }
 
     $tried = [Collections.Generic.List[string]]::new()
-    foreach ($name in @($script:GodotFileName, 'godot.exe')) {
+    foreach ($name in @($script:GodotFileName, $(if ($IsWindows) { 'godot.exe' } else { 'godot' }))) {
         $onPath = Get-Command -Name $name -CommandType Application -ErrorAction SilentlyContinue |
-            Where-Object { $_.Source -like '*.exe' } | Select-Object -First 1
+            Where-Object { (-not $IsWindows) -or ($_.Source -like '*.exe') } | Select-Object -First 1
         if (-not $onPath) { $tried.Add("$name on PATH"); continue }
-        # Only the .NET build of 4.7.2 runs the C# project (its version resource reads 4.7.2.stable.mono.official).
-        $version = (Get-Item -LiteralPath $onPath.Source).VersionInfo.ProductVersion
+        # Only the .NET build of 4.7.2 runs the C# project (its version resource reads 4.7.2.stable.mono.official
+        # on Windows; elsewhere --version prints the same string).
+        $version = if ($IsWindows) { (Get-Item -LiteralPath $onPath.Source).VersionInfo.ProductVersion }
+                   else { & $onPath.Source --version --headless 2>$null | Select-Object -First 1 }
         if ($version -like '4.7.2.*mono*') { return $onPath.Source }
         $tried.Add("$name on PATH: $($onPath.Source) is version '$version', not 4.7.2 .NET (mono)")
     }
 
-    $repo = [IO.Path]::GetFullPath($RepoRoot).TrimEnd('\')
+    $repo = [IO.Path]::GetFullPath($RepoRoot).TrimEnd('\', '/')
     foreach ($checkout in @(@($repo) + @(Get-LifestoneCheckouts -RepoRoot $repo) | Select-Object -Unique)) {
-        $candidate = [IO.Path]::GetFullPath((Join-Path $checkout "..\Tools\$script:GodotFolderName\$script:GodotFileName"))
+        # Windows: <checkout>\..\Tools\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe
+        # macOS:   ../Tools/Godot_v4.7.2-stable_mono_macos/Godot_mono.app/Contents/MacOS/Godot
+        $candidate = if ($IsWindows) {
+            [IO.Path]::GetFullPath((Join-Path $checkout "..\Tools\$script:GodotFolderName\$script:GodotFileName"))
+        } elseif ($IsMacOS) {
+            [IO.Path]::GetFullPath((Join-Path $checkout "../Tools/$script:GodotFolderName/Godot_mono.app/Contents/MacOS/$script:GodotFileName"))
+        } else {
+            [IO.Path]::GetFullPath((Join-Path $checkout "../Tools/$script:GodotFolderName/$script:GodotFileName"))
+        }
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
         $tried.Add($candidate)
     }

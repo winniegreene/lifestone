@@ -38,7 +38,8 @@
 
 .PARAMETER IsolateUserData
     Point APPDATA/LOCALAPPDATA of the Godot process at <repo>\cache\godot\ so user:// data, logs and shader caches
-    stay inside the repo (gitignored). Useful for automated runs.
+    stay inside the repo (gitignored). Useful for automated runs. macOS/Linux have neither variable and Godot 4
+    has no --user-path there, so the process gets HOME=<repo>/cache/godot/home instead.
 
 .PARAMETER UserDataSlot
     With -IsolateUserData: a short name (a-z, 0-9, at most 8) that moves the isolated user data to <repo>\cache\godot\slot-<name>
@@ -118,7 +119,7 @@ param(
     [switch] $Wait,
     [switch] $NoBuild,
     [switch] $Console,
-    [ValidateSet('', 'd3d12', 'vulkan', 'opengl3')]
+    [ValidateSet('', 'd3d12', 'vulkan', 'opengl3', 'metal')]
     [string] $Driver = '',
     [ValidatePattern('^(\d+x\d+)?$')]
     [string] $Resolution = '',
@@ -143,28 +144,29 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$projectDir = Join-Path $repoRoot 'src\Lifestone.Game'
+$projectDir = Join-Path (Join-Path $repoRoot 'src') 'Lifestone.Game'
 $projectFile = Join-Path $projectDir 'Lifestone.Game.csproj'
 
-Import-Module (Join-Path $PSScriptRoot 'lib\Toolchain.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot $(if ($IsWindows) { 'lib\Toolchain.psm1' } else { 'lib/Toolchain.psm1' })) -Force
 $GodotExe = Find-LifestoneGodot -GodotExe $GodotExe -RepoRoot $repoRoot
 $DotnetRoot = Find-LifestoneDotnetRoot -DotnetRoot $DotnetRoot
-$dotnetExe = Join-Path $DotnetRoot 'dotnet.exe'
+$dotnetExe = Join-Path $DotnetRoot $(if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' })
 if (-not (Test-Path -LiteralPath $projectFile)) { throw "Not found: $projectFile" }
 
 if ($Screenshot) { $Run = [switch]$true }
 $useConsole = $Console -or $Run
 $launchExe = $GodotExe
-if ($useConsole) {
+if ($useConsole -and $IsWindows) {
     $consoleExe = [IO.Path]::Combine([IO.Path]::GetDirectoryName($GodotExe),
         [IO.Path]::GetFileNameWithoutExtension($GodotExe) + '_console.exe')
     if (Test-Path -LiteralPath $consoleExe) { $launchExe = $consoleExe }
 }
 
 # Environment for child processes only.
+$pathSep = if ($IsWindows) { ';' } else { ':' }
 $childEnv = [ordered]@{
     DOTNET_ROOT                        = $DotnetRoot
-    PATH                               = "$DotnetRoot;$env:PATH"
+    PATH                               = "$DotnetRoot$pathSep$env:PATH"
     DOTNET_CLI_TELEMETRY_OPTOUT        = '1'
     DOTNET_NOLOGO                      = '1'
     DOTNET_SKIP_FIRST_TIME_EXPERIENCE  = '1'
@@ -216,12 +218,23 @@ if (-not $WorkstationGC) { $godotEnv['DOTNET_GCgen0MaxBudget'] = '2000000' }
 # collection 7 to 22 ms, the login's GC pause in all 11 to 31 ms against 55 to 221 ms, for about 150 MB more managed memory (managed_mb 251-340 against 125-174). docs/game-core.md section 7.
 if (-not $WorkstationGC) { $godotEnv['DOTNET_GCHeapCount'] = '8' }
 if ($IsolateUserData) {
-    $dataRoot = if ($UserDataSlot) { Join-Path $repoRoot "cache\godot\slot-$UserDataSlot" } else { Join-Path $repoRoot 'cache\godot' }
+    # Windows: APPDATA/LOCALAPPDATA point the Godot process into the repo. macOS/Linux ignore those, and Godot 4
+    # editor binaries have no --user-path, so there the run gets HOME=<dataRoot>/home: Godot then keeps its user
+    # data under HOME/Library/Application Support (verified with 4.7.2 mono on macOS).
+    $godotCache = Join-Path (Join-Path $repoRoot 'cache') 'godot'
+    $dataRoot = if ($UserDataSlot) { Join-Path $godotCache "slot-$UserDataSlot" } else { $godotCache }
     $roaming = Join-Path $dataRoot 'roaming'
     $local = Join-Path $dataRoot 'local'
     New-Item -ItemType Directory -Force -Path $roaming, $local | Out-Null
-    $godotEnv['APPDATA'] = $roaming
-    $godotEnv['LOCALAPPDATA'] = $local
+    $isolatedHome = $null
+    if ($IsWindows) {
+        $godotEnv['APPDATA'] = $roaming
+        $godotEnv['LOCALAPPDATA'] = $local
+    } else {
+        $isolatedHome = Join-Path $dataRoot 'home'
+        New-Item -ItemType Directory -Force -Path $isolatedHome | Out-Null
+        $godotEnv['HOME'] = $isolatedHome
+    }
 }
 
 $arguments = [System.Collections.Generic.List[string]]::new()
@@ -239,8 +252,14 @@ if ($GodotArgs) { foreach ($a in (Split-LifestoneArguments $GodotArgs)) { $argum
 # M5 item 0 c3 (m5-log-triple): Godot's own godot.log is off in project.godot (lifestone.log is the file, the console the other copy).
 # --log-copies=all in the game arguments asks for the old three copies, so give the engine its --log-file (the same file it wrote before).
 if ($Run -and $GameArgs -match '(^|\s)--log-copies(=|\s+)all(\s|$)' -and $GodotArgs -notmatch '(^|\s)--log-file(\s|=|$)') {
-    $godotLogRoot = if ($IsolateUserData) { $roaming } else { $env:APPDATA }
-    $godotLogFile = Join-Path $godotLogRoot 'Godot\app_userdata\Lifestone\logs\godot.log'
+    if ($IsWindows) {
+        $godotLogRoot = if ($IsolateUserData) { $roaming } else { $env:APPDATA }
+        $godotLogFile = Join-Path $godotLogRoot 'Godot\app_userdata\Lifestone\logs\godot.log'
+    } else {
+        # Isolated runs set HOME=<cache>/godot/[slot-x]/home (-IsolateUserData); without it Godot uses ~/Library/Application Support/Godot.
+        $godotLogRoot = if ($IsolateUserData) { Join-Path $isolatedHome 'Library/Application Support/Godot/app_userdata/Lifestone' } else { Join-Path $HOME 'Library/Application Support/Godot/app_userdata/Lifestone' }
+        $godotLogFile = Join-Path (Join-Path $godotLogRoot 'logs') 'godot.log'
+    }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $godotLogFile) | Out-Null
     $arguments.Add('--log-file'); $arguments.Add($godotLogFile)
 }

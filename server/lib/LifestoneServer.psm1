@@ -9,6 +9,54 @@
 
 Set-StrictMode -Version 2.0
 
+# Platform helpers (macOS/Linux support): the executable suffix, the directory separator, and the location of a
+# system MariaDB. On Windows setup downloads the pinned ZIP; MariaDB publishes no macOS binaries, so elsewhere the
+# scripts use the system's own mariadbd (Homebrew on macOS).
+$script:Exe = if ($IsWindows) { '.exe' } else { '' }
+$script:DS = [System.IO.Path]::DirectorySeparatorChar
+
+function Get-LsNativeMariaDbPrefix {
+    <# The folder holding bin/mariadbd for a system MariaDB (never on Windows): first of
+       $env:LIFESTONE_MARIADB_PREFIX, Homebrew's mariadb prefix, /opt/homebrew/opt/mariadb, /usr/local/opt/mariadb. #>
+    if ($IsWindows) { return $null }
+    $cands = @()
+    if ($env:LIFESTONE_MARIADB_PREFIX) { $cands += $env:LIFESTONE_MARIADB_PREFIX }
+    foreach ($brew in @('/opt/homebrew/bin/brew', '/usr/local/bin/brew')) {
+        if (Test-Path -LiteralPath $brew) {
+            $b = & $brew --prefix mariadb 2>$null
+            if ($b) { $cands += ([string]$b).Trim() }
+            break
+        }
+    }
+    $cands += '/opt/homebrew/opt/mariadb'
+    $cands += '/usr/local/opt/mariadb'
+    foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath (Join-Path $c 'bin/mariadbd') -PathType Leaf)) { return $c } }
+    return $null
+}
+
+function Join-LsRel {
+    <# Root + one or more '/'- or '\'-separated relative parts, joined with this platform's separator. #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true, ValueFromRemainingArguments = $true)][string[]]$Parts
+    )
+    $segments = @($Root)
+    foreach ($p in $Parts) { $segments += ($p -split '[\\/]') }
+    $parts = @($segments | Where-Object { $_ })
+    return [System.IO.Path]::Combine([string[]]$parts)
+}
+
+function Resolve-LsPath([string]$Path) {
+    <# The path with every symlink resolved, for comparing an executable path against a running process's own
+       path: on macOS Homebrew's mariadbd runs from Cellar/... while the config records opt/mariadb/... .
+       File.ResolveLinkTarget only answers when the last element itself is a link, so this uses realpath.
+       Windows paths are already canonical there, and realpath is not guaranteed to exist, so it is skipped. #>
+    if (-not $Path -or $IsWindows) { return $Path }
+    $r = Invoke-LsTool -FilePath '/bin/sh' -Arguments @('-c', 'realpath "$1" 2>/dev/null || printf %s "$1"', 'lifestone', $Path) -AllowFailure -TimeoutSec 30
+    if ($r.ExitCode -eq 0 -and $r.StdOut.Trim()) { return $r.StdOut.Trim() }
+    return $Path
+}
+
 $script:ServerRoot = Split-Path -Parent $PSScriptRoot
 $script:RepoRoot = Split-Path -Parent $script:ServerRoot
 
@@ -19,6 +67,14 @@ $script:AccountNamePattern = '^[a-z0-9][a-z0-9-]{2,49}$'
 function Get-LsConfig {
     $versions = Get-Content -LiteralPath (Join-Path $script:ServerRoot 'versions.json') -Raw | ConvertFrom-Json
     $runtime = Join-Path $script:ServerRoot 'runtime'
+    # MariaDB binaries: the pinned ZIP extract on Windows; a system install (Homebrew) elsewhere.
+    $mdbDir = Join-Path $runtime 'mariadb'
+    $native = Get-LsNativeMariaDbPrefix
+    if ($native) { $mdbDir = $native }
+    $mdbBin = Join-Path $mdbDir 'bin'
+    $aceDir = Join-Path $runtime 'ace'
+    $logs = Join-Path $runtime 'logs'
+    $modInstall = Join-Path (Join-Path $runtime 'ace-mods') 'Lifestone.ServerMod'
     $cfg = [ordered]@{
         Versions        = $versions
         RepoRoot        = $script:RepoRoot
@@ -27,44 +83,47 @@ function Get-LsConfig {
         Templates       = Join-Path $script:ServerRoot 'templates'
         Lib             = Join-Path $script:ServerRoot 'lib'
         Downloads       = Join-Path $runtime 'downloads'
-        Logs            = Join-Path $runtime 'logs'
-        AceDir          = Join-Path $runtime 'ace'
-        AceExe          = Join-Path $runtime 'ace\ACE.Server.exe'
-        AceConfig       = Join-Path $runtime 'ace\Config.js'
-        AceLog4net      = Join-Path $runtime 'ace\log4net.config'
-        AceLog          = Join-Path $runtime 'logs\ACE_Log.txt'
+        Logs            = $logs
+        AceDir          = $aceDir
+        AceExe          = Join-Path $aceDir ('ACE.Server' + $script:Exe)
+        AceConfig       = Join-Path $aceDir 'Config.js'
+        AceLog4net      = Join-Path $aceDir 'log4net.config'
+        AceLog          = Join-Path $logs 'ACE_Log.txt'
+        # macOS/Linux: ACE's stdin is this FIFO (opened read-write), so stop-server can type console commands
+        # (Send-LsConsoleCommand) without Windows console injection. Unused on Windows.
+        AceStdinFifo    = Join-Path $runtime 'ace-stdin.fifo'
         AceModsDir      = Join-Path $runtime 'ace-mods'
-        AceBuildInfo    = Join-Path $runtime 'ace\lifestone-build.json'
-        AceSourceDir    = Join-Path $script:RepoRoot ($versions.ace.sourceDir -replace '/', '\')
-        MariaDbDir      = Join-Path $runtime 'mariadb'
-        MariaDbBin      = Join-Path $runtime 'mariadb\bin'
-        MariaDbd        = Join-Path $runtime 'mariadb\bin\mariadbd.exe'
-        MariaDbClient   = Join-Path $runtime 'mariadb\bin\mariadb.exe'
-        MariaDbAdmin    = Join-Path $runtime 'mariadb\bin\mariadb-admin.exe'
-        MariaDbInstall  = Join-Path $runtime 'mariadb\bin\mariadb-install-db.exe'
+        AceBuildInfo    = Join-Path $aceDir 'lifestone-build.json'
+        AceSourceDir    = Join-LsRel $script:RepoRoot $versions.ace.sourceDir
+        MariaDbDir      = $mdbDir
+        MariaDbBin      = $mdbBin
+        MariaDbd        = Join-Path $mdbBin ('mariadbd' + $script:Exe)
+        MariaDbClient   = Join-Path $mdbBin ('mariadb' + $script:Exe)
+        MariaDbAdmin    = Join-Path $mdbBin ('mariadb-admin' + $script:Exe)
+        MariaDbInstall  = Join-Path $mdbBin ('mariadb-install-db' + $script:Exe)
         DataDir         = Join-Path $runtime 'mariadb-data'
         TmpDir          = Join-Path $runtime 'mariadb-tmp'
         FilesDir        = Join-Path $runtime 'mariadb-files'
         MyIni           = Join-Path $runtime 'my.ini'
-        MariaDbErrLog   = Join-Path $runtime 'logs\mariadb.err'
+        MariaDbErrLog   = Join-Path $logs 'mariadb.err'
         Secrets         = Join-Path $runtime 'secrets.json'
         RootCnf         = Join-Path $runtime 'mariadb-root.cnf'
         AceCnf          = Join-Path $runtime 'mariadb-ace.cnf'
         PidsFile        = Join-Path $runtime 'pids.json'
         StateFile       = Join-Path $runtime 'setup-state.json'
-        DatDir          = Join-Path $script:RepoRoot ($versions.server.datFilesDirectory -replace '/', '\')
+        DatDir          = Join-LsRel $script:RepoRoot $versions.server.datFilesDirectory
         Host            = [string]$versions.network.host
         AcePort         = [int]$versions.network.acePort
         DbPort          = [int]$versions.network.mariadbPort
-        InjectorScript  = Join-Path $script:ServerRoot 'lib\send-console-command.ps1'
+        InjectorScript  = Join-Path (Join-Path $script:ServerRoot 'lib') 'send-console-command.ps1'
         # The Lifestone server mod (server\mod; m2-plan SM4): its source, where setup builds it (staging stays outside
         # ace-mods, because ACE loads every ace-mods subfolder that has a Meta.json) and where ACE loads it from.
         ModRoot         = Join-Path $script:ServerRoot 'mod'
         ModName         = 'Lifestone.ServerMod'
         ModBuildDir     = Join-Path $runtime 'mod-build'
-        ModInstallDir   = Join-Path $runtime 'ace-mods\Lifestone.ServerMod'
-        ModDll          = Join-Path $runtime 'ace-mods\Lifestone.ServerMod\Lifestone.ServerMod.dll'
-        ModMeta         = Join-Path $runtime 'ace-mods\Lifestone.ServerMod\Meta.json'
+        ModInstallDir   = $modInstall
+        ModDll          = Join-Path $modInstall 'Lifestone.ServerMod.dll'
+        ModMeta         = Join-Path $modInstall 'Meta.json'
         # Game accounts (secrets.json schema 2) and the sentinel Admin account (owner decision D11).
         PlayAccountName   = [string]$versions.server.playAccountName
         TestAccountName   = [string]$versions.server.testAccountName
@@ -101,6 +160,11 @@ function New-LsDirectory([string]$Path) {
 
 # Restrict a file we generated (secrets, configs with passwords) to the current user only.
 function Protect-LsFile([string]$Path) {
+    if (-not $IsWindows) {
+        & /bin/chmod 600 $Path
+        if ($LASTEXITCODE -ne 0) { throw "chmod 600 failed for $Path (exit $LASTEXITCODE)" }
+        return
+    }
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $out = & icacls.exe $Path /inheritance:r /grant:r "*${sid}:(F)" 2>&1
     if ($LASTEXITCODE -ne 0) { throw "icacls failed for ${Path}: $out" }
@@ -115,6 +179,7 @@ function Get-LsSha256([string]$Path) {
 $script:NoElevationChecked = @{}
 function Assert-LsNoElevation([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { throw "Executable not found: $Path" }
+    if (-not $IsWindows) { return }   # the manifest check reads a PE resource: Mach-O/ELF have none
     $full = [System.IO.Path]::GetFullPath($Path)
     if (-not $full.StartsWith($script:RepoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { return }
     if ($script:NoElevationChecked.ContainsKey($full)) { return }
@@ -244,15 +309,47 @@ public static class LifestoneNative
 
 # Start a detached background process: own window-less console (CREATE_NO_WINDOW), no inherited handles. It never
 # shares the caller's console (cannot steal keyboard input, is not hit by Ctrl+C in the caller's terminal) and does
-# not keep the caller's output pipes open.
+# not keep the caller's output pipes open. macOS/Linux: /bin/sh exec's the target (same PID) with stdout/stderr to
+# a log file; -StdInPath may name a FIFO, which sh opens read-write so console commands can be typed into it later
+# and the child's stdin never sees EOF.
 function Start-LsBackgroundProcess {
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
         [string[]]$Arguments = @(),
         [string]$WorkingDirectory,
-        [hashtable]$Environment = @{}
+        [hashtable]$Environment = @{},
+        [string]$StdInPath = '',
+        [string]$StdOutPath = ''
     )
     Assert-LsNoElevation $FilePath
+    $cwd = $WorkingDirectory
+    if (-not $cwd) { $cwd = Split-Path -Parent $FilePath }
+
+    if (-not $IsWindows) {
+        if (-not $StdOutPath) { $StdOutPath = Join-Path $cwd "$([IO.Path]::GetFileName($FilePath)).out" }
+        $in = '/dev/null'
+        if ($StdInPath) {
+            $in = $StdInPath
+            if (-not (Test-Path -LiteralPath $in)) {
+                $dir = Split-Path -Parent $in
+                if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+                $r = Invoke-LsTool -FilePath '/bin/sh' -Arguments @('-c', "mkfifo ""$in""") -AllowFailure -TimeoutSec 30
+                if ($r.ExitCode -ne 0) { throw "mkfifo $in failed: $($r.StdErr.Trim())" }
+            }
+        }
+        # exec 3<> fifo: opens the FIFO read-write (never blocks); the exec'd program keeps fd 3, so its stdin
+        # stays open even when every temporary writer closes. Same PID through both execs.
+        $shCmd = 'exec 3<> ' + (ConvertTo-LsArgumentString @($in)) +
+                 '; exec ' + (ConvertTo-LsArgumentString (@($FilePath) + @($Arguments))) +
+                 ' <&3 >> ' + (ConvertTo-LsArgumentString @($StdOutPath)) + ' 2>&1'
+        $psi = New-Object System.Diagnostics.ProcessStartInfo '/bin/sh'
+        $psi.ArgumentList.Add('-c'); $psi.ArgumentList.Add($shCmd)
+        $psi.UseShellExecute = $false
+        $psi.WorkingDirectory = $cwd
+        foreach ($k in $Environment.Keys) { $psi.Environment[$k] = [string]$Environment[$k] }
+        return [System.Diagnostics.Process]::Start($psi)
+    }
+
     if (-not ('LifestoneNative' -as [type])) { Add-Type -TypeDefinition $script:NativeSource -Language CSharp }
     $vars = @{}
     foreach ($e in [System.Environment]::GetEnvironmentVariables().GetEnumerator()) { $vars[[string]$e.Key] = [string]$e.Value }
@@ -261,8 +358,6 @@ function Start-LsBackgroundProcess {
     foreach ($k in ($vars.Keys | Sort-Object { $_.ToUpperInvariant() })) { [void]$sb.Append("$k=$($vars[$k])").Append([char]0) }
     [void]$sb.Append([char]0)
     $cmdLine = (ConvertTo-LsArgumentString @($FilePath)) + ' ' + (ConvertTo-LsArgumentString $Arguments)
-    $cwd = $WorkingDirectory
-    if (-not $cwd) { $cwd = Split-Path -Parent $FilePath }
     return [LifestoneNative]::StartDetached($FilePath, $cmdLine.TrimEnd(), $cwd, $sb.ToString())
 }
 
@@ -334,7 +429,7 @@ function Get-LsLiveProcess($Entry) {
     $p = Get-Process -Id ([int]$Entry.pid) -ErrorAction SilentlyContinue
     if (-not $p) { return $null }
     try {
-        if ($p.Path -and ($p.Path -ne $Entry.path)) { return $null }
+        if ($p.Path -and ((Resolve-LsPath $p.Path) -ne (Resolve-LsPath ([string]$Entry.path)))) { return $null }
         # PowerShell 7's ConvertFrom-Json already turns ISO strings into DateTime; 5.1 leaves a string.
         $recorded = $Entry.startTime
         if (-not ($recorded -is [DateTime])) {
@@ -347,13 +442,13 @@ function Get-LsLiveProcess($Entry) {
 
 # Any process running one of our runtime executables (covers a lost/stale pids.json).
 function Get-LsRuntimeProcesses($cfg) {
-    $paths = @($cfg.MariaDbd, (Join-Path $cfg.MariaDbBin 'mysqld.exe'), $cfg.AceExe)
+    $paths = @($cfg.MariaDbd, (Join-Path $cfg.MariaDbBin ('mysqld' + $script:Exe)), $cfg.AceExe) | ForEach-Object { Resolve-LsPath $_ }
     $result = @()
     foreach ($name in @('mariadbd', 'mysqld', 'ACE.Server')) {
         foreach ($p in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
             $pp = $null
             try { $pp = $p.Path } catch { }
-            if ($pp -and ($paths -contains $pp)) { $result += $p }
+            if ($pp -and ($paths -contains (Resolve-LsPath $pp))) { $result += $p }
         }
     }
     return $result
@@ -369,12 +464,51 @@ function Test-LsTcpPort([string]$TargetHost, [int]$Port, [int]$TimeoutMs = 500) 
     } catch { return $false } finally { $c.Close() }
 }
 
-# Listening sockets (any process) on a port, with their bind addresses.
-function Get-LsTcpListeners([int]$Port) {
-    return @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+# Listening sockets on a port, with their bind addresses and owning PIDs (any process). Windows: the CIM cmdlets;
+# macOS/Linux: lsof, as objects with the same LocalAddress/LocalPort/OwningProcess fields.
+function Get-LsLsofPath {
+    $cmd = Get-Command lsof -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    return '/usr/sbin/lsof'
 }
+
+function Get-LsNetEntries([string[]]$LsofArgs) {
+    $r = Invoke-LsTool -FilePath (Get-LsLsofPath) -Arguments ($LsofArgs + @('-Fpn')) -AllowFailure -TimeoutSec 30
+    $result = @()
+    $curPid = 0
+    foreach ($line in ($r.StdOut -split "`n")) {
+        if ($line -match '^p(\d+)$') { $curPid = [int]$Matches[1]; continue }
+        if ($line -match '^n(.+)$') {
+            $name = ($Matches[1] -split '->')[0]   # a connected UDP socket reads 'local->remote'
+            $addr = ''; $port = 0
+            if ($name -match '^(.*)\[(.+)\]:(\d+)$') { $addr = $Matches[2]; $port = [int]$Matches[3] }
+            elseif ($name -match '^(.*):(\d+)$') { $addr = $Matches[1]; $port = [int]$Matches[2] }
+            $result += [pscustomobject]@{ LocalAddress = $addr; LocalPort = $port; OwningProcess = $curPid }
+        }
+    }
+    return $result
+}
+
+function Get-LsTcpListeners([int]$Port) {
+    if ($IsWindows) { return @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) }
+    return @(Get-LsNetEntries @('-nP', "-iTCP:$Port", '-sTCP:LISTEN'))
+}
+
 function Get-LsUdpEndpoints([int[]]$Ports) {
-    return @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $Ports -contains $_.LocalPort })
+    if ($IsWindows) { return @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $Ports -contains $_.LocalPort }) }
+    $entries = @()
+    foreach ($p in $Ports) { $entries += @(Get-LsNetEntries @('-nP', "-iUDP:$p")) }
+    return @($entries)
+}
+
+function Get-LsProcessTcpListeners([int]$ProcId) {
+    if ($IsWindows) { return @(Get-NetTCPConnection -OwningProcess $ProcId -State Listen -ErrorAction SilentlyContinue) }
+    return @(Get-LsNetEntries @('-nP', '-a', "-p$ProcId", '-iTCP', '-sTCP:LISTEN'))
+}
+
+function Get-LsProcessUdpEndpoints([int]$ProcId) {
+    if ($IsWindows) { return @(Get-NetUDPEndpoint -OwningProcess $ProcId -ErrorAction SilentlyContinue) }
+    return @(Get-LsNetEntries @('-nP', '-a', "-p$ProcId", '-iUDP'))
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -462,13 +596,15 @@ function Stop-LsMariaDb {
 # ---------------------------------------------------------------------------------------------------------------
 
 function Get-LsDotnetRoot {
+    $dotnetName = 'dotnet' + $script:Exe
     $candidates = @()
     if ($env:DOTNET_ROOT) { $candidates += $env:DOTNET_ROOT }
     if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet') }
-    foreach ($c in $candidates) { if (Test-Path -LiteralPath (Join-Path $c 'dotnet.exe')) { return $c } }
-    $cmd = Get-Command dotnet.exe -ErrorAction SilentlyContinue
+    if (-not $IsWindows -and $HOME) { $candidates += (Join-Path $HOME '.dotnet') }
+    foreach ($c in $candidates) { if (Test-Path -LiteralPath (Join-Path $c $dotnetName)) { return $c } }
+    $cmd = Get-Command $dotnetName -ErrorAction SilentlyContinue
     if ($cmd) { return (Split-Path -Parent $cmd.Source) }
-    throw 'Could not locate a .NET installation (dotnet.exe). Set DOTNET_ROOT for this shell or install the .NET 10 runtime.'
+    throw "Could not locate a .NET installation ($dotnetName). Set DOTNET_ROOT for this shell or install the .NET 10 runtime."
 }
 
 function Assert-LsAceConfigLoopback($cfg) {
@@ -503,6 +639,16 @@ function Test-LsDatFiles($cfg) {
 }
 
 function Send-LsConsoleCommand($cfg, [int]$TargetPid, [string]$CommandLine) {
+    if (-not $IsWindows) {
+        # ACE's stdin is the FIFO start-server.ps1 opened read-write: a line written to it lands in ACE's console
+        # loop exactly as typed. The write end blocks if ACE is gone (no reader), so check the process first.
+        if (-not (Get-Process -Id $TargetPid -ErrorAction SilentlyContinue)) { throw "PID $TargetPid is not running; nothing to send '$CommandLine' to." }
+        $fifo = $cfg.AceStdinFifo
+        if (-not (Test-Path -LiteralPath $fifo)) { throw "ACE's stdin FIFO $fifo does not exist: ACE was not started by this checkout's start-server.ps1." }
+        $fs = [System.IO.File]::Open($fifo, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::Write)
+        try { $w = New-Object System.IO.StreamWriter($fs); $w.Write($CommandLine + "`n"); $w.Flush() } finally { $w.Dispose() }
+        return
+    }
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $r = Invoke-LsTool -FilePath $ps -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $cfg.InjectorScript, '-TargetPid', "$TargetPid", '-CommandLine', $CommandLine) -AllowFailure -TimeoutSec 120
     if ($r.ExitCode -ne 0) { throw "Console injection into PID $TargetPid failed (exit $($r.ExitCode)): $($r.StdErr.Trim()) $($r.StdOut.Trim())" }
@@ -517,9 +663,10 @@ function Send-LsConsoleCommand($cfg, [int]$TargetPid, [string]$CommandLine) {
 # ASP.NET development certificate in CurrentUser\My; DOTNET_SKIP_FIRST_TIME_EXPERIENCE does not stop either), and no
 # MSBuild node or server outliving the build. Callers also pass --disable-build-servers and -nodeReuse:false.
 function Get-LsDotnetEnvironment([string]$DotnetRoot) {
+    $pathSep = if ($IsWindows) { ';' } else { ':' }
     return @{
         DOTNET_ROOT                        = $DotnetRoot
-        PATH                               = "$DotnetRoot;$env:PATH"
+        PATH                               = "$DotnetRoot$pathSep$env:PATH"
         DOTNET_CLI_TELEMETRY_OPTOUT        = '1'
         DOTNET_NOLOGO                      = '1'
         DOTNET_SKIP_FIRST_TIME_EXPERIENCE  = '1'
@@ -548,7 +695,7 @@ $script:ModFiles = @('Lifestone.ServerMod.dll', 'Lifestone.ServerMod.pdb', 'Meta
 # separators (server/mod/Shared/ToolsWire.cs, src/Lifestone.Net/Sockets/LoopbackPolicy.cs). $ModRoot is a server\mod
 # folder: this checkout's, or another checkout's or worktree's (setup-server.ps1 -ModSource).
 function Get-LsServerModSourceFiles([string]$ModRoot) {
-    $root = [System.IO.Path]::GetFullPath($ModRoot).TrimEnd('\')
+    $root = [System.IO.Path]::GetFullPath($ModRoot).TrimEnd('\', '/')
     $repo = Split-Path -Parent (Split-Path -Parent $root)
     if (-not (Test-Path -LiteralPath (Join-Path $root 'Lifestone.ServerMod\Lifestone.ServerMod.csproj') -PathType Leaf)) {
         throw "$root is not a Lifestone server mod folder (no Lifestone.ServerMod\Lifestone.ServerMod.csproj)."
@@ -557,14 +704,14 @@ function Get-LsServerModSourceFiles([string]$ModRoot) {
     $fulls = New-Object System.Collections.Generic.List[string]
     foreach ($f in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)) {
         $relative = $f.FullName.Substring($root.Length + 1)
-        $inBuildOutput = @($relative -split '\\' | Where-Object { $_ -eq 'bin' -or $_ -eq 'obj' }).Count -gt 0
+        $inBuildOutput = @($relative -split '[\\/]' | Where-Object { $_ -eq 'bin' -or $_ -eq 'obj' }).Count -gt 0
         $kind = $f.Extension.ToLowerInvariant()
         if ($inBuildOutput -or -not ($f.Name -eq '.editorconfig' -or $script:ModKeyExtensions -contains $kind)) { continue }
         $paths.Add('server/mod/' + ($relative -replace '\\', '/'))
         $fulls.Add($f.FullName)
     }
     foreach ($linked in $script:ModLinkedFiles) {
-        $full = Join-Path $repo $linked
+        $full = Join-LsRel $repo $linked
         if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "The server mod compiles $linked by link, and $repo has no such file." }
         $paths.Add(($linked -replace '\\', '/'))
         $fulls.Add($full)
@@ -614,9 +761,9 @@ function Get-LsAceBuildStamp($cfg) {
 function Get-LsServerModOutputProblems([string]$Dir) {
     $problems = @()
     if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @("$Dir does not exist") }
-    $root = [System.IO.Path]::GetFullPath($Dir).TrimEnd('\')
+    $root = [System.IO.Path]::GetFullPath($Dir).TrimEnd('\', '/')
     $found = @(Get-ChildItem -LiteralPath $root -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
-    $forbidden = @($found | Where-Object { $_ -match '(^|\\)(ACE\.[^\\]*|[^\\]*Harmony[^\\]*|McMaster[^\\]*|log4net[^\\]*)\.dll$' })
+    $forbidden = @($found | Where-Object { $_ -match '(^|[\\/])(ACE\.[^\\/]*|[^\\/]*Harmony[^\\/]*|McMaster[^\\/]*|log4net[^\\/]*)\.dll$' })
     if ($forbidden.Count) { $problems += "it holds assemblies ACE must provide itself: $($forbidden -join ', ')" }
     $extra = @($found | Where-Object { $script:ModFiles -notcontains $_ -and $forbidden -notcontains $_ })
     $missing = @($script:ModFiles | Where-Object { $found -notcontains $_ })
@@ -650,17 +797,17 @@ function Invoke-LsServerModBuild {
         [Parameter(Mandatory = $true)][string]$AceCommit,
         [string]$BuildKey = 'none'
     )
-    $out = [System.IO.Path]::GetFullPath($OutDir).TrimEnd('\')
-    $buildDir = [System.IO.Path]::GetFullPath($Cfg.ModBuildDir).TrimEnd('\')
-    $cache = [System.IO.Path]::GetFullPath((Join-Path $Cfg.RepoRoot 'cache')).TrimEnd('\') + '\'
-    $inCache = ($out + '\').StartsWith($cache, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $out).StartsWith('server-mod', [StringComparison]::OrdinalIgnoreCase)
+    $out = [System.IO.Path]::GetFullPath($OutDir).TrimEnd('\', '/')
+    $buildDir = [System.IO.Path]::GetFullPath($Cfg.ModBuildDir).TrimEnd('\', '/')
+    $cache = [System.IO.Path]::GetFullPath((Join-Path $Cfg.RepoRoot 'cache')).TrimEnd('\', '/') + $script:DS
+    $inCache = ($out + $script:DS).StartsWith($cache, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $out).StartsWith('server-mod', [StringComparison]::OrdinalIgnoreCase)
     if (-not ($out -ieq $buildDir -or $inCache)) {
         throw "The mod build folder must be $buildDir or a folder inside $cache named server-mod* (got $out)."
     }
-    $project = Join-Path $ModRoot 'Lifestone.ServerMod\Lifestone.ServerMod.csproj'
+    $project = Join-Path (Join-Path $ModRoot 'Lifestone.ServerMod') 'Lifestone.ServerMod.csproj'
     if (-not (Test-Path -LiteralPath $project -PathType Leaf)) { throw "No mod project at $project." }
     $dotnetRoot = Get-LsDotnetRoot
-    $dotnet = Join-Path $dotnetRoot 'dotnet.exe'
+    $dotnet = Join-Path $dotnetRoot ('dotnet' + $script:Exe)
     $dotnetEnv = Get-LsDotnetEnvironment $dotnetRoot
     $obj = $out + '.obj'
     foreach ($dir in @($out, $obj)) { if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force } }
@@ -668,8 +815,8 @@ function Invoke-LsServerModBuild {
     $sdk = (Invoke-LsTool -FilePath $dotnet -Arguments @('--version') -Environment $dotnetEnv).StdOut.Trim()
     $arguments = @(
         'build', $project, '-c', 'Release', '-o', $out,
-        '--disable-build-servers', '-nodeReuse:false', '-p:UseSharedCompilation=false', "-p:BaseIntermediateOutputPath=$obj\",
-        "-p:AceDir=$([System.IO.Path]::GetFullPath($AceDir).TrimEnd('\'))", "-p:AceServerDllSha256=$AceServerDllSha256",
+        '--disable-build-servers', '-nodeReuse:false', '-p:UseSharedCompilation=false', "-p:BaseIntermediateOutputPath=$obj$($script:DS)",
+        "-p:AceDir=$([System.IO.Path]::GetFullPath($AceDir).TrimEnd('\', '/'))", "-p:AceServerDllSha256=$AceServerDllSha256",
         "-p:AceCommit=$AceCommit", "-p:LifestoneModBuildKey=$BuildKey"
     )
     $build = Invoke-LsTool -FilePath $dotnet -Arguments $arguments -Environment $dotnetEnv -WorkingDirectory $Cfg.RepoRoot -TimeoutSec 900 -AllowFailure
@@ -690,9 +837,9 @@ function Install-LsServerMod {
     param([Parameter(Mandatory = $true)]$Cfg, [Parameter(Mandatory = $true)][string]$FromDir)
     $problems = @(Get-LsServerModOutputProblems $FromDir)
     if ($problems.Count) { throw "Refusing to install the server mod from ${FromDir}: $($problems -join '; ')." }
-    $mods = [System.IO.Path]::GetFullPath($Cfg.AceModsDir).TrimEnd('\') + '\'
-    $dest = [System.IO.Path]::GetFullPath($Cfg.ModInstallDir).TrimEnd('\')
-    if (-not ($dest + '\').StartsWith($mods, [StringComparison]::OrdinalIgnoreCase) -or ($dest + '\') -eq $mods) {
+    $mods = [System.IO.Path]::GetFullPath($Cfg.AceModsDir).TrimEnd('\', '/') + $script:DS
+    $dest = [System.IO.Path]::GetFullPath($Cfg.ModInstallDir).TrimEnd('\', '/')
+    if (-not ($dest + $script:DS).StartsWith($mods, [StringComparison]::OrdinalIgnoreCase) -or ($dest + $script:DS) -eq $mods) {
         throw "The mod install folder $dest must be a folder inside $mods."
     }
     if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
@@ -720,7 +867,7 @@ function Invoke-LsServerModSetup {
     $aceSha = ([string]$stamp.aceServerDllSha256).ToLowerInvariant()
     $actual = Get-LsSha256 (Join-Path $Cfg.AceDir 'ACE.Server.dll')
     if ($actual -ne $aceSha) { throw "$($Cfg.AceDir)\ACE.Server.dll has SHA-256 $actual, but lifestone-build.json says $aceSha. Rebuild ACE with server\setup-server.ps1 -RebuildAce." }
-    $root = [System.IO.Path]::GetFullPath($ModRoot).TrimEnd('\')
+    $root = [System.IO.Path]::GetFullPath($ModRoot).TrimEnd('\', '/')
     $key = Get-LsServerModBuildKey -ModRoot $root -AceServerDllSha256 $aceSha
     Write-LsInfo "Build key $key (server mod sources in $root + ACE.Server.dll $($aceSha.Substring(0, 12)))"
     $installedSha = $null
@@ -739,7 +886,7 @@ function Invoke-LsServerModSetup {
     $State.modDllSha256 = $sha
     $State.modVersion = $build.Version
     $State.modBuiltUtc = (Get-Date).ToUniversalTime().ToString('o')
-    $default = [System.IO.Path]::GetFullPath($Cfg.ModRoot).TrimEnd('\')
+    $default = [System.IO.Path]::GetFullPath($Cfg.ModRoot).TrimEnd('\', '/')
     if ($root -ieq $default) { [void]$State.Remove('modSource') } else { $State.modSource = $root }
     return [pscustomobject]@{ Built = $true; Key = $key; DllSha256 = $sha; Version = $build.Version }
 }
