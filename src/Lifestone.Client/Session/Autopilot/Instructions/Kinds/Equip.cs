@@ -47,12 +47,39 @@ public sealed class Equip : IErrandKind, IErrandWarnings
         }
 
         var word = guid is not null && InstructionKinds.GuidArg(guid) is { } g ? string.Create(CultureInfo.InvariantCulture, $"0x{g:X8}") : guid ?? Buy.Word(item, "wcid");
-        string[] words = InstructionKinds.Text(item, "pin") == "yes" ? [word, PinWord] : [word];
+        var pin = InstructionKinds.Text(item, "pin") == "yes";
+        var (until, fault) = UntilOf(item);
+        if (fault is not null || (!until.Forever && !pin))
+        {
+            return new InstructionBind(null, fault is null ? "bad-args" : PinAsk.BadUntil, fault ?? "until_level and until_hours are a pin's lifetime: they take pin=yes");
+        }
+
+        string[] words = pin ? [word, PinWord, .. until.LineWords] : [word];
         return LineRefusal(words) ?? InstructionKinds.Line("equip " + string.Join(' ', words));
     }
 
+    /// <summary>A pin's lifetime as an equip item names it (<c>until_level</c>, <c>until_hours</c>), forever when neither, or the fault in words.</summary>
+    private static (PinAsk Ask, string? Fault) UntilOf(JsonElement item)
+    {
+        var hasLevel = item.TryGetProperty("until_level", out var level) && level.ValueKind != JsonValueKind.Null;
+        var hasHours = item.TryGetProperty("until_hours", out var hours) && hours.ValueKind != JsonValueKind.Null;
+        if (hasLevel && (level.ValueKind != JsonValueKind.Number || !level.TryGetInt32(out _)))
+        {
+            return (default, "until_level must be a whole number");
+        }
+
+        if (hasHours && hours.ValueKind != JsonValueKind.Number)
+        {
+            return (default, "until_hours must be a number");
+        }
+
+        var ask = new PinAsk(hasLevel ? level.GetInt32() : null, hasHours ? hours.GetDouble() : null);
+        return ask.Fault() is { } fault ? (default, fault) : (ask, null);
+    }
+
     /// <summary>
-    /// The equip row's check over a chat line's arguments (one guid or weenie class id, a guid with <c>pin</c> after it; <c>best</c> and a weenie with <c>pin</c> are not built), or null. Whether it is held is live: the take's.
+    /// The equip row's check over a chat line's arguments (one guid or weenie class id, a guid with <c>pin</c> after it and a lifetime after that, <c>until level N</c> or <c>for N h</c>; <c>best</c> and a weenie with <c>pin</c> are
+    /// not built), or null. Whether it is held is live: the take's; whether the level is above hers is read when the pin is claimed.
     /// </summary>
     /// <param name="args">The words after the command.</param>
     public static InstructionBind? LineRefusal(IReadOnlyList<string> args)
@@ -63,14 +90,19 @@ public sealed class Equip : IErrandKind, IErrandWarnings
             return new InstructionBind(null, "not-built", "TODO(m7-instr-equip-best): the best held piece is the gear pass's to choose; name a held guid or a weenie class id; nothing was done");
         }
 
-        if (args is [var named, var pin] && string.Equals(pin, PinWord, StringComparison.OrdinalIgnoreCase) && InstructionKinds.GuidArg(named) is null && InstructionKinds.WcidArg(named) is not null)
+        if (args is [var named, var pin, ..] && string.Equals(pin, PinWord, StringComparison.OrdinalIgnoreCase) && InstructionKinds.GuidArg(named) is null && InstructionKinds.WcidArg(named) is not null)
         {
             return new InstructionBind(null, "not-built", "TODO(m7-instr-pin-wcid): a weenie names no one copy, and which copy is worn is known only at the step; pin a held guid; nothing was done");
         }
 
+        if (args is [var g, var p, ..] && string.Equals(p, PinWord, StringComparison.OrdinalIgnoreCase) && InstructionKinds.GuidArg(g) is not null && PinAsk.Read(Tail(args)).Fault is { } fault)
+        {
+            return new InstructionBind(null, PinAsk.BadUntil, fault + "; nothing was done");
+        }
+
         return (args is [var one] && (InstructionKinds.GuidArg(one) is not null || InstructionKinds.WcidArg(one) is not null)) || PinOf(args) is not null
             ? null
-            : InstructionKinds.Bad("equip takes one held item: its guid (0x80001234) or its weenie class id; a guid may be followed by pin");
+            : InstructionKinds.Bad("equip takes one held item: its guid (0x80001234) or its weenie class id; a guid may be followed by pin, and pin by until level N or for N h");
     }
 
     /// <summary>
@@ -81,8 +113,19 @@ public sealed class Equip : IErrandKind, IErrandWarnings
     public static uint? PinOf(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        return args is [var guid, var word] && string.Equals(word, PinWord, StringComparison.OrdinalIgnoreCase) ? InstructionKinds.GuidArg(guid) : null;
+        return args is [var guid, var word, ..] && string.Equals(word, PinWord, StringComparison.OrdinalIgnoreCase) && PinAsk.Read(Tail(args)).Fault is null ? InstructionKinds.GuidArg(guid) : null;
     }
+
+    /// <summary>The lifetime an equip line's pin asks (<c>equip 0x&lt;guid&gt; pin until level 60</c>, <c>... pin for 6 h</c>); forever for a pin with none, and for every other line.</summary>
+    /// <param name="args">The words after the command.</param>
+    public static PinAsk PinUntilOf(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        return PinOf(args) is not null ? PinAsk.Read(Tail(args)).Ask : default;
+    }
+
+    /// <summary>The words after an equip line's guid and <c>pin</c>.</summary>
+    private static string[] Tail(IReadOnlyList<string> args) => [.. args.Skip(2)];
 
     /// <inheritdoc />
     public ErrandRefusal? Before(OrderTurn turn, ErrandItem item) => Judge(turn, item).Refusal;

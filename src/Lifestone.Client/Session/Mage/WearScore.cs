@@ -133,6 +133,44 @@ public sealed record WearTerms(LadderWearScore Weights, CasterTerms Caster, int 
         string.Create(CultureInfo.InvariantCulture, $"weights {Weights}; target Magic Defense {TargetMagicDefence}; hitter {(Hitter is { } h ? $"{h.Name} (hit {h.Hit})" : "none")}; lines {Lines}; capacity {Capacity?.ToString(CultureInfo.InvariantCulture) ?? "unread"}, carried {Carried?.ToString(CultureInfo.InvariantCulture) ?? "unread"} (load line {LoadLinePercent}%), kept burden {KeptBurden?.ToString(CultureInfo.InvariantCulture) ?? "unread"}, jumps {(Jumps ? "yes" : "no")}; {Source}");
 }
 
+/// <summary>The pick's verdict on a whole armour set put on at once (<see cref="WearScore.JudgeSet"/>).</summary>
+/// <param name="Better">True when the set beats what it takes off.</param>
+/// <param name="Gain">The worn set's score with it on, less the score now, in percent of the hour.</param>
+/// <param name="Displaced">The worn pieces it takes off.</param>
+/// <param name="Why">The decision's reason with the numbers.</param>
+public sealed record ArmourSetPick(bool Better, double Gain, IReadOnlyList<WornPiece> Displaced, string Why)
+{
+    /// <summary>The great cantrips lit on her with the set on: the tier of each family of the judge's priority in its order, then the sum of the rest's tiers (empty when the set was refused before the terms).</summary>
+    public IReadOnlyList<int> Great { get; init; } = [];
+
+    /// <summary>The core cantrips' part of the gain, in percent of the hour.</summary>
+    public double Cantrips { get; init; }
+
+    /// <summary>
+    /// Orders two sets as the wear pick orders a swap: the one the judge calls better first; then the great cantrips lit, family by family down the judge's priority, then the rest; then the core cantrips; then the gain.
+    /// </summary>
+    /// <param name="other">The other set's verdict.</param>
+    public int CompareTo(ArmourSetPick other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if (Better != other.Better)
+        {
+            return Better ? 1 : -1;
+        }
+
+        for (var i = 0; i < Math.Max(Great.Count, other.Great.Count); i++)
+        {
+            var (a, b) = (i < Great.Count ? Great[i] : 0, i < other.Great.Count ? other.Great[i] : 0);
+            if (a != b)
+            {
+                return a.CompareTo(b);
+            }
+        }
+
+        return Math.Abs(Cantrips - other.Cantrips) > 1e-6 ? Cantrips.CompareTo(other.Cantrips) : Gain.CompareTo(other.Gain);
+    }
+}
+
 /// <summary>The pick's verdict on one piece: what to do, the pieces it displaces, the gain and its parts, and the two sides' own numbers for the log.</summary>
 /// <param name="Kind">Wear (a free slot), Replace (displaces <see cref="Displaced"/>), Review (kept for the next visit) or None.</param>
 /// <param name="Candidate">The piece.</param>
@@ -204,6 +242,21 @@ public static class WearScore
     /// <param name="context">Her numbers and the ground (<see cref="SelfEquipJudge.Context(IGearSkills)"/>).</param>
     /// <param name="terms">The pick's terms.</param>
     public static WearPick Judge(GearCandidate candidate, IReadOnlyList<WornPiece> worn, GearContext context, WearTerms terms)
+    {
+        var pick = JudgeOne(candidate, worn, context, terms);
+
+        // the owner's armour rule (docs/autopilot-rules.md, "Gear and supplies"): her robe comes off only for a whole set (Quartermaster.ArmourSetRule), never for one piece that would leave a part it covers bare; the
+        // cantrips-first and gain branches below the great-cantrip guard would take it off. Such a piece is kept for the review, so it is saved for a set
+        if (pick.Kind is SelfEquipKind.Wear or SelfEquipKind.Replace && pick.Displaced.FirstOrDefault(d => (d.ItemType & SelfEquipJudge.CasterType) == 0 && (GearCoverage.OfWorn(d.Coverage, d.Location) & Quartermaster.ArmourSetRule.RobeCoverage) == Quartermaster.ArmourSetRule.RobeCoverage) is { } robe
+            && ArmourLost(worn, [.. worn.Where(w => !pick.Displaced.Contains(w)), new WornPiece(candidate.Guid, candidate.Name, candidate.ItemType, pick.Location, candidate.Coverage, candidate.Appraisal)]) is { } bare)
+        {
+            return pick with { Kind = SelfEquipKind.Review, Why = string.Create(CultureInfo.InvariantCulture, $"kept for a whole set: '{robe.Name}' comes off only for a full set of cantrip armour, and this piece alone would leave her body unarmoured where it covers 0x{bare:X} now (the pick alone: {pick.Why})") };
+        }
+
+        return pick;
+    }
+
+    private static WearPick JudgeOne(GearCandidate candidate, IReadOnlyList<WornPiece> worn, GearContext context, WearTerms terms)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(worn);
@@ -293,7 +346,7 @@ public static class WearScore
             }
 
             var lifted = SelfEquipJudge.WithLore(context.Skills, lore, difficulty);
-            if (SpellsOff(a, lifted) is not null || Judge(candidate, worn, context with { Skills = lifted }, terms) is not { Kind: SelfEquipKind.Wear or SelfEquipKind.Replace } at)
+            if (SpellsOff(a, lifted) is not null || JudgeOne(candidate, worn, context with { Skills = lifted }, terms) is not { Kind: SelfEquipKind.Wear or SelfEquipKind.Replace } at)
             {
                 return null;
             }
@@ -372,6 +425,87 @@ public static class WearScore
         }
 
         return Pick(SelfEquipKind.None, string.Create(CultureInfo.InvariantCulture, $"no gain over the margin {margin:0.##}{(spellsOff is null ? string.Empty : "; its spells would stay off (" + spellsOff + "): no credit for them")}"));
+    }
+
+    /// <summary>
+    /// A whole set of armour pieces put on at once in place of every worn piece whose coverage it overlaps (the robe), judged by the same terms and in the same order as <see cref="Judge"/>: a pinned or unread worn piece
+    /// refuses, then a wield requirement unmet, the load's stop and a part left unarmoured; then the great cantrips, the core cantrips, and the gain over the swap margin (docs/session.md section 65).
+    /// </summary>
+    /// <param name="set">The pieces, each with its appraisal.</param>
+    /// <param name="worn">The pieces worn now.</param>
+    /// <param name="context">Her numbers and the ground.</param>
+    /// <param name="terms">The pick's terms.</param>
+    public static ArmourSetPick JudgeSet(IReadOnlyList<GearCandidate> set, IReadOnlyList<WornPiece> worn, GearContext context, WearTerms terms)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(worn);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(terms);
+        var c = CultureInfo.InvariantCulture;
+        // a worn piece of the set stays on; every other worn piece whose ClothingPriority the set overlaps comes off (ACE refuses a clothing piece over one it overlaps: Creature.GetEquippedClothingArmor,
+        // Creature_Equipment.cs:86-89 @95ef426d)
+        var mine = set.Select(p => p.Guid).ToHashSet();
+        var coverage = set.Aggregate(0u, (m, p) => m | p.Coverage);
+        var displaced = worn.Where(w => !mine.Contains(w.Guid) && (w.ItemType & SelfEquipJudge.CasterType) == 0 && (GearCoverage.OfWorn(w.Coverage, w.Location) & coverage) != 0).ToList();
+        ArmourSetPick No(string why) => new(false, 0, displaced, why);
+        if (set.Count == 0)
+        {
+            return No("no piece");
+        }
+
+        if (set.FirstOrDefault(p => p.Appraisal is not { IsNotFound: false }) is { } blind)
+        {
+            return No(string.Create(c, $"'{blind.Name}' 0x{blind.Guid:X8} is not appraised: no set is put on on a guess"));
+        }
+
+        if (worn.FirstOrDefault(w => w.Appraisal is not { IsNotFound: false } && (w.ItemType & SelfEquipJudge.CasterType) == 0) is { } unread)
+        {
+            return No(string.Create(c, $"the worn '{unread.Name}' 0x{unread.Guid:X8} is not appraised: the worn set is not read whole"));
+        }
+
+        if (displaced.FirstOrDefault(d => context.IsPinned(d.Guid)) is { } pinned)
+        {
+            return No(SelfEquipJudge.PinnedLine("worn", pinned.Name, pinned.Guid, null, "never taken off"));
+        }
+
+        if (set.Select(p => (p, Unmet: SelfEquipJudge.WieldUnmet(p.Appraisal!, context.Skills))).FirstOrDefault(x => x.Unmet is not null) is { p: { } unwieldable } blocked)
+        {
+            return No(string.Create(c, $"'{unwieldable.Name}' 0x{unwieldable.Guid:X8} cannot be worn: {blocked.Unmet}"));
+        }
+
+        var wornGuids = worn.Select(w => w.Guid).ToHashSet();
+        var after = worn.Where(w => !displaced.Contains(w)).Concat(set.Where(p => !wornGuids.Contains(p.Guid)).Select(p => new WornPiece(p.Guid, p.Name, p.ItemType, p.ValidLocations, p.Coverage, p.Appraisal))).ToList();
+        var parts = Delta(worn, after, context, terms, out var cantripNames);
+        var gain = parts.Sum(p => p.Name == "load" ? 0 : p.Value);
+        var numbers = string.Create(c, $"gain {gain:0.###}% of the hour = {string.Join(", ", parts)}{(cantripNames.Count == 0 ? string.Empty : " (" + string.Join(", ", cantripNames) + ")")}; the set {string.Join(" + ", set.Select(p => $"'{p.Name}' 0x{p.Guid:X8}"))} against {(displaced.Count == 0 ? "nothing worn" : string.Join(" + ", displaced.Select(d => $"'{d.Name}' 0x{d.Guid:X8}")))}");
+        var lit = GreatLit(after, context);
+        IReadOnlyList<int> greatKey = [.. GreatPriority.Select(f => lit.GetValueOrDefault(f)), lit.Where(x => !GreatPriority.Contains(x.Key, StringComparer.OrdinalIgnoreCase)).Sum(x => x.Value)];
+        var cantripTotal = CantripTotal(parts);
+        ArmourSetPick Verdict(bool better, string why) => new(better, gain, displaced, why + ": " + numbers) { Great = greatKey, Cantrips = cantripTotal };
+        if (parts.FirstOrDefault(p => p.Name == "load") is { Value: < 0, Note: { } stop })
+        {
+            return Verdict(false, "refused by the load: " + stop);
+        }
+
+        if (ArmourLost(worn, after) is { } bare)
+        {
+            return Verdict(false, string.Create(c, $"it would leave her body unarmoured where it covers 0x{bare:X} now"));
+        }
+
+        var (great, greatWhy) = GreatCompare(worn, after, context);
+        if (great != 0)
+        {
+            return Verdict(great > 0, $"great cantrips first ({GreatPriorityText}): {greatWhy}");
+        }
+
+        var cantripGain = cantripTotal;
+        if (Math.Abs(cantripGain) > Eps)
+        {
+            return Verdict(cantripGain > 0, string.Create(c, $"cantrips first: it {(cantripGain > 0 ? "raises" : "would lower")} her core cantrips by {Math.Abs(cantripGain):0.###}% of the hour"));
+        }
+
+        var margin = terms.Weights.SwapMargin;
+        return gain > margin + Eps ? Verdict(true, string.Create(c, $"beats what it displaces by more than the swap margin {margin:0.##}")) : Verdict(false, string.Create(c, $"no gain over the margin {margin:0.##}"));
     }
 
     /// <summary>

@@ -43,6 +43,7 @@ public sealed class SessionContractTests
         nameof(GuardianOpened), nameof(GuardianProfileChanged), nameof(GuardianClosed), nameof(HouseInfoChanged), nameof(HouseRestrictionsChanged), nameof(AvailableHousesReceived), // M6 villa (HouseState.cs)
         nameof(ChatRoomsChanged), nameof(SquelchesChanged), nameof(TurbineChatAnswered), // S05 chat-commands (ChatEvents.cs)
         nameof(FellowshipChanged), nameof(FriendsChanged), // the fellowship and friends tabs (FellowshipState.cs)
+        nameof(SpellCastSent), nameof(SpellFizzled), // the stats record's casts and fizzles (MagicEvents.cs)
         nameof(SpellBarCast), nameof(ShortcutUsed), // M6 15: the automation's cast, by the spell bar it is cast from (MagicEvents.cs), and its drink, by the shortcut slot (ShortcutBar.cs)
         nameof(ContractsChanged), // quest page e1: the player's contract table (ContractTrackers.cs)
         nameof(CharacterTitlesChanged), // retail-gap S15: the player's character titles (CharacterTitles.cs)

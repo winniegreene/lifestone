@@ -1156,6 +1156,7 @@ public sealed partial class CommandRunner
         }
 
         StrikeDiscards();
+        SaveExpiredPins();
         TickBook();
     }
 

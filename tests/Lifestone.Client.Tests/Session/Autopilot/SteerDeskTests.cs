@@ -97,13 +97,14 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
     public void An_id_cannot_name_a_path_or_a_device(string id, bool ok) => Assert.Equal(ok, SteerOrder.IsId(id));
 
     [Fact]
-    public void The_contract_names_33_kinds_in_four_classes_and_this_build_answers_the_probes_the_controls_the_command_orders_and_the_instructions()
+    public void The_contract_names_34_kinds_in_four_classes_and_this_build_answers_the_probes_the_controls_the_command_orders_and_the_instructions()
     {
         // M7 slice S3: instruct and queue_edit are jobs and policy a policy, never controls (the desk sends a control to its control branch, whose last arm leaves the game).
         // The owner's ruling of 2026-11-22 added exit, the owner's way out: one more kind (32 to 33), a job (10 to 11), built and a command order (taken in a watched run with the orders switch), never a control.
-        Assert.Equal(33, SteerKinds.All.Count);
-        Assert.Equal((3, 6, 13, 11), (Count(SteerClass.Probe), Count(SteerClass.Control), Count(SteerClass.Policy), Count(SteerClass.Job)));
-        Assert.Equal(["cancel", "capture", "command", "exit", "instruct", "leave", "ping", "policy", "queue_edit", "resume", "run_quest", "sheet", "start", "stop_here", "stop_home", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsBuilt).Order(StringComparer.Ordinal));
+        // The gear page's doll picture added doll_render, a probe (33 to 34, probes 3 to 4).
+        Assert.Equal(34, SteerKinds.All.Count);
+        Assert.Equal((4, 6, 13, 11), (Count(SteerClass.Probe), Count(SteerClass.Control), Count(SteerClass.Policy), Count(SteerClass.Job)));
+        Assert.Equal(["cancel", "capture", "command", "doll_render", "exit", "instruct", "leave", "ping", "policy", "queue_edit", "resume", "run_quest", "sheet", "start", "stop_here", "stop_home", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsBuilt).Order(StringComparer.Ordinal));
         Assert.Equal(["command", "exit", "instruct", "policy", "queue_edit", "run_quest", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsCommand).Order(StringComparer.Ordinal));
         Assert.Equal((SteerClass.Job, SteerClass.Job, SteerClass.Policy, SteerClass.Job), (SteerKinds.All[SteerKinds.Instruct], SteerKinds.All[SteerKinds.QueueEdit], SteerKinds.All[SteerKinds.Policy], SteerKinds.All[SteerKinds.Exit]));
 
@@ -413,7 +414,10 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
         /// The dial's host: a climb over the scripted world, with its ladder job, its rung moves and its own frame, and its run's end offered to the runner first as the play host wires it. Null: the den's dial. With a climb,
         /// <paramref name="trophies"/> is the climb's own.
         /// </param>
-        public DeskRig(ITestOutputHelper output, Action<string>? press = null, string? overlayText = null, Action? withdraw = null, bool observeOnly = false, ISteerCamera? camera = null, bool orders = false, long boot = 0, bool deskRunner = true, IReadOnlyList<Quest>? trophies = null, Action<AutopilotRig.ApWorld>? setUp = null, FakeDisk? disk = null, DateTimeOffset? start = null, CommandRunner? runner = null, DeskHandover? handover = null, IReadOnlySet<string>? keep = null, OrderBookBinding? book = null, Func<ITestOutputHelper, AutopilotMoveOnLoopTests.Climb>? host = null)
+        /// <param name="stats">The stats record handed to the first desk, as the host hands its own; null: none.</param>
+        /// <param name="doll">The host's off-screen figure for <c>doll_render</c>; null: none.</param>
+        /// <param name="dollUi">The game's paper doll and examination window the desk reads; null: none.</param>
+        public DeskRig(ITestOutputHelper output, Action<string>? press = null, string? overlayText = null, Action? withdraw = null, bool observeOnly = false, ISteerCamera? camera = null, bool orders = false, long boot = 0, bool deskRunner = true, IReadOnlyList<Quest>? trophies = null, Action<AutopilotRig.ApWorld>? setUp = null, FakeDisk? disk = null, DateTimeOffset? start = null, CommandRunner? runner = null, DeskHandover? handover = null, IReadOnlySet<string>? keep = null, OrderBookBinding? book = null, Func<ITestOutputHelper, AutopilotMoveOnLoopTests.Climb>? host = null, StatsRecord? stats = null, ISteerDoll? doll = null, ISteerDollUi? dollUi = null)
         {
             Climb = host?.Invoke(output);
             World = Climb?.World ?? new AutopilotRig.ApWorld(AutopilotRig.Den, output);
@@ -438,7 +442,7 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
             Started = start ?? View.Clock.Time.GetUtcNow().AddMinutes(-5);
             Orders = runner ?? new CommandRunner(CommandRegistry.Default, new DialCommandTarget(Logic, () => View, person => { Logic.Toggle(View, person ? null : "steer"); return "pressed"; }, via => Logic.StopHere(View, via)), World.Trip.Context().Log, book);
             Spool = new SteerSpool(Disk, Started, keep ?? (book is null ? null : Orders.BookDeskIds));
-            _makeDesk = (spool, handed) => new OrderDesk(spool, "run-1", "test-build", 300, () => Timers, World.Trip.Context().Log, press ?? (startedBy => Logic.Toggle(View, startedBy)), overlayText, withdraw, observeOnly, camera, deskRunner ? Orders : null, orders, boot, handed);
+            _makeDesk = (spool, handed) => new OrderDesk(spool, "run-1", "test-build", 300, () => Timers, World.Trip.Context().Log, press ?? (startedBy => Logic.Toggle(View, startedBy)), overlayText, withdraw, observeOnly, camera, deskRunner ? Orders : null, orders, boot, handed, stats, doll, dollUi);
             Desk = _makeDesk(Spool, handover ?? (book is null ? null : DeskHandover.FromEntries(Orders.BookDeskEntries)));
             View.State.Self.Guid = Self;
             if (Climb is not null)
@@ -561,7 +565,7 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
     {
         var rig = new DeskRig(output);
         Assert.True(rig.View.State.Self.Qualities.IsKnown);
-        foreach (var section in SteerPicture.Sections)
+        foreach (var section in SteerPicture.Sections) // examine, which needs an item, is not among them: SteerDeskTests.Examine.cs
         {
             rig.Drop("s-" + section, "sheet", $"\"section\":\"{section}\"");
             rig.Turn();
@@ -1542,6 +1546,11 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
         Assert.Contains("steer_dir=off", Parse().ToString(), StringComparison.Ordinal);
         Assert.StartsWith("--autopilot-steer-dir:", Assert.Single(Parse("--autopilot-steer-dir=").Errors), StringComparison.Ordinal);
         Assert.Equal("DIR", Assert.Single(OptionCatalog.Autopilot().Options, x => x.Name == "--autopilot-steer-dir").Value);
+
+        Assert.Equal("cache/avatar/stats-x", Parse("--autopilot-steer-dir=cache/avatar/run-1", "--autopilot-stats-dir=cache/avatar/stats-x").StatsDirectory);
+        Assert.Null(o.StatsDirectory); // the default: stats beside the run folder (StatsRecord.DefaultRoot)
+        Assert.StartsWith("--autopilot-stats-dir:", Assert.Single(Parse("--autopilot-stats-dir=").Errors), StringComparison.Ordinal);
+        Assert.Equal("DIR", Assert.Single(OptionCatalog.Autopilot().Options, x => x.Name == "--autopilot-stats-dir").Value);
     }
 
     [Fact]

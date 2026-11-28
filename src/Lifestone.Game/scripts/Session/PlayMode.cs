@@ -1153,6 +1153,8 @@ public sealed partial class PlayMode : Node, IPlayWorld
             _host.Session.Actions.UseShots(new Lifestone.Client.Session.Casting.PhysicsShotCheck(() => _rig?.Physics, shotDats)); // M6 8 L: both fights check the shot on the player's own physics world before a bolt is paid for
         }
 
+        _host.Session.Actions.UseHands(() => _rig?.Controller.Walker.Physics.MotionPlayer?.Sequence); // a program's cast waits on her drawn body's own links (docs/session.md section 214)
+
         rig.Controller.TargetMode = _ui?.Manager.TargetMode; // M5 7 S6: the toolbar's Examine with nothing selected asks for the object the next click names
         if (_ui?.Manager is { } uiManager && _picking is { } hoverPicking)
         {

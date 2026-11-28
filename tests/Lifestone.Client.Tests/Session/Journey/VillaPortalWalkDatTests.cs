@@ -86,6 +86,30 @@ public sealed class VillaPortalWalkDatTests(DatSetFixture fixture, ITestOutputHe
         Assert.True(touches.Count == 0, $"wall touches by the gate: {string.Join(" ", touches.Select(t => t.Point))}");
     }
 
+    /// <summary>
+    /// The same walk with the pilot at the doors (<see cref="NavRunnerOptions.PilotDoors"/>, the game's default): each arrives through the gate's cell with no wall
+    /// touched within 2 m of the gate, and the pilot plays steps of it (before, it left the whole route to the doorway rules).
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(158, false)]
+    [InlineData(158, true)]
+    [InlineData(186, false)]
+    [InlineData(186, true)]
+    [InlineData(StandingRun.CapSkill, false)]
+    [InlineData(StandingRun.CapSkill, true)]
+    public void With_the_pilot_at_the_doors_the_recall_spot_reaches_the_house_portal(int runSkill, bool gateOpen)
+    {
+        var leg = Walk($"villa-1423-run{runSkill}-{(gateOpen ? "open" : "shut")}-pilot-doors", runSkill, gateOpen, pilotDoors: true);
+
+        Assert.True(leg.Runner.State == NavRunState.Arrived, leg.Runner.FailureReason);
+        Assert.Contains(GateCell, leg.Visited);
+        Assert.Equal(PortalCell, leg.At.CellId);
+        Assert.True(leg.Runner.PilotFrames > 0, "the pilot played no step of the walk");
+        var gate = new Vector2(Doors[0].At.X, Doors[0].At.Y);
+        var touches = leg.Log.Where(l => l.Contains("the body touched a wall", StringComparison.Ordinal)).Select(TouchAt).Where(t => t.Cell >> 16 == GateCell >> 16 && Vector2.Distance(t.Point, gate) <= 2f).ToList();
+        Assert.True(touches.Count == 0, $"wall touches by the gate: {string.Join(" ", touches.Select(t => t.Point))}");
+    }
+
     /// <summary>The cell and the point of a touch line's <c>at="0x... [x y z] ..."</c> field.</summary>
     private static (uint Cell, Vector2 Point) TouchAt(string line)
     {
@@ -101,7 +125,7 @@ public sealed class VillaPortalWalkDatTests(DatSetFixture fixture, ITestOutputHe
     /// The leg over the whole chain: the four doors in the server-object host (the gate Ethereal when <paramref name="gateOpen"/>, the others shut), the walker at <paramref name="runSkill"/> on the recall spot, the
     /// leg planner's seek to within the portal's 2 m, and the runner with a door feed whose Use opens a door 0.6 s later (<see cref="HostDoors"/>), predictive steering on the land and the ghost pilot at the rig's frame.
     /// </summary>
-    private Leg Walk(string name, int runSkill, bool gateOpen)
+    private Leg Walk(string name, int runSkill, bool gateOpen, bool pilotDoors = false)
     {
         var world = new PhysicsWorld();
         var map = new NavMap();
@@ -131,7 +155,7 @@ public sealed class VillaPortalWalkDatTests(DatSetFixture fixture, ITestOutputHe
         var goal = planner.GoalOf(view, new TravelRequest(portal, TravelPurpose.Seek, PortalGuid, DenTravelStation.PortalRangeMetres));
         var source = planner.SourceFor(start.CellId, JourneyLegPlanner.GoalCellOf(goal), map);
         using var confirmer = new RouteConfirmer(world, walker.Physics.Setup!);
-        var options = new NavRunnerOptions { Name = name, PredictiveSteering = true, PredictiveOutdoors = true, Pilot = new GhostPilotHost(walker.Controller), FrameSeconds = 1.0 / Fps };
+        var options = new NavRunnerOptions { Name = name, PredictiveSteering = true, PredictiveOutdoors = true, Pilot = new GhostPilotHost(walker.Controller), FrameSeconds = 1.0 / Fps, PilotDoors = pilotDoors };
         var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), source, confirmer, audit, options, log) { Doors = doors };
         runner.Start(goal, now);
         var visited = new List<uint> { walker.Position.CellId };

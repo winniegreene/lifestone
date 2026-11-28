@@ -34,6 +34,9 @@ public static class SteerKinds
     /// <summary>A screenshot, written to <c>shots\&lt;name&gt;.png</c>, and what it cost the game thread.</summary>
     public const string Capture = "capture";
 
+    /// <summary>Her figure alone, drawn off-screen and written to <c>shots\doll-&lt;stance&gt;.png</c> for the gear page (docs/autopilot-steer-contract.md, "The doll picture").</summary>
+    public const string DollRender = "doll_render";
+
     /// <summary>Starts the dial from off or done.</summary>
     public const string Start = "start";
 
@@ -80,10 +83,10 @@ public static class SteerKinds
     /// </summary>
     public const string Exit = "exit";
 
-    /// <summary>Every kind and its class (33: the contract's section 6, <see cref="Command"/>, and M7 slice S3's <see cref="Instruct"/>, <see cref="QueueEdit"/>, <see cref="Policy"/> and <see cref="Exit"/>).</summary>
+    /// <summary>Every kind and its class (34: the contract's section 6 with <see cref="DollRender"/>, <see cref="Command"/>, and M7 slice S3's <see cref="Instruct"/>, <see cref="QueueEdit"/>, <see cref="Policy"/> and <see cref="Exit"/>).</summary>
     public static IReadOnlyDictionary<string, SteerClass> All { get; } = new Dictionary<string, SteerClass>(StringComparer.Ordinal)
     {
-        [Ping] = SteerClass.Probe, [Sheet] = SteerClass.Probe, [Capture] = SteerClass.Probe,
+        [Ping] = SteerClass.Probe, [Sheet] = SteerClass.Probe, [Capture] = SteerClass.Probe, [DollRender] = SteerClass.Probe,
         [Start] = SteerClass.Control, [Resume] = SteerClass.Control, [StopHome] = SteerClass.Control, [StopHere] = SteerClass.Control, [Leave] = SteerClass.Control, [Cancel] = SteerClass.Control,
         ["hold_rung"] = SteerClass.Policy, ["release_rung"] = SteerClass.Policy, ["use_ground"] = SteerClass.Policy, ["release_ground"] = SteerClass.Policy, ["deny_spell"] = SteerClass.Policy, ["allow_spell"] = SteerClass.Policy,
         ["learn_spell"] = SteerClass.Policy, ["set_stock"] = SteerClass.Policy, ["set_opener"] = SteerClass.Policy, ["raise_plan"] = SteerClass.Policy, ["set_tuning"] = SteerClass.Policy, ["protect_item"] = SteerClass.Policy,
@@ -94,7 +97,7 @@ public static class SteerKinds
 
     /// <summary>True for a kind this build answers.</summary>
     /// <param name="kind">The kind.</param>
-    public static bool IsBuilt(string kind) => kind is Ping or Sheet or Capture or Start or Resume or StopHome or StopHere or Leave or Cancel or Trip or RunQuest or Command or Instruct or QueueEdit or Policy or Exit;
+    public static bool IsBuilt(string kind) => kind is Ping or Sheet or Capture or DollRender or Start or Resume or StopHome or StopHere or Leave or Cancel or Trip or RunQuest or Command or Instruct or QueueEdit or Policy or Exit;
 
     /// <summary>True for a kind the command runner answers (<c>--autopilot-steer-orders=on</c>; observe-only does not refuse them while it is on).</summary>
     /// <param name="kind">The kind.</param>
@@ -171,6 +174,27 @@ public sealed partial record SteerOrder(string Id, string Kind, JsonElement Args
         }
 
         value = number;
+        return true;
+    }
+
+    /// <summary>A true-or-false argument (the <c>examine</c> sheet's <c>appraise</c>).</summary>
+    /// <param name="name">The argument's name.</param>
+    /// <param name="value">The value; null when the argument is absent.</param>
+    /// <returns>False when the argument is present and is neither true nor false (the caller refuses it <c>bad-args</c>).</returns>
+    public bool ArgBool(string name, out bool? value)
+    {
+        value = null;
+        if (Args.ValueKind != JsonValueKind.Object || !Args.TryGetProperty(name, out var element) || element.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (element.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return false;
+        }
+
+        value = element.GetBoolean();
         return true;
     }
 

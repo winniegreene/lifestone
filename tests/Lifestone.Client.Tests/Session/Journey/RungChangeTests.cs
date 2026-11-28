@@ -1772,6 +1772,7 @@ public sealed partial class RungChangeTests
     public void On_the_run_out_she_dances_to_the_crossings_line_in_a_lull_and_an_attacker_in_the_dance_is_fought_back_first()
     {
         var (t, ground) = DanceRig();
+        t.Caster.SetVitals(300, 40); // under the walk dance's start line (75% of 426 is 320): the first lull dances
         var context = t.Context(ground);
         var (walks, next) = (0, 0x80003000u);
         t.Travel.WalkingOn = r =>
@@ -1934,6 +1935,37 @@ public sealed partial class RungChangeTests
     /// answering both at herself, no regeneration, her stamina at 40 of 275 (a round starts with Revitalize Self), Mana Conversion trained unless <paramref name="manaConversion"/> is false; the Burrow with the Armory's approach (its crossing
     /// is measured).
     /// </summary>
+    /// <summary>
+    /// The ruling of 2026-11-26 (docs/autopilot-rules.md, "No top-off above 75%"; try 5 r1, cache/m6/sprint/run-fresh-r1/step3-levelup.log, 11:19:08 and 11:19:46 UTC: the walk stopped to press at mana 338 and 304 of 364): a lull
+    /// with her mana at or above 75% of her maximum does not stop the walk; the check names the start line and the walk goes on.
+    /// </summary>
+    [Fact]
+    public void A_lull_with_her_mana_at_or_above_three_quarters_does_not_stop_the_walk()
+    {
+        var (t, ground) = DanceRig(); // 426 mana: three bolts of 20 leave 366, 86%
+        var context = t.Context(ground);
+        var walks = 0;
+        t.Travel.WalkingOn = r =>
+        {
+            if (r.Destination.Name != "entry-front" || ++walks > 1)
+            {
+                return false;
+            }
+
+            StepToward(t, BurrowEntry.FrontCell, BurrowEntry.Front, 5);
+            t.Attacker(0x80003001, "Tusker Slave", 3f);
+            return true;
+        };
+        BoltsKillInThree(t);
+
+        var (run, status) = t.RunStation(new RungChangeStation(), context, maxSeconds: 1200);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(14)));
+        Assert.Contains(t.Lines("walk_dance_check: on the run leg to entry-front: "), l => l.Contains($"it starts under mana 320 ({RungChangeStation.WalkDanceStartPercent}%): the walk goes on", StringComparison.Ordinal));
+        Assert.Empty(t.Lines("walk_dance: the round: "));
+        Assert.Empty(t.Lines("walk_dance: press"));
+    }
+
     private static (RungRig Rig, HuntingGround Ground) DanceRig(bool manaConversion = true)
     {
         var (t, ground) = RetreatRig(recall: true, line: 0);

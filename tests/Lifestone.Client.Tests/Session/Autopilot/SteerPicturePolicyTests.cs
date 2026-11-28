@@ -78,6 +78,39 @@ public sealed class SteerPicturePolicyTests(ITestOutputHelper output)
         Assert.All(gear.Where(w => w.GetProperty("guid").GetString() != SteerJson.Guid(worn)), w => Assert.False(w.GetProperty("pinned").GetBoolean()));
     }
 
+    /// <summary>
+    /// Pin lifetimes (section 16, "2026-11-26, pin lifetimes"): each pin writes <c>until</c> and <c>ends_in</c>, null for forever; a level from her live level (the rig's 39); seconds from the picture's time; both when its claims
+    /// differ. The gear sheet's worn row writes the same <c>until</c>.
+    /// </summary>
+    [Fact]
+    public void Each_pins_lifetime_and_what_is_left_of_it_are_written_and_the_gear_sheet_names_a_worn_pins()
+    {
+        var rig = new Rig(output);
+        var worn = rig.Climb.World.Trip.View.State.Self.Inventory.Equipped.First().Guid;
+        var utc = DateTimeOffset.UnixEpoch; // the picture's time (Rig.Text)
+        rig.Policy.Pin(worn, "o1", utc, PinUntil.AtLevel(45));
+        rig.Policy.Pin(0x80F00001, "o2", utc, PinUntil.At(utc.AddSeconds(3600.4)));
+        rig.Policy.Pin(0x80F00002, "o3", utc, PinUntil.AtLevel(41));
+        rig.Policy.Pin(0x80F00002, "o4", utc, PinUntil.At(utc.AddHours(2)));
+        rig.Policy.Pin(0x80F00003, "o5", utc, PinUntil.AtLevel(50));
+        rig.Policy.Pin(0x80F00003, "o6", utc); // a forever claim: forever
+
+        var pins = rig.Status().GetProperty("queue").GetProperty("policy").GetProperty("pins").EnumerateArray().Select(p => (p.GetProperty("until").GetRawText(), p.GetProperty("ends_in").GetRawText())).ToList();
+        Assert.Equal(
+            [
+                ("""{"level":45}""", """{"levels":6}"""),
+                ($$"""{"utc":"{{SteerJson.Utc(utc.AddSeconds(3600.4))}}"}""", """{"seconds":3601}"""),
+                ($$"""{"level":41,"utc":"{{SteerJson.Utc(utc.AddHours(2))}}"}""", """{"levels":2,"seconds":7200}"""),
+                ("null", "null"),
+            ],
+            pins);
+
+        var gear = rig.Gear().GetProperty("worn").EnumerateArray().ToList();
+        var row = gear.Single(w => w.GetProperty("guid").GetString() == SteerJson.Guid(worn));
+        Assert.Equal((true, """{"level":45}"""), (row.GetProperty("pinned").GetBoolean(), row.GetProperty("until").GetRawText()));
+        Assert.All(gear.Where(w => w.GetProperty("guid").GetString() != SteerJson.Guid(worn)), w => Assert.Equal(JsonValueKind.Null, w.GetProperty("until").ValueKind));
+    }
+
     /// <summary>The discard list (section 4, "The discard list") is <c>queue.policy.discards</c>, beside the pins and keeps: each piece's guid, name, claimants and time; a list alone writes the policy, with empty pins and keeps.</summary>
     [Fact]
     public void A_standing_discard_list_is_written_beside_the_pins_and_keeps()

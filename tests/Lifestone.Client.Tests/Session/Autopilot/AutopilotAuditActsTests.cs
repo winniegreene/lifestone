@@ -154,21 +154,22 @@ public sealed class AutopilotAuditActsTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void The_audit_makes_the_trip_first_and_stops_no_caster_by_name_only_after_its_sale_left_the_purse_short()
+    public void The_audit_makes_the_trip_first_and_names_no_caster_only_after_its_sale_left_the_purse_short_and_goes_on()
     {
+        // docs/autopilot-rules.md, "A missing supply never stops the climb": the floor's second caster the purse cannot pay is named supply-short, and she goes on with the one she holds.
         var w = World(5, coins: 100, atHome: false, notes: false);
         w.Trip.Own("Wand", Wand, CasterType, 100);
         w.Trip.Own("Gold Ring", 90_300, GemType, 2_000);
         var autopilot = w.Autopilot(new AutopilotOptions());
 
-        var status = w.Run(autopilot, perFrame: _ => AnswerWieldsAndModes(w));
+        var status = w.Run(autopilot, a => a.State == AutopilotState.Fight, perFrame: _ => AnswerWieldsAndModes(w));
 
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Equal(GearFloor.NoCaster, autopilot.StopName);
+        Assert.Equal(ScenarioStatus.Running, status);
+        Assert.Null(autopilot.StopName);
         Assert.Single(w.Factory.Made, s => s.Kind == StationKinds.Logistics); // the trip (its sale) first
-        var stop = Assert.Single(w.Lines, l => l.StartsWith("autopilot audit caster: 1 caster(s) held, 2 wanted: no-caster: ", StringComparison.Ordinal));
-        Assert.EndsWith("(judged after the audit's trip and its sale, 2-R12); fix=stop: no-caster", stop, StringComparison.Ordinal);
-        Assert.True(IndexOf(w, "autopilot audit floor: gear floor: 1 caster(s) held, 2 wanted: no-caster: ") < w.Lines.ToList().IndexOf(stop));
+        var named = Assert.Single(w.Lines, l => l.StartsWith("autopilot audit caster: 1 caster(s) held, 2 wanted: no-caster: ", StringComparison.Ordinal));
+        Assert.Contains("(judged after the audit's trip and its sale, 2-R12); fix=none: supply-short (no-caster): no stop, she goes on with 1 caster(s)", named, StringComparison.Ordinal);
+        Assert.True(IndexOf(w, "autopilot audit floor: gear floor: 1 caster(s) held, 2 wanted: no-caster: ") < w.Lines.ToList().IndexOf(named));
     }
 
     // ------------------------------------------------------------------------------------------------ m5-audit-kit-restock: the kit's caster and robe through the gear floor
@@ -227,5 +228,125 @@ public sealed class AutopilotAuditActsTests(ITestOutputHelper output)
 
         Assert.Contains(r.Lines, l => l.StartsWith("autopilot audit kit: the pack read in the re-ask's window", StringComparison.Ordinal));
         Assert.Contains(" kit=ok ", reread.LastAudit, StringComparison.Ordinal);
+    }
+
+    // ------------------------------------------------------------------------------------------------ the starter foci
+
+    /// <summary>
+    /// docs/autopilot-rules.md, "A lost focus is replaced": the climber's audit that finds a starter focus missing goes home first on a trip that buys it back; the trip's end checks the pack. Replaced, she casts on the foci formula
+    /// again; not replaced, the replacement is set aside for one buff cycle and the run goes on, on the account's full formula. With both held no trip is made for them.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true, false, null)]
+    [InlineData(false, true, true, "replaced")]
+    [InlineData(false, true, false, "set-aside")]
+    [InlineData(false, false, false, "set-aside")]
+    public void A_starter_focus_missing_from_the_climbers_pack_sends_her_home_to_replace_it_and_a_failed_replacement_is_set_aside(bool strife, bool verdancy, bool tripBuys, string? outcome)
+    {
+        const string Outskirts = "holtburg-outskirts";
+        var w = new ApWorld(Outskirts, output, atHome: false) { Prime = c => Proven(c, Outskirts) };
+        Assert.Empty(w.Ground.Supplies.Kit); // the climber's ground: no worn kit, so the starter foci are audited
+        w.Trip.Vendor.State.Self.Name = MageTemplate.ClimberName;
+        if (strife)
+        {
+            w.Trip.Own("Foci of Strife", 15271, 0x80, 500);
+        }
+
+        if (verdancy)
+        {
+            w.Trip.Own("Foci of Verdancy", 15270, 0x80, 500);
+        }
+
+        var trips = 0;
+        w.Factory.Script = spec => spec.Kind == StationKinds.Logistics
+            ? new ScriptedRun(spec.Name, step =>
+            {
+                if (step == 0)
+                {
+                    trips++;
+                    if (tripBuys)
+                    {
+                        w.Trip.Own("Foci of Strife", 15271, 0x80, 500); // the trip's foci step bought it
+                    }
+                }
+
+                return step >= 4 ? ScenarioStatus.Succeeded : null;
+            }, () => "sold=0 bought=" + (tripBuys ? "1" : "0"))
+            : null;
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var story = new List<string>();
+        autopilot.Story.Changed += () => story.Add(autopilot.Story.Back(0).Text);
+
+        var status = w.Run(autopilot, a => a.Audits >= 1 && a.State == AutopilotState.Fight, perFrame: _ => AnswerWieldsAndModes(w));
+
+        Assert.Equal(ScenarioStatus.Running, status);
+        Assert.Null(autopilot.StopName);
+        var entries = w.Trip.Vendor.H.Log.Entries;
+        if (outcome is null)
+        {
+            Assert.DoesNotContain(entries, e => e.Message.Contains("starter foci not in the pack", StringComparison.Ordinal) || e.Message.StartsWith("autopilot foci: ", StringComparison.Ordinal));
+            return;
+        }
+
+        var lost = !verdancy ? "Foci of Verdancy (Life Magic), Foci of Strife (War Magic)" : "Foci of Strife (War Magic)";
+        var found = entries.First(e => e.Message.StartsWith("autopilot audit kit: starter foci not in the pack: ", StringComparison.Ordinal));
+        Assert.Equal(Lifestone.Client.Diagnostics.LogSeverity.Warning, found.Severity);
+        Assert.Contains("fix=a trip to Holtburg first to replace it", found.Message, StringComparison.Ordinal);
+        Assert.Contains(entries, e => e.Severity == Lifestone.Client.Diagnostics.LogSeverity.Warning && e.Message.StartsWith("autopilot foci: audit: not in the pack: " + lost + ": ", StringComparison.Ordinal));
+        Assert.True(trips >= 1);
+        var replanned = Assert.Single(entries, e => e.Message.StartsWith("components: the pack's foci changed (lost ", StringComparison.Ordinal)).Message; // the floors are planned on the account formula of the school she lost
+        Assert.Contains("the Foci of Strife (War Magic)", replanned, StringComparison.Ordinal);
+        Assert.Contains("): the floor-only lines are planned on the formula ACE now casts with: ", replanned, StringComparison.Ordinal);
+        Assert.Contains(entries, e => e.Message.StartsWith("autopilot state known-state -> trip (cycle 1): audit: a starter focus is lost (" + lost + ")", StringComparison.Ordinal)); // the first trip is the replacement's
+        var going = !verdancy ? "Lost her Foci of Verdancy and Foci of Strife: going home to replace them." : "Lost her Foci of Strife: going home to replace it.";
+        Assert.Contains(going, story);
+        if (outcome == "replaced")
+        {
+            Assert.Contains(entries, e => e.Message.StartsWith("autopilot foci: the trip ended: check after: every starter focus is in the pack", StringComparison.Ordinal));
+            Assert.DoesNotContain(story, s => s.StartsWith("Could not finish", StringComparison.Ordinal));
+            return;
+        }
+
+        var aside = Assert.Single(entries, e => e.Message.StartsWith("autopilot foci: the trip ended: check after: still not in the pack: " + lost + " (", StringComparison.Ordinal));
+        Assert.Equal(Lifestone.Client.Diagnostics.LogSeverity.Warning, aside.Severity);
+        Assert.Contains("the replacement is set aside for one buff cycle", aside.Message, StringComparison.Ordinal);
+        Assert.Contains("no stop: she plays on the account's full formula", aside.Message, StringComparison.Ordinal);
+        Assert.Contains(story, s => s.StartsWith("Could not finish the replacement of her lost focus. Trying again in ", StringComparison.Ordinal));
+        var said = !verdancy
+            ? "Her Foci of Verdancy and Foci of Strife are not in her pack: she casts Life Magic and War Magic with the full set of components until she buys them back."
+            : "Her Foci of Strife is not in her pack: she casts War Magic with the full set of components until she buys it back.";
+        Assert.Contains(said, story);
+        foreach (var line in story.Where(l => l.Contains("Foci", StringComparison.Ordinal) || l.Contains("lost focus", StringComparison.Ordinal)))
+        {
+            Assert.Null(AutopilotPlain.Jargon(line));
+        }
+    }
+
+    [Fact]
+    public void A_starter_focus_lost_in_the_fight_stops_the_fight_for_the_trip_home_to_replace_it()
+    {
+        const string Outskirts = "holtburg-outskirts";
+        var w = new ApWorld(Outskirts, output, atHome: false) { Prime = c => Proven(c, Outskirts) };
+        w.Trip.Vendor.State.Self.Name = MageTemplate.ClimberName;
+        var strife = w.Trip.Own("Foci of Strife", 15271, 0x80, 500);
+        w.Trip.Own("Foci of Verdancy", 15270, 0x80, 500);
+        w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? new ScriptedRun(spec.Name, step => step >= 4 ? ScenarioStatus.Succeeded : null, () => "sold=0 bought=0") : null;
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, a => a.Audits >= 1 && a.State == AutopilotState.Fight, perFrame: _ => AnswerWieldsAndModes(w));
+        var before = w.Factory.Made.Count(m => m.Kind == StationKinds.Logistics);
+        Assert.DoesNotContain(w.Trip.Vendor.H.Log.Entries, e => e.Message.StartsWith("autopilot foci: ", StringComparison.Ordinal));
+
+        w.Trip.Vendor.Remove(strife); // a death's drop or a sale: it leaves the pack in the field
+        w.Trip.Vendor.R.Tick();
+        var status = w.Run(autopilot, a => w.Factory.Made.Count(m => m.Kind == StationKinds.Logistics) > before && a.State != AutopilotState.Trip, perFrame: _ => AnswerWieldsAndModes(w));
+
+        Assert.Equal(ScenarioStatus.Running, status);
+        Assert.Null(autopilot.StopName);
+        var entries = w.Trip.Vendor.H.Log.Entries;
+        var called = Assert.Single(entries, e => e.Message.StartsWith("autopilot foci: the fight: not in the pack: Foci of Strife (War Magic): ", StringComparison.Ordinal));
+        Assert.Equal(Lifestone.Client.Diagnostics.LogSeverity.Warning, called.Severity);
+        Assert.Contains(entries, e => e.Message.StartsWith("autopilot fight: stop asked (logistics-trip)", StringComparison.Ordinal));
+        Assert.Contains(entries, e => e.Message.StartsWith("autopilot foci: the trip ended: check after: still not in the pack: Foci of Strife (War Magic) (", StringComparison.Ordinal)); // the scripted trip bought nothing: set aside
+        Assert.True(autopilot.QuestSetAside(AutopilotScenario.FocusReplaceKey));
     }
 }

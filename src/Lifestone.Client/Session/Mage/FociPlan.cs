@@ -17,7 +17,8 @@ public sealed record FocusNeed(ScrivenerFocus Focus, GroundVendor Vendor, int Pr
 /// M6 7 AU (the owner's ruling: if possible she acquires the foci for the other schools and uses prismatic tapers, and if not, she stocks up better on components): which focus the climber buys next. ACE casts a school on the foci formula once the school's focus
 /// is in the pack (<c>Player.HasFoci</c>, Player_Spells.cs:451-488 @95ef426d; the foci formula keeps the scarab and turns the rest into Prismatic Tapers by the spell's power, SpellFormula.cs:340-378), so a focus for each trained school turns a
 /// Creature or Item line's Blue and Red Tapers, herbs and powders into tapers she already stocks. The coin order: the focus comes right after everything the Burrow's gate names (<see cref="GateRung"/>: the skills trained and the scrolls learned,
-/// <see cref="RungGateRule.Standing"/>), Enchantment first, then Artifice (the catalog's order). Pure: no state is read here, the caller hands in what it holds.
+/// <see cref="RungGateRule.Standing"/>), Enchantment first, then Artifice (the catalog's order). A starter focus she lost (War's or Life's) comes before all of it, gate or not: it is bought back (docs/pack-rules.md). Pure: no state is
+/// read here, the caller hands in what it holds.
 /// </summary>
 public static class FociPlan
 {
@@ -43,6 +44,16 @@ public static class FociPlan
         ArgumentNullException.ThrowIfNull(knows);
         ArgumentNullException.ThrowIfNull(heldOf);
         ArgumentNullException.ThrowIfNull(refused);
+        foreach (var focus in catalog.Foci)
+        {
+            // A starter focus she lost (a death's drop, a sale) is bought back before anything the gate names: without it ACE casts its school on the account's full formula (AccountFormula), which the stock lines then follow.
+            if (AccountFormula.MaskHolds(AccountFormula.StarterFoci, focus.School) && Buyable(focus, ground, q, heldOf, refused, out _) is { } back)
+            {
+                why = string.Create(CultureInfo.InvariantCulture, $"{focus.Name} ({focus.Wcid}): a starter focus, not held, {focus.School} trained, sold by {back.Vendor.Name} for {back.Price}: bought back before the {GateRung} gate's conditions");
+                return back with { Why = why };
+            }
+        }
+
         if (ladder.GateOf(GateRung) is { } gate)
         {
             var open = RungGateRule.Standing(gate, q, knows, botCovers is null ? null : (line, _) => BuffBotCover.Covers(botCovers, line) ? "not in the book; the buff bot casts it: no scroll of her own is waited for" : null).Where(c => !c.Met).ToList();
@@ -56,37 +67,30 @@ public static class FociPlan
         var notes = new List<string>();
         foreach (var focus in catalog.Foci)
         {
-            var skill = GearCasts.SkillOf(focus.School);
-            if (skill == 0 || !q.TryGetSkill(skill, out var s) || s.AdvancementClass < SkillRules.TrainedClass)
+            if (Buyable(focus, ground, q, heldOf, refused, out var note) is not { } need)
             {
-                notes.Add(focus.Name + ": " + focus.School + " is not trained");
+                notes.Add(note);
                 continue;
             }
 
-            if (heldOf(focus.Wcid) > 0)
-            {
-                notes.Add(focus.Name + ": held");
-                continue;
-            }
-
-            if (refused.Contains(focus.Wcid))
-            {
-                notes.Add(focus.Name + ": refused earlier this session, not tried again");
-                continue;
-            }
-
-            if (ground.VendorSelling(focus.Wcid) is not { } vendor || ground.PriceOf(focus.Wcid) is not { } price)
-            {
-                notes.Add(focus.Name + ": no vendor of " + ground.Home.Town + " lists it");
-                continue;
-            }
-
-            why = string.Create(CultureInfo.InvariantCulture, $"{focus.Name} ({focus.Wcid}): {focus.School} trained, not held, sold by {vendor.Name} for {price}; the {GateRung} gate's conditions are met");
-            return new FocusNeed(focus, vendor, price, why);
+            why = string.Create(CultureInfo.InvariantCulture, $"{focus.Name} ({focus.Wcid}): {focus.School} trained, not held, sold by {need.Vendor.Name} for {need.Price}; the {GateRung} gate's conditions are met");
+            return need with { Why = why };
         }
 
         why = notes.Count == 0 ? "no focus in the catalog" : string.Join("; ", notes);
         return null;
+    }
+
+    /// <summary><paramref name="focus"/> as a buy (its vendor and price, no reason yet) when its school is trained, it is not held, not refused and a home vendor sells it; null with the reason in <paramref name="note"/> otherwise.</summary>
+    private static FocusNeed? Buyable(ScrivenerFocus focus, HuntingGround ground, PlayerQualities q, Func<uint, int> heldOf, IReadOnlySet<uint> refused, out string note)
+    {
+        var skill = GearCasts.SkillOf(focus.School);
+        note = skill == 0 || !q.TryGetSkill(skill, out var s) || s.AdvancementClass < SkillRules.TrainedClass ? focus.Name + ": " + focus.School + " is not trained"
+            : heldOf(focus.Wcid) > 0 ? focus.Name + ": held"
+            : refused.Contains(focus.Wcid) ? focus.Name + ": refused earlier this session, not tried again"
+            : ground.VendorSelling(focus.Wcid) is null || ground.PriceOf(focus.Wcid) is null ? focus.Name + ": no vendor of " + ground.Home.Town + " lists it"
+            : string.Empty;
+        return note.Length == 0 ? new FocusNeed(focus, ground.VendorSelling(focus.Wcid)!, ground.PriceOf(focus.Wcid)!.Value, string.Empty) : null;
     }
 
     /// <summary>The foci wcids of the catalog (for a pack scan).</summary>

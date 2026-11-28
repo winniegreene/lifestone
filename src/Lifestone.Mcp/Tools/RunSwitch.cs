@@ -49,6 +49,9 @@ public sealed class RunSwitch : IDisposable
     /// <summary>The tools, as the server lists them.</summary>
     public IReadOnlyList<ToolSpec> All { get; }
 
+    /// <summary>The folder of the run every call reads now, or null when the root holds none (the gear page's picture of her is read from it).</summary>
+    public string? CurrentDirectory => _picker.Current().Run?.Directory;
+
     /// <inheritdoc/>
     public void Dispose()
     {

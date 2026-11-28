@@ -104,6 +104,10 @@ public static class GroundCatalog
         }
     }
 
+    /// <summary>The keys of the embedded profiles, read from the resource names alone.</summary>
+    internal static IReadOnlySet<string> EmbeddedKeys() =>
+        typeof(GroundCatalog).Assembly.GetManifestResourceNames().Where(n => n.StartsWith(ResourcePrefix, StringComparison.Ordinal)).Select(n => Path.GetFileNameWithoutExtension(n[ResourcePrefix.Length..])).ToHashSet(StringComparer.Ordinal);
+
     private static IReadOnlyList<HuntingGround> LoadAll()
     {
         var assembly = typeof(GroundCatalog).Assembly;
@@ -113,6 +117,10 @@ public static class GroundCatalog
             var file = name[ResourcePrefix.Length..];
             grounds.Add(Parse(file, ResourceText(file)!));
         }
+
+        // The generated grounds whose proof stands (GeneratedGrounds): a hand profile of the same key was already taken, and wins.
+        grounds.AddRange(GeneratedGrounds.Current.Grounds);
+        grounds.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
 
         if (grounds.Count == 0)
         {

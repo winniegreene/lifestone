@@ -27,6 +27,7 @@ public sealed partial class AutopilotScenario
         var policy = _options.Policy;
         var state = session.State;
         var self = state.Self.Guid;
+        ExpirePins(session, policy);
         var revision = policy.Revision;
         if (revision == PolicyRead && self == _policyGuid && ReferenceEquals(state, _policyState))
         {
@@ -58,6 +59,41 @@ public sealed partial class AutopilotScenario
             : string.Create(
                 CultureInfo.InvariantCulture,
                 $"autopilot policy: read at the {where}: {pins.Count} pin(s), {keeps.Count} keep(s), revision {revision}{(stating ? ": pins " + (pins.Count == 0 ? "none" : string.Join(", ", pins.Select(p => string.Create(CultureInfo.InvariantCulture, $"0x{p.Guid:X8}")))) + "; keeps " + (keeps.Count == 0 ? "none" : string.Join("; ", reasons.Values)) : string.Empty)}{(discards.Count == 0 ? string.Empty : "; discards " + string.Join("; ", discards.Select(DiscardReason)))}"));
+    }
+
+    /// <summary>
+    /// Ends the pin claims whose lifetime is over (docs/instructions.md section 16, "2026-11-26, pin lifetimes"), read with her live level and the session's clock, only while the policy is hers. Each pin that ends logs
+    /// <c>pin-ended 0x&lt;guid&gt; '&lt;name&gt;': &lt;reason&gt;</c> and adds a line to the HUD's story; the runner saves the book at its next tick (<see cref="TakePinsExpired"/>).
+    /// </summary>
+    private void ExpirePins(IGameSessionView session, OrderPolicy policy)
+    {
+        var state = session.State;
+        if (policy.Pins.Count == 0 || policy.For(state.Self.Guid) is null)
+        {
+            return;
+        }
+
+        var level = AutopilotHostLogic.LevelOf(session);
+        var (ended, changed) = policy.Expire(level, session.Clock.Time.GetUtcNow());
+        _pinsExpired |= changed;
+        foreach (var end in ended)
+        {
+            var guid = end.Pin.Guid;
+            var name = state.Objects.TryGet(guid, out var item) ? item.Name : null;
+            var worn = state.Self.Inventory.Find(guid) is { Held: true, Kind: InventoryPlaceKind.Equipped };
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"pin-ended 0x{guid:X8} '{name ?? "?"}': {end.Reason}; revision {policy.Revision}"));
+            _story.Add(_clock, AutopilotPlain.PinEnded(name, worn, end.Last));
+        }
+    }
+
+    private bool _pinsExpired;
+
+    /// <summary>True once since the last call when a safe point ended pin claims by their lifetime: the runner saves the book.</summary>
+    public bool TakePinsExpired()
+    {
+        var expired = _pinsExpired;
+        _pinsExpired = false;
+        return expired;
     }
 
     /// <summary>A discard's reason as the drop names it: <c>discard 0x&lt;guid&gt; '&lt;name&gt;' by &lt;ids&gt;</c>.</summary>

@@ -86,6 +86,7 @@ internal sealed class MapWorld
         Dictionary<uint, int> IntsOf(int type) => Rows("weenie_properties_int").Where(r => r.L("type") == type).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => (int)g.First().L("value"));
         var minLevels = IntsOf(GroundDraft.MinLevelProperty);
         var maxLevels = IntsOf(GroundDraft.MaxLevelProperty);
+        var bitmasks = IntsOf(GroundDraft.PortalBitmaskProperty);
         var destinations = Rows("weenie_properties_position").Where(r => r.L("position_Type") == GroundDraft.DestinationPosition).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.First());
         var portals = new List<MapPortal>();
         foreach (var row in (instances?.View() ?? []).Concat(outside.TryGetValue(Instances, out var more) ? more.View() : []))
@@ -108,7 +109,11 @@ internal sealed class MapWorld
                 to,
                 minLevels.TryGetValue(wcid, out var min) ? min : null,
                 maxLevels.TryGetValue(wcid, out var max) ? max : null,
-                quests.GetValueOrDefault(wcid)));
+                quests.GetValueOrDefault(wcid))
+            {
+                Facing = new Quaternion((float)row.F("angles_X"), (float)row.F("angles_Y"), (float)row.F("angles_Z"), (float)row.F("angles_W", 1)),
+                Bitmask = bitmasks.TryGetValue(wcid, out var bits) ? bits : null,
+            });
         }
 
         return new MapWorld(source, tables, columns, rows, [.. portals.OrderBy(p => p.Guid)]);

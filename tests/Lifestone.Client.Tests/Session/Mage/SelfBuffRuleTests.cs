@@ -100,6 +100,40 @@ public sealed class SelfBuffRuleTests
         Assert.True(poor.Read().Holds);
     }
 
+    /// <summary>
+    /// The owner's ruling of 2026-11-27 (<see cref="SelfBuffRule.CutOverShare"/>): she is past the cut-over with at least 21 of the bot's 28 lines hers at level VII. Each row holds the first <c>short</c> lines of the
+    /// profile at level VI only; the last row's mage then loses her Life Magic (a drain, a lost skill) and falls short again.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 28, true, true)]
+    [InlineData(7, 21, true, false)]
+    [InlineData(8, 20, false, false)]
+    public void The_cut_over_needs_three_quarters_of_the_bots_lines_at_its_level(int shortLines, int covered, bool cutsOver, bool holds)
+    {
+        var names = Hers.Take(shortLines).Select(l => l.Name).ToHashSet();
+        var t = new Rig(l => names.Contains(l.Name) ? [l.Spells[5]] : [l.Spells[6]]);
+        var v = t.Read();
+        Assert.Null(v.Doubt);
+        Assert.Equal((covered, 28, 21), (v.Covered, v.Total, v.CutOverNeed));
+        Assert.Equal((cutsOver, holds), (v.CutsOver, v.Holds));
+        Assert.Equal(names.Order(StringComparer.Ordinal), v.NotCovered.Order(StringComparer.Ordinal));
+        var line = SelfBuffRule.CutOverLine(v, SelfBuffCutover.Report, "a buff cycle");
+        Assert.StartsWith($"buff: cut-over judge (report, a buff cycle): she casts {covered} of the bot's 28 lines at level VII on her own skills (the cut-over needs 21, 75%): {(cutsOver ? "past" : "short of")} the cut-over; not at VII: ", line, StringComparison.Ordinal);
+
+        var q = t.State.Self.Qualities;
+        Assert.True(q.TryGetSkill(MageTemplate.LifeMagic, out var life));
+        q.Skills[MageTemplate.LifeMagic] = life with { Ranks = 0 };
+        var lost = t.Read();
+        Assert.False(lost.CutsOver, $"{lost.Covered} of {lost.Total} with no Life Magic");
+        Assert.All(lost.Lines.Where(l => !l.Covered && !names.Contains(l.Bot.Line)), l => Assert.Equal(SelfBuffMiss.CannotLand, l.Miss));
+    }
+
+    [Fact]
+    public void The_cut_over_need_rounds_up()
+    {
+        Assert.Equal([0, 1, 2, 3, 15, 21],new[] { 0, 1, 2, 4, 19, 28 }.Select(SelfBuffRule.NeedFor));
+    }
+
     [Fact]
     public void The_bots_own_spells_on_her_are_not_counted_in_her_skill()
     {

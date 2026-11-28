@@ -82,6 +82,15 @@ public static class ApproachCrossing
         return verdict with { Cost = cost.Costly ? cost with { Change = ApproachCost.WhatChanges(ground.Key, approach, metres, read.Input, read.BoltAt) + "; " + read.BoltWhy } : cost };
     }
 
+    /// <summary>
+    /// The way out's verdict for a ground whose profile records no approach while it is set aside (<paramref name="abandoned"/>: a retreat from it, a run leg's give-up, a launch hold): it holds as an abandoned crossing does
+    /// (<c>approach-abandoned</c>), so the ladder picks another ground for the buff cycle. A ground that records its approach is judged by <see cref="Judge"/>.
+    /// </summary>
+    /// <param name="groundKey">The ground's key.</param>
+    /// <param name="abandoned">Why it is set aside.</param>
+    public static ApproachVerdict SetAside(string groundKey, string abandoned) =>
+        new(true, groundKey, groundKey + "'s profile records no approach; the ground is set aside", null, []) { Abandoned = abandoned };
+
     /// <summary>The run on foot of the route the rung change takes to <paramref name="ground"/> at <paramref name="level"/> (the first admitted, as <c>RungRoute</c> plans it), or null with the reason.</summary>
     /// <param name="ground">The ground.</param>
     /// <param name="level">Her level.</param>

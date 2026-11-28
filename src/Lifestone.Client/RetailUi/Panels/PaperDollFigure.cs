@@ -213,6 +213,7 @@ public sealed class PaperDollFigure : ICreatureView
         }
 
         _heritage = heritage;
+        MotionTableId = fields.MotionTableId != 0 ? fields.MotionTableId : _preview.Setup.DefaultMotionTableId;
         CameraPosition = CameraFor(heritage);
         if (!_preview.Result.AllApplied && !_problemLogged)
         {
@@ -221,6 +222,25 @@ public sealed class PaperDollFigure : ICreatureView
         }
 
         Builds++;
+        _version++;
+        return true;
+    }
+
+    /// <summary>The motion table of the player's object as last built: the CreateObject's, or the Setup's default when it sent none; 0 before the first build.</summary>
+    public uint MotionTableId { get; private set; }
+
+    /// <summary>
+    /// Holds <paramref name="pose"/> in place of the rest pose (<see cref="CreaturePreview.HoldAnimation"/>): the gear page's doll picture (<see cref="DollStance"/>). False when the figure is not built. The next rebuild of the
+    /// figure holds the rest pose again.
+    /// </summary>
+    public bool HoldPose(DollPose pose)
+    {
+        if (_preview is null)
+        {
+            return false;
+        }
+
+        _preview.HoldAnimation(pose.Animation, pose.Frame);
         _version++;
         return true;
     }

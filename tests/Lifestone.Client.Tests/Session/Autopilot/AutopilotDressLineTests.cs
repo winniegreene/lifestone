@@ -1,3 +1,4 @@
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
@@ -154,19 +155,20 @@ public sealed class AutopilotDressLineTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void The_audit_stops_no_caster_when_under_two_casters_and_the_purse_cannot_buy_the_second()
+    public void The_audit_names_no_caster_when_under_two_casters_and_the_purse_cannot_buy_the_second_and_goes_on()
     {
         var w = World(5, coins: 100, atHome: false, notes: false);
         w.Trip.Own("Wand", Wand, CasterType, 100); // one caster, in the pack
         var autopilot = w.Autopilot(new AutopilotOptions());
 
-        var status = w.Run(autopilot, perFrame: _ => AnswerWieldsAndModes(w));
+        var status = w.Run(autopilot, a => a.State == AutopilotState.Fight, perFrame: _ => AnswerWieldsAndModes(w));
 
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Equal(GearFloor.NoCaster, autopilot.StopName);
-        Assert.Contains(w.Lines, l => l.StartsWith("autopilot audit caster: 1 caster(s) held, 2 wanted: no-caster: ", StringComparison.Ordinal) && l.EndsWith("fix=stop: no-caster", StringComparison.Ordinal));
-        Assert.Contains(autopilot.Lines, l => l.StartsWith("autopilot done ok=no ", StringComparison.Ordinal) && l.Contains(" stop=no-caster ", StringComparison.Ordinal));
-        Assert.DoesNotContain(w.Factory.Made, s => s.Kind == StationKinds.Logistics); // a stop, not a trip
+        Assert.Equal(ScenarioStatus.Running, status);
+        Assert.Null(autopilot.StopName);
+        var named = Assert.Single(w.Trip.Vendor.H.Log.Entries, e => e.Message.StartsWith("autopilot audit caster: 1 caster(s) held, 2 wanted: no-caster: ", StringComparison.Ordinal));
+        Assert.Equal(LogSeverity.Warning, named.Severity);
+        Assert.Contains("fix=none: supply-short (no-caster): no stop, she goes on with 1 caster(s)", named.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(w.Factory.Made, s => s.Kind == StationKinds.Logistics); // no trip can buy it: none is made for it
     }
 
     [Fact]

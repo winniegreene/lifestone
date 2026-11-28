@@ -41,6 +41,8 @@ public sealed partial class AutopilotScenario
     private bool _tripUrgent; // the fight stops for a stop line with a hostile on her: the recall, then the trip
     private bool _urgentAsked; // the next BeginRun is the urgent recall
     private bool _urgentRecall; // the urgent recall's run: no keeper's pass, and the rule stands down
+    private bool _urgentNoLullAsked; // the next urgent recall leaves a fight-back that owed a trip and got no lull
+    private bool _urgentNoLull; // the urgent recall's run is that one, for the HUD
 
     /// <summary>Clears what a fight-back and a halt hold: every run's start and the known state (a run that begins for any other reason owes nothing to the state before it).</summary>
     private void KeeperForget()
@@ -396,6 +398,58 @@ public sealed partial class AutopilotScenario
 
         _tripUrgent = true;
         _log.Warn(LogCategory, $"autopilot fight: urgent-trip: {what}: {hostile}: Lifestone Recall is payable ({why}): she leaves the fight by it, with no keeper's pass and no leave refresh, and the trip runs from home");
+        return true;
+    }
+
+    /// <summary>The tag of a fight-back that leaves by the urgent recall for the trip it owes.</summary>
+    public const string KeeperTripTag = "keeper-fight-trip";
+
+    /// <summary>
+    /// The seconds a fight-back that owes a trip waits for a lull before it leaves by the urgent recall. Shares the task fight-back's cap (<see cref="TaskFightBackMaxSeconds"/>). Try 5 in the Tusker Barracks
+    /// (<c>cache/m6/sprint/run-fresh/one-window.log</c>, 2026-11-26 09:28:32 to 09:48 UTC): the guards kept attacking for 20 minutes with the trip owed, and she burned 286 Prismatic Tapers, from 288 to 2.
+    /// </summary>
+    public const double KeeperTripLullSeconds = TaskFightBackMaxSeconds;
+
+    /// <summary>
+    /// The fight-back's supply read (docs/autopilot-rules.md, "Supplies in a fight-back"). On the counters' cadence: a line under its stop line that a home vendor sells leaves at once; a trip owed (the fight-back stands in for the
+    /// trip state, or a line is under its trip line) leaves once the fight-back has run <see cref="KeeperTripLullSeconds"/>. Either way she leaves only by the urgent recall (<see cref="TripUrgent"/>), when it is payable.
+    /// True when the fight stops for the trip; <paramref name="owed"/> is the counters' verdict when they named the trip.
+    /// </summary>
+    private bool KeeperFightTripOut(IGameSessionView session, out LogisticsVerdict? owed)
+    {
+        owed = null;
+        if (_keeperBack is not { } back || _clock - _lastCounters < CounterCheckSeconds)
+        {
+            return false;
+        }
+
+        _lastCounters = _clock;
+        var read = CountersVerdict(session);
+        var counted = read.Kind != LogisticsKind.Unread;
+        var stop = counted && (read.IsStop || read.IsUnderStop) && !read.Carried && _counters.FirstCarriedShort() < 0;
+        var lineTrip = counted && read.IsTrip;
+        var standsForTrip = back.State == AutopilotState.Trip;
+        if (!stop && !lineTrip && !standsForTrip)
+        {
+            return false;
+        }
+
+        var ran = _clock - back.At;
+        if (!stop && ran < KeeperTripLullSeconds)
+        {
+            return false;
+        }
+
+        var what = stop
+            ? $"the fight-back: {read.Reason}"
+            : string.Create(CultureInfo.InvariantCulture, $"the fight-back owes a trip ({(lineTrip ? read.Reason : "it stands in for the trip state")}) and no lull came in {ran:0} s ({KeeperTripTag})");
+        if (!TripUrgent(session, what))
+        {
+            return false;
+        }
+
+        owed = stop || lineTrip ? read : null;
+        _urgentNoLullAsked = !stop;
         return true;
     }
 

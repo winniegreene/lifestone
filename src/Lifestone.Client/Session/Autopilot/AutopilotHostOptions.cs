@@ -43,6 +43,15 @@ public sealed record AutopilotHostOptions
     /// </summary>
     public string? SteerDirectory { get; init; }
 
+    /// <summary><c>--autopilot-grounds-dir=PATH</c>: the folder of generated grounds a run may hunt, which the host reads and hands to <see cref="Grounds.GeneratedGrounds.Supply"/> (docs/session.md section 217.6); null: only the embedded profiles.</summary>
+    public string? GroundsDirectory { get; init; }
+
+    /// <summary>
+    /// <c>--autopilot-stats-dir=PATH</c> (the play host only): the stats root, one folder per character (docs/autopilot-steer-contract.md, "The stats record"). The path is the output-path rule's; null: <c>stats</c> beside the steer
+    /// desk's run folder. No desk: no record, whatever this says.
+    /// </summary>
+    public string? StatsDirectory { get; init; }
+
     /// <summary><c>--autopilot-steer-observe</c> (the play host only): the desk answers only the probes (ping, sheet, capture); every other order is refused by name (<c>observe-only</c>) and logged.</summary>
     public bool SteerObserveOnly { get; init; }
 
@@ -104,6 +113,28 @@ public sealed record AutopilotHostOptions
                     else
                     {
                         o = o with { SteerDirectory = argument.Value.Trim() };
+                    }
+
+                    break;
+                case "--autopilot-grounds-dir":
+                    if (string.IsNullOrWhiteSpace(argument.Value))
+                    {
+                        errors.Add($"{argument.Name}: needs a folder (--name=VALUE)");
+                    }
+                    else
+                    {
+                        o = o with { GroundsDirectory = argument.Value.Trim() };
+                    }
+
+                    break;
+                case "--autopilot-stats-dir":
+                    if (string.IsNullOrWhiteSpace(argument.Value))
+                    {
+                        errors.Add($"{argument.Name}: needs a folder (--name=VALUE)");
+                    }
+                    else
+                    {
+                        o = o with { StatsDirectory = argument.Value.Trim() };
                     }
 
                     break;

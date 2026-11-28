@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Lifestone.Client.Avatars;
 using Lifestone.Client.RetailUi;
 using Lifestone.Client.RetailUi.CharacterCreation;
@@ -10,6 +11,7 @@ using Lifestone.Client.RetailUi.Rendering;
 using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Client.RetailUi.Widgets;
 using Lifestone.Client.Session.Actions;
+using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.StandIn;
 using Lifestone.Client.Tests.RetailUi.Screens;
@@ -1365,5 +1367,93 @@ public sealed class GamePaperDollTests(DatSetFixture fixture) : IClassFixture<Da
         input.MouseMove((t.X0 + t.X1) / 2, (t.Y0 + t.Y1) / 2);
         input.MouseButton(UiMouseButton.Left, down: false);
         g.Frames(1);
+    }
+
+    // ------------------------------------------------------------------ the doll sheet
+
+    /// <summary>
+    /// The steer desk's <c>doll</c> sheet over the real layout: the paper doll's size, the figure's viewport and every slot's box are the built elements' (each box relative to its parent, summed up to the paper doll), and each
+    /// slot names the piece the doll shows in it, by the same rule: the last worn piece covering one of the slot's bits. The gear hash moves when what she wears does.
+    /// </summary>
+    [RequiresLocalDatsFact]
+    public void The_doll_sheet_gives_the_paper_dolls_layout_and_names_in_each_slot_the_piece_the_doll_shows()
+    {
+        using var g = Enter(equip: true);
+        const uint Helm = 0x8000020A;
+        g.Create(Item(Helm, "Leather Helm", 0x060011D1, 0x2, HeadWear));
+        g.Wield(Helm, HeadWear); // worn after the cap on the same bit: the doll shows the helm
+        g.Open();
+        g.Frames(2);
+        var doll = g.Doll;
+        var ui = new SteerDollWindows(() => g.Screen);
+
+        using var doc = JsonDocument.Parse(SteerPicture.Sheet(SteerPicture.DollSection, g.Rig.Session, null, new SteerSheetArgs(Ui: ui)));
+        var root = doc.RootElement;
+        Assert.Equal(["v", "section", "at_utc", "panel", "figure", "gear", "slots"], root.EnumerateObject().Select(p => p.Name));
+
+        var page = g.Screen.Root!.GetChildRecursive(GamePaperDoll.PaperDollId)!;
+        static (int X, int Y, int W, int H) In(UiElement root, UiElement e)
+        {
+            var (x, y) = (0, 0);
+            for (var at = e; !ReferenceEquals(at, root); at = at.Parent!)
+            {
+                (x, y) = (x + at.Box.X0, y + at.Box.Y0);
+            }
+
+            return (x, y, e.Box.X1 - e.Box.X0, e.Box.Y1 - e.Box.Y0);
+        }
+
+        static (int, int, int, int) Box(JsonElement e) => (e.GetProperty("x").GetInt32(), e.GetProperty("y").GetInt32(), e.GetProperty("w").GetInt32(), e.GetProperty("h").GetInt32());
+        var panel = root.GetProperty("panel");
+        Assert.Equal((page.Box.X1 - page.Box.X0, page.Box.Y1 - page.Box.Y0), (panel.GetProperty("w").GetInt32(), panel.GetProperty("h").GetInt32()));
+        // the paper doll has no image of its own: its art is the inventory page's (element 0x100005FF, image 0x06004CC2 in the dats), the doll at (5, 28) inside it, so listed first at (-5, -28) and the page's size
+        Assert.False(page.Image.HasImage);
+        var art = page.Parent!.Parent!.Parent!;
+        Assert.Equal(0x100005FFu, art.ElementId);
+        var backgrounds = panel.GetProperty("backgrounds").EnumerateArray().ToList();
+        Assert.Equal(SteerJson.Guid(art.Image.Did), panel.GetProperty("background").GetString());
+        Assert.Equal("0x06004CC2", backgrounds[0].GetProperty("image").GetString());
+        Assert.Equal((-5, -28, art.Box.X1 - art.Box.X0, art.Box.Y1 - art.Box.Y0), Box(backgrounds[0]));
+        Assert.Contains(backgrounds, b => b.GetProperty("image").GetString() == "0x06004D17"); // the slots checkbox's box, the doll's one shown image outside the slots
+        Assert.Equal(["image", "x", "y", "w", "h"], backgrounds[0].EnumerateObject().Select(p => p.Name));
+        Assert.Equal(In(page, page.GetChildRecursive(GamePaperDoll.ViewportId)!), Box(root.GetProperty("figure")));
+        Assert.True(Box(root.GetProperty("figure")).Item3 > 0, "the viewport has a size");
+
+        var slots = root.GetProperty("slots").EnumerateArray().ToList();
+        Assert.Equal(GamePaperDoll.SlotTable.Select(s => s.Name), slots.Select(s => s.GetProperty("slot").GetString()));
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var table = GamePaperDoll.SlotTable[i];
+            var list = doll.SlotList(table.ElementId)!;
+            Assert.Equal(In(page, list), Box(slots[i]));
+            // a slot's art is its cell's empty-slot image (element 0x1000033B of the item cell), drawn over the slot's whole box
+            var cellArt = slots[i].GetProperty("backgrounds").EnumerateArray().First();
+            Assert.Equal(cellArt.GetProperty("image").GetString(), slots[i].GetProperty("background").GetString());
+            Assert.Equal(In(page, list), Box(cellArt));
+            Assert.Equal(GamePaperDoll.FigureViewShows(table, 0), slots[i].GetProperty("shown").GetBoolean());
+            Assert.Equal(!table.Armour && table.Mask is not (0x10000000 or 0x20000000 or 0x40000000), slots[i].GetProperty("shown").GetBoolean()); // no Aetheria unlocked: the armour and sigil slots are hidden on the figure view
+            var shown = doll.ItemIn(table.ElementId);
+            Assert.Equal(shown == 0 ? null : SteerJson.Guid(shown), slots[i].GetProperty("guid").GetString());
+            if (shown == 0)
+            {
+                Assert.Equal(JsonValueKind.Null, slots[i].GetProperty("icon").ValueKind);
+                continue;
+            }
+
+            var icon = GameInventoryPage.IconOf(g.Rig.Session.State.Objects.TryGet(shown, out var obj) ? obj : throw new InvalidOperationException(table.Name));
+            var written = slots[i].GetProperty("icon");
+            Assert.Equal(["id", "u", "o", "t", "e"], written.EnumerateObject().Select(p => p.Name));
+            Assert.Equal((SteerJson.Guid(icon.IconId), icon.UnderlayId, icon.OverlayId, icon.ItemType, icon.UiEffects), (written.GetProperty("id").GetString(), written.GetProperty("u").GetUInt32(), written.GetProperty("o").GetUInt32(), written.GetProperty("t").GetUInt32(), written.GetProperty("e").GetUInt32()));
+            Assert.Equal(obj.Name, slots[i].GetProperty("name").GetString());
+        }
+
+        Assert.Equal(SteerJson.Guid(Helm), slots.Single(s => s.GetProperty("slot").GetString() == "head").GetProperty("guid").GetString());
+        Assert.Equal(SteerJson.Guid(Coat), slots.Single(s => s.GetProperty("slot").GetString() == "lower arm").GetProperty("guid").GetString());
+
+        var gear = root.GetProperty("gear").GetString();
+        Assert.Equal(SteerGearHash.Of(g.Rig.Session.State), gear);
+        g.Unwield(Helm);
+        g.Frames(2);
+        Assert.NotEqual(gear, SteerGearHash.Of(g.Rig.Session.State));
     }
 }

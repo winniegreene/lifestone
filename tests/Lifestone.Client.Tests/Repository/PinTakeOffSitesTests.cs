@@ -40,6 +40,7 @@ public sealed class PinTakeOffSitesTests
         ("Quartermaster/Wardrobe.Wield.cs", "public static ActionHandle SendTakeOff(", Send),
         ("Quartermaster/Wardrobe.Wield.cs", "? session.Actions.MoveToPack(blocker.Guid", Send),
         ("Quartermaster/Wardrobe.Wield.cs", ": session.Actions.Unwield(blocker.Guid", Send),
+        ("Quartermaster/CarriedDrop.cs", "var off = Wardrobe.SendTakeOff(session, new WieldBlocker(guid, name))", Reads), // the owner's discard of a worn piece: the pin is read before it comes off
         ("Autopilot/ControlDrill.cs", "MoveToPack(_caster, pack, 0, ActionSource.Ui)", Person),
         ("BuffBot/BotBrainScenario.cs", "session.Actions.MoveToPack(guid, pack, 0, ActionSource.Host)", OtherPath),
         ("BuffBot/BotBrainScenario.cs", "_tidy = session.Actions.MoveToPack(", OtherPath),
@@ -53,6 +54,7 @@ public sealed class PinTakeOffSitesTests
         ("Housing/StorageTripStation.cs", "MoveToPack(item.Guid, 0, 0,", PackMove), // the take-back: a chest item into her main pack
         ("Mage/DeathHandler.cs", "SendTakeOff(session, new Quartermaster.WieldBlocker(other.Guid, other.Name))", Reads), // the kit wand's line meets a pinned caster in hand
         ("Mage/PackSorter.cs", "MoveToPack(_current.Guid, _current.Container,", PackMove),
+        ("Mage/PackSorter.cs", "MoveToPack(_currentColumn.Guid, 0,", PackMove), // the side column's order: a pack or a focus moved within her own column
         ("Mage/WornRestorer.cs", "MoveToPack(guid, container, 0, ActionSource.Automation)", Judge), // the caster through BestCaster
         ("Scenarios/DeathScenario.LieDown.cs", "_undressPending = session.Actions.MoveToPack(", OtherPath),
         ("Scenarios/FightScenario.LootGear.cs", "MoveToPack(old.Guid, s.Pack,", Judge), // the WithWear copy carries the pins; a relight is off and back on
@@ -78,8 +80,12 @@ public sealed class PinTakeOffSitesTests
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "MoveToPack(stone.Guid, S.State.Self.Guid,", PackMove), // the shed stone (a keep is read before it)
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "MoveToPack(old, into,", Reads), // WieldCaster: the mana swap offers no spare for a pinned caster (CasterInput)
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "MoveToPack(guid, into,", OffAndOn), // the caster rewield
+        ("Scenarios/Journey/ResupplyStation.PackSwap.cs", "MoveToPack(move.Guid, 0,", PackMove), // the side column's order: a pack or a focus moved within her own column
+        ("Scenarios/Journey/ResupplyStation.PackSwap.cs", "MoveToPack(item, into, 0,", PackMove), // the Sack's contents, out of a side pack into the main pack or the new Pack
         ("Scenarios/Journey/ResupplyStation.Leather.cs", "MoveToPack(robeGuid,", Reads), // leather-pinned
         ("Scenarios/Journey/ResupplyStation.Leather.cs", "var undo = S.Actions.MoveToPack(guid,", OffAndOn), // the undo of the pieces it put on
+        ("Quartermaster/ArmourSetSwap.cs", "var move = session.Actions.MoveToPack(w.Guid,", Reads), // armour-set-pinned: a pinned piece in the set's way stops the swap before anything comes off
+        ("Quartermaster/ArmourSetSwap.cs", "var undo = session.Actions.MoveToPack(guid,", OffAndOn), // the undo of the pieces it put on
         ("Scenarios/VillaProofScenario.cs", "MoveToPack(_kit, Chest,", PackMove),
     ];
 
@@ -98,7 +104,9 @@ public sealed class PinTakeOffSitesTests
         ("Scenarios/Journey/ResupplyStation.cs", "var drop = S.Actions.Drop(guid, ActionSource.Automation)", Verdict), // DropRefused: the offer's refusals
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "var drop = S.Actions.Drop(stone.Guid,", ReadsBoth), // the gear stones' shed
         ("Scenarios/Journey/ResupplyStation.PackRules.cs", "var drop = S.Actions.Drop(guid, ActionSource.Automation)", Verdict), // the pack rules' drop
+        ("Scenarios/Journey/ResupplyStation.PackSwap.cs", "var drop = S.Actions.Drop(sack.Guid,", ReadsBoth), // ShedSack: the emptied Sack no buyer took; a pinned or kept Sack is never parted with
         ("Scenarios/Journey/ResupplyStation.PackRules.cs", "var discard = S.Actions.Drop(guid, ActionSource.Automation)", ReadsBoth), // DropDiscards: the owner's discard list; a pin or a keep holds the piece
+        ("Quartermaster/CarriedDrop.cs", "var drop = session.Actions.Drop(guid, ActionSource.Automation)", ReadsBoth), // the owner's discard of a piece she carries; a pin or a keep holds the piece
     ];
 
     [Fact]

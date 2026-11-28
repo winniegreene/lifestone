@@ -17,6 +17,7 @@ public sealed class QuestCatalogSqlTests
 {
     private const long NameString = 1, QuestString = 33, KillQuestString = 45;
     private const long MinLevel = 86, MaxLevel = 87, AllowGive = 8;
+    private const long WieldRequirements = 158, WieldSkillType = 159, WieldDifficulty = 160;
     private const long EmoteAwardXp = 2, EmoteGive = 3, EmoteTell = 10, EmoteStampQuest = 22, EmoteEraseQuest = 31, EmoteAwardLevelProportionalXp = 49, EmoteAwardNoShareXp = 62, EmoteSetQuestCompletions = 70;
     private const long CategoryGive = 6;
 
@@ -188,7 +189,7 @@ public sealed class QuestCatalogSqlTests
             ["recipe"] = r => recipes.Contains(r.L("id")),
             ["weenie_properties_string"] = r => r.L("type") is NameString or QuestString && wcids.Contains((uint)r.L("object_Id")),
             ["weenie_properties_bool"] = r => r.L("type") == AllowGive && npcs.Contains((uint)r.L("object_Id")),
-            ["weenie_properties_int"] = r => r.L("type") is MinLevel or MaxLevel && wcids.Contains((uint)r.L("object_Id")),
+            ["weenie_properties_int"] = r => r.L("type") is MinLevel or MaxLevel or WieldRequirements or WieldSkillType or WieldDifficulty && wcids.Contains((uint)r.L("object_Id")),
             ["weenie_properties_position"] = r => r.L("position_Type") == 2 && wcids.Contains((uint)r.L("object_Id")),
             ["landblock_instance"] = r => wcids.Contains((uint)r.L("weenie_Class_Id")),
             ["quest"] = _ => true,
@@ -209,6 +210,13 @@ public sealed class QuestCatalogSqlTests
         Assert.Equal(recipes.Length, rows.Count);
         string? Str(uint wcid, long type) => strings[wcid].Where(r => r.L("type") == type).Select(r => r.S("value")).FirstOrDefault();
         int? Int(uint wcid, long type) => ints[wcid].Where(r => r.L("type") == type).Select(r => (int?)r.L("value")).FirstOrDefault();
+        foreach (var q in quests.Where(q => q.Ladder?.Wield is not null))
+        {
+            var wield = q.Ladder!.Wield!;
+            Assert.True(wcids.Contains(wield.Wcid), $"{q.Key}: the wield's item {wield.Wcid} is not an item of the file");
+            Assert.Equal((2, (int)wield.Skill, (int)wield.Base), (Int(wield.Wcid, WieldRequirements), Int(wield.Wcid, WieldSkillType), Int(wield.Wcid, WieldDifficulty))); // RawSkill: ACE reads the base skill (Player_Inventory.cs:2141-2147)
+        }
+
         static double Metres(SqlRow row, System.Numerics.Vector3 at) => Math.Sqrt(Math.Pow(row.F("origin_X") - at.X, 2) + Math.Pow(row.F("origin_Y") - at.Y, 2));
 
         foreach (var t in things)

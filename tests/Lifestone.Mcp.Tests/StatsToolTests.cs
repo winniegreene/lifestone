@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Mcp.Run;
@@ -169,7 +170,7 @@ public sealed class StatsToolTests : IDisposable
             {"section":"house","status":"owned","house_id":1423,"chests":[
               {"guid":"0x7A000001","seen":true,"last_seen_utc":"2026-11-24T13:13:20Z","note":null,"items":[
                 {"guid":"0x80000001","name":"Gold Ring","wcid":621,"count":1,"quest":null},
-                {"guid":"0x80000002","name":"Amuli Coat","wcid":6046,"count":1,"quest":null}]},
+                {"guid":"0x80000002","name":"Amuli Coat","wcid":6046,"count":1,"quest":null,"piece":{"guid":"0x80000002","name":"Amuli Coat","coverage":["chest"],"icon":null,"examined":true,"al":{"base":244,"now":null},"protections":{"slash":1},"spells":["Frost Bane VI"]}}]},
               {"guid":"0x7A000002","seen":false,"last_seen_utc":null,"note":"not seen","items":null}]}
             """, cancel.Token);
         var answer = await call;
@@ -183,6 +184,29 @@ public sealed class StatsToolTests : IDisposable
         Assert.Equal(600, items[2]["given_ago_s"]!.GetValue<double>());
         Assert.Equal(55, items[2]["number"]!.GetValue<int>());
         Assert.Contains("1 not seen", answer.Body!["notes"]!["villa"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal([false, true, false], items.Select(i => i["examined"]!.GetValue<bool>())); // the ring's house row has no piece; the sceptre was not appraised
+        Assert.Equal(244, items[1]["al"]!["base"]!.GetValue<int>());
+        Assert.Equal(["chest"], items[1]["coverage"]!.AsArray().Select(c => c!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void A_piece_koji_appraised_reads_as_the_pages_card_with_its_protections_under_the_armour_sheets_names()
+    {
+        var item = JsonNode.Parse("""
+            {"guid":"0x80000778","name":"Amuli Coat","appraised":true,"stats":{"armor_level":244,"spells":[{"id":1528,"name":"Frost Bane VI"},{"id":2542,"name":null}],
+              "protections":{"slashing":1,"piercing":1.1,"bludgeoning":1,"cold":0.4,"fire":0.4,"acid":0.6,"nether":1,"lightning":0.4}}}
+            """)!.AsObject();
+        var row = McpTools.WithBotStats(item, []);
+        Assert.True(row["examined"]!.GetValue<bool>());
+        Assert.Equal(244, row["al"]!["base"]!.GetValue<double>());
+        Assert.Equal(["slash", "pierce", "bludgeon", "fire", "cold", "acid", "electric"], row["protections"]!.AsObject().Select(p => p.Key)); // nether left out, as the armour sheet leaves it
+        Assert.Equal(0.4, row["protections"]!["electric"]!.GetValue<double>());
+        Assert.Equal(["Frost Bane VI", "Spell 2542"], row["spells"]!.AsArray().Select(n => n!.GetValue<string>()));
+
+        var ring = McpTools.WithBotStats(JsonNode.Parse("""{"appraised":true,"stats":{"armor_level":null,"spells":[],"protections":{"slashing":1}}}""")!.AsObject(), []);
+        Assert.Equal((true, null, null), (ring["examined"]!.GetValue<bool>(), ring["al"], ring["protections"])); // no armour level: no protections either
+        var unread = McpTools.WithBotStats(JsonNode.Parse("""{"appraised":false}""")!.AsObject(), []);
+        Assert.Equal((false, null, null), (unread["examined"]!.GetValue<bool>(), unread["al"], unread["spells"]));
     }
 
     [Fact]
@@ -240,6 +264,120 @@ public sealed class StatsToolTests : IDisposable
         var (tools, _) = OwnerWithKoji();
         var answer = await tools.All.Single(t => t.Name == "storage_order").Run(JsonNode.Parse(json)!.AsObject(), CancellationToken.None);
         Assert.StartsWith(token, answer.Refusal, StringComparison.Ordinal);
+    }
+
+    private const string EquippedSheet = """
+        {"section":"equipped","equipped":[{"guid":"0x80000021","location":262144,"priority":0,"name":"Iron Ring","wcid":621}]}
+        """;
+
+    private const string InventorySheet = """
+        {"section":"inventory","lists_complete":true,"pack":[
+          {"guid":"0x80000022","container":"0x50000A12","name":"Gnarled Staff","wcid":2547,"stack_size":null,"max_stack":null},
+          {"guid":"0x80000021","container":"0x50000A12","name":"Iron Ring","wcid":621,"stack_size":null,"max_stack":null}],
+         "side_packs":[{"guid":"0x80000030","name":"Sack","items":[{"guid":"0x80000023","container":"0x80000030","name":"Prismatic Taper","wcid":20631,"stack_size":50,"max_stack":100,"stack":50,"value":500}]}]}
+        """;
+
+    [Fact]
+    public async Task Storage_where_carried_lists_each_piece_she_carries_once_worn_first_with_its_pack_and_pin()
+    {
+        var status = Status(79, 1, 80);
+        status["queue"] = new JsonObject { ["policy"] = new JsonObject { ["pins"] = new JsonArray(new JsonObject { ["guid"] = "0x80000022" }) } };
+        WriteRun(status);
+        var run = new RunFolder(RunDir); // the real clock: the probes wait for the test's answers
+        _owned.Add(run);
+        var tools = new McpTools(run, null, new Redactor(), McpRole.Observer, new TestClock(BootAt.AddHours(2)));
+
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var call = tools.All.Single(t => t.Name == "storage").Run(new JsonObject { ["where"] = "carried" }, cancel.Token);
+        var desk = PlayDesk(new Dictionary<string, string> { ["equipped"] = EquippedSheet, ["inventory"] = InventorySheet }, null, cancel.Token);
+        var answer = await call;
+        await cancel.CancelAsync();
+        await desk;
+
+        Assert.Null(answer.Refusal);
+        var items = answer.Body!["items"]!.AsArray().Select(i => i!.AsObject()).ToList();
+        Assert.Equal(
+            [("carried", "worn", "0x80000021", "Iron Ring", false), ("carried", "main pack", "0x80000022", "Gnarled Staff", true), ("carried", "side pack 1", "0x80000023", "Prismatic Taper", false)],
+            items.Select(i => (i["where"]!.GetValue<string>(), i["place"]!.GetValue<string>(), i["guid"]!.GetValue<string>(), i["name"]!.GetValue<string>(), i["pinned"]!.GetValue<bool>())));
+        Assert.Equal("0x80000030", items[2]["pack"]!.GetValue<string>());
+        Assert.Equal(50, items[2]["count"]!.GetValue<int>());
+        Assert.StartsWith("3 pieces: 1 worn, 1 side packs", answer.Body!["notes"]!["carried"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_discard_of_a_piece_she_carries_is_its_own_instruct_discard_and_a_retrieve_of_one_is_not_routed()
+    {
+        var status = Status(79, 1, 80);
+        status["at_utc"] = SteerJson.Utc(TimeProvider.System.GetUtcNow());
+        status["desk"] = new JsonObject { ["open"] = true, ["waiting"] = new JsonArray() };
+        status["queue"] = new JsonObject { ["version"] = 3, ["edit_version"] = 2, ["queued_n"] = 0 };
+        WriteRun(status);
+        var run = new RunFolder(RunDir);
+        _owned.Add(run);
+        var tools = new McpTools(run, null, new Redactor(), McpRole.Owner);
+
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var instructed = new List<JsonElement>();
+        var desk = PlayDesk(new Dictionary<string, string> { ["house"] = """{"section":"house","status":"none"}""", ["equipped"] = EquippedSheet, ["inventory"] = InventorySheet }, instructed.Add, cancel.Token);
+        var answer = await tools.All.Single(t => t.Name == "storage_order").Run(new JsonObject { ["op"] = "discard", ["items"] = new JsonArray("0x80000022", "0x80000021"), ["why"] = "junk" }, cancel.Token);
+        var retrieve = await tools.All.Single(t => t.Name == "storage_order").Run(new JsonObject { ["op"] = "retrieve", ["items"] = new JsonArray("0x80000022"), ["why"] = "back" }, cancel.Token);
+        await cancel.CancelAsync();
+        await desk;
+
+        Assert.Null(answer.Refusal);
+        var route = answer.Body!["routes"]!.AsArray().Single()!; // every piece is carried: no villa route
+        Assert.Equal("instruct discard carried", route["route"]!.GetValue<string>());
+        Assert.Equal(["0x80000022", "0x80000021"], route["guids"]!.AsArray().Select(g => g!.GetValue<string>()));
+        Assert.Equal("accepted", route["answer"]!["name"]!.GetValue<string>());
+        var item = Assert.Single(Assert.Single(instructed).GetProperty("items").EnumerateArray());
+        Assert.Equal(("discard", "0x80000022,0x80000021"), (item.GetProperty("do").GetString(), item.GetProperty("items").GetString()));
+
+        Assert.Null(retrieve.Refusal);
+        var held = retrieve.Body!["routes"]!.AsArray().Single()!;
+        Assert.Equal("not routed", held["route"]!.GetValue<string>());
+        Assert.StartsWith("carried: she holds it already", held["answer"]!["refused"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Single(instructed); // the retrieve sent nothing
+    }
+
+    // Plays the desk for every order until cancelled: a sheet order gets its sheet and a done report; an instruct order is handed to onInstruct (its args) and accepted.
+    private async Task PlayDesk(IReadOnlyDictionary<string, string> sheets, Action<JsonElement>? onInstruct, CancellationToken cancel)
+    {
+        var inbox = Path.Combine(RunDir, "inbox");
+        var answered = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            while (true)
+            {
+                foreach (var file in Directory.Exists(inbox) ? Directory.GetFiles(inbox, "*.json") : [])
+                {
+                    if (!answered.Add(file))
+                    {
+                        continue;
+                    }
+
+                    var order = SteerOrder.Parse(await DeskFiles.ReadAsync(file, cancel)).Order!;
+                    Directory.CreateDirectory(Path.Combine(RunDir, "outbox"));
+                    if (order.Kind == SteerKinds.Sheet)
+                    {
+                        var section = order.Args.GetProperty("section").GetString()!;
+                        Directory.CreateDirectory(Path.Combine(RunDir, "sheets"));
+                        await File.WriteAllTextAsync(Path.Combine(RunDir, "sheets", section + ".json"), sheets[section], new UTF8Encoding(false), cancel);
+                        await File.WriteAllTextAsync(Path.Combine(RunDir, "outbox", order.Id + ".json"), $$"""{"v":1,"id":"{{order.Id}}","kind":"sheet","state":"done","name":"sheet:{{section}}","detail":"sheets/{{section}}.json"}""", new UTF8Encoding(false), cancel);
+                    }
+                    else
+                    {
+                        onInstruct?.Invoke(order.Args.Clone());
+                        var evidence = new JsonObject { ["items"] = new JsonArray(new JsonObject { ["id"] = order.Id + ".1", ["do"] = "discard", ["state"] = "queued", ["name"] = "queued" }), ["queue_version"] = 4, ["edit_version"] = 2 }.ToJsonString();
+                        await File.WriteAllTextAsync(Path.Combine(RunDir, "outbox", order.Id + ".json"), new SteerReport(order.Id, order.Kind, "running", "accepted", string.Empty, BootAt, 1, null, 1, evidence).ToJson(), new UTF8Encoding(false), cancel);
+                    }
+                }
+
+                await Task.Delay(20, cancel);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     // The owner's tools over a run folder and Koji's desk: he is fresh and holds one piece for her (0x80000010).

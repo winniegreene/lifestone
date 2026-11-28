@@ -671,7 +671,7 @@ public static class RungOwner
 
         if (GroundCatalog.TryGet(ground) is not { } profile)
         {
-            return $"unknown: {ground} has no ground profile";
+            return NoProfileRefusal(ground, GeneratedGrounds.Refused);
         }
 
         if (profile.Entry is not { } entry)
@@ -692,6 +692,14 @@ public static class RungOwner
 
         return gate is null ? $"gate: TODO(m6-kill-task-gate): no rung of the ladder names {ground} as its ground or an alternate, so no gate guards it and the hunt would go ungated" : null;
     }
+
+    /// <summary>The refusal of an ordered hunt on a ground the catalog does not hold: <c>generated</c> with the named reasons for a generated ground that was not taken, else <c>unknown</c>.</summary>
+    /// <param name="ground">The ground's key.</param>
+    /// <param name="refused">The generated grounds that were not taken, each with its reasons (<see cref="GeneratedGrounds.Refused"/>).</param>
+    internal static string NoProfileRefusal(string ground, IReadOnlyDictionary<string, string> refused) =>
+        refused.TryGetValue(ground, out var notUsable)
+            ? $"generated: {ground} is a generated ground that may not be hunted yet: {notUsable}"
+            : $"unknown: {ground} has no ground profile";
 
     /// <summary>
     /// Why an ordered hunt on <paramref name="ground"/> at <paramref name="level"/> cannot run, by the fact's token (<c>&lt;token&gt;: &lt;why&gt;</c>), or null; the risks it runs past are added to <paramref name="warnings"/>, each
@@ -717,7 +725,7 @@ public static class RungOwner
 
         if (GroundCatalog.TryGet(ground) is not { } profile)
         {
-            return $"unknown: {ground} has no ground profile";
+            return NoProfileRefusal(ground, GeneratedGrounds.Refused);
         }
 
         if (profile.Entry is { } entry && !entry.Admits(level))

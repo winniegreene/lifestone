@@ -21,8 +21,8 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// <summary>M7 slice S2 (docs/instructions.md section 6, "Sheets on request"): the eight sections the sheet order gains, each read from the session's model and written with no guess.</summary>
 public sealed class SteerSheetTests(ITestOutputHelper output)
 {
-    /// <summary>The sections this slice adds.</summary>
-    public static TheoryData<string> NewSections => new() { "queue", "gear", "spellbar", "nearby", "chat", "actions", "house", "vendor" };
+    /// <summary>The sections this slice adds, and the armour section after it.</summary>
+    public static TheoryData<string> NewSections => new() { "queue", "gear", "spellbar", "nearby", "chat", "actions", "house", "vendor", "armour" };
 
     private uint _guid = 0x80009000;
 

@@ -38,7 +38,7 @@ public enum DebuffKind : byte
     /// <summary>Defenselessness Other: the Missile Defense skill down (against OUR missiles).</summary>
     Defenselessness,
 
-    /// <summary>Fire Vulnerability Other: the target's fire resistance multiplied (every fire bolt).</summary>
+    /// <summary>Fire Vulnerability Other: the target's fire resistance multiplied (every fire bolt). Each element has its own (<see cref="FightDebuffs.ElementOf(DebuffKind)"/>).</summary>
     FireVulnerability,
 
     /// <summary>Imperil Other: the target's armour level down.</summary>
@@ -55,6 +55,24 @@ public enum DebuffKind : byte
 
     /// <summary>Drain Stamina Other: a Transfer spell, stamina from the target to the caster.</summary>
     DrainStaminaOther,
+
+    /// <summary>Acid Vulnerability Other: the target's acid resistance multiplied (every acid bolt).</summary>
+    AcidVulnerability,
+
+    /// <summary>Cold Vulnerability Other: the target's cold resistance multiplied (every cold bolt).</summary>
+    ColdVulnerability,
+
+    /// <summary>Lightning Vulnerability Other: the target's lightning resistance multiplied (every lightning bolt).</summary>
+    LightningVulnerability,
+
+    /// <summary>Blade Vulnerability Other: the target's slashing resistance multiplied (every Whirling Blade).</summary>
+    BladeVulnerability,
+
+    /// <summary>Bludgeoning Vulnerability Other: the target's bludgeoning resistance multiplied (every Shock Wave).</summary>
+    BludgeonVulnerability,
+
+    /// <summary>Piercing Vulnerability Other: the target's piercing resistance multiplied (every Force Bolt).</summary>
+    PiercingVulnerability,
 }
 
 /// <summary>The school a spell is cast and resisted with (the dat's <c>School</c>).</summary>
@@ -149,8 +167,8 @@ public readonly struct DebuffTarget
     /// <summary>The target's <c>PowerupTime</c> (the property float): ACE waits a uniform 0 to this after a swing (Monster_Melee.cs:154-156).</summary>
     public double PowerupSeconds { get; init; }
 
-    /// <summary>The Fire Vulnerability already on it (1.0: none).</summary>
-    public double FireVulnerabilityMultiplier { get; init; }
+    /// <summary>The vulnerability of the bolt's element already on it (1.0: none).</summary>
+    public double VulnerabilityMultiplier { get; init; }
 
     /// <summary>The target's <c>ResistHealthDrain</c> (1.0: none).</summary>
     public double HealthDrainResistance { get; init; }
@@ -161,7 +179,7 @@ public readonly struct DebuffTarget
     /// <summary>A target with the multipliers at 1.0.</summary>
     public DebuffTarget()
     {
-        FireVulnerabilityMultiplier = 1.0;
+        VulnerabilityMultiplier = 1.0;
         HealthDrainResistance = 1.0;
         StaminaDrainResistance = 1.0;
     }
@@ -302,6 +320,24 @@ public static class FightDebuffs
     /// <summary>The debuffs and drains at levels VI and VII, in the order of the doc notes.</summary>
     public static IReadOnlyList<DebuffSpell> Spells { get; } = BuildSpells();
 
+    /// <summary>The element vulnerabilities, one an element of the bolt lines (<see cref="WarSpellData.BoltLineIds"/>).</summary>
+    public static IReadOnlyList<DebuffKind> ElementVulnerabilities { get; } =
+        [DebuffKind.FireVulnerability, DebuffKind.AcidVulnerability, DebuffKind.ColdVulnerability, DebuffKind.LightningVulnerability, DebuffKind.BladeVulnerability, DebuffKind.BludgeonVulnerability, DebuffKind.PiercingVulnerability];
+
+    /// <summary>The bolt element (a key of <see cref="WarSpellData.BoltLineIds"/>) whose resistance <paramref name="kind"/> multiplies, or null for a kind that is no element vulnerability. ACE's ResistX property each multiplies: the spell's <c>stat_Mod_Key</c>, 64 slash to 70 electric.</summary>
+    /// <param name="kind">The kind.</param>
+    public static string? ElementOf(DebuffKind kind) => kind switch
+    {
+        DebuffKind.FireVulnerability => "fire",
+        DebuffKind.AcidVulnerability => "acid",
+        DebuffKind.ColdVulnerability => "cold",
+        DebuffKind.LightningVulnerability => "electric",
+        DebuffKind.BladeVulnerability => "slash",
+        DebuffKind.BludgeonVulnerability => "bludgeon",
+        DebuffKind.PiercingVulnerability => "pierce",
+        _ => null,
+    };
+
     /// <summary>
     /// M6 1 f: the effect numbers of levels I to V of every kind (ACE's world database spell table, the pinned world SQL v0.9.296 read offline; the dat holds the rest, <see cref="DebuffRows.FromSpellTable"/>). The attribute and
     /// skill debuffs are -10, -15, -20, -25 and -30 (VI is -35); Fire Vulnerability Other multiplies the fire resistance by 1.1, 1.25, 1.5, 1.75 and 2.0 (VI 2.5; ACE <c>GetVulnerabilityResistanceMod</c>, EnchantmentManager.cs:925-939,
@@ -425,8 +461,14 @@ public static class FightDebuffs
                 }
 
             case DebuffKind.FireVulnerability:
+            case DebuffKind.AcidVulnerability:
+            case DebuffKind.ColdVulnerability:
+            case DebuffKind.LightningVulnerability:
+            case DebuffKind.BladeVulnerability:
+            case DebuffKind.BludgeonVulnerability:
+            case DebuffKind.PiercingVulnerability:
                 {
-                    var current = Math.Max(1.0, target.FireVulnerabilityMultiplier);
+                    var current = Math.Max(1.0, target.VulnerabilityMultiplier);
                     if (spell.Magnitude <= current)
                     {
                         return NoValue(AlreadyWhy, landing, cost, mana);
@@ -575,7 +617,10 @@ public static class FightDebuffs
         for (var l = 1; l <= 5; l++)
         {
             var i = l - 1;
-            rows.Add(new DebuffEffect(DebuffKind.FireVulnerability, l, fire[i]));
+            foreach (var vulnerability in ElementVulnerabilities)
+            {
+                rows.Add(new DebuffEffect(vulnerability, l, fire[i])); // every element's I to V are the same sizes (SELECT id, name, stat_Mod_Val FROM spell WHERE stat_Mod_Type = 20488 AND stat_Mod_Key BETWEEN 64 AND 70)
+            }
             rows.Add(new DebuffEffect(DebuffKind.Imperil, l, imperil[i]));
             rows.Add(new DebuffEffect(DebuffKind.Exhaustion, l, exhaustion[i]));
             rows.Add(new DebuffEffect(DebuffKind.HarmOther, l, 0, Boost: harm[i].Boost, BoostVariance: harm[i].Variance));
@@ -614,6 +659,18 @@ public static class FightDebuffs
             new(2228, "Broadside of a Barn", DebuffKind.Defenselessness, 7, ce, 70, 325, 240, -40),
             new(1108, "Fire Vulnerability Other VI", DebuffKind.FireVulnerability, 6, life, 60, 275, 210, 2.5),
             new(2170, "Inferno's Gift", DebuffKind.FireVulnerability, 7, life, 70, 325, 240, 2.85),
+            new(526, "Acid Vulnerability Other VI", DebuffKind.AcidVulnerability, 6, life, 60, 275, 210, 2.5),
+            new(2162, "Olthoi's Gift", DebuffKind.AcidVulnerability, 7, life, 70, 325, 240, 2.85),
+            new(1065, "Cold Vulnerability Other VI", DebuffKind.ColdVulnerability, 6, life, 60, 275, 210, 2.5),
+            new(2168, "Gelidite's Gift", DebuffKind.ColdVulnerability, 7, life, 70, 325, 240, 2.85),
+            new(1089, "Lightning Vulnerability Other VI", DebuffKind.LightningVulnerability, 6, life, 60, 275, 210, 2.5),
+            new(2172, "Astyrrian's Gift", DebuffKind.LightningVulnerability, 7, life, 70, 325, 240, 2.85),
+            new(1132, "Blade Vulnerability Other VI", DebuffKind.BladeVulnerability, 6, life, 60, 275, 210, 2.5),
+            new(2164, "Swordsman's Gift", DebuffKind.BladeVulnerability, 7, life, 70, 325, 240, 2.85),
+            new(1053, "Bludgeoning Vulnerability Other VI", DebuffKind.BludgeonVulnerability, 6, life, 60, 275, 210, 2.5),
+            new(2166, "Tusker's Gift", DebuffKind.BludgeonVulnerability, 7, life, 70, 325, 240, 2.85),
+            new(1156, "Piercing Vulnerability Other VI", DebuffKind.PiercingVulnerability, 6, life, 60, 275, 210, 2.5),
+            new(2174, "Archer's Gift", DebuffKind.PiercingVulnerability, 7, life, 70, 325, 240, 2.85),
             new(1327, "Imperil Other VI", DebuffKind.Imperil, 6, life, 60, 275, 210, -200),
             new(2074, "Gossamer Flesh", DebuffKind.Imperil, 7, life, 70, 325, 240, -225),
             new(199, "Exhaustion Other VI", DebuffKind.Exhaustion, 6, life, 60, 275, 210, 0.54),

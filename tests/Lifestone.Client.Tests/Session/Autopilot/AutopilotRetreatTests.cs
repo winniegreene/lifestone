@@ -1,8 +1,10 @@
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
@@ -15,7 +17,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// <summary>
 /// M6 6 F2 (<c>m5-fight-death-midrun</c>, map-death.md section 5): the retreat on the ground over the scripted ACE of <see cref="AutopilotRig"/>. Proved: the rule is asked in the fight (under the line and losing: the incoming beats the
 /// payable heal) and in the upkeep heal; the retreat is the way home (no keeper's pass first), then the keeper at home, then the known state goes back out; <c>retreats=</c> and the <c>retreat</c> trigger reach the cycle and done lines,
-/// with the vitae ledger's fields; the second retreat from one ground in one cycle stops <c>retreat:again:&lt;ground&gt;</c>; a ground whose line is 0 never retreats; the guard's nothing-payable answer is the rule
+/// with the vitae ledger's fields; the second retreat from one ground in one cycle goes home and sets the ground aside for one buff cycle, and the run goes on; a ground whose line is 0 never retreats; the guard's nothing-payable answer is the rule
 /// (<c>f23-guard-nothing-paid</c>).
 /// </summary>
 public sealed class AutopilotRetreatTests(ITestOutputHelper output)
@@ -109,15 +111,22 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void The_second_retreat_from_one_ground_in_one_cycle_stops_by_name()
+    public void The_second_retreat_from_one_ground_in_one_cycle_goes_home_sets_the_ground_aside_and_the_run_goes_on()
     {
+        // The second goes home as any retreat does and sets the ground aside for one buff cycle, the way a retreating trip out does (RetreatSetsGroundAside); the way out's approach check then holds it, a ground with no
+        // approach recorded too (ArmoryLadderTests).
+        JourneyContext? context = null;
         var w = World(Temple, out var hurt);
+        w.Prime = c => context = c;
         var autopilot = w.Autopilot(new AutopilotOptions());
+        var arrows = new List<AutopilotTransition>();
+        autopilot.StateChanged = arrows.Add;
         var status = w.Run(
             autopilot,
+            a => a.Retreats >= 2 && a.State == AutopilotState.Fight,
             perFrame: a =>
             {
-                if (a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight { Kills: >= 1 })
+                if (a.State == AutopilotState.Fight && a.Retreats < 2 && a.CurrentRun is IStoppableFight { Kills: >= 1 })
                 {
                     hurt.Health(40);
                     hurt.Hit();
@@ -128,12 +137,24 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
                 }
             });
 
-        Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Equal(AutopilotScenario.RetreatAgainPrefix + Temple, autopilot.StopName);
-        Assert.Contains(w.Lines, l => l.Contains("TODO(m6-retreat-rung-drop)", StringComparison.Ordinal));
+        Assert.Equal(ScenarioStatus.Running, status);
+        Assert.Null(autopilot.StopName);
         Assert.Equal(2, autopilot.Retreats);
-        Assert.Equal(2, Int(autopilot.Lines[^1], "retreats"));
         Assert.Equal(0, autopilot.Cycles); // both in the first cycle (a retreat home ends no cycle)
+        var again = Assert.Single(w.Lines, l => l.StartsWith("retreat: again: taken from " + Temple, StringComparison.Ordinal));
+        Assert.Contains("set aside for one buff cycle (45 min) and weighed again after it", again, StringComparison.Ordinal);
+        Assert.Contains("no recovery is spent and the run goes on", again, StringComparison.Ordinal);
+        Assert.Contains("the next way out holds it and the ladder picks another ground", again, StringComparison.Ordinal); // the Temple records no approach: held by ApproachCrossing.SetAside (ArmoryLadderTests)
+        Assert.Equal(LogSeverity.Warning, w.Trip.Vendor.H.Log.Entries.Single(e => e.Message.Contains("retreat: again: taken from", StringComparison.Ordinal)).Severity);
+        Assert.StartsWith(AutopilotScenario.RetreatAgainPrefix + Temple + ": the retreat 2 from " + Temple, context!.Facts.ApproachAbandonedOf(Temple), StringComparison.Ordinal);
+        var second = arrows.Where(a => a.To == AutopilotState.Travel && a.Why.StartsWith("retreat: ", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, second.Count); // both retreats take the way home
+        var at = arrows.IndexOf(second[1]);
+        Assert.Equal(AutopilotState.Upkeep, arrows[at + 1].To); // the way home, the keeper at home, then out again
+        Assert.DoesNotContain(w.Lines, l => l.Contains("autopilot recovery", StringComparison.Ordinal));
+        autopilot.RequestStop("test");
+        Assert.Equal(ScenarioStatus.Succeeded, w.Run(autopilot));
+        Assert.Equal(2, Int(autopilot.Lines[^1], "retreats"));
     }
 
     [Fact]

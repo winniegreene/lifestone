@@ -117,7 +117,7 @@ public sealed partial class McpTools
     private string? _lastBoot;
 
     // One sheet call per section at a time (Sheet): held from the probe to the read of the sheet's file.
-    private readonly Dictionary<string, SemaphoreSlim> _sheetGates = SteerPicture.Sections.ToDictionary(s => s, _ => new SemaphoreSlim(1, 1), StringComparer.Ordinal);
+    private readonly Dictionary<string, SemaphoreSlim> _sheetGates = SheetSections.ToDictionary(s => s, _ => new SemaphoreSlim(1, 1), StringComparer.Ordinal);
 
     /// <summary>Creates the tools.</summary>
     /// <param name="run">The run folder.</param>
@@ -142,11 +142,12 @@ public sealed partial class McpTools
         [
             new("digest", string.Create(CultureInfo.InvariantCulture, $"Her state in key=value lines: who, her goals (target level, finish goals, the villa and the Atlan wand), where, what she is doing and why, the queue, vitals, coin and pack, low stock, buffs, the desk, threat, the last events, the cursors, since_last and the audit. Each free-text value is cut at {DigestValueChars} characters and each event's text at {DigestEventChars}; past {DigestMaxChars} characters the oldest events go first, and the fixed lines alone may pass that. since_last: changed and boot_changed against this server's previous digest (null when there is nothing to compare; this server's own sheet probes are no change), and truncated=true whenever a value or an event was cut or dropped or the text is still over {DigestMaxChars}. Start here."), Schema(), true, (_, _) => Task.FromResult(Digest())),
             new("status", "The desk's whole live picture (status.json), written every 2 s and when anything changes. Its goals block names the run's target level, its finish goals, and where the villa (owned, not-owned, unknown) and the Atlan wand (done, running at a step, resumable at a step, not-started) stand, read live.", Schema(), true, (_, _) => Task.FromResult(Status())),
-            new("sheet", "One section of her character sheet, read fresh from the game: " + string.Join(", ", SteerPicture.Sections) + ". quests gives each quest's timer, whether this run's quest selection runs it, its ladder band and whether her level is in it, whether it is the errand running now, its progress (the step running, or the step a run would resume at from what she holds; a hunt-until step adds the held count and the target, the fight's own count) and the materials of it she holds. house adds the villa's chests as last seen open: each item by name, weenie class and count, the quest that uses it, and a note on a chest not seen this session; a chest seen only in an earlier session keeps its items from then, with from_earlier_session true and when it was last seen. Large sections come in pages. since and limit are optional whole numbers the desk reads: chat and actions answer the entries from since (pass the next value of the last answer) and at most limit of them.", Schema(("section", Enum(SteerPicture.Sections), true), ("since", Integer("Where to start, from 0: the next value of the last answer (chat, actions)."), false), ("limit", Integer("At most this many entries, from 1."), false), ("page", Integer("Page, from 1."), false)), true, Sheet),
+            new("sheet", "One section of her character sheet, read fresh from the game: " + string.Join(", ", SheetSections) + ". quests gives each quest's timer, whether this run's quest selection runs it, its ladder band and whether her level is in it, whether it is the errand running now, its progress (the step running, or the step a run would resume at from what she holds; a hunt-until step adds the held count and the target, the fight's own count) and the materials of it she holds. house adds the villa's chests as last seen open: each item by name, weenie class and count, the quest that uses it, and a note on a chest not seen this session; a chest seen only in an earlier session keeps its items from then, with from_earlier_session true and when it was last seen. armour gives each part of her body against each damage type: her armour now with her spells, bare, and the damage factor; each worn piece with its armour level, protections, spells, share of each part and the stat changes its own spells make; and each carried armour, clothing or jewellery piece with whether she can wear it, what it would take off and what wearing it would change (examined false: no numbers until she examines it). " + SheetDollWords + " Large sections come in pages. since and limit are optional whole numbers the desk reads: chat and actions answer the entries from since (pass the next value of the last answer) and at most limit of them.", Schema(("section", Enum(SheetSections), true), ("since", Integer("Where to start, from 0: the next value of the last answer (chat, actions)."), false), ("limit", Integer("At most this many entries, from 1."), false), ("page", Integer("Page, from 1."), false), ("guid", Text("For examine only: the piece's guid (0x and eight hex digits)."), false), ("appraise", Boolean("For examine only: ask the server to appraise the piece first (default false)."), false)), true, Sheet),
             new("events", "The desk's event stream (state changes, levels, deaths, retreats, trips, spends, orders, notices) after a cursor. Pass the cursor you got back to read only what is new.", Schema(("cursor", Text("From an earlier answer; omit for the newest events."), false), ("kinds", Array("Only these event kinds."), false), ("limit", Integer("At most 200; default 50."), false)), true, (a, _) => Task.FromResult(Events(a))),
             new("log", "The game's own log. mode=read: lines from a line or a time. mode=search: lines matching text, category or level. mode=digest: counts by level and category and the last warnings. Times are UTC ISO-8601.", Schema(("mode", Enum(["read", "search", "digest"]), true), ("from_line", Integer("First line (0-based)."), false), ("from_utc", Text("First time."), false), ("to_utc", Text("Last time (search)."), false), ("count", Integer("Lines to read, at most 200."), false), ("text", Text("Text to find, case-blind (search)."), false), ("category", Text("A log category such as autopilot, fight, journey (search)."), false), ("level", Enum(["INFO", "WARN", "ERROR"]), false), ("limit", Integer("Matches, at most 50."), false)), true, (a, _) => Task.FromResult(Log(a))),
             new("catalog", "The game's own lists, to name things exactly: " + string.Join(", ", Catalog.Kinds) + ". With key: one card. With query: a filtered list.", Schema(("kind", Enum(Catalog.Kinds), true), ("key", Text("One entry's key."), false), ("query", Text("Filter on key and name."), false), ("page", Integer("Page, from 1."), false)), true, (a, _) => Task.FromResult(CatalogAnswer(a))),
             StatsTool(),
+            CareerTool(),
             StorageTool(),
             QueueTool(),
             WaitTool(),
@@ -160,6 +161,7 @@ public sealed partial class McpTools
         {
             tools.Add(ExitTool()); // the owner's way out (M7 slice S3, the owner's ruling of 2026-11-22): no other role lists it
             tools.Add(StorageOrderTool()); // retrieve, discard and release over both stores: the owner's, like pins
+            tools.Add(DollRenderTool()); // the gear page's picture of her figure: the owner's
         }
 
         if (_bot is not null)
@@ -451,10 +453,17 @@ public sealed partial class McpTools
     private async Task<ToolAnswer> Sheet(JsonObject args, CancellationToken cancel)
     {
         var section = Arg(args, "section");
-        if (section is null || !SteerPicture.Sections.Contains(section))
+        if (section is null || !SheetSections.Contains(section))
         {
-            return ToolAnswer.Refused($"unknown-section: the sections are {string.Join(", ", SteerPicture.Sections)}");
+            return ToolAnswer.Refused($"unknown-section: the sections are {string.Join(", ", SheetSections)}");
         }
+
+        if (ExamineArgs(section, args) is { Refusal: { } badExamine })
+        {
+            return badExamine;
+        }
+
+        var examined = ExamineArgs(section, args);
 
         // since and limit go to the desk as numbers, and only when given (it reads them: SteerSheetArgs); a value that is not a whole
         // number in range is refused here by name, never dropped.
@@ -479,12 +488,26 @@ public sealed partial class McpTools
             probeArgs["limit"] = limit;
         }
 
+        if (examined.Guid is { } examineGuid)
+        {
+            probeArgs["guid"] = examineGuid;
+            if (examined.Appraise)
+            {
+                probeArgs["appraise"] = true;
+            }
+        }
+
         // Offline: the game is not writing, so no probe can be answered; the saved copy is the answer, named as one.
         if (OfflineOf(_run.Status()) is { } offline)
         {
             if (_run.SheetText(section) is not { } saved)
             {
                 return ToolAnswer.Refused($"offline: {S(offline["note"])}; the run folder holds no saved copy of the {section} sheet");
+            }
+
+            if (examined.Guid is { } offlineGuid && OtherPiece(saved, offlineGuid))
+            {
+                return ToolAnswer.Refused($"offline: {S(offline["note"])}; the run folder's saved examination is of another piece, not {offlineGuid}");
             }
 
             var written = _run.SheetWrittenUtc(section);
@@ -501,7 +524,7 @@ public sealed partial class McpTools
         string? refusal;
         try
         {
-            (var report, refusal) = await _run.ProbeAsync(SteerKinds.Sheet, probeArgs, "the model asked for the " + section + " sheet", _by, SheetWait, cancel).ConfigureAwait(false);
+            (var report, refusal) = await _run.ProbeAsync(SteerKinds.Sheet, probeArgs, "the model asked for the " + section + " sheet", _by, examined.Appraise ? AppraiseWait : SheetWait, cancel).ConfigureAwait(false);
             var state = S(report?["state"]);
             if (report is not null && state != "done")
             {
@@ -518,6 +541,12 @@ public sealed partial class McpTools
         if (text is null)
         {
             return ToolAnswer.Refused(refusal ?? "no-sheet: the desk wrote no sheet");
+        }
+
+        // A sheet left by an earlier order (this one timed out) may be another piece's: never answered as this one's.
+        if (examined.Guid is { } askedGuid && OtherPiece(text, askedGuid))
+        {
+            return ToolAnswer.Refused((refusal ?? "no-sheet: the desk wrote no examination") + $"; the examine sheet on file is of another piece, not {askedGuid}");
         }
 
         return SheetAnswer(section, text, args, refusal, null);
@@ -897,6 +926,8 @@ public sealed partial class McpTools
     private static JsonObject Text(string description) => new() { ["type"] = "string", ["description"] = description };
 
     private static JsonObject Integer(string description) => new() { ["type"] = "integer", ["description"] = description };
+
+    private static JsonObject Number(string description) => new() { ["type"] = "number", ["description"] = description };
 
     private static JsonObject Boolean(string description) => new() { ["type"] = "boolean", ["description"] = description };
 

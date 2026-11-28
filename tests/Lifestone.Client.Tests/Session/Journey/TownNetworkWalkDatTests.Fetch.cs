@@ -165,6 +165,29 @@ public sealed partial class TownNetworkWalkDatTests
         Assert.True(seek.Arrived, seek.Line);
     }
 
+    /// <summary>
+    /// The same way under the live journeys' steering: the predictive line and the ghost pilot with its doors. An authored way has no room graph, so the
+    /// pilot's shortcut check cannot prove a line inside the route's cells and must refuse it (live: a NullReferenceException in that check ended the run).
+    /// </summary>
+    [RequiresDatsFact]
+    public void A_piloted_body_walks_the_sea_temples_authored_way_with_no_room_graph()
+    {
+        var q = QuestCatalog.Get("lubziklan-stolen-goods");
+        var door = q.Steps[0].Place!;
+        var step = q.Steps[1];
+        var start = new CellFrame(door.Cell, new AcFrame(door.Point!.Value, Quaternion.Identity));
+        using var rig = new FacilityHubWalkDatTests.Rig(Dats, start);
+        var frames = step.Way!.Select(p => new CellFrame(p.Cell, new AcFrame(p.Point!.Value, Quaternion.Identity))).ToList();
+        var options = new NavRunnerOptions { Name = "sea-temple-piloted", PredictiveSteering = true, PredictiveOutdoors = true, Pilot = rig.Pilot, PilotDoors = true, FrameSeconds = 1.0 / 60.0 };
+        var end = rig.Run(rig.PointGoal(frames[^1].CellId, frames[^1].Origin), "sea-temple-piloted", way: new AuthoredWaySource(frames), options: options);
+        output.WriteLine(end.Line);
+        Assert.True(end.Arrived, end.Line);
+        var edge = Routes.Edge("yaraq-to-sea-temple");
+        var seek = rig.Run(rig.SeekGoal(RungPortal.Of(edge, Routes)), "seek");
+        output.WriteLine(seek.Line);
+        Assert.True(seek.Arrived, seek.Line);
+    }
+
     private void WalkFlights(Quest q, QuestPlace first, int from, int to, string name, bool rungsAllowed = false)
     {
         var start = new CellFrame(first.Cell, new AcFrame(first.Point!.Value, Quaternion.Identity));

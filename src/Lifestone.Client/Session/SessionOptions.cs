@@ -98,6 +98,12 @@ public sealed record SessionOptions
     public bool Pilot { get; init; } = true;
 
     /// <summary>
+    /// <c>--pilot-doors[=on|off]</c> (default on; docs/wayfinding.md, "The pilot at doors"): with the pilot, a walk is piloted inside buildings and through their
+    /// doorways too, and to a stop within reach of each shut door. Off: the doorway rules of the steerings before the pilot take every door.
+    /// </summary>
+    public bool PilotDoors { get; init; } = true;
+
+    /// <summary>
     /// <c>--travel-aggro=pull|report|off</c> (default pull; docs/session.md section 200): what a travel leg does with each creature's wake disc on its route (<see cref="Movement.Wayfinding.WalkAwareness.TravelAggro"/>,
     /// <c>TravelLegWakeReach.cs</c>). Read here because the setting is the session's, as <see cref="WalkAwareness"/> is.
     /// </summary>
@@ -172,6 +178,9 @@ public sealed record SessionOptions
                     break;
                 case "--pilot":
                     o = o with { Pilot = OptionValues.Switch(argument, errors, o.Pilot) };
+                    break;
+                case "--pilot-doors":
+                    o = o with { PilotDoors = OptionValues.Switch(argument, errors, o.PilotDoors) };
                     break;
                 case "--walk-awareness":
                     o = o with { WalkAwareness = OptionValues.Choice(argument, errors, o.WalkAwareness, ("pinned", Movement.Wayfinding.WalkAwarenessMode.Pinned), ("own", Movement.Wayfinding.WalkAwarenessMode.Own)) };

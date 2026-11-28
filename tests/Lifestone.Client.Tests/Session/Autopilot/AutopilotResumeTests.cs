@@ -1126,12 +1126,12 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
         Assert.Equal(key == Den ? ["bind", "buff", "buff", "buff"] : ["bind", "buff", "recall-home", "buff", "recall-home", "buff"], Kinds(k)); // M5 7: the start-up audit binds at home first; M6 7 BC: no recall home from home (the Den)
         Assert.Equal(key == Den ? 1 : 2, k.Lines.Count(l => l.StartsWith("autopilot recovery after buff:", StringComparison.Ordinal)));
 
-        // the counters' stop in a trip: no recovery either
+        // the third death in a trip, the owner's stop: no recovery either
         var c = new ApWorld(key, output, atHome: false);
-        c.Factory.FailWith = spec => spec.Kind == StationKinds.Logistics ? "logistics: stop: a line is under its stop line" : null;
+        c.Factory.FailWith = spec => spec.Kind == StationKinds.Logistics ? DeathHandler.ThirdDeathStop + ": scripted" : null;
         var counters = c.Autopilot(new AutopilotOptions { TripAfterKills = 1 });
         Assert.Equal(ScenarioStatus.Failed, c.Run(counters));
-        Assert.StartsWith("failed:trip:logistics:", counters.StopName, StringComparison.Ordinal);
+        Assert.StartsWith("failed:trip:" + DeathHandler.ThirdDeathStop, counters.StopName, StringComparison.Ordinal);
         Assert.Equal("recall-home", Kinds(c)[^1]); // no recovery recall; the one recall is the recall home before the stop (M5 7 F18)
         Assert.Equal(1, Kinds(c).Count(k => k == "recall-home"));
         Assert.DoesNotContain(c.Lines, l => l.StartsWith("autopilot recovery after", StringComparison.Ordinal));

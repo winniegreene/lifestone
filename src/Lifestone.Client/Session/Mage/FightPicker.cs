@@ -142,8 +142,14 @@ public struct FightSnapshot
     /// <summary>M6 1 f: true when <see cref="KnownDebuffs"/> was read from the spellbook (false: every kind counts as known, the unit tests' default).</summary>
     public bool BookRead;
 
-    /// <summary>M6 1 f: a bit per <see cref="DebuffKind"/> whose spell at <see cref="DebuffLevel"/> the spellbook holds and whose school is trained; a kind without it is skipped, named once.</summary>
+    /// <summary>M6 1 f: a bit per <see cref="DebuffKind"/> whose spell at some level up to <see cref="DebuffLevel"/> the spellbook holds and whose school is trained; a kind without it is skipped, named once.</summary>
     public uint KnownDebuffs;
+
+    /// <summary>
+    /// The highest level up to <see cref="DebuffLevel"/> the spellbook holds of each kind, three bits a kind (<see cref="FightPicker.KnownLevel"/>); 0 for a kind set in <see cref="KnownDebuffs"/> means the cap itself. Try 5 held
+    /// Fire Vulnerability Other V under a cap of VI and the picker, reading VI alone, never cast it.
+    /// </summary>
+    public UInt128 KnownDebuffLevels;
 
     /// <summary>True when Drain Health Other VI (or VII) is offered: known, paid for by the pack, the mana over its floor, the target in its range.</summary>
     public bool DrainVI, DrainVII;
@@ -192,6 +198,12 @@ public struct FightSnapshot
 
     /// <summary>The bolt in hand: its name, its mean damage a landed cast (no vulnerability in it), its all-in cast seconds (gesture, overhead, flight), its base mana and power.</summary>
     public string BoltName;
+
+    /// <summary>
+    /// The bolt's element, a key of <see cref="WarSpellData.BoltLineIds"/>, which picks the one vulnerability scored (<see cref="FightPicker.VulnerabilityFor"/>); <see cref="BoltElement.Unknown"/> when the fight could not read
+    /// it (no vulnerability is scored); null when never filled, which reads as fire (the snapshots built by hand).
+    /// </summary>
+    public string? BoltElement;
 
     /// <summary>The bolt's mean damage a landed cast, before our vulnerability; 0: unknown.</summary>
     public double BoltMeanDamage, BoltCastSeconds;
@@ -346,6 +358,7 @@ public sealed class FightPicker
     {
         ArgumentNullException.ThrowIfNull(picker);
         (s.BoltName, s.BoltBaseMana, s.BoltPower) = (name, baseMana, power);
+        s.BoltElement = BoltElement.OfBolt(id);
         s.BoltCastSeconds = WarSpellData.EffectSeconds(WarKind.Bolt) + picker.Settings.CastOverheadSeconds;
         if (!WarSpellData.TryGet(id, out var row))
         {
@@ -362,6 +375,23 @@ public sealed class FightPicker
     /// <summary>The bit of <paramref name="kind"/> in <see cref="FightSnapshot.AllowedDebuffs"/>.</summary>
     /// <param name="kind">The kind.</param>
     public static uint Bit(DebuffKind kind) => 1u << (int)kind;
+
+    /// <summary>The <see cref="FightSnapshot.KnownDebuffLevels"/> field with <paramref name="kind"/> at <paramref name="level"/> (1 to 7).</summary>
+    public static UInt128 WithKnownLevel(UInt128 levels, DebuffKind kind, int level) => (levels & ~((UInt128)7 << (3 * (int)kind))) | ((UInt128)(uint)(level & 7) << (3 * (int)kind));
+
+    /// <summary>Marks <paramref name="kind"/> known in <paramref name="s"/>, its highest held level <paramref name="level"/>.</summary>
+    public static void MarkKnown(ref FightSnapshot s, DebuffKind kind, int level)
+    {
+        s.KnownDebuffs |= Bit(kind);
+        s.KnownDebuffLevels = WithKnownLevel(s.KnownDebuffLevels, kind, level);
+    }
+
+    /// <summary>The level of <paramref name="kind"/> the picker scores: the highest the book holds up to the cap, or the cap when no level was recorded.</summary>
+    public static int KnownLevel(in FightSnapshot s, DebuffKind kind, int cap)
+    {
+        var held = (int)(uint)((s.KnownDebuffLevels >> (3 * (int)kind)) & 7);
+        return held is > 0 ? Math.Min(held, cap) : cap;
+    }
 
     /// <summary>A debuff we landed on <paramref name="guid"/>, until <paramref name="until"/> (the spell's duration from the landing).</summary>
     /// <param name="guid">The target.</param>
@@ -384,15 +414,34 @@ public sealed class FightPicker
         (_ledgerGuid[at], _ledgerKind[at], _ledgerMagnitude[at], _ledgerUntil[at]) = (guid, kind, magnitude, until);
     }
 
-    /// <summary>The Fire Vulnerability multiplier we have on <paramref name="guid"/> at <paramref name="clock"/> (1: none).</summary>
+    /// <summary>The vulnerability of the bolt's element (<see cref="FightSnapshot.BoltElement"/>; never filled reads as fire), or null when the element is not read: a vulnerability of another element multiplies nothing she casts.</summary>
+    /// <param name="s">The snapshot.</param>
+    public static DebuffKind? VulnerabilityFor(in FightSnapshot s)
+    {
+        var element = s.BoltElement ?? "fire";
+        var kinds = FightDebuffs.ElementVulnerabilities;
+        for (var i = 0; i < kinds.Count; i++)
+        {
+            var kind = kinds[i];
+            if (string.Equals(FightDebuffs.ElementOf(kind), element, StringComparison.Ordinal))
+            {
+                return kind;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The vulnerability multiplier of <paramref name="kind"/> we have on <paramref name="guid"/> at <paramref name="clock"/> (1: none, or no kind).</summary>
     /// <param name="guid">The target.</param>
     /// <param name="clock">The session clock.</param>
-    public double VulnerabilityOn(uint guid, double clock)
+    /// <param name="kind">The element vulnerability; fire when not given.</param>
+    public double VulnerabilityOn(uint guid, double clock, DebuffKind? kind = DebuffKind.FireVulnerability)
     {
         var m = 1.0;
         for (var i = 0; i < LedgerSize; i++)
         {
-            if (_ledgerGuid[i] == guid && _ledgerKind[i] == DebuffKind.FireVulnerability && clock < _ledgerUntil[i])
+            if (kind is not null && _ledgerGuid[i] == guid && _ledgerKind[i] == kind && clock < _ledgerUntil[i])
             {
                 m = Math.Max(m, _ledgerMagnitude[i]);
             }
@@ -442,7 +491,7 @@ public sealed class FightPicker
         IncomingDamagePerSecond = Rates.IncomingPerSecond,
         SwingSeconds = s.TargetSwingSeconds,
         PowerupSeconds = s.TargetPowerupSeconds,
-        FireVulnerabilityMultiplier = vulnerability,
+        VulnerabilityMultiplier = vulnerability,
         HealthDrainResistance = s.TargetHealthDrainResistance ?? 1.0, // M6 14 drain resistance
     };
 
@@ -469,7 +518,8 @@ public sealed class FightPicker
 
         _candN = 0;
         _drainWaited = false;
-        var vulnerability = VulnerabilityOn(s.TargetGuid, clock);
+        var vulnerable = VulnerabilityFor(in s);
+        var vulnerability = VulnerabilityOn(s.TargetGuid, clock, vulnerable);
         var caster = CasterOf(in s, vulnerability);
         var target = TargetOf(in s, vulnerability);
         var warLanding = FightDebuffs.Chance(s.WarSkill, s.TargetMagicDefense);
@@ -543,7 +593,12 @@ public sealed class FightPicker
                     continue;
                 }
 
-                Consider(ref best, in s, in caster, in target, bolt, kind, level, (s.AllowedDebuffs & Bit(kind)) != 0);
+                if (FightDebuffs.ElementOf(kind) is not null && kind != vulnerable)
+                {
+                    continue; // only the vulnerability of the bolt's element multiplies what she casts next (the owner, 2026-11-26)
+                }
+
+                Consider(ref best, in s, in caster, in target, bolt, kind, s.BookRead ? KnownLevel(in s, kind, level) : level, (s.AllowedDebuffs & Bit(kind)) != 0);
             }
         }
 
@@ -593,7 +648,7 @@ public sealed class FightPicker
             return new FinishRead(false, WhyFinishNoData, 0, 0, 0, false, false);
         }
 
-        var vulnerability = VulnerabilityOn(s.TargetGuid, clock);
+        var vulnerability = VulnerabilityOn(s.TargetGuid, clock, VulnerabilityFor(in s));
         var target = TargetOf(in s, vulnerability);
         var remaining = Math.Max(0, target.RemainingHealth - Math.Max(0, inFlight));
         var landing = FightDebuffs.Chance(s.WarSkill, s.TargetMagicDefense);
@@ -750,9 +805,9 @@ public sealed class FightPicker
         var v = FightDebuffs.Evaluate(in spell, in target, in caster);
         if (!v.HasValue)
         {
-            if (!_noted[(int)kind] && kind is not (DebuffKind.FireVulnerability or DebuffKind.DrainHealthOther))
+            if (!_noted[(int)kind] && FightDebuffs.ElementOf(kind) is null && kind != DebuffKind.DrainHealthOther)
             {
-                // A structural no-value (Imperil, Exhaustion, the defence debuffs, a missing swing) once; Fire Vulnerability already on and a drain at full health are the moment's, not the move's.
+                // A structural no-value (Imperil, Exhaustion, the defence debuffs, a missing swing) once; a vulnerability already on and a drain at full health are the moment's, not the move's.
                 Note(kind, "pick: " + spell.Name + " never wins: " + v.Why);
             }
 
@@ -763,12 +818,12 @@ public sealed class FightPicker
         Candidate(spell.Name, allIn, castable);
         if (castable && allIn < best.AllIn - TieSeconds)
         {
-            var why = kind == DebuffKind.DrainHealthOther ? WhyDrain : kind == DebuffKind.FireVulnerability ? WhyVulnerability : WhyDebuff;
+            var why = kind == DebuffKind.DrainHealthOther ? WhyDrain : FightDebuffs.ElementOf(kind) is not null ? WhyVulnerability : WhyDebuff;
             best = new FightPick(kind == DebuffKind.DrainHealthOther ? FightMoveKind.DrainHealth : FightMoveKind.Debuff, kind, level, spell.Name, allIn, bolt, v.Landing, v.ManaCost, why, give);
         }
         else if (!v.Pays && !_noted[(int)kind])
         {
-            Note(kind, string.Create(CultureInfo.InvariantCulture, $"pick: {spell.Name} does not win here: it saves {v.SavedSeconds:0.0} s and costs {v.CostSeconds:0.0} s (net {v.NetSeconds:0.0} s) against the bolt's {bolt:0.0} s on {s.TargetName} at {target.RemainingHealth:0} health{(castable ? string.Empty : " (and it is not a move this target's profile entry allows)")}"));
+            Note(kind, string.Create(CultureInfo.InvariantCulture, $"pick: {spell.Name} does not win here: it saves {v.SavedSeconds:0.0} s and costs {v.CostSeconds:0.0} s (net {v.NetSeconds:0.0} s) against the bolt's {bolt:0.0} s on {s.TargetName} at {target.RemainingHealth:0} health{(castable ? string.Empty : " (and the fight has no cast for this line)")}"));
         }
     }
 

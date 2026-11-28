@@ -50,6 +50,36 @@ public sealed class ThinkingThreadTests
     }
 
     [Fact]
+    public void A_job_only_its_asker_waits_for_computes_without_holding_the_decisions()
+    {
+        using var thinking = new ThinkingThread(new RecordingLogSink());
+        using var gate = new ManualResetEventSlim();
+        var walk = thinking.Queue("walk", () =>
+        {
+            gate.Wait();
+            return 1;
+        }, holdsDecisions: false);
+
+        Assert.True(thinking.Computing);
+        Assert.False(thinking.HoldsDecisions);
+        Assert.False(walk.HoldsDecisions);
+        thinking.Start(waitMilliseconds: 0);
+        Assert.False(walk.IsCompleted);
+        Assert.False(thinking.HoldsDecisions); // out there, and the host goes on deciding
+
+        var plan = thinking.Queue("plan", () => 2); // a job that holds the decisions, queued behind it: they wait from its queueing
+        Assert.True(thinking.HoldsDecisions);
+        Assert.True(plan.HoldsDecisions);
+        gate.Set();
+        thinking.Start(waitMilliseconds: 10_000);
+        thinking.Pump();
+
+        Assert.False(thinking.Computing);
+        Assert.False(thinking.HoldsDecisions);
+        Assert.Equal((1, 2), (walk.Result, plan.Result));
+    }
+
+    [Fact]
     public void Jobs_run_one_at_a_time_in_the_order_given()
     {
         using var thinking = new ThinkingThread(new RecordingLogSink());

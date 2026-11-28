@@ -32,6 +32,7 @@ milestones' plans under `docs/milestones/` are history.
   environment, certificate or file-association changes.
 - **Network.**
   - Servers bind to 127.0.0.1 only.
+  - The gear page reaches the tailnet only through `tailscale serve`; nothing binds another address.
   - Never connect to game servers or other machines on the local network.
   - Use the internet only for pinned downloads, package restore and reading public sources.
 - **Third-party code.**
@@ -276,6 +277,8 @@ gate, the accounts and the smoke suite.
 - **`src/Lifestone.Game`:** the Godot project, which is presentation only. The AC → Godot conversion happens only in
   `scripts/Core/AcToGodot.cs`.
 - **Options.** Every command-line option is registered in `src/Lifestone.Client/Options/OptionCatalog.cs`.
+- **`src/Lifestone.Mcp/Web/`:** the owner's gear page, served by the MCP server on 127.0.0.1 (`tools/gear-page.ps1`,
+  [docs/gear-page.md](docs/gear-page.md)).
 - **`server/`:** the localhost ACE and MariaDB backend (`server/README.md`).
 - **`tools/`:** the Godot launcher, the smoke suite and helpers; `tools/fight-sim.ps1`, ACE's own combat code run
   offline ("Numbers come from the corpus"); `tools/dungeon-fit.ps1`, which dungeons a character can run.

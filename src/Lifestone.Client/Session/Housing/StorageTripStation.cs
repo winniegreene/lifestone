@@ -86,7 +86,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
         private readonly List<uint> _took = [], _takeNoRoom = [], _takeFailed = [];
         private List<uint> _takeMissing = [];
         private VillaHouse? _house;
-        private int _moved, _chests, _taken, _takeRefused;
+        private int _moved, _chests, _taken, _takeRefused, _armourStored, _armourTaken;
         private List<KeepItem> _left = [];
         private bool _lined;
 
@@ -122,6 +122,49 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
         }
 
         private VillaChestMemory Memory => VillaChestMemory.For(S.State);
+
+        private VillaArmourBook Armour => VillaArmourBook.For(S.State);
+
+        private string? SpellName(uint id) => S.Spell(id)?.Name;
+
+        /// <summary>
+        /// Each body-armour piece in the open <paramref name="chest"/> that the villa's armour book does not know (stored by hand, or in an earlier session) is appraised in the chest, at most <see cref="ArmourReadsPerChest"/>
+        /// a chest, and recorded when it is cantrip armour, so the wardrobe's merged view holds it (docs/session.md section 117, "The armour in the chests").
+        /// </summary>
+        private IEnumerable<ActionHandle?> ReadArmour(PlacedThing chest)
+        {
+            var read = 0;
+            foreach (var entry in S.State.Containers.Viewed!.Entries.ToList())
+            {
+                if (read >= ArmourReadsPerChest || Armour.Knows(entry.Guid) || !S.State.Objects.TryGet(entry.Guid, out var o) || o is null)
+                {
+                    continue;
+                }
+
+                var piece = SelfEquipJudge.CandidateOf(S.State, o);
+                if (GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) != GearSlot.Armour || (piece.Coverage & GearCoverage.Body) == 0)
+                {
+                    continue;
+                }
+
+                if (piece.Appraisal is null)
+                {
+                    var appraise = S.Actions.Identify(entry.Guid, ActionSource.Automation);
+                    yield return appraise;
+                    read++;
+                    piece = SelfEquipJudge.CandidateOf(S.State, o);
+                }
+
+                if (ArmourStore.IsCantripArmour(piece, SpellName))
+                {
+                    Armour.Stored(chest.Guid, piece);
+                    Log($"storage: armour: '{o.Name}' 0x{entry.Guid:X8} in the chest 0x{chest.Guid:X8} is cantrip armour: recorded for the wardrobe");
+                }
+            }
+        }
+
+        /// <summary>The most appraisals the trip sends in one chest for its armour (a bound on the stop's time; the next trip reads the rest).</summary>
+        private const int ArmourReadsPerChest = 26;
 
         /// <summary>True when the fetch asks for <paramref name="chest"/>: unseen this session, or seen holding a material.</summary>
         private bool FetchWants(PlacedThing chest) => fetch && Wants(chest);
@@ -272,6 +315,23 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 }
 
                 Reason = rest.Count > 0 ? "chests-full" : planned.Count > 0 ? "stored" : _taken > 0 ? "fetched" : "looked";
+                var armour = ArmourSetMemory.For(S.State);
+                armour.Note(ArmourStoreEventKind.Stored, _armourStored);
+                armour.Note(ArmourStoreEventKind.FetchedFromVilla, _armourTaken);
+                if (_armourTaken > 0 && armour.Plan.Wanted)
+                {
+                    Stage = "armour-set";
+                    var swap = new ArmourSwapResult();
+                    foreach (var h in ArmourSetSwap.Run(S, armour.Plan, Log, Describe, swap)) { yield return h; }
+
+                    armour.Note(swap.Worn ? ArmourStoreEventKind.SetWorn : ArmourStoreEventKind.SwapFailed, swap.Worn ? armour.Plan.Pieces.Count : swap.Tried ? 1 : 0, swap.Worn ? armour.Plan.Dark.Count : 0);
+                    Log("storage: armour set: " + (swap.Worn ? "worn" : "not worn") + ": " + swap.Why);
+                    if (swap.Worn || swap.Stale)
+                    {
+                        armour.Plan = ArmourSetPlan.None;
+                    }
+                }
+
                 if (back)
                 {
                     Stage = "back";
@@ -306,6 +366,8 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
             }
 
             Memory.Saw(chest.Guid, view.Entries.Select(e => ThingOf(e.Guid)), S.Clock.Now);
+            foreach (var h in ReadArmour(chest)) { yield return h; }
+
             foreach (var h in TakeBack(chest)) { yield return h; }
 
             if (S.State.Containers.Viewed is not { } still || still.Guid != chest.Guid)
@@ -330,6 +392,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 }
 
                 var thing = ThingOf(item.Guid);
+                var record = S.State.Objects.TryGet(item.Guid, out var stored) && stored is not null ? SelfEquipJudge.CandidateOf(S.State, stored) : null; // read before the move: the chest's view carries no appraisal
                 var move = S.Actions.MoveToPack(item.Guid, chest.Guid, 0, ActionSource.Automation);
                 yield return move;
                 foreach (var h in Until(() => !S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed is { } v && v.Entries.Any(e => e.Guid == item.Guid), MoveSeconds)) { yield return h; }
@@ -344,6 +407,12 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
 
                 _moved++;
                 Memory.Stored(chest.Guid, thing, S.Clock.Now);
+                if (record is not null && ArmourStore.IsCantripArmour(record, SpellName))
+                {
+                    Armour.Stored(chest.Guid, record);
+                    _armourStored++;
+                }
+
                 Log($"storage: check after the move: '{item.Name}' 0x{item.Guid:X8} is in the chest 0x{chest.Guid:X8}");
             }
 
@@ -450,6 +519,8 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 }
 
                 Memory.Took(chest.Guid, item.Guid, S.Clock.Now);
+                Armour.Took(item.Guid);
+                _armourTaken += ArmourSetMemory.For(S.State).Plan.Holds(item.Guid) ? 1 : 0;
                 Log($"storage: take back: check after: '{item.Name}' 0x{item.Guid:X8} is in the packs");
             }
         }

@@ -56,6 +56,26 @@ public sealed class FociPlanTests
     }
 
     [Fact]
+    public void A_lost_starter_focus_is_bought_back_before_the_gate_and_before_the_other_schools()
+    {
+        const uint Strife = 15271;
+        const uint Verdancy = 15270;
+        var q = Winnie();
+        q.Skills[MageTemplate.WarMagic] = new SkillDesc(MageTemplate.WarMagic, 21, 1, 2u, 0, 0u, 0, 0);
+        q.Skills[MageTemplate.LifeMagic] = new SkillDesc(MageTemplate.LifeMagic, 21, 1, 2u, 0, 0u, 0, 0);
+
+        var back = Next(q, gateMet: false, held: [Verdancy])!; // the gate's scrolls wait; a lost starter focus does not
+        Assert.Equal(Strife, back.Focus.Wcid);
+        Assert.Equal(25_000, back.Price); // Value 500 x SellPrice 50 (Vendor.GetSellCost, Vendor.cs 577-585 @95ef426d)
+        Assert.Equal(20215u, back.Vendor.Wcid); // the Apprentice Scrivener of Item and War Magic, Holtburg
+        Assert.Contains("a starter focus, not held", back.Why, StringComparison.Ordinal);
+        Assert.Equal(Verdancy, Next(q, gateMet: false, held: [Strife])!.Focus.Wcid);
+        Assert.Null(Next(q, gateMet: false, held: [Strife, Verdancy])); // both held: the gate stands for the others
+        Assert.Equal(Strife, Next(q, held: [Verdancy])!.Focus.Wcid); // before Enchantment, which the open gate would buy next
+        Assert.Equal(Enchantment, Next(q, held: [Verdancy], refused: [Strife])!.Focus.Wcid); // refused once: not tried again this session
+    }
+
+    [Fact]
     public void The_trigger_and_the_reason_name_the_focus_and_the_taper_stock_line_stays()
     {
         var need = Next(Winnie())!;

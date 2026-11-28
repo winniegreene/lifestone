@@ -24,7 +24,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// (<see cref="FightManaTests.Rig"/>, built over the autopilot's world): the vitals guard does not hold a running sub-fight (it is stepped every frame at a health under the guard's line and heals by its own emergency);
 /// the way out's reserve is armed in it and she leaves by Lifestone Recall at the line; a lost race and the retreat line end it by name; the health floor holds it for the keeper's heal only with no hostile in reach; the
 /// guard still holds the station's walk, a fight whose emergency is off, and a fight that is not the mage's. A leave keeps the quest callable as a ground fight's retreat goes back out: a hunt left for mana is called again
-/// from home with what she holds, and the second leave on the fight line in a cycle gives the quest up for the run by name (the ground fight's bound).
+/// from home with what she holds, and the second leave on the fight line in a cycle fails the quest by name and sets it aside for one buff cycle (the ground fight's bound).
 /// </summary>
 public sealed class SubFightWatchTests(ITestOutputHelper output)
 {

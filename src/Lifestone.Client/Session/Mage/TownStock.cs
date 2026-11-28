@@ -15,10 +15,10 @@ public enum TownStockKind
     /// <summary>The line holds its trip line (or, riding a stop made for another line, its keep): nothing is bought.</summary>
     NotDue,
 
-    /// <summary>The line is under its trip line, the budget and the load take the wares: the stop is made (or, riding, the line is topped up at a stop made anyway).</summary>
+    /// <summary>The line is under its trip line (a scarab of the scarab stock: under its keep), the budget and the load take the wares: the stop is made (or, riding, the line is topped up at a stop made anyway).</summary>
     Due,
 
-    /// <summary>The line is under its trip line and the budget or the load cannot take the wares that bring it there: no stop for it, said once.</summary>
+    /// <summary>The line is under its trip line and the budget or the load cannot take the wares that bring it there (a scarab of the scarab stock: cannot take one): no stop for it, said once.</summary>
     HeldBack,
 
     /// <summary>The stop is set aside after its failed stops: not tried until its buff cycle has passed.</summary>
@@ -37,7 +37,7 @@ public enum TownStockKind
 /// <param name="Held">The count held.</param>
 /// <param name="Count">The count to buy (a due line), else 0.</param>
 /// <param name="Cost">The pyreals of <paramref name="Count"/> at the profile's price.</param>
-/// <param name="Token">The reason as a token (<c>holds</c>, <c>due</c>, <c>riding</c>, <c>purse</c>, <c>burden</c>, <c>failed</c>, <c>unused</c>, <c>book-unread</c>, <c>table-unread</c>).</param>
+/// <param name="Token">The reason as a token (<c>holds</c>, <c>due</c>, <c>top-up</c>, <c>riding</c>, <c>purse</c>, <c>burden</c>, <c>failed</c>, <c>unused</c>, <c>book-unread</c>, <c>table-unread</c>).</param>
 /// <param name="Why">The reason in words.</param>
 public sealed record TownStockVerdict(TownStockKind Kind, TownStockLine Line, int Held, int Count, long Cost, string Token, string Why);
 
@@ -51,7 +51,8 @@ public sealed record TownStockVerdict(TownStockKind Kind, TownStockLine Line, in
 /// <param name="Riding">True when the stop is made anyway for another line of the same vendor: this line is then topped up to its keep from any count under it.</param>
 /// <param name="Unused">M6 item 14 (m6-goldscarab): why the ware, a spell component, is not needed (<see cref="TownStock.UnusedWhy"/>: the token and the words), or null: a ware that is no component, or one a spell of the book burns.</param>
 /// <param name="Cap">The most this line alone may spend (the buff bot's fee ware: never into the villa's reserve, <see cref="FeeKeep.Budget"/>); <see cref="long.MaxValue"/>: the budget alone.</param>
-public readonly record struct TownStockInput(int Held, long Budget, int Burden, int Capacity, int LoadLinePercent, string? Failed, bool Riding = false, (string Token, string Why)? Unused = null, long Cap = long.MaxValue);
+/// <param name="TopUp">True for a scarab of the scarab stock (<see cref="ScarabStock"/>): the line is due under its keep, not only under its trip line, and any count the budget and the load take is bought, in part when that is all they take.</param>
+public readonly record struct TownStockInput(int Held, long Budget, int Burden, int Capacity, int LoadLinePercent, string? Failed, bool Riding = false, (string Token, string Why)? Unused = null, long Cap = long.MaxValue, bool TopUp = false);
 
 /// <summary>
 /// M6 14 T (the owner, 2026-11-11: carry health tinctures, and Mana Tinctures too; closes <c>TODO(m6-health-tincture-trip)</c>): the stock a ground buys in another town, on the way out. A line of the profile's <c>town_stock</c> (the
@@ -66,6 +67,8 @@ public readonly record struct TownStockInput(int Held, long Budget, int Burden, 
 /// foci formula and no vendor of Holtburg sells either): a town stock line may be a spell component (the two scarabs at Archmage Sammam al-Ashiz of Uziz). Such a line is bought only while a spell of the book burns it
 /// (<see cref="UnusedWhy"/>: the component is in the base formula of a known spell, so a mage who knows no level VI spell buys no Pyreal Scarab), else it is <see cref="TownStockKind.NotNeeded"/>, said once a run. It never stops the run:
 /// with none held the level floor (<see cref="LevelFloor"/>) casts the level the pack pays for, as before the line existed.</para>
+/// <para><b>Scarabs</b> (<see cref="ScarabStock"/>): a scarab line her book burns keeps at least <see cref="ScarabStock.Keep"/>, and it is due whenever it is under its keep, so every way out that passes its vendor tops it up; a budget or a
+/// load that takes only part of the top-up buys that part and says so (<see cref="TownStockInput.TopUp"/>). Its trip line is unchanged.</para>
 /// </summary>
 public static class TownStock
 {
@@ -83,23 +86,27 @@ public static class TownStock
     {
         ArgumentNullException.ThrowIfNull(line);
         var c = CultureInfo.InvariantCulture;
-        var under = input.Riding ? line.Keep : line.TripUnder;
+        var toKeep = input.Riding || input.TopUp;
+        var under = toKeep ? line.Keep : line.TripUnder;
+        var mark = toKeep ? "keep" : "trip line";
         if (input.Held >= under)
         {
-            return new(TownStockKind.NotDue, line, input.Held, 0, 0, "holds", string.Create(c, $"{input.Held} {line.Name} held, the {(input.Riding ? "keep" : "trip line")} is {under}"));
+            return new(TownStockKind.NotDue, line, input.Held, 0, 0, "holds", string.Create(c, $"{input.Held} {line.Name} held, the {mark} is {under}"));
         }
+
+        var low = !input.Riding && input.Held < line.TripUnder ? (Word: "trip line", At: line.TripUnder) : (Word: "keep", At: line.Keep); // what the words name: the trip line while under it, else the keep a top-up buys to
 
         if (input.Unused is { } unused)
         {
-            return new(TownStockKind.NotNeeded, line, input.Held, 0, 0, unused.Token, string.Create(c, $"{input.Held} {line.Name} held, under the {(input.Riding ? "keep" : "trip line")} {under}, but {unused.Why}: nothing is bought"));
+            return new(TownStockKind.NotNeeded, line, input.Held, 0, 0, unused.Token, string.Create(c, $"{input.Held} {line.Name} held, under the {low.Word} {low.At}, but {unused.Why}: nothing is bought"));
         }
 
         if (input.Failed is { } failed)
         {
-            return new(TownStockKind.Failed, line, input.Held, 0, 0, "failed", string.Create(c, $"{input.Held} {line.Name} held, under the trip line {line.TripUnder}, but the stop at {line.Vendor.Name} failed earlier ({failed}): not tried now"));
+            return new(TownStockKind.Failed, line, input.Held, 0, 0, "failed", string.Create(c, $"{input.Held} {line.Name} held, under the {low.Word} {low.At}, but the stop at {line.Vendor.Name} failed earlier ({failed}): not tried now"));
         }
 
-        var need = input.Riding ? 1 : line.TripUnder - input.Held;
+        var need = toKeep ? 1 : line.TripUnder - input.Held; // a top-up buys what the budget pays, one or more
         var want = line.Keep - input.Held;
         if (line.Wcid == ServerTools.BuffBotWire.FeeWcid)
         {
@@ -109,7 +116,7 @@ public static class TownStock
         var affordable = budget / line.Price;
         if (affordable < need)
         {
-            return new(input.Riding ? TownStockKind.NotDue : TownStockKind.HeldBack, line, input.Held, 0, 0, "purse", string.Create(c, $"{input.Held} {line.Name} held, under the trip line {line.TripUnder}: the trip's budget {budget}{(input.Cap < input.Budget ? string.Create(c, $" (the line's cap {input.Cap})") : string.Empty)} pays {affordable} at {line.Price} each, fewer than the {need} to the trip line: held back for the purse"));
+            return new(input.Riding ? TownStockKind.NotDue : TownStockKind.HeldBack, line, input.Held, 0, 0, "purse", string.Create(c, $"{input.Held} {line.Name} held, under the {low.Word} {low.At}: the trip's budget {budget}{(input.Cap < input.Budget ? string.Create(c, $" (the line's cap {input.Cap})") : string.Empty)} pays {affordable} at {line.Price} each, fewer than the {need} {(toKeep ? "a buy needs" : "to the trip line")}: held back for the purse"));
         }
 
         var room = long.MaxValue;
@@ -118,13 +125,15 @@ public static class TownStock
             room = Math.Max(0, (((long)input.Capacity * input.LoadLinePercent / 100) - input.Burden) / line.Burden);
             if (room < need)
             {
-                return new(input.Riding ? TownStockKind.NotDue : TownStockKind.HeldBack, line, input.Held, 0, 0, "burden", string.Create(c, $"{input.Held} {line.Name} held, under the trip line {line.TripUnder}: the load {input.Burden} of {input.Capacity} leaves room for {room} at burden {line.Burden} under the line {input.LoadLinePercent}%, fewer than the {need} to the trip line: held back for the load"));
+                return new(input.Riding ? TownStockKind.NotDue : TownStockKind.HeldBack, line, input.Held, 0, 0, "burden", string.Create(c, $"{input.Held} {line.Name} held, under the {low.Word} {low.At}: the load {input.Burden} of {input.Capacity} leaves room for {room} at burden {line.Burden} under the line {input.LoadLinePercent}%, fewer than the {need} {(toKeep ? "a buy needs" : "to the trip line")}: held back for the load"));
             }
         }
 
         var count = (int)Math.Min(want, Math.Min(affordable, room));
         var cost = (long)count * line.Price;
-        return new(TownStockKind.Due, line, input.Held, count, cost, input.Riding ? "riding" : "due", string.Create(c, $"{input.Held} {line.Name} held, under the {(input.Riding ? "keep" : "trip line")} {under}: buys {count} of the {want} {(want < line.Keep - input.Held ? "of one lot toward" : "to")} the keep {line.Keep} at {line.Vendor.Name} in {line.Town}, {cost} pyreals at {line.Price} each, burden {count * line.Burden}"));
+        var token = input.Riding ? "riding" : input.TopUp && input.Held >= line.TripUnder ? "top-up" : "due";
+        var partial = input.TopUp && count < want ? string.Create(c, $"; a partial buy: the {(affordable < want ? "budget" : "load")} takes {count} of the {want}, and the rest waits for the next stop ({ScarabStock.Tag})") : string.Empty;
+        return new(TownStockKind.Due, line, input.Held, count, cost, token, string.Create(c, $"{input.Held} {line.Name} held, under the {low.Word} {low.At}: buys {count} of the {want} {(want < line.Keep - input.Held ? "of one lot toward" : "to")} the keep {line.Keep} at {line.Vendor.Name} in {line.Town}, {cost} pyreals at {line.Price} each, burden {count * line.Burden}{partial}"));
     }
 
     /// <summary>
@@ -140,11 +149,18 @@ public static class TownStock
     /// <param name="failed">Why the stop for a ware failed earlier this run, or null.</param>
     /// <param name="unused">M6 item 14 (m6-goldscarab): why a component ware is not needed (<see cref="UnusedWhy"/>), or null for a ware that is; a null function judges no line unused.</param>
     /// <param name="cap">The most a line alone may spend (<see cref="TownStockInput.Cap"/>); null: the budget alone for every line.</param>
-    public static IReadOnlyList<TownStockVerdict> Plan(IReadOnlyList<TownStockLine> lines, IReadOnlyList<int> held, long budget, int burden, int capacity, int loadLinePercent, Func<uint, string?> failed, Func<TownStockLine, (string Token, string Why)?>? unused = null, Func<TownStockLine, long>? cap = null)
+    /// <param name="scarabs">The scarab stock (<see cref="ScarabStock"/>): each scarab line her book burns keeps at least its stock keep and is topped up under it (<see cref="TownStockInput.TopUp"/>); null: none.</param>
+    public static IReadOnlyList<TownStockVerdict> Plan(IReadOnlyList<TownStockLine> lines, IReadOnlyList<int> held, long budget, int burden, int capacity, int loadLinePercent, Func<uint, string?> failed, Func<TownStockLine, (string Token, string Why)?>? unused = null, Func<TownStockLine, long>? cap = null, ScarabStock? scarabs = null)
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(held);
         ArgumentNullException.ThrowIfNull(failed);
+        var stock = scarabs ?? ScarabStock.None;
+        if (lines.Any(l => stock.Covers(l.Wcid)))
+        {
+            lines = [.. lines.Select(l => l with { Keep = stock.KeepOf(l.Wcid, l.Keep) })];
+        }
+
         var verdicts = new TownStockVerdict[lines.Count];
         var startBudget = budget;
         for (var pass = 0; pass < 2; pass++)
@@ -161,7 +177,7 @@ public static class TownStock
                     continue;
                 }
 
-                var verdict = Decide(lines[i], new TownStockInput(held[i], budget, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: pass == 1, Unused: unused?.Invoke(lines[i]), Cap: CapLeft(cap, lines[i], startBudget - budget)));
+                var verdict = Decide(lines[i], new TownStockInput(held[i], budget, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: pass == 1, Unused: unused?.Invoke(lines[i]), Cap: CapLeft(cap, lines[i], startBudget - budget), TopUp: stock.Covers(lines[i].Wcid)));
                 if (pass == 0 || verdict.Kind == TownStockKind.Due)
                 {
                     verdicts[i] = verdict;
@@ -190,7 +206,7 @@ public static class TownStock
                 if (verdicts[i].Cost > left)
                 {
                     var riding = string.Equals(verdicts[i].Token, "riding", StringComparison.Ordinal);
-                    var again = Decide(lines[i], new TownStockInput(held[i], left, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: riding, Unused: unused?.Invoke(lines[i]), Cap: left));
+                    var again = Decide(lines[i], new TownStockInput(held[i], left, burden, capacity, loadLinePercent, failed(lines[i].Wcid), Riding: riding, Unused: unused?.Invoke(lines[i]), Cap: left, TopUp: stock.Covers(lines[i].Wcid)));
                     verdicts[i] = again.Kind == TownStockKind.Due ? again : again with { Why = again.Why + string.Create(CultureInfo.InvariantCulture, $" (the lines before it at {lines[i].Vendor.Name} spend {spentBefore} of its cap)") };
                 }
 
@@ -225,7 +241,7 @@ public static class TownStock
         var loadLine = ground.Loot is { LoadLinePercent: > 0 } loot ? loot.LoadLinePercent : ground.Supplies.BurdenTripPercent;
         var budget = PurseOf(state) * Math.Clamp(ground.Supplies.Purse.TripSpendPercent, 1, 100) / 100;
         var level = state.Self.Qualities.Level;
-        return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells, ditched, BuffBotCover.For(state).SelfBuffs), cap);
+        return Plan(lines, [.. lines.Select(l => GearInventory.CountOf(state, [], l.Wcid))], budget, load.Burden, load.Capacity, loadLine, failed, l => NeedOf(l, level, state.Self.Spellbook, spells, ditched, BuffBotCover.For(state).SelfBuffs), cap, ScarabStock.Of(state.Self.Spellbook, spells));
     }
 
     /// <summary>The token of a drink line not bought while the stamina dance covers her mana (<c>m6-drinks-ditched</c>).</summary>

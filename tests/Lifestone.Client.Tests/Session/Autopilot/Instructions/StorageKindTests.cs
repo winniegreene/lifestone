@@ -80,8 +80,45 @@ public sealed class StorageKindTests
             status == HouseOwnership.Owned ? house ?? House : null,
             Memory(),
             g => g == Bot ? "Gold Ring" : null,
-            g => g switch { Held => new ChestThing(Held, 3_000_002, "Bracelet", 1), HeldMote => new ChestThing(HeldMote, Mote, "Pyreal Mote", 1), _ => null }, // what she holds: a take before a cut took it
-            () => QuestMaterials.Of([QuestCatalog.Get("atlan-wand")]));
+            g => g switch
+            {
+                Held => new ChestThing(Held, 3_000_002, "Bracelet", 1), // what she holds: a take before a cut took it, or a piece she carries
+                HeldMote => new ChestThing(HeldMote, Mote, "Pyreal Mote", 1),
+                HeldPinned => new ChestThing(HeldPinned, 3_000_003, "Amuli Coat", 1),
+                _ => null,
+            },
+            () => QuestMaterials.Of([QuestCatalog.Get("atlan-wand")]),
+            g => g == HeldPinned);
+
+    private const uint HeldPinned = 0x80003006;
+
+    /// <summary>
+    /// A discard whose every piece she carries reads no house: it runs with the house status unread or no villa owned, each piece held, and its words say she drops them where she stands; a pinned piece she carries is
+    /// refused naming the unpin; with no villa, a piece she does not hold is not-held; a quest material she carries is refused as ever, and the bot's piece is his.
+    /// </summary>
+    [Fact]
+    public void A_discard_of_pieces_she_carries_needs_no_villa_and_refuses_a_pinned_piece_and_one_not_held_by_name()
+    {
+        (string Case, StorageOrderVerdict Verdict, StorageOrderAnswer Answer, string Token, string Detail)[] table =
+        [
+            ("carried, no villa", Judge(true, [Held], HouseOwnership.None), StorageOrderAnswer.Run, "run", "1 piece(s) she carries, to drop where she stands: 0x80003004 'Bracelet' in her packs already"),
+            ("carried, the house status unread", Judge(true, [Held], HouseOwnership.Unknown), StorageOrderAnswer.Run, "run", "she carries, to drop where she stands"),
+            ("carried, a house whose walk is not established", Judge(true, [Held], house: VillaFacts.HouseAt(0x038B)), StorageOrderAnswer.Run, "run", "she carries"),
+            ("a pinned piece she carries", Judge(true, [Held, HeldPinned], HouseOwnership.None), StorageOrderAnswer.Refuse, "pinned", "0x80003006 'Amuli Coat' is pinned: send its unpin first (/unpin 0x80003006"),
+            ("a piece she does not hold, no villa", Judge(true, [Held, Unknown], HouseOwnership.None), StorageOrderAnswer.Refuse, "not-held", "0x80009999 is not in her packs, and the account owns no villa to take it from"),
+            ("a piece she does not hold, the house status unread", Judge(true, [Held, Unknown], HouseOwnership.Unknown), StorageOrderAnswer.Hold, "status-unread", "the house status is unread"),
+            ("a quest material she carries, no villa", Judge(true, [HeldMote], HouseOwnership.None), StorageOrderAnswer.Refuse, "quest-material", "is a quest material"),
+            ("the bot's piece, no villa", Judge(true, [Held, Bot], HouseOwnership.None), StorageOrderAnswer.Refuse, "koji-holds", "his own drop order discards it"),
+            ("a retrieve of a pinned piece she holds", Judge(false, [HeldPinned]), StorageOrderAnswer.Run, "run", "to take from house 1423"), // a pin limits a discard only
+            ("a mixed discard reads the house", Judge(true, [Held, Ring], house: VillaFacts.HouseAt(0x038B)), StorageOrderAnswer.Refuse, "walk-missing", "is not established"),
+        ];
+        foreach (var row in table)
+        {
+            Assert.True(row.Verdict.Answer == row.Answer && row.Verdict.Token == row.Token && row.Verdict.Detail.Contains(row.Detail, StringComparison.Ordinal), $"{row.Case}: {row.Verdict.Answer} {row.Verdict.Token}: {row.Verdict.Detail}");
+        }
+
+        Assert.Equal([(Held, true), (Ring, false)], Judge(true, [Held, Ring]).Pieces.Select(p => (p.Guid, p.Held))); // a mixed discard: each piece routed by where it is
+    }
 
     [Fact]
     public void The_check_finds_each_piece_in_this_sessions_view_or_an_earlier_sessions_and_refuses_by_name()

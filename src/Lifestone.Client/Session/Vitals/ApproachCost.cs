@@ -499,15 +499,31 @@ public static class ApproachCost
     private static CrossingKind Kill(string name, uint wcid, int health, int magicDefence, double resist, double count, CrossingInput input)
     {
         var bolt = input.Bolt;
-        var option = new WarOption(bolt.Name, bolt.Name, bolt.Row, bolt.Power, bolt.BaseMana, false, 0, 0);
-        var scale = resist * input.CasterDamage;
-        var picker = new WarSpellPicker(new WarPickSettings { ResistMod = scale });
-        var mean = picker.MeanHit(option, input.War);
-        var land = GearCasts.Chance(input.War, bolt.Power) * ManaConversionModel.SkillChance(input.War, (uint)Math.Max(0, magicDefence));
-        var facts = new VitalsPolicyFacts { BoltMeanDamage = mean, BoltSpread = bolt.Row.Variance * picker.Settings.DamageRating * scale, BoltLandChance = land };
-        var casts = VitalsPolicy.BoltsToKill(in facts, health);
+        var (land, mean, casts) = BoltKill(bolt.Name, bolt.Row, bolt.Power, bolt.BaseMana, input.War, health, magicDefence, resist * input.CasterDamage);
         var cost = ManaConversionModel.ExpectedCost(bolt.BaseMana, bolt.Power, input.ManaConversion);
         return new CrossingKind(name, wcid, land, mean, casts, casts * cost, casts * bolt.Seconds, count);
+    }
+
+    /// <summary>
+    /// One kind's kill by one bolt: the chance a cast lands (the cast's own chance times ACE's resist roll of her War Magic against the kind's Magic Defense), the mean landed damage, and the casts a kill
+    /// (<see cref="VitalsPolicy.BoltsToKill"/>). The crossing's cost and a hunt's stock (<see cref="Mage.HuntBurnModel"/>) both read it.
+    /// </summary>
+    /// <param name="name">The bolt's name.</param>
+    /// <param name="row">Its projectile row.</param>
+    /// <param name="power">Its power.</param>
+    /// <param name="baseMana">Its base mana.</param>
+    /// <param name="war">Her current War Magic.</param>
+    /// <param name="health">The kind's maximum health.</param>
+    /// <param name="magicDefence">The kind's Magic Defense.</param>
+    /// <param name="scale">The kind's resistance to the bolt's element times the held caster's factor on it.</param>
+    internal static (double Land, double Mean, double Casts) BoltKill(string name, WarSpellRow row, uint power, uint baseMana, uint war, int health, int magicDefence, double scale)
+    {
+        var option = new WarOption(name, name, row, power, baseMana, false, 0, 0);
+        var picker = new WarSpellPicker(new WarPickSettings { ResistMod = scale });
+        var mean = picker.MeanHit(option, war);
+        var land = GearCasts.Chance(war, power) * ManaConversionModel.SkillChance(war, (uint)Math.Max(0, magicDefence));
+        var facts = new VitalsPolicyFacts { BoltMeanDamage = mean, BoltSpread = row.Variance * picker.Settings.DamageRating * scale, BoltLandChance = land };
+        return (land, mean, VitalsPolicy.BoltsToKill(in facts, health));
     }
 
     /// <summary>

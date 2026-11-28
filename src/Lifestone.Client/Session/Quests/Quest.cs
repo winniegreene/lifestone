@@ -433,6 +433,12 @@ public sealed record QuestLevel(int Min, int? Max)
 /// <param name="Once">True: never again on this character once it is recorded done, even where the quest's timer would allow more (a one-time climbing errand).</param>
 public sealed record QuestLadder(int FromLevel, int BeforeLevel, bool Once)
 {
+    /// <summary>
+    /// The base skill an item the errand makes asks to be wielded (the file's <c>ladder.wield</c>), which the level-up spend reaches by <see cref="FromLevel"/> (<see cref="Mage.WieldSpend"/>), or null. The item's own
+    /// WieldRequirements 2 (RawSkill: ACE reads the base skill, <c>Player_Inventory.cs:2141-2147</c> @95ef426d), WieldSkillType and WieldDifficulty.
+    /// </summary>
+    public QuestWield? Wield { get; init; }
+
     /// <summary>True when <paramref name="level"/> is in the band.</summary>
     /// <param name="level">The character's level.</param>
     public bool Fits(int level) => level >= FromLevel && level < BeforeLevel;
@@ -444,6 +450,12 @@ public sealed record QuestLadder(int FromLevel, int BeforeLevel, bool Once)
     /// <summary>The band as the logs print it: <c>from 1 before 21 once</c>.</summary>
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"from {FromLevel} before {BeforeLevel}{(Once ? " once" : string.Empty)}");
 }
+
+/// <summary>An errand's wield rule (<see cref="QuestLadder.Wield"/>): the made item's base skill to wield it.</summary>
+/// <param name="Wcid">The item that asks it.</param>
+/// <param name="Skill">ACE's skill id (WieldSkillType, PropertyInt 159).</param>
+/// <param name="Base">The base skill it asks (WieldDifficulty, PropertyInt 160).</param>
+public sealed record QuestWield(uint Wcid, uint Skill, uint Base);
 
 /// <summary>
 /// A quest's hunt (the file's <c>hunt</c>; docs/session.md section 80, "A hunt in the quest's dungeon"): while a step runs with her body in <paramref name="Landblock"/>, she shoots every living creature she sees there, not only

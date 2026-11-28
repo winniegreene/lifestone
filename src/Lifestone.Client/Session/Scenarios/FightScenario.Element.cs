@@ -93,7 +93,7 @@ public sealed partial class FightScenario
         }
 
         (_boltElement, _boltLineName) = (element, SpellPlan.BoltLineNames[element]);
-        _warBuiltFor = (-1, 0, 0, 0, 0, 0, 0); // the war options are built again on the line in hand
+        _warBuiltFor = (-1, 0, 0, 0, 0, 0, 0, (0, 0)); // the war options are built again on the line in hand
         if (_hookSession is { } session)
         {
             ElementsUsed.For(session.State).Note(element); // M6 14: the caster keep keeps the best caster of each line the fight uses

@@ -55,8 +55,8 @@ public sealed class CharacterPolicy
     public bool WarLadder { get; }
 
     /// <summary>
-    /// Her starter pack holds the War and Life foci (<c>starterGear.json</c>, ACE's PlayerFactory.cs 225-300 @95ef426d), so the foci audit assumes them without a worn kit, the component floor counts no other school's focus formula, and the
-    /// foci plan (the trip's, the counters' due check) buys the rest. Any other character holds the foci its ground's kit lists, and the fighters cast no foci formula.
+    /// Her starter pack holds the War and Life foci (<c>starterGear.json</c>, ACE's PlayerFactory.cs 225-300 @95ef426d), so the foci audit looks for them without a worn kit, a lost one is replaced (<c>AutopilotScenario.Foci.cs</c>), the
+    /// floors and the war pick read her foci from the pack, and the foci plan (the trip's, the counters' due check) buys the rest. Any other character holds the foci its ground's kit lists, and the fighters cast no foci formula.
     /// </summary>
     public bool StarterFoci { get; }
 

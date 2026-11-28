@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -14,7 +15,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// <summary>
 /// M7 slice S3 wave 2, the quest order around the sale before its errand (<c>ErrandSellsFirst</c>, AutopilotScenario.ErrandRoom.cs), proved over the scripted ACE with the quest station and the logistics station scripted (the patterns of
 /// <see cref="OrderArmTests"/> and <see cref="OrderErrandTripTests"/>). Each way the sale can drop the order's errand ends the taken order by name, <c>failed:quest:&lt;key&gt;:&lt;why&gt;</c>, where the errand is dropped, and the next order
-/// is asked: the sale made no visit (<c>sale:no-visit</c>), it was given up after its retry (<c>sale:given-up</c>), it ended in a death (<c>sale:death</c>), it failed for a fact a recall cannot change (<c>sale:failed</c>), and the errand's
+/// is asked: the sale made no visit (<c>sale:no-visit</c>), it was given up after its retry (<c>sale:given-up</c>), it ended in a death (<c>sale:death</c>), it failed with the third death, the one fact a recall cannot change (<c>sale:failed</c>), and the errand's
 /// own check held it after the sale (<c>held</c>). Each order still legitimately in flight keeps its order: taken at a lull and walking home, waiting for its own trip first (through that trip's no-visit), its sale trip running (its retry,
 /// and the trip made again after a death). And (it predates M7) a death that drops a Job-task quest station leaves no stale quest flag: a logistics trip after it (the reconnect audit's supply trip) counts as a trip and is not read as the
 /// quest's end.
@@ -157,7 +158,7 @@ public sealed class OrderQuestStrandTests(ITestOutputHelper output)
     [Fact]
     public void A_sale_before_an_ordered_errand_that_fails_for_a_fact_a_recall_cannot_change_ends_the_order_by_its_name_before_the_run_ends()
     {
-        var (w, autopilot) = DenWorld((spec, _) => Fails(spec), (spec, _) => IsRoom(spec) ? FailsTrip(spec, "logistics: stop: scripted: a stock line under its stop line") : null);
+        var (w, autopilot) = DenWorld((spec, _) => Fails(spec), (spec, _) => IsRoom(spec) ? FailsTrip(spec, DeathHandler.ThirdDeathStop + ": scripted") : null);
         var order = AskTusk(autopilot);
 
         w.Run(autopilot, a => order.Ended || a.StopName is not null, 20000);

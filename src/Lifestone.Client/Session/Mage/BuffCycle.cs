@@ -1621,7 +1621,7 @@ public sealed class BuffCycle
     {
         if (_options.ComponentNeeds is { } needs && needs.Note(weenie.Wcid, weenie.Name, line, perCast))
         {
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: component: {line} is short of {weenie.Name} {weenie.Wcid} ({perCast} a cast): the want is now {needs.WantOf(weenie.Wcid)} ({ComponentNeeds.PassesKept} passes of the lines that burn it); the counters call the trip stock:{weenie.Name}"));
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: component: {line} is short of {weenie.Name} {weenie.Wcid} ({perCast} a cast): the want is now {needs.WantOf(weenie.Wcid)} ({ComponentNeeds.PassesKept} passes of the lines that burn it); {(needs.SkipOnly(weenie.Wcid) ? "only buffs she may skip burn it, so the line waits for the next trip and calls none of its own (m6-burn-skip)" : "the counters call the trip stock:" + weenie.Name)}"));
         }
     }
 

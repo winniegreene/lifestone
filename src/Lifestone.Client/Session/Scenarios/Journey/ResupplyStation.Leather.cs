@@ -50,8 +50,8 @@ public sealed partial class ResupplyRun
     private uint LeatherCoveredByOthers(LeatherSet set) =>
         LeatherSwap.CoveredByOthers(set, SelfEquipJudge.Worn(S.State).Select(w => (S.State.Objects.TryGet(w.Guid, out var o) ? o.Weenie.WeenieClassId : 0u, w.Coverage, w.Location)));
 
-    /// <summary>True on a trip that may buy and wear the set: a supply trip with the gear phase, not a kit trip and not the death's replace trip.</summary>
-    private bool LeatherTrip => _options.Kit is null && _options.Gear && !_options.Replace;
+    /// <summary>True on a trip that may buy and wear the set: the leather set asked for (<see cref="ResupplyOptions.Leather"/>), a supply trip with the gear phase, not a kit trip and not the death's replace trip.</summary>
+    private bool LeatherTrip => _options.Leather && _options.Kit is null && _options.Gear && !_options.Replace;
 
     /// <summary>True when the sale keeps an item of <paramref name="wcid"/>: a piece of the leather set while the swap is still hers (the starter boots, a piece bought on an earlier trip that waits for the rest).</summary>
     private bool LeatherKeeps(uint wcid) => LeatherSet.Default is { } set && set.PieceFilledBy(wcid) is not null && LeatherSwap.Applies(set, LeatherHeld().Worn);

@@ -258,6 +258,45 @@ public sealed class NavRunnerTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_cancelled_run_writes_its_end_line_once_and_a_resumed_one_ends_again()
+    {
+        var log = new RecordingLogSink();
+        var rig = new S5Rig(50f, 50f, log: log);
+        rig.Runner.Start(S5Rig.To(50f, 90f), rig.Body.Now);
+        rig.RunFor(1);
+
+        rig.Runner.Cancel("the leg was cancelled");
+        Assert.Equal(NavRunState.Waiting, rig.Runner.State);
+        rig.Frame();
+        Assert.False(rig.Body.Holds(MotionCommands.WalkForward));
+        rig.Runner.Cancel("the leg was cancelled"); // a second cancel, and a pause before one, write nothing more
+        var line = Assert.Single(log.Lines, l => l.Contains("run ended Cancelled", StringComparison.Ordinal));
+        Assert.Contains("the leg was cancelled", line, StringComparison.Ordinal);
+        Assert.Contains("turn_reversals=", line, StringComparison.Ordinal); // the steering counters, as on any end line
+        Assert.Contains("moved_m=", line, StringComparison.Ordinal);
+
+        rig.Runner.Resume(rig.Body.Now);
+        Assert.Equal(NavRunState.Arrived, rig.RunFor(30));
+        Assert.Single(log.Lines, l => l.Contains("run ended Arrived", StringComparison.Ordinal));
+
+        rig.Runner.Dispose(); // an ended run is not cancelled by its disposal
+        Assert.Single(log.Lines, l => l.Contains("run ended Cancelled", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_run_paused_and_then_dropped_writes_its_end_line()
+    {
+        var log = new RecordingLogSink();
+        var rig = new S5Rig(50f, 50f, log: log);
+        rig.Runner.Start(S5Rig.To(50f, 90f), rig.Body.Now);
+        rig.RunFor(1);
+        rig.Runner.Pause();
+        rig.Runner.Dispose();
+        var line = Assert.Single(log.Lines, l => l.Contains("run ended Cancelled", StringComparison.Ordinal));
+        Assert.Contains("the run was dropped before it ended", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Resume_after_the_player_was_moved_during_Pause_replans_and_does_not_fail()
     {
         // P5a-R3: a station pauses, recalls the player (more than 10 m), and resumes without a Step in between.

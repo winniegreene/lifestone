@@ -65,7 +65,7 @@ public readonly record struct CasterKeepVerdict(uint Guid, string Name, string? 
 /// </list>
 /// M6 safe load (the owner, 2026-11-20: no more than one caster for each element): the first caster kept in that order claims its element (<see cref="HeldCasterFacts.Element"/>; the casters with none are one group), the wielded first,
 /// and no rule after it keeps a second caster of that element: the charged spare is sought among the elements not yet held. The floor's spare ("two casters always") is the one exception: it is the best of another element, and of a
-/// held element only when no other is held (else the floor would buy back at each visit the spare the sale sold). A caster not appraised yet has no element read and is kept as before (never sold blind).
+/// held element only when no other is held (else the floor would buy back at each visit the spare the sale sold). The spend's target is the other: it replaces the wielded caster, so only another kept caster's claim sells it. A caster not appraised yet has no element read and is kept as before (never sold blind).
 /// Pure over the read model: allocates the verdicts.
 /// </summary>
 public static class CasterKeep
@@ -245,9 +245,11 @@ public static class CasterKeep
             Keep(charged[0].Guid, string.Create(c, $"the mana rule's charged spare ({charged[0].Mana}/{charged[0].MaxMana} mana, the most of the spares)"));
         }
 
+        // A spend target replaces the caster she wields, so the claim of her own caster does not sell it; the claim of another kept caster still does.
+        bool ClaimedOnlyByHers(uint guid) => byGuid.TryGetValue(guid, out var x) && x.Read && claimed.TryGetValue(x.Element, out var holder) && byGuid.TryGetValue(holder, out var h) && h.Wielded;
         foreach (var (guid, numbers) in spend)
         {
-            if (Free(guid))
+            if (Free(guid) || ClaimedOnlyByHers(guid))
             {
                 Keep(guid, "the experience spend works toward its wield requirement (" + numbers + ")");
             }

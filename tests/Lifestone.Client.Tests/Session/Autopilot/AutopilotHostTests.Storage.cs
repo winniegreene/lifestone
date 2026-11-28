@@ -134,4 +134,29 @@ public sealed partial class AutopilotHostTests
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot policy: discard 0x80003002 ended attuned: struck from the discard list", StringComparison.Ordinal));
         Assert.Equal("Left 1 piece at home to decay: you marked them to throw away.", dial.Scenario!.Story.Back(0).Text); // the HUD's story: the count dropped, read from the drop's ends
     }
+    /// <summary>
+    /// A discard of pieces she carries asks no villa (none is owned here) and waits for its safe point; its end <c>dropped</c> puts nothing on the list, and a failed end puts the piece still held on it, for the next town trip.
+    /// </summary>
+    [Fact]
+    public void A_carried_discard_needs_no_villa_and_its_failed_end_lists_the_piece_still_held()
+    {
+        const uint staff = 0x80003011, wand = 0x80003012;
+        var (w, dial, runner, _) = StorageRig(owned: false);
+        w.Trip.Vendor.Own(staff, "Gnarled Staff", 0x8000, 100);
+        w.Trip.Vendor.Own(wand, "Ivory Wand", 0x8000, 100);
+        var entry = runner.Submit("discard 0x80003011", "desk", "o1", by: CommandRunner.OwnerBy, kind: "discard");
+        Assert.Equal((CommandEntryState.Waiting, "waiting"), (entry.State, entry.Name));
+        (entry.Order!.TakenAt, entry.Order.State, entry.Order.Outcome, entry.Order.Detail) = ("known-state", ScenarioOrderState.Done, StorageOrderRule.Dropped, "check after: 1 of 1 piece(s) she carried gone from her packs");
+        runner.Tick();
+        Assert.Equal((CommandEntryState.Done, "dropped"), (entry.State, entry.Name));
+        Assert.Empty(dial.Policy!.Discards);
+
+        var failed = runner.Submit("discard 0x80003012", "desk", "o2", by: CommandRunner.OwnerBy, kind: "discard");
+        Assert.Equal(CommandEntryState.Waiting, failed.State);
+        dial.HeldItems[wand] = ("Ivory Wand", false);
+        (failed.Order!.TakenAt, failed.Order.State, failed.Order.Outcome, failed.Order.Detail) = ("known-state", ScenarioOrderState.Failed, StorageOrderRule.Unappraised, "check after: 0 of 1 piece(s) she carried gone from her packs (none); not dropped: 0x80003012 unappraised");
+        runner.Tick();
+        Assert.Equal((CommandEntryState.Failed, "unappraised"), (failed.State, failed.Name));
+        Assert.Equal([(wand, "o2")], dial.Policy.Discards.Select(d => (d.Guid, d.By.Single()))); // the one recovery: her next town trip drops it at home
+    }
 }

@@ -1,0 +1,1027 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="gear-token" content="{{TOKEN}}">
+<title>Her Gear</title>
+<style>
+:root {
+  --bg: #f4f1ea; --panel: #ffffff; --ink: #1f1d1a; --muted: #6b665d; --line: #d8d2c6;
+  --accent: #7a4b1c; --good: #2f6b2f; --bad: #9a2a1f; --slot: #ece6da; --figure: #b9b09f;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #17150f; --panel: #221f18; --ink: #ece6da; --muted: #a39b8c; --line: #3a352b;
+    --accent: #e0a35e; --good: #8fcf8f; --bad: #f08a7c; --slot: #2c2820; --figure: #5c5547; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 system-ui, sans-serif; }
+header, main { max-width: 1100px; margin: 0 auto; padding: 12px 16px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 17px; margin: 18px 0 8px; color: var(--accent); }
+.muted { color: var(--muted); font-size: 13px; }
+.banner { padding: 8px 12px; border: 1px solid var(--line); background: var(--panel); margin: 8px 0; border-radius: 6px; }
+.banner.bad { border-color: var(--bad); color: var(--bad); }
+.grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+.grid.solo { grid-template-columns: 1fr; }
+@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+.doll { position: relative; width: 320px; height: 444px; margin: 0 auto; }
+.figure { position: absolute; left: 60px; top: 30px; width: 200px; height: 360px; }
+.figure svg { width: 100%; height: 100%; }
+.figure .outline { fill: none; stroke: var(--figure); stroke-width: 3; }
+.figure .tag { position: absolute; left: 0; right: 0; bottom: -2px; text-align: center; font-size: 12px; color: var(--muted); }
+.slot { position: absolute; width: 44px; height: 44px; background: var(--slot); border: 1px solid var(--line); border-radius: 4px;
+  display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); cursor: pointer; text-align: center; overflow: hidden; }
+.slot.full { border-color: var(--accent); color: var(--ink); }
+.slot img { width: 32px; height: 32px; image-rendering: pixelated; }
+.slot .pin { position: absolute; right: 1px; top: 0; font-size: 10px; color: var(--accent); }
+table { border-collapse: collapse; width: 100%; background: var(--panel); font-size: 14px; }
+th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+th { font-weight: 600; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.card h3 { margin: 0 0 4px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+.card h3 img { width: 32px; height: 32px; image-rendering: pixelated; }
+.card dl { margin: 4px 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 8px; font-size: 13px; }
+.card dt { color: var(--muted); }
+.card dd { margin: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.picks { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 4px 0 8px; font-size: 13px; }
+.card .pick { float: right; font-size: 13px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
+.card.picked { border-color: var(--bad); }
+button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 4px; cursor: pointer; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.danger { border-color: var(--bad); color: var(--bad); }
+.orders li { margin-bottom: 6px; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+dialog { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; max-width: 360px; }
+dialog label { display: block; margin: 6px 0; }
+dialog input[type=number] { width: 80px; }
+.tabs { display: flex; gap: 6px; margin-top: 8px; }
+.tabs button[aria-selected="true"] { background: var(--accent); color: var(--panel); }
+.hidden { display: none; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.fact { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.fact .big { font-size: 20px; font-weight: 600; }
+td.n, th.n { text-align: right; }
+.chart { width: 100%; max-width: 760px; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; display: block; }
+.chart .axis { stroke: var(--muted); stroke-width: 1; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .line { stroke: var(--accent); stroke-width: 2; fill: none; }
+.chart .dot { fill: var(--accent); }
+.chart .bar { fill: var(--accent); }
+.chart .bar.kill { fill: var(--good); }
+.chart text { fill: var(--muted); font-size: 11px; font-family: system-ui, sans-serif; }
+.chart text.label { fill: var(--ink); font-size: 12px; }
+.dollview { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.dollview > section { flex: 1 1 340px; min-width: 0; }
+.frame { position: relative; overflow: hidden; margin: 0 auto; background: #000; }
+.frame .inner { position: absolute; left: 0; top: 0; transform-origin: 0 0; background-repeat: repeat; overflow: hidden; }
+.frame .at { position: absolute; }
+.frame .cell { background-repeat: repeat; cursor: default; display: flex; align-items: center; justify-content: center; }
+.frame .cell.piece { cursor: pointer; }
+.frame .cell.chosen { outline: 2px solid #f0c060; outline-offset: -2px; }
+.frame .cell img { width: 32px; height: 32px; image-rendering: pixelated; }
+.frame .figure-pic { object-fit: contain; width: 100%; height: 100%; }
+.frame .caption { color: #d8d0b8; font-size: 12px; text-align: center; padding: 4px; }
+.frame .wtitle { left: 0; right: 0; top: 6px; text-align: center; color: #f0e6c8; font-weight: 600; font-size: 13px; }
+.frame .wicon { left: 10px; top: 30px; width: 32px; height: 32px; image-rendering: pixelated; }
+.frame .wlines { left: 50px; right: 10px; top: 30px; bottom: 10px; overflow-y: auto; color: #d8d0b8; font-size: 12px; line-height: 1.35; }
+.frame .wlines p { margin: 0 0 2px; }
+.frame .wlines button { color: #f0c060; border-color: #f0c060; margin-top: 6px; }
+.frame .layer { position: absolute; background-repeat: repeat; }
+.armourrow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.armourrow button { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; }
+.armourrow button.chosen { background: var(--accent); color: var(--panel); }
+.armourrow img { width: 32px; height: 32px; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="who">Her gear</h1>
+  <div class="muted" id="when">Reading her state...</div>
+  <div id="banners"></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tabgear" aria-selected="true">Gear</button>
+    <button role="tab" id="tabstats" aria-selected="false">Stats</button>
+  </nav>
+</header>
+<main>
+ <div id="gearview">
+  <div class="dollview">
+    <section>
+      <h2>Her doll</h2>
+      <div id="dollpanel"></div>
+      <div id="armourpieces"></div>
+      <div class="muted" id="dollnote">Reading her doll...</div>
+    </section>
+    <section>
+      <h2>Inspection</h2>
+      <div id="inspect"></div>
+      <div class="muted" id="inspectnote">Click a piece on her doll to inspect it.</div>
+    </section>
+  </div>
+  <div class="grid" id="lower">
+    <section id="olddoll">
+      <h2>What she wears</h2>
+      <div class="doll" id="doll">
+        <div class="figure">
+          <svg viewBox="0 0 200 360" aria-hidden="true">
+            <g class="outline">
+              <circle cx="100" cy="34" r="24"/>
+              <path d="M70 66 L130 66 L142 180 L58 180 Z"/>
+              <path d="M70 70 L40 130 L30 190"/><path d="M130 70 L160 130 L170 190"/>
+              <path d="M66 180 L70 340"/><path d="M134 180 L130 340"/><path d="M100 184 L100 330"/>
+            </g>
+          </svg>
+          <div class="tag">placeholder figure</div>
+        </div>
+      </div>
+      <div class="muted" id="unplaced"></div>
+    </section>
+    <section>
+      <h2>Her armour on each part of the body</h2>
+      <div id="armour"></div>
+    </section>
+  </div>
+  <h2>Worn pieces</h2>
+  <div class="cards" id="worn"></div>
+  <h2>What she carries</h2>
+  <div class="picks" id="carriedpicks"></div>
+  <div class="cards" id="carried"></div>
+  <h2>Put away: her villa and Koji</h2>
+  <div class="muted" id="storenotes"></div>
+  <div class="picks" id="storedpicks"></div>
+  <div class="cards" id="stored"></div>
+  <h2>Orders from this page</h2>
+  <ul class="orders" id="orders"><li class="muted">None yet.</li></ul>
+ </div>
+ <div id="statsview" class="hidden">
+  <div class="muted" id="statswhen">Reading her record...</div>
+  <div id="stats"></div>
+ </div>
+</main>
+<dialog id="dlg">
+  <h3 id="dlgtitle"></h3>
+  <label id="dlgnone"><input type="radio" name="keep" value="none" checked> Just wear it</label>
+  <label><input type="radio" name="keep" value="forever"> Pin it: keep it on for good</label>
+  <label><input type="radio" name="keep" value="level"> Pin it until she reaches level <input type="number" id="dlglevel" min="2" step="1"></label>
+  <label><input type="radio" name="keep" value="hours"> Pin it for <input type="number" id="dlghours" min="0.01" step="0.25" value="1"> hours</label>
+  <div class="actions"><button id="dlgok">Send</button><button id="dlgcancel">Cancel</button></div>
+</dialog>
+<script nonce="{{NONCE}}">
+"use strict";
+const TOKEN = document.querySelector('meta[name="gear-token"]').content;
+const REFRESH_MS = 5000;
+let state = null;
+const orders = [];
+// The ticked pieces, by guid: kept across the page's reads, and dropped once a piece is no longer listed (render).
+const picked = new Map();
+
+// The doll's places: the table's sides put the wrists and rings left (1) or right (2); the rest are this page's own, not retail's pixels.
+const PLACES = {
+  "sigil one": [90, 0], "sigil two": [138, 0], "sigil three": [186, 0],
+  "neck": [6, 48], "trinket": [6, 252], "cloak": [270, 48],
+  "head": [138, 48], "chest": [138, 100], "abdomen": [138, 152], "upper arm": [84, 100], "lower arm": [84, 152], "hand": [84, 204],
+  "shirt": [192, 100], "pants": [192, 204], "upper leg": [138, 214], "lower leg": [138, 276], "foot": [138, 338],
+  "weapon": [60, 396], "shield": [138, 396], "ammunition": [216, 396]
+};
+const SIDE_ROWS = { wrist: 140, ring: 196 };
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const kid of kids.flat()) {
+    if (kid === undefined || kid === null || kid === false) continue;
+    e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return e;
+}
+
+function fmt(n) {
+  if (typeof n !== "number") return n === undefined || n === null ? "" : String(n);
+  return Number.isInteger(n) ? String(n) : n.toFixed(2);
+}
+
+function describe(v) {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "number") return fmt(v);
+  if (typeof v !== "object") return String(v);
+  if (Array.isArray(v)) return v.map(describe).filter(s => s).join(", ");
+  if (typeof v.name === "string") return v.name;
+  return Object.entries(v).map(([k, x]) => k + " " + describe(x)).join(", ");
+}
+
+function signed(n) { return typeof n === "number" && n > 0 ? "+" + fmt(n) : fmt(n); }
+
+// A tool's refusal in plain words, with the server's own text kept small beside it.
+function plainRefusal(text) {
+  const t = String(text || "");
+  const token = t.split(":")[0];
+  const words = {
+    "desk-stale": "The game is not running or her desk is closed, so no order can be sent.",
+    "offline": "The game is not running: this was never read while she was in the world.",
+    "not-writer": "Another assistant holds the orders for this run, so the page can only look for now.",
+    "budget": "Too many orders in a short time; try again a little later.",
+    "bad-args": "The order was not understood.",
+    "bad-request": "The order was not understood.",
+    "not-in-storage": "That piece is not in her villa chests or with Koji.",
+    "unknown-section": "Her game does not give that list yet.",
+    "owner-only": "Only the owner may give that order.",
+    "too-soon": "A picture of her was asked for less than a minute ago.",
+    "no-stance": "Her game cannot show her in that stance.",
+    "timed-out": "Her game did not answer in time.",
+    "not-listed": "This server does not offer that order."
+  };
+  return { text: words[token] || "Refused.", detail: t };
+}
+
+function plainState(s) {
+  return ({ done: "Done", refused: "Refused", failed: "Failed", running: "Under way", sent: "Sent: waiting for her to take it",
+    checked: "Checked", expired: "Ran out of time", cancelled: "Cancelled" })[s] || (s ? s : "Waiting for her answer");
+}
+
+function iconUrl(icon) {
+  if (!icon || !icon.id) return null;
+  const q = new URLSearchParams({ u: icon.underlay ?? 0, o: icon.overlay ?? 0, t: icon.type ?? 0, e: icon.effects ?? 0 });
+  return "/icon/" + encodeURIComponent(icon.id) + "?" + q.toString();
+}
+
+// ---- the doll view: GET /api/doll (the doll sheet and the last picture drawn), /doll.png, /ui/<id>.png and the inspection window ----
+
+const DOLL_MS = 15000;            // the doll sheet is read at most every 15 s
+const RENDER_EVERY_MS = 60000;    // a new picture of her is asked for at most once a minute
+const UI_ID = /^0x06[0-9a-fA-F]{6}$/;
+const GUID = /^0x[0-9a-fA-F]{8}$/;
+let doll = null, dollAt = 0, dollBusy = false, renderAt = 0, picVersion = String(Date.now());
+let chosen = null, exam = null, examBusy = false;
+
+function uiUrl(id) { return typeof id === "string" && UI_ID.test(id) ? "/ui/" + id + ".png" : null; }
+function num0(v) { return typeof v === "number" && isFinite(v) ? v : null; }
+
+// An icon as the doll and examine sheets give it, in either the armour sheet's long names or the short ones.
+function iconOf(i) {
+  if (!i || typeof i !== "object") return null;
+  const id = i.id ?? i.i;
+  if (id === undefined || id === null) return null;
+  return { id, underlay: i.underlay ?? i.u, overlay: i.overlay ?? i.o, type: i.type ?? i.t, effects: i.effects ?? i.e };
+}
+
+// A box of w by h at the panel's own pixels, scaled to fit its column with its proportions kept. Its backgrounds: the layered list
+// (backgrounds: [{image, x, y, w, h}], drawn in order and clipped to the box, a layer with no rectangle covering it) when the sheet gives one, else the single background.
+function frame(w, h, owner) {
+  const holder = el("div", { class: "frame" });
+  const inner = el("div", { class: "inner" });
+  inner.style.width = w + "px";
+  inner.style.height = h + "px";
+  if (owner && Array.isArray(owner.backgrounds)) {
+    for (const b of owner.backgrounds) {
+      const url = b && uiUrl(b.image ?? b.id);
+      if (!url) continue;
+      const layer = place(el("div", { class: "layer" }), rect(b) || { x: 0, y: 0, w, h });
+      layer.style.backgroundImage = 'url("' + url + '")';
+      inner.append(layer);
+    }
+  } else {
+    const bg = uiUrl(owner && owner.background);
+    if (bg) inner.style.backgroundImage = 'url("' + bg + '")';
+  }
+  holder.append(inner);
+  holder.dataset.w = w;
+  holder.dataset.h = h;
+  return { holder, inner };
+}
+
+function fitFrames() {
+  for (const f of document.querySelectorAll(".frame")) {
+    const w = Number(f.dataset.w), h = Number(f.dataset.h);
+    const room = f.parentElement ? f.parentElement.clientWidth : w;
+    const scale = Math.max(0.1, Math.min(room / w, (window.innerHeight * 0.85) / h, 2));
+    f.style.width = Math.floor(w * scale) + "px";
+    f.style.height = Math.floor(h * scale) + "px";
+    f.firstChild.style.transform = "scale(" + scale + ")";
+  }
+}
+window.addEventListener("resize", fitFrames);
+
+function place(node, r) {
+  node.style.left = r.x + "px"; node.style.top = r.y + "px"; node.style.width = r.w + "px"; node.style.height = r.h + "px";
+  return node;
+}
+
+function rect(r) {
+  if (!r) return null;
+  const x = num0(r.x), y = num0(r.y), w = num0(r.w), h = num0(r.h);
+  return x === null || y === null || w === null || h === null || w <= 0 || h <= 0 ? null : { x, y, w, h };
+}
+
+async function refreshDoll() {
+  if (dollBusy || Date.now() - dollAt < DOLL_MS) return;
+  dollBusy = true;
+  try {
+    const r = await fetch("/api/doll", { cache: "no-store" });
+    if (!r.ok) throw new Error(await r.text());
+    doll = await r.json();
+    dollAt = Date.now();
+    renderDollView();
+    askForPicture();
+  } catch (e) {
+    document.getElementById("dollnote").textContent = "The page could not read her doll.";
+    console.info("doll: " + e.message);
+  } finally {
+    dollBusy = false;
+  }
+}
+
+function renderDollView() {
+  const box = document.getElementById("dollpanel");
+  const note = document.getElementById("dollnote");
+  const sheet = doll && doll.sheet;
+  const panel = sheet && sheet.panel;
+  const w = panel && num0(panel.w), h = panel && num0(panel.h);
+  if (!sheet || sheet.missing || !w || !h) {
+    box.replaceChildren();
+    document.getElementById("armourpieces").replaceChildren();
+    const missing = sheet && sheet.missing ? String(sheet.missing) : "";
+    console.info("doll sheet: " + missing);
+    note.textContent = missing.startsWith("unknown-section") || missing.startsWith("not-built") || missing.includes("doll")
+      ? "Her game does not give her doll yet, so the simple doll below stands in."
+      : "Her doll could not be read. " + plainRefusal(missing).text + " The simple doll below stands in.";
+    document.getElementById("olddoll").classList.remove("hidden");
+    document.getElementById("lower").classList.remove("solo");
+    return;
+  }
+  document.getElementById("olddoll").classList.add("hidden");
+  document.getElementById("lower").classList.add("solo");
+  const { holder, inner } = frame(w, h, panel);
+  const fig = rect(sheet.figure);
+  if (fig) {
+    const at = place(el("div", { class: "at" }), fig);
+    const pic = el("img", { class: "figure-pic", src: "/doll.png?v=" + encodeURIComponent(picVersion), alt: "Her figure" });
+    pic.addEventListener("error", () => at.replaceChildren(el("div", { class: "caption" }, "No picture of her yet.")));
+    at.append(pic);
+    inner.append(at);
+  }
+  let shown = 0;
+  const armour = [];
+  for (const s of Array.isArray(sheet.slots) ? sheet.slots : []) {
+    const guid = typeof s.guid === "string" && GUID.test(s.guid) ? s.guid : null;
+    const named = typeof s.name === "string" && s.name ? s.name : "a piece";
+    // The game's figure view hides the armour slots, which sit over the figure: their pieces are listed beside the panel instead.
+    if (s.shown === false) { if (guid) armour.push({ guid, named, icon: s.icon }); continue; }
+    const r = rect(s);
+    if (!r) continue;
+    const cell = place(el("div", { class: "at cell" + (guid ? " piece" : "") + (guid && guid === chosen ? " chosen" : ""),
+      title: guid ? named : (typeof s.slot === "string" ? s.slot + ": empty" : "empty") }), r);
+    const bg = uiUrl(s.background);
+    if (bg) cell.style.backgroundImage = 'url("' + bg + '")';
+    const url = guid ? iconUrl(iconOf(s.icon)) : null;
+    if (url) cell.append(el("img", { src: url, alt: named }));
+    if (guid) { shown++; cell.addEventListener("click", () => choose(guid, named)); }
+    inner.append(cell);
+  }
+  box.replaceChildren(holder);
+  const row = document.getElementById("armourpieces");
+  row.replaceChildren(...(armour.length ? [el("h3", { class: "muted" }, "Armour pieces"), el("div", { class: "armourrow" }, armour.map(a => {
+    const url = iconUrl(iconOf(a.icon));
+    return el("button", { class: a.guid === chosen ? "chosen" : null, title: a.named, onclick: () => choose(a.guid, a.named) }, url ? el("img", { src: url, alt: "" }) : null, a.named);
+  }))] : []));
+  fitFrames();
+  note.textContent = shown || armour.length ? "Click a piece to inspect it." : "She wears nothing the doll shows.";
+}
+
+// A new picture of her when what she wears differs from the one shown, at most once a minute.
+async function askForPicture() {
+  const sheet = doll && doll.sheet;
+  if (!sheet || sheet.missing || typeof sheet.gear !== "string" || !sheet.gear) return;
+  const pic = doll.picture;
+  if (pic && pic.gear === sheet.gear) return;
+  if (Date.now() - renderAt < RENDER_EVERY_MS) return;
+  renderAt = Date.now();
+  try {
+    const r = await fetch("/api/doll-render", { method: "POST", headers: { "Content-Type": "application/json", "X-Gear-Token": TOKEN }, body: "{}" });
+    const a = await r.json();
+    const x = a.ok ? a.answer || {} : null;
+    if (x && x.state === "done") {
+      picVersion = (x.evidence && x.evidence.utc) || String(Date.now());
+      dollAt = 0;
+      refreshDoll();
+    } else if (!a.ok) {
+      console.info("doll picture: " + a.refused);
+      if (!String(a.refused).startsWith("too-soon")) document.getElementById("dollnote").textContent = "A new picture of her could not be drawn now. " + plainRefusal(a.refused).text;
+    } else {
+      console.info("doll picture: " + x.state + " " + (x.name || ""));
+    }
+  } catch (e) {
+    console.info("doll picture: " + e.message);
+  }
+}
+
+function choose(guid, name) {
+  chosen = guid;
+  exam = { guid, name, loading: true };
+  renderDollView();
+  renderInspect();
+  look(guid, false);
+}
+
+async function look(guid, appraise) {
+  if (examBusy) return;
+  examBusy = true;
+  try {
+    const r = appraise
+      ? await fetch("/api/examine", { method: "POST", headers: { "Content-Type": "application/json", "X-Gear-Token": TOKEN }, body: JSON.stringify({ guid, appraise: true }) })
+      : await fetch("/api/examine?guid=" + encodeURIComponent(guid), { cache: "no-store" });
+    const a = await r.json();
+    if (chosen !== guid) return;
+    exam = a.ok ? { guid, sheet: a.answer || {} } : { guid, name: exam && exam.name, refused: a.refused };
+  } catch (e) {
+    if (chosen === guid) exam = { guid, name: exam && exam.name, refused: "unreachable: " + e.message };
+  } finally {
+    examBusy = false;
+  }
+  renderInspect();
+}
+
+function renderInspect() {
+  const box = document.getElementById("inspect");
+  const note = document.getElementById("inspectnote");
+  if (!exam) { box.replaceChildren(); note.textContent = "Click a piece on her doll to inspect it."; return; }
+  if (exam.loading) { note.textContent = "Reading " + (exam.name || "the piece") + "..."; return; }
+  if (exam.refused) {
+    box.replaceChildren();
+    console.info("examine: " + exam.refused);
+    note.textContent = String(exam.refused).startsWith("unknown-section")
+      ? "Her game does not give a piece's inspection yet."
+      : (exam.name || "The piece") + " could not be inspected. " + plainRefusal(exam.refused).text;
+    return;
+  }
+  const s = exam.sheet;
+  const win = s.window || {};
+  const w = num0(win.w) || 300, h = num0(win.h) || 400;
+  const { holder, inner } = frame(w, h, win);
+  inner.append(el("div", { class: "at wtitle" }, typeof win.title === "string" && win.title ? win.title : s.name || "A piece"));
+  const url = iconUrl(iconOf(s.icon));
+  if (url) inner.append(el("img", { class: "at wicon", src: url, alt: "" }));
+  const lines = el("div", { class: "at wlines" });
+  if (s.appraised === false) {
+    lines.append(el("p", {}, (s.name || "This piece") + " has not been looked at closely yet, so what it does is not known."),
+      el("button", { onclick: () => { exam = { guid: exam.guid, name: s.name, loading: true }; renderInspect(); look(s.guid || chosen, true); } }, "Inspect it"));
+  } else {
+    if (typeof s.name === "string" && s.name && s.name !== win.title) lines.append(el("p", {}, s.name));
+    for (const line of Array.isArray(s.lines) ? s.lines : []) {
+      const p = el("p", {}, line && typeof line.text === "string" ? line.text : "");
+      if (line && typeof line.color === "string" && /^#[0-9a-fA-F]{6}$/.test(line.color)) p.style.color = line.color;
+      lines.append(p);
+    }
+  }
+  inner.append(lines);
+  box.replaceChildren(holder);
+  fitFrames();
+  note.textContent = s.appraised === false ? "" : s.appraised_utc ? "Looked at closely " + new Date(s.appraised_utc).toLocaleString() + "." : "";
+}
+
+function pins() {
+  const map = new Map();
+  for (const p of (state && state.policy && state.policy.pins) || []) if (p && p.guid) map.set(p.guid.toLowerCase(), p);
+  return map;
+}
+
+function discards() {
+  const set = new Set();
+  for (const d of (state && state.policy && state.policy.discards) || []) {
+    const g = typeof d === "string" ? d : d && d.guid;
+    if (g) set.add(String(g).toLowerCase());
+  }
+  return set;
+}
+
+function pinWords(pin) {
+  if (!pin) return null;
+  const u = pin.until, e = pin.ends_in;
+  if (!u) return "Pinned for good";
+  if (u.level !== undefined) return "Pinned until level " + u.level + (e && e.levels !== undefined ? " (" + e.levels + " levels to go)" : "");
+  if (u.utc !== undefined) {
+    const s = e && typeof e.seconds === "number" ? e.seconds : null;
+    return "Pinned until " + new Date(u.utc).toLocaleString() + (s !== null ? " (" + (s / 3600).toFixed(1) + " h left)" : "");
+  }
+  return "Pinned";
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    if (!r.ok) throw new Error(await r.text());
+    state = await r.json();
+    render();
+    refreshDoll();
+    if (statsShown()) refreshStats();
+  } catch (e) {
+    banners([{ bad: true, text: "The page could not read her state: " + e.message }]);
+  } finally {
+    setTimeout(refresh, REFRESH_MS);
+  }
+}
+
+function banners(list) {
+  const box = document.getElementById("banners");
+  box.replaceChildren(...list.map(b => el("div", { class: "banner" + (b.bad ? " bad" : "") }, b.text, b.detail ? el("div", { class: "muted" }, b.detail) : null)));
+}
+
+function render() {
+  const ch = state.character || {};
+  const level = state.armour && state.armour.level !== undefined ? state.armour.level : ch.level;
+  document.getElementById("who").textContent = (ch.name || "Her") + "'s gear" + (level ? " (level " + level + ")" : "");
+  document.getElementById("when").textContent = "Read at " + new Date().toLocaleTimeString() + "; it reads again every 5 seconds.";
+  const notes = [];
+  if (state.offline) notes.push({ bad: true, text: "The game is not running: these are her last saved values, and no order can be sent." });
+  if (state.status_missing) { const p = plainRefusal(state.status_missing); notes.push({ bad: true, text: "Her picture could not be read. " + p.text, detail: p.detail }); }
+  banners(notes);
+  renderDoll();
+  renderArmour();
+  renderWorn();
+  const listed = new Set([...((state.armour && state.armour.carried) || []), ...((state.storage && state.storage.items) || [])].map(p => String(p.guid).toLowerCase()));
+  for (const k of [...picked.keys()]) if (!listed.has(k)) picked.delete(k);
+  renderCarried();
+  renderStored();
+}
+
+function wornList() {
+  const e = state.equipped;
+  return e && Array.isArray(e.equipped) ? e.equipped : [];
+}
+
+function armourWorn(guid) {
+  const a = state.armour;
+  return a && Array.isArray(a.worn) ? a.worn.find(w => w.guid === guid) : undefined;
+}
+
+function renderDoll() {
+  const doll = document.getElementById("doll");
+  doll.querySelectorAll(".slot").forEach(s => s.remove());
+  const pinned = pins();
+  const unplaced = [];
+  const sideCount = { 1: 0, 2: 0 };
+  for (const slot of state.slots || []) {
+    let place = PLACES[slot.name];
+    if (!place && (slot.side === 1 || slot.side === 2)) {
+      const row = slot.name.includes("wrist") ? SIDE_ROWS.wrist : slot.name.includes("ring") ? SIDE_ROWS.ring : 252 + 56 * sideCount[slot.side]++;
+      place = [slot.side === 1 ? 6 : 270, row];
+    }
+    // The last worn entry whose place covers one of the slot's bits shows in it, as the game's own doll does.
+    const items = wornList().filter(w => (Number(w.location) & slot.mask) !== 0);
+    const item = items.length ? items[items.length - 1] : null;
+    const detail = item ? armourWorn(item.guid) : null;
+    const url = detail ? iconUrl(detail.icon) : null;
+    const label = item ? (item.name || "a piece not seen yet") : slot.name;
+    const cell = el("div", { class: "slot" + (item ? " full" : ""), title: slot.name + (item ? ": " + label : ": empty"),
+      onclick: () => { if (item) { const c = document.getElementById("piece-" + item.guid); if (c) c.scrollIntoView({ behavior: "smooth" }); } } },
+      url ? el("img", { src: url, alt: label }) : (item ? label.slice(0, 10) : slot.name),
+      item && pinned.has(item.guid.toLowerCase()) ? el("span", { class: "pin", title: "pinned" }, "P") : null);
+    if (place) { cell.style.left = place[0] + "px"; cell.style.top = place[1] + "px"; doll.append(cell); }
+    else unplaced.push(slot.name);
+  }
+  document.getElementById("unplaced").textContent = unplaced.length ? "Not drawn on the doll: " + unplaced.join(", ") + "." : "";
+}
+
+function missingWords(missing) {
+  if (String(missing).startsWith("unknown-section")) return { text: "Her armour sheet is not built yet in this version of the game, so the body-part table, the pieces' effects and the changes a carried piece would make are not shown.", detail: missing };
+  const p = plainRefusal(missing);
+  return { text: "Her armour sheet could not be read. " + p.text, detail: p.detail };
+}
+
+function renderArmour() {
+  const box = document.getElementById("armour");
+  const a = state.armour || {};
+  if (a.missing) {
+    const w = missingWords(a.missing);
+    box.replaceChildren(el("div", { class: "banner" }, w.text, el("div", { class: "muted" }, w.detail)));
+    return;
+  }
+  const parts = Array.isArray(a.parts) ? a.parts : [];
+  const types = [...new Set(parts.flatMap(p => Object.keys(p.types || {})))];
+  box.replaceChildren(
+    el("table", {},
+      el("tr", {}, el("th", {}, "Body part"), el("th", {}, "Share of hits"), types.map(t => el("th", {}, t))),
+      parts.map(p => el("tr", {},
+        el("td", {}, p.part),
+        el("td", {}, typeof p.share === "number" ? Math.round(p.share * 100) + "%" : ""),
+        types.map(t => {
+          const v = (p.types || {})[t] || {};
+          return el("td", { title: "damage she takes: x" + fmt(v.factor) }, fmt(v.now), el("span", { class: "muted" }, " (bare " + fmt(v.bare) + ")"));
+        })))),
+    el("div", { class: "muted" }, "Each cell: her armour there now with her spells, then bare. Hover a cell for the share of damage she takes."));
+}
+
+function facts(p) {
+  const rows = [];
+  const add = (k, v) => { if (v !== undefined && v !== null && v !== "") rows.push(el("dt", {}, k), el("dd", {}, v)); };
+  add("Slot", p.slot);
+  add("Covers", describe(p.coverage));
+  if (p.al) add("Armour level", fmt(p.al.base) + (p.al.now !== undefined && p.al.now !== p.al.base ? " (now " + fmt(p.al.now) + ")" : ""));
+  add("Protections", describe(p.protections));
+  add("Spells", describe(p.spells));
+  if (p.part_share) add("Share of her armour", Object.entries(p.part_share).map(([k, v]) => k + " " + (typeof v === "number" ? Math.round(v * 100) + "%" : describe(v))).join(", "));
+  if (Array.isArray(p.effects) && p.effects.length) add("What it does to her", p.effects.map(e => e.stat + " " + signed(e.delta)).join(", "));
+  return rows;
+}
+
+function card(p, kind) {
+  const pinned = pins().get(String(p.guid).toLowerCase());
+  const toDiscard = discards().has(String(p.guid).toLowerCase());
+  const url = iconUrl(p.icon);
+  const notes = [];
+  if (p.examined === false) notes.push(el("div", { class: "muted" }, "Not looked at closely yet: some of its numbers are not known."));
+  if (pinned) notes.push(el("div", { class: "good" }, pinWords(pinned)));
+  if (toDiscard) notes.push(el("div", { class: "bad" }, "Set to be discarded."));
+  if (kind === "carried" && p.wearable && p.wearable.ok === false) notes.push(el("div", { class: "bad" }, "She cannot wear it: " + describe(p.wearable.why)));
+  const ifWorn = kind === "carried" && p.if_worn ? el("dl", {},
+    el("dt", {}, "If worn"), el("dd", {}, describe(p.if_worn.parts) || "no change to her armour"),
+    p.if_worn.effects && p.if_worn.effects.length ? [el("dt", {}, "It would do"), el("dd", {}, p.if_worn.effects.map(e => e.stat + " " + signed(e.delta)).join(", "))] : null,
+    p.if_worn.takes_off && p.if_worn.takes_off.length ? [el("dt", {}, "It takes off"), el("dd", {}, describe(p.if_worn.takes_off))] : null) : null;
+  const buttons = [];
+  if (kind === "carried") buttons.push(el("button", { onclick: () => ask("wear", p), disabled: p.wearable && p.wearable.ok === false }, "Wear..."));
+  if (kind === "worn" || kind === "carried") buttons.push(el("button", { onclick: () => ask("pin", p) }, "Pin..."));
+  if (pinned) buttons.push(el("button", { onclick: () => send("/api/unpin", { guid: p.guid }, "Unpin " + p.name) }, "Unpin"));
+  buttons.push(el("button", { class: "danger", onclick: () => discard(p, kind) }, "Discard"));
+  const key = String(p.guid).toLowerCase();
+  const tickable = kind === "carried" || kind === "villa" || kind === "koji";
+  const tick = tickable ? el("label", { class: "pick" },
+    el("input", { type: "checkbox", checked: picked.has(key), onchange: e => { if (e.target.checked) picked.set(key, { p, kind }); else picked.delete(key); render(); } }), "Tick") : null;
+  if (picked.has(key)) picked.set(key, { p, kind });
+  return el("div", { class: "card" + (picked.has(key) ? " picked" : ""), id: "piece-" + p.guid },
+    tick,
+    el("h3", {}, url ? el("img", { src: url, alt: "" }) : null, p.name || "A piece not seen yet"),
+    kind === "villa" || kind === "koji" ? el("div", { class: "muted" }, p.place || kind) : (p.where ? el("div", { class: "muted" }, p.where) : null),
+    el("dl", {}, facts(p)), ifWorn, notes, el("div", { class: "actions" }, buttons));
+}
+
+function fill(id, list, kind, empty) {
+  const box = document.getElementById(id);
+  box.replaceChildren(...(list.length ? list.map(p => card(p, kind)) : [el("div", { class: "muted" }, empty)]));
+}
+
+function renderWorn() {
+  const a = state.armour;
+  if (a && Array.isArray(a.worn)) { fill("worn", a.worn, "worn", "She wears nothing."); return; }
+  fill("worn", wornList().map(w => ({ guid: w.guid, name: w.name })), "worn", "She wears nothing.");
+}
+
+function renderCarried() {
+  const a = state.armour;
+  if (a && Array.isArray(a.carried)) {
+    fill("carried", a.carried, "carried", "She carries no armour, clothing or jewellery she does not wear.");
+    picks("carriedpicks", a.carried.map(p => ({ p, kind: "carried" })));
+    return;
+  }
+  document.getElementById("carried").replaceChildren(el("div", { class: "muted" }, "Not shown until her armour sheet is built."));
+  picks("carriedpicks", []);
+}
+
+function renderStored() {
+  const s = state.storage || {};
+  const notes = s.notes ? Object.entries(s.notes).map(([k, v]) => (k === "koji" ? "Koji: " : "Villa: ") + v).join(" ") : "";
+  document.getElementById("storenotes").textContent = s.missing ? plainRefusal(s.missing).text : notes;
+  const items = Array.isArray(s.items) ? s.items : [];
+  const box = document.getElementById("stored");
+  box.replaceChildren(...(items.length ? items.map(p => card(p, p.where === "koji" ? "koji" : "villa")) : [el("div", { class: "muted" }, "Nothing put away that her game has seen.")]));
+  picks("storedpicks", items.map(p => ({ p, kind: p.where === "koji" ? "koji" : "villa" })));
+}
+
+// A section's tick controls: tick all of it, untick all of it, and discard everything ticked on the page.
+function picks(id, list) {
+  const box = document.getElementById(id);
+  if (!list.length) { box.replaceChildren(); return; }
+  const keys = list.map(x => String(x.p.guid).toLowerCase());
+  const here = keys.filter(k => picked.has(k)).length;
+  const all = el("input", { type: "checkbox", checked: here === keys.length, onchange: e => {
+    for (const x of list) { const k = String(x.p.guid).toLowerCase(); if (e.target.checked) picked.set(k, x); else picked.delete(k); }
+    render();
+  } });
+  box.replaceChildren(
+    el("label", {}, all, " Tick all " + keys.length),
+    el("span", { class: "muted" }, here + " ticked here"),
+    el("button", { class: "danger", disabled: picked.size === 0, onclick: discardTicked }, "Discard all ticked (" + picked.size + ")"));
+}
+
+// Discards every ticked piece in orders of at most 26 (the server's limit, McpTools.StorageOrderMax), after one question that says where each kind goes.
+function discardTicked() {
+  const list = [...picked.values()];
+  if (!list.length) return;
+  const n = k => list.filter(x => x.kind === k).length;
+  const lines = [];
+  if (n("carried")) lines.push(n("carried") + " from what she carries: she drops them where she stands at her next safe moment, never in a fight.");
+  if (n("villa")) lines.push(n("villa") + " from her villa: on her next town trip she takes them out and drops them at home.");
+  if (n("koji")) lines.push(n("koji") + " that Koji holds: he drops them himself, at once.");
+  if (!window.confirm("Discard " + list.length + " piece" + (list.length === 1 ? "" : "s") + "?\n\n" + lines.join("\n"))) return;
+  const guids = list.map(x => x.p.guid);
+  for (let i = 0; i < guids.length; i += 26) {
+    const part = guids.slice(i, i + 26);
+    send("/api/discard", { guids: part }, "Discard " + part.length + " ticked piece" + (part.length === 1 ? "" : "s"));
+  }
+  picked.clear();
+  render();
+}
+
+function discard(p, kind) {
+  const where = kind === "koji" ? "Koji drops it himself, at once."
+    : kind === "villa" ? "It goes on her next town trip: she takes it out of the chest and drops it at home."
+    : "She drops it where she stands, now: at her next safe moment, never in the middle of a fight. A worn piece comes off first.";
+  if (!window.confirm("Discard " + (p.name || "this piece") + "?\n\n" + where)) return;
+  send("/api/discard", { guids: [p.guid] }, "Discard " + p.name);
+}
+
+let dialogFor = null;
+function ask(mode, p) {
+  dialogFor = { mode, p };
+  document.getElementById("dlgtitle").textContent = (mode === "wear" ? "Wear " : "Pin ") + (p.name || "this piece");
+  document.getElementById("dlgnone").style.display = mode === "wear" ? "" : "none";
+  document.querySelector('input[name="keep"][value="' + (mode === "wear" ? "none" : "forever") + '"]').checked = true;
+  const level = (state.armour && state.armour.level) || (state.character && state.character.level);
+  document.getElementById("dlglevel").value = level ? level + 1 : "";
+  document.getElementById("dlg").showModal();
+}
+
+document.getElementById("dlgcancel").addEventListener("click", () => document.getElementById("dlg").close());
+document.getElementById("dlgok").addEventListener("click", () => {
+  const { mode, p } = dialogFor;
+  const keep = document.querySelector('input[name="keep"]:checked').value;
+  let pin = null;
+  if (keep === "forever") pin = {};
+  if (keep === "level") pin = { level: Number(document.getElementById("dlglevel").value) };
+  if (keep === "hours") pin = { hours: Number(document.getElementById("dlghours").value) };
+  document.getElementById("dlg").close();
+  const lifetime = !pin ? "" : pin.level ? " until level " + pin.level : pin.hours ? " for " + pin.hours + " h" : " for good";
+  if (mode === "wear") send("/api/wear", pin ? { guid: p.guid, pin } : { guid: p.guid }, "Wear " + p.name + (pin ? ", pinned" + lifetime : ""));
+  else send("/api/pin", Object.assign({ guid: p.guid }, pin || {}), "Pin " + p.name + lifetime);
+});
+
+async function send(path, body, label) {
+  const order = { label, lines: ["Sending..."], ids: [] };
+  orders.unshift(order);
+  drawOrders();
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Gear-Token": TOKEN }, body: JSON.stringify(body) });
+    const text = await r.text();
+    let answer;
+    try { answer = JSON.parse(text); } catch { answer = { ok: false, refused: text }; }
+    order.lines = [];
+    readAnswer(order, answer);
+  } catch (e) {
+    order.lines = [{ bad: true, text: "The page server could not be reached: " + e.message }];
+  }
+  drawOrders();
+  for (const id of order.ids) follow(order, id);
+}
+
+// An answer's lines and the order ids to follow: a direct answer, or a discard's routes, one answer each.
+function readAnswer(order, answer) {
+  if (!answer.ok) { const p = plainRefusal(answer.refused); order.lines.push({ bad: true, text: p.text, detail: p.detail }); return; }
+  const a = answer.answer || {};
+  const parts = Array.isArray(a.routes) ? a.routes.map(r => r.answer && r.answer.refused !== undefined ? { ok: false, refused: r.answer.refused } : { ok: true, answer: r.answer }) : [{ ok: true, answer: a }];
+  for (const part of parts) {
+    if (!part.ok) { const p = plainRefusal(part.refused); order.lines.push({ bad: true, text: p.text, detail: p.detail }); continue; }
+    const x = part.answer || {};
+    order.lines.push({ bad: x.state === "refused" || x.state === "failed", text: plainState(x.state), detail: x.detail || x.name });
+    if (x.id && (x.state === "running" || x.state === "sent" || x.state === undefined || x.state === null)) order.ids.push(x.id);
+  }
+}
+
+async function follow(order, id) {
+  for (let n = 0; n < 30; n++) {
+    try {
+      const r = await fetch("/api/wait?id=" + encodeURIComponent(id), { cache: "no-store" });
+      const w = await r.json();
+      if (!w.ok) { const p = plainRefusal(w.refused); order.lines.push({ bad: true, text: p.text, detail: p.detail }); break; }
+      const items = (w.answer && w.answer.items) || [];
+      const item = items[0] || {};
+      order.lines = order.lines.filter(l => l.id !== id);
+      order.lines.push({ id, bad: item.state === "refused" || item.state === "failed", text: plainState(item.state), detail: item.name });
+      drawOrders();
+      if (w.answer && w.answer.matched) break;
+    } catch (e) {
+      order.lines.push({ bad: true, text: "Lost track of the order: " + e.message });
+      break;
+    }
+  }
+  drawOrders();
+}
+
+function drawOrders() {
+  const box = document.getElementById("orders");
+  box.replaceChildren(...(orders.length ? orders.slice(0, 20).map(o => el("li", {}, el("strong", {}, o.label), ": ",
+    o.lines.map(l => typeof l === "string" ? l : el("span", { class: l.bad ? "bad" : "" }, l.text, l.detail ? el("span", { class: "muted" }, " (" + l.detail + ") ") : " ")))) : [el("li", { class: "muted" }, "None yet.")]));
+}
+
+// ---- the Stats tab: her whole life as this character, from GET /api/stats (the career tool) ----
+
+const STATS_MS = 30000; // the game rewrites her record once a minute; the page reads it at most every 30 s
+let statsAt = 0;
+let statsBusy = false;
+let stats = null;
+
+function showTab(which) {
+  const toStats = which === "stats";
+  document.getElementById("gearview").classList.toggle("hidden", toStats);
+  document.getElementById("statsview").classList.toggle("hidden", !toStats);
+  document.getElementById("tabgear").setAttribute("aria-selected", String(!toStats));
+  document.getElementById("tabstats").setAttribute("aria-selected", String(toStats));
+  if (toStats) refreshStats();
+}
+document.getElementById("tabgear").addEventListener("click", () => showTab("gear"));
+document.getElementById("tabstats").addEventListener("click", () => showTab("stats"));
+
+function statsShown() { return !document.getElementById("statsview").classList.contains("hidden"); }
+
+async function refreshStats() {
+  if (statsBusy || Date.now() - statsAt < STATS_MS) return;
+  statsBusy = true;
+  try {
+    const r = await fetch("/api/stats", { cache: "no-store" });
+    if (!r.ok) throw new Error(await r.text());
+    stats = await r.json();
+    statsAt = Date.now();
+    renderStats();
+  } catch (e) {
+    document.getElementById("statswhen").textContent = "The page could not read her record: " + e.message;
+  } finally {
+    statsBusy = false;
+  }
+}
+
+const NOT_RECORDED = "not recorded";
+function num(n) { return typeof n === "number" ? n.toLocaleString(undefined, { maximumFractionDigits: 1 }) : NOT_RECORDED; }
+function when(utc) { return utc ? new Date(utc).toLocaleString() : NOT_RECORDED; }
+function killer(name) { return name === "unknown" ? "not known" : name; }
+
+function fact(title, big, ...more) { return el("div", { class: "fact" }, el("div", { class: "muted" }, title), el("div", { class: "big" }, big), more); }
+
+function table(heads, rows, empty) {
+  if (!rows.length) return el("div", { class: "muted" }, empty);
+  return el("table", {},
+    el("tr", {}, heads.map(h => el("th", { class: h.n ? "n" : null }, h.t))),
+    rows.map(r => el("tr", {}, r.map((c, i) => el("td", { class: heads[i].n ? "n" : null }, c)))));
+}
+
+function renderStats() {
+  const box = document.getElementById("stats");
+  const s = stats || {};
+  document.getElementById("statswhen").textContent = "Read at " + new Date().toLocaleTimeString() + "; it reads again every 30 seconds while this tab is open.";
+  if (s.missing) {
+    const t = String(s.missing);
+    const words = t.startsWith("no-stats")
+      ? "No record yet. Her record starts when she next plays on this build of the game."
+      : t.startsWith("stats-version") ? "Her record was written by a different version of the game, which this page cannot read." : plainRefusal(t).text;
+    console.info("Her record could not be read: " + t); // the server's own words go to the console only; the screen keeps the plain sentence
+    box.replaceChildren(el("div", { class: "banner" }, words));
+    return;
+  }
+  const ch = s.character || {};
+  const kills = s.kills, deaths = s.deaths, hits = s.hits, xp = s.xp || {}, best = xp.best_hour, big = s.biggest_hit;
+  const spells = Array.isArray(s.spells) ? s.spells : null;
+  const sent = spells ? spells.reduce((a, x) => a + (typeof x.sent === "number" ? x.sent : 0), 0) : null;
+  const fizzled = spells ? spells.reduce((a, x) => a + (typeof x.fizzled === "number" ? x.fizzled : 0), 0) : null;
+  const series = s.series || {};
+  const none = el("div", { class: "muted" }, NOT_RECORDED);
+  box.replaceChildren(
+    el("h2", {}, (ch.name || "Her") + "'s record"),
+    el("div", { class: "muted" }, "Since " + when(s.since_utc) + ". Last written by the game " + when(s.updated_utc) + "."),
+    el("div", { class: "facts" },
+      fact("Time in the world", typeof s.hours_in_world === "number" ? num(s.hours_in_world) + " hours" : NOT_RECORDED),
+      fact("Kills", kills ? num(kills.total) : NOT_RECORDED),
+      fact("Deaths", deaths ? num(deaths.n) : NOT_RECORDED),
+      fact("Experience gained", num(xp.gained)),
+      fact("Experience an hour in the world", num(xp.per_hour_in_world)),
+      fact("Best hour", best ? num(best.xp) : "Not yet",
+        el("div", { class: "muted" }, best ? when(best.from_utc) + " to " + new Date(best.to_utc).toLocaleTimeString() : "She has not had a whole hour in the world yet.")),
+      fact("Biggest hit", big ? num(big.amount) : NOT_RECORDED,
+        big ? el("div", { class: "muted" }, (big.kind === "one_hit_kill" ? "" : "Her own damage: ") + hitWords(big) + ", " + (big.kind === "one_hit_kill" ? "last " : "") + when(big.utc)) : null),
+      fact("Hits", hits ? num(hits.n) : NOT_RECORDED, hits ? el("div", { class: "muted" }, num(hits.crits) + " critical; " + num(hits.damage) + " damage in all") : null),
+      fact("Spells cast", spells ? num(sent) : NOT_RECORDED, spells && sent > 0 ? el("div", { class: "muted" }, num(fizzled) + " fizzled (" + num(Math.round(fizzled * 1000 / sent) / 10) + "%)") : null)),
+    el("h2", {}, "Experience an hour, over time"),
+    chart(series.xp_per_hour, { y: "Experience an hour", gapMs: 3600 * 1000, step: false, empty: "No hour in the world sampled yet." }),
+    el("h2", {}, "Level over time"),
+    chart(series.level, { y: "Level", step: true, empty: "No level sampled yet." }),
+    el("h2", {}, "Kills by creature"),
+    kills && Array.isArray(kills.by_creature) ? table([{ t: "Creature" }, { t: "Kills", n: true }], killRows(kills.by_creature), "No kills yet.") : none.cloneNode(true),
+    el("h2", {}, "Deaths, and by whom"),
+    deaths && Array.isArray(deaths.by) ? table([{ t: "Killed by" }, { t: "Times", n: true }], deaths.by.map(d => [killer(d.name), num(d.n)]), "No deaths.") : none.cloneNode(true),
+    el("h2", {}, "Her 10 biggest hits"),
+    Array.isArray(s.top_hits) ? bars(s.top_hits) : none.cloneNode(true),
+    el("div", { class: "muted" }, "A one-hit kill is a kill of a creature that took no damage from her before it died: the game reports no damage for a killing blow, so its hit is the creature's health just before it."),
+    Array.isArray(s.one_hit_kills_unknown) && s.one_hit_kills_unknown.length
+      ? [el("h2", {}, "One-hit kills whose health is not known"), table([{ t: "Creature" }, { t: "Times", n: true }], s.one_hit_kills_unknown.map(k => [k.creature || NOT_RECORDED, num(k.n)]), "")]
+      : null,
+    el("h2", {}, "Spells she casts"),
+    spells ? table([{ t: "Spell" }, { t: "Cast", n: true }, { t: "Fizzled", n: true }, { t: "Fizzle rate", n: true }],
+      spells.map(x => [spellName(x.name), num(x.sent), num(x.fizzled), typeof x.fizzle_pct === "number" ? num(x.fizzle_pct) + "%" : NOT_RECORDED]), "No spells cast yet.") : none.cloneNode(true));
+}
+
+// A spell the game named only by its number ("#2170") reads "Spell 2170 (name not known)".
+function spellName(name) {
+  const m = /^#(\d+)$/.exec(String(name || ""));
+  return m ? "Spell " + m[1] + " (name not known)" : name;
+}
+
+// The kills table's rows: each creature by name, and every kill whose message could not be read as one row, never its raw text.
+function killRows(list) {
+  const rows = list.filter(k => !k.unparsed).map(k => [k.name, num(k.n)]);
+  const unread = list.filter(k => k.unparsed).reduce((a, k) => a + (typeof k.n === "number" ? k.n : 0), 0);
+  if (list.some(k => k.unparsed)) rows.push(["Kills whose message could not be read", num(unread)]);
+  return rows;
+}
+
+// One hit in plain words: "Ilservian's Flame on Tusker Guard, critical", or "One-hit kill: Armored Tusker, 312 health, 140 times".
+function hitWords(h) {
+  if (h.kind === "one_hit_kill") return "One-hit kill: " + (h.target || "an unnamed creature") + ", " + num(h.amount) + " health, " + num(h.n) + (h.n === 1 ? " time" : " times");
+  return (h.spell ? spellName(h.spell) : "An unnamed spell") + " on " + (h.target || "an unnamed target") + (h.crit === true ? ", critical" : "");
+}
+
+// Her biggest hits as a bar chart: one labelled bar a row, biggest first, the amount at the bar's end.
+function bars(rows) {
+  if (!rows.length) return el("div", { class: "muted" }, "No hits yet.");
+  const W = 760, row = 34, T = 8, L = 8, R = 70, H = T * 2 + row * rows.length;
+  const most = Math.max(...rows.map(r => typeof r.amount === "number" ? r.amount : 0), 1);
+  const kids = [];
+  rows.forEach((r, i) => {
+    const y = T + i * row, w = Math.max(2, (W - L - R) * (typeof r.amount === "number" ? r.amount : 0) / most);
+    kids.push(svg("text", { class: "label", x: L, y: y + 11 }, hitWords(r) + (r.kind === "one_hit_kill" ? "" : ", " + when(r.utc))));
+    kids.push(svg("rect", { class: r.kind === "one_hit_kill" ? "bar kill" : "bar", x: L, y: y + 15, width: w.toFixed(1), height: 12 }, svg("title", {}, hitWords(r) + ": " + num(r.amount))));
+    kids.push(svg("text", { x: L + w + 6, y: y + 25 }, num(r.amount)));
+  });
+  return svg("svg", { class: "chart", viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Her biggest hits" }, kids);
+}
+
+// The SVG namespace, read from the doll's own figure: the page names no outside address, not even this one.
+const SVG_NS = document.querySelector(".figure svg").namespaceURI;
+function svg(tag, attrs, ...kids) {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v !== undefined && v !== null) e.setAttribute(k, String(v));
+  for (const kid of kids.flat()) if (kid !== undefined && kid !== null) e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+
+// Round tick values: steps of 1, 2 or 5 times a power of ten.
+function ticks(lo, hi, want) {
+  if (hi <= lo) hi = lo + 1;
+  const raw = (hi - lo) / want, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = Math.max(1, [1, 2, 5, 10].map(m => m * p).find(x => x >= raw));
+  const out = [];
+  for (let v = Math.floor(lo / step) * step; v < hi + step; v += step) out.push(v);
+  return out;
+}
+
+function shortNum(v) {
+  const a = Math.abs(v), f = x => x.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  return a >= 1e9 ? f(v / 1e9) + "B" : a >= 1e6 ? f(v / 1e6) + "M" : a >= 1e3 ? f(v / 1e3) + "k" : f(v);
+}
+
+// A line chart of [{utc, v}] in the viewer's local time. step draws stairs (a level); gapMs breaks the line where two points are further apart.
+function chart(points, o) {
+  const pts = (Array.isArray(points) ? points : []).map(p => ({ t: Date.parse(p.utc), v: p.v })).filter(p => isFinite(p.t) && typeof p.v === "number");
+  if (!pts.length) return el("div", { class: "muted" }, o.empty);
+  const W = 760, H = 260, L = 64, R = 16, T = 14, B = 52;
+  let t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  if (t1 === t0) { t0 -= 1800000; t1 += 1800000; }
+  const vs = pts.map(p => p.v);
+  const yt = ticks(o.step ? Math.max(0, Math.min(...vs) - 1) : 0, Math.max(...vs), 5);
+  const y0 = yt[0], y1 = yt[yt.length - 1];
+  const x = t => L + (t - t0) / (t1 - t0) * (W - L - R);
+  const y = v => H - B - (v - y0) / (y1 - y0) * (H - T - B);
+  const days = (t1 - t0) / 86400000;
+  const tl = t => { const d = new Date(t); return days > 2 ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); };
+  const kids = [];
+  for (const v of yt) {
+    kids.push(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
+    kids.push(svg("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, shortNum(v)));
+  }
+  for (let k = 0; k <= 5; k++) {
+    const t = t0 + (t1 - t0) * k / 5;
+    kids.push(svg("line", { class: "axis", x1: x(t), x2: x(t), y1: H - B, y2: H - B + 4 }));
+    kids.push(svg("text", { x: x(t), y: H - B + 16, "text-anchor": k === 0 ? "start" : k === 5 ? "end" : "middle" }, tl(t)));
+  }
+  kids.push(svg("line", { class: "axis", x1: L, x2: W - R, y1: H - B, y2: H - B }));
+  kids.push(svg("line", { class: "axis", x1: L, x2: L, y1: T, y2: H - B }));
+  kids.push(svg("text", { class: "label", x: (L + W - R) / 2, y: H - 8, "text-anchor": "middle" }, days > 2 ? "Date, in your local time" : "Time, in your local time"));
+  const mid = (T + H - B) / 2;
+  kids.push(svg("text", { class: "label", x: 14, y: mid, "text-anchor": "middle", transform: "rotate(-90 14 " + mid + ")" }, o.y));
+  let d = "";
+  pts.forEach((p, i) => {
+    const prev = pts[i - 1], px = x(p.t).toFixed(1), py = y(p.v).toFixed(1);
+    if (!prev || (o.gapMs && p.t - prev.t > o.gapMs)) d += "M" + px + " " + py;
+    else d += o.step ? "H" + px + "V" + py : "L" + px + " " + py;
+  });
+  kids.push(svg("path", { class: "line", d }));
+  if (!o.step) for (const p of pts) kids.push(svg("circle", { class: "dot", cx: x(p.t), cy: y(p.v), r: 2.5 }, svg("title", {}, new Date(p.t).toLocaleString() + ": " + p.v.toLocaleString())));
+  return svg("svg", { class: "chart", viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": o.y + " over time" }, kids);
+}
+
+refresh();
+</script>
+</body>
+</html>

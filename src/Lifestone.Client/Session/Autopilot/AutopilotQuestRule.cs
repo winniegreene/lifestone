@@ -56,7 +56,8 @@ public sealed record TrophyQuestCall(Quest Quest, uint Item, int Count, bool Due
 /// <param name="Refusal">The refusal's name when it does not run (<c>level-out-of-band</c>, <c>done-once</c>, <c>not-due</c>, <c>set-aside</c>, <c>no-route</c>), else null.</param>
 /// <param name="Why">The decision in one clause, with its inputs.</param>
 /// <param name="Missed">True when the level has passed the band and the quest was never recorded done (<c>TODO(m6-ladder-errand-missed)</c>): it is not run, a late attempt would walk into a refused portal.</param>
-public sealed record LadderErrandCall(Quest Quest, bool Due, string? From, string? Refusal, string Why, bool Missed = false)
+/// <param name="Early">True when it runs one level under its band, before she walks out from home, because the quest's own level range already admits her (<see cref="AutopilotQuestRule.EarlyTag"/>).</param>
+public sealed record LadderErrandCall(Quest Quest, bool Due, string? From, string? Refusal, string Why, bool Missed = false, bool Early = false)
 {
     /// <summary>True when the quest station runs.</summary>
     public bool Runs => From is not null;
@@ -207,12 +208,19 @@ public static class AutopilotQuestRule
     /// <param name="input">The inputs (<see cref="TrophyQuestInput.GroundKey"/> is not read).</param>
     /// <param name="aside">The quests set aside now after a failure: key to the set-aside in words (<see cref="SetAside.Text"/>).</param>
     /// <param name="held">The quests held for the rest of this cycle (a hunt that gained when its fight's bound was reached, <c>AutopilotScenario.SubFightWatch.cs</c>): key to why; null for none.</param>
-    public static IReadOnlyList<LadderErrandCall> LadderCalls(TrophyQuestInput input, IReadOnlyDictionary<string, string> aside, IReadOnlyDictionary<string, string>? held = null)
+    /// <param name="beforeOut">True when she stands at home before walking out: a band that opens at her next level runs now when the quest's own level range admits her (<see cref="EarlyTag"/>).</param>
+    public static IReadOnlyList<LadderErrandCall> LadderCalls(TrophyQuestInput input, IReadOnlyDictionary<string, string> aside, IReadOnlyDictionary<string, string>? held = null, bool beforeOut = false)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(aside);
-        return [.. input.Quests.Where(q => q.Ladder is not null).OrderBy(q => q.Ladder!.BeforeLevel).Select(q => DecideLadder(input, q, aside, held))];
+        return [.. input.Quests.Where(q => q.Ladder is not null).OrderBy(q => q.Ladder!.BeforeLevel).Select(q => DecideLadder(input, q, aside, held, beforeOut))];
     }
+
+    /// <summary>
+    /// The log tag of the owner's ruling of 2026-11-25 (docs/autopilot-rules.md, "One level early before the walk out"): before she walks out from home, a ladder errand whose band opens at her next level is taken now when the
+    /// quest's own level range already admits her: a walk out, a level-up there and a walk home for the errand are saved.
+    /// </summary>
+    public const string EarlyTag = "m6-errand-next-level";
 
     /// <summary>The first ladder errand that runs, or null.</summary>
     /// <param name="calls">The decisions (<see cref="LadderCalls"/>).</param>
@@ -303,7 +311,7 @@ public static class AutopilotQuestRule
     /// <summary>The refusal of a quest set aside after a failure: not called until its buff cycle has passed (docs/session.md section 213).</summary>
     public const string SetAsideRefusal = "set-aside";
 
-    private static LadderErrandCall DecideLadder(TrophyQuestInput input, Quest quest, IReadOnlyDictionary<string, string> aside, IReadOnlyDictionary<string, string>? held)
+    private static LadderErrandCall DecideLadder(TrophyQuestInput input, Quest quest, IReadOnlyDictionary<string, string> aside, IReadOnlyDictionary<string, string>? held, bool beforeOut)
     {
         var c = CultureInfo.InvariantCulture;
         var band = quest.Ladder!;
@@ -311,10 +319,17 @@ public static class AutopilotQuestRule
         var due = input.Timers.IsDue(quest, input.Now);
         LadderErrandCall Refuse(string name, string why, bool missed = false) => new(quest, due, null, name, why, missed);
 
+        var early = false;
         if (!band.Fits(input.Level))
         {
-            var missed = band.Passed(input.Level) && record is null;
-            return Refuse("level-out-of-band", string.Create(c, $"level {input.Level} is out of the ladder band {band}{(missed ? ", passed with the quest undone" : string.Empty)}"), missed);
+            var nextOpens = beforeOut && input.Level + 1 == band.FromLevel;
+            early = nextOpens && quest.Level is { } range && range.Fits(input.Level);
+            if (!early)
+            {
+                var missed = band.Passed(input.Level) && record is null;
+                var waits = nextOpens ? string.Create(c, $"; it opens at her next level, and {(quest.Level is { } r ? $"the quest's own range {r} does not admit level {input.Level}" : "the quest names no level range of its own")}, so it is not taken before the walk out ({EarlyTag})") : string.Empty;
+                return Refuse("level-out-of-band", string.Create(c, $"level {input.Level} is out of the ladder band {band}{(missed ? ", passed with the quest undone" : string.Empty)}{waits}"), missed);
+            }
         }
 
         if (band.Once && record is not null)
@@ -357,7 +372,10 @@ public static class AutopilotQuestRule
             return Refuse("no-route", string.Create(c, $"the body stands in cell 0x{at:X8}, on no ground and in no travel place: the station has no way from there"));
         }
 
-        return new(quest, due, JourneyPlans.FromHome, null, string.Create(c, $"level {input.Level} is in the ladder band {band}; the body stands {(bodyPlace is null ? "on " + ground!.Key : "in " + bodyPlace)}: a trip of its own from home to {place.Name} in {goalPlace} (D118)"));
+        var inBand = early
+            ? string.Create(c, $"level {input.Level} is one under the ladder band {band}, and the quest's own range {quest.Level} admits her: taken now, before she walks out from home ({EarlyTag})")
+            : string.Create(c, $"level {input.Level} is in the ladder band {band}");
+        return new(quest, due, JourneyPlans.FromHome, null, string.Create(c, $"{inBand}; the body stands {(bodyPlace is null ? "on " + ground!.Key : "in " + bodyPlace)}: a trip of its own from home to {place.Name} in {goalPlace} (D118)"), Early: early);
     }
 
     /// <summary>True when <see cref="RungRoute.Decide"/>'s home plan from <paramref name="ground"/> (below Lifestone Recall) starts with the ground's exit hop and that portal leads into <paramref name="goal"/>'s travel place: the quest station's own test (<c>QuestRun.ExitHopTo</c>).</summary>

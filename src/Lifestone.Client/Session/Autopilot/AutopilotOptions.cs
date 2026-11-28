@@ -122,6 +122,12 @@ public sealed record AutopilotOptions
     public BuffBotProfile BuffBotProfile { get; init; } = BuffBotWire.Default;
 
     /// <summary>
+    /// The owner's rulings of 2026-11-27 (<c>--autopilot-self-buff-cutover</c>; docs/session.md section 201, "The cut-over"): on by default, the owner's ruling of 2026-11-28 that her taper line is the ruling's on every ground. Off is
+    /// today's play exactly; report logs the cut-over judge at each buff cycle and changes nothing; on acts on it and rules the Prismatic Taper line.
+    /// </summary>
+    public SelfBuffCutover SelfBuffCutover { get; init; } = SelfBuffCutover.On;
+
+    /// <summary>
     /// M6 item 14 S3 (the owner's sprint, 2026-11-11): true (the default): the ladder runs its quest errands and its trophies as before (<c>--autopilot-ladder-quests</c>). False: the level up job runs no quest errand from home, turns in no trophy, wants no
     /// trophy of the fight and enters no rung for a trophy job; each quest skipped is logged once by name. The ladder's first rungs that are quests (the Training Academy and the Pathwarden chest, her first gear) stay in both settings.
     /// </summary>
@@ -490,6 +496,24 @@ public sealed record AutopilotOptions
                 case "--autopilot-every-spell":
                     o = o with { EverySpell = OptionValues.Switch(argument, errors, o.EverySpell) };
                     break;
+                case SelfBuffCutoverOption:
+                    switch (argument.Value)
+                    {
+                        case "off":
+                            o = o with { SelfBuffCutover = SelfBuffCutover.Off };
+                            break;
+                        case "report":
+                            o = o with { SelfBuffCutover = SelfBuffCutover.Report };
+                            break;
+                        case "on" or "":
+                            o = o with { SelfBuffCutover = SelfBuffCutover.On };
+                            break;
+                        default:
+                            errors.Add($"{argument.Name}: '{argument.Value}' is not off, report or on");
+                            break;
+                    }
+
+                    break;
                 case "--autopilot-buff-bot-word":
                     if (BuffBotWire.ProfileOf(argument.Value) is { } botProfile)
                     {
@@ -675,6 +699,9 @@ public sealed record AutopilotOptions
 
     /// <summary>M6 holding at 60: whether anything but her level holds a rung (<c>--autopilot-rung-holds=hold|report</c>, default hold; <see cref="RungHoldsReportOnly"/>).</summary>
     public const string RungHoldsOption = "--autopilot-rung-holds";
+
+    /// <summary>The option that names <see cref="SelfBuffCutover"/>.</summary>
+    public const string SelfBuffCutoverOption = "--autopilot-self-buff-cutover";
 
     /// <summary>M6 item 14: the trial's minutes of fight time from her first kill there (<c>--autopilot-trial-minutes</c>, default <see cref="LadderTrial.DefaultMinutes"/>).</summary>
     public const string TrialMinutesOption = "--autopilot-trial-minutes";

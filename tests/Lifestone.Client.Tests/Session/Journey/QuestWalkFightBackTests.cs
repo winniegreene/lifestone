@@ -424,5 +424,66 @@ public sealed class QuestWalkFightBackTests
         var fail = Assert.Single(rig.Lines("quest: key=test-go"));
         Assert.Contains(" fail=go:walk-fight:kill:no-mana", fail, StringComparison.Ordinal);
         Assert.True(AutopilotScenario.ErrandWalkFailed("go:walk-fight:kill:no-mana"));
+        Assert.Contains(rig.Lines("recovery=rest-for-mana not taken: a creature attacks her: no rest under attack"), l => l.Contains("kill: ", StringComparison.Ordinal)); // under attack she takes no rest for the mana
+    }
+
+    private const uint Sneaker = 0x800052B9;
+    private const uint SneakerWcid = 940; // Drudge Sneaker, the live log's weenie (try 5, 2026-11-25 22:00:01.496 UTC: "weenie 940")
+
+    /// <summary>The walker's failure as the live log wrote it at 22:01:59.748 UTC (try 5, the Greenmire Cheese walk), naming <paramref name="guid"/>.</summary>
+    private static string LaneFailure(uint guid) =>
+        $"run 'journey-cell-65' to 0x01540000 [18.29 -57.02 -5.96] in cell 0x01540178 plan 2 rung 0: no path: npc-in-lane:0x{guid:X8}: 0x{guid:X8} (Drudge Sneaker) at 0x01530000 (49.51, 135.72, 0.00), disc 1.16 m stands where the plan cannot go round (waited 3 s and planned once more; the walker never pushes)";
+
+    [Fact]
+    public void The_lane_failure_names_the_body_that_stands_in_it()
+    {
+        Assert.Equal(Sneaker, QuestStepLeg.LaneBlockerIn(LaneFailure(Sneaker)));
+        Assert.Equal(0u, QuestStepLeg.LaneBlockerIn("door-closed-timeout: door 0x7860204D did not open"));
+        Assert.Equal(0u, QuestStepLeg.LaneBlockerIn("no path: npc-in-lane:0x12"));
+        Assert.Equal(0u, QuestStepLeg.LaneBlockerIn(null));
+    }
+
+    /// <summary>
+    /// Try 5, 2026-11-25 22:01:37 to 22:01:59 UTC (Nen Ai's Pet Drudge, step 8 to the Greenmire Cheese): a Drudge Sneaker a fight-back left standing became a body on the plan, the walker waited for it as for a peaceful NPC, and
+    /// the quest failed on <c>npc-in-lane</c>. Now a hostile creature the walker names in the lane is fought, and the same walk goes on.
+    /// </summary>
+    [Fact]
+    public void A_hostile_creature_in_the_lane_is_fought_and_the_same_walk_goes_on()
+    {
+        var rig = Rig();
+        rig.Creature(Sneaker, "Drudge Sneaker", 10f, SneakerWcid); // hostile, not attacking
+        var walks = 0;
+        rig.Travel.Refuse = r => r.Destination.Name == "her room" && ++walks == 1 ? LaneFailure(Sneaker) : null;
+        var run = GoRun(rig);
+        var (_, status) = rig.Run(run);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Single(rig.Lines("walk fight-back 1: check before: the walk to to Brighteyes is blocked by 'Drudge Sneaker' 0x800052B9, a hostile creature standing where the plan cannot go round"));
+        Assert.Contains("cast:", Assert.Single(rig.Events, e => e.EndsWith("@800052B9", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Single(rig.Lines("walk fight-back 1: 'Drudge Sneaker' 0x800052B9 is dead; the same walk to to Brighteyes goes on"));
+        Assert.Empty(rig.Lines("recovery=step-away"));
+        Assert.Equal(2, WalksToTheRoom(rig)); // refused, then the same walk after the fight
+        Assert.Contains(rig.Lines("quest_step: n=0 kind=go"), l => l.Contains(" ok=yes ", StringComparison.Ordinal) && l.Contains(" fought_back=1", StringComparison.Ordinal));
+        var said = ((IStationSays)run).Said?.Text;
+        Assert.Equal("A Drudge Sneaker stood in the only way to Brighteyes: fighting it, then walking on.", said);
+        Assert.Null(AutopilotPlain.Jargon(said!));
+    }
+
+    /// <summary>A peaceful NPC in the lane is not fought: the walker's wait and the step-away recovery stand as before.</summary>
+    [Fact]
+    public void A_peaceful_npc_in_the_lane_is_waited_for_not_fought()
+    {
+        const uint Crier = 0x7F682011;
+        var rig = Rig();
+        rig.Npc(Crier, "Town Crier", 1, QuestRig.HomeCell, new Vector3(86, 10, 94), creature: true); // a creature that may not be attacked
+        var walks = 0;
+        rig.Travel.Refuse = r => r.Destination.Name == "her room" && ++walks == 1 ? LaneFailure(Crier) : null;
+        var (_, status) = rig.Run(GoRun(rig));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Empty(rig.Lines("is blocked by"));
+        Assert.DoesNotContain(rig.Events, e => e.EndsWith("@7F682011", StringComparison.Ordinal));
+        Assert.Single(rig.Lines("recovery=step-away: the walk to to Brighteyes was refused (run 'journey-cell-65'"));
+        Assert.Equal(2, WalksToTheRoom(rig));
     }
 }

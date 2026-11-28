@@ -69,10 +69,13 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal(new PlainNow("Taking pieces out of the villa's chests.", "You asked for 3 pieces back.", "Went to the villa: you asked for 3 pieces back."), retrieve);
         var discard = AutopilotPlain.Describe(Facts(AutopilotState.Trip, StationKinds.Villa) with { Villa = VillaStep.Storage, Storage = new PlainStorage(true, 1) });
         Assert.Equal(("You marked 1 piece to throw away.", "Went to the villa: you marked 1 piece to throw away."), (discard.Why, discard.Story));
-        foreach (var line in new[] { AutopilotPlain.DiscardsDropped(1), AutopilotPlain.DiscardsDropped(2) })
+        foreach (var line in new[] { AutopilotPlain.DiscardsDropped(1), AutopilotPlain.DiscardsDropped(2), AutopilotPlain.CarriedDropped(["Gnarled Staff"]), AutopilotPlain.CarriedDropped(["Gnarled Staff", "Iron Ring"]) })
         {
             Assert.Null(AutopilotPlain.Jargon(line));
         }
+
+        Assert.Equal("Dropped Gnarled Staff: you asked her to discard it.", AutopilotPlain.CarriedDropped(["Gnarled Staff"]));
+        Assert.Equal("Dropped 2 pieces: you asked her to discard them.", AutopilotPlain.CarriedDropped(["Gnarled Staff", "Iron Ring"]));
 
         Assert.Equal("Left 2 pieces at home to decay: you marked them to throw away.", AutopilotPlain.DiscardsDropped(2));
     }
@@ -168,10 +171,20 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
             Assert.True(AutopilotPlain.Jargon(text) is null, $"{cause}: jargon in: {text}");
         }
 
-        foreach (var argument in new[] { JourneyPlans.TripForced, JourneyPlans.TripErrandRoom, JourneyPlans.TripTopUp, JourneyStations.TripByCounters, null })
+        foreach (var argument in new[] { JourneyPlans.TripForced, JourneyPlans.TripErrandRoom, JourneyPlans.TripErrandStock, JourneyPlans.TripTopUp, JourneyStations.TripByCounters, null })
         {
             Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.TripReason(null, argument)));
         }
+
+        // the trip that buys a hunt's stock before an errand: the why first, the counts read from the live need
+        var stock = new PlainErrandStock("Prismatic Taper", 1131, "Pyreal Mote", 16, 663);
+        var buys = AutopilotPlain.TripReason(null, JourneyPlans.TripErrandStock, stock);
+        Assert.Equal("A long hunt is next (16 more Pyreal Motes take about 663 kills): buying 1,131 more Prismatic Tapers first.", buys);
+        Assert.Null(AutopilotPlain.Jargon(buys));
+        var told = AutopilotPlain.Describe(Facts(AutopilotState.Trip, StationKinds.Logistics) with { TripArgument = JourneyPlans.TripErrandStock, ErrandStock = stock });
+        Assert.Equal(("On a trip to town.", buys), (told.Doing, told.Why));
+        Assert.Null(AutopilotPlain.Jargon(told.Story!));
+        Assert.Equal("A long hunt is next: buying the supplies it burns first.", AutopilotPlain.TripReason(null, JourneyPlans.TripErrandStock));
     }
 
     [Fact]
@@ -224,6 +237,41 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         var stock = new StockLine(1, "Lead Scarab", keep, carried ? 0 : line, carried ? line : 0);
         Assert.Equal(used, AutopilotHostLogic.Used(stock, held, carried), 6);
         Assert.Equal(used >= AutopilotHostLogic.ShownFrom, AutopilotHostLogic.Used(stock, held, carried) >= AutopilotHostLogic.ShownFrom);
+    }
+
+    [Theory]
+    [InlineData(480, false, false, 10, "Back to town when Prismatic Tapers drop under 300 (480 left).")] // tapers barely used: still named, with the count
+    [InlineData(480, false, false, 7, "Back to town when Prismatic Tapers drop under 300 (480 left).")] // a scarab half used does not take their place
+    [InlineData(480, false, false, 4, "Back to town when Lead Scarabs drop under 4 (4 left).")] // a scarab at its line calls the trip first
+    [InlineData(480, false, false, 3, "Back to town when Lead Scarabs drop under 4 (3 left).")] // and past it
+    [InlineData(300, false, false, 3, "Back to town when Prismatic Tapers drop under 300 (300 left).")] // tapers at their line too: they are named
+    [InlineData(290, false, false, 3, "Back to town when Prismatic Tapers drop under 300 (290 left).")]
+    [InlineData(391, true, false, 10, "Stops when Prismatic Tapers drop under 50 (391 left).")] // a carried taper line reads its stop line
+    [InlineData(480, false, true, 10, "Her supplies are stocked.")] // a taper line that calls nothing (floor-only, suspended): the old rule
+    [InlineData(480, false, true, 7, "Back to town when Lead Scarabs drop under 4 (7 left).")]
+    [InlineData(null, false, false, 10, "Her supplies are stocked.")] // no taper line (a fighter): the share of its room used, from half
+    [InlineData(null, false, false, 7, "Back to town when Lead Scarabs drop under 4 (7 left).")]
+    public void Up_next_names_the_tapers_unless_another_line_calls_the_trip_first(int? taperHeld, bool taperCarried, bool taperSkipped, int scarabHeld, string expected)
+    {
+        var lines = new List<StockReading> { new(new StockLine(691, "Lead Scarab", 10, 4, 1), scarabHeld, false, false) };
+        if (taperHeld is { } held)
+        {
+            lines.Add(new(new StockLine(FociComponents.PrismaticTaperWcid, "Prismatic Taper", 500, 300, 50), held, taperCarried, taperSkipped));
+        }
+
+        var line = AutopilotHostLogic.SupplyLine(lines);
+        Assert.Equal(expected, line);
+        Assert.Null(AutopilotPlain.Jargon(line));
+    }
+
+    [Fact]
+    public void Of_the_lines_past_their_own_the_one_most_used_is_named_and_the_first_on_a_tie()
+    {
+        StockReading Scarab(string name, int held) => new(new StockLine(1, name, 10, 4, 1), held, false, false);
+        var taper = new StockReading(new StockLine(FociComponents.PrismaticTaperWcid, "Prismatic Taper", 500, 300, 50), 480, false, false);
+        Assert.Equal(2, AutopilotHostLogic.NamedLine([taper, Scarab("Lead Scarab", 3), Scarab("Iron Scarab", 2)]));
+        Assert.Equal(1, AutopilotHostLogic.NamedLine([taper, Scarab("Lead Scarab", 3), Scarab("Iron Scarab", 3)]));
+        Assert.Equal(0, AutopilotHostLogic.NamedLine([taper, Scarab("Lead Scarab", 3) with { Skipped = true }]));
     }
 
     [Fact]
@@ -320,7 +368,8 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     {
         var input = Input(AutopilotMode.Running) with { TargetName = "Armored Tusker", TargetHealth = 0.62f };
         var view = AutopilotHudModel.Format(input);
-        Assert.Equal("Hunting in Crater Caves.\nFighting an Armored Tusker (62% health).", view.Now); // no start time read: no timer
+        Assert.Equal("Hunting in Crater Caves.\nFighting an Armored Tusker (62%).", view.Now); // no start time read: no timer
+        Assert.Equal("Hunting in Crater Caves.\nFighting an Armored Tusker.", AutopilotHudModel.Format(input with { TargetHealth = null }).Now); // no health read: no share
         Assert.Equal("Right now", view.NowHeading); // no start time read: no timer
         var timed = AutopilotHudModel.Format(Input(AutopilotMode.Running) with { PlainSince = 1010 - 735 });
         Assert.Equal("Hunting in Crater Caves.", timed.Now); // the timer is in the heading, not the body
@@ -333,7 +382,9 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal("Reach level 80 (now 38).\nHunting here until level 42.", view.Goal);
         Assert.Equal("Reached level 80.", AutopilotHudModel.Format(input with { Level = 80, MoveOnLevel = null }).Goal);
         Assert.Equal("Reached level 80 (now 81).", AutopilotHudModel.Format(input with { Level = 81, MoveOnLevel = null }).Goal);
-        Assert.Equal("Level 38: 1.2M xp to the next.\n71 free pack slots.\n48,210 pyreals.", view.Character);
+        Assert.Equal("Level 38: 1.2M xp to the next.\n71 free pack slots.\n48,210 pyreals.", view.Character); // no taper count read: no taper line
+        Assert.Equal("Level 38: 1.2M xp to the next.\n71 free pack slots.\n48,210 pyreals.\n1,391 Prismatic Tapers.", AutopilotHudModel.Format(input with { Tapers = new SupplyCount("Prismatic Tapers", 1_391) }).Character);
+        Assert.EndsWith("\n1 Prismatic Taper.", AutopilotHudModel.Format(input with { Tapers = new SupplyCount("Prismatic Taper", 1) }).Character, StringComparison.Ordinal);
         Assert.Equal(["now  Back in Crater Caves.", "7m  Left Crater Caves: low on Prismatic Tapers (43 left)."], view.Story);
 
         var paused = AutopilotHudModel.Format(Input(AutopilotMode.Interrupted));
@@ -417,7 +468,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         }
 
         Assert.InRange(hud.StoryShown, 1, 19); // the band holds some of the twenty lines, never all of them
-        Assert.Equal("Hunting in Crater Caves.\nFighting an Armored Tusker (62% health).", (window.GetChildRecursive(AutopilotHud.FirstBodyId) as UiTextElement)!.Text);
+        Assert.Equal("Hunting in Crater Caves.\nFighting an Armored Tusker (62%).", (window.GetChildRecursive(AutopilotHud.FirstBodyId) as UiTextElement)!.Text);
         Assert.Equal("Right now  00:12:15", (window.GetChildRecursive(AutopilotHud.FirstHeadingId) as UiTextElement)!.Text);
         output.WriteLine($"{width}x{height}: the HUD at ({window.Box.X0}, {window.Box.Y0}) {window.Box.Width}x{window.Box.Height}, {hud.StoryShown} story lines shown");
         if (UiReviewFrames.Save(rig, fixture, $"autopilot-hud-{width}x{height}", width, height) is { } frame)

@@ -10,7 +10,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <summary>One component a scroll bought on this trip needs (<see cref="ScrollSupply.Plan"/>).</summary>
 /// <param name="Wcid">The component's weenie class id.</param>
 /// <param name="Name">The component's name.</param>
-/// <param name="Want">The count <see cref="ScrollSupply.Passes"/> passes of the spell need.</param>
+/// <param name="Want">The count the plan's passes of the spell need (<see cref="ScrollSupply.PassesOf"/>).</param>
 /// <param name="Held">The count the pack held when the plan was made.</param>
 /// <param name="Vendor">The ground's home vendor who sells it, or null (none on this trip).</param>
 /// <param name="Price">His price (the ground's <c>sells</c> line; 0 with no vendor).</param>
@@ -18,10 +18,13 @@ public sealed record ScrollComponent(uint Wcid, string Name, int Want, int Held,
 
 /// <summary>What a scroll's spell needs from the pack (<see cref="ScrollSupply.Plan"/>).</summary>
 /// <param name="Formula">The formula read, "foci" or "full" (the log's word).</param>
-/// <param name="Components">The components, each with its count for two passes.</param>
+/// <param name="Components">The components, each with its count for <see cref="Passes"/> passes.</param>
 /// <param name="Unknown">A named TODO when the components cannot be judged (nothing may be bought on a guess), else null.</param>
 public sealed record ScrollSupplyPlan(string Formula, IReadOnlyList<ScrollComponent> Components, string? Unknown)
 {
+    /// <summary>The passes the components are counted for (<see cref="ScrollSupply.PassesOf"/>).</summary>
+    public int Passes { get; init; } = ScrollSupply.Passes;
+
     /// <summary>The components the pack is short of that no vendor of this trip sells.</summary>
     public IReadOnlyList<ScrollComponent> Unsold => [.. Components.Where(c => c.Held < c.Want && c.Vendor is null)];
 
@@ -56,6 +59,7 @@ public static class ScrollSupply
             return new ScrollSupplyPlan(formula, [], $"TODO(m6-scroll-components-account): no {info.School} focus is held and the trip was given no account name, so the full formula cannot be named");
         }
 
+        var passes = PassesOf(info, holdsFocus);
         var components = new List<ScrollComponent>();
         foreach (var (component, perCast) in AccountFormula.Counts(info, holdsFocus, accountName))
         {
@@ -65,10 +69,22 @@ public static class ScrollSupply
             }
 
             var vendor = ground.VendorSelling(weenie.Wcid);
-            components.Add(new ScrollComponent(weenie.Wcid, weenie.Name, Passes * perCast, held.GetValueOrDefault(weenie.Wcid), vendor, vendor is null ? 0 : ground.PriceOf(weenie.Wcid) ?? 0));
+            components.Add(new ScrollComponent(weenie.Wcid, weenie.Name, passes * perCast, held.GetValueOrDefault(weenie.Wcid), vendor, vendor is null ? 0 : ground.PriceOf(weenie.Wcid) ?? 0));
         }
 
-        return new ScrollSupplyPlan(formula, components, null);
+        return new ScrollSupplyPlan(formula, components, null) { Passes = passes };
+    }
+
+    /// <summary>
+    /// The passes a new spell's components are bought for: <see cref="Passes"/>, or for a buff on the full formula (a duration, no focus of its school) the casts the buff plan schedules before the next planned trip
+    /// (<see cref="BurnPlan.CastsPerCycle"/>) when that is more, so the visit that learns it buys what the stretch burns (docs/session.md section 194.1).
+    /// </summary>
+    /// <param name="info">The scroll's spell.</param>
+    /// <param name="holdsFocus">True when she holds the spell's school's focus or buys it on this trip.</param>
+    public static int PassesOf(SpellInfo info, bool holdsFocus)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return holdsFocus || info.Duration <= 0 ? Passes : Math.Max(Passes, BurnPlan.CastsPerCycle(info.Duration, BuffOptions.DefaultRebuffMarginSeconds, PackBudgetRule.SupplyMinutes));
     }
 }
 
@@ -144,7 +160,7 @@ public sealed partial class ResupplyRun
 
         plan = read;
         _scrollKits[learn.SpellId] = read;
-        Log(Text($"learn: components: {learn.Name} ({learn.SpellId}): check before: the {read.Formula} formula, {ScrollSupply.Passes} passes: {read.Text}"));
+        Log(Text($"learn: components: {learn.Name} ({learn.SpellId}): check before: the {read.Formula} formula, {read.Passes} passes: {read.Text}"));
         foreach (var c in read.Unsold)
         {
             Log(Text($"learn: components: {learn.Name} ({learn.SpellId}): check before: no vendor of {ground.Home.Town} sells {c.Name} {c.Wcid} (want {c.Want}, held {c.Held}): the scroll is bought all the same; the line goes on the shopping list{TownStockNote(ground, c.Wcid)}"));
@@ -542,7 +558,9 @@ public sealed partial class ResupplyRun
     }
 
     private string TownStockNote(HuntingGround ground, uint wcid) =>
-        ground.TownStockOf(wcid) is { } town ? Text($": the town stock buys it at {town.Vendor.Name} in {town.Town}, at the stop on the way out (to {town.Keep} when under {town.TripUnder})") : string.Empty;
+        ground.TownStockOf(wcid) is not { } town ? string.Empty
+        : Scarabs.Covers(wcid) ? Text($": the town stock buys it at {town.Vendor.Name} in {town.Town}, at the stop on the way out (to {Scarabs.KeepOf(wcid, town.Keep)} whenever under it, {ScarabStock.Tag})")
+        : Text($": the town stock buys it at {town.Vendor.Name} in {town.Town}, at the stop on the way out (to {town.Keep} when under {town.TripUnder})");
 
     /// <summary>The check before the read: the pack holds the two passes the plan named, each counted; a short one is a named TODO (or, for a component the town stock buys, a line that names its stop), and the scroll, paid for, is still read.</summary>
     private void CheckScrollKit(LearnLine learn)
@@ -563,7 +581,7 @@ public sealed partial class ResupplyRun
         }
 
         Log(shortOf.Count == 0
-            ? Text($"learn: components: {learn.Name} ({learn.SpellId}): check after: the pack holds {ScrollSupply.Passes} passes of the {plan.Formula} formula")
+            ? Text($"learn: components: {learn.Name} ({learn.SpellId}): check after: the pack holds {plan.Passes} passes of the {plan.Formula} formula")
             : Text($"learn: components: {learn.Name} ({learn.SpellId}): check after: TODO(m6-scroll-components-short): short of {string.Join(", ", shortOf.Select(c => $"{c.Name} {c.Wcid} (held {held.GetValueOrDefault(c.Wcid)} of {c.Want})"))}; the scroll is read all the same, and the shopping list keeps the line"));
     }
 }

@@ -13,11 +13,12 @@ namespace Lifestone.Client.Scheduling;
 /// <remarks>
 /// <para><b>Two kinds of job.</b> A job that <i>holds</i> (<see cref="Queue{T}"/>: a walk's plan, which reads the walk map and the room graphs) is queued during the autopilot's frame and handed to the
 /// thread only after that frame (<see cref="Start"/>). From its queueing until its game-thread part has run (<see cref="Pump"/>), <see cref="Computing"/> is true, and the host keeps the autopilot's
-/// decisions waiting: nothing on the game thread touches what the job reads while it runs. The frames, the network, the physics and the sound go on meanwhile. A job that does not hold
+/// decisions waiting (<see cref="HoldsDecisions"/>): nothing on the game thread touches what the job reads while it runs. The frames, the network, the physics and the sound go on meanwhile. A holding job
+/// queued with <c>holdsDecisions</c> false keeps only its asker waiting (the ghost pilot's plan, which reads the pilot's mirror alone): the host's decisions go on. A job that does not hold
 /// (<see cref="Run"/>: work on objects no frame touches while it runs, as the rooms' warm-up was on the game's workers) is handed over at once and keeps nothing waiting.</para>
 /// <para><b>Priority.</b> <see cref="ThreadPriority.BelowNormal"/>: under the game's own threads (the main and render threads, at normal), the local server's and every other program at normal priority,
 /// and one thread, so the thinking never takes more than one processor. Not retail: Lifestone's own.</para>
-/// <para>Thread-safe: <see cref="Run"/>. The game thread's alone: <see cref="Queue{T}"/>, <see cref="Start"/>, <see cref="Pump"/>, <see cref="Computing"/>, <see cref="Oldest"/>.</para>
+/// <para>Thread-safe: <see cref="Run"/>. The game thread's alone: <see cref="Queue{T}"/>, <see cref="Start"/>, <see cref="Pump"/>, <see cref="Computing"/>, <see cref="HoldsDecisions"/>, <see cref="Oldest"/>.</para>
 /// </remarks>
 public sealed class ThinkingThread : IDisposable
 {
@@ -52,10 +53,27 @@ public sealed class ThinkingThread : IDisposable
     /// <summary>The thread's priority.</summary>
     public static ThreadPriority Priority => ThreadPriority.BelowNormal;
 
-    /// <summary>
-    /// True from the queueing of a holding job until its game-thread part has run: the host keeps the autopilot's decisions waiting (the frames go on). The game thread's.
-    /// </summary>
+    /// <summary>True from the queueing of a holding job until its game-thread part has run. The game thread's.</summary>
     public bool Computing => _queued.Count > 0 || _open.Count > 0;
+
+    /// <summary>
+    /// True while a holding job that keeps the decisions waiting is queued or not yet settled: the host runs none of the autopilot (the frames go on). False while only jobs that hold their asker alone
+    /// are out. The game thread's.
+    /// </summary>
+    public bool HoldsDecisions => Any(_open) || Any(_queued);
+
+    private static bool Any(List<ThinkingJob> jobs)
+    {
+        foreach (var job in jobs)
+        {
+            if (job.HoldsDecisions)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The holding jobs handed over and not yet settled, and those queued this frame. The game thread's.</summary>
     public int Holding => _queued.Count + _open.Count;
@@ -80,11 +98,12 @@ public sealed class ThinkingThread : IDisposable
     /// <param name="work">The work: it reads only what the game thread leaves alone while <see cref="Computing"/>.</param>
     /// <param name="afterOnMain">Runs on the game thread at the first <see cref="Pump"/> after the work ends, whoever asked for the job (a loan returned); null for none.</param>
     /// <param name="whenSlow">Runs on the game thread in <see cref="Start"/> when the work is not back within that frame's budget (the walk's keys released); null for none.</param>
+    /// <param name="holdsDecisions">False for work that reads only what its asker alone touches: the host's decisions go on while it runs, and only the asker waits for it.</param>
     /// <returns>The job: its result is read on the game thread once <see cref="ThinkingJob.IsSettled"/>.</returns>
-    public ThinkingJob<T> Queue<T>(string name, Func<T> work, Action? afterOnMain = null, Action? whenSlow = null)
+    public ThinkingJob<T> Queue<T>(string name, Func<T> work, Action? afterOnMain = null, Action? whenSlow = null, bool holdsDecisions = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var job = new ThinkingJob<T>(name, work, holds: true, afterOnMain, whenSlow);
+        var job = new ThinkingJob<T>(name, work, holds: true, afterOnMain, whenSlow) { HoldsDecisions = holdsDecisions };
         _queued.Add(job);
         return job;
     }
@@ -171,7 +190,7 @@ public sealed class ThinkingThread : IDisposable
                 if (!job.LongNamed && job.StartedTimestamp != 0 && Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalSeconds >= LongJobSeconds)
                 {
                     job.LongNamed = true;
-                    _log.Warn(LogCategory, "TODO(thinking-long-job): a job on the thinking thread has run long; the autopilot's decisions wait for it (the frames go on)", new LogField("job", job.Name), new LogField("s", Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalSeconds));
+                    _log.Warn(LogCategory, "TODO(thinking-long-job): a job on the thinking thread has run long; " + (job.HoldsDecisions ? "the autopilot's decisions wait" : "its walk waits") + " for it (the frames go on)", new LogField("job", job.Name), new LogField("s", Stopwatch.GetElapsedTime(job.StartedTimestamp).TotalSeconds));
                 }
 
                 break; // one at a time, in order: a later job cannot have ended before this one
@@ -250,8 +269,11 @@ public abstract class ThinkingJob
     /// <summary>The job's name.</summary>
     public string Name { get; }
 
-    /// <summary>True for a job that keeps the autopilot's decisions waiting while it runs (<see cref="ThinkingThread.Queue{T}"/>).</summary>
+    /// <summary>True for a job settled on the game thread (<see cref="ThinkingThread.Queue{T}"/>): <see cref="ThinkingThread.Computing"/> is true until then.</summary>
     public bool Holds { get; }
+
+    /// <summary>True for a holding job that keeps the host's decisions waiting while it runs; false for one only its asker waits for.</summary>
+    public bool HoldsDecisions { get; internal init; }
 
     /// <summary>True once the work has ended on the thread (any thread may read it).</summary>
     public bool IsCompleted => _done.Task.IsCompleted;

@@ -127,8 +127,8 @@ public sealed partial class FightScenario
 
             if (_plan.Shorts.Count > 0)
             {
-                GreatLeft += _plan.Shorts.Count;
-                log.Warn(LogCategory, $"loot: the pack holds: {CantripRoom.PackFill(state, sellLoot ?? [])}; the full-pack trip is due (the plan noted {_plan.Shorts.Count} great-cantrip piece(s) left: m6-pack-room)");
+                GreatLeft += _plan.Shorts.Count(s => s.Cantrips is null);
+                log.Warn(LogCategory, $"loot: the pack holds: {CantripRoom.PackFill(state, sellLoot ?? [])}; the full-pack trip is due (the plan noted {_plan.Shorts.Count} cantrip piece(s) or wanted item(s) left: m6-pack-room)");
             }
         }
 

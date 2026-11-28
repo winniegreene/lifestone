@@ -90,7 +90,7 @@ public sealed partial class AutopilotScenario
             return null; // the death arrow first; the task is decided at the next known state
         }
 
-        _questTripTried = true; // the D58 trophy errand is the job's: never called on a task's way home (the elsewhere arm's recall included)
+        (_questTripTried, _trophyTripTried) = (true, true); // the D58 trophy errand is the job's: never called on a task's way home (the elsewhere arm's recall included)
         if (place is not (AutopilotPlace.Home or AutopilotPlace.Ground))
         {
             _log.Info(LogCategory, $"autopilot task: {_options.Task.Name} waits: it is {PlaceName(place)} ({Cell(session)}): the known state's own arrow brings it home first, and the audit finishes before the task decides (6-M5)");
@@ -349,7 +349,7 @@ public sealed partial class AutopilotScenario
     /// <summary>A task's stop: the D58 trophy errand held off (a task's way home is the recall alone), then <see cref="Stop"/> (which recalls home first when the mage is away).</summary>
     private ScenarioStatus TaskStop(string stop, bool ok, string why)
     {
-        _questTripTried = true;
+        (_questTripTried, _trophyTripTried) = (true, true);
         return Stop(stop, ok, why);
     }
 

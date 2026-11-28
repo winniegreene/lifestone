@@ -295,9 +295,28 @@ public sealed record OrderBookData(int Schema, string Character, uint CharacterG
             w.WriteStartObject();
             w.WriteString("guid", SteerJson.Guid(pin.Guid));
             w.WriteStartArray("by");
-            foreach (var by in pin.By)
+            foreach (var claim in pin.Claims)
             {
-                w.WriteStringValue(by);
+                if (claim.Until.Kind == PinUntilKind.Forever)
+                {
+                    w.WriteStringValue(claim.Id); // a bare id, so a book of forever pins reads as an earlier build wrote it
+                    continue;
+                }
+
+                w.WriteStartObject();
+                w.WriteString("id", claim.Id);
+                w.WriteStartObject("until");
+                if (claim.Until.Kind == PinUntilKind.Level)
+                {
+                    w.WriteNumber("level", claim.Until.Level);
+                }
+                else
+                {
+                    w.WriteString("utc", SteerJson.Utc(claim.Until.Utc));
+                }
+
+                w.WriteEndObject();
+                w.WriteEndObject();
             }
 
             w.WriteEndArray();
@@ -576,8 +595,8 @@ public sealed record OrderBookData(int Schema, string Character, uint CharacterG
 
         /// <summary>
         /// The pins and keeps (the top-level <c>policy</c> object), or null when it is absent or holds none. Strict: an object that is not one, a guid that is not hex, a wcid or <c>have</c> that is not a whole number from 1, an
-        /// empty <c>by</c>, a guid or wcid twice, or more than <see cref="InstructionLimits.PolicyCap"/> of either faults the book. A pin's <c>by</c> is a list of claimants, as a keep's; a single id, as a book written before pins
-        /// had claimants holds, reads as one claimant. A field it does not know (the policy's <c>default</c>, not built yet) is ignored.
+        /// empty <c>by</c>, a guid or wcid twice, or more than <see cref="InstructionLimits.PolicyCap"/> of either faults the book. A pin's <c>by</c> is a list of claimants, each a bare id (forever, as a book written before pin
+        /// lifetimes holds) or an id with its <c>until</c> (<see cref="PinClaimants"/>); a single id, as a book written before pins had claimants holds, reads as one claimant. A field it does not know (the policy's <c>default</c>, not built yet) is ignored.
         /// </summary>
         public OrderPolicyData? Policy(JsonElement root)
         {
@@ -604,11 +623,11 @@ public sealed record OrderBookData(int Schema, string Character, uint CharacterG
                 }
 
                 var guid = Guid(o, "guid");
-                List<string> by = o.TryGetProperty("by", out var one) && one.ValueKind == JsonValueKind.String ? [Text(o, "by", required: true) ?? string.Empty] : Claimants(o);
+                List<PinClaimant> by = o.TryGetProperty("by", out var one) && one.ValueKind == JsonValueKind.String ? [Text(o, "by", required: true) ?? string.Empty] : PinClaimants(o);
                 var utc = Time(o, "utc");
-                if (Fault is null && (guid == 0 || by[0].Length == 0 || utc is null))
+                if (Fault is null && (guid == 0 || by.Count == 0 || by[0].Id.Length == 0 || utc is null))
                 {
-                    Fail(guid == 0 ? "no guid" : by[0].Length == 0 ? "an empty by" : "no utc");
+                    Fail(guid == 0 ? "no guid" : by.Count == 0 || by[0].Id.Length == 0 ? "an empty by" : "no utc");
                 }
 
                 if (Fault is null && pins.Exists(p => p.Guid == guid))
@@ -748,6 +767,76 @@ public sealed record OrderBookData(int Schema, string Character, uint CharacterG
                 }
 
                 by.Add(text);
+            }
+
+            return by;
+        }
+
+        /// <summary>
+        /// A pin's claimants: a list of one or more, each a non-empty id (forever) or <c>{"id":"...","until":{"level":n}}</c> or <c>{"id":"...","until":{"utc":"..."}}</c>. Strict: an until that is not an object of one of
+        /// those, a level not a whole number from 1, or a time that is no date faults.
+        /// </summary>
+        private List<PinClaimant> PinClaimants(JsonElement o)
+        {
+            var by = new List<PinClaimant>();
+            if (Fault is not null)
+            {
+                return by;
+            }
+
+            if (!o.TryGetProperty("by", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
+            {
+                Fail("by is not a list of one or more ids");
+                return by;
+            }
+
+            foreach (var claim in list.EnumerateArray())
+            {
+                if (claim.ValueKind == JsonValueKind.String && claim.GetString() is { Length: > 0 } bare)
+                {
+                    by.Add(bare);
+                    continue;
+                }
+
+                if (claim.ValueKind != JsonValueKind.Object || Text(claim, "id", required: true) is not { Length: > 0 } id)
+                {
+                    Fail("by holds a claimant that is neither a non-empty id nor an object with one");
+                    return by;
+                }
+
+                if (!claim.TryGetProperty("until", out var until) || until.ValueKind == JsonValueKind.Null)
+                {
+                    by.Add(id);
+                    continue;
+                }
+
+                var level = until.ValueKind == JsonValueKind.Object && until.TryGetProperty("level", out var l) ? l : (JsonElement?)null;
+                var hasUtc = until.ValueKind == JsonValueKind.Object && until.TryGetProperty("utc", out _);
+                if (until.ValueKind != JsonValueKind.Object || (level is null) == !hasUtc)
+                {
+                    Fail($"by's {id}: until is not an object of one level or one utc");
+                    return by;
+                }
+
+                if (level is { } n)
+                {
+                    if (n.ValueKind != JsonValueKind.Number || !n.TryGetInt32(out var at) || at < 1)
+                    {
+                        Fail($"by's {id}: until's level is not a whole number from 1");
+                        return by;
+                    }
+
+                    by.Add(new PinClaimant(id, PinUntil.AtLevel(at)));
+                    continue;
+                }
+
+                if (Time(until, "utc") is not { } utc)
+                {
+                    Fail($"by's {id}: until's utc is no time");
+                    return by;
+                }
+
+                by.Add(new PinClaimant(id, PinUntil.At(utc)));
             }
 
             return by;

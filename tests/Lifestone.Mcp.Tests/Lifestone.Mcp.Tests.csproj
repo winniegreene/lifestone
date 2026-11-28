@@ -20,4 +20,9 @@
     <ProjectReference Include="..\..\src\Lifestone.Mcp\Lifestone.Mcp.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The dats gate (tests/Shared/README.md), for the gear page's icon test. -->
+    <Compile Include="..\Shared\RequiresDatsFactAttribute.cs" LinkBase="Shared" />
+  </ItemGroup>
+
 </Project>

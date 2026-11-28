@@ -638,13 +638,18 @@
     "the chain and its order: cache/m6/8/brief-b2b.md, cache/m6/8/facts-fetch.md sections 3, 4, 6 and 7; the counts sum: 16 motes, 8 slivers, 4 nuggets, 2 bars, 1 ingot",
     "giver: none; no NPC starts it and no quest row covers the chain (the golem's Give emote 40757 checks and stamps nothing)",
     "timer_seconds: null, done once: the only timer is the stone's pick-up quest (3600 s) on one step; the ladder band runs it once (D118)",
-    "level: none in the file: no portal on the way has a level gate; the wield rule is base War Magic 290 (46128's WieldDifficulty, the ladder's from_level 75 is about where she reaches it)",
-    "ladder: from 75, before 126, once (cache/m6/8/brief-b2b.md, D118); the trigger's live proof is items 10 and 11's. M6 audit (the owner's decision of 2026-11-19, fix 10): from 65, the first level whose projected base War Magic reaches the wand's WieldDifficulty 290 (SpellPlan.ProjectedWarBase; SELECT type, value FROM weenie_properties_int WHERE object_Id = 46128 AND type IN (158, 159, 160): 2, 34, 290); the errand also waits until her Alchemy gives the roll at least 0.80 (RecipeChance.RollFloor, AutopilotScenario.ErrandWaitsForRoll), which the level-up spend buys toward in the caster rule's reach (Mage.RecipeSpend)",
+    "level: none in the file: no portal on the way has a level gate; the wield rule is base War Magic 290 (46128's WieldDifficulty: the ladder's wield, which her spend reaches by its from_level)",
+    "ladder: from 60, before 126, once (the ruling of 2026-11-26 in docs/autopilot-rules.md, 'The Atlan wand from 60': her sixth skill credit since level 40 comes at 60, enough for Alchemy's 6, and her level-up spend reaches the wand's wield requirement by then; the dat's credit list, XpTableTests: one credit every fifth level from 40). wield: the made wand 46128 asks base War Magic 290 (SELECT type, value FROM weenie_properties_int WHERE object_Id = 46128 AND type IN (158, 159, 160): 2 RawSkill, 34 War Magic, 290; QuestCatalogSqlTests checks it): the level-up spend buys Focus, Self and War Magic before the shares so base War Magic follows a path from the plan's own base at the Armory rung's first level, 50 (267), to 290 at 60, and holds 290 after (Mage.WieldSpend; SpellPlan.ProjectedWarBase reaches 290 at 60, WieldSpendTests; on the shares alone it reached 290 at 65, the band of the audit's fix 10 of 2026-11-19, and 75 before that, D118); the errand waits until her base War Magic is at the wield rule (AutopilotScenario.ErrandWaitsForWield; docs/autopilot-rules.md, 'The Atlan wand waits for its wield'); the errand also waits until her Alchemy gives the roll at least 0.80 (RecipeChance.RollFloor, AutopilotScenario.ErrandWaitsForRoll), which the level-up spend buys toward in the caster rule's reach (Mage.RecipeSpend)",
     "recipe 789 is the one Alchemy check (skill 38, difficulty 150): M6 14 D132 and D136 train Alchemy from her credits on the job's need and the station raises it before the roll; no grant"
   ],
   "ladder": {
-    "from_level": 65,
+    "from_level": 60,
     "before_level": 126,
-    "once": true
+    "once": true,
+    "wield": {
+      "wcid": 46128,
+      "skill": 34,
+      "base": 290
+    }
   }
 }

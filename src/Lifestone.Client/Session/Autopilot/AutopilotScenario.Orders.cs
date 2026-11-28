@@ -166,6 +166,9 @@ public sealed class ScenarioOrder(string id, ScenarioOrderKind kind, string? arg
     /// <summary>A retrieve's or discard's pieces in her packs after its trip (the check after reads her inventory), each with its name; empty before and for every other kind.</summary>
     public IReadOnlyList<(uint Guid, string Name)> Took { get; internal set; } = [];
 
+    /// <summary>A discard's pieces she carried and dropped where she stood, each with its name; empty before and for every other kind. The villa half of the order, if any, reads only the rest.</summary>
+    public IReadOnlyList<(uint Guid, string Name)> Dropped { get; internal set; } = [];
+
     /// <summary>An errand order's items and compiled key (<see cref="ErrandAsk.Key"/> equals <see cref="Arg"/>); null for every other kind.</summary>
     public ErrandAsk? Errand { get; init; }
 
@@ -426,6 +429,7 @@ public sealed partial class AutopilotScenario
         }
 
         VillaOrderFetchWatch();
+        CarriedDropWatch();
 
         if (order is { State: ScenarioOrderState.Taken, Kind: ScenarioOrderKind.Errand, Plan: { } plan } && _questKey == order.Arg && ErrandStep is { } step && step != order.ShownStep)
         {
@@ -467,6 +471,11 @@ public sealed partial class AutopilotScenario
     /// <summary>The known state's safe point (as the seat's: <see cref="SeatAtKnownState"/>): the order acts here, or null to let the known state decide.</summary>
     private ScenarioStatus? OrderAtKnownState(IGameSessionView session)
     {
+        if (_carriedDrop is not null)
+        {
+            return CarriedDropStep(session); // a discard's drop where she stands, taken here at an earlier frame: it runs to its check after
+        }
+
         if (_stopAsked is not null || _audit is not null || _tripPending || _deathPending || _ladderSpend is not null)
         {
             return null;
@@ -504,13 +513,15 @@ public sealed partial class AutopilotScenario
                 return OrderBegin(order, AutopilotState.Buff, BuffBotSpec, $"order {order.Id}: the buff bot's stop now");
             case ScenarioOrderKind.Quest when home:
                 return OrderQuestAtHome(session, order);
-            case ScenarioOrderKind.Errand when home:
-                return OrderErrandTake(session, order);
+            case ScenarioOrderKind.Errand when home || InPack(order.Errand):
+                return OrderErrandTake(session, order); // an errand on what she holds runs on the ground too
             case ScenarioOrderKind.Villa when home:
                 return VillaOrderTake(order);
+            case ScenarioOrderKind.Discard when DiscardHere(order) is { } verdict:
+                return CarriedDropTake(order, verdict); // the pieces she carries go where she stands, home or ground, before any villa half; a refusal ends it here
             case ScenarioOrderKind.Retrieve or ScenarioOrderKind.Discard when home:
                 return StorageOrderTake(order);
-            case ScenarioOrderKind.RebuffBot or ScenarioOrderKind.Quest or ScenarioOrderKind.Errand or ScenarioOrderKind.Villa or ScenarioOrderKind.Retrieve or ScenarioOrderKind.Discard:
+            case var kind when OrderStartsFromHome(kind):
                 return OrderGoHome(order, "known-state");
             case ScenarioOrderKind.Hunt:
                 if (HuntTake(order, "known-state"))
@@ -524,6 +535,13 @@ public sealed partial class AutopilotScenario
                 return null; // the known state decides as if no order were asked
         }
     }
+
+    /// <summary>True for an errand whose every item acts on what she holds (an equip): nothing to walk to, buy or hand over, so it runs where she stands on the ground and never takes the way home.</summary>
+    internal static bool InPack(ErrandAsk? ask) => ask is { Items.Count: > 0 } && ask.Items.All(i => i.Do == "equip");
+
+    /// <summary>True for an order the known state takes only at home, going home first from anywhere else (<see cref="OrderAtKnownState"/>; read at a trip's end too, <see cref="HomeJobAtTripEnd"/>).</summary>
+    private static bool OrderStartsFromHome(ScenarioOrderKind kind) =>
+        kind is ScenarioOrderKind.RebuffBot or ScenarioOrderKind.Quest or ScenarioOrderKind.Errand or ScenarioOrderKind.Villa or ScenarioOrderKind.Retrieve or ScenarioOrderKind.Discard;
 
     /// <summary>The fight's lull, its last arm (as <see cref="SeatAtLull"/>): the reason the fight is asked to stop for, or null.</summary>
     private FightStopReason? OrderAtLull(IStoppableFight fight)
@@ -613,6 +631,13 @@ public sealed partial class AutopilotScenario
                 return OrderBegin(order, AutopilotState.Trip, TripSpec(forced: true), $"order {order.Id}: one logistics trip now, from the lull");
             case ScenarioOrderKind.Rebuff:
                 return OrderBegin(order, AutopilotState.Buff, GroundBuffSpec(start: true), $"order {order.Id}: her own pass now, in the ground, from her spell bar");
+            case ScenarioOrderKind.Errand when InPack(order.Errand):
+                order.State = ScenarioOrderState.Waiting;
+                order.Detail = "taken where she stands: every item acts on what she holds";
+                return EnterKnown($"order {order.Id}: {Describe(order)} where she stands, at the lull");
+            case ScenarioOrderKind.Discard when DiscardHere(order) is not null:
+                order.State = ScenarioOrderState.Waiting; // the known state that follows takes it where she stands, or refuses it there
+                return EnterKnown($"the fight stopped for the order {order.Id}: the pieces she carries are dropped where she stands");
             case ScenarioOrderKind.RebuffBot or ScenarioOrderKind.Quest or ScenarioOrderKind.Errand or ScenarioOrderKind.Villa or ScenarioOrderKind.Retrieve or ScenarioOrderKind.Discard:
                 return OrderGoHome(order, "lull");
             default:

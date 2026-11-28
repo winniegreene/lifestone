@@ -245,6 +245,23 @@ public static class LoreSpend
     }
 
     /// <summary>
+    /// The planned armour set's want (docs/session.md section 65, "The cantrip set"): a set the wardrobe wants with pieces dark for her Arcane Lore alone wants the highest of their ItemDifficulties, all within the lore she can
+    /// reach, with the set's gain over what she wears (its dark pieces counted lit) as the want's gain. The spend weighs it by its own rules beside the single pieces. Null for a plan with no dark piece.
+    /// </summary>
+    /// <param name="plan">The plan.</param>
+    public static LoreWant? SetWant(Quartermaster.ArmourSetPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (!plan.Wanted || plan.LoreWanted <= 0 || plan.Dark.Count == 0)
+        {
+            return null;
+        }
+
+        var top = plan.Dark.OrderByDescending(p => p.Piece.Appraisal?.Int(AppraisalIds.ArcaneLore) ?? 0).ThenBy(p => p.Guid).First();
+        return new LoreWant(top.Guid, string.Create(CultureInfo.InvariantCulture, $"the armour set's {top.Piece.Name} ({plan.Pieces.Count} pieces, {plan.Dark.Count} dark)"), plan.LoreWanted, plan.Kind == Quartermaster.ArmourSetKind.Wear ? SelfEquipKind.Wear : SelfEquipKind.Replace, plan.Gain, 0);
+    }
+
+    /// <summary>
     /// What the experience spend reads for the Arcane Lore rule: the held pieces (<see cref="Wants"/>) and the worn ones (<see cref="WornWants"/>) that wait on her lore, judged by the trip's last wear pick, or, before a visit has made one
     /// this run, by the session's wear judge on the ground with the terms of her now (<see cref="Quartermaster.Wardrobe.JudgeWithTerms"/>, the loot step's own), so a worn piece the loot step asks the spend on is a want here too;
     /// her lore on her own (<see cref="StandingLore.OwnOf"/>); her rate.
@@ -257,7 +274,8 @@ public static class LoreSpend
     /// <param name="worn">The pieces she wears.</param>
     /// <param name="rate">Her measured experience an hour, or null.</param>
     /// <param name="rateWhy">Where the rate comes from.</param>
-    public static LoreSpendFacts Facts(PlayerQualities q, Func<uint, bool> knows, SelfEquipJudge? tripPick, Func<SelfEquipJudge> sessionJudge, IReadOnlyList<GearCandidate> held, IReadOnlyList<WornPiece> worn, double? rate, string rateWhy)
+    /// <param name="set">The armour set the wardrobe plans (<see cref="SetWant"/>), or null.</param>
+    public static LoreSpendFacts Facts(PlayerQualities q, Func<uint, bool> knows, SelfEquipJudge? tripPick, Func<SelfEquipJudge> sessionJudge, IReadOnlyList<GearCandidate> held, IReadOnlyList<WornPiece> worn, double? rate, string rateWhy, Quartermaster.ArmourSetPlan? set = null)
     {
         ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(sessionJudge);
@@ -270,6 +288,10 @@ public static class LoreSpend
 
         var skills = new QualitiesSkills(q);
         var wants = Wants(judge, held, worn, skills).Concat(WornWants(judge, worn, skills)).ToList();
+        if (set is not null && SetWant(set) is { } whole)
+        {
+            wants.Add(whole);
+        }
         var by = ReferenceEquals(judge, tripPick) ? "the trip's last wear pick" : "the session's wear judge on the ground (no visit has made a pick this run)";
         return new LoreSpendFacts(wants, standing, loreWhy + "; judged by " + by, judge.Context(skills), terms, rate, rateWhy);
     }

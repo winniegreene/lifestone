@@ -283,6 +283,52 @@ public sealed partial class LadderErrandTests
         Assert.Contains(autopilot.Lines, l => l.StartsWith("autopilot finish: stop=request:test asked=wand held=yes wand=undone villa=not-asked turn-ins=not-asked: wand: undone: the run was stopped (request:test) with it at (waits-for-roll): ", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The wand's file names the base skill the made wand asks to be wielded. While her base is under it the errand does not start, and under the hold each cycle's check owes a spend, as for the roll. With her base
+    /// at the rule the errand starts.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_wand_whose_wield_rule_her_base_skill_is_under_waits_and_owes_a_spend_and_one_she_meets_starts(bool under)
+    {
+        // The rule's base: one no climber holds, or one every trained climber holds.
+        var wand = WithWield(Errand(from: 10, before: 30, key: FinishRule.WandKey), under ? 10_000u : 1u);
+        var timers = new QuestTimers("Winnie");
+        var started = 0;
+        var (w, autopilot) = TrophyQuestTests.MakeClimber(output, tusk: false, spec =>
+        {
+            if (under)
+            {
+                throw new InvalidOperationException("an errand that waits for its wield rule must not start");
+            }
+
+            started++;
+            return Completes(spec, wand, timers);
+        }, timers, options: new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1, Level = 17, Finish = FinishGoals.Wand, Villa = false });
+        autopilot.TrophyQuests = [wand];
+        const string Owed = "autopilot finish: the wand's start waits for its wield rule (";
+        const string Waits = "autopilot quest: key=" + FinishRule.WandKey + ": the errand waits for its wield rule (m6-wand-waits-wield): base War Magic ";
+        w.Run(autopilot, a => a.StopName is not null || started > 0 || w.Lines.Count(l => l.StartsWith(Owed, StringComparison.Ordinal)) >= 2, 40000);
+
+        if (!under)
+        {
+            Assert.True(started > 0, "the errand starts once her base skill meets the wield rule");
+            Assert.DoesNotContain(w.Lines, l => l.StartsWith(Waits, StringComparison.Ordinal));
+            return;
+        }
+
+        Assert.Null(autopilot.StopName);
+        Assert.True(autopilot.FinishHolds);
+        Assert.Contains(w.Lines, l => l.StartsWith(Waits, StringComparison.Ordinal) && l.Contains(" is under the 10000 the item it makes (46128) asks to be wielded; the level-up spend buys toward it", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot finish: ", StringComparison.Ordinal) && l.Contains("wand: open (waits-for-wield): due, and its start waits for its wield rule: base War Magic ", StringComparison.Ordinal));
+        Assert.Equal(2, w.Lines.Count(l => l.StartsWith(Owed, StringComparison.Ordinal)));
+        Assert.Empty(Quests(w));
+    }
+
+    /// <summary>The errand with a wield rule: the made wand 46128 asks base War Magic <paramref name="baseSkill"/> (the Atlan wand's file asks 290).</summary>
+    internal static Quest WithWield(Quest quest, uint baseSkill) => quest with { Ladder = quest.Ladder! with { Wield = new QuestWield(46128, Lifestone.Client.Session.Mage.MageTemplate.WarMagic, baseSkill) } };
+
     /// <summary>The errand with a recipe step that rolls: Alchemy against 150, the Atlan wand's own roll (its file's recipe step).</summary>
     internal static Quest WithRoll(Quest quest) => quest with { Steps = [.. quest.Steps, TrophyQuestTests.Step(1, QuestStepKind.Go, "the roll's step") with { RecipeSkill = Lifestone.Client.Session.Mage.MageTemplate.Alchemy, RecipeDifficulty = 150 }] };
 

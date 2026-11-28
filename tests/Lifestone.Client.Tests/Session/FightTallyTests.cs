@@ -105,6 +105,36 @@ public sealed class FightTallyTests
         Assert.Equal((0, 0, 0), (amount, spell.Length, target.Length));
     }
 
+    [Theory]
+    [InlineData("You scorch Drudge Skulker for 88 points with Flame Bolt I.", true, 88, false, "Flame Bolt I", "Drudge Skulker")]
+    [InlineData("Critical hit! You incinerate Armored Tusker for 412 points with Ilservian's Flame.", true, 412, true, "Ilservian's Flame", "Armored Tusker")]
+    [InlineData("Critical hit! Overpower! Sneak Attack! You blast Tusker Guard for 300 points with Lightning Bolt VI. Your critical hit was avoided with their augmentation!", true, 300, true, "Lightning Bolt VI", "Tusker Guard")]
+    [InlineData("With Harm Other IV you drain 24 points of health from Tusker Crimsonback.", true, 24, false, "Harm Other IV", "Tusker Crimsonback")]
+    [InlineData("With Drain Mana Other I you drain 30 points of mana from Tusker Slave.", false, 0, false, "", "")]
+    [InlineData("Drudge Ravener hits you for 22 points with Acid Streak V.", false, 0, false, "", "")]
+    [InlineData("Tusker Guard resists your spell", false, 0, false, "", "")]
+    [InlineData("You scorch Drudge Skulker for 88 points with Flame Bolt I", false, 0, false, "", "")]
+    public void Her_own_hit_is_read_with_its_spell_and_target(string line, bool read, long amount, bool critical, string spell, string target)
+    {
+        Assert.Equal((read, amount, critical, spell, target), (FightTally.TryOwnHit(line, out var a, out var c, out var s, out var t), read ? a : 0, c, s, t));
+    }
+
+    [Theory]
+    [InlineData("You wither Shadow for 61 points of periodic nether damage!", true, 61, "periodic nether damage", "Shadow")]
+    [InlineData("You bleed Tusker Guard for 9 points of periodic health damage!", true, 9, "periodic health damage", "Tusker Guard")]
+    [InlineData("With Surge of Affliction you twist 40 points of health from Olthoi Soldier!", true, 40, "Surge of Affliction", "Olthoi Soldier")]
+    [InlineData("You receive 12 points of periodic nether damage.", false, 0, "", "")]
+    [InlineData("You scorch Drudge Skulker for 88 points with Flame Bolt I.", false, 0, "", "")]
+    public void Her_damage_over_time_tick_is_read_with_its_target(string line, bool read, long amount, string spell, string target) =>
+        Assert.Equal((read, amount, spell, target), (FightTally.TryPeriodicHit(line, out var a, out var s, out var t), a, s, t));
+
+    [Theory]
+    [InlineData("You gain 28 points of health due to casting Drain Health Other I on Tusker Crimsonback", true, "Drain Health Other I", "Tusker Crimsonback")]
+    [InlineData("You lose 22 points of mana due to casting Infuse Mana Other on High-Voltage VI", false, "", "")]
+    [InlineData("You gain 12 points of mana due to casting Drain Mana Other II on Tusker Slave", false, "", "")]
+    public void A_health_drain_of_hers_names_the_creature_it_drained(string line, bool read, string spell, string target) =>
+        Assert.Equal((read, spell, target), (FightTally.TryHealthDrainedFrom(line, out var s, out var t), s, t));
+
     [Fact]
     public void The_defender_forms_are_damage_and_drain_taken()
     {

@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Movement;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
+using Lifestone.Data.World;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
@@ -148,6 +150,118 @@ public sealed class PortalAnswerTests
         Assert.Equal(2, t.Travel.Requests.Count(r => r.Destination.Name == "hub-cave-front"));
         Assert.Contains("use:" + Hex(edge.Guid), t.Events);
         Assert.Equal(edge.DestCell >> 16, t.Landblock);
+    }
+
+    // ------------------------------------------------------------------------------------------------ m6-hop-walk-ended
+
+    /// <summary>
+    /// The climb's Tusker Abode hop (2026-11-26 00:34:11 to 00:34:28 UTC, docs/session.md section 151.6): ACE's walk to the portal brought her no nearer for 3 s and the hop said it stopped it, but nothing ended the client's MoveTo,
+    /// and the seek yielded to it for 7.6 s until the 15 s rule cancelled it. The hop now ends the walk with a key and reads it ended before the seek. <c>walking</c>: the key ends it, then the seek and the second Use. <c>ended</c>: the
+    /// controller's own rule ended it first, so no key. <c>held</c>: the key ends nothing, and the hop fails by name with no seek. The server's reports leave her 27 m out until the seek, as the climb's hand-over did.
+    /// </summary>
+    [Theory]
+    [InlineData("walking")]
+    [InlineData("ended")]
+    [InlineData("held")]
+    public void A_stalled_game_walk_is_ended_and_read_ended_before_her_own_steering_seeks(string walk)
+    {
+        var t = new RungRig(20, at: HubDrop);
+        t.Portals(Routes, "hub-abode");
+        var edge = Routes.Edge("hub-abode");
+        var leg = new PortalHopLeg(t.ContextWithBody(Burrow), RungPortal.Of(edge, Routes), "the test's rung change");
+        var keys = new GameWalkKeys(t, edge.Guid) { EndedBefore = walk == "ended", EndsNothing = walk == "held" };
+        t.R.Api.Move.Bind(keys, false);
+        t.Silent.Add(edge.Guid);
+        var seeks = 0;
+        t.Travel.EchoAt = r =>
+        {
+            if (r.Purpose != TravelPurpose.Seek)
+            {
+                return null;
+            }
+
+            if (seeks++ == 0)
+            {
+                return (edge.Cell, edge.Origin + new Vector3(27f, 0f, 0f));
+            }
+
+            t.Silent.Remove(edge.Guid); // her own steering's Use is answered
+            return null;
+        };
+
+        var (_, status) = t.RunHop(leg);
+
+        var log = string.Join(" | ", t.R.H.Log.Lines.TakeLast(12));
+        Assert.Single(t.Lines("hop hub-abode: the game's walk to Facility Hub: Tusker Abode brought her no nearer for 3 s"));
+        var afterUse = t.Events.SkipWhile(e => e != "use:" + Hex(edge.Guid)).ToList();
+        if (walk == "held")
+        {
+            Assert.Equal(ScenarioStatus.Failed, status);
+            Assert.Contains("hub-abode:walk-not-ended", leg.FailureName ?? string.Empty, StringComparison.Ordinal);
+            Assert.Single(t.Lines("hop hub-abode: the game's walk to Facility Hub: Tusker Abode is ended as a key ends it"));
+            Assert.DoesNotContain("travel:Seek", afterUse); // no seek into a walk still under way
+            return;
+        }
+
+        Assert.True(status == ScenarioStatus.Succeeded, log);
+        Assert.Equal(edge.DestCell >> 16, t.Landblock);
+        Assert.Equal(2, t.Events.Count(e => e == "use:" + Hex(edge.Guid)));
+        if (walk == "ended")
+        {
+            Assert.Single(t.Lines("hop hub-abode: check before the stop: the game's walk to Facility Hub: Tusker Abode has already ended"));
+            Assert.DoesNotContain(t.Events, e => e.StartsWith("key:", StringComparison.Ordinal));
+            return;
+        }
+
+        Assert.Equal(["use:" + Hex(edge.Guid), "key:press", "key:release", "travel:Seek"], afterUse.Where(e => e.StartsWith("key:", StringComparison.Ordinal) || e.StartsWith("travel:", StringComparison.Ordinal) || e.StartsWith("use:", StringComparison.Ordinal)).Take(4));
+        Assert.Single(t.Lines("hop hub-abode: check after the stop: the game's walk to Facility Hub: Tusker Abode ended (cancelled (0x0036 ActionCancelled))"));
+        Assert.False(keys.ServerMoving); // the seek's runner has no MoveTo to yield to
+    }
+
+    /// <summary>The movement controller of <see cref="A_stalled_game_walk_is_ended_and_read_ended_before_her_own_steering_seeks"/>: ACE walks her from the portal's first Use until a key press ends the walk, as the controller ends it (0x36).</summary>
+    private sealed class GameWalkKeys(RungRig rig, uint portal) : IPlayerMovementIntents
+    {
+        private bool _ended;
+
+        /// <summary>The controller's own rule ended the walk before the hop's stall.</summary>
+        public bool EndedBefore { get; init; }
+
+        /// <summary>A key press ends nothing (the walk stays under way).</summary>
+        public bool EndsNothing { get; init; }
+
+        public CellFrame Position => rig.R.H.State.Self.Position ?? default;
+
+        public bool OnGround => true;
+
+        public bool? ServerMoving => !EndedBefore && !_ended && rig.Events.Contains("use:" + Hex(portal));
+
+        public string? LastServerMoveToEnd => EndedBefore ? "stuck" : _ended ? "cancelled (0x0036 ActionCancelled)" : null;
+
+        public void HandleCommand(uint command, bool start, float speed = 1f)
+        {
+            rig.Events.Add(start ? "key:press" : "key:release");
+            _ended |= start && !EndsNothing && ServerMoving == true;
+        }
+
+        public void SetHoldRun(bool on)
+        {
+        }
+
+        public void SetHoldSidestep(bool on)
+        {
+        }
+
+        public void ToggleAutoRun()
+        {
+        }
+
+        public void CommenceJump(double now)
+        {
+        }
+
+        public void DoJump(double now)
+        {
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ m6-race-lost-route

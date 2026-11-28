@@ -78,4 +78,12 @@ public sealed class AutopilotHeadlessOptionsTests
         Assert.Contains("--autopilot-minutes", help, StringComparison.Ordinal);
         Assert.Contains("--autopilot-trip-after-kills", help, StringComparison.Ordinal);
     }
-}
+
+    [Fact]
+    public void The_generated_grounds_option_is_refused_by_name()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(Program.BadArgumentsExitCode, Program.Run(["--scenario=autopilot", "--autopilot-grounds-dir=cache/auto-ground/x"], output, error));
+        Assert.Contains("--autopilot-grounds-dir: the headless host does not read generated grounds (TODO(auto-ground-load-headless))", error.ToString(), StringComparison.Ordinal);
+    }}

@@ -319,8 +319,8 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// 5d (D145): the caster held (its name and weenie) and whether it is the gear plan's pick (<see cref="SelfEquipJudge.BestCaster"/>, the worn-set restore's judge); none held with casters in the packs: the recovery table's
-    /// <see cref="RecoveryFix.WieldCaster"/> (<see cref="HeldCaster.Rearm"/>), checked after (a caster in the hands); a fix that cannot be made stops the run safely by name. No caster anywhere is a named gap: the first magic action's
-    /// refusal (NoCasterHeld) then goes to the recovery table, which stops the run safely. M6 6 MF (<c>m6-climber-start-weapon</c>): it runs before the bind and the portal tie (the Lifestone Tie is a cast), so the worn-set restore's
+    /// <see cref="RecoveryFix.WieldCaster"/> (<see cref="HeldCaster.Rearm"/>), checked after (a caster in the hands). A fix that cannot be made, and no caster anywhere, are named gaps: the first magic action's refusal (NoCasterHeld)
+    /// then goes to the recovery table, within the cycle's recoveries. M6 6 MF (<c>m6-climber-start-weapon</c>): it runs before the bind and the portal tie (the Lifestone Tie is a cast), so the worn-set restore's
     /// swap to a better caster comes after it; the gear floor's no-caster stop is <see cref="FloorStep"/>, after the kit step.
     /// </summary>
     private ScenarioStatus? CasterStep(IGameSessionView session, StartupAudit audit)
@@ -368,9 +368,11 @@ public sealed partial class AutopilotScenario
         audit.CasterDone = true;
         if (status == RecoveryFixStatus.Failed)
         {
+            // docs/autopilot-rules.md, "A run never ends for doing badly": ACE refuses the magic mode with no wand wielded (Player_Combat.cs HandleActionChangeCombatMode_Inner, CombatMode.Magic: GetEquippedWand() null reverts to
+            // NonCombat, @95ef426d), so the first magic action is refused (NoCasterHeld) and the recovery table's wield-caster fix is tried again there, within the cycle's recoveries.
             audit.Caster = "gap";
-            _log.Error(LogCategory, StartupAudit.Line("caster", "the hands hold no caster", "wield-caster failed: " + why + ": the run stops safely"));
-            return AuditStop("failed:audit:caster", "the hands hold no caster and the wield-caster fix could not be made: " + why);
+            _log.Error(LogCategory, StartupAudit.Line("caster", "the hands hold no caster", "wield-caster failed: " + why + ": no stop here: the first magic action is refused (NoCasterHeld) and the recovery table's wield-caster fix is tried again"));
+            return null;
         }
 
         audit.Caster = "rewielded";
@@ -381,9 +383,9 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// 5d (M6 2 e, <c>m5-no-caster</c>, the audit's half; moved by M6 6 MF after the kit step): under two casters from the floor level and none can be bought (no profile vendor sells one, or the purse is short): the run stops by name. Under two
-    /// but buyable is a named line (the kit check made the trip due), never a stop. 2-R12: before the audit's trip a stop only by the purse waits for the trip's sale (<see cref="StartupAudit.ReadFloor"/>'s <c>saleMade</c>); this step runs
-    /// after the kit step, so on the pass after that trip it reads the purse the sale left and stops by name if it is still short. Once a pass.
+    /// 5d (M6 2 e, <c>m5-no-caster</c>, the audit's half; moved by M6 6 MF after the kit step): under two casters from the floor level and none can be bought (no profile vendor sells one, or the purse is short): a supply-short
+    /// warning by name (<see cref="GearFloor.NoCaster"/>), and the run goes on with what she holds. Under two but buyable is a named line (the kit check made the trip due). 2-R12: before the audit's trip a shortfall only by the purse
+    /// waits for the trip's sale (<see cref="StartupAudit.ReadFloor"/>'s <c>saleMade</c>); this step runs after the kit step, so on the pass after that trip it reads the purse the sale left. Once a pass.
     /// </summary>
     private ScenarioStatus? FloorStep(GameState state, StartupAudit audit)
     {
@@ -391,10 +393,13 @@ public sealed partial class AutopilotScenario
         var floor = StartupAudit.ReadFloor(state, _ground, _options.LootOn, saleMade: audit.TripTried);
         if (floor.Stop is { } floorStop)
         {
+            // docs/autopilot-rules.md, "A missing supply never stops the climb": the floor's casters cannot be bought now (no vendor sells one, or the purse is short): named, and she goes on with what she holds. With none held at
+            // all ACE refuses the magic mode (Player_Combat.cs HandleActionChangeCombatMode_Inner, @95ef426d): the first magic action's refusal goes to the recovery table's wield-caster fix, as for the caster step's gap.
             audit.Caster = "gap";
+            var held = GearFloor.CastersHeld(state);
             var after = audit.TripTried ? " (judged after the audit's trip and its sale, 2-R12)" : string.Empty;
-            _log.Error(LogCategory, StartupAudit.Line("caster", $"{GearFloor.CastersHeld(state)} caster(s) held, {GearFloor.CastersWanted} wanted: {floorStop}{after}", "stop: " + GearFloor.NoCaster));
-            return AuditStop(GearFloor.NoCaster, floorStop + after);
+            _log.Warn(LogCategory, StartupAudit.Line("caster", $"{held} caster(s) held, {GearFloor.CastersWanted} wanted: {floorStop}{after}", $"none: supply-short ({GearFloor.NoCaster}): no stop, she goes on with {held} caster(s){(held == 0 ? "; the first magic action is refused (NoCasterHeld) and the recovery table answers it" : string.Empty)}; the next trip buys the floor when the purse pays"));
+            return null;
         }
 
         if (floor.Short is { } floorShort)
@@ -494,7 +499,7 @@ public sealed partial class AutopilotScenario
         var state = session.State;
         var (rate, rateWhy) = MeasuredXpPerHour();
         var ground = _ground;
-        return LoreSpend.Facts(state.Self.Qualities, state.Self.Spellbook.Knows, WearPick(), () => Quartermaster.Wardrobe.For(state).JudgeWithTerms(ground, _context.Spells, out _), LoreSpend.HeldPieces(state), SelfEquipJudge.Worn(state), rate, rateWhy);
+        return LoreSpend.Facts(state.Self.Qualities, state.Self.Spellbook.Knows, WearPick(), () => Quartermaster.Wardrobe.For(state).JudgeWithTerms(ground, _context.Spells, out _), LoreSpend.HeldPieces(state), SelfEquipJudge.Worn(state), rate, rateWhy, Quartermaster.ArmourSetMemory.For(state).Plan);
     }
 
     /// <summary>

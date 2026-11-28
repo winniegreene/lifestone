@@ -91,6 +91,18 @@ public sealed class QueueEditAndPolicyBodyTests
     }
 
     [Theory]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_level":40}""", 40, null, "until level 40")]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_hours":6}""", null, 6.0, "for 6 h")]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_hours":0.01}""", null, 0.01, "for 0.01 h")]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_level":null}""", null, null, "forever")]
+    public void A_pins_lifetime_is_read_for_the_runner_to_check_against_her_level_and_store(string args, int? level, double? hours, string words)
+    {
+        var read = PolicyBody.Read(Json(args));
+        Assert.Null(read.Refusal);
+        Assert.Equal((level, hours, words), (read.Until.Level, read.Until.Hours, read.Until.Words));
+    }
+
+    [Theory]
     [InlineData("all")]
     [InlineData("carried")]
     [InlineData("worn")]
@@ -118,6 +130,15 @@ public sealed class QueueEditAndPolicyBodyTests
     [InlineData("""{"set":"rung","value":"redoubt"}""", "unknown-value", "'rung' is none of them")]
     [InlineData("""{"value":"ladder"}""", "unknown-value", "set must be")]
     [InlineData("[]", "bad-args", "must be an object")]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_level":40,"until_hours":2}""", "bad-until", "name until_level or until_hours, not both")]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_level":0}""", "bad-until", "until_level must be a whole number from 1 (0)")]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_level":40.5}""", "bad-until", "until_level must be a whole number")]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_level":"40"}""", "bad-until", "until_level must be a whole number")]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_hours":0}""", "bad-until", "until_hours must be a number above 0")]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_hours":-1}""", "bad-until", "until_hours must be a number above 0")]
+    [InlineData("""{"set":"pin","value":"0x80000001","until_hours":"6"}""", "bad-until", "until_hours must be a number")]
+    [InlineData("""{"set":"keep","value":"2434","until_level":40}""", "bad-args", "until_level and until_hours are a pin's alone")]
+    [InlineData("""{"set":"unpin","value":"0x80000001","until_hours":2}""", "bad-args", "until_level and until_hours are a pin's alone")]
     public void A_policy_is_refused_by_name(string args, string refusal, string detail)
     {
         var read = PolicyBody.Read(Json(args));

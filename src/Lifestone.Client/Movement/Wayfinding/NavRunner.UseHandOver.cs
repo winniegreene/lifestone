@@ -14,7 +14,14 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// <param name="Guid">The object's id (0 while the client has not found it yet: a hop's walk to the front).</param>
 /// <param name="At">Where the server walks her: ACE's <c>MoveToPosition(target.Location)</c> for a portal (<c>Player_Move.cs</c> <c>CreateMoveToChain</c>).</param>
 /// <param name="UseRadius">How near the object the server's chain must bring her before the Use acts, in metres.</param>
-public sealed record NavUseTarget(uint Guid, CellFrame At, float UseRadius);
+public sealed record NavUseTarget(uint Guid, CellFrame At, float UseRadius)
+{
+    /// <summary>
+    /// The farthest the walk hands over from, in metres: the reach from which its caller sends the Use (a quest person's <c>QuestStepLeg.UseReachMetres</c>).
+    /// A portal hop's has none.
+    /// </summary>
+    public float MaxMetres { get; init; } = float.PositiveInfinity;
+}
 
 /// <summary>
 /// The hub walk's hand-over (the owner's go-ahead of 2026-11-18: hand a portal walk to the game's own walk once the way is clear): ACE answers a Use from beyond the use radius with its own walk (<c>CreateMoveToChain</c>,
@@ -34,7 +41,8 @@ public static class UseHandOver
     /// (<see cref="NavRunner.YieldLimitSeconds"/>); no hostile creature's awareness disc touches the line or her (<paramref name="creatureNear"/>); the line meets no other portal's keep-off disc at its storey
     /// (the own portal, <see cref="KeptPortal.Own"/>, is the line's end) and no plate's wall; no closed door stands on it; it stays on one floor, every <see cref="SampleMetres"/> a floor within a step
     /// (<see cref="CellRoutePlanner.StepUpMetres"/>) of the last and out of the statics (<paramref name="floorAt"/>), its ends within <see cref="NavRunner.ArrivalHeightMetres"/> of each other; and the body,
-    /// swept at its width through the physics, meets no wall or door frame (<paramref name="bodyClear"/>, asked last: the dearest).
+    /// swept at its width through the physics, meets no wall or door frame (<paramref name="bodyClear"/>, asked last: the dearest). No one else stands on the line
+    /// (<paramref name="bystander"/>): the server's walk is straight and the sweep passes people, as a viewer's does.
     /// </summary>
     /// <param name="from">The body, global metres.</param>
     /// <param name="fromZ">Its height.</param>
@@ -47,7 +55,8 @@ public static class UseHandOver
     /// <param name="closedDoor">A closed door on the line, or null.</param>
     /// <param name="floorAt">The floor under a global point near a height, or null where no room holds it or a static stands there.</param>
     /// <param name="bodyClear">True when the body swept along the line meets nothing.</param>
-    public static string? Refusal(Vector2 from, float fromZ, Vector2 to, float toZ, float runSpeed, bool creatureNear, PortalKeepOff? keep, Func<bool>? plate, uint? closedDoor, Func<Vector2, float, float?> floorAt, Func<bool> bodyClear)
+    /// <param name="bystander">The name of a body that stands on the line and is not the target, or null (null: not asked).</param>
+    public static string? Refusal(Vector2 from, float fromZ, Vector2 to, float toZ, float runSpeed, bool creatureNear, PortalKeepOff? keep, Func<bool>? plate, uint? closedDoor, Func<Vector2, float, float?> floorAt, Func<bool> bodyClear, Func<string?>? bystander = null)
     {
         ArgumentNullException.ThrowIfNull(floorAt);
         ArgumentNullException.ThrowIfNull(bodyClear);
@@ -81,6 +90,11 @@ public static class UseHandOver
         if (closedDoor is { } door)
         {
             return string.Create(CultureInfo.InvariantCulture, $"closed-door:0x{door:X8}");
+        }
+
+        if (bystander?.Invoke() is { } who)
+        {
+            return "bystander:" + who.Replace(' ', '_');
         }
 
         if (MathF.Abs(toZ - fromZ) > NavRunner.ArrivalHeightMetres)
@@ -121,6 +135,30 @@ public static class UseHandOver
 public sealed partial class NavRunner
 {
     private Vector2 _handOverCheckedAt = new(float.NaN, float.NaN);
+    private readonly List<NavBody> _handOverBodies = [];
+
+    /// <summary>
+    /// The first body the feed holds, other than <paramref name="target"/>, that stands on the straight line to it at her height: nearer the line than her
+    /// radius and its own. Null with none, or with no feed.
+    /// </summary>
+    private string? BystanderOn(NavPoint here, NavPoint target, uint targetGuid)
+    {
+        if (BodyFeed is not { } feed)
+        {
+            return null;
+        }
+
+        feed.Fill(here.Global, here.HorizontalDistance(target) + NavCreatures.PlayerRadiusMetres + NpcBodyFeed.PersonRadiusMetres, _handOverBodies);
+        foreach (var body in _handOverBodies)
+        {
+            if (body.Guid != targetGuid && MathF.Abs(body.Z - here.Z) <= ArrivalHeightMetres && NpcBodies.SegmentDistance(body.Centre, here.Global, target.Global) < NavCreatures.PlayerRadiusMetres + body.Radius)
+            {
+                return body.Name;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>The object this walk ends by Using, or null: with one, the run ends <see cref="NavRunState.Arrived"/> with <see cref="HandedToUse"/> as soon as the straight line to it is clear (<see cref="UseHandOver"/>), for the caller to send the Use.</summary>
     public NavUseTarget? UseTarget { get; set; }
@@ -152,9 +190,9 @@ public sealed partial class NavRunner
     {
         var target = NavMap.FromCellFrame(use.At);
         var distance = here.HorizontalDistance(target);
-        if (distance <= use.UseRadius)
+        if (distance <= use.UseRadius || distance > use.MaxMetres)
         {
-            return false; // within reach already: the walk's own end
+            return false; // within reach already (the walk's own end), or further than its caller sends the Use from
         }
 
         var origin = NavPoint.BlockOrigin(position.CellId & 0xFFFF0000u);
@@ -189,7 +227,8 @@ public sealed partial class NavRunner
             () => rooms.MeetsPlate(a, b),
             ClosedDoorBetween(position, use.At),
             FloorAt,
-            () => !world.SweepViewer(from, to, NavCreatures.PlayerRadiusMetres).Blocked);
+            () => !world.SweepViewer(from, to, NavCreatures.PlayerRadiusMetres).Blocked,
+            () => BystanderOn(here, target, use.Guid));
         HandOverRefusal = why;
         if (why is not null)
         {
@@ -216,7 +255,7 @@ public sealed partial class NavRunner
             new LogField("target", string.Create(CultureInfo.InvariantCulture, $"0x{use.Guid:X8}")),
             new LogField("distance_m", distance.ToString("F1", CultureInfo.InvariantCulture)),
             new LogField("clear_m", clear.ToString("F2", CultureInfo.InvariantCulture)),
-            new LogField("why", "a straight line on one floor, the body's width clear of walls and door frames, no other portal's disc, no plate, no closed door, no hostile creature near"),
+            new LogField("why", "a straight line on one floor, the body's width clear of walls and door frames, no other portal's disc, no plate, no closed door, no hostile creature near, no one standing on it"),
             new LogField("at", position.ToString()));
         End(NavRunState.Arrived, null, now);
         return true;

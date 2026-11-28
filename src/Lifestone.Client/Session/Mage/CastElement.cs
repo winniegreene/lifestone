@@ -58,6 +58,12 @@ public sealed class CastElement
     /// <param name="groundKey">The ground.</param>
     public bool FoughtOn(string groundKey) => _fights.ContainsKey(groundKey);
 
+    /// <summary>The terms a fight casts by on <paramref name="groundKey"/>: those it stated there this session, else <paramref name="jobChance"/> and every level.</summary>
+    /// <param name="groundKey">The ground.</param>
+    /// <param name="jobChance">The chance the job's fight casts at.</param>
+    public (double Chance, int Cap, bool Stated) TermsOn(string groundKey, double jobChance) =>
+        _fights.TryGetValue(groundKey, out var fight) ? (fight.Chance, fight.Cap, true) : (jobChance, FightScenario.Levels, false);
+
     /// <summary>
     /// The line that hits the creature of weenie class <paramref name="wcid"/> hardest from her book now (<see cref="BoltElement.Best"/> on her current War Magic), or null: no War Magic read, or no castable level of any line.
     /// A level is castable when her book holds it (a session with no book read holds every one: the arena's run) and <paramref name="dropped"/> does not name it. Each line's hit counts the caster in her hands
@@ -120,8 +126,7 @@ public sealed class CastElement
             return new GroundCast(null, 0, "the spellbook has not arrived (no PlayerDescription)");
         }
 
-        var stated = _fights.TryGetValue(ground.Key, out var fight);
-        var (chance, cap) = stated ? fight : (jobChance, FightScenario.Levels);
+        var (chance, cap, stated) = TermsOn(ground.Key, jobChance);
         var terms = string.Create(CultureInfo.InvariantCulture, $"chance {chance:0.##}, levels up to {ScrivenerLearnPlan.Numeral(cap)}: {(stated ? "the terms the fight stated there this session" : "the job's fight's chance, no fight has stated its cap there yet")}");
         var first = BoltElement.ElementOf(ground.PlanFor(_state.Self.Qualities.Level)?.Family ?? string.Empty) ?? "fire";
         SpellInfo? Spell(uint id) => spells.TryGetValue(id, out var info) ? info : null;

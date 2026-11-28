@@ -452,9 +452,65 @@ public sealed class CycleLoad
     public const double TableFloorMinSeconds = 300;
 
     /// <summary>
+    /// The corpse rate a cycle last read on each ground this session (corpses a second), kept across cycles: the next cycle's opening prices the room with it until its own rate is read (<see cref="TableFloor"/>).
+    /// </summary>
+    private readonly Dictionary<string, double> _rates = new(StringComparer.Ordinal);
+
+    /// <summary>The grounds whose rate in <see cref="_rates"/> came from an earlier session (<see cref="Carry"/>) and no cycle of this session has read again.</summary>
+    private readonly HashSet<string> _carried = new(StringComparer.Ordinal);
+
+    /// <summary>The corpse rate last read on each ground, this session's or an earlier session's carried (<see cref="Carry"/>), in corpses a second: what the checkpoint keeps.</summary>
+    public IReadOnlyDictionary<string, double> Rates => _rates;
+
+    /// <summary>
+    /// Takes the rates an earlier session read (the checkpoint's, <c>AutopilotCheckpoint.ReadCorpseRates</c>) for the grounds this session has not read itself; a rate that is not finite and positive is skipped. Returns how many were taken.
+    /// </summary>
+    /// <param name="rates">The rates by ground, in corpses a second.</param>
+    public int Carry(IEnumerable<KeyValuePair<string, double>> rates)
+    {
+        ArgumentNullException.ThrowIfNull(rates);
+        var taken = 0;
+        foreach (var (ground, rate) in rates)
+        {
+            if (!string.IsNullOrWhiteSpace(ground) && double.IsFinite(rate) && rate > 0 && _rates.TryAdd(ground, rate))
+            {
+                _carried.Add(ground);
+                taken++;
+            }
+        }
+
+        return taken;
+    }
+
+    /// <summary>
+    /// The corpse rate the opening of a cycle prices the room with, before its own is read: her last cycle's on this ground, else the lowest any ground's cycle read (the lowest rate sets the lowest floor, so the opening leaves the
+    /// least). A rate an earlier session read counts as one this session read (<see cref="Carry"/>), and its source says so. Null when none is known.
+    /// </summary>
+    /// <param name="ground">The ground's key.</param>
+    /// <param name="source">Where the rate came from, for the log.</param>
+    public double? CarriedRate(string ground, out string source)
+    {
+        if (_rates.TryGetValue(ground, out var own))
+        {
+            source = _carried.Contains(ground) ? "her last cycle's on this ground, in an earlier session" : "her last cycle's on this ground";
+            return own;
+        }
+
+        if (_rates.Count > 0)
+        {
+            var (key, lowest) = _rates.MinBy(r => r.Value);
+            source = $"none read on this ground yet, so the lowest of her grounds ({key}{(_carried.Contains(key) ? ", in an earlier session" : string.Empty)})";
+            return lowest;
+        }
+
+        source = string.Empty;
+        return null;
+    }
+
+    /// <summary>
     /// The loot table's floor now (<see cref="LootTable.FloorFor"/>): the room is the line at the ramp's end (<see cref="LineAt"/> then: the top on a comfortable ground, else the base line) less the burden now, and the main pack's free
-    /// slots; the corpses left are the cycle's own rate so far times the seconds to the ramp's end (the hour, or the buff bot's trip when it comes first). Null with why when the cycle has not begun, its rate is not read yet, or the ramp
-    /// has ended.
+    /// slots; the corpses left are the cycle's own rate so far times the seconds to the ramp's end (the hour, or the buff bot's trip when it comes first). Before the cycle's own rate is read the rate is the carried one
+    /// (<see cref="CarriedRate"/>), so the opening of a cycle does not take what the swap drops minutes later. Null with why when the cycle has not begun, no rate is read or carried, or the ramp has ended.
     /// </summary>
     /// <param name="table">The ground's table.</param>
     /// <param name="clock">The session clock.</param>
@@ -474,10 +530,27 @@ public sealed class CycleLoad
             return null;
         }
 
-        if (CorpsesPlanned < TableFloorMinCorpses || elapsed < TableFloorMinSeconds)
+        double rate;
+        string rateWhy;
+        var opening = CorpsesPlanned < TableFloorMinCorpses || elapsed < TableFloorMinSeconds;
+        if (opening)
         {
-            why = string.Create(CultureInfo.InvariantCulture, $"no table floor yet: the cycle's corpse rate is read after {TableFloorMinCorpses} corpses and {TableFloorMinSeconds:0} s ({CorpsesPlanned} in {elapsed:0} s)");
-            return null;
+            var own = string.Create(CultureInfo.InvariantCulture, $"the cycle's corpse rate is read after {TableFloorMinCorpses} corpses and {TableFloorMinSeconds:0} s ({CorpsesPlanned} in {elapsed:0} s)");
+            if (CarriedRate(Ground, out var source) is not { } carried)
+            {
+                why = "no table floor yet: " + own + ", and no cycle has read one, in this session or an earlier one";
+                return null;
+            }
+
+            rate = carried;
+            rateWhy = string.Create(CultureInfo.InvariantCulture, $"the corpse rate {carried * 3600:0} an hour, {source}, until {own}");
+        }
+        else
+        {
+            rate = CorpsesPlanned / elapsed;
+            _rates[Ground] = rate;
+            _carried.Remove(Ground);
+            rateWhy = string.Create(CultureInfo.InvariantCulture, $"{CorpsesPlanned} corpses in {elapsed:0} s");
         }
 
         var left = (double.IsNaN(RampEndClock) ? StartClock + (Settings.Minutes * 60) : RampEndClock) - clock;
@@ -487,11 +560,15 @@ public sealed class CycleLoad
             return null;
         }
 
-        var rate = CorpsesPlanned / elapsed;
         var endLine = LineAt(basePercent, hasJumps, clock + left);
         var room = endLine <= 0 ? long.MaxValue / 4 : ((long)capacity * endLine / 100) - burden;
         var floor = table.FloorFor(room, freeSlots, rate * left);
-        why = string.Create(CultureInfo.InvariantCulture, $"table floor {(floor is null ? "none: everything this ground drops fits" : floor.Price)}: {CorpsesPlanned} corpses in {elapsed:0} s, {left:0} s to the ramp's end, room to the line {(endLine <= 0 ? "unlimited" : endLine + "%")} then: burden {(endLine <= 0 ? "unlimited" : room.ToString(CultureInfo.InvariantCulture))}, {freeSlots} slot(s)");
+        if (floor is not null && opening)
+        {
+            floor = floor with { Why = floor.Why + "; " + rateWhy };
+        }
+
+        why = string.Create(CultureInfo.InvariantCulture, $"table floor {(floor is null ? "none: everything this ground drops fits" : floor.Price)}: {rateWhy}, {left:0} s to the ramp's end, room to the line {(endLine <= 0 ? "unlimited" : endLine + "%")} then: burden {(endLine <= 0 ? "unlimited" : room.ToString(CultureInfo.InvariantCulture))}, {freeSlots} slot(s)");
         return floor;
     }
 

@@ -18,16 +18,20 @@ public enum PackJob
     /// <summary>The equipment the mage wears and rotates through, with its kit: a spare of a worn or wielded kit line, a piece the self-equip took off, the healing kits, the mana stones, the potions of the stock.</summary>
     Kit,
 
-    /// <summary>The finds kept for the owner to review: the keep-aside rule's worth-a-look category (M5 7 F30) and any other find the self-equip judged interesting but did not wear.</summary>
+    /// <summary>
+    /// The pieces with a useful major-or-better cantrip (<c>CantripRoom.IsUsefulGreatPiece</c>), kept for the owner
+    /// to see. Every caller passes that predicate as the layout's keep-aside, so this is the review pack and the major-cantrip pack at once. It is the lowest pack of the side column (<see cref="SideColumn"/>).
+    /// </summary>
     Review,
 }
 
-/// <summary>One of the player's side packs (a container, ACE ContainerType 1; the foci, type 2, are not packs of the layout and stay in their side slots).</summary>
+/// <summary>One of the player's side packs (a container, ACE ContainerType 1; the foci, type 2, are not packs of the layout: they head the side column, <see cref="SideColumn"/>).</summary>
 /// <param name="Guid">The pack's object id.</param>
 /// <param name="Name">The pack's name, for the log.</param>
 /// <param name="Capacity">The items it holds at most (the weenie's ItemsCapacity, <see cref="PackLayout.SidePackCapacity"/> when the description sent none).</param>
 /// <param name="Count">The items in it now.</param>
-public readonly record struct SidePack(uint Guid, string Name, int Capacity, int Count)
+/// <param name="Wcid">The pack's weenie class id, 0 when its description has not come (the Sack is 166, the Pack 136: <see cref="PackSwap"/>).</param>
+public readonly record struct SidePack(uint Guid, string Name, int Capacity, int Count, uint Wcid = 0)
 {
     /// <summary>The free slots.</summary>
     public int Free => Math.Max(0, Capacity - Count);
@@ -387,7 +391,7 @@ public sealed class PackLayout
 
             var known = state.Objects.TryGet(entry.Guid, out var o);
             var capacity = known && o!.Weenie.ItemsCapacity is > 0 ? o.Weenie.ItemsCapacity.Value : SidePackCapacity;
-            list.Add(new SidePack(entry.Guid, known ? o!.Name : "pack", capacity, inventory.ItemsIn(entry.Guid).Count));
+            list.Add(new SidePack(entry.Guid, known ? o!.Name : "pack", capacity, inventory.ItemsIn(entry.Guid).Count, known ? o!.Weenie.WeenieClassId : 0));
         }
 
         return list;

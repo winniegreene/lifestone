@@ -64,7 +64,7 @@ public sealed class TunnelFightBackTests
     private static string Trace(QuestRig rig) => string.Join(" | ", rig.Lines("fight-back").Take(30));
 
     /// <summary>
-    /// Indoors, with the shot check blocked, no bolt is sent: the spot search for a step reads the outdoor ground only, so the bolt is given up before it is paid for (the road's line rule, every host, indoors as outdoors). With the
+    /// Indoors, with the shot check blocked, no bolt is sent: the spot search for a step reads the outdoor ground only, she walks toward it for a line and finds none, so the bolt is given up before it is paid for (the road's line rule, every host, indoors as outdoors). With the
     /// check clear but the server ending the bolt with no projectile (its launch test met the world), one bolt is sent, never a second from the same place: live, six were sent at the Dark Wisp 0x8000306A, each waited 2 s for a line.
     /// </summary>
     [Theory]
@@ -77,8 +77,9 @@ public sealed class TunnelFightBackTests
         rig.Run(GoRun(rig));
 
         Assert.True(Bolts(rig) == bolts, Trace(rig));
-        Assert.Single(rig.Lines($"fight-back: no clear line to '{WispName}' 0x{Wisp:X8}"));
+        Assert.Equal(2, rig.Lines($"fight-back: no clear line to '{WispName}' 0x{Wisp:X8}").Count); // the walk toward it for a line, then the bolt given up
         Assert.Single(rig.Lines("TODO(m6-line-step-indoor)"));
+        Assert.Single(rig.Lines("she walks toward it, round the wall, until her bolt has a line"));
         Assert.Single(rig.Lines("the bolt is given up before it is paid for, and Life Magic takes this cast"));
         Assert.Equal(answer == ShotAnswer.Clear ? 1 : 0, rig.Lines($"fight-back: the server let no bolt fly at '{WispName}' 0x{Wisp:X8} from here").Count);
         Assert.Empty(rig.Lines("no damage or resist line"));

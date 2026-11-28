@@ -30,6 +30,7 @@ return options.Verb switch
     "compare" => Compare.Run(options),
     "map" => MapPage.Run(options),
     "spots" => SpotRun.Run(options),
+    "tours" => TourRun.Run(options),
     _ => Driver.Run(options),
 };
 

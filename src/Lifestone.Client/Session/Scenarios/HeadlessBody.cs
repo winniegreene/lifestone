@@ -120,6 +120,7 @@ public sealed class HeadlessBody(DatSet dats, ILogSink log, string category, Fun
         Audit = new MovementAudit(sink, session.Events, () => session.Clock.Now, category);
         World.SetTime(now);
         _pilotOn = session.State.Objects.WalkAwareness.GhostPilot;
+        _pilotDoors = session.State.Objects.WalkAwareness.GhostPilotDoors;
         Walker = OfflineWalker.Create(_dats, World, _log, Weenie, geometry, id: self.Guid, sink: Audit, options: new MovementOptions { SteadyStepSeconds = _pilotOn ? MovementOptions.SteadyStep : 0.0, EchoDelaySteps = _pilotOn ? MovementOptions.EchoDelay : 0 });
         _pilot = null;
         ObjectHost = new ServerObjectPhysicsHost(World, _dats, geometry, _log);
@@ -238,9 +239,10 @@ public sealed class HeadlessBody(DatSet dats, ILogSink log, string category, Fun
     /// <param name="name">The runner's name.</param>
     /// <param name="confirmBudgetMilliseconds">The confirmation budget per step.</param>
     public NavRunner NewRunner(INavPathSource source, string name, double confirmBudgetMilliseconds) =>
-        new(Move!, new ControllerNavBody(Walker!.Controller), source, Confirmer, Audit, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = confirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true, Pilot = _pilotOn ? _pilot ??= new GhostPilotHost(Walker.Controller) : null }, _log, _creatures);
+        new(Move!, new ControllerNavBody(Walker!.Controller), source, Confirmer, Audit, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = confirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true, Pilot = _pilotOn ? _pilot ??= new GhostPilotHost(Walker.Controller) : null, PilotDoors = _pilotDoors }, _log, _creatures);
 
     private bool _pilotOn;
+    private bool _pilotDoors;
     private GhostPilotHost? _pilot;
 
     /// <summary>Feeds the streamer the landblocks ahead on the runner's route; true when the corridor changed.</summary>

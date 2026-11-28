@@ -1,12 +1,131 @@
+using System.Globalization;
 using Lifestone.Client.Session.Autopilot.Instructions;
 
 namespace Lifestone.Client.Session.Autopilot;
 
-/// <summary>A standing pin: the wear judge and a model's orders never take the piece off (docs/instructions.md section 4, "Pins and keeps").</summary>
+/// <summary>How one claim of a pin ends.</summary>
+public enum PinUntilKind
+{
+    /// <summary>Never: only an unpin or a withdraw ends it.</summary>
+    Forever,
+
+    /// <summary>Once she reaches <see cref="PinUntil.Level"/>.</summary>
+    Level,
+
+    /// <summary>At <see cref="PinUntil.Utc"/>, real time.</summary>
+    Utc,
+}
+
+/// <summary>When one claim of a pin ends: never (the default), at a level she reaches, or at a UTC time (docs/instructions.md section 16, "2026-11-26, pin lifetimes").</summary>
+/// <param name="Kind">How it ends.</param>
+/// <param name="Level">The level that ends it, for <see cref="PinUntilKind.Level"/>; 0 otherwise.</param>
+/// <param name="Utc">The time that ends it, for <see cref="PinUntilKind.Utc"/>; the default otherwise.</param>
+public readonly record struct PinUntil(PinUntilKind Kind, int Level, DateTimeOffset Utc)
+{
+    /// <summary>A claim that stands until an unpin.</summary>
+    public static PinUntil Forever => default;
+
+    /// <summary>A claim that ends once she reaches <paramref name="level"/>.</summary>
+    /// <param name="level">From 1.</param>
+    public static PinUntil AtLevel(int level)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(level, 1);
+        return new(PinUntilKind.Level, level, default);
+    }
+
+    /// <summary>A claim that ends at <paramref name="utc"/>.</summary>
+    /// <param name="utc">The end, real time.</param>
+    public static PinUntil At(DateTimeOffset utc) => new(PinUntilKind.Utc, 0, utc);
+
+    /// <summary>True while the claim stands: forever; below its level (a level not read yet, 0, stands); before its time.</summary>
+    /// <param name="level">Her level now, 0 when not read.</param>
+    /// <param name="now">The session's UTC now.</param>
+    public bool Stands(int level, DateTimeOffset now) => Kind switch
+    {
+        PinUntilKind.Level => level < Level,
+        PinUntilKind.Utc => now < Utc,
+        _ => true,
+    };
+
+    /// <summary>The lifetime in words for the logs and the chat lines: <c>forever</c>, <c>until level 60</c>, <c>until 2026-11-26T18:00:00Z</c>.</summary>
+    public string Words => Kind switch
+    {
+        PinUntilKind.Level => string.Create(CultureInfo.InvariantCulture, $"until level {Level}"),
+        PinUntilKind.Utc => "until " + Utc.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+        _ => "forever",
+    };
+
+    /// <summary>Why the claim ended, for the log: <c>she reached level 60 (60 now)</c>, <c>its time ran out at 2026-11-26T18:00:00Z</c>.</summary>
+    /// <param name="level">Her level now.</param>
+    public string EndedWords(int level) => Kind switch
+    {
+        PinUntilKind.Level => string.Create(CultureInfo.InvariantCulture, $"she reached level {Level} ({level} now)"),
+        PinUntilKind.Utc => "its time ran out at " + Utc.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+        _ => "it was forever", // never asked: a forever claim does not end by time or level
+    };
+}
+
+/// <summary>One claimant of a pin and when its claim ends. A bare id reads as a claim that stands forever.</summary>
+/// <param name="Id">An order item id, an owner's order id or a chat id (<c>chat-&lt;n&gt;</c>).</param>
+/// <param name="Until">When its claim ends.</param>
+public sealed record PinClaimant(string Id, PinUntil Until)
+{
+    /// <summary>A claim by <paramref name="id"/> that stands forever.</summary>
+    /// <param name="id">The claimant.</param>
+    public static implicit operator PinClaimant(string id) => new(id, PinUntil.Forever);
+}
+
+/// <summary>
+/// A standing pin: the wear judge and a model's orders never take the piece off (docs/instructions.md section 4, "Pins and keeps"). It stands while any claimant's <see cref="PinClaimant.Until"/> stands (section 16, "2026-11-26,
+/// pin lifetimes").
+/// </summary>
 /// <param name="Guid">The piece's guid.</param>
-/// <param name="By">The claimants, in the order they claimed: order item ids, an owner's order id or a chat id (<c>chat-&lt;n&gt;</c>). The pin ends when the last one is withdrawn, or at an unpin.</param>
+/// <param name="Claims">The claimants, in the order they claimed, each with its lifetime. The pin ends when the last one is withdrawn or has ended, or at an unpin.</param>
 /// <param name="Utc">When the first claimant pinned it (the session's UTC).</param>
-public sealed record PolicyPin(uint Guid, IReadOnlyList<string> By, DateTimeOffset Utc);
+public sealed record PolicyPin(uint Guid, IReadOnlyList<PinClaimant> Claims, DateTimeOffset Utc)
+{
+    /// <summary>The claimants' ids, in order.</summary>
+    public IReadOnlyList<string> By => [.. Claims.Select(c => c.Id)];
+
+    /// <summary>True while any claim stands.</summary>
+    /// <param name="level">Her level now, 0 when not read.</param>
+    /// <param name="now">The session's UTC now.</param>
+    public bool Stands(int level, DateTimeOffset now) => Claims.Any(c => c.Until.Stands(level, now));
+
+    /// <summary>
+    /// When the pin ends if no claimant joins or leaves: both null while any claim is forever; else the largest level among the level claims and the latest time among the time claims, each null when no claim is of that kind.
+    /// With both set, it ends once both have passed.
+    /// </summary>
+    public (int? Level, DateTimeOffset? Utc) Lifetime()
+    {
+        if (Claims.Count == 0 || Claims.Any(c => c.Until.Kind == PinUntilKind.Forever))
+        {
+            return (null, null);
+        }
+
+        var levels = Claims.Where(c => c.Until.Kind == PinUntilKind.Level).Select(c => c.Until.Level).ToList();
+        var times = Claims.Where(c => c.Until.Kind == PinUntilKind.Utc).Select(c => c.Until.Utc).ToList();
+        return (levels.Count == 0 ? null : levels.Max(), times.Count == 0 ? null : times.Max());
+    }
+
+    /// <summary>The claimants with their lifetimes in words: <c>o1 (forever), chat-3 (until level 60)</c>.</summary>
+    public string ClaimsWords => string.Join(", ", Claims.Select(c => $"{c.Id} ({c.Until.Words})"));
+
+    /// <summary>The claimants for a report: their ids alone while every claim is forever (<c>o1, chat-3</c>), else <see cref="ClaimsWords"/>.</summary>
+    public string ByWords => Claims.All(c => c.Until.Kind == PinUntilKind.Forever) ? string.Join(", ", By) : ClaimsWords;
+}
+
+/// <summary>A pin that ended by its lifetime (<see cref="OrderPolicy.Expire"/>).</summary>
+/// <param name="Pin">The pin as it stood before its claims ended.</param>
+/// <param name="Level">Her level when it ended.</param>
+public sealed record PinEnd(PolicyPin Pin, int Level)
+{
+    /// <summary>The newest claim's lifetime, for the HUD's one reason.</summary>
+    public PinUntil Last => Pin.Claims[^1].Until;
+
+    /// <summary>Why it ended, each claim's end in words: <c>o1: she reached level 60 (60 now)</c>.</summary>
+    public string Reason => string.Join("; ", Pin.Claims.Select(c => $"{c.Id}: {c.Until.EndedWords(Level)}"));
+}
 
 /// <summary>A standing keep: no stack of the weenie is sold, dropped for room or banked while it stands.</summary>
 /// <param name="Wcid">The weenie class id.</param>
@@ -49,7 +168,7 @@ public enum PolicyChange
 
 /// <summary>
 /// The process's pins and keeps for one character's order book (docs/instructions.md section 4, "Pins and keeps"). One object, as <see cref="OrderLeases"/>: every run's options are copies, so it outlives the runs. The command runner
-/// is its only writer; a run reads it at its safe points through <see cref="For"/>. Each list is replaced whole at a change, so a reader on another thread sees one list or the other, never half of one.
+/// writes it; a run reads it at its safe points through <see cref="For"/> and makes one write there, on the frame thread the runner ticks on: <see cref="Expire"/>, whose change the runner saves. Each list is replaced whole at a change, so a reader on another thread sees one list or the other, never half of one.
 /// </summary>
 public sealed class OrderPolicy
 {
@@ -135,7 +254,8 @@ public sealed class OrderPolicy
     /// <param name="guid">The piece.</param>
     /// <param name="by">Who pins it.</param>
     /// <param name="utc">When.</param>
-    internal PolicyChange Pin(uint guid, string by, DateTimeOffset utc)
+    /// <param name="until">When this claim ends; forever by default.</param>
+    internal PolicyChange Pin(uint guid, string by, DateTimeOffset utc, PinUntil until = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(guid);
         ArgumentException.ThrowIfNullOrEmpty(by);
@@ -143,13 +263,13 @@ public sealed class OrderPolicy
         if (at >= 0)
         {
             var pin = _pins[at];
-            if (pin.By.Contains(by, StringComparer.Ordinal))
+            if (pin.Claims.Any(c => string.Equals(c.Id, by, StringComparison.Ordinal)))
             {
                 return PolicyChange.Already;
             }
 
             var next = (PolicyPin[])_pins.Clone();
-            next[at] = pin with { By = [.. pin.By, by] };
+            next[at] = pin with { Claims = [.. pin.Claims, new PinClaimant(by, until)] };
             _pins = next;
             Revision++;
             return PolicyChange.Joined;
@@ -160,9 +280,41 @@ public sealed class OrderPolicy
             return PolicyChange.Full;
         }
 
-        _pins = [.. _pins, new PolicyPin(guid, [by], utc)];
+        _pins = [.. _pins, new PolicyPin(guid, [new PinClaimant(by, until)], utc)];
         Revision++;
         return PolicyChange.Stored;
+    }
+
+    /// <summary>
+    /// Ends the claims whose lifetime is over at <paramref name="level"/> and <paramref name="now"/>: each such claimant leaves its pin, and a pin with none left ends. Returns the pins that ended and whether anything changed (a
+    /// claim ended on a pin that still stands changes the book too).
+    /// </summary>
+    /// <param name="level">Her live level, 0 when not read (a level claim then stands).</param>
+    /// <param name="now">The session's UTC now.</param>
+    internal (IReadOnlyList<PinEnd> Ended, bool Changed) Expire(int level, DateTimeOffset now)
+    {
+        if (!Array.Exists(_pins, p => p.Claims.Any(c => !c.Until.Stands(level, now))))
+        {
+            return ([], false);
+        }
+
+        var ended = new List<PinEnd>();
+        var kept = new List<PolicyPin>(_pins.Length);
+        foreach (var pin in _pins)
+        {
+            var standing = pin.Claims.Where(c => c.Until.Stands(level, now)).ToList();
+            if (standing.Count == 0)
+            {
+                ended.Add(new PinEnd(pin, level));
+                continue;
+            }
+
+            kept.Add(standing.Count == pin.Claims.Count ? pin : pin with { Claims = standing });
+        }
+
+        _pins = [.. kept];
+        Revision++;
+        return (ended, true);
     }
 
     /// <summary>Ends the pin of <paramref name="guid"/> whole, every claimant: <see cref="PolicyChange.Already"/> when none stands.</summary>
@@ -239,8 +391,8 @@ public sealed class OrderPolicy
     {
         ArgumentException.ThrowIfNullOrEmpty(by);
         var withdrawn = 0;
-        var pins = Without(_pins, by, p => p.By, (p, rest) => p with { By = rest }, ref withdrawn);
-        var keeps = Without(_keeps, by, k => k.By, (k, rest) => k with { By = rest }, ref withdrawn);
+        var pins = Without(_pins, by, p => p.Claims, c => c.Id, (p, rest) => p with { Claims = rest }, ref withdrawn);
+        var keeps = Without(_keeps, by, k => k.By, id => id, (k, rest) => k with { By = rest }, ref withdrawn);
         if (withdrawn == 0)
         {
             return 0;
@@ -253,13 +405,13 @@ public sealed class OrderPolicy
     }
 
     /// <summary>The rows of <paramref name="rows"/> with <paramref name="by"/> taken from their claimants, a row left with none dropped; <paramref name="withdrawn"/> counts the rows it was taken from.</summary>
-    private static T[] Without<T>(T[] rows, string by, Func<T, IReadOnlyList<string>> claimants, Func<T, IReadOnlyList<string>, T> with, ref int withdrawn)
+    private static T[] Without<T, TClaim>(T[] rows, string by, Func<T, IReadOnlyList<TClaim>> claimants, Func<TClaim, string> id, Func<T, IReadOnlyList<TClaim>, T> with, ref int withdrawn)
     {
         var kept = new List<T>(rows.Length);
         foreach (var row in rows)
         {
             var of = claimants(row);
-            if (!of.Contains(by, StringComparer.Ordinal))
+            if (!of.Any(c => string.Equals(id(c), by, StringComparison.Ordinal)))
             {
                 kept.Add(row);
                 continue;
@@ -268,7 +420,7 @@ public sealed class OrderPolicy
             withdrawn++;
             if (of.Count > 1)
             {
-                kept.Add(with(row, [.. of.Where(b => !string.Equals(b, by, StringComparison.Ordinal))]));
+                kept.Add(with(row, [.. of.Where(c => !string.Equals(id(c), by, StringComparison.Ordinal))]));
             }
         }
 
@@ -280,7 +432,7 @@ public sealed class OrderPolicy
     /// <param name="guid">The book's character guid; 0 before her first login.</param>
     internal void Restore(OrderPolicyData? data, uint guid)
     {
-        _pins = data is null ? [] : [.. data.Pins.Select(p => p with { By = [.. p.By] })];
+        _pins = data is null ? [] : [.. data.Pins.Select(p => p with { Claims = [.. p.Claims] })];
         _keeps = data is null ? [] : [.. data.Keeps.Select(k => k with { By = [.. k.By] })];
         _discards = data is null ? [] : [.. data.Discards.Select(d => d with { By = [.. d.By] })];
         CharacterGuid = guid;

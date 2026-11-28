@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Lifestone.Client\Lifestone.Client.csproj" />
+    <!-- For the repository scans alone (BuiltAssemblies): the MCP server's gear page is the one listener outside Lifestone.Net. -->
+    <ProjectReference Include="..\..\src\Lifestone.Mcp\Lifestone.Mcp.csproj" />
   </ItemGroup>
 
   <ItemGroup>

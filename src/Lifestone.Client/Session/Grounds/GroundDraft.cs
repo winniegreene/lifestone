@@ -186,7 +186,7 @@ public sealed record DraftEmoteExit(uint Wcid, string Name, uint Category, uint 
     public string CategoryName => Category switch { 3 => "Death", 7 => "Use", _ => "category " + Category };
 }
 
-/// <summary>The pinned world SQL's part of a draft (<see cref="GroundDraft.World(Stream, ushort, uint?, ushort?)"/>).</summary>
+/// <summary>The pinned world SQL's part of a draft (<see cref="GroundDraft.World(Stream, ushort, uint?, ushort?, uint?)"/>).</summary>
 /// <param name="Generators">Every generator instance in the landblock, by guid.</param>
 /// <param name="Slots">Every slot, by generator then link child guid (profile-row slots last, in row order).</param>
 /// <param name="Creatures">The slots' weenies, by weenie class id.</param>
@@ -441,7 +441,8 @@ public static class GroundDraft
     /// <param name="landblock">The landblock's high word.</param>
     /// <param name="arrival">The arrival cell, or null to take the first entry portal's destination (<c>TODO(ground-draft-arrival)</c> names the others).</param>
     /// <param name="home">The landblock of the lifestone to take as the home instead of the one nearest the entry portal, or null.</param>
-    public static DraftWorld World(Stream zip, ushort landblock, uint? arrival, ushort? home = null)
+    /// <param name="entry">The placed entry portal to take (its landblock_instance guid), or null for the first placed one.</param>
+    public static DraftWorld World(Stream zip, ushort landblock, uint? arrival, ushort? home = null, uint? entry = null)
     {
         ArgumentNullException.ThrowIfNull(zip);
         var tables = WorldSqlDump.ReadZip(zip, WorldTables(landblock));
@@ -461,7 +462,7 @@ public static class GroundDraft
             }
         }
 
-        return World(tables, landblock, arrival, home);
+        return World(tables, landblock, arrival, home, entry: entry);
     }
 
     /// <summary>The outdoor cell a point lies in: <c>x/24*8 + y/24 + 1</c> with whole divisions, in the row's landblock; a row that carries a cell of its own (low word set) keeps it. An outdoor landblock_instance row carries 0xLLLL0000.</summary>
@@ -517,7 +518,8 @@ public static class GroundDraft
     /// <param name="arrival">The arrival cell, or null to take the first entry portal's destination.</param>
     /// <param name="home">The landblock of the lifestone to take as the home, or null for the one nearest the entry portal.</param>
     /// <param name="town">M7 maps: false to leave the town half out (the dungeon maps read no town; it reads every lifestone and vendor of the world).</param>
-    internal static DraftWorld World(IReadOnlyDictionary<string, SqlTable> tables, ushort landblock, uint? arrival, ushort? home = null, bool town = true)
+    /// <param name="entry">The placed entry portal to take (its landblock_instance guid), or null for the first placed one.</param>
+    internal static DraftWorld World(IReadOnlyDictionary<string, SqlTable> tables, ushort landblock, uint? arrival, ushort? home = null, bool town = true, uint? entry = null)
     {
         IEnumerable<SqlRow> Rows(string table) => tables.TryGetValue(table, out var t) ? t.View() : [];
         var notes = new List<string>();
@@ -651,7 +653,14 @@ public static class GroundDraft
                 };
             })
             .ToArray();
-        var chosen = arrival is { } want ? entries.FirstOrDefault(e => e.Cell == want) : entries.FirstOrDefault();
+        // Several portal weenies can share a destination, and some are placed nowhere (a summoned portal's): the entry is the named instance's weenie, else the first weenie with a placed instance, else the first.
+        var placedWeenies = Rows("landblock_instance").GroupBy(r => (uint)r.L("weenie_Class_Id")).ToDictionary(g => g.Key, g => g.Select(r => (uint)r.L("guid")).ToHashSet());
+        var candidates = (arrival is { } want ? entries.Where(e => e.Cell == want) : entries).ToArray();
+        var chosen = !town
+            ? candidates.FirstOrDefault() // the maps read no town and no instance outside the landblock
+            : candidates.FirstOrDefault(e => entry is { } named && placedWeenies.TryGetValue(e.Wcid, out var at) && at.Contains(named))
+                ?? candidates.FirstOrDefault(e => placedWeenies.ContainsKey(e.Wcid))
+                ?? candidates.FirstOrDefault();
         if (arrival is null && entries.Length > 1)
         {
             notes.Add($"TODO(ground-draft-arrival): {entries.Length} portals lead into landblock 0x{landblock:X4} ({string.Join(", ", entries.Select(e => $"wcid {e.Wcid} {e.Name} to 0x{e.Cell:X8}"))}); the draft takes the first, wcid {chosen!.Wcid}; name another's arrival cell to draft from it");
@@ -666,7 +675,7 @@ public static class GroundDraft
 
         var arrivalPoint = chosen is null ? null : new DraftArrival(chosen.Wcid, chosen.Origin, chosen.HeadingW, chosen.HeadingZ) { Cell = chosen.Cell };
         var emoteExits = EmoteExits(Rows, slots, names);
-        var townHalf = chosen is null || !town ? null : BuildTown(Rows, chosen, home, types, names, notes);
+        var townHalf = chosen is null || !town ? null : BuildTown(Rows, chosen, home, types, names, notes, entry);
         return new DraftWorld(generators, slots, creatures, exits, arrivalPoint, notes) { Entries = entries, Town = townHalf, EmoteExits = emoteExits, ExitOrigins = exitOrigins };
     }
 
@@ -831,7 +840,7 @@ public static class GroundDraft
     /// The town half: the entry portal's instances (the first is the portal), the lifestones nearest it (outdoor rows only: an indoor row's landblock is a dungeon's or a building's, so its world distance means nothing;
     /// or, when <paramref name="home"/> names a landblock, that landblock's lifestones) and the vendors near the nearest lifestone, each with what it buys, what it sells and the prices at its own multiplier.
     /// </summary>
-    private static DraftTown BuildTown(Func<string, IEnumerable<SqlRow>> rows, DraftEntry entry, ushort? home, IReadOnlyDictionary<uint, long> types, IReadOnlyDictionary<uint, string> names, List<string> notes)
+    private static DraftTown BuildTown(Func<string, IEnumerable<SqlRow>> rows, DraftEntry entry, ushort? home, IReadOnlyDictionary<uint, long> types, IReadOnlyDictionary<uint, string> names, List<string> notes, uint? entryGuid = null)
     {
         var all = rows("landblock_instance").ToArray();
         DraftPlace PlaceOf(SqlRow r)
@@ -847,7 +856,7 @@ public static class GroundDraft
             return Math.Sqrt(((ax - bx) * (ax - bx)) + ((ay - by) * (ay - by)));
         }
 
-        var portals = all.Where(r => (uint)r.L("weenie_Class_Id") == entry.Wcid).OrderBy(r => r.L("guid")).Select(PlaceOf).ToArray();
+        var portals = all.Where(r => (uint)r.L("weenie_Class_Id") == entry.Wcid).OrderBy(r => (uint)r.L("guid") == entryGuid ? 0 : 1).ThenBy(r => r.L("guid")).Select(PlaceOf).ToArray();
         if (portals.Length == 0)
         {
             notes.Add($"TODO(ground-draft-portal): the entry portal wcid {entry.Wcid} has no landblock_instance row; the town half is empty");

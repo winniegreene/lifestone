@@ -18,8 +18,8 @@ public sealed partial class AutopilotScenario
     private HuntLease? _plainLease; // the lease last seen in the holder: its end is read after the runner clears it
     private QuestReason _questReason; // why the running errand's quest runs, as StartErrand's caller said
 
-    private static QuestReason LadderReason(Quest quest) =>
-        quest.Ladder is { } band ? new QuestReason(QuestPurpose.Ladder, BandFrom: band.FromLevel, BandBefore: band.BeforeLevel) : new QuestReason(QuestPurpose.Ladder);
+    private static QuestReason LadderReason(Quest quest, bool early = false) =>
+        quest.Ladder is { } band ? new QuestReason(QuestPurpose.Ladder, BandFrom: band.FromLevel, BandBefore: band.BeforeLevel, Early: early) : new QuestReason(QuestPurpose.Ladder);
 
     /// <summary>The run's story, in a player's words. The host hands each scenario it installs the one story it keeps, so the story outlives a rebuild.</summary>
     public AutopilotStory Story
@@ -47,6 +47,7 @@ public sealed partial class AutopilotScenario
         var spec = state is AutopilotState.KnownState or AutopilotState.Stopped ? null : _spec;
         // The trip and the direction by the specs the scenario made (the forced flag BeginRun read): no argument is read again here.
         var tripArgument = ReferenceEquals(spec, ErrandRoomTripSpec) ? JourneyPlans.TripErrandRoom
+            : ReferenceEquals(spec, ErrandStockTripSpec) ? JourneyPlans.TripErrandStock
             : ReferenceEquals(spec, TopUpTripSpec) ? JourneyPlans.TripTopUp
             : spec?.Kind == StationKinds.Logistics && _tripForced ? JourneyPlans.TripForced
             : null;
@@ -81,7 +82,9 @@ public sealed partial class AutopilotScenario
             villa,
             villa is not null && _villaOrder is not null,
             villa is not null && _storageOrder?.Storage is { } storage ? new PlainStorage(storage.Discard, storage.Guids.Count) : null,
-            spec?.Kind == StationKinds.Quest && _run is QuestRun { HoldNow: { } hold } ? hold : null);
+            spec?.Kind == StationKinds.Quest && _run is QuestRun { HoldNow: { } hold } ? hold : null,
+            _urgentRecall && _urgentNoLull,
+            ReferenceEquals(spec, ErrandStockTripSpec) ? _errandStockPlain : null);
         var plain = AutopilotPlain.Describe(facts);
         if (ReferenceEquals(plain.Why, AutopilotPlain.NotExplained))
         {

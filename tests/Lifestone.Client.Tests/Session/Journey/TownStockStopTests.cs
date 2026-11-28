@@ -186,9 +186,9 @@ public sealed partial class TownStockStopTests
     }
 
     [Fact]
-    public void With_the_trip_line_of_Gold_Scarabs_in_the_pack_no_stop_is_made_at_Uziz_M6_14_goldscarab()
+    public void With_the_keep_of_Gold_Scarabs_in_the_pack_no_stop_is_made_at_Uziz_M6_14_goldscarab()
     {
-        var t = UzizRig(coins: 400_000, levelV: true, gold: 40);
+        var t = UzizRig(coins: 400_000, levelV: true, gold: 100);
         var context = t.Context(Burrow);
 
         var (run, status) = t.RunStation(new RungChangeStation(), context);
@@ -197,8 +197,25 @@ public sealed partial class TownStockStopTests
         Assert.Equal(0x01D4u, t.Landblock);
         Assert.DoesNotContain(Use("network-to-uziz"), t.Events);
         Assert.Contains(Use("network-to-dryreach"), t.Events); // the healer's stop is its own: made as before
-        Assert.Empty(t.Lines("town_stock: no Gold Scarab")); // a line that holds its trip line says nothing
+        Assert.Empty(t.Lines("town_stock: no Gold Scarab")); // a line that holds its keep says nothing
         Assert.Empty(t.Lines("town=Uziz"));
+    }
+
+    [Fact]
+    public void With_Gold_Scarabs_over_their_trip_line_and_under_their_keep_the_stop_at_Uziz_tops_them_up_and_the_way_out_goes_on()
+    {
+        // The scarab stock (ScarabStock, docs/autopilot-rules.md its line Fifty of every scarab): a scarab her book burns is topped up at every stop on the way out, not only under its trip line.
+        var t = UzizRig(coins: 400_000, levelV: true, gold: 40);
+        var context = t.Context(Burrow);
+
+        var (run, status) = t.RunStation(new RungChangeStation(), context);
+
+        Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields());
+        Assert.Equal(0x01D4u, t.Landblock); // this rig holds no Sammam: the shop fails by name and the way out goes on
+        Assert.Contains(Use("network-to-uziz"), t.Events);
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: check before: in town-network", StringComparison.Ordinal)
+            && l.Contains("40 Gold Scarab held, under the keep 100: buys 60 of the 60 to the keep 100 at Archmage Sammam al-Ashiz in Uziz, 46500 pyreals at 775 each", StringComparison.Ordinal));
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("town_stock: town=Uziz vendor=1824 wares=687 asked=60 bought=0", StringComparison.Ordinal));
     }
 
     [Fact]

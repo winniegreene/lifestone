@@ -289,6 +289,25 @@ public class VendorCounterHost
     private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 }
 
+/// <summary>The answer of one sale at the counter (<see cref="VendorCounter.Sell"/>).</summary>
+public sealed class VendorSaleResult
+{
+    /// <summary>True when the server confirmed it and the item left her.</summary>
+    public bool Sold { get; set; }
+
+    /// <summary>The coin she held before the sale.</summary>
+    public long CoinBefore { get; set; }
+
+    /// <summary>The pyreals paid: the server's figure, else the coin's rise.</summary>
+    public long Payout { get; set; }
+
+    /// <summary>The outcome's detail, for the refusal's kind, or null.</summary>
+    public string? Kind { get; set; }
+
+    /// <summary>The outcome in one phrase, for the log.</summary>
+    public string Detail { get; set; } = "not sent";
+}
+
 /// <summary>
 /// M6 item 16, slice E5b (docs/automation-engine.md section 2.5; m6-plan.md D139): the vendor counter, the one buy for every caller. A buy from a vendor was written once a caller (the town trip, the quest step, the buy-trip, the
 /// lockpick buy), and only the town trip's changed a trade note when the coin was short. This is the town trip's buy, as one coroutine a caller yields from; the caller keeps what is its own: meeting the vendor, opening the
@@ -675,20 +694,44 @@ public static class VendorCounter
             host.NoteSplit(held.Note, one, held.Guid, size);
         }
 
-        var before = Coins(session);
-        var sell = session.Actions.Sell(request.Vendor, [one], ActionSource.Automation);
-        yield return sell;
-        foreach (var h in host.Until(() => Coins(session) > before, NoteSeconds)) { yield return h; }
+        var sale = new VendorSaleResult();
+        foreach (var h in Sell(session, request.Vendor, one, host, sale)) { yield return h; }
 
-        if (sell.Outcome is not { Kind: ActionOutcomeKind.Confirmed } || session.State.Self.Inventory.Contains(one))
+        if (!sale.Sold)
         {
-            host.NoteRefused(ResupplyRun.Kind(sell.Outcome?.Detail, "other"), Text($"the trade note {held.Note.Name} at {request.VendorName}: {ScriptLeg.Describe(sell)}"));
+            host.NoteRefused(ResupplyRun.Kind(sale.Kind, "other"), Text($"the trade note {held.Note.Name} at {request.VendorName}: {sale.Detail}"));
             done(false);
             yield break;
         }
 
-        host.NoteChanged(held.Note, request.VendorName, sell.Result?.Actual ?? (Coins(session) - before), before, Coins(session));
+        host.NoteChanged(held.Note, request.VendorName, sale.Payout, sale.CoinBefore, Coins(session));
         done(true);
+    }
+
+    /// <summary>
+    /// Sells one held item at the open vendor <paramref name="vendor"/>, the counter's one sale (the note's change, and the empty Sack the side column's swap parts with). The act is one <see cref="IActionApi.Sell"/>; the
+    /// check after waits for the payout's coin (<see cref="NoteSeconds"/>) and reads the item gone. ACE refuses a container that is not empty (<c>Player_Commerce.cs</c> 285-290 @95ef426d) and a payout with no free slot
+    /// for its coin (176-191); the caller checks those before. A refusal is not retried.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="vendor">The open vendor's id.</param>
+    /// <param name="item">The item.</param>
+    /// <param name="host">The caller's waits.</param>
+    /// <param name="result">Filled as the sale goes.</param>
+    public static IEnumerable<ActionHandle?> Sell(IGameSessionView session, uint vendor, uint item, VendorCounterHost host, VendorSaleResult result)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(result);
+        result.CoinBefore = Coins(session);
+        var sell = session.Actions.Sell(vendor, [item], ActionSource.Automation);
+        yield return sell;
+        foreach (var h in host.Until(() => Coins(session) > result.CoinBefore, NoteSeconds)) { yield return h; }
+
+        result.Sold = sell.Outcome is { Kind: ActionOutcomeKind.Confirmed } && !session.State.Self.Inventory.Contains(item);
+        result.Kind = sell.Outcome?.Detail;
+        result.Detail = ScriptLeg.Describe(sell);
+        result.Payout = sell.Result?.Actual ?? Math.Max(0, Coins(session) - result.CoinBefore);
     }
 
     /// <summary>The guids of the items of that weenie class in <paramref name="container"/> (0: the main pack, the stations' read; else a side pack), in its order.</summary>

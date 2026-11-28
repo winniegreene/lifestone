@@ -78,6 +78,12 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
     /// <summary>Her maximum health (ACE's, buffs in), or null when the numbers do not say.</summary>
     public double? MaxHealth { get; init; }
 
+    /// <summary>Her run speed in metres a second, from her Run skill as the client runs her (<see cref="Lifestone.Data.Motion.MotionInterpreter.RunAnimSpeed"/> times her run rate), or null when the numbers do not say. A tour's walks are timed by it.</summary>
+    public double? RunMetresPerSecond { get; init; }
+
+    /// <summary>What a kill costs her beyond its casting and its recovery (<see cref="SpotPace"/>); nothing unless the caller sets it.</summary>
+    public SpotPace Pace { get; init; } = SpotPace.None;
+
     /// <summary>The simulator's death chance for mixed packs she was judged against (<c>fight-sim packs</c>), by <see cref="SpotRanking.PackKey"/>; empty when none was read.</summary>
     public IReadOnlyDictionary<string, double> PackDeaths { get; init; } = new Dictionary<string, double>(StringComparer.Ordinal);
 
@@ -130,9 +136,13 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
         float? flight = root.TryGetProperty("run_skill", out var run) && root.TryGetProperty("jump_skill", out var jump)
             ? JumpReach.FlightMetres(new OfflinePlayerWeenie(run.GetInt32(), jump.GetInt32()))
             : null;
+        double? runSpeed = root.TryGetProperty("run_skill", out var runSkill) && new OfflinePlayerWeenie(runSkill.GetInt32()).TryGetRunRate(out var rate)
+            ? Lifestone.Data.Motion.MotionInterpreter.RunAnimSpeed * rate
+            : null;
         return new SpotHer(root.GetProperty("character").GetString() ?? "(no name)", root.GetProperty("level").GetInt32(), root.GetProperty("source").GetString() ?? string.Empty, root.GetProperty("death_bar").GetDouble(), kills)
         {
             JumpFlightMetres = flight,
+            RunMetresPerSecond = runSpeed,
             MaxHealth = root.TryGetProperty("max_health", out var health) && health.ValueKind == JsonValueKind.Number ? health.GetDouble() : null,
             Quests = root.TryGetProperty("quests", out var quests) && quests.ValueKind == JsonValueKind.Array
                 ? quests.EnumerateArray().Select(q => q.GetString()).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase)
@@ -176,7 +186,7 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
 /// </list>
 /// The best of each room is ranked, by experience an hour, then fewer noticing her where she stands, the narrowest way into the room, then the shorter walk from the arrival.
 /// </summary>
-public static class SpotRanking
+public static partial class SpotRanking
 {
     /// <summary>The seconds in an hour.</summary>
     private const double Hour = 3600;
@@ -221,7 +231,11 @@ public static class SpotRanking
     {
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(her);
-        var context = new Context(map, her, asked);
+        return Rank(map, her, most, new Context(map, her, asked));
+    }
+
+    private static DungeonMap Rank(DungeonMap map, SpotHer her, int most, Context context)
+    {
         var best = map.Candidates
             .Select(c => (C: c, Spot: context.Score(c)))
             .Where(s => s.Spot.XpPerHour > 0)
@@ -244,6 +258,9 @@ public static class SpotRanking
     /// <param name="candidate">One of its candidates.</param>
     internal static MapSpot Score(DungeonMap map, SpotHer her, MapCandidate candidate) => new Context(map, her, null).Score(candidate);
 
+    /// <summary>The same score, with the slots in a clear line whose shot is left out because a pack it brings is one she is not judged to survive, or has more mixes than are judged (<c>TODO(maps-burst-mixes)</c>), added to <paramref name="unsafeShots"/>.</summary>
+    internal static MapSpot Score(DungeonMap map, SpotHer her, MapCandidate candidate, ICollection<int> unsafeShots) => new Context(map, her, null).Score(candidate, unsafeShots);
+
     /// <summary>The most of each kind she survives at once: the largest count from one to six whose death chance is at or under the bar, 0 when even one is not.</summary>
     /// <param name="kill">Her numbers against the kind.</param>
     /// <param name="bar">The bar.</param>
@@ -264,6 +281,15 @@ public static class SpotRanking
         }
 
         return most;
+    }
+
+    /// <summary>Whether the fight shoots a kind: one ACE lets be attacked, that she can kill, and that she wins against alone within the bar (a generated ground's target rule, docs/session.md section 217.1).</summary>
+    /// <param name="kill">Her numbers against the kind.</param>
+    /// <param name="bar">The bar.</param>
+    public static bool IsTarget(SpotKill kill, double bar)
+    {
+        ArgumentNullException.ThrowIfNull(kill);
+        return kill.Attackable && kill.SecondsPerKill is not null && MostAtOnce(kill, bar) >= 1;
     }
 
     /// <summary>Whether she survives a pack of these kinds at once (the rules above).</summary>
@@ -351,13 +377,14 @@ public static class SpotRanking
     }
 
     /// <summary>One map's ranking: its slots, generators, the rooms' sight and her numbers.</summary>
-    private sealed class Context(DungeonMap map, SpotHer her, ICollection<string>? asked)
+    private sealed partial class Context(DungeonMap map, SpotHer her, ICollection<string>? asked)
     {
         private readonly Dictionary<int, MapSlot> _slots = map.Slots.DistinctBy(s => s.Id).ToDictionary(s => s.Id);
         private readonly Dictionary<uint, MapGenerator> _generators = map.Generators.DistinctBy(g => g.Guid).ToDictionary(g => g.Guid);
         private readonly Dictionary<uint, HashSet<uint>> _visible = map.Rooms.DistinctBy(r => r.Cell).ToDictionary(r => r.Cell, r => r.Visible.ToHashSet());
         private readonly Dictionary<uint, double> _weights = map.Slots.Where(s => s.Random).GroupBy(s => s.Generator).ToDictionary(g => g.Key, g => g.Sum(s => s.Probability!.Value));
         private readonly Dictionary<(uint Room, string Wakes), bool> _safe = [];
+        private readonly Dictionary<int, Stand> _stands = [];
         private Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)>? _walk;
         private string? _arrivalWhy;
 
@@ -534,9 +561,18 @@ public static class SpotRanking
             return PackTick.Bursts(pack, target, tick, Seconds, s => _slots[s].Wcid, Figures, (a, b) => a.CompareTo(b), out how);
         }
 
-        public MapSpot Score(MapCandidate c)
+        /// <summary>
+        /// What she meets standing at a candidate: why it scores nothing (<see cref="Stand.Why"/>), or the slots she kills from it, each with how often it comes back and her time a kill, before the generators' caps
+        /// (<see cref="Cap"/>) and before her hour is filled. Judged once a candidate.
+        /// </summary>
+        private Stand StandAt(MapCandidate c)
         {
-            MapSpot Nothing(bool survives, string why) => new(0, c.Id, c.Cell, c.Point, [], c.Wakes, survives, 0, why);
+            if (_stands.TryGetValue(c.Id, out var known))
+            {
+                return known;
+            }
+
+            Stand Nothing(bool survives, string why, IReadOnlyList<int>? unsafeShots = null) => _stands[c.Id] = new Stand(c, why, survives, [], unsafeShots ?? [], 0, -1f);
 
             // Every pack the spot asks about is judged before the spot is (so one pass names every pack the simulator must fight): her walk in's (Walk), where she stands, then each hit's below.
             var walk = Walk();
@@ -557,6 +593,7 @@ public static class SpotRanking
             }
 
             var hits = new List<Hit>();
+            var unsafeShots = new List<int>();
             var worst = standing.Count;
             foreach (var line in c.Lines.Where(l => l.Clear))
             {
@@ -572,8 +609,10 @@ public static class SpotRanking
                 Interlocked.Increment(ref _bursts[(int)how]);
                 if (how == BurstMixes.Cut)
                 {
+                    unsafeShots.Add(slot.Id);
                     continue; // TODO(maps-burst-mixes): more mixes can come back at once than PackTick.MostMixes, even of those no swap makes harder; not judged, so the slot is not hit (the spots verb prints the count)
                 }
+
                 // Every mix that can be on her at once is judged, and in a pass that collects the packs to fight every one is judged, so that pass asks the simulator for every mix it lacks. The slot is hit only when she survives
                 // them all.
                 string? burstWhy = null;
@@ -589,31 +628,53 @@ public static class SpotRanking
 
                 if (burstWhy is not null)
                 {
+                    unsafeShots.Add(slot.Id);
                     continue;
                 }
 
                 worst = Math.Max(worst, bursts[0].Count);
                 var seconds = spk + (kill.BoltMetresPerSecond is { } speed and > 0 ? line.Metres / speed : 0);
-                hits.Add(new Hit(slot, Hour / Returns(tick, seconds + (kill.DeathAnimSeconds ?? 0) + delay), seconds + rest, kill.Xp));
+                hits.Add(new Hit(slot, Hour / Returns(tick, seconds + (kill.DeathAnimSeconds ?? 0) + delay), seconds + rest + her.Pace.StandSecondsPerKill, kill.Xp));
             }
 
             if (walkWhy is not null)
             {
-                return Nothing(unreachedSurvives, walkWhy);
+                return Nothing(unreachedSurvives, walkWhy, unsafeShots);
             }
 
             if (standWhy is not null)
             {
-                return Nothing(false, $"unsafe where she stands: {standWhy}");
+                return Nothing(false, $"unsafe where she stands: {standWhy}", unsafeShots);
             }
 
-            Cap(hits);
-            if (hits.Count == 0)
+            // The fight shoots whatever target is in a clear line, so one shot that brings a pack she is not judged to survive makes the place unsafe to fight from. A kind she does not win against alone is no target: the
+            // fight leaves it be (a ground's avoid role).
+            var risky = unsafeShots.Select(id => _slots[id]).Where(s => IsTarget(her.Kills[s.Wcid], her.DeathBar)).ToArray();
+            if (risky.Length > 0)
             {
-                return Nothing(true, "no slot she can kill and survive is in a clear line");
+                var kinds = string.Join(", ", risky.GroupBy(s => s.Name, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
+                return Nothing(false, $"unsafe to fight from: a bolt at {risky.Length} of the {c.Lines.Count(l => l.Clear)} creatures in a clear line brings a pack she is not judged to survive ({kinds}), and the fight shoots what is in line", unsafeShots);
             }
 
-            // Her hour: the kills that pay most a second of her time (casting and resting) first, the last one in part.
+            return _stands[c.Id] = new Stand(c, hits.Count == 0 ? "no slot she can kill and survive is in a clear line" : null, true, hits, unsafeShots, worst, walked);
+        }
+
+        public MapSpot Score(MapCandidate c, ICollection<int>? unsafeShots = null)
+        {
+            var stand = StandAt(c);
+            foreach (var shot in stand.UnsafeShots)
+            {
+                unsafeShots?.Add(shot);
+            }
+
+            if (stand.Why is { } why)
+            {
+                return new MapSpot(0, c.Id, c.Cell, c.Point, [], c.Wakes, stand.Survives, 0, why);
+            }
+
+            // Her hour: the kills that pay most a second of her time (casting, resting and what lies between two kills) first, the last one in part.
+            var hits = stand.Hits.Select(h => new Hit(h.Slot, h.KillsPerHour, h.Busy, h.Xp)).ToList();
+            Cap(hits);
             var left = Hour;
             var xpPerHour = 0.0;
             var used = new List<Hit>();
@@ -631,9 +692,10 @@ public static class SpotRanking
             }
 
             var dropped = hits.Count - used.Count;
+            var walked = stand.Walked;
             var kinds = string.Join(", ", used.GroupBy(h => h.Slot.Name, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
             var reason = string.Create(CultureInfo.InvariantCulture,
-                $"hits {used.Count} slots ({kinds}){(dropped > 0 ? $"; {dropped} more in line pay too little a second" : string.Empty)}; {c.Wakes.Count} notice her here; the largest pack she meets is {worst}, which she survives; {xpPerHour:N0} XP an hour, her time {100 * (Hour - left) / Hour:0}% busy; {walked:0} m from the arrival{(c.FromArrival >= 0 && walked > c.FromArrival + 1f ? $" ({walked - c.FromArrival:0} m more than the shortest, round packs she does not survive)" : string.Empty)}");
+                $"hits {used.Count} slots ({kinds}){(dropped > 0 ? $"; {dropped} more in line pay too little a second" : string.Empty)}; {c.Wakes.Count} notice her here; the largest pack she meets is {stand.Worst}, which she survives; {xpPerHour:N0} XP an hour, her time {100 * (Hour - left) / Hour:0}% busy; {walked:0} m from the arrival{(c.FromArrival >= 0 && walked > c.FromArrival + 1f ? $" ({walked - c.FromArrival:0} m more than the shortest, round packs she does not survive)" : string.Empty)}");
             return new MapSpot(0, c.Id, c.Cell, c.Point, [.. used.Select(h => h.Slot.Id)], c.Wakes, Survives: true, Math.Round(xpPerHour), reason, RouteTo(c.Cell), walked);
         }
 
@@ -670,7 +732,17 @@ public static class SpotRanking
         }
     }
 
-    /// <summary>One slot she would kill from a spot: how often it comes back, her time a kill (casting and resting) and its experience.</summary>
+    /// <summary>One candidate as she meets it (<c>Context.StandAt</c>): why it scores nothing, or the slots she kills from it.</summary>
+    /// <param name="C">The candidate.</param>
+    /// <param name="Why">Why the place scores nothing, or null when it has hits.</param>
+    /// <param name="Survives">False when a pack she is not judged to survive is the reason.</param>
+    /// <param name="Hits">The slots she kills from it, before the generators' caps and her hour.</param>
+    /// <param name="UnsafeShots">The slots in a clear line whose shot brings a pack she is not judged to survive, or more mixes than are judged.</param>
+    /// <param name="Worst">The largest pack she meets there.</param>
+    /// <param name="Walked">The metres of her walk in, or -1 when none reaches it.</param>
+    private sealed record Stand(MapCandidate C, string? Why, bool Survives, IReadOnlyList<Hit> Hits, IReadOnlyList<int> UnsafeShots, int Worst, float Walked);
+
+    /// <summary>One slot she would kill from a spot: how often it comes back, her time a kill (casting, resting and <see cref="SpotPace.StandSecondsPerKill"/>) and its experience.</summary>
     private sealed class Hit(MapSlot slot, double killsPerHour, double busy, double xp)
     {
         public MapSlot Slot { get; } = slot;

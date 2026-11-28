@@ -106,6 +106,11 @@ public sealed partial class AutopilotScenario
             _story.Add(_clock, AutopilotPlain.TryingAgain(CrossingPlain(ground)));
         }
 
+        if (_session is { } session)
+        {
+            PackNewsWatch(session.State);
+        }
+
         foreach (var ware in _context.Facts.TownStockSetAsideNews())
         {
             _story.Add(_clock, AutopilotPlain.SetAsideFor(WarePlain(ware), ware.Minutes));
@@ -209,6 +214,16 @@ public sealed partial class AutopilotScenario
         if (string.Equals(key, RollSpendKey, StringComparison.Ordinal))
         {
             return "the training for the Atlan wand";
+        }
+
+        if (string.Equals(key, LevelUpSpendKey, StringComparison.Ordinal))
+        {
+            return "the training at her level-up";
+        }
+
+        if (string.Equals(key, FocusReplaceKey, StringComparison.Ordinal))
+        {
+            return "the replacement of her lost focus";
         }
 
         if (WritFacts.Caves.Any(c => c.QuestKey == key))

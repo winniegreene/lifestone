@@ -14,7 +14,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// <summary>
 /// The errand order's arms (docs/instructions.md section 3, "Compiled errands"; checklist item B23), over the scripted ACE with the compiled quest's station, the row halves and the compiler scripted (the real ones are proved in
 /// <c>ErrandKindsTests</c> and <c>ErrandCompilerTests</c>). Proved: at the home known state the order is taken, compiled and run from home, its plan and step map kept; asked in a fight it is taken at the lull, goes home and is taken
-/// there; it ends <c>errand-done:&lt;key&gt;</c> only when every item's result is done, else <c>failed:errand:&lt;key&gt;:&lt;the first failed item's token&gt;</c>, a passed station with an unproved item included; a death and a sale's
+/// there (an equip-only errand runs where she stands instead); it ends <c>errand-done:&lt;key&gt;</c> only when every item's result is done, else <c>failed:errand:&lt;key&gt;:&lt;the first failed item's token&gt;</c>, a passed station with an unproved item included; a death and a sale's
 /// drop leave no results; the running step is shown in the order's detail. The quest order's gate is the order's warning (owner ruling 5): the order is taken and its warning names the shut gate's lines. Every wcid and count is the
 /// test's own record.
 /// </summary>
@@ -128,6 +128,27 @@ public sealed class OrderErrandArmTests(ITestOutputHelper output)
         Assert.Equal((ScenarioOrderState.Done, "errand-done:" + Key, "known-state"), (order.State, order.Outcome, order.TakenAt));
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot order: o-1 errand {Key} (1 item(s)): at the lull away from home: the way home first", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("no-arm", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_equip_order_asked_in_a_fight_is_run_where_she_stands_at_its_lull_and_never_goes_home()
+    {
+        var (w, autopilot, _, _) = Den((spec, _) => Ends(spec, ok: true, "steps=1/1 done=yes xp=+0 reward_line=0 timer=none ok=yes fail=none"));
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && w.Factory.Fights.Count > 0, 20000);
+        var fights = w.Factory.Fights.Count;
+        var order = Errand(Wear2);
+        Assert.Null(autopilot.AskOrder(order));
+
+        w.Run(autopilot, a => order.Ended || a.StopName is not null, 40000);
+
+        Assert.Equal(AutopilotScenario.OrderStop, w.Factory.Fights[fights - 1].StopReason); // the lull's arm stopped the fight by name
+        Assert.False(order.WentHome);
+        Assert.Equal((ScenarioOrderState.Done, "errand-done:" + Key, "known-state"), (order.State, order.Outcome, order.TakenAt));
+        var spec = Assert.Single(w.Factory.Made, s => s.Kind == StationKinds.Quest && s.Arguments[JourneyPlans.QuestArgument] == Key);
+        Assert.Equal(JourneyPlans.FromGround, spec.Arguments[JourneyPlans.FromArgument]);
+        Assert.DoesNotContain(w.Lines, l => l.Contains("the way home first", StringComparison.Ordinal));
+        w.Run(autopilot, a => w.Factory.Fights.Count > fights || a.StopName is not null, 20000);
+        Assert.True(w.Factory.Fights.Count > fights); // back to the fight from where she stands
     }
 
     [Fact]

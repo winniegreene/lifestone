@@ -459,6 +459,7 @@ public sealed class RoomGraph
         var queue = new PriorityQueue<int, float>();
         queue.Enqueue(0, 0f);
         var pairs = new Dictionary<(uint Cell, int Portal), IReadOnlyList<(CellFrame? Approach, CellFrame Push)>>();
+        var beside = new Dictionary<(uint Cell, int Portal, Vector3 From), List<(CellFrame? Approach, CellFrame Push)>>();
         while (queue.TryDequeue(out var index, out _))
         {
             var node = nodes[index];
@@ -495,12 +496,20 @@ public sealed class RoomGraph
                 if (!pairs.TryGetValue((cell.Id, i), out var crossings))
                 {
                     crossings = _planner.DoorwayPairs(cell, portal);
-                    if (RefusesAny && crossings.All(p => Refused(p.Approach?.Origin ?? p.Push.Origin, p.Push.Origin)))
+                    pairs[(cell.Id, i)] = crossings;
+                }
+
+                // A crossing with no approach is walked straight from the node's point to its push, so that step is the one a wall may refuse (the walk back up the Stone Cathedral's corridor 0x01540109 into the bowl
+                // 0x0154010A passes the Drudge Prowler standing in it, though the push itself lies clear of him).
+                if (RefusesAny && crossings.All(p => Refused(p.Approach?.Origin ?? node.Point, p.Push.Origin)))
+                {
+                    if (!beside.TryGetValue((cell.Id, i, node.Point), out var more))
                     {
-                        crossings = [.. crossings, .. Beside(cell, portal)];
+                        more = Beside(cell, portal, node.Point);
+                        beside[(cell.Id, i, node.Point)] = more;
                     }
 
-                    pairs[(cell.Id, i)] = crossings;
+                    crossings = [.. crossings, .. more];
                 }
 
                 for (var c = 0; c < crossings.Count; c++)
@@ -1078,11 +1087,6 @@ public sealed class RoomGraph
     }
 
     /// <summary>
-    /// The hub walk (2026-11-18): the crossings of a wide doorway beside a kept portal's disc or a plate's wall that covers its centre, the nearest to the centre either side along its <see cref="CellRoutePlanner.CrossingSpan"/> whose step through
-    /// the opening the list does not refuse (<see cref="CellRoutePlanner.CrossingStepMetres"/> apart). The search crossed only through the centre, and with the centre refused it went the long way round: the Facility Hub's walk to the Tusker
-    /// Quarters' front, whose portal's reach covers the middle of the 10 m opening into the front's room, went through the room beside it and back, a U of corners in 10 m. Empty when the doorway has no span or no crossing clears.
-    /// </summary>
-    /// <summary>
     /// The crossing of a walkable <paramref name="portal"/> of <paramref name="cell"/> the plan walks first (<see cref="Plan(uint, Vector3, uint, Vector3, uint)"/>'s own choice): the doorway's first pair
     /// (<see cref="CellRoutePlanner.DoorwayPairs"/>); with the graph's plates or keep-offs, the first of its pairs and then of the pairs beside them (<see cref="Beside"/>) that no wall meets, or null when every one does.
     /// </summary>
@@ -1106,11 +1110,38 @@ public sealed class RoomGraph
         return beside.Count > 0 ? beside[0] : null;
     }
 
-    private List<(CellFrame? Approach, CellFrame Push)> Beside(EnvCellData cell, CellPortalData portal)
+    /// <summary>The furthest along its edge from the middle a floor crossing's pair is moved beside a wall (<see cref="Beside"/>), in metres: past a dungeon corridor's width. Not retail: Lifestone's own.</summary>
+    private const float FloorBesideMaxMetres = 10f;
+
+    /// <summary>
+    /// The hub walk (2026-11-18): the crossings of a wide doorway beside a kept portal's disc or a plate's wall that covers its centre, the nearest to the centre either side along its <see cref="CellRoutePlanner.CrossingSpan"/> whose step through
+    /// the opening the list does not refuse (<see cref="CellRoutePlanner.CrossingStepMetres"/> apart). The search crossed only through the centre, and with the centre refused it went the long way round: the Facility Hub's walk to the Tusker
+    /// Quarters' front, whose portal's reach covers the middle of the 10 m opening into the front's room, went through the room beside it and back, a U of corners in 10 m. A floor crossing (no span: one shared edge of two floor polygons) is moved along its edge
+    /// instead (<see cref="CellRoutePlanner.FloorPairAtOffset"/>). A crossing with no approach is judged by its step from <c>from</c>, the walk's point in the room, when one is given. Empty when no crossing clears.
+    /// </summary>
+    private List<(CellFrame? Approach, CellFrame Push)> Beside(EnvCellData cell, CellPortalData portal, Vector3? from = null)
     {
         var found = new List<(CellFrame? Approach, CellFrame Push)>();
         if (_planner.CrossingSpan(cell, portal) is not { } span)
         {
+            // A floor crossing: its pair moved along the edge, either side, while the moved pair stands (CellRoutePlanner.FloorPairAtOffset).
+            foreach (var side in (ReadOnlySpan<float>)[1f, -1f])
+            {
+                for (var offset = CellRoutePlanner.CrossingStepMetres; offset <= FloorBesideMaxMetres; offset += CellRoutePlanner.CrossingStepMetres)
+                {
+                    if (_planner.FloorPairAtOffset(cell, portal, side * offset) is not { } pair)
+                    {
+                        break; // the floor ends this side
+                    }
+
+                    if (!Refused(pair.Approach?.Origin ?? from ?? pair.Push.Origin, pair.Push.Origin))
+                    {
+                        found.Add(pair);
+                        break;
+                    }
+                }
+            }
+
             return found;
         }
 
@@ -1119,7 +1150,7 @@ public sealed class RoomGraph
             for (var offset = CellRoutePlanner.CrossingStepMetres; offset <= limit; offset += CellRoutePlanner.CrossingStepMetres)
             {
                 var pair = _planner.PairAtOffset(cell, portal, side * offset);
-                if (!Refused(pair.Approach?.Origin ?? pair.Push.Origin, pair.Push.Origin))
+                if (!Refused(pair.Approach?.Origin ?? from ?? pair.Push.Origin, pair.Push.Origin))
                 {
                     found.Add(pair);
                     break;

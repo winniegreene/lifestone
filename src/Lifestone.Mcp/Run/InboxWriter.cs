@@ -36,6 +36,9 @@ public sealed class InboxWriter
     /// <summary>The <c>exit</c> order (the owner's role only): she logs off and the game closes, as the desk's <c>leave</c> does.</summary>
     public const string Exit = SteerKinds.Exit;
 
+    /// <summary>The steer probe that draws her figure for the gear page's doll (docs/gear-page.md, "The doll"), sent under the writer lock as the owner's.</summary>
+    public const string DollRender = SteerKinds.DollRender;
+
     /// <summary>
     /// <c>TODO(m7-mcp-take-by)</c>: an order's take-by (its envelope's <c>expires_s</c>): the desk must take the file within it, or it ends <c>expired</c>. An
     /// instruction item's own life is its <c>life_s</c> (<see cref="InstructionLimits.DefaultItemLife"/>), not this. It is the probes' take-by,
@@ -73,7 +76,7 @@ public sealed class InboxWriter
     }
 
     /// <summary>The kinds this writer sends.</summary>
-    public static IReadOnlyList<string> Kinds { get; } = [Instruct, QueueEdit, Policy, Exit];
+    public static IReadOnlyList<string> Kinds { get; } = [Instruct, QueueEdit, Policy, Exit, DollRender];
 
     /// <summary>
     /// Writes one order to the inbox. Refused, in this order: a kind it does not send (<c>not-an-act</c>), another server holding the writer lock

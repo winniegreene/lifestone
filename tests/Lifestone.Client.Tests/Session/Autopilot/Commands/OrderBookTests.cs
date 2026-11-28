@@ -197,15 +197,36 @@ public sealed class OrderBookTests
     }
 
     [Theory]
-    [InlineData("""{"pins":[{"guid":"0x80000101","by":["o1","chat-2"],"utc":"2026-11-22T14:00:00.000Z"}]}""", "o1,chat-2")]
-    [InlineData("""{"pins":[{"guid":"0x80000101","by":"o1","utc":"2026-11-22T14:00:00.000Z"}]}""", "o1")] // one claimant written as a single id: it still reads
-    public void A_pins_claimants_read_from_a_list_or_a_single_id(string policy, string claimants)
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":["o1","chat-2"],"utc":"2026-11-22T14:00:00.000Z"}]}""", "o1 (forever), chat-2 (forever)")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":"o1","utc":"2026-11-22T14:00:00.000Z"}]}""", "o1 (forever)")] // one claimant written as a single id: it still reads
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[{"id":"o1","until":{"level":60}},"chat-2"],"utc":"2026-11-22T14:00:00.000Z"}]}""", "o1 (until level 60), chat-2 (forever)")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[{"id":"o1","until":{"utc":"2026-11-22T20:00:00.000Z"}}],"utc":"2026-11-22T14:00:00.000Z"}]}""", "o1 (until 2026-11-22T20:00:00Z)")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[{"id":"o1"},{"id":"o2","until":null}],"utc":"2026-11-22T14:00:00.000Z"}]}""", "o1 (forever), o2 (forever)")] // an object with no until is forever
+    public void A_pins_claimants_read_from_a_list_or_a_single_id_each_bare_or_with_its_lifetime(string policy, string claimants)
     {
         var text = Book().ToJson().Replace("\"items\":", "\"policy\":" + policy + ",\"items\":", StringComparison.Ordinal);
         var read = OrderBookData.Parse(text, Name, out var why);
         Assert.Null(why);
         var pin = Assert.Single(read!.Policy!.Pins);
-        Assert.Equal((0x80000101u, claimants), (pin.Guid, string.Join(",", pin.By)));
+        Assert.Equal((0x80000101u, claimants), (pin.Guid, pin.ClaimsWords));
+    }
+
+    /// <summary>Pin lifetimes (docs/instructions.md section 16, "2026-11-26, pin lifetimes"): a forever claim is written as a bare id, as before; a level or a time claim as an object with its until; each reads back as written.</summary>
+    [Fact]
+    public void A_pins_claim_lifetimes_round_trip_and_a_forever_claim_is_written_as_a_bare_id()
+    {
+        var end = At.AddHours(6);
+        var pins = new OrderPolicyData([new PolicyPin(0x80000101, [new PinClaimant("o1", PinUntil.AtLevel(60)), "chat-2", new PinClaimant("o3", PinUntil.At(end))], At)], []);
+        var json = (Book() with { Policy = pins }).ToJson();
+        var read = OrderBookData.Parse(json, Name, out var why);
+        Assert.Null(why);
+        Assert.Equal(pins.Pins[0].Claims, Assert.Single(read!.Policy!.Pins).Claims);
+
+        using var document = JsonDocument.Parse(json);
+        var by = document.RootElement.GetProperty("policy").GetProperty("pins")[0].GetProperty("by");
+        Assert.Equal("""{"id":"o1","until":{"level":60}}""", by[0].GetRawText());
+        Assert.Equal("\"chat-2\"", by[1].GetRawText()); // forever: the bare id an earlier build wrote and reads
+        Assert.Equal("{\"id\":\"o3\",\"until\":{\"utc\":\"" + SteerJson.Utc(end) + "\"}}", by[2].GetRawText());
     }
 
     [Theory]
@@ -217,6 +238,14 @@ public sealed class OrderBookTests
     [InlineData("""{"pins":[{"guid":"0x80000101","by":"","utc":"2026-11-22T14:00:00.000Z"}]}""", "policy pin 1: an empty by")]
     [InlineData("""{"pins":[{"guid":"0x80000101","by":"o1"}]}""", "policy pin 1: no utc")]
     [InlineData("""{"pins":[{"guid":"0x80000101","by":"o1","utc":"2026-11-22T14:00:00.000Z"},{"guid":"0x80000101","by":"o2","utc":"2026-11-22T14:00:00.000Z"}]}""", "policy pin 2: the guid 0x80000101 is pinned twice")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[{"until":{"level":60}}],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy pin 1: no id")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[7],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy pin 1: by holds a claimant that is neither a non-empty id nor an object with one")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[{"id":"o1","until":60}],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy pin 1: by's o1: until is not an object of one level or one utc")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[{"id":"o1","until":{}}],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy pin 1: by's o1: until is not an object of one level or one utc")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[{"id":"o1","until":{"level":60,"utc":"2026-11-22T20:00:00.000Z"}}],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy pin 1: by's o1: until is not an object of one level or one utc")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[{"id":"o1","until":{"level":0}}],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy pin 1: by's o1: until's level is not a whole number from 1")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[{"id":"o1","until":{"level":60.5}}],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy pin 1: by's o1: until's level is not a whole number from 1")]
+    [InlineData("""{"pins":[{"guid":"0x80000101","by":[{"id":"o1","until":{"utc":"soon"}}],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy pin 1: utc 'soon' is no time")]
     [InlineData("""{"keeps":[{"wcid":0,"have":1,"by":["o1"],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy keep 1: wcid is not a whole number from 1")]
     [InlineData("""{"keeps":[{"wcid":"2434","have":1,"by":["o1"],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy keep 1: wcid is not a whole number from 1")]
     [InlineData("""{"keeps":[{"wcid":2434,"have":0,"by":["o1"],"utc":"2026-11-22T14:00:00.000Z"}]}""", "policy keep 1: have is not a whole number from 1")]

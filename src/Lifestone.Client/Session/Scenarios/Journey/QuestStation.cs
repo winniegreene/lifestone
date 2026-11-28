@@ -1014,7 +1014,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
                 Log($"walking: purpose=quest ({step.What}: the quest {_quest.Key}'s step to {place.Name})");
                 Func<double?>? person = target is { } wcid ? () => NearestOfWcid(wcid) is var seen and not 0 ? Distance(seen) : null : null;
                 var seek = PersonOf(step, guid, cell, point);
-                foreach (var h in WalkWithRecovery(new TravelRequest(Destination(place.Name, cell, point), TravelPurpose.Cell, guid, guid == 0 ? 0 : UseRange, Way: WayOf(step), Person: seek), step.What, person)) { yield return h; }
+                foreach (var h in WalkWithRecovery(new TravelRequest(Destination(place.Name, cell, point), TravelPurpose.Cell, guid, guid == 0 ? 0 : UseRange, Way: WayOf(step), Person: seek, UseReach: guid == 0 ? 0 : UseReachMetres), step.What, person)) { yield return h; }
             }
         }
 

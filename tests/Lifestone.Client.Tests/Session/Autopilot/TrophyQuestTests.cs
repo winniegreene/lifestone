@@ -329,6 +329,42 @@ public sealed class TrophyQuestTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Every_held_due_tusk_is_turned_in_on_one_visit_before_the_trip()
+    {
+        const uint GuardTusk = 22425; // Tusker Guard Tusk (r2 held one from 15:05 UTC on, 2026-11-26, while the Armored tusk went in alone)
+        var female = TuskFemale(ground: Lodge);
+        var guard = female with
+        {
+            Key = "tusk-guard",
+            Name = "Tusker Guard Tusk",
+            Steps = [female.Steps[0] with { Item = new QuestThing(GuardTusk, "Tusker Guard Tusk") }, female.Steps[1], female.Steps[2] with { Item = new QuestThing(GuardTusk, "Tusker Guard Tusk") }],
+        };
+        ApWorld? world = null;
+        var (w, autopilot) = Climber(tusk: true, spec => new ScriptedRun(
+            spec.Name,
+            _ =>
+            {
+                var state = world!.Trip.Vendor.State;
+                var wcid = spec.Arguments[JourneyPlans.QuestArgument] == "tusk-guard" ? GuardTusk : Tusk;
+                world.Trip.Vendor.Remove(state.Self.Inventory.Pack.First(e => state.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == wcid).Guid); // given
+                return ScenarioStatus.Succeeded;
+            },
+            () => $"key={spec.Arguments[JourneyPlans.QuestArgument]} from={spec.Arguments[JourneyPlans.FromArgument]} steps=3/3 done=yes xp=+100000 reward_line=100000 timer=saved ok=yes fail=none"));
+        world = w;
+        w.Trip.Own("Tusker Guard Tusk", GuardTusk, 1, 0);
+        autopilot.TrophyQuests = [female, guard];
+        w.Run(autopilot, a => a.TurnIns >= 2 && a.State == AutopilotState.KnownState, 20000);
+        autopilot.RequestStop("test");
+        w.Run(autopilot, null, 20000);
+
+        var kinds = Kinds(w);
+        var first = Array.IndexOf(kinds, "quest");
+        Assert.Equal(["quest", "quest", "logistics"], kinds[first..(first + 3)]); // both tusks, then the trip the fight stopped for
+        Assert.Equal(["tusk-female", "tusk-guard"], w.Factory.Made.Where(m => m.Kind == StationKinds.Quest).Select(m => m.Arguments[JourneyPlans.QuestArgument]));
+        Assert.Equal(2, autopilot.TurnIns);
+    }
+
+    [Fact]
     public void A_failed_turn_in_stops_by_its_own_name_through_the_recovery_and_is_set_aside_on_the_way_home()
     {
         var (w, autopilot) = Climber(tusk: true, spec => new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => "key=tusk-female from=ground steps=1/3 done=no xp=+0 reward_line=0 timer=none ok=no fail=go:exit-hop") { Failure = "go:exit-hop: the hop failed" });

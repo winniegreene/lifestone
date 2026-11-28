@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Autopilot.Steer;
 
@@ -293,6 +294,9 @@ public static partial class SteerPicture
         w.WriteString("materials_from", run?.Materials is null ? "catalog" : "run");
         var memory = VillaChestMemory.For(state);
         var now = session.Clock.Now;
+        var recorded = VillaArmourBook.For(state).Pieces(memory).ToDictionary(p => p.Piece.Guid, p => p.Piece);
+        var ledger = ArmourBuffLedger.For(state);
+        ArmourSheet.PieceLines lines = (piece, type) => LiveFightLine.PieceLines(ledger, piece, type, now);
         w.WriteStartArray("chests");
         foreach (var chest in house.Chests)
         {
@@ -317,6 +321,17 @@ public static partial class SteerPicture
                     w.WriteNumber("wcid", thing.Wcid);
                     w.WriteNumber("count", thing.Stack);
                     w.WriteString("quest", materials.QuestOf(thing.Wcid));
+                    if (StoredPiece(state, recorded, thing.Guid) is { } piece)
+                    {
+                        w.WriteStartObject("piece");
+                        WriteItemFacts(w, session, piece, lines);
+                        w.WriteEndObject();
+                    }
+                    else
+                    {
+                        w.WriteNull("piece");
+                    }
+
                     w.WriteEndObject();
                 }
 
@@ -331,6 +346,20 @@ public static partial class SteerPicture
         }
 
         w.WriteEndArray();
+    }
+
+    // A chest item's piece for its facts: the storage trip's record of it, else the object and her appraisal of it this session. Null when her game has neither.
+    private static WornPiece? StoredPiece(GameState state, Dictionary<uint, GearCandidate> recorded, uint guid)
+    {
+        var appraisal = state.Appraisals.TryGet(guid, out var a) ? a : null;
+        if (recorded.TryGetValue(guid, out var c))
+        {
+            return new WornPiece(c.Guid, c.Name, c.ItemType, c.ValidLocations, c.Coverage, c.Appraisal ?? appraisal);
+        }
+
+        return appraisal is not null && state.Objects.TryGet(guid, out var item)
+            ? new WornPiece(guid, item.Name, item.ItemType, item.Weenie.ValidLocations ?? 0, item.Weenie.Priority ?? 0, appraisal)
+            : null;
     }
 
     // ------------------------------------------------------------------------------------------------ goals

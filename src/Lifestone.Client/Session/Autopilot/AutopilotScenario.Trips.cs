@@ -74,6 +74,7 @@ public sealed partial class AutopilotScenario
     private LogisticsVerdict CountersVerdict(IGameSessionView session)
     {
         _counters.KeptPotionAside = _keptPotionAsideCycle == _cycle; // the way out's potion, set aside for this cycle after a trip that did not bring it
+        StateBurnPlan(session.State);
         var verdict = _counters.Check(session.State, BuffCycles);
         if (SaleFloorHolds(verdict))
         {
@@ -81,6 +82,70 @@ public sealed partial class AutopilotScenario
         }
 
         return verdict;
+    }
+
+    private int _burnPlanKey;
+    private ulong _skipShortNoted;
+
+    /// <summary>
+    /// The buff plan's burns of the full formula (docs/session.md section 194.1), stated to the counters whenever what it reads changed: her book, her level, her magic skills, the foci and packs at her side. A session that has
+    /// made no visit yet reads which components only skippable buffs burn from here; the visit states the plan again with her measured use.
+    /// </summary>
+    private void StateBurnPlan(GameState state)
+    {
+        var q = state.Self.Qualities;
+        var book = state.Self.Spellbook;
+        var skills = 0;
+        foreach (var id in (ReadOnlySpan<uint>)[MageTemplate.CreatureEnchantment, MageTemplate.ItemEnchantment, MageTemplate.LifeMagic, MageTemplate.WarMagic])
+        {
+            skills = HashCode.Combine(skills, q.TryGetSkill(id, out var skill) ? skill.GetHashCode() : 0);
+        }
+
+        var key = HashCode.Combine(book.IsKnown, book.Count, q.IsKnown, q.Level, state.Self.Inventory.SidePacks.Count, skills);
+        if (key == _burnPlanKey)
+        {
+            return;
+        }
+
+        _burnPlanKey = key;
+        var plan = BurnPlan.Of(state, _context.Spells, FormulaAccountName);
+        if (_counters.Needs.StatePlan(plan))
+        {
+            _log.Info(LogCategory, plan.Components.Count == 0
+                ? "autopilot supplies: burn plan: no buff of hers casts the full formula now (every school she buffs with holds its focus, or none reaches the bar) (m6-burn-keep)"
+                : "autopilot supplies: burn plan: " + string.Join("; ", plan.Components.Values.Select(c => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{c.Name} ({c.Wcid}) floor {c.Floor}{(c.SkipOnly ? ", only buffs she may skip" : string.Empty)}: {c.FloorWords}"))) + " (m6-burn-keep)");
+        }
+
+        if (plan.Unknown is { } unknown)
+        {
+            _log.Warn(LogCategory, "autopilot supplies: burn plan: " + unknown);
+        }
+    }
+
+    /// <summary>
+    /// Says, once each time the set changes, the components only skippable buffs burn that the counters found under their lines: no trip is called for them (the counters pass them over), and each buff that burns them waits for the
+    /// next trip home (docs/session.md section 194.1, <c>m6-burn-skip</c>). Logged, and told on the screen in a player's words.
+    /// </summary>
+    private void NoteSkipShort()
+    {
+        var mask = _counters.SkipShortMask;
+        if (mask == _skipShortNoted)
+        {
+            return;
+        }
+
+        var fresh = mask & ~_skipShortNoted;
+        _skipShortNoted = mask;
+        if (fresh == 0)
+        {
+            return;
+        }
+
+        foreach (var (line, held, buffs) in _counters.SkipShort())
+        {
+            _log.Info(LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"autopilot fight: {line.Name}: {held} held, under its trip line {Math.Max(line.TripUnder, line.StopUnder)}: only buffs she may skip burn it ({string.Join(", ", buffs)}): no trip of its own; {(buffs.Count == 1 ? "that buff waits" : "those buffs wait")} for the next trip, which buys it to its keep {line.Keep} (m6-burn-skip)"));
+            _story.Add(_clock, AutopilotPlain.SkipsUntilTrip(line.Name, buffs));
+        }
     }
 
     /// <summary>

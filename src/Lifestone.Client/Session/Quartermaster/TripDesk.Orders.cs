@@ -123,7 +123,7 @@ public sealed record TripOrder(string Ground, LogisticsVerdict Verdict, string T
             {
                 if (counters.LineAt(i).Wcid == named.Wcid)
                 {
-                    return counters.HeldOf(i) >= counters.LineAt(i).TripUnder;
+                    return counters.HeldOf(i) >= counters.TripUnderOf(i);
                 }
             }
         }
@@ -148,7 +148,7 @@ public sealed record TripOrder(string Ground, LogisticsVerdict Verdict, string T
             {
                 if (counters.LineAt(i).Wcid == then.Wcid)
                 {
-                    line = string.Create(CultureInfo.InvariantCulture, $" ({then.Name} {then.Held} held when called, {counters.HeldOf(i)} now, its trip line {counters.LineAt(i).TripUnder})");
+                    line = string.Create(CultureInfo.InvariantCulture, $" ({then.Name} {then.Held} held when called, {counters.HeldOf(i)} now, its trip line {counters.TripUnderOf(i)})");
                 }
             }
         }
@@ -201,7 +201,7 @@ public sealed partial class TripDesk
         for (var i = 0; i < lines.Length; i++)
         {
             var line = counters.LineAt(i);
-            lines[i] = new TripLine(line.Name, line.Wcid, counters.HeldOf(i), line.TripUnder, line.StopUnder, line.Keep, LogisticsCounters.ClearOf(line), counters.IsCarried(i), counters.IsFloorOnly(i), counters.IsSuspended(i), counters.IsHeldBack(i));
+            lines[i] = new TripLine(line.Name, line.Wcid, counters.HeldOf(i), counters.TripUnderOf(i), counters.StopUnderOf(i), line.Keep, LogisticsCounters.ClearOf(line), counters.IsCarried(i), counters.IsFloorOnly(i), counters.IsSuspended(i), counters.IsHeldBack(i));
         }
 
         var sale = counters.SaleEstimate;

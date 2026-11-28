@@ -255,6 +255,89 @@ public sealed class HoltburgScrivenerWalkDatTests(DatSetFixture fixture, ITestOu
     }
 
     /// <summary>
+    /// The fresh sprint (2026-11-24 21:13 to 2026-11-25 01:35 UTC, six trips): from Archmage Cindrue's hall (0xA9B40117 at (151.69, 132.19, 66.01)) the walk to the blacksmith ended "no path: npc-in-lane" on the
+    /// Salvaging Forge, disc 2.53 m, twelve times, and the stop was skipped each trip. The forge is at the feed's radius here, as live.
+    /// </summary>
+    [RequiresDatsFact]
+    public void From_Cindrues_hall_the_walk_to_the_blacksmith_passes_the_Salvaging_Forge()
+    {
+        const uint forgeSetup = 0x0200124A;
+        const float forgeScale = 1.4f;
+        var rig = Rig();
+        var smith = Lifestone.Client.Session.Mage.LeatherSet.Default!.Vendor;
+        var lookup = HostileCreatureFeed.SetupRadii(Dats);
+        var radius = NpcBodyFeed.BodyRadius(lookup(forgeSetup)!.Value * forgeScale, SetupShapes.Of(lookup)!.ShapeRadius(forgeSetup) * forgeScale);
+        var at = new CellFrame(0xA9B40016, new AcFrame(new Vector3(68.113f, 131.614f, 66.005f), Quaternion.Identity));
+        var centre = NavMap.FromCellFrame(at).Global;
+        var hall = new CellFrame(0xA9B40117, new AcFrame(new Vector3(151.69f, 132.19f, 66.01f), Quaternion.Identity));
+        var plan = rig.PlanObject(smith);
+        new ServerObjectPhysicsHost(rig.World, Dats).Create(new ServerObjectDescription(0x7A9B4065, forgeSetup, forgeScale, 0x600418, IsCreature: true, IsSelf: false, DescriptionFlags: 0), at);
+        var forge = new NavBody(0x7A9B4065, "Salvaging Forge", centre, radius, 66.005f, Outdoor: true);
+
+        // What stands outdoors along the way, as the live plan stamped it ("the NPC bodies closed the plan", 21:13:19 UTC): a read-only SELECT on
+        // ace_world.landblock_instance for landblock 0xA9B4 (2026-11-25): guid, name, place, Setup, scale, creature or not.
+        (uint Guid, string Name, Vector3 At, uint Setup, float Scale, bool Creature)[] placed =
+        [
+            (0x7A9B406D, "Dwennon", new Vector3(72.993f, 138.441f, 66.005f), OfflineWalker.HumanSetupId, 1f, true),
+            (0x7A9B4062, "Fletching Forge", new Vector3(104.710f, 130.180f, 66.005f), 0x02001249, 1.4f, true),
+            (0x7A9B4061, "Alchemy Forge", new Vector3(141.557f, 141.424f, 66.005f), 0x0200124C, 1.4f, true),
+            (0x7A9B4029, "The Taut String", new Vector3(111.294f, 131.409f, 66.120f), 0x02000290, 1f, false),
+            (0x7A9B402E, "Monyra's Jewels", new Vector3(145.900f, 132.545f, 66.120f), 0x02000290, 1f, false),
+            (0x7A9B4035, "Holtburg", new Vector3(94.597f, 156.033f, 66.005f), 0x020006EF, 1f, false),
+            (0x7A9B4036, "Well", new Vector3(90.120f, 157.800f, 66.000f), 0x02000180, 1f, false),
+
+            // The two the town's generators put by the well (weenie_properties_generator: Collector Aluvian Gen 4769 spawns the Collector, the Holtburg sign 921
+            // the Town Crier). Their places are worked out from the live log's distances to them from her two starts (68.7 m and 62.8 m from the hall).
+            (0x8000053F, "Collector", new Vector3(87.3f, 156.1f, 66.005f), OfflineWalker.HumanSetupId, 1f, true),
+            (0x80000543, "Town Crier", new Vector3(94.2f, 157.5f, 66.005f), OfflineWalker.HumanSetupId, 1f, true),
+        ];
+        var shapes = SetupShapes.Of(lookup)!;
+        var bodies = new List<NavBody> { forge };
+        var objects = new ServerObjectPhysicsHost(rig.World, Dats);
+        foreach (var o in placed)
+        {
+            var bounds = lookup(o.Setup)!.Value * o.Scale;
+            float? r = o.Creature ? NpcBodyFeed.BodyRadius(bounds, shapes.ShapeRadius(o.Setup) * o.Scale) : shapes.ObjectShapeRadius(o.Setup) is { } shape ? MathF.Min(bounds, shape * o.Scale) : null;
+            output.WriteLine($"  {o.Name}: bounds {bounds:F2} m, body {(r is { } v ? v.ToString("F2") : "none")} m at ({o.At.X:F1}, {o.At.Y:F1})");
+            var frame = ServerObjectPhysicsTests.OutdoorAt(o.At);
+            objects.Create(new ServerObjectDescription(o.Guid, o.Setup, o.Scale, 0x600418, IsCreature: o.Creature, IsSelf: false, DescriptionFlags: 0), frame);
+            if (r is { } radiusOf)
+            {
+                bodies.Add(new NavBody(o.Guid, o.Name, NavMap.FromCellFrame(frame).Global, radiusOf, o.At.Z, Outdoor: true));
+            }
+        }
+
+        // And in the rooms on the way (the hall she leaves, the smithy she enters): the same SELECT, the instances in EnvCells.
+        (uint Guid, string Name, uint Cell, Vector3 At, uint Setup, float Scale, bool Creature)[] inRooms =
+        [
+            (0x7A9B4033, "Archmage Cindrue", 0xA9B4011B, new Vector3(152.347f, 132.546f, 69.005f), 0x0200004E, 1f, true),
+            (0x7A9B4008, "Chest", 0xA9B4011B, new Vector3(153.983f, 129.552f, 69.010f), 0x0200007C, 1f, false),
+            (0x7A9B4077, "Asenala", 0xA9B4011B, new Vector3(155.743f, 129.897f, 69.006f), 0x02001A10, 1.15f, true),
+            (0x7A9B4020, "Monyra the Jeweler", 0xA9B40117, new Vector3(157.190f, 135.298f, 66.120f), 0x0200004E, 1f, true),
+            (0x7A9B4007, "Chest", 0xA9B40117, new Vector3(159.049f, 130.662f, 66.010f), 0x0200007C, 1f, false),
+            (0x7A9B4002, "Chest", 0xA9B4010E, new Vector3(74.370f, 123.870f, 66.000f), 0x0200007C, 1f, false),
+            (0x7A9B4001, "Chest", 0xA9B40105, new Vector3(78.120f, 136.890f, 69.500f), 0x0200007C, 1f, false),
+        ];
+        foreach (var o in inRooms)
+        {
+            var bounds = lookup(o.Setup)!.Value * o.Scale;
+            float? r = o.Creature ? NpcBodyFeed.BodyRadius(bounds, shapes.ShapeRadius(o.Setup) * o.Scale) : shapes.ObjectShapeRadius(o.Setup) is { } shape ? MathF.Min(bounds, shape * o.Scale) : null;
+            output.WriteLine($"  {o.Name} in 0x{o.Cell:X8}: bounds {bounds:F2} m, body {(r is { } v ? v.ToString("F2") : "none")} m at ({o.At.X:F1}, {o.At.Y:F1}, {o.At.Z:F1})");
+            var frame = new CellFrame(o.Cell, new AcFrame(o.At, Quaternion.Identity));
+            if (r is { } radiusOf)
+            {
+                bodies.Add(new NavBody(o.Guid, o.Name, NavMap.FromCellFrame(frame).Global, radiusOf, o.At.Z, Outdoor: false, shapes.Height(o.Setup) is { } h ? h * o.Scale : float.NaN));
+            }
+        }
+
+        var walk = Walk(rig, plan.Goal, smith.Name + " from Cindrue's hall", new FixedBodies([.. bodies]), centre, hall, thinking: true);
+
+        output.WriteLine($"{smith.Name} from the hall: {walk.State} at 0x{walk.At.CellId:X8} {walk.At.Origin}; nearest the forge's centre {walk.Nearest:F2} m (disc {NpcBodies.DiscRadius(radius):F2} m); plans {walk.Plans}; stamped {walk.Stamped}");
+        Assert.Equal(NavRunState.Arrived, walk.State);
+        Assert.Equal(smith.Cell, walk.At.CellId);
+    }
+
+    /// <summary>
     /// M6 item 14 (live 2026-11-12 01:03 to 01:05 UTC, <c>m6-stair-head-stuck</c>, open): the walk from the healer's room to the upper-floor Apprentice Scrivener of Life Magic 20218 (0xA9B30107 at (176.79, 82.19, 119.0))
     /// ended "stuck after 3 plans and 13 rungs". It is not the forge's cause: no body closed a lane (no npc-in-lane; bodies in rooms are not on the plan at all, <c>TODO(m6-npc-indoor-bodies)</c>). She walked 340 m, in by the
     /// front door and up the inner stair, and stuck in the stair-head room 0xA9B3010A at (179.18, 85.52, 119.96): on the plan's straight leg from the stair's head to the room's east door, 0.96 m over the floor. Here, on the
@@ -365,6 +448,25 @@ public sealed class HoltburgScrivenerWalkDatTests(DatSetFixture fixture, ITestOu
         Assert.True(walk.Nearest > NpcBodies.DiscRadius(alcottRadius) - NpcBodies.MeetSlackMetres, $"the walker came {walk.Nearest:F2} m from Alcott's centre, inside his disc");
     }
 
+    /// <summary>
+    /// Live (the fresh run, 2026-11-24 20:26:16 UTC and twelve more times): from the lifestone recall's arrival in 0xA9B40019 the pilot left the route with "no heading within
+    /// reach of a turn in place has a clean run". Here, on the dats with the stone and Alcott in the physics, the same start and facing: what the pilot says.
+    /// </summary>
+    [RequiresDatsFact]
+    public void From_the_recall_arrival_as_she_stood_live_the_pilot_takes_the_walk_to_Cindrue()
+    {
+        var rig = Rig();
+        var host = new ServerObjectPhysicsHost(rig.World, Dats);
+        host.Create(new ServerObjectDescription(0x7A9B4073, OfflineWalker.HumanSetupId, 1f, ItemMagicPhysicsState, IsCreature: true, IsSelf: false, DescriptionFlags: 0), new CellFrame(0xA9B40019, new AcFrame(new Vector3(83.3001f, 14.0365f, 94.005f), Quaternion.Identity)));
+        host.Create(new ServerObjectDescription(0x7A9B404F, 0x020002EE, 1f, (uint)PhysicsState.ReportCollisions, IsCreature: false, IsSelf: false, DescriptionFlags: 0x4000), new CellFrame(0xA9B40019, new AcFrame(new Vector3(81.3304f, 11.7974f, 94.005f), Quaternion.Identity)));
+        var cindrue = GroundCatalog.Get(Den).Vendors.Single(v => v.Name == "Archmage Cindrue");
+        var (path, goal) = rig.Plan(cindrue.StopCell, cindrue.StopPoint ?? cindrue.Point, 0);
+        Assert.Equal(NavPathStatus.Found, path.Status);
+        var arrival = new CellFrame(0xA9B40019, new AcFrame(new Vector3(84.163f, 7.634f, 94.005f), new Quaternion(0f, 0f, 0.4491f, 0.8935f)));
+        var walk = Walk(rig, goal, "Cindrue from the recall, piloted", null, default, arrival, pilot: true);
+        Assert.Equal(NavRunState.Arrived, walk.State);
+    }
+
     private const uint ItemMagicGuid = 0x7A9B301B;
     private const uint ItemMagicCell = 0xA9B3003C;
     private const uint ItemMagicPhysicsState = 0x200418;
@@ -387,8 +489,9 @@ public sealed class HoltburgScrivenerWalkDatTests(DatSetFixture fixture, ITestOu
     }
 
     /// <summary>The walk on the runner over the walker's physics, with <paramref name="bodies"/> as its NPC bodies; the nearest the walker came to <paramref name="watch"/> (global metres).</summary>
-    private (NavRunState State, CellFrame At, float Nearest, int Stamped, int Plans) Walk(WalkRig rig, NavGoal goal, string name, INavBodyFeed? bodies, Vector2 watch, CellFrame? from = null)
+    private (NavRunState State, CellFrame At, float Nearest, int Stamped, int Plans) Walk(WalkRig rig, NavGoal goal, string name, INavBodyFeed? bodies, Vector2 watch, CellFrame? from = null, bool thinking = false, bool pilot = false)
     {
+        using var thread = thinking ? new Lifestone.Client.Scheduling.ThinkingThread(NullLogSink.Instance) : null;
         var at = from ?? rig.Home;
         var h = new ActionHarness(offline: true);
         var now = 0.0;
@@ -399,19 +502,33 @@ public sealed class HoltburgScrivenerWalkDatTests(DatSetFixture fixture, ITestOu
         Assert.True(walker.Place(at), $"placed at {at}");
         using var confirmer = new RouteConfirmer(rig.World, walker.Physics.Setup!);
         var source = rig.Planner.SourceFor(at.CellId, JourneyLegPlanner.GoalCellOf(goal), rig.Map);
-        var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), source, confirmer, audit, new NavRunnerOptions { Name = name }) { BodyFeed = bodies };
+        var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), source, confirmer, audit, pilot
+            ? new NavRunnerOptions { Name = name, Thinking = thread, PredictiveSteering = true, PredictiveOutdoors = true, Pilot = new GhostPilotHost(walker.Controller), FrameSeconds = 1.0 / Fps, PilotLeadDeadline = false }
+            : new NavRunnerOptions { Name = name, Thinking = thread }) { BodyFeed = bodies };
         runner.Start(goal, now);
         var nearest = float.MaxValue;
         while (!runner.IsDone && now < 180.0)
         {
             now += 1.0 / Fps;
+            thread?.Pump();
             walker.Controller.Tick(now);
-            runner.Step(now);
+            if (thread is null || !thread.Computing)
+            {
+                runner.Step(now);
+            }
+
             h.Tick(1.0 / Fps);
+            thread?.Start(waitMilliseconds: 8);
+            for (var waited = 0; thread is { Computing: true } && waited < 4000; waited++)
+            {
+                Thread.Sleep(1); // the rig's clock is not the wall's: the thinking thread is given its time before the next frame
+                thread.Pump();
+            }
+
             nearest = MathF.Min(nearest, Vector2.Distance(NavMap.FromCellFrame(walker.Position).Global, watch));
         }
 
-        output.WriteLine($"{name}: {runner.State} after {now:F1} s; {runner.VerdictFields()}; {runner.FailureReason}");
+        output.WriteLine($"{name}: {runner.State} after {now:F1} s; {runner.VerdictFields()}; {(pilot ? runner.PilotFields() + "; " : string.Empty)}{runner.FailureReason}");
         var state = runner.State;
         var stamped = runner.Npcs.Stamped.Count;
         var plans = runner.Plans;

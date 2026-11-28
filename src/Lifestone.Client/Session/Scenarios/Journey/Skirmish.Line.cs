@@ -25,6 +25,12 @@ internal sealed partial class Skirmish
     /// <summary>The bound of one step for a line, in seconds (Lifestone's own).</summary>
     internal const double LineStepSeconds = 15;
 
+    /// <summary>
+    /// The bound of the walk toward the target for a line, when no ring spot has one (Lifestone's own): long enough to round a wall to its doorway. The smoldering stone's cave, r2 2026-11-26 13:06:53 UTC: the Gouts stood 18 m
+    /// off behind the cave's wall and every point within 10 m of her was blocked, so Heart Rend took every cast.
+    /// </summary>
+    internal const double LineApproachSeconds = 20;
+
     private readonly ShotLedger _lineShots = new(text => host.Log(text));
     private readonly HashSet<uint> _lineStepped = [];
     private readonly HashSet<uint> _serverNoLine = [];
@@ -106,11 +112,50 @@ internal sealed partial class Skirmish
                 yield break;
             }
 
-            giveUp = "no spot round her has one: " + spotWhy;
+            var approach = new LineStepResult();
+            var from = S.Clock.Now;
+            var lined = false;
+            Log(string.Create(c, $"fight-back: no clear line to '{name}' 0x{guid:X8} ({_lineWhy}) and no spot round her has one ({spotWhy}): she walks toward it, round the wall, until her bolt has a line within {spell.Name}'s range {reach:0.#} m less the walk's tolerance {JourneyTravel.ToleranceMetres:0.#} m (at most {LineApproachSeconds:0} s); Life Magic only if none comes"));
+            if (S.State.Objects.TryGet(guid, out var target) && target.Position is { } targetAt)
+            {
+                foreach (var h in host.StepForLine(targetAt, $"toward '{name}' for a clear line", LineApproachSeconds, approach, () => lined = LineFromHere(guid, spell.Id, reach - JourneyTravel.ToleranceMetres)))
+                {
+                    yield return h;
+                }
+            }
+            else
+            {
+                approach.Failure = "its position is not known";
+            }
+
+            var walked = S.Clock.Now - from;
+            _lineSeconds += walked;
+            LineSteps++;
+            if (lined)
+            {
+                _serverNoLine.Remove(guid);
+                Log(string.Create(c, $"fight-back: the walk toward '{name}' 0x{guid:X8} found a clear line in {walked:0.0} s; the line is checked again before the bolt"));
+                yield break;
+            }
+
+            giveUp = string.Create(c, $"the walk toward it found no line in {walked:0.0} s ({approach.Failure ?? "it reached its goal with no line"})");
         }
 
         _lineGaveUp = guid;
         Log(string.Create(c, $"fight-back: no clear line to '{name}' 0x{guid:X8} ({_lineWhy}) and {giveUp}: the bolt is given up before it is paid for, and Life Magic takes this cast; the line is read again before the next cast at it"));
+    }
+
+    /// <summary>True when a bolt of <paramref name="spellId"/> from where she stands now flies clear to <paramref name="guid"/> within <paramref name="range"/> metres (planar, as ACE measures a spell's range): the approach's stop.</summary>
+    private bool LineFromHere(uint guid, uint spellId, double range)
+    {
+        if (host.WhereSheStands() is not { } here || !S.State.Objects.TryGet(guid, out var o) || o.Position is not { } it)
+        {
+            return false;
+        }
+
+        var (a, b) = (here.ToGlobal(), it.ToGlobal());
+        var (dx, dy) = (a.X - b.X, a.Y - b.Y);
+        return Math.Sqrt((dx * dx) + (dy * dy)) <= range && S.Actions.Shots?.Check(S, spellId, guid).Answer == ShotAnswer.Clear;
     }
 
     /// <summary>True when the line just read at <paramref name="guid"/> gave its bolt up (<see cref="AnswerNoLine"/>); the verdict is spent by this read, whatever the target (docs/session.md section 215, "The verdict is the line's").</summary>
@@ -132,7 +177,8 @@ internal sealed partial class Skirmish
     /// <param name="why">The walk in words.</param>
     /// <param name="maxSeconds">The bound.</param>
     /// <param name="result">Why the walk did not arrive.</param>
-    internal static IEnumerable<ActionHandle?> WalkForLine(IGameSessionView session, IJourneyTravel travel, Action<string> log, TeleportDestination to, string why, double maxSeconds, LineStepResult result)
+    /// <param name="doneWhen">Read each frame: true ends the walk there, as arrived.</param>
+    internal static IEnumerable<ActionHandle?> WalkForLine(IGameSessionView session, IJourneyTravel travel, Action<string> log, TeleportDestination to, string why, double maxSeconds, LineStepResult result, Func<bool>? doneWhen = null)
     {
         result.Failure = null;
         var until = session.Clock.Now + maxSeconds;
@@ -141,6 +187,11 @@ internal sealed partial class Skirmish
         TravelStatus status;
         while ((status = leg.Step(session, session.Clock.Now)) == TravelStatus.Running)
         {
+            if (doneWhen?.Invoke() == true)
+            {
+                yield break; // the walk's own goal is met before its point: the leg is disposed here, which stops her
+            }
+
             if (session.Clock.Now > until)
             {
                 result.Failure = string.Create(CultureInfo.InvariantCulture, $"not there within the step's bound {maxSeconds:0} s");

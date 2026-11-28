@@ -17,8 +17,8 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item><b>What the skirmish decides</b>: the bolt for each target by its element, the reach of each spell (Life Magic beyond the bolt's, else a run past), bolts that come to nothing given way to Harm Other, the way out's reserve
 /// (<see cref="TravelLeg.ReserveLineFor"/>: Lifestone Recall and a heal) with the dance under fire, the components refused, the magic mode before each cast, the wait after a bolt ended by its line, and its own bound.</item>
 /// <item><b>Its way out on a quest step</b>: the step has no walk back, so a way out the skirmish sets due (no mana, the mana line, no components, its timeout) ends the step at once by name (<c>kill: no mana</c>, <c>kill: mana-line</c>,
-/// <c>kill: no components</c>, <c>kill: timeout</c>; on a walk, <c>go: walk-fight: ...</c>, the errand's walk rule); the old loop's wait of up to <see cref="RestSeconds"/> for the mana is gone. Whether she may stand and rest is the
-/// survival layer's, above the step.</item>
+/// <c>kill: no components</c>, <c>kill: timeout</c>; on a walk, <c>go: walk-fight: ...</c>, the errand's walk rule). Short of mana with no dance to pay it, a held drink comes first and then one rest for the mana where nothing
+/// attacks her (<c>recovery=rest-for-mana</c>, QuestStepLeg.Lane.cs); only then does no mana end the step.</item>
 /// </list>
 /// The old loop stays behind <see cref="JourneyFacts.QuestOwnKillLoop"/> (<c>--autopilot-quest-own-kill-loop on</c>) for the skirmish's first live gate on the errands.
 /// <c>TODO(engine-quest-skirmish-watch)</c>: the quest steps run no attack watch of their own (a new watch is a new detector, E2's ratchet), so the dance under fire reads no hits coming in (it never judges her losing) and the fight-back's
@@ -73,8 +73,8 @@ public abstract partial class QuestStepLeg : ISkirmishHost
 
     void ISkirmishHost.Fail(string name, string detail) => Require(Verify(false, name + ": " + detail), name);
 
-    IEnumerable<ActionHandle?> ISkirmishHost.StepForLine(CellFrame spot, string why, double maxSeconds, LineStepResult result) =>
-        Skirmish.WalkForLine(S, Context.Travel, Log, Destination("a spot with a line", spot.CellId, spot.Frame.Origin), why, maxSeconds, result);
+    IEnumerable<ActionHandle?> ISkirmishHost.StepForLine(CellFrame spot, string why, double maxSeconds, LineStepResult result, Func<bool>? doneWhen) =>
+        Skirmish.WalkForLine(S, Context.Travel, Log, Destination("a spot with a line", spot.CellId, spot.Frame.Origin), why, maxSeconds, result, doneWhen);
 
     CellFrame? ISkirmishHost.WhereSheStands() => S.State.Self.Position; // the steps' own reads measure her where the server last put her (Distance)
 
@@ -92,7 +92,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     string ISkirmishHost.NewTarget(uint guid, string name)
     {
         _fightTarget = name;
-        return string.Create(CultureInfo.InvariantCulture, $"health {KnownHealthOf(guid)}; {(_armedSeen && guid == _armed ? "in sight (the quest's hunt)" : StepsCreature(guid) ? "the step's creature" : PulledNow(guid) ? "of the group she pulls (M6 aggro reach)" : "an attacker (M5 D88)")}");
+        return string.Create(CultureInfo.InvariantCulture, $"health {KnownHealthOf(guid)}; {(_armedSeen && guid == _armed ? "in sight (the quest's hunt)" : guid == _laneTarget ? "in her way: it stands where the walk's plan cannot go round" : StepsCreature(guid) ? "the step's creature" : PulledNow(guid) ? "of the group she pulls (M6 aggro reach)" : "an attacker (M5 D88)")}");
     }
 
     string ISkirmishHost.LastAttackWord() => LastAttackWord();
@@ -258,6 +258,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         var reserve = TravelLeg.ReserveLineFor(S, Context, out var reserveWhy);
         var deadline = S.Clock.Now + KillSeconds;
         var heldAtStart = HeldSeconds; // M6 8 (m6-survival-kill-clock): a hold by the survival layer does not count against the kill's bound
+        var restedForMana = new ManaRest(); // the one rest for mana this kill or defence may take
         (_killWcid, _victim, _armed) = (wcid, wcid == 0 ? null : victim, 0);
         try
         {
@@ -316,7 +317,18 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                     Log($"kill: mana {Mana()} is below {cost.Name}'s {cost.BaseMana}: the stamina dance first (target 0x{fight:X8}, {Distance(fight):0.0} m)");
                     foreach (var h in DanceFor(cost)) { yield return h; }
 
-                    Require(Verify(ManaFor(cost), $"kill: mana {Mana()} is still below {cost.Name}'s {cost.BaseMana} after the dance: the step ends now, with no wait for the mana (M6 16 Q8: the skirmish's way out; whether she rests is the survival layer's)"), "kill: no mana");
+                    if (!ManaFor(cost))
+                    {
+                        // a held drink first, then the one rest for the mana (QuestStepLeg.Lane.cs); a drink that raised it short of the cost is read again from the top
+                        foreach (var h in RestForMana(cost, string.Create(CultureInfo.InvariantCulture, $"mana {Mana()} is below {cost.Name}'s {cost.BaseMana} after the dance"), restedForMana)) { yield return h; }
+
+                        if (!ManaFor(cost) && restedForMana.Recovered)
+                        {
+                            continue;
+                        }
+                    }
+
+                    Require(Verify(ManaFor(cost), $"kill: mana {Mana()} is still below {cost.Name}'s {cost.BaseMana} after the dance: the step ends now (M6 16 Q8: the skirmish's way out; {restedForMana.Why})"), "kill: no mana");
                 }
 
                 if (inSight)
@@ -358,6 +370,17 @@ public abstract partial class QuestStepLeg : ISkirmishHost
                 foreach (var h in Skirmish.Run(SkirmishLeg, retreating: false, reserve, reserveWhy)) { yield return h; }
 
                 (_armed, _armedSeen) = (0, false);
+                if (_retreatWhy == NoManaWhy && Skirmish.BoltFor(WcidOf(fight), out _, out _) is { } need)
+                {
+                    // no drink was held (the skirmish drinks before its way out) and no dance pays: the one named recovery, then the fight goes on (QuestStepLeg.Lane.cs)
+                    foreach (var h in RestForMana(need, _retreatDetail, restedForMana)) { yield return h; }
+
+                    if (restedForMana.Recovered)
+                    {
+                        continue;
+                    }
+                }
+
                 if (_retreatWhy is { } why)
                 {
                     Require(Verify(false, $"kill: the skirmish's way out is due (why={why}): {_retreatDetail}"), KillFailure(why));

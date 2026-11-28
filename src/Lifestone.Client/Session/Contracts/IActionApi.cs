@@ -1147,4 +1147,14 @@ public interface IActionApi
     void UseShots(Lifestone.Client.Session.Casting.IShotCheck shots)
     {
     }
+
+    /// <summary>
+    /// Gives a program's cast her drawn body to wait on (docs/session.md section 214): the host whose body plays every motion she plays, the server's,
+    /// her own and its MoveTo's. The function answers null while there is no body. Without one the cast waits on her mirrored sequence. The default
+    /// does nothing.
+    /// </summary>
+    /// <param name="body">Her body's animation sequence, or null.</param>
+    void UseHands(Func<Lifestone.Data.Animation.AnimSequence?> body)
+    {
+    }
 }

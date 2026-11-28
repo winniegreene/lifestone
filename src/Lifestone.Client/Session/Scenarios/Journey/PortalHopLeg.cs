@@ -540,6 +540,10 @@ internal abstract partial class TravelLeg
             {
                 _handOverStalled = true;
                 Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: the game's walk to {portal.Name} brought her no nearer for {HandOverStallSeconds:0} s ({nearest:0.0} m away): stopping it; her own steering takes the rest (recovery=own-steering)"));
+                foreach (var h in EndHandOverWalk(key, portal))
+                {
+                    yield return h;
+                }
             }
 
             if (noticed && !TeleportSince(travelMark))
@@ -632,6 +636,62 @@ internal abstract partial class TravelLeg
 
     /// <summary>How much nearer the portal the server's walk must bring her within <see cref="HandOverStallSeconds"/>, in metres. Not retail: Lifestone's own.</summary>
     internal const float HandOverStallMetres = 0.5f;
+
+    /// <summary>
+    /// How long the hop waits, after the key that ends a stalled game's walk, for the client's MoveTo to read ended, in seconds. The press and the release are two intents of the Action API's lane, and the controller ends
+    /// its MoveTo in the tick it takes the press (<c>CommandInterpreter::TakeControlFromServer</c>, 11.6096 0x006B4210), so a second is many ticks. Not retail: Lifestone's own.
+    /// </summary>
+    internal const double HandOverEndSeconds = 1.0;
+
+    /// <summary>
+    /// The stalled hand-over's stop (recovery=own-steering), check, act, check (docs/session.md section 151.6). Check: whether the client's MoveTo from ACE's walk-to-use is still under way (the controller's own no-progress rule
+    /// may have ended it). Act: a movement key ends it (<see cref="MoveIntents.EndServerMove"/>: the press takes control back, which cancels the MoveTo with 0x36 ActionCancelled, and its MoveToState stops ACE's chain). Check: the
+    /// MoveTo reads ended within <see cref="HandOverEndSeconds"/>, so her own steering's seek never yields to a walk the hop has given up. A walk that is not seen to end fails the hop, <c>&lt;key&gt;:walk-not-ended</c>.
+    /// </summary>
+    private IEnumerable<ActionHandle?> EndHandOverWalk(string key, RungPortal portal)
+    {
+        var move = S.Actions.Move;
+        if (!move.IsBound)
+        {
+            Fail(key + ":walk-not-ended", $"the game's walk to {portal.Name} stalled and no movement controller is bound: no key can end it, and her own steering would yield to it");
+        }
+
+        if (move.ServerMoving == false)
+        {
+            Log($"hop {key}: check before the stop: the game's walk to {portal.Name} has already ended ({move.LastServerMoveToEnd ?? "how is not known"}); no key is pressed");
+            yield break;
+        }
+
+        var (press, release) = move.EndServerMove(ActionSource.Automation);
+        var pressedAt = S.Clock.Now;
+        Log($"hop {key}: the game's walk to {portal.Name} is ended as a key ends it: a turn key is pressed and released (actions #{press.Id} and #{release.Id}); server walks her: {Moving(move)}");
+        foreach (var h in Until(() => move.ServerMoving == false || KeyRefused(press) is not null || KeyRefused(release) is not null, HandOverEndSeconds))
+        {
+            yield return h;
+        }
+
+        if ((KeyRefused(press) ?? KeyRefused(release)) is { } refused)
+        {
+            Fail(key + ":walk-not-ended", $"the key that ends the game's walk to {portal.Name} was not taken ({refused}); server walks her: {Moving(move)}");
+        }
+
+        if (move.ServerMoving != false)
+        {
+            Fail(key + ":walk-not-ended", string.Create(CultureInfo.InvariantCulture, $"the game's walk to {portal.Name} was not seen to end within {HandOverEndSeconds:0.#} s of the key; server walks her: {Moving(move)}; motion: {move.MotionText ?? "not known"}"));
+        }
+
+        Log(string.Create(CultureInfo.InvariantCulture, $"hop {key}: check after the stop: the game's walk to {portal.Name} ended ({move.LastServerMoveToEnd ?? "how is not known"}) {S.Clock.Now - pressedAt:0.00} s after the key; her own steering begins"));
+    }
+
+    /// <summary>Why a key's intent was not taken by the controller (refused, cancelled by the kill switch, a dry run), or null while it waits its turn or was taken.</summary>
+    private static string? KeyRefused(ActionHandle intent) => intent.Outcome is { Kind: not ActionOutcomeKind.Local } ? Describe(intent) : null;
+
+    private static string Moving(MoveIntents move) => move.ServerMoving switch
+    {
+        true => "yes",
+        false => "no",
+        _ => "not known",
+    };
 
     /// <summary>
     /// m6-hop-iteleported: ACE's WeenieError ITeleported (ACE.Entity/Enum/WeenieError.cs, 0x003C). The only one the client sees is <c>Portal.ActOnUse</c>'s, sent in the action that follows <c>Player.Teleport</c>

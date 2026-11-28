@@ -127,6 +127,12 @@
           "Chorizite.DatReaderWriter": "[2.1.9, )"
         }
       },
+      "lifestone.mcp": {
+        "type": "Project",
+        "dependencies": {
+          "Lifestone.Client": "[1.0.0, )"
+        }
+      },
       "lifestone.net": {
         "type": "Project"
       }

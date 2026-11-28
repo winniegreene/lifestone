@@ -217,7 +217,7 @@ public sealed partial class AutopilotScenario
         {
             var runs = _options.LadderQuests && _options.Quests.Allows(FinishRule.WandKey);
             var call = runs ? WandCall() : null;
-            wand = new(runs, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(call.Quest).Cell >> 16, _context.Routes) is not null, call is { Runs: true } ? ErrandRoll(FinishRule.WandKey)?.Wait : null, call is { Runs: true } ? AsideWaitsForVitae(session, FinishRule.WandKey) : null);
+            wand = new(runs, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(call.Quest).Cell >> 16, _context.Routes) is not null, call is { Runs: true } ? ErrandRoll(FinishRule.WandKey)?.Wait : null, call is { Runs: true } ? AsideWaitsForVitae(session, FinishRule.WandKey) : null, call is { Runs: true } ? ErrandWield(FinishRule.WandKey) : null);
         }
 
         var villa = new FinishVilla(false, null, VillaMinLevel, false);
@@ -272,23 +272,29 @@ public sealed partial class AutopilotScenario
     // ------------------------------------------------------------------------------------------------ the hold works its goals
 
     /// <summary>
-    /// Under the hold, at the cycle's check: while the wand is open and its start waits for its roll (the rule's <see cref="FinishRule.WaitsForRoll"/>), a spend is owed to this check (once a cycle), so the experience
-    /// earned since the last level-up buys the roll skill's ranks by the spend's own rules (<see cref="Mage.RecipeSpend"/>, the credit order's training). Without it the spend runs once a level, and at the stop level
+    /// Under the hold, at the cycle's check: while the wand is open and its start waits for its wield rule or its roll (the rule's <see cref="FinishRule.WaitsForWield"/> and <see cref="FinishRule.WaitsForRoll"/>), a spend is owed to this check (once a cycle), so the experience
+    /// earned since the last level-up buys the wield skill's or the roll skill's ranks by the spend's own rules (<see cref="Mage.WieldSpend"/>; <see cref="Mage.RecipeSpend"/>, the credit order's training). Without it the spend runs once a level, and at the stop level
     /// the next level may be far. A raise or a train the server refused in such a spend sets it aside for one buff cycle (<see cref="FinishRollSpendRefused"/>); it never stops the run.
     /// </summary>
     private void FinishRollSpend(IGameSessionView session, int level)
     {
         if (!FinishHolds || !_options.Finish.HasFlag(FinishGoals.Wand) || _finishRollSpendCycle == _cycle || level <= 0 || _ladderSpend is not null || AsideNow(RollSpendKey)
-            || !FinishOpen(session, FinishGoals.Wand, FinishRule.WaitsForRoll) || ErrandRoll(FinishRule.WandKey) is not { } roll)
+            || FinishSpendWait(session) is not var (what, wait))
         {
             return;
         }
 
         _finishRollSpendCycle = _cycle;
         _ladderSpendOwed = true;
-        _ladderSpendOwedWhy = "owed by the level stop's hold: the wand's start waits for its roll";
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the wand's start waits for its roll ({roll.Wait}): a spend is owed to this cycle's check at level {level}, so the experience earned under the hold buys toward it"));
+        _ladderSpendOwedWhy = $"owed by the level stop's hold: the wand's start waits for its {what}";
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the wand's start waits for its {what} ({wait}): a spend is owed to this cycle's check at level {level}, so the experience earned under the hold buys toward it"));
     }
+
+    /// <summary>What the open wand's start waits for that a spend buys toward, the wield rule before the roll, with the wait in words; null when it waits for neither.</summary>
+    private (string What, string Wait)? FinishSpendWait(IGameSessionView session) =>
+        FinishOpen(session, FinishGoals.Wand, FinishRule.WaitsForWield) && ErrandWield(FinishRule.WandKey) is { } wield ? ("wield rule", wield)
+        : FinishOpen(session, FinishGoals.Wand, FinishRule.WaitsForRoll) && ErrandRoll(FinishRule.WandKey) is { } roll ? ("roll", roll.Wait)
+        : null;
 
     /// <summary>The set-aside key of the spend the hold owes for the wand's roll.</summary>
     internal const string RollSpendKey = "spend:" + FinishRule.WandKey + "-roll";
@@ -303,17 +309,21 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// The first step of a held goal that can start now, or null while every held goal waits: a complete kill task's talk not refused, the wand's errand due with its roll at the floor, a villa step the schedule would
+    /// The first step of a held goal that can start now, or null while every held goal waits: a complete kill task's talk not refused, the wand's errand due with its wield rule met and its roll at the floor, a villa step the schedule would
     /// run at a new boundary. Only an open goal's step counts. Work the hold asked for that started nothing, a villa step it started, and an errand that was cut or ended still callable with nothing set aside
     /// (<see cref="QuestCut"/>, <see cref="QuestEnded"/>) are left out until a town trip ends or a set-aside passes (<c>_finishWorkHeld</c>); a lost roll alone starts again at the next check. An objective whose last failure was her death waits while vitae is on her (<see cref="AsideWaitsForVitae"/>). It logs nothing.
     /// </summary>
-    private FinishWork? FinishWorkNow(IGameSessionView session)
+    /// <param name="session">The session view.</param>
+    /// <param name="atTripEnd">True for the read at a trip's end at home (<see cref="HomeJobAtTripEnd"/>): the trip that runs and the work held until a trip ends are not counted, as the trip's end clears both before the cycle's check reads this again.</param>
+    private FinishWork? FinishWorkNow(IGameSessionView session, bool atTripEnd = false)
     {
         // The vitae burn's own hunt is not ended for a goal's step: the burn is bounded by the corpse's rot, and the work is read again when it is over.
-        if (!FinishHolds || _questTripActive || _villaActive || _tripPending || _errandRoomPending is not null || _finalStop is not null || Burn.Burning)
+        if (!FinishHolds || _questTripActive || _villaActive || (_tripPending && !atTripEnd) || _errandRoomPending is not null || _finalStop is not null || Burn.Burning)
         {
             return null;
         }
+
+        IReadOnlySet<string> held = atTripEnd ? new HashSet<string>() : _finishWorkHeld;
 
         // Each goal's work is the hold's only while that goal is open: a step of a goal that is done, out of reach or off waits for the town trip's own call, as without the hold.
         var asked = _options.Finish;
@@ -324,7 +334,7 @@ public sealed partial class AutopilotScenario
             foreach (var task in _options.KillTasks)
             {
                 // A task whose tries are spent is left to the way home's own call, which sets it aside (KillTaskErrand): the fight is not ended for a start that cannot happen.
-                if (task.Phase == KillTaskPhase.Complete && task.ErrandSteps(_context.QuestTimersInUse, now) is not null && KillTaskErrandRefusal(task, level) is null && !_finishWorkHeld.Contains(task.Key)
+                if (task.Phase == KillTaskPhase.Complete && task.ErrandSteps(_context.QuestTimersInUse, now) is not null && KillTaskErrandRefusal(task, level) is null && !held.Contains(task.Key)
                     && _killTaskTries.GetValueOrDefault(task.Key) < KillTaskTriesARun && AsideWaitsForVitae(session, task.Key) is null)
                 {
                     return new(FinishGoals.TurnIns, task.Key, $"the kill task {task.Key} reads complete and its talk is owed");
@@ -332,8 +342,8 @@ public sealed partial class AutopilotScenario
             }
         }
 
-        if (asked.HasFlag(FinishGoals.Wand) && _options.LadderQuests && _options.Quests.Allows(FinishRule.WandKey) && !_finishWorkHeld.Contains(FinishRule.WandKey) && FinishOpen(session, FinishGoals.Wand)
-            && WandCall() is { Runs: true } call && ErrandRoll(FinishRule.WandKey) is null && AsideWaitsForVitae(session, FinishRule.WandKey) is null)
+        if (asked.HasFlag(FinishGoals.Wand) && _options.LadderQuests && _options.Quests.Allows(FinishRule.WandKey) && !held.Contains(FinishRule.WandKey) && FinishOpen(session, FinishGoals.Wand)
+            && WandCall() is { Runs: true } call && ErrandRoll(FinishRule.WandKey) is null && ErrandWield(FinishRule.WandKey) is null && AsideWaitsForVitae(session, FinishRule.WandKey) is null)
         {
             return new(FinishGoals.Wand, FinishRule.WandKey, $"the ladder errand {FinishRule.WandKey} is due ({call.Quest.Ladder}) and its start waits for nothing");
         }
@@ -341,7 +351,7 @@ public sealed partial class AutopilotScenario
         if (asked.HasFlag(FinishGoals.Villa) && VillaOn && session.State.Self.Inventory.IsKnown && FinishOpen(session, FinishGoals.Villa))
         {
             var step = VillaSchedule.Decide(VillaRead(session, newBoundary: true));
-            if (step.Runs && step.Token != "status-unread" && SetAsides.VillaKey(VillaSchedule.Name(step.Step)) is var key && !_finishWorkHeld.Contains(key) && AsideWaitsForVitae(session, key) is null)
+            if (step.Runs && step.Token != "status-unread" && SetAsides.VillaKey(VillaSchedule.Name(step.Step)) is var key && !held.Contains(key) && AsideWaitsForVitae(session, key) is null)
             {
                 return new(FinishGoals.Villa, key, $"the villa step {VillaSchedule.Name(step.Step)} ({step.Token}) would run: {step.Why}");
             }

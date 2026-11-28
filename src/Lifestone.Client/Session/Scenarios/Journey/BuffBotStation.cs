@@ -345,6 +345,12 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
     public const double GiveBackSeconds = 20;
 
     /// <summary>
+    /// The most seconds the set's swap waits for the pieces the bot gave back to be read in her packs (name, coverage and type, <see cref="ArmourSetSwap.FetchedGuid"/>). Lifestone's own bound: live, a give line and the
+    /// piece's arrival came within the same second (try 5 r1, 11:05:55.463 and 11:05:56.530 UTC).
+    /// </summary>
+    public const double SetArrivalSeconds = 10;
+
+    /// <summary>
     /// ACE's <c>WeenieErrorWithString._IsTooBusyToAcceptGifts</c> (0x1E): the receiving player is busy (<c>target.IsBusy</c>, Player_Inventory.cs 3303-3306 @95ef426d; ACE sets it through a cast's end, a pickup and a use,
     /// Player_Magic.cs 947, Player_Inventory.cs 762, Player_Use.cs 275), so the give is tried again.
     /// </summary>
@@ -458,6 +464,8 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
         private bool _real;
         private int _banked;
         private int _backs;
+        private int _armourBanked;
+        private int _armourBack;
         private int _tapersGiven;
         private long _roundMark;
         private IStationRun? _beside;
@@ -721,14 +729,28 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             Stage = "bank";
             var asked = S.State.Chat.Total;
             var held = Talk(BuffBotBankWire.Say(new BuffBotBankCommand(BuffBotBankAsk.Held)));
-            foreach (var h in Until(() => held.IsCompleted && HeldAnswered(asked), BuffBotStation.TellSeconds))
+            var most = BankHeldWait.MostWaits(book.Pieces.Count);
+            var waits = 0;
+            while (true)
             {
-                yield return h;
+                var before = HeldLines(asked);
+                foreach (var h in Until(() => held.IsCompleted && HeldAnswered(asked), BuffBotStation.TellSeconds))
+                {
+                    yield return h;
+                }
+
+                waits++;
+                if (!BankHeldWait.WaitAgain(HeldAnswered(asked), before, HeldLines(asked), waits, most))
+                {
+                    break;
+                }
+
+                Log(string.Create(c, $"bank: the bot's '{BuffBotBankWire.HeldWord}' list is still coming: {HeldLines(asked)} piece line(s) after {waits} wait(s) of {BuffBotStation.TellSeconds:0} s; waiting again (at most {most})"));
             }
 
             if (!HeldAnswered(asked))
             {
-                Log(string.Create(c, $"bank: the bot told no '{BuffBotBankWire.HeldWord}' list within {BuffBotStation.TellSeconds:0} s ({Describe(held)}): no bank this stop"));
+                Log(string.Create(c, $"bank: the bot told no '{BuffBotBankWire.HeldWord}' list end within {waits} wait(s) of {BuffBotStation.TellSeconds:0} s ({HeldLines(asked)} piece line(s) seen; {Describe(held)}): no bank this stop"));
                 yield break;
             }
 
@@ -779,6 +801,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 switch (Returned(mark, number))
                 {
                     case true:
+                        _armourBack += ArmourSetMemory.For(S.State).Plan.At(ArmourPlace.Koji).Any(p => p.BankNumber == number) ? 1 : 0;
                         book.Remove(number);
                         _backs++;
                         var arrived = AllHeld().Except(before).ToList();
@@ -817,10 +840,51 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             }
 
             Log(string.Create(c, $"bank: check after: {_banked} banked, {_backs} given back this stop; her book {book.Pieces.Count}; main pack {PackView.MainPackFree(S.State)} free"));
+            var armour = ArmourSetMemory.For(S.State);
+            armour.Note(ArmourStoreEventKind.Banked, _armourBanked);
+            armour.Note(ArmourStoreEventKind.FetchedFromBot, _armourBack);
+            foreach (var h in ArmourSetAfterBank(armour)) { yield return h; }
 
             foreach (var h in Supply())
             {
                 yield return h;
+            }
+        }
+
+        /// <summary>
+        /// The armour set the wardrobe wants (docs/session.md section 65, "The cantrip set"), once its pieces from the bot are back: when none waits in the villa and every piece is on her or in her packs, she puts it on here
+        /// (<see cref="ArmourSetSwap"/>, check, act, check). A set with villa pieces is put on by the villa's storage trip; nothing here fails the stop.
+        /// </summary>
+        private IEnumerable<ActionHandle?> ArmourSetAfterBank(ArmourSetMemory armour)
+        {
+            var plan = armour.Plan;
+            if (!plan.Wanted || plan.At(ArmourPlace.Koji).Count() == 0 || plan.At(ArmourPlace.Villa).Any())
+            {
+                yield break;
+            }
+
+            // Try 5 r1 (cache/m6/sprint/run-fresh-r1/step3-levelup.log, 2026-11-26 11:05:56.530 to .542 UTC): the swap read her packs 12 ms after the Qafiya's give line, before the piece could be read as a set piece, and was
+            // refused armour-set-piece-away with the piece in her pack. Every piece from the bot is waited for, bounded and named, before the swap's own check.
+            var fromBot = plan.At(ArmourPlace.Koji).ToList();
+            var since = S.Clock.Now;
+            foreach (var h in Until(() => ArmourSetSwap.AwayFromBot(S.State, fromBot).Count == 0, BuffBotStation.SetArrivalSeconds))
+            {
+                yield return h;
+            }
+
+            var away = ArmourSetSwap.AwayFromBot(S.State, fromBot);
+            Log(away.Count == 0
+                ? string.Create(CultureInfo.InvariantCulture, $"bank: armour set: check before: the {fromBot.Count} piece(s) from the bot are read in her packs after {S.Clock.Now - since:0.0} s")
+                : string.Create(CultureInfo.InvariantCulture, $"bank: armour set: check before: {away.Count} of the {fromBot.Count} piece(s) from the bot not read in her packs after {BuffBotStation.SetArrivalSeconds:0} s ({string.Join(", ", away)}): the swap's check names it"));
+
+            var result = new ArmourSwapResult();
+            foreach (var h in ArmourSetSwap.Run(S, plan, Log, Describe, result)) { yield return h; }
+
+            armour.Note(result.Worn ? ArmourStoreEventKind.SetWorn : ArmourStoreEventKind.SwapFailed, result.Worn ? plan.Pieces.Count : result.Tried ? 1 : 0, result.Worn ? plan.Dark.Count : 0);
+            Log("bank: armour set: " + (result.Worn ? "worn" : "not worn") + ": " + result.Why);
+            if (result.Worn || result.Stale)
+            {
+                armour.Plan = ArmourSetPlan.None;
             }
         }
 
@@ -896,6 +960,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 {
                     book.Add(record with { Number = number });
                     _banked++;
+                    _armourBanked += d.Kind == BankedKind.Armour ? 1 : 0;
                     Log(string.Create(c, $"bank: gave '{o.Name}' 0x{d.Guid:X8} ({d.Kind}: {d.Why}): banked as #{number} ({inscription.Kind}{(inscription.ReadBack is { } label ? $" '{label}'" : string.Empty)}); check after: {(S.State.Objects.TryGet(d.Guid, out _) && AllHeld().Contains(d.Guid) ? "still in her pack (the update may lag)" : "out of her pack")}"));
                 }
                 else
@@ -926,7 +991,9 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 yield break;
             }
 
-            var line = Context.Dungeon.Supplies.Stock.FirstOrDefault(l => l.Wcid == BuffBotWire.TaperWcid);
+            var line = Quartermaster.TripDesk.For(S.State).Standing(Context.Dungeon) is { TaperIndex: >= 0, TaperRuleNow: not Mage.TaperRule.Ground } counters
+                ? counters.LineAt(counters.TaperIndex) // the session's line: the taper ruling's while it stands (TaperRuling)
+                : Context.Dungeon.Supplies.Stock.FirstOrDefault(l => l.Wcid == BuffBotWire.TaperWcid);
             var held = GearInventory.CountOf(S.State, [], BuffBotWire.TaperWcid);
             var spare = BuffBotRule.TapersToSpare(line, held, want, buyBack);
             if (spare <= 0)
@@ -980,6 +1047,8 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
         }
 
         /// <summary>True once the bot's <c>held</c> answer is read whole since <paramref name="mark"/> (its end line, or its line for none).</summary>
+        private int HeldLines(long mark) => BuffBotRule.BotSaid(S.State.Chat, mark).Count(t => BankInscription.TryReadHeld(t, out _, out _, out _));
+
         private bool HeldAnswered(long mark) =>
             BuffBotRule.BotSaid(S.State.Chat, mark).Any(t => BuffBotBankWire.TryReadHeldEnd(t, out _) || string.Equals(t, BuffBotBankWire.HeldNone, StringComparison.Ordinal));
 

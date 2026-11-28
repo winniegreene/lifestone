@@ -33,10 +33,12 @@ internal sealed class QuestRig
     private ushort _teleportStamp = 1;
     private ushort _stateStamp = 2;
 
-    public QuestRig(int level = 10)
+    /// <param name="level">Her level.</param>
+    /// <param name="manaTinctures">The Mana Tinctures in her pack (the scripted caster's drink that is not the recall's kept potion).</param>
+    public QuestRig(int level = 10, uint manaTinctures = 0)
     {
         R = new WorldActionRig();
-        Caster = new ScriptedCaster(R, 426, 275);
+        Caster = new ScriptedCaster(R, 426, 275, manaTinctures: manaTinctures);
         R.PrivateInt(PlayerQualities.LevelProperty, level);
         Put(HomeCell, new Vector3(84, 7.7f, 94));
         _seen = R.H.Net.Sends.Count;

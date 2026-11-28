@@ -227,16 +227,26 @@ public sealed class CreaturePreview
     /// <see cref="PreviewAnimations.Rest"/> (0 fps). The paperdoll holds frame 1 instead (<paramref name="startFrame"/>; <c>gmPaperDollUI::RedressCreature</c>
     /// 11.6096 0x004A3F30 passes start frame 1 to <c>CPhysicsObj::set_sequence_animation</c> 0x005101C0, which keeps it as the animation's low frame).
     /// </summary>
-    public void StopAnimation(int startFrame = 0)
+    public void StopAnimation(int startFrame = 0) => HoldAnimation(Animations.Rest, startFrame);
+
+    /// <summary>
+    /// <see cref="StopAnimation"/> with another animation: clears the sequence and holds <paramref name="animation"/> at <paramref name="startFrame"/> (0 fps). The gear page's doll picture holds her combat stance's ready
+    /// pose this way (<c>DollStance</c>).
+    /// </summary>
+    public void HoldAnimation(uint animation, int startFrame)
     {
         Sequence.ClearAnimations();
-        Sequence.SetSequenceAnimation(Animations.Rest, interrupt: true, startFrame: startFrame, framerate: 0f);
+        Sequence.SetSequenceAnimation(animation, interrupt: true, startFrame: startFrame, framerate: 0f);
+        HeldAnimation = animation;
         HeldFrame = startFrame;
         Pose();
     }
 
-    /// <summary>The frame <see cref="StopAnimation"/> last asked to hold (0 until it is called).</summary>
+    /// <summary>The frame <see cref="StopAnimation"/> or <see cref="HoldAnimation"/> last asked to hold (0 until one is called).</summary>
     public int HeldFrame { get; private set; }
+
+    /// <summary>The animation <see cref="StopAnimation"/> or <see cref="HoldAnimation"/> last held (0 until one is called).</summary>
+    public uint HeldAnimation { get; private set; }
 
     /// <summary>
     /// The object's scale (<c>CPartArray</c>'s scale; 1 by default): the paperdoll's figure copies the player's ObjScale once, when the figure object is made

@@ -11,7 +11,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
 /// The town trip's stop at the bot fails, whatever the reason (here the bot is not in view, the stop's <c>absent</c>): her own pass then casts the bot's lines she knows, at home, before the trip goes on; the check after names the
-/// failed stop and the lines by count and by name; a pass that leaves a line she knows down gets one named recovery, then the trip stops at home by name. Her pass and her read of the lines are a scripted owner
+/// failed stop and the lines by count and by name; a pass that leaves a line she knows down gets one named recovery, then a warning names the lines and the trip goes on without them. Her pass and her read of the lines are a scripted owner
 /// (<see cref="IBotStopOwner"/>); the autopilot's own read is <c>AutopilotBotStopTests</c>'.
 /// </summary>
 public sealed partial class LogisticsStationTests
@@ -135,18 +135,20 @@ public sealed partial class LogisticsStationTests
     }
 
     [Fact]
-    public void A_pass_that_leaves_a_line_she_knows_down_gets_one_recovery_then_the_trip_stops_at_home_by_name()
+    public void A_pass_that_leaves_a_line_she_knows_down_gets_one_recovery_then_the_trip_goes_on_without_it_by_name()
     {
         var (trip, run, owner) = BotTrip(casts: false);
 
-        Assert.Equal(ScenarioStatus.Failed, trip.Run(run));
+        Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
 
         Assert.Equal(2, owner.Passes); // the pass, and its one named recovery
         Assert.True(trip.Logged($"logistics: her own pass after the failed stop: recovery=pass-again: a line she knows is still down ({Names()}): the pass once more (m6-bot-fail-own-pass)"));
-        Assert.StartsWith("logistics: stop: bot-fallback-short: the buff bot's stop failed (bot=", run.Failure, StringComparison.Ordinal);
-        Assert.EndsWith($"and her own pass, run twice, left the lines she knows down: {Names()}; she does not leave home without them", run.Failure, StringComparison.Ordinal);
-        Assert.DoesNotContain(trip.Travel.Requests, r => r.Purpose == TravelPurpose.Ground); // a safe stop at home: no way back
-        Assert.DoesNotContain(trip.Lines, l => l.Contains("check after the visit", StringComparison.Ordinal));
+        var warn = Assert.Single(trip.Vendor.H.Log.Entries, e => e.Message.Contains("logistics: bot-fallback-short: the buff bot's stop failed (bot=", StringComparison.Ordinal));
+        Assert.Equal(Lifestone.Client.Diagnostics.LogSeverity.Warning, warn.Severity);
+        Assert.EndsWith($"and her own pass, run twice, left the lines she knows down: {Names()}: no stop, she goes on without them (m6-bot-fail-own-pass)", warn.Message, StringComparison.Ordinal);
+        Assert.Null(run.Failure);
+        Assert.Contains(trip.Lines, l => l.Contains("check after the visit", StringComparison.Ordinal)); // the check after names the failed stop and the lines down
+        Assert.Equal(TravelPurpose.Ground, trip.Travel.Requests[^1].Purpose); // the way back to the ground without them
     }
 
     [Fact]

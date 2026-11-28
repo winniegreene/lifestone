@@ -49,7 +49,8 @@ public enum FinishEnd
 /// <param name="FirstPlaceKnown">True when the quest's first place is in a travel place: a <c>no-route</c> refusal is then only where she stands now.</param>
 /// <param name="RollWait">The roll the errand's start waits for (her chance is under the floor), in words with its numbers, or null.</param>
 /// <param name="RecoverWait">Why the errand's start waits for her vitae after her death in it, in words, or null.</param>
-public sealed record FinishWand(bool QuestsRunIt, LadderErrandCall? Call, bool FirstPlaceKnown, string? RollWait = null, string? RecoverWait = null);
+/// <param name="WieldWait">The wield rule the errand's start waits for (her base skill is under what the wand asks), in words with its numbers, or null.</param>
+public sealed record FinishWand(bool QuestsRunIt, LadderErrandCall? Call, bool FirstPlaceKnown, string? RollWait = null, string? RecoverWait = null, string? WieldWait = null);
 
 /// <summary>What is known of the villa's purchase.</summary>
 /// <param name="TrackOn">True when the villa track runs (the switch, in the level up job's own loop).</param>
@@ -146,6 +147,9 @@ public static class FinishRule
 
     /// <summary>The wand's reason token while it is due and its start waits for its roll: the hold then owes a spend to each cycle's check.</summary>
     public const string WaitsForRoll = "waits-for-roll";
+
+    /// <summary>The wand's reason token while it is due and its start waits for the base skill the wand asks to be wielded: the hold owes a spend to each cycle's check, as for the roll.</summary>
+    public const string WaitsForWield = "waits-for-wield";
 
     /// <summary>The stop line's word for a goal still open when the run was stopped.</summary>
     public const string Undone = "undone";
@@ -278,6 +282,11 @@ public static class FinishRule
             if (wand.RecoverWait is { } recover)
             {
                 return End(FinishEnd.Open, "waits-to-recover", $"due, and its start waits for her vitae: {recover}");
+            }
+
+            if (wand.WieldWait is { } wield)
+            {
+                return End(FinishEnd.Open, WaitsForWield, $"due, and its start waits for its wield rule: {wield}; her level-ups and her experience buy toward it");
             }
 
             return wand.RollWait is { } roll

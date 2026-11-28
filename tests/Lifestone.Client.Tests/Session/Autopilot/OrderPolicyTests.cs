@@ -217,4 +217,64 @@ public sealed class OrderPolicyTests
         Assert.Empty(hers.Keeps); // a read is a copy: a later change is the next read's
         Assert.Single(policy.For(Her)!.Keeps);
     }
+
+    // ------------------------------------------------------------------------------------------------ pin lifetimes (docs/instructions.md section 16, "2026-11-26, pin lifetimes")
+
+    /// <summary>Each lifetime stands or ends by her level and the clock: forever always stands; a level claim stands below its level (and while her level is not read, 0); a time claim stands before its time.</summary>
+    [Theory]
+    [InlineData("forever", 0, 60, 0.0, true)]
+    [InlineData("forever", 0, 126, 1e6, true)]
+    [InlineData("level", 60, 0, 0.0, true)] // her level not read yet: it stands
+    [InlineData("level", 60, 59, 0.0, true)]
+    [InlineData("level", 60, 60, 0.0, false)] // reaching the level ends it
+    [InlineData("level", 60, 61, 0.0, false)]
+    [InlineData("utc", 0, 60, -1.0, true)] // a second before its time
+    [InlineData("utc", 0, 60, 0.0, false)] // at its time
+    [InlineData("utc", 0, 60, 3600.0, false)]
+    public void A_pin_lifetime_stands_or_ends_by_her_level_and_the_clock(string kind, int until, int level, double secondsAfterEnd, bool stands)
+    {
+        var end = T1.AddHours(6);
+        var lifetime = kind switch { "level" => PinUntil.AtLevel(until), "utc" => PinUntil.At(end), _ => PinUntil.Forever };
+        Assert.Equal(stands, lifetime.Stands(level, end.AddSeconds(secondsAfterEnd)));
+
+        var policy = new OrderPolicy();
+        policy.Pin(Robe, "a1", T0, lifetime);
+        var before = policy.Revision;
+        var (ended, changed) = policy.Expire(level, end.AddSeconds(secondsAfterEnd));
+        Assert.Equal(!stands, changed);
+        Assert.Equal(stands ? 0 : 1, ended.Count);
+        Assert.Equal(stands ? [Robe] : [], policy.Pins.Select(p => p.Guid));
+        Assert.Equal(stands ? before : before + 1, policy.Revision);
+    }
+
+    /// <summary>A pin ends only once none of its claims stands: an ended claim leaves a pin another claim holds (a change the book saves), and the pin's lifetime is its claims' latest.</summary>
+    [Fact]
+    public void A_pin_ends_once_no_claim_stands_and_its_lifetime_is_its_claims_latest()
+    {
+        var policy = new OrderPolicy();
+        var end = T0.AddHours(2);
+        Assert.Equal(PolicyChange.Stored, policy.Pin(Robe, "o1", T0, PinUntil.AtLevel(40)));
+        Assert.Equal(PolicyChange.Joined, policy.Pin(Robe, "chat-2", T0, PinUntil.At(end))); // a new claimant joins with its own lifetime
+        Assert.Equal(PolicyChange.Stored, policy.Pin(Ring, "o3", T0, PinUntil.AtLevel(45)));
+        Assert.Equal(PolicyChange.Joined, policy.Pin(Ring, "o4", T0)); // forever
+        Assert.Equal(((int?)40, (DateTimeOffset?)end), policy.Pins[0].Lifetime()); // both: it ends once both have passed
+        Assert.Equal(((int?)null, (DateTimeOffset?)null), policy.Pins[1].Lifetime()); // a forever claim: forever
+
+        var (ended, changed) = policy.Expire(46, T0.AddHours(1)); // the level claims end; the robe's time claim and the ring's forever claim stand
+        Assert.True(changed);
+        Assert.Empty(ended);
+        Assert.Equal(["chat-2 (until " + end.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture) + ")", "o4 (forever)"], policy.Pins.Select(p => p.ClaimsWords));
+
+        Assert.Equal((0, false), (policy.Expire(46, T0.AddHours(1)).Ended.Count, policy.Expire(46, T0.AddHours(1)).Changed)); // nothing more to end: no change
+
+        var revision = policy.Revision;
+        (ended, changed) = policy.Expire(46, end);
+        Assert.True(changed);
+        var robe = Assert.Single(ended);
+        Assert.Equal(Robe, robe.Pin.Guid);
+        Assert.Equal(PinUntilKind.Utc, robe.Last.Kind);
+        Assert.StartsWith("chat-2: its time ran out at ", robe.Reason, StringComparison.Ordinal);
+        Assert.Equal([Ring], policy.Pins.Select(p => p.Guid));
+        Assert.Equal(revision + 1, policy.Revision);
+    }
 }

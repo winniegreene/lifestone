@@ -130,6 +130,9 @@ public sealed record SaleContext
     /// <summary>Why a standing keep protects a weenie class (<see cref="OrderKeeps.ReasonOf"/>), or null when none does. None by default; <see cref="For"/> reads the session's keeps.</summary>
     public Func<uint, string?> OrderKept { get; init; } = static _ => null;
 
+    /// <summary>Why the owner's armour rule saves a piece for a set (<see cref="ArmourStore.Saves"/>), or null. None by default; <see cref="For"/> reads the session's.</summary>
+    public Func<uint, string?> ArmourSetSaves { get; init; } = static _ => null;
+
     /// <summary>True for a pinned guid (<see cref="Wardrobe.IsPinned"/>, the owner's policy): a pinned piece she does not wear is held from the sale as a kept weenie is. None by default; <see cref="For"/> reads the session's pins.</summary>
     public Func<uint, bool> OrderPinned { get; init; } = static _ => false;
 
@@ -198,7 +201,7 @@ public sealed record SaleContext
             CasterNeed = guid => keeps.Value.Casters(guid),
             StoneKept = guid => keeps.Value.Stones(guid),
             FloorCaster = guid => keeps.Value.Kept.Contains(guid),
-            QuestItems = ResupplyRun.QuestItemWcids,
+            QuestItems = QuestUseHolds.For(state).Over(ResupplyRun.QuestItemWcids), // and the materials of the quests she may still run
             ScrollKeep = item => scrolls.Value(item),
             Memory = memory ?? SaleMemory.Shared,
             Packs = packs ?? PackMemory.Shared,
@@ -206,6 +209,7 @@ public sealed record SaleContext
             DrinkSurplus = static _ => false,
             OrderKept = OrderKeeps.For(state).ReasonOf, // the keeps the run stated at its last safe point
             OrderPinned = Wardrobe.For(state).IsPinned, // and its pins
+            ArmourSetSaves = ArmourStore.Saves(state, id => spells.TryGetValue(id, out var info) ? info.Name : null),
             Component = (_, o) =>
             {
                 var wcid = o.Weenie.WeenieClassId;
@@ -445,6 +449,11 @@ public static class SaleVerdict
             if (defence is null && book.Memory.KeptAside.Contains(guid))
             {
                 return Row("kept-aside-noted", SaleStep.KeptAside, "noted by the loot step");
+            }
+
+            if (defence is null && book.ArmourSetSaves(guid) is { } saved)
+            {
+                return Row("armour-set-saved", SaleStep.KeptAside, saved); // docs/autopilot-rules.md, "Gear and supplies": the bank or the villa takes it at this trip's later stops
             }
         }
 

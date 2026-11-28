@@ -46,25 +46,35 @@ public sealed class SelfMotionMirror : IMotionInterpHost
     /// Seconds of link animation still ahead of her sequence's cyclic part at the last <see cref="AdvanceTo"/>: a
     /// gesture, a return to Ready or a stance change still playing. 0 when she is on her cyclic animation.
     /// </summary>
-    public double LinksLeftSeconds
+    public double LinksLeftSeconds => LinksLeft(Parts.Sequence);
+
+    /// <summary>
+    /// True while the server's last movement for her left her on a substate other than Ready: a cast's wind-up or gesture whose end has not come.
+    /// ACE ends every cast with Ready (<c>FinishCast</c>, <c>Player_Magic.cs</c>), and her own autonomous moves are not in the mirror, so only the
+    /// server's view of her counts here.
+    /// </summary>
+    public bool AwaitsReady => _motion.Interpreted.ForwardCommand != MotionCommands.Ready;
+
+    /// <summary>
+    /// Seconds of link animation still ahead of <paramref name="sequence"/>'s cyclic part: what is left of the playing node, then every node before
+    /// the first cyclic one. 0 on the cyclic part.
+    /// </summary>
+    public static double LinksLeft(AnimSequence sequence)
     {
-        get
+        ArgumentNullException.ThrowIfNull(sequence);
+        if (sequence.CurrentNode is not { } node || sequence.FirstCyclic is not { } cyclic || node == cyclic)
         {
-            var sequence = Parts.Sequence;
-            if (sequence.CurrentNode is not { } node || sequence.FirstCyclic is not { } cyclic || node == cyclic)
-            {
-                return 0.0;
-            }
-
-            var current = node.Value;
-            var left = Math.Abs(current.EndingFrame - sequence.FrameNumber) / Math.Abs(current.Framerate);
-            for (var next = node.Next; next is not null && next != cyclic; next = next.Next)
-            {
-                left += (next.Value.HighFrame + 1 - next.Value.LowFrame) / Math.Abs(next.Value.Framerate);
-            }
-
-            return left;
+            return 0.0;
         }
+
+        var current = node.Value;
+        var left = Math.Abs(current.EndingFrame - sequence.FrameNumber) / Math.Abs(current.Framerate);
+        for (var next = node.Next; next is not null && next != cyclic; next = next.Next)
+        {
+            left += (next.Value.HighFrame + 1 - next.Value.LowFrame) / Math.Abs(next.Value.Framerate);
+        }
+
+        return left;
     }
 
     /// <summary>

@@ -144,6 +144,13 @@ public sealed record NavRunnerOptions
     public GhostPilotHost? Pilot { get; init; }
 
     /// <summary>
+    /// Whether the pilot's plan, made on the thinking thread, keeps the host's decisions waiting (<see cref="ThinkingThread.HoldsDecisions"/>). False: only this walk waits for it, and its host goes on
+    /// deciding and steps the runner meanwhile (the fight's walk: docs/thinking-thread.md, "The pilot's plan"). The plan steps ghosts in the pilot's mirror alone, which no decision touches. The route's
+    /// own plan holds the decisions whatever this says: it reads the room graph the fight reads and patches (<c>TODO(thinking-fight-route-plan)</c>).
+    /// </summary>
+    public bool PilotPlanHoldsDecisions { get; init; } = true;
+
+    /// <summary>
     /// The host's frame in seconds, for a host that steps the body by a fixed one (the offline rigs: the time each frame adds to its clock). The ghost pilot ticks its ghosts by it,
     /// so they step physics on the very frames the body will: the 30 Hz gate compares sums of frames with 1/30 s, and at 60 frames a second two frames are 1/30 s to the last bit.
     /// NaN (the default): the runner measures the frame between its steps (a host on a real clock, whose frames differ anyway).
@@ -155,6 +162,26 @@ public sealed record NavRunnerOptions
     /// which have no frame to keep). A host that draws frames gives a small one, and the plan goes on in the next step.
     /// </summary>
     public long PilotStepsPerStep { get; init; } = NavRunner.PilotStepBudget;
+
+    /// <summary>
+    /// The lead of a plan the ghost pilot makes on the thinking thread while she runs, in physics steps (12: 0.41 s on the steady step): she holds her keys that
+    /// long, the ghost having run them first, and the plan begins where they leave her.
+    /// </summary>
+    public int PilotRunLeadSteps { get; init; } = NavRunner.PilotLeadSteps;
+
+    /// <summary>
+    /// The pilot at doors (docs/wayfinding.md, "The pilot at doors"): a walk is piloted inside buildings and through their doorways too, and a route begun on the
+    /// run on the land is planned. Before each shut door the plan brings her to rest where the server takes a Use at once, the door step Uses it from there
+    /// (<see cref="NavRunner.StepDoors"/>), and the walk beyond is planned once it is open; a door that stands open is run through. False: every door is the
+    /// doorway rules' of the steerings before the pilot. The game's hosts set it from <c>--pilot-doors</c> (on by default).
+    /// </summary>
+    public bool PilotDoors { get; init; }
+
+    /// <summary>
+    /// Whether a plan made while she runs is given up when its lead is nearly spent by the wall clock (true: the game). A rig whose clock is not the wall's leaves
+    /// it off and takes the plan when its own frames say so.
+    /// </summary>
+    public bool PilotLeadDeadline { get; init; } = true;
 }
 
 /// <summary>
@@ -1157,6 +1184,25 @@ public sealed partial class NavRunner : IDisposable
         }
     }
 
+    /// <summary>
+    /// Cancels a run that has not ended (the fight takes the body in mid-leg, or the leg's owner drops it): its end line is written as <see cref="End"/>
+    /// writes one, with the status <c>Cancelled</c> and <paramref name="why"/>, so the leg's turns, stops, touches and pilot counts are on record. Then it
+    /// is paused as <see cref="Pause"/> does: the state stays <see cref="NavRunState.Waiting"/>, and a <see cref="Resume"/> runs it on. A run that has
+    /// ended, or was cancelled already, writes nothing.
+    /// </summary>
+    public void Cancel(string why)
+    {
+        Pause();
+        if (State == NavRunState.Waiting && double.IsNaN(_endTime))
+        {
+            _endTime = _lastTime;
+            _log.Info(
+                LogCategory,
+                "run ended Cancelled " + VerdictFields() + " " + SteeringFields() + " " + PilotFields(),
+                [new LogField("name", Options.Name), new LogField("why", why), new LogField("keys", KeyChanges), new LogField("keys_per_s_max", MaxKeysPerSecond)]);
+        }
+    }
+
     /// <summary>Pauses the run (a station's wait): every key released, the route kept.</summary>
     public void Pause()
     {
@@ -1177,6 +1223,7 @@ public sealed partial class NavRunner : IDisposable
             ReleaseAll();
             _rung = Rung.None;
             _jumpRun = null; // M6 14 pits: a paused jump is not resumed; the resumed run replans from where the body stands
+            DropPilotPlanOutThere();
             State = NavRunState.Waiting;
         }
     }
@@ -1187,6 +1234,7 @@ public sealed partial class NavRunner : IDisposable
         if (State == NavRunState.Waiting)
         {
             State = NavRunState.Running;
+            _endTime = double.NaN; // a cancelled run that is run on ends again, with its own line
             _lastProgressTime = now;
             _started = false; // re-anchor: a station may have moved the player (a recall) without a Step in between; the off-route check replans
             _awaitingTiles = false;
@@ -1350,6 +1398,7 @@ public sealed partial class NavRunner : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        Cancel("the run was dropped before it ended");
         _move.HumanKey -= OnHumanKey;
         ReleaseAll(); // every state: an Interrupted or Arrived (no Stop) run still holds what it pressed, and the controller's lists are stacks
     }
@@ -1696,6 +1745,7 @@ public sealed partial class NavRunner : IDisposable
         _doorUses = 0;
         _doorReopens = 0;
         _doorHandle = null;
+        _pilotDoorStop = 0;
     }
 
     /// <summary>
@@ -2031,9 +2081,9 @@ public sealed partial class NavRunner : IDisposable
             _log.Warn(LogCategory, "the door closed again before the body was through", new LogField("name", Options.Name), new LogField("door", "0x" + step.Guid.ToString("X8", CultureInfo.InvariantCulture)));
         }
 
-        if (s < step.StopArc && !_doorStalledUse)
+        if ((s < step.StopArc || PilotHeadsFor(step.Guid)) && !_doorStalledUse && _pilotDoorStop != step.Guid)
         {
-            return false; // still walking to the stop
+            return false; // still walking to the stop (the pilot's own, nearer than the stand-off for a door with a short reach)
         }
 
         if (door.Unusable)
@@ -2822,6 +2872,18 @@ public sealed partial class NavRunner : IDisposable
 
                 inLane = _npcs.FirstMeeting(bare.Waypoints, start);
                 LogBodies(inLane is null ? "the NPC bodies closed the plan but none stands on the plan without them: running that plan" : "the NPC bodies closed the plan", attempt + 1);
+
+                // The body named is the first the plan without them meets, which need not be the one that closed the way. Holtburg's blacksmith was skipped twelve
+                // times for the Salvaging Forge (the fresh sprint, 2026-11-24) and the same bodies on the same plan leave a way offline
+                // (HoltburgScrivenerWalkDatTests): the failed plan's own reason and each body's place and width go to the log until the cause is found.
+                _log.Warn(
+                    LogCategory,
+                    "TODO(m6-bodies-closed-why): the plan with the NPC bodies failed; its reason and the bodies as stamped (report-only)",
+                    new LogField("name", Options.Name),
+                    new LogField("reason", path.Reason ?? "none"),
+                    new LogField("status", path.Status),
+                    new LogField("from", string.Create(CultureInfo.InvariantCulture, $"({start.X:F3}, {start.Y:F3})")),
+                    new LogField("bodies", string.Join("; ", _npcs.Stamped.Select(b => string.Create(CultureInfo.InvariantCulture, $"0x{b.Guid:X8} {b.Name} ({b.Centre.X:F3}, {b.Centre.Y:F3}, {b.Z:F2}) r={b.Radius:F3}")))));
                 return bare;
             }
 
@@ -3169,10 +3231,11 @@ public sealed partial class NavRunner : IDisposable
         var outdoorStraight = _paths.Map is not null && LandDefs.IsOutdoorCell(position.CellId) && !waypoints[next].Doorway && !waypoints[next].Indoor;
         var indoorStraight = !outdoorStraight && _rooms is not null && !LandDefs.IsOutdoorCell(position.CellId) && waypoints[next].Indoor;
         var straight = outdoorStraight || indoorStraight;
-        // The ghost pilot (NavRunner.Pilot): the keys of a plan run on the ghost of the body, where it has a clean one.
-        if (Options.Pilot is not null && ((indoorStraight && _dungeonRooms) || outdoorStraight))
+        // The ghost pilot (NavRunner.Pilot): the keys of a plan run on the ghost of the body, where it has a clean one. A building's rooms and its doorways
+        // are the pilot's with NavRunnerOptions.PilotDoors.
+        if (Options.Pilot is not null && ((indoorStraight && _dungeonRooms) || outdoorStraight || Options.PilotDoors))
         {
-            _pOutdoors = outdoorStraight;
+            _pOutdoors = Options.PilotDoors ? LandDefs.IsOutdoorCell(position.CellId) : outdoorStraight;
             _pDriving = true;
             var piloted = PilotSteer(route, position, next);
             _pDriving = false;
@@ -3966,6 +4029,11 @@ public sealed partial class NavRunner : IDisposable
     /// <summary>Whether the line from <paramref name="a"/> to <paramref name="b"/> (landblock-local), swept at the body's radius, stays in the body's cell or the cells of the route from <paramref name="behind"/> to <paramref name="to"/>.</summary>
     private bool SweepInRouteCells(Vector3 a, Vector3 b, int behind, int to, uint bodyCell)
     {
+        if (_rooms is null)
+        {
+            return false; // an authored way with no room graph (a quest's door and ramp): no cell shapes to prove the line in, so it is not clear
+        }
+
         var flat = new Vector2(b.X - a.X, b.Y - a.Y);
         var length = flat.Length();
         if (length < 1e-3f)

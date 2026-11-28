@@ -328,7 +328,7 @@ public sealed partial class SteerDeskTests
         Assert.Equal(old, inventory.EquippedAt(CapLocation));
         var warning = $"warning {CompiledWearGuard.SlotPinned}:0x{better:X8}: 'Better Cap' is pinned; a person's wear wins: it comes off and stays pinned, not worn";
         Assert.Equal(1, person.Detail.Split(warning).Length - 1); // named once: the take's warning and the wear step's are one risk
-        Assert.Equal($"Lifestone: pins (1): 'Better Cap' 0x{better:X8} not worn (by p3).", rig.Orders.Submit("pin", "chat", person: true).Lines.Single());
+        Assert.Equal($"Lifestone: pins (1): 'Better Cap' 0x{better:X8} not worn, forever (by p3).", rig.Orders.Submit("pin", "chat", person: true).Lines.Single());
         rig.Advance(OrderDesk.StatusSeconds);
         rig.Turn();
         var shown = rig.Status.GetProperty("queue").GetProperty("policy").GetProperty("pins")[0];

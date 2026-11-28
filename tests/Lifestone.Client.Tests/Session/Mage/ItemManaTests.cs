@@ -106,7 +106,7 @@ public sealed class ItemManaTests
     }
 
     [Fact]
-    public void The_kit_keeps_mana_stones_under_the_floors_while_short_of_its_target_and_the_excess_goes_by_value()
+    public void The_kit_keeps_mana_stones_under_the_floors_while_short_of_its_target_and_leaves_the_rest()
     {
         var rules = new MageLootRules(new MageLootThresholds { MinValuePerBurden = 60, MinPayout = 4000 });
         MageLootItem[] items =
@@ -120,10 +120,30 @@ public sealed class ItemManaTests
 
         Assert.Equal([1u, 2u], plan.Kept);
         Assert.Equal(MageLootVerdict.KitStone, plan.VerdictOf(1));
-        Assert.Equal(MageLootVerdict.ValuePerBurden, plan.VerdictOf(3)); // the kit's target is met: the excess goes by the value rules
-        Assert.Contains("kit_stones=2", plan.Summary(), StringComparison.Ordinal);
+        Assert.Equal(MageLootVerdict.StoneKeepFull, plan.VerdictOf(3)); // the kit's target is met: the rest are left
+        Assert.Contains("kit_stones=2 stones_past_keep=1", plan.Summary(), StringComparison.Ordinal);
+        Assert.Contains(plan.DecisionLines(), l => l.Contains("Lesser Mana Stone", StringComparison.Ordinal) && l.Contains("past the kit's keep of 4: no more are picked up", StringComparison.Ordinal));
         Assert.Contains(plan.DecisionLines(), l => l.StartsWith("loot: kept Moderate Mana Stone", StringComparison.Ordinal) && l.EndsWith(", for the kit's mana stones)", StringComparison.Ordinal));
         Assert.Equal(PackJob.Kit, new PackRules(null).JobOf(new PackItem(1, "Moderate Mana Stone", 27330, PackRules.ManaStoneType, 0), false, false));
+    }
+
+    [Theory]
+    [InlineData(0, 1)] // the keep is full: a stone worth its burden is left too (r2 took a Moderate at v/b 50 as sell loot)
+    [InlineData(null, 0)] // the keep is not read: every stone goes by the value rules
+    public void A_stone_past_the_keep_is_left_whatever_its_value_but_a_quests_want_is_not(int? wanted, int left)
+    {
+        var rules = new MageLootRules(new MageLootThresholds { MinValuePerBurden = 1 });
+        MageLootItem[] items =
+        [
+            new(1, "Moderate Mana Stone", PackRules.ManaStoneType, 2500, 50, Wcid: 27330),
+            new(2, "Quest Stone", PackRules.ManaStoneType, 10, 50, KeepAside: MageLootRules.QuestWantPrefix + "9999"),
+        ];
+
+        var plan = rules.Plan("Corpse of Armored Tusker", "Qwinnie", items, burden: 0, capacity: 20_000, freeSlots: 20, stonesWanted: wanted);
+
+        Assert.Equal(left, plan.Count(MageLootVerdict.StoneKeepFull));
+        Assert.Equal(left == 1 ? MageLootVerdict.StoneKeepFull : MageLootVerdict.Keep, plan.VerdictOf(1));
+        Assert.Equal(MageLootVerdict.KeepAside, plan.VerdictOf(2));
     }
 
     private sealed class Mage : IGearSkills

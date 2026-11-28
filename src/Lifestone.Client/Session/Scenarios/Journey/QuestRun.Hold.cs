@@ -31,6 +31,9 @@ public sealed partial class QuestRun : IStationSays
     /// <inheritdoc />
     (double At, string Text)? IStationSays.Said => _said;
 
+    /// <inheritdoc />
+    protected override void Say(string sentence) => _said = (S.Clock.Now, sentence);
+
     private IEnumerable<ActionHandle?> Hold()
     {
         var c = CultureInfo.InvariantCulture;

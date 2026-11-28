@@ -197,10 +197,11 @@ public sealed class InstructionKindsTests
 
             Assert.Equal(name == "discard", storage.Refusals.Contains("koji-holds")); // a retrieve of the bot's piece is not-built; a discard of it is his own drop order's
             Assert.Equal(name == "discard", storage.Refusals.Contains("quest-material"));
+            Assert.Equal(name == "discard", new[] { "pinned", "not-held", "kept", "attuned", "unappraised", "take-off-refused", "drop-refused" }.All(storage.Refusals.Contains)); // a discard's pieces she carries
             Assert.Equal(["items"], storage.Args.Select(a => a.Name));
         }
 
-        Assert.Equal(6, InstructionKinds.Version); // raised with the equip row's pin binding (4), the villa built (5), then retrieve and discard (6)
+        Assert.Equal(7, InstructionKinds.Version); // raised with the equip row's pin binding (4), the villa built (5), retrieve and discard (6), then the pin's lifetime (7)
     }
 
     [Fact]

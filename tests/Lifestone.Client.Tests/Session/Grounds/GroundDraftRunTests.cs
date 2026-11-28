@@ -86,7 +86,7 @@ internal static class PinnedWorldSql
         return File.Exists(path) ? path : null;
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(ushort, uint?, ushort?), Lazy<DraftWorld>> Worlds = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(ushort, uint?, ushort?, uint?), Lazy<DraftWorld>> Worlds = new();
 
     /// <summary>
     /// The draft's SQL part of a landblock, read once per (landblock, arrival, home) for the whole run: the per-ground theories of several classes share it (each read is two streaming passes over the 155 MB dump).
@@ -94,11 +94,12 @@ internal static class PinnedWorldSql
     /// <param name="landblock">The dungeon's landblock.</param>
     /// <param name="arrival">The arrival cell, or null for the first entry portal's destination.</param>
     /// <param name="home">The home lifestone's landblock, or null for the lifestone nearest the entry portal.</param>
-    internal static DraftWorld Draft(ushort landblock, uint? arrival, ushort? home = null) =>
-        Worlds.GetOrAdd((landblock, arrival, home), k => new Lazy<DraftWorld>(() =>
+    /// <param name="entry">The placed entry portal to take, or null for the first placed one.</param>
+    internal static DraftWorld Draft(ushort landblock, uint? arrival, ushort? home = null, uint? entry = null) =>
+        Worlds.GetOrAdd((landblock, arrival, home, entry), k => new Lazy<DraftWorld>(() =>
         {
             using var zip = File.OpenRead(Zip()!);
-            return GroundDraft.World(zip, k.Item1, k.Item2, k.Item3);
+            return GroundDraft.World(zip, k.Item1, k.Item2, k.Item3, k.Item4);
         })).Value;
 }
 

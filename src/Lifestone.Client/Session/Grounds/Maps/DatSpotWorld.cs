@@ -102,6 +102,52 @@ public sealed class DatSpotWorld(DatSet dats, PhysicsGeometryLibrary geometry, D
         };
     }
 
+    /// <summary>The ways a body was placed on in the landblocks read so far (<see cref="WalksOf"/>): walked, stopped, or stopped with the sweep passing.</summary>
+    public int WaysTried { get; private set; }
+
+    /// <summary>Of those, the ways both checks stop the body on (<see cref="RoomWayAnswer.Blocked"/>). A map closes one only when its way back is stopped too (<see cref="DungeonMapBuilder.Layout"/>).</summary>
+    public int WaysStopped { get; private set; }
+
+    /// <summary>The ways the stepped body was stopped on while a body-wide sweep passes: the two checks disagree, and the way stays as the room graph has it.</summary>
+    public int WaysUnsure { get; private set; }
+
+    /// <summary>The ways no body could be placed before, which stay as the room graph has them.</summary>
+    public int WaysNotPlaced { get; private set; }
+
+    /// <summary>One line a way the stepped body was stopped on (tab-separated: stopped or unsure, kind, from, to, where the body stopped), for the run's <c>ways-stopped.tsv</c>.</summary>
+    public IReadOnlyList<string> WayLines => _wayLines;
+
+    private readonly List<string> _wayLines = [];
+    private readonly Dictionary<(uint From, uint To, RoomEdgeKind Kind, Vector3 Start, Vector3 End), RoomWayAnswer> _ways = [];
+
+    /// <summary>A landblock's body check of the room graph's ways (<see cref="RoomWayCheck.Walk"/>), each way walked once.</summary>
+    /// <param name="landblock">The landblock's high word.</param>
+    public Func<RoomEdge, RoomWayAnswer> WalksOf(ushort landblock)
+    {
+        var block = Of(landblock);
+        return edge =>
+        {
+            var key = (edge.FromCell, edge.ToCell, edge.Kind, edge.Approach?.Origin ?? edge.Push.Origin, edge.Push.Origin);
+            if (_ways.TryGetValue(key, out var known))
+            {
+                return known;
+            }
+
+            var answer = RoomWayCheck.Walk(block.Walker, edge, out var stopped);
+            _ways[key] = answer;
+            WaysTried += answer is RoomWayAnswer.Walked or RoomWayAnswer.Blocked or RoomWayAnswer.Unsure ? 1 : 0;
+            WaysStopped += answer == RoomWayAnswer.Blocked ? 1 : 0;
+            WaysUnsure += answer == RoomWayAnswer.Unsure ? 1 : 0;
+            WaysNotPlaced += answer == RoomWayAnswer.NotPlaced ? 1 : 0;
+            if (answer is RoomWayAnswer.Blocked or RoomWayAnswer.Unsure)
+            {
+                _wayLines.Add(string.Create(CultureInfo.InvariantCulture, $"{(answer == RoomWayAnswer.Blocked ? "stopped" : "unsure")}\t{DungeonMapBuilder.KindName(edge.Kind)}\t0x{edge.FromCell:X8}\t0x{edge.ToCell:X8}\t{stopped?.X:0.00}\t{stopped?.Y:0.00}\t{stopped?.Z:0.00}"));
+            }
+
+            return answer;
+        };
+    }
+
     /// <summary>
     /// A landblock's body cells: the cell a body placed at a point of a cell stands in by the client's own physics (<see cref="OfflineWalker.Place"/>, retail's sliding placement), or null where none is placed. One world picture: a
     /// creature's row may name the cell that holds its floor's polygons while a body on that floor is in the cell above.

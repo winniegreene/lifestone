@@ -13,7 +13,7 @@ namespace Lifestone.Client.Session.Vitals;
 /// <param name="Name">Its name.</param>
 /// <param name="Share">Its share of the creature's attacks (ACE's <c>TryRollSpell</c> in book order, over the attacks that happen).</param>
 /// <param name="MeanDamage">Its mean damage on an unresisted target a cast (every projectile counted, the safe side; a magic critical's add at ACE's chance), 0 for a spell that deals no health damage.</param>
-/// <param name="LargestDamage">Its largest damage a projectile (the top of its range and a critical's add).</param>
+/// <param name="LargestDamage">Its largest damage a projectile without a critical, the top of its range (<see cref="AttackTimings.SpellMargin"/>).</param>
 /// <param name="Element">Its DamageType bits (0: none).</param>
 /// <param name="Unpriced">Why its health damage is not priced (a named TODO), or null.</param>
 public sealed record SpellAttack(uint Id, string Name, double Share, double MeanDamage, double LargestDamage, uint Element, string? Unpriced)
@@ -111,7 +111,7 @@ public sealed record AttackTiming(uint Wcid, string Name, double Seconds, double
     /// <param name="resistance">Her multiplier against the DamageType bits given, or null.</param>
     public double SpellPerSecond(Func<uint, double>? resistance) => SpellPerSecond(resistance, null);
 
-    /// <summary>The largest single spell hit on her (a projectile's top and a critical's add, times her resistance), 0 with none priced.</summary>
+    /// <summary>The largest single spell hit on her without a critical (a projectile's top, times her resistance), 0 with none priced (<see cref="AttackTimings.SpellMargin"/>).</summary>
     /// <param name="resistance">Her multiplier against the DamageType bits given, or null.</param>
     public double LargestSpellHit(Func<uint, double>? resistance)
     {
@@ -202,6 +202,14 @@ public static class AttackTimings
 
     /// <summary>ACE's magic critical chance with no caster (<c>WorldObject_Weapon.defaultMagicCritFrequency</c>) and its add, half the spell's top (<c>SpellProjectile.CalculateDamage</c>, PvE).</summary>
     public const double MagicCriticalChance = 0.05, MagicCriticalAdd = 0.5;
+
+    /// <summary>
+    /// A spell's margin in a retreat line is its top without a critical; the critical's add at <see cref="MagicCriticalChance"/> is in the spell's mean. Try 5 r2 (cache/m6/sprint/run-fresh-r2/step3-levelup.log, 14:12:30 UTC): a
+    /// Tusker Worshipper's critical Shock Wave V (68 and 68, SELECT base_Intensity, variance FROM ace_world.spell WHERE name='Shock Wave V': a top of 136 and a critical's 68) through her bludgeon resistance under its own Bludgeoning
+    /// Vulnerability was priced at 178.5 of her 233 health as a certain hit, and she left at 80% health while it scratched her for 1 a hit. fight-sim matchup 22516: its damaging spells land 46 to 51% of the time on her, ACE's 5% of
+    /// those are critical, and its largest loss over 1000 fights was 176.
+    /// </summary>
+    public const string SpellMargin = "a spell's plain top; its critical is in its mean";
 
     /// <summary>The fallback for a creature whose timing cannot be derived: the Lodge's measured gaps of 2.1 to 3.4 s (M6 7 AY), one hit every this many seconds, named (<see cref="UnderivedTodo"/>).</summary>
     public const double UnderivedSwingSeconds = 2.75;
@@ -704,7 +712,7 @@ public static class AttackTimings
         {
             var top = s.BaseIntensity + s.Variance;
             var mean = s.Projectiles * ((s.BaseIntensity + (s.Variance / 2.0)) + (MagicCriticalChance * MagicCriticalAdd * top));
-            return new SpellAttack(s.Id, s.Name, share, mean, top * (1 + MagicCriticalAdd), s.Element, null);
+            return new SpellAttack(s.Id, s.Name, share, mean, top, s.Element, null); // SpellMargin: the critical is in the mean, not the margin
         }
 
         if ((s.Boost < 0 && s.DamageType == 0x80) || s.TransferSource == 2)

@@ -44,7 +44,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     /// <summary>The lines of the bot's profile.</summary>
     private static int N => P.Lines.Count;
 
-    private static AutopilotOptions LevelUp => new() { Job = AutopilotJob.LevelUp, Minutes = 30, LadderQuests = false }; // M6 sprint (m6-errand-first-check): no quest station in this rig, and the run's first check now asks the catalog's ladder errands (Worcer's at level 9)
+    private static AutopilotOptions LevelUp => new() { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, Minutes = 30, LadderQuests = false }; // M6 sprint (m6-errand-first-check): no quest station in this rig, and the run's first check now asks the catalog's ladder errands (Worcer's at level 9)
 
     /// <summary>A character of level 10 at Holtburg's lifestone with the kit, two casters and the scrivener's spells in the book: nothing for the start-up audit to fix but the bind, so the known state's home arrow runs.</summary>
     private static ApWorld AtHome(ITestOutputHelper output, string ground = Outskirts)
@@ -242,26 +242,36 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_pass_after_a_failed_stop_that_leaves_a_line_she_knows_down_gets_one_recovery_then_the_run_stops_at_home()
+    public void A_pass_after_a_failed_stop_that_leaves_a_line_she_knows_down_gets_one_recovery_then_she_goes_on_without_it_by_name()
     {
         // Creature Enchantment trained high enough that her pass would cast Focus Self and its school's lines, the armour memory seeded so the read is no doubt, and her scripted pass casting nothing: down after it.
+        // docs/autopilot-rules.md, "A run never ends for doing badly": after the one recovery she goes on without the lines, warned by name, and the bot's stop is asked again at her next time home.
         var w = AtHome(output);
         Schools(w);
         var home = new Home(w, botFailure: MissingTwo);
         var run = w.Autopilot(LevelUp);
+        var story = new List<string>();
+        run.Story.Changed += () => story.Add(run.Story.Back(0).Text);
 
-        w.Run(run, a => a.StopName is not null, 6000, _ =>
+        w.Run(run, a => a.StopName is not null || w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ =>
         {
             ArmourBuffLedger.For(w.Trip.Vendor.State).MarkSeeded(); // only a pass seeds it, and these passes are scripted
             AnswerWieldsAndModes(w);
         });
 
-        Assert.True(run.StopName == "failed:buff:bot-fallback-short", run.StopName + " | " + string.Join(" | ", w.Lines.Where(l => l.Contains("buff bot:", StringComparison.Ordinal) || l.Contains("pass after", StringComparison.Ordinal)).Take(20)));
-        Assert.Equal(["buff-bot", "buff-bot", "buff-bot", "buff", "buff"], home.Order); // the stop's three tries, her pass, its one recovery
+        Assert.True(run.StopName is null, run.StopName + " | " + string.Join(" | ", w.Lines.Where(l => l.Contains("buff bot:", StringComparison.Ordinal) || l.Contains("pass after", StringComparison.Ordinal)).Take(20)));
+        Assert.Equal(["buff-bot", "buff-bot", "buff-bot", "buff", "buff"], home.Order.Take(5)); // the stop's three tries, her pass, its one recovery
         var recovery = Assert.Single(w.Lines, l => l.StartsWith("buff bot: her own pass after the failed stop: recovery=pass-again: still down: ", StringComparison.Ordinal));
         Assert.Contains("Focus Self", recovery, StringComparison.Ordinal);
         Assert.Equal(2, w.Lines.Count(l => l.StartsWith("buff bot: her own pass after the failed stop: check after: ", StringComparison.Ordinal)));
-        Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.DenFight); // she never left home without them
+        var short_ = Assert.Single(w.Trip.Vendor.H.Log.Entries, e => e.Message.Contains("buff bot: her own pass after the failed stop: " + AutopilotScenario.BotFallbackShort + ": ", StringComparison.Ordinal));
+        Assert.Equal(LogSeverity.Warning, short_.Severity);
+        Assert.Contains("Focus Self", short_.Message, StringComparison.Ordinal);
+        Assert.Contains("no stop, she goes on without them; the bot's stop is tried again at her next time home", short_.Message, StringComparison.Ordinal);
+        var said = Assert.Single(story, s => s.StartsWith("Could not get ", StringComparison.Ordinal));
+        Assert.Contains("Focus Self", said, StringComparison.Ordinal);
+        Assert.Null(AutopilotPlain.Jargon(said));
+        Assert.Contains(w.Factory.Made, m => m.Kind == StationKinds.DenFight); // she goes on to her ground without them
     }
 
     [Fact]
@@ -353,7 +363,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
 
         var den = AtHome(output, Den);
         _ = new Home(den);
-        Assert.Equal(ScenarioStatus.Running, ToTheFight(den, den.Autopilot(new AutopilotOptions { Minutes = 30 })));
+        Assert.Equal(ScenarioStatus.Running, ToTheFight(den, den.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30 })));
         Assert.Empty(CoverLines(den)); // the den's job: nothing is set, nothing is said
         Assert.False(BuffBotCover.For(den.Trip.Vendor.State).IsSet);
     }
@@ -381,7 +391,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     {
         var w = AtHome(output, Den);
         var home = new Home(w);
-        var run = w.Autopilot(new AutopilotOptions { Minutes = 30 });
+        var run = w.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30 });
         Assert.True(new AutopilotOptions().BuffBot); // the option is on: the job is the reason
 
         Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
@@ -754,7 +764,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         // A level-3 climber on the den is at a quest rung: the run stops at its first cycle's start, with its cycle and done lines written (LadderLineTests).
         var w = new ApWorld(Den, output, atHome: false);
         w.Level(3);
-        var run = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, BuffBot = on });
+        var run = w.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, BuffBot = on });
         Assert.Equal(ScenarioStatus.Failed, w.Run(run));
 
         var ladder = run.Lines.Where(l => l.StartsWith(LadderLine.Prefix, StringComparison.Ordinal)).ToArray();

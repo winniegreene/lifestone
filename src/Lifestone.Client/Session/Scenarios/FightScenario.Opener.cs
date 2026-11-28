@@ -36,6 +36,7 @@ public sealed partial class FightScenario
     private uint _openerGuid;
     private int _openerTries;
     private string _openerSpell = string.Empty;
+    private uint _openerSpellId; // the last opener's spell, whose measured cast cycle the picker charges a debuff (CastCycleMeter)
     private string _openerNoted = string.Empty;
     private int _openersSent;
     private int _openersLanded;
@@ -143,7 +144,11 @@ public sealed partial class FightScenario
     /// Called by the pick once a target is chosen and before its bolt: true when the opener was started (the phase is <see cref="Phase.Opener"/>), false when the target has none due (none named, already landed or given up,
     /// under half health, no level castable, openers off). Allocation-free for a target with no opener named.
     /// </summary>
-    private bool TryBeginOpener(IGameSessionView session, double clock, uint guid)
+    /// <param name="session">The session.</param>
+    /// <param name="clock">The fight's clock.</param>
+    /// <param name="guid">The target.</param>
+    /// <param name="picked">The debuff line the picker chose (its score won), cast in place of the profile's opener; null for the profile's.</param>
+    private bool TryBeginOpener(IGameSessionView session, double clock, uint guid, string? picked = null)
     {
         if (_options.OpenerTries <= 0 || _options.ArenaHere || _options.SpellId != 0)
         {
@@ -152,7 +157,7 @@ public sealed partial class FightScenario
 
         var objects = session.State.Objects;
         PruneOpeners(objects);
-        if (_openerSettled.Contains(guid) || !objects.TryGet(guid, out var target) || _ground.OpenerOf(target.Weenie.WeenieClassId) is not { } lineName)
+        if (_openerSettled.Contains(guid) || !objects.TryGet(guid, out var target) || (picked ?? _ground.OpenerOf(target.Weenie.WeenieClassId)) is not { } lineName)
         {
             return false;
         }
@@ -171,7 +176,7 @@ public sealed partial class FightScenario
             return false;
         }
 
-        if (ArenaProfile.ExtraNamed(lineName) is not { } line)
+        if ((ArenaProfile.ExtraNamed(lineName) ?? VulnerabilityLine(lineName)) is not { } line)
         {
             SettleOpener(guid);
             _openersSkipped++;
@@ -217,7 +222,7 @@ public sealed partial class FightScenario
             return false; // M6 sprint (m6-pick-priced, docs/session.md section 163): not settled; the bolt in hand goes, and the opener is asked again at a later decision (FightScenario.PickGate.cs)
         }
 
-        _openerSpell = info2.Name;
+        (_openerSpell, _openerSpellId) = (info2.Name, info2.Id);
         _openerCast ??= new CastAttempt(session.Actions, session.State, _log, _spells);
         _openerProof ??= new CastChatProof(session.State, _spells);
         _openerCast.Start(
@@ -234,6 +239,35 @@ public sealed partial class FightScenario
             clock);
         _phase = Phase.Opener;
         return true;
+    }
+
+    private readonly Dictionary<string, ProfileLine?> _vulnerabilityLines = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// An element vulnerability's line that <see cref="ArenaProfile.Extras"/> does not hold (every one but fire's), built from the picker's rows (<see cref="DebuffRows"/>: I to V from the SpellTable, VI and VII
+    /// <see cref="FightDebuffs.Spells"/>), level I first and up to the first gap, so its spells' order is the levels'; null for any other name.
+    /// </summary>
+    private ProfileLine? VulnerabilityLine(string lineName)
+    {
+        if (_vulnerabilityLines.TryGetValue(lineName, out var known))
+        {
+            return known;
+        }
+
+        ProfileLine? line = null;
+        if (FightDebuffs.Spells.FirstOrDefault(s => s.Level == 6 && s.Name == lineName + " VI") is { Name: not null } six && FightDebuffs.ElementOf(six.Kind) is not null)
+        {
+            var spells = new List<ProfileSpell>();
+            for (var level = 1; level <= 7 && Picker.Rows.Find(six.Kind, level) is { } row; level++)
+            {
+                spells.Add(new ProfileSpell(0, row.Id, row.Name, row.Power, row.DurationSeconds));
+            }
+
+            line = new ProfileLine(lineName, lineName, DatReaderWriter.Enums.MagicSchool.LifeMagic, ProfileRole.Debuff, spells);
+        }
+
+        _vulnerabilityLines[lineName] = line;
+        return line;
     }
 
     /// <summary>

@@ -9,7 +9,8 @@ namespace Lifestone.Client.Session.Grounds.Maps;
 /// way leaves for another storey, the same letter where it arrives), the portals the room graph does not walk (a grey cross; flat portals left out), the doors, levers, plates and hot spots, the way in (green), the ways out
 /// (red) and within (blue), every spawn slot as a dot coloured by its kind with one label a generator and kind (count, name, level, how long after a kill it returns), and the best spots numbered by rank: spot 1's clear
 /// lines are drawn and the slots that notice her there ringed; any spot's lines and rings show when the pointer is on it, and every mark names itself on hover. A label that has no free place is numbered and written in
-/// the panel's legend. The picture is derived from the dats and the world SQL: it stays in the cache, never committed.
+/// the panel's legend. With a ground's walk (<see cref="MapWalk"/>) it also draws the legs she walks, numbered where each ends, the cells she may not enter, the boxes her routes keep out of and, for a generated ground, the cells its pack rule cut.
+/// The picture is derived from the dats and the world SQL: it stays in the cache, never committed.
 /// </summary>
 public static class DungeonMapPicture
 {
@@ -19,6 +20,7 @@ public static class DungeonMapPicture
     private const float CharPx = 6.1f;
     private const float RowGap = 24f;
     private const int Columns = 3;
+    private const int MostNotes = 6;
 
     /// <summary>Placeholders for the panel's height, known only once its legend is written; a control character no escaped text holds.</summary>
     private const string PanelHeightToken = "\u0001h\u0001", BarToken = "\u0001b\u0001", BarTextToken = "\u0001t\u0001";
@@ -27,7 +29,8 @@ public static class DungeonMapPicture
 
     /// <summary>The map as SVG text.</summary>
     /// <param name="map">The map.</param>
-    public static string Svg(DungeonMap map)
+    /// <param name="walk">A ground's walk to draw over it, or null.</param>
+    public static string Svg(DungeonMap map, MapWalk? walk = null)
     {
         ArgumentNullException.ThrowIfNull(map);
         var storeys = map.Storeys.Select(s => s.Name).Distinct(StringComparer.Ordinal).ToArray();
@@ -39,9 +42,13 @@ public static class DungeonMapPicture
         var letters = CrossLetters(map, storeyOf);
 
         var panelOf = PanelOf(map, storeyOf);
-        var panels = storeys.Select(s => Panel(map, s, roomsBy[s].ToArray(), storeyOf, scale, kinds, letters, [.. map.Slots.Where(x => panelOf.GetValueOrDefault(x.Id) == s)])).ToList();
+        var boxPanel = (walk?.Avoid ?? []).ToDictionary(b => b, b => map.Rooms.Count == 0 ? string.Empty : map.Rooms.MinBy(r => Vector3.DistanceSquared(r.Middle, (b.Min + b.Max) / 2f))!.Storey);
+        var panels = storeys.Select(s => Panel(map, s, roomsBy[s].ToArray(), storeyOf, scale, kinds, letters, [.. map.Slots.Where(x => panelOf.GetValueOrDefault(x.Id) == s)], walk, [.. boxPanel.Where(b => b.Value == s).Select(b => b.Key)])).ToList();
         var body = new StringBuilder();
-        var y = 64f;
+        // A cut cell that is no room of the map has no floor to draw the cut on: it is named, not left out.
+        var all = walk is null ? [] : walk.Notes.Concat((walk.Cuts ?? []).Where(c => !storeyOf.ContainsKey(c.Cell)).Select(c => Invariant($"the cut cell 0x{c.Cell:X8} is no room of the map"))).ToArray();
+        IReadOnlyList<string> notes = all.Length <= MostNotes ? all : [.. all.Take(MostNotes - 1), Invariant($"and {all.Length - MostNotes + 1} more (the tours run prints every one)")];
+        var y = walk is null ? 64f : 82f + (notes.Count * (FontPx + 4));
         var width = 0f;
         for (var row = 0; row < panels.Count; row += Columns)
         {
@@ -64,6 +71,17 @@ public static class DungeonMapPicture
         svg.Append(Invariant($"<rect width=\"100%\" height=\"100%\" fill=\"#fbfaf7\"/>\n"));
         svg.Append(Invariant($"<text x=\"16\" y=\"26\" font-size=\"18\" font-weight=\"600\">{Escape(map.Header.Name)}</text>\n"));
         svg.Append(Invariant($"<text x=\"16\" y=\"46\" fill=\"#444\">{Escape(Subtitle(map))}</text>\n"));
+        if (walk is not null)
+        {
+            svg.Append("<defs><pattern id=\"nogo\" width=\"6\" height=\"6\" patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\"><line x1=\"0\" y1=\"0\" x2=\"0\" y2=\"6\" stroke=\"#c0392b\" stroke-width=\"2\"/></pattern>"
+                + Invariant($"<pattern id=\"cut\" width=\"5\" height=\"5\" patternUnits=\"userSpaceOnUse\"><line x1=\"0\" y1=\"2.5\" x2=\"5\" y2=\"2.5\" stroke=\"{CutColour}\" stroke-width=\"1.6\"/></pattern></defs>\n"));
+            svg.Append(Invariant($"<text x=\"16\" y=\"64\" fill=\"{TourColour}\">{Escape(WalkLine(walk))}</text>\n"));
+            for (var i = 0; i < notes.Count; i++)
+            {
+                svg.Append(Invariant($"<text x=\"16\" y=\"{80 + (i * (FontPx + 4)):0.#}\" fill=\"#922b21\">not drawn: {Escape(notes[i])}</text>\n"));
+            }
+        }
+
         svg.Append(body);
         svg.Append("</svg>\n");
         return svg.ToString();
@@ -109,9 +127,44 @@ public static class DungeonMapPicture
         return panel;
     }
 
+    private const string TourColour = "#7d3c98", HoldColour = "#117a65", OutColour = "#922b21", CutColour = "#566573";
+
+    /// <summary>The walk's own line under the title: the ground, the tour's stops and metres, the hold spots or that there is none, the walk out, and what was cut.</summary>
+    private static string WalkLine(MapWalk walk)
+    {
+        var tour = walk.Legs.Where(l => l.Kind is MapWalkKind.Tour or MapWalkKind.TourAgain).ToArray();
+        var text = Invariant($"{walk.Name}: the tour (purple) {walk.Stops.Count(s => s.Kind == MapWalkKind.Tour)} stops, {walk.TourInMetres:0} m in from the arrival, {walk.TourRoundMetres:0} m a round, {tour.Sum(l => l.Jumps)} jumps");
+        foreach (var hold in walk.Legs.Where(l => l.Kind == MapWalkKind.Hold))
+        {
+            text += Invariant($"; hold spot {hold.Order} (teal) {hold.Metres:0} m in");
+        }
+
+        var heldCut = (walk.Cuts ?? []).Count(c => c.Kind == MapWalkKind.Hold);
+        if (!walk.Stops.Any(s => s.Kind == MapWalkKind.Hold))
+        {
+            text += heldCut == 0 ? "; no hold spot" : "; no hold spot (the ranked one was cut: the struck H)";
+        }
+
+        foreach (var exit in walk.Legs.Where(l => l.Kind == MapWalkKind.Out))
+        {
+            text += Invariant($"; the way out (red) {exit.Metres:0} m");
+        }
+
+        text += Invariant($"; no-go cells (hatched): {walk.NoGo.Count}; avoid boxes: {walk.Avoid.Count}");
+        return walk.Cuts is null ? text : text + Invariant($"; tour cells cut for their packs (grey bars): {walk.Cuts.Count(c => c.Kind == MapWalkKind.Tour)}, {walk.CutCellsOnTheTour.Count} of them on the tour's legs");
+    }
+
+    private static (string Colour, string Dash, float Width, string What) Stroke(MapWalkLeg leg) => leg.Kind switch
+    {
+        MapWalkKind.Tour => (TourColour, string.Empty, 2f, Invariant($"tour leg {leg.Order}")),
+        MapWalkKind.TourAgain => (TourColour, " stroke-dasharray=\"2 3\"", 1.6f, "the tour's last stop back to its first"),
+        MapWalkKind.Hold => (HoldColour, " stroke-dasharray=\"7 3\"", 2.2f, Invariant($"the walk in to hold spot {leg.Order}")),
+        _ => (OutColour, " stroke-dasharray=\"7 3\"", 2.2f, "the walk to the way out"),
+    };
+
     private sealed record PanelText(string Text, float Width, float Height);
 
-    private static PanelText Panel(DungeonMap map, string storey, MapRoom[] rooms, Dictionary<uint, string> storeyOf, float scale, Dictionary<uint, string> kinds, Dictionary<(uint, uint), string> letters, MapSlot[] slots)
+    private static PanelText Panel(DungeonMap map, string storey, MapRoom[] rooms, Dictionary<uint, string> storeyOf, float scale, Dictionary<uint, string> kinds, Dictionary<(uint, uint), string> letters, MapSlot[] slots, MapWalk? walk, MapWalkBox[] boxes)
     {
         var (low, high) = Bounds(rooms);
         foreach (var slot in slots)
@@ -133,6 +186,11 @@ public static class DungeonMapPicture
             labels.Add(Box(P(spot.Point), 10)); // the stars are drawn last, over the rest, but their places are kept from the start
         }
 
+        foreach (var at in (walk?.Stops ?? []).Where(x => Here(x.Cell)).Select(x => x.Point).Concat((walk?.Cuts ?? []).Where(c => c.Point is not null && Here(c.Cell)).Select(c => c.Point!.Value)))
+        {
+            labels.Add(Box(P(at), 9)); // as the stars: a walk's stops keep their places
+        }
+
         var s = new StringBuilder();
         s.Append(Invariant($"<rect x=\"0\" y=\"0\" width=\"{width:0.#}\" height=\"{PanelHeightToken}\" fill=\"#fff\" stroke=\"#bbb\"/>"));
         s.Append(Invariant($"<text x=\"8\" y=\"17\" font-weight=\"600\">{Escape(storey)} · {rooms.Length} rooms</text>"));
@@ -143,6 +201,38 @@ public static class DungeonMapPicture
             foreach (var floor in room.Floors)
             {
                 s.Append("<polygon fill=\"#e9e4d8\" stroke=\"#9a917c\" stroke-width=\"0.6\" points=\"").Append(string.Join(' ', floor.Select(v => Pt(P(v))))).Append("\"><title>").Append(Invariant($"0x{room.Cell:X8}, {room.Area:0} m²")).Append("</title></polygon>");
+            }
+        }
+
+        if (walk is not null)
+        {
+            // The tour cells the pack rule cut, barred over their floors, each cell one mark that says why. A cut cell is one she may walk through; a no-go cell is not, and is hatched over it.
+            var onTheTour = walk.CutCellsOnTheTour.ToHashSet();
+            foreach (var cut in (walk.Cuts ?? []).Where(c => c.Kind == MapWalkKind.Tour && Here(c.Cell)))
+            {
+                s.Append("<g>");
+                foreach (var floor in rooms.Where(r => r.Cell == cut.Cell).SelectMany(r => r.Floors))
+                {
+                    s.Append(Invariant($"<polygon fill=\"url(#cut)\" fill-opacity=\"0.6\" stroke=\"{CutColour}\" stroke-width=\"0.8\" stroke-dasharray=\"2 2\" points=\"")).Append(string.Join(' ', floor.Select(v => Pt(P(v))))).Append("\"/>");
+                }
+
+                s.Append(Invariant($"<title>cut from the tour: 0x{cut.Cell:X8}: {Escape(cut.Reason)}{(onTheTour.Contains(cut.Cell) ? "; a tour leg still walks through it" : string.Empty)}</title></g>"));
+            }
+
+            // The cells she may not enter, hatched over their floors; the boxes her routes keep out of.
+            var noGo = walk.NoGo.ToHashSet();
+            foreach (var room in rooms.Where(r => noGo.Contains(r.Cell)))
+            {
+                foreach (var floor in room.Floors)
+                {
+                    s.Append("<polygon fill=\"url(#nogo)\" fill-opacity=\"0.55\" stroke=\"#c0392b\" stroke-width=\"0.8\" points=\"").Append(string.Join(' ', floor.Select(v => Pt(P(v))))).Append("\"><title>").Append(Invariant($"no-go cell 0x{room.Cell:X8}")).Append("</title></polygon>");
+                }
+            }
+
+            foreach (var box in boxes)
+            {
+                var (a, b) = (P(new Vector3(box.Min.X, box.Max.Y, 0f)), P(new Vector3(box.Max.X, box.Min.Y, 0f)));
+                s.Append(Invariant($"<rect x=\"{a.X:0.#}\" y=\"{a.Y:0.#}\" width=\"{b.X - a.X:0.#}\" height=\"{b.Y - a.Y:0.#}\" fill=\"#c0392b\" fill-opacity=\"0.18\" stroke=\"#c0392b\" stroke-width=\"1.4\" stroke-dasharray=\"3 2\"><title>avoid: {Escape(box.Name)}</title></rect>"));
             }
         }
 
@@ -229,6 +319,11 @@ public static class DungeonMapPicture
             Label(s, labels, legend, anchor, text, kinds[group.Key.Wcid], width, height);
         }
 
+        if (walk is not null)
+        {
+            WalkOn(s, walk, Here, P);
+        }
+
         // The best spots last, over the rest: spot 1's lines and rings always, every spot's on hover.
         var slotsById = map.Slots.DistinctBy(x => x.Id).ToDictionary(x => x.Id);
         foreach (var spot in map.BestSpots.Where(b => Here(b.Cell)).OrderByDescending(b => b.Rank))
@@ -267,6 +362,67 @@ public static class DungeonMapPicture
             .Replace(BarTextToken, Invariant($"{height - 14:0.#}"), StringComparison.Ordinal)
             .Replace(PanelHeightToken, Invariant($"{total:0.#}"), StringComparison.Ordinal);
         return new PanelText(drawn, width, total);
+    }
+
+    /// <summary>
+    /// The walk's legs and stops in one panel. A leg's piece is drawn where both its ends lie in the panel's rooms, and to its middle where one does (the way
+    /// to another storey); each leg carries an arrowhead on its longest piece here.
+    /// </summary>
+    private static void WalkOn(StringBuilder s, MapWalk walk, Func<uint, bool> here, Func<Vector3, Vector2> p)
+    {
+        foreach (var leg in walk.Legs)
+        {
+            var (colour, dash, width, what) = Stroke(leg);
+            var pieces = new StringBuilder();
+            var (best, arrowAt, arrowAlong) = (0f, Vector2.Zero, Vector2.Zero);
+            for (var i = 1; i < leg.Track.Count; i++)
+            {
+                var (a, b) = (leg.Track[i - 1], leg.Track[i]);
+                var (inA, inB) = (here(a.Cell), here(b.Cell));
+                if (!inA && !inB)
+                {
+                    continue;
+                }
+
+                var middle = (a.Point + b.Point) / 2f;
+                var (from, to) = (p(inA ? a.Point : middle), p(inB ? b.Point : middle));
+                pieces.Append(Invariant($"M{from.X:0.#},{from.Y:0.#}L{to.X:0.#},{to.Y:0.#}"));
+                if (Vector2.Distance(from, to) is var length && length > best)
+                {
+                    (best, arrowAt, arrowAlong) = (length, (from + to) / 2f, (to - from) / length);
+                }
+            }
+
+            if (pieces.Length == 0)
+            {
+                continue;
+            }
+
+            s.Append(Invariant($"<g><path d=\"{pieces}\" fill=\"none\" stroke=\"{colour}\" stroke-width=\"{width:0.#}\" stroke-opacity=\"0.8\" stroke-linecap=\"round\"{dash}/>"));
+            if (best > 9f)
+            {
+                var side = new Vector2(-arrowAlong.Y, arrowAlong.X);
+                var (tip, left, right) = (arrowAt + (arrowAlong * 5f), arrowAt - (arrowAlong * 4f) + (side * 3.5f), arrowAt - (arrowAlong * 4f) - (side * 3.5f));
+                s.Append(Invariant($"<polygon points=\"{Pt(tip)} {Pt(left)} {Pt(right)}\" fill=\"{colour}\"/>"));
+            }
+
+            s.Append(Invariant($"<title>{Escape(what)}: {leg.Metres:0} m{(leg.Jumps > 0 ? Invariant($", {leg.Jumps} jumps") : string.Empty)}</title></g>"));
+        }
+
+        foreach (var stop in walk.Stops.Where(x => here(x.Cell)))
+        {
+            var at = p(stop.Point);
+            var colour = stop.Kind switch { MapWalkKind.Hold => HoldColour, MapWalkKind.Out => OutColour, _ => TourColour };
+            var radius = stop.Label.Length > 2 ? 8.5f : 7f;
+            s.Append(Invariant($"<g><circle cx=\"{at.X:0.#}\" cy=\"{at.Y:0.#}\" r=\"{radius:0.#}\" fill=\"{(stop.Reached ? "#fff" : "#f5b7b1")}\" stroke=\"{colour}\" stroke-width=\"1.6\"/><text x=\"{at.X:0.#}\" y=\"{at.Y + 3:0.#}\" font-size=\"8\" font-weight=\"700\" fill=\"{colour}\" stroke=\"none\" text-anchor=\"middle\">{Escape(stop.Label)}</text><title>{Escape(stop.Title)}</title></g>"));
+        }
+
+        // The ranked hold spot the pack rule dropped: an H struck through, where it would have been held.
+        foreach (var cut in (walk.Cuts ?? []).Where(c => c.Kind == MapWalkKind.Hold && c.Point is not null && here(c.Cell)))
+        {
+            var at = p(cut.Point!.Value);
+            s.Append(Invariant($"<g><circle cx=\"{at.X:0.#}\" cy=\"{at.Y:0.#}\" r=\"7\" fill=\"#fff\" stroke=\"{CutColour}\" stroke-width=\"1.6\" stroke-dasharray=\"2 2\"/><text x=\"{at.X:0.#}\" y=\"{at.Y + 3:0.#}\" font-size=\"8\" font-weight=\"700\" fill=\"{CutColour}\" stroke=\"none\" text-anchor=\"middle\">H</text><line x1=\"{at.X - 6:0.#}\" y1=\"{at.Y + 6:0.#}\" x2=\"{at.X + 6:0.#}\" y2=\"{at.Y - 6:0.#}\" stroke=\"{CutColour}\" stroke-width=\"1.6\"/><title>the ranked hold spot, cut: 0x{cut.Cell:X8}: {Escape(cut.Reason)}</title></g>"));
+        }
     }
 
     /// <summary>One letter for each pair of rooms a way joins across storeys (or parts), in the order the ways come.</summary>

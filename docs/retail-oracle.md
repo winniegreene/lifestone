@@ -236,11 +236,19 @@ taken out after.
 The cast scenes (`Cast.cs`) give both bodies ACE's cast as the server sends it, from the Magic stance's change on (ACE's non-PK
 `Player.CreatePlayerSpell`, laid out by `CastGesturePlanner` at 60 frames a second): one wind-up per scarab and the talisman's gesture at
 `CastGesturePlanner.CastSpeed` with turn speed 2.25 (`EnqueueMotionMagic`), then Ready at speed 1 in the tick of the spell's effects
-(`FinishCast`). The next cast of a chain goes out once ACE frees her, `CastGesturePlanner.RecoilSeconds` after the effect. Every frame
-compares the playing animation node and its frame number on the two sides (the client's `CSequence`, read through the layouts below),
-and the `SelfMotionMirror` the automation waits on against Lifestone's body. The `-wait` scenes hold each cast, as the automation does,
-until the mirror has no link left (session.md section 214), and check that every spell lands where a lone cast from rest does: on the
-same node of the hand raise, within two world steps (the 30 Hz gate moves the wind-up's start and the effect's frame by up to one each).
+(`FinishCast`). The next cast of a chain may be asked once ACE frees her, `CastGesturePlanner.RecoilSeconds` after the effect, or at once
+after a fizzle, whose WeenieError ends the cast for the client; ACE starts a cast asked while it is still busy at the recoil's end
+(`HandleCastQueue`). Every frame compares the playing animation node and its frame number on the two sides (the client's `CSequence`,
+read through the layouts below), and the `SelfMotionMirror` the automation waits on against Lifestone's body: node and frame in a scene of
+server motions alone, the links left in every scene. The `-wait` scenes hold each cast as the automation does (session.md section 214):
+until her body has no link left and ACE's Ready for her last cast has come. They check that every spell lands where a lone cast from rest
+does: her body's links left at the effect within two world steps of a lone cast's (the 30 Hz gate moves the wind-up's start and the
+effect's frame by up to one each). Every scene prints each effect's node and frame beside the lone cast's. The `-links-wait` scenes hold
+each cast on the mirror's links alone, without the Ready.
+
+The client's side sets `last_move_was_autonomous` (`CPhysicsObj`+0xCC, the field `movement_is_autonomous`, 0x0050F600, reads) to 0 before
+each server movement, as `CPhysics::SetObjectMovement` does: the scenes call `unpack_movement` directly, and after her own `DoMotion` the
+client would otherwise play her raw state instead of the server's.
 
 | Verb | The cast |
 |---|---|
@@ -248,6 +256,11 @@ same node of the hand raise, within two world steps (the 30 Hz gate moves the wi
 | `cast-heal-self-x4`, `cast-flame-bolt-x4`, `cast-other-buff-x4` | four in a row, each sent the frame ACE frees her (the last an other-target buff, 2108) |
 | `cast-after-stance` | a Flame Bolt sent 2 frames after the change to the Magic stance |
 | `cast-heal-self-x4-wait`, `cast-flame-bolt-x4-wait`, `cast-other-buff-x4-wait`, `cast-after-stance-wait` | the same with the automation's wait for her hands (two casts after the stance) |
+| `cast-live-spells` | each spell she casts at level 13 alone from rest: Heal Self III (1158), Stamina to Mana Self II (1677), Revitalize Self II (1178), Flame Bolt III (82), Flame Volley III (143), Drain Health Other I (1237), Drain Stamina Other I (1249) |
+| `cast-live-chain`, `cast-live-chain-wait` | the live run's self chain (Heal Self III twice, Stamina to Mana Self II, Revitalize Self II twice, Flame Bolt III), each sent the frame ACE frees her, and with the wait |
+| `cast-live-chain-after-walk-links-wait`, `cast-live-chain-after-walk-wait` | the same chain after her own walk in the Magic stance, stopped 7 frames before the first cast |
+| `cast-flame-bolt-turns-links-wait`, `cast-flame-bolt-turns-wait` | four Flame Bolt III, each at the other of two people 80 degrees apart: ACE's TurnToObject, then the gestures after its rotate delay |
+| `cast-fizzle-retries-links-wait`, `cast-fizzle-retries-wait` | four Bludgeon Bane IV (1514), the first two fizzling, each retry asked at the fizzle with ACE's Ready one frame behind it |
 
 `--sample=<n>` runs one start only; `--trace=<frame>` traces that frame's transitions on both sides and the client's MoveToManager calls,
 and `--trace=0xFFFF` prints every frame: both positions and velocities, and both MoveTo states.

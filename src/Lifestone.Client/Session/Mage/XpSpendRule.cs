@@ -150,8 +150,11 @@ public sealed class XpSpendRule
     /// (<c>xp: attributes:</c>). False (the default): no floor.</param>
     /// <param name="everySkill">For the ladder's character: every skill she holds trained or specialised is raised to the every-skill floor before the shares (<see cref="SkillFloor"/>, the remarks' "Every skill"), each call logging its decision
     /// (<c>xp: skills:</c>). False (the default): no floor.</param>
-    public XpSpendRule(XpTableData table, ILogSink? log = null, int maxRaises = MaxRaisesPerCall, double maxSeconds = MaxSecondsPerCall, bool followLevel = false, int? burdenTripPercent = null, Grounds.Ladder? healthLadder = null, Func<bool>? standingBot = null, Func<CasterSpendFacts?>? casterFacts = null, Func<LoreSpendFacts?>? loreFacts = null, Func<GameState, long>? sellLootBurden = null, Func<RecipeSpendFacts?>? recipeFacts = null, Func<Grounds.LadderRung?>? huntedRung = null, Func<RunSpendFacts?>? runFacts = null, bool everyAttribute = false, bool everySkill = false)
+    /// <param name="wieldFacts">A ladder errand's wield rule (<see cref="WieldSpendFacts"/>), read at each call's plan for the ladder's character: base War Magic follows its path to the item's base by the errand's first level, War Magic ranks
+    /// bought after the floors, the lore and the roll and before every share where the shares fall short (<see cref="WieldSpend"/>). Null (the default): none.</param>
+    public XpSpendRule(XpTableData table, ILogSink? log = null, int maxRaises = MaxRaisesPerCall, double maxSeconds = MaxSecondsPerCall, bool followLevel = false, int? burdenTripPercent = null, Grounds.Ladder? healthLadder = null, Func<bool>? standingBot = null, Func<CasterSpendFacts?>? casterFacts = null, Func<LoreSpendFacts?>? loreFacts = null, Func<GameState, long>? sellLootBurden = null, Func<RecipeSpendFacts?>? recipeFacts = null, Func<Grounds.LadderRung?>? huntedRung = null, Func<RunSpendFacts?>? runFacts = null, bool everyAttribute = false, bool everySkill = false, Func<WieldSpendFacts?>? wieldFacts = null)
     {
+        _wieldFacts = wieldFacts;
         _everyAttribute = everyAttribute;
         _everySkill = everySkill;
         _runFacts = runFacts;
@@ -174,6 +177,7 @@ public sealed class XpSpendRule
     }
 
     private readonly Func<RecipeSpendFacts?>? _recipeFacts;
+    private readonly Func<WieldSpendFacts?>? _wieldFacts;
     private readonly Func<Grounds.LadderRung?>? _huntedRung;
     private readonly Func<RunSpendFacts?>? _runFacts;
     private readonly bool _everyAttribute;
@@ -290,6 +294,8 @@ public sealed class XpSpendRule
         RunDecision = null;
         RollPush = null;
         _rollTarget = null;
+        WieldDecision = null;
+        _wieldGoal = null;
         _plan = q.IsKnown ? PlanFor(q) : null;
     }
 
@@ -538,6 +544,29 @@ public sealed class XpSpendRule
             }
         }
 
+        if (_ladder is not null && _wieldFacts?.Invoke() is { } wield)
+        {
+            // the owner's ruling of 2026-11-25: base War Magic follows the wield path to the errand's item by its first level; after the floors, the lore and the roll, before every share, on the Focus and Self the plan gives
+            var before = first;
+            var decision = WieldSpend.Decide(
+                wield,
+                q.Level,
+                _table,
+                cap,
+                (ulong)Math.Max(0, q.TotalExperience),
+                extra =>
+                {
+                    first = [.. before ?? [], .. extra];
+                    return Compute([.. CasterDecision?.Pushes ?? [], .. pushes]);
+                },
+                p => WieldSpend.LiveSheet(q, p));
+            WieldDecision = decision;
+            _wieldGoal = wield;
+            _log?.Info(LogCategory, "xp: wield: " + decision.Line);
+            first = decision.Targets is { } targets ? [.. before ?? [], .. targets] : before;
+            plan = decision.Plan;
+        }
+
         if (_ladder is not null && _allocationRun is { } kept)
         {
             // a call that follows a raise-cap end goes on with its allocation's decision, as with its account: the walk buys the ranks in the plan's order, not the decision's, so a decision made again midway could stop elsewhere
@@ -552,7 +581,7 @@ public sealed class XpSpendRule
         else if (_ladder is not null && _runFacts?.Invoke() is { } run)
         {
             // Run and Quickness by the walking minutes an hour a rank saves, against the same experience on her magic skills; after the floors, the lore, the caster and the roll, before every share.
-            var owed = FloorsOwed(q, plan) + (LoreDecision?.Cost ?? 0) + (CasterDecision?.Cost ?? 0) + (_rollTarget is { } roll ? Owed(q, roll) : 0);
+            var owed = FloorsOwed(q, plan) + (LoreDecision?.Cost ?? 0) + (CasterDecision?.Cost ?? 0) + (_rollTarget is { } roll ? Owed(q, roll) : 0) + (WieldDecision?.Targets?.Sum(t => Owed(q, t)) ?? 0);
             var capacity = _view is { } seen ? Fighter.LootContext.CapacityOf(seen.State, buffed: true) : 0; // her live load, as the client's run reads it
             var decision = RunSpend.Decide(_table, q, run, _view?.State.Self.Inventory.Burden, capacity, q.AvailableExperience, owed, cap, _allocation, _spentHere.GetValueOrDefault((MageStatKind.Attribute, MageTemplate.Quickness)));
             RunDecision = decision;
@@ -763,6 +792,15 @@ public sealed class XpSpendRule
     private string RollRaiseNote(StatTarget t, int ranks) =>
         RollPush is { } push && IsRollTarget(t) && ranks < push.Ranks ? $" ({push.Why}, before the shares)" : string.Empty;
 
+    /// <summary>The wield path's decision of this call (<see cref="WieldSpend.Decide"/>), or null when none was read (no facts, or not the ladder's character).</summary>
+    public WieldSpendDecision? WieldDecision { get; private set; }
+
+    private WieldSpendFacts? _wieldGoal;
+
+    /// <summary>The raise line's note for a rank under one of the wield path's targets (Focus, Self, War Magic), else empty.</summary>
+    private string WieldRaiseNote(StatTarget t, int ranks) =>
+        _wieldGoal is { } goal && WieldDecision?.Targets?.Any(w => w.Kind == t.Kind && w.Id == t.Id && ranks < w.Ranks) == true ? $" ({WieldSpend.Note(goal)}, before the shares)" : string.Empty;
+
     /// <summary>M6 14 (<c>m6-lore-spend</c>): the raise line's note for the Arcane Lore rule's ranks, else empty.</summary>
     private string LoreRaiseNote(StatTarget t, int ranks) =>
         LoreDecision is { Chosen: { } piece, Target: { } lore } && IsLoreTarget(t) && ranks < lore.Ranks
@@ -878,7 +916,7 @@ public sealed class XpSpendRule
                 return Finish(XpSpendEnd.PoolCoversNothing, null);
         }
 
-        _log?.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"xp: raise {next.Name} {ranks} -> {ranks + 1} for {cost:N0} of {q.AvailableExperience:N0} unassigned{(next.Floor ? (next.Id == MageTemplate.Strength && next.Kind == MageStatKind.Attribute ? (_cureOverCap ? " (the Strength floor's run-line cure, over the cap: she cannot run under this load)" : " (the Strength floor, before the shares)") : " (the health floor, before the shares)") : CasterRaiseNote(next, ranks) + LoreRaiseNote(next, ranks) + RollRaiseNote(next, ranks) + RunRaiseNote(next, ranks) + AttributeFloorRaiseNote(next) + SkillFloorRaiseNote(next))}"));
+        _log?.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"xp: raise {next.Name} {ranks} -> {ranks + 1} for {cost:N0} of {q.AvailableExperience:N0} unassigned{(next.Floor ? (next.Id == MageTemplate.Strength && next.Kind == MageStatKind.Attribute ? (_cureOverCap ? " (the Strength floor's run-line cure, over the cap: she cannot run under this load)" : " (the Strength floor, before the shares)") : " (the health floor, before the shares)") : CasterRaiseNote(next, ranks) + LoreRaiseNote(next, ranks) + RollRaiseNote(next, ranks) + WieldRaiseNote(next, ranks) + RunRaiseNote(next, ranks) + AttributeFloorRaiseNote(next) + SkillFloorRaiseNote(next))}"));
         _pendingTarget = next;
         _pendingCost = cost;
         _pending = next.Kind switch

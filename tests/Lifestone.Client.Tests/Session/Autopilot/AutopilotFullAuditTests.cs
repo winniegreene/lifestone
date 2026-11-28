@@ -99,6 +99,23 @@ public sealed class AutopilotFullAuditTests(ITestOutputHelper output)
         Assert.Contains(notices, n => n.StartsWith("Autopilot started: ", StringComparison.Ordinal) && n.Contains("caster re-wielded ('Wand')", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void A_wield_fix_that_cannot_be_made_at_the_audit_is_a_named_gap_and_the_audit_goes_on()
+    {
+        // docs/autopilot-rules.md, "A run never ends for doing badly": the server never answers the wield, so the fix fails by its bound; the audit names the gap and goes on (the first magic action's refusal goes to the recovery table).
+        var w = new ApWorld(Den, output, atHome: false) { Prime = c => Proven(c, Den) };
+        w.Trip.Own("Wand", SceptreWcid, CasterType, 100); // in the main pack, not in the hands
+        var autopilot = w.Autopilot(new AutopilotOptions());
+
+        w.Run(autopilot, a => a.Audits >= 1 || a.StopName is not null);
+
+        Assert.Null(autopilot.StopName);
+        var gap = AuditLine(w, "caster");
+        Assert.StartsWith("autopilot audit caster: the hands hold no caster; fix=wield-caster failed: ", gap, StringComparison.Ordinal);
+        Assert.EndsWith(": no stop here: the first magic action is refused (NoCasterHeld) and the recovery table's wield-caster fix is tried again", gap, StringComparison.Ordinal);
+        Assert.Contains(" caster=gap ", autopilot.LastAudit, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(Den)]
     [InlineData(Temple)]

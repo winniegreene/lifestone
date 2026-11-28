@@ -459,8 +459,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         {
             // The object's composed icon; the Appraisal's own icon (property data 8) only when the world table has none for it.
             var icon = obj is not null && obj.ItemFields().IconId != 0 ? GameInventoryPage.IconOf(obj) : stock is not null && stock.IconId != 0 ? GameVendorPanel.IconOf(stock, 0) : new UiItemIcon(appraisal.DataId(8) ?? 0, 0, 0, obj?.ItemType ?? 0, 0);
-            var enumNames = _context.Manager.Services.EnumNames;
-            SetItem(icon, ItemPage(appraisal, log, session.Spell, enumNames is null ? null : enumNames.GetString, obj?.DescriptionFlags ?? 0, SetDetails(appraisal), ItemContextFor(obj, appraisal)), keepScroll: !IsNewItem(ShownGuid));
+            SetItem(icon, ItemPageOf(session, _context.Manager.Services, ShownGuid, appraisal), keepScroll: !IsNewItem(ShownGuid));
             LogEnchantedLines(appraisal); // M5 7 D142
             SetInscription(appraisal, obj); // ItemExamineUI::SetInscription 0x004AE670 (M5 7 D137)
         }
@@ -469,17 +468,32 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
     }
 
     /// <summary>
+    /// The item window's page for <paramref name="guid"/> from <paramref name="appraisal"/>, as the window writes it at an answer: the window and the steer desk's <c>examine</c> sheet both take their lines here.
+    /// </summary>
+    /// <param name="session">The session (the object, the player, the SpellTable).</param>
+    /// <param name="services">The UI's services (the dat's names, the log, the set-details option).</param>
+    /// <param name="guid">The item.</param>
+    /// <param name="appraisal">Its appraisal.</param>
+    public static ExamineItemPage ItemPageOf(IGameSessionView session, UiServices services, uint guid, Appraisal appraisal)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(services);
+        WorldObject? obj = session.State.Objects.TryGet(guid, out var found) ? found : null;
+        var enumNames = services.EnumNames;
+        return ItemPage(appraisal, services.Log, session.Spell, enumNames is null ? null : enumNames.GetString, obj?.DescriptionFlags ?? 0, SetDetails(session, services, appraisal), ItemContextFor(session, services, guid, obj, appraisal));
+    }
+
+    /// <summary>
     /// The set details (<c>--examine-set-details on</c>, an addition to retail): for an item of a set retail names, the pieces of that set the player wears (each worn item's set from its own appraisal; one not yet appraised
     /// counts as unknown) and the set's spells by pieces (<see cref="ExamineSetLines.WornLines"/>). Null when the option is off or the item has no named set.
     /// </summary>
-    private IReadOnlyList<string>? SetDetails(Appraisal appraisal)
+    private static IReadOnlyList<string>? SetDetails(IGameSessionView session, UiServices services, Appraisal appraisal)
     {
-        if (!_context.Manager.Services.ExamineSetDetails || ExamineSetLines.SetIdOf(appraisal) is not { } setId || ExamineSetLines.SetName(setId) is null)
+        if (!services.ExamineSetDetails || ExamineSetLines.SetIdOf(appraisal) is not { } setId || ExamineSetLines.SetName(setId) is null)
         {
             return null;
         }
 
-        var session = _context.Session;
         var worn = new List<int?>();
         foreach (var obj in session.State.Objects.All)
         {
@@ -490,7 +504,7 @@ public sealed partial class GameExaminePanel : IUiElementListener, IDisposable
         }
 
         var (pieces, unknown) = ExamineSetLines.CountWorn(setId, worn);
-        return ExamineSetLines.WornLines(appraisal, pieces, session.SpellSets ?? new Dictionary<uint, IReadOnlyDictionary<uint, IReadOnlyList<uint>>>(), session.Spell, _context.Manager.Services.Log, unknown);
+        return ExamineSetLines.WornLines(appraisal, pieces, session.SpellSets ?? new Dictionary<uint, IReadOnlyDictionary<uint, IReadOnlyList<uint>>>(), session.Spell, services.Log, unknown);
     }
 
     // --- the lines (static: a test reads them without a shell) ----------------------------------------------------------------------------------------------------------------------------

@@ -166,8 +166,8 @@ public sealed partial class AutopilotScenario
     /// <summary>
     /// A leave of the station's fight, by the ground fight's rule (the lead's review of E3.1): it ends the step and takes her home, and the quest stays callable this run, as a retreat from a ground fight goes home and back
     /// out. The bound is the ground fight's own (<see cref="TakeRetreat"/>): a leave for mana is counted nowhere (<c>retreat:again</c> never counts one); the leaves on the fight line (the lost race among them) are counted
-    /// for the quest in the cycle, and the <see cref="RetreatsPerGroundCycle"/>th gives the quest up for the run by the name <c>failed:quest:&lt;key&gt;:retreat:again:&lt;token&gt;</c> (a ground stops the run there; a
-    /// quest is failed for it), unless its hunt gained in that call: then it is held for the rest of the cycle (<c>retreat:held:&lt;token&gt;</c>, <see cref="AutopilotQuestRule.HeldThisCycle"/>) and the next cycle calls it
+    /// for the quest in the cycle, and the <see cref="RetreatsPerGroundCycle"/>th fails the quest by the name <c>failed:quest:&lt;key&gt;:retreat:again:&lt;token&gt;</c> and sets it aside for one buff cycle (a ground is set
+    /// aside at the same bound, <see cref="RetreatAgainSetsGroundAside"/>), unless its hunt gained in that call: then it is held for the rest of the cycle (<c>retreat:held:&lt;token&gt;</c>, <see cref="AutopilotQuestRule.HeldThisCycle"/>) and the next cycle calls it
     /// again from what she holds. A quest kept callable is called again from home before she next leaves it (<see cref="SubFightQuestAgain"/>), after the retreat's keeper's pass and the known state's buff pass; a quest
     /// task is begun again by its own arrow, and the villa's fetch by the villa's schedule.
     /// </summary>

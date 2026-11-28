@@ -46,10 +46,10 @@ public sealed class MovementStats
     /// <summary>Echoes that arrived after their step and constrained at once.</summary>
     public long EchoesLate { get; internal set; }
 
-    /// <summary>Echoes of no position the player reported (the server moved it, or the report was older than the hold's list): constrained at once.</summary>
+    /// <summary>Echoes of no position the player reported (the server moved it, or the report was forgotten: older than the hold's list or its expiry): constrained at once.</summary>
     public long EchoesUnmatched { get; internal set; }
 
-    /// <summary>The most physics steps an echo took to arrive after its report.</summary>
+    /// <summary>The most physics steps an echo took to arrive after its report, since a run last began (<c>NavRunner.Start</c> clears it).</summary>
     public long EchoStepsMax { get; internal set; }
 
     /// <summary>Positions of other objects passed to the controller, which ignores them.</summary>

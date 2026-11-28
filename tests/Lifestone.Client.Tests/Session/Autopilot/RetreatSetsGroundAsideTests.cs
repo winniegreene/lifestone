@@ -22,6 +22,23 @@ public sealed class RetreatSetsGroundAsideTests
     }
 
     [Fact]
+    public void The_first_retreat_in_a_buff_cycle_is_tried_once_more_and_the_count_forgets_a_past_cycle()
+    {
+        var now = 0.0;
+        var facts = new JourneyFacts { Clock = () => now };
+        Assert.Equal(1, facts.NoteTripOutRetreat("tusker-armory"));
+        Assert.True(1 < JourneyFacts.TripOutRetreatsBeforeSetAside); // the first is tried again
+        Assert.Equal(1, facts.NoteTripOutRetreat("tusker-barracks")); // each ground its own count
+
+        now = 600;
+        Assert.Equal(2, facts.NoteTripOutRetreat("tusker-armory"));
+        Assert.Equal(JourneyFacts.TripOutRetreatsBeforeSetAside, 2); // the second sets it aside
+
+        now = 600 + SetAsides.CycleSeconds;
+        Assert.Equal(1, facts.NoteTripOutRetreat("tusker-armory")); // a buff cycle on, the count starts again
+    }
+
+    [Fact]
     public void The_set_aside_stands_over_report_only_and_holds_the_ground()
     {
         var facts = new JourneyFacts();

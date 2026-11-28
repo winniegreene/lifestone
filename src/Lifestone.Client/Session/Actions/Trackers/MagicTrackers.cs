@@ -63,6 +63,7 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
     private readonly List<string> _rejected = [];
 
     private Expectation _expect = Expectation.Unknown;
+    private ActionApi? _api;
     private uint _self;
     private bool _finished;
     private bool _targetSeen;
@@ -122,17 +123,23 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
     /// <inheritdoc/>
     internal override void Accepted(ActionApi api) => _targetSeen = target != 0 && api.State.Objects.TryGet(target, out _);
 
-    // The hands wait's bound: the time her links had left when the wait began, plus the busy-chain margin.
+    // The hands wait's bound, set when the wait began and again when her last cast's Ready came during it.
     private double? _handsDeadline;
+    private bool _handsAwaitedReady;
+    private bool _handsChecked;
 
     /// <inheritdoc/>
     /// <remarks>
-    /// A cast a program sends, the automation's or a host's own (the buff bot's brain casts as <see cref="ActionSource.Host"/>), waits until the caster's own
-    /// sequence has played its gesture, its return to Ready and any stance change (<see cref="ActionApi.HandsBusySeconds"/>): ACE frees the caster a fixed second after
-    /// the spell lands (<c>FinishCast</c>, "TODO: get actual recoil timing", <c>Player_Magic.cs</c> @95ef426d), and the client plays the next wind-up only after the
-    /// queued links, so a cast sent sooner lands early in its own gesture (docs/session.md section 214). A person's cast is sent at once, as retail's
-    /// <c>ClientMagicSystem::CastSpell</c> (11.6096 0x00568DE0) does. The wait is bounded by the links' length when it began plus
-    /// <see cref="ActionPolicy.BusyChainMarginSeconds"/>; past it the cast goes, with a warning.
+    /// A cast a program sends, the automation's or a host's own (the buff bot's brain casts as <see cref="ActionSource.Host"/>), waits until the caster's
+    /// sequence has played its gesture, its return to Ready and any stance change (<see cref="ActionApi.HandsBusySeconds"/>: her drawn body's, else the mirror's).
+    /// ACE frees the caster a fixed second after the spell lands (<c>FinishCast</c>, "TODO: get actual recoil timing", <c>Player_Magic.cs</c> @95ef426d), and the
+    /// client plays the next wind-up only after the queued links, so a cast sent sooner lands early in its own gesture (docs/session.md section 214). It also waits
+    /// while ACE has not yet ended her last cast with Ready (<see cref="ActionApi.HandsAwaitReady"/>): a fizzle's WeenieError ends the cast for the client
+    /// before that Ready, and ACE queues a cast asked then and starts it at its recoil's end (<c>HandleCastQueue</c>), as if sent the moment it freed her.
+    /// A person's cast is sent at once, as retail's <c>ClientMagicSystem::CastSpell</c> (11.6096 0x00568DE0) does. The bound: the links' length plus
+    /// <see cref="ActionPolicy.BusyChainMarginSeconds"/>, from the wait's start and again from the Ready's arrival; while the Ready is awaited, ACE's recoil
+    /// (<see cref="CastGesturePlanner.RecoilSeconds"/>) plus the margin, as ACE sends the Ready at the fizzle and frees her the recoil after it. Past the bound
+    /// the cast goes, with a warning.
     /// </remarks>
     internal override string? WaitReason(ActionApi api)
     {
@@ -142,7 +149,14 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
         }
 
         var left = api.HandsBusySeconds();
-        if (left <= 0.0)
+        var awaitsReady = api.HandsAwaitReady();
+        if (!_handsChecked)
+        {
+            _handsChecked = true;
+            HandsReport(api, left, awaitsReady);
+        }
+
+        if (left <= 0.0 && !awaitsReady)
         {
             return null;
         }
@@ -150,16 +164,43 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
         var now = api.Clock.Now;
         if (_handsDeadline is not { } deadline)
         {
+            _handsAwaitedReady = awaitsReady;
+            _handsDeadline = now + (awaitsReady ? CastGesturePlanner.RecoilSeconds : left) + ActionPolicy.BusyChainMarginSeconds;
+            api.Log.Info(SessionLog.Category, awaitsReady
+                ? string.Create(CultureInfo.InvariantCulture, $"{Handle.Summary}: waits for her last cast's return to Ready, which the server has not sent yet ({left:F3} s of links now)")
+                : string.Create(CultureInfo.InvariantCulture, $"{Handle.Summary}: waits {left:F3} s for her hands to come back to Ready"));
+        }
+        else if (_handsAwaitedReady && !awaitsReady)
+        {
+            _handsAwaitedReady = false;
             _handsDeadline = now + left + ActionPolicy.BusyChainMarginSeconds;
-            api.Log.Info(SessionLog.Category, string.Create(CultureInfo.InvariantCulture, $"{Handle.Summary}: waits {left:F3} s for her hands to come back to Ready"));
+            api.Log.Info(SessionLog.Category, string.Create(CultureInfo.InvariantCulture, $"{Handle.Summary}: her last cast's Ready came; waits {left:F3} s more for her hands"));
         }
         else if (now >= deadline)
         {
-            api.Log.Warn(SessionLog.Category, string.Create(CultureInfo.InvariantCulture, $"{Handle.Summary}: her hands are still busy {left:F3} s past the wait's bound (new motions came in); the cast goes"));
+            api.Log.Warn(SessionLog.Category, awaitsReady
+                ? string.Create(CultureInfo.InvariantCulture, $"{Handle.Summary}: the server's Ready for her last cast has not come, past the wait's bound; the cast goes")
+                : string.Create(CultureInfo.InvariantCulture, $"{Handle.Summary}: her hands are still busy {left:F3} s past the wait's bound (new motions came in); the cast goes"));
             return null;
         }
 
-        return "her hands are still coming back to Ready";
+        return awaitsReady ? "her last cast's return to Ready has not come" : "her hands are still coming back to Ready";
+    }
+
+    // Report-only, at a program's cast's first check: her drawn body and the mirror disagreeing on her links by more than one world step, which the oracle's cast
+    // scenes never show (docs/session.md section 214); the wait reads her body.
+    private void HandsReport(ActionApi api, double left, bool awaitsReady)
+    {
+        if (api.HandsBodySeconds() is not { } body)
+        {
+            return;
+        }
+
+        var mirror = api.HandsMirrorSeconds();
+        if (Math.Abs(body - mirror) > Lifestone.Data.Physics.PhysicsGlobals.MinQuantum)
+        {
+            api.Log.Info(SessionLog.Category, string.Create(CultureInfo.InvariantCulture, $"{Handle.Summary}: hands report-only: her drawn body has {body:F3} s of links left, the mirror {mirror:F3} s; the wait reads her body ({left:F3} s, the last cast's Ready {(awaitsReady ? "not come" : "come")})"));
+        }
     }
 
     /// <inheritdoc/>
@@ -257,6 +298,8 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
             session!.SendCastTargetedSpell(_sentAt, spellId);
         }
 
+        _api = api;
+        api.PublishCastSent(spellId, _sentAt, Handle.Source);
         return null;
     }
 
@@ -455,6 +498,11 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
         }
 
         // M5 7 D124: the release's 0x042C settles the cast as that code (the UseDone 0 that follows still frees the lane, HoldsLane), not as "ended without a projectile".
+        if (e.Line.ChatType == FizzleCode)
+        {
+            api.PublishFizzled(spellId);
+        }
+
         Resolve(new ActionOutcome(ActionOutcomeKind.ServerError, e.Line.ChatType, Describe(e.Line.ChatType)));
         return true;
     }
@@ -463,6 +511,11 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
     internal override bool OnUseDone(in UseDone e)
     {
         _finished = true;
+        if (e.WeenieError == FizzleCode && Resolution is null)
+        {
+            _api?.PublishFizzled(spellId); // FailCast's UseDone 0x0402 with no 0x028A before it (Player_Magic.cs 1310-1323 @95ef426d sends both; one fizzle is counted once)
+        }
+
         if (e.WeenieError != 0)
         {
             Resolve(new ActionOutcome(ActionOutcomeKind.ServerError, e.WeenieError, "the server refused the cast: " + Describe(e.WeenieError)));

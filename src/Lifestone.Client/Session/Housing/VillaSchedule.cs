@@ -96,6 +96,9 @@ public sealed record VillaInput(
 
     /// <summary>Why the storage trip should fetch quest materials from the chests (<see cref="StorageRule.FetchDue"/>'s yes), or null when it need not.</summary>
     public string? ChestFetch { get; init; }
+
+    /// <summary>The chest pieces of the armour set the wardrobe wants (<see cref="Quartermaster.ArmourSetPlan.At"/>): the storage trip takes them out and the set goes on (docs/session.md section 65, "The cantrip set").</summary>
+    public IReadOnlyList<uint> SetFetch { get; init; } = [];
 }
 
 /// <summary>
@@ -392,6 +395,14 @@ public static class VillaSchedule
                 if (input.Status != HouseOwnership.Owned)
                 {
                     return (false, "no-house", "the account owns no house yet", null);
+                }
+
+                if (input.SetFetch.Count > 0)
+                {
+                    var set = string.Create(c, $"{input.SetFetch.Count} piece(s) of the armour set she puts on are in its chests") + (input.StoreItems == 0 ? string.Empty : string.Create(c, $"; {input.StoreItems} finds to store"));
+                    return input.StorageWalkReady
+                        ? (true, "set-fetch", set + " at the town trip", null)
+                        : (false, "walk-missing", set + ", but TODO(villa-house-portal-walk): no plan reaches the owned house's portal room, so the trip would stop at storage:house-portal-walk", null);
                 }
 
                 if (input.StoreItems == 0 && input.ChestFetch is null)

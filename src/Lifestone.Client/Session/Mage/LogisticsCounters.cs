@@ -267,6 +267,9 @@ public sealed class LogisticsCounters
     private readonly StockLine[] _lines;
     private readonly StockLine[] _profile;
     private readonly bool[] _spare;
+    private readonly bool[] _skipOnly;
+    private readonly bool[] _skipShort;
+    private readonly int[] _keepBeforePlan;
     private readonly bool[] _carried;
     private readonly bool[] _floorOnly;
     private readonly bool[] _atFloor;
@@ -290,6 +293,8 @@ public sealed class LogisticsCounters
     private readonly int _tripEveryCycles;
     private readonly int _minFreeSlots;
     private int _cyclesAtTrip;
+    private readonly int _taperIndex;
+    private TaperRule _taperRule;
     private readonly HuntingGround _ground;
     private readonly Ladder? _ladder;
     private object? _learnBook;
@@ -341,6 +346,9 @@ public sealed class LogisticsCounters
         _heldBackCoin = new long[stock.Count];
         _held = new int[stock.Count];
         _spare = new bool[stock.Count];
+        _skipOnly = new bool[stock.Count];
+        _skipShort = new bool[stock.Count];
+        _keepBeforePlan = new int[stock.Count];
         _profile = [.. stock];
         for (var i = 0; i < stock.Count; i++)
         {
@@ -356,6 +364,7 @@ public sealed class LogisticsCounters
             }
         }
 
+        _taperIndex = Array.FindIndex(_lines, l => l.Wcid == GearKit.PrismaticTaperWcid);
         _holdsFocus = _fociHeld.Contains; // made once: Check allocates nothing
 
         _burdenTripPercent = ground.Loot is { LoadLinePercent: > 0 } loot ? loot.LoadLinePercent : ground.Supplies.BurdenTripPercent; // M5 7 F29 (D96): the loot section's load line (85) is the trip line when it names one
@@ -548,7 +557,7 @@ public sealed class LogisticsCounters
     public FocusNeed? FociDue(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (_ladder is null || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || !CharacterPolicy.For(state.Self.Name).StarterFoci) // M6 7 AU: the climber's plan (the starter foci are hers: StartupAudit.AssumedFoci); BSD Mage keeps its kit's foci
+        if (_ladder is null || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || !CharacterPolicy.For(state.Self.Name).StarterFoci) // the climber's plan, over the foci the pack holds (_fociHeld): a lost starter focus is bought back first; BSD Mage keeps its kit's foci
         {
             return null;
         }
@@ -792,6 +801,17 @@ public sealed class LogisticsCounters
     /// <summary>The Mana Potions the way out keeps at the last counted <see cref="Check"/> (0: none kept).</summary>
     public int KeptPotions => _keptPotions;
 
+    /// <summary>
+    /// The trip line of the stock line <paramref name="index"/> as the counters judge it: the way out's kept count for its Mana Potion under the stamina dance's ditch (<see cref="IsKeptPotionLine"/>), else the line's own. Every
+    /// reader of a line's short (the start audit, the cut keep, the trip desk) reads it here, so none calls a trip or buys for the drinks the ditch dropped (<c>m6-drinks-ditched</c>).
+    /// </summary>
+    /// <param name="index">The line's index.</param>
+    public int TripUnderOf(int index) => IsKeptPotionLine(index) ? _keptPotions : _lines[index].TripUnder;
+
+    /// <summary>The stop line of the stock line <paramref name="index"/> as the counters judge it: as <see cref="TripUnderOf"/>, never over the line's own.</summary>
+    /// <param name="index">The line's index.</param>
+    public int StopUnderOf(int index) => IsKeptPotionLine(index) ? Math.Min(_keptPotions, _lines[index].StopUnder) : _lines[index].StopUnder;
+
     /// <summary>Set by the caller for one buff cycle after a trip that did not bring the kept Mana Potion: its line is ditched with the others then, so no trip is called for it again and again.</summary>
     public bool KeptPotionAside { get; set; }
 
@@ -833,7 +853,7 @@ public sealed class LogisticsCounters
         {
             if (_underStopHeld[i] >= 0)
             {
-                words = (words is null ? string.Empty : words + "; ") + string.Create(CultureInfo.InvariantCulture, $"{_lines[i].Name}: {_underStopHeld[i]} held, under its stop line {_lines[i].StopUnder}{(_carried[i] ? " (carried: no home vendor sells it)" : string.Empty)}");
+                words = (words is null ? string.Empty : words + "; ") + string.Create(CultureInfo.InvariantCulture, $"{_lines[i].Name}: {_underStopHeld[i]} held, under its stop line {StopUnderOf(i)}{(_carried[i] ? " (carried: no home vendor sells it)" : string.Empty)}");
             }
         }
 
@@ -956,7 +976,7 @@ public sealed class LogisticsCounters
     public bool CutKeep(int index, int keep)
     {
         var line = _lines[index];
-        var cut = Math.Max(Math.Max(line.TripUnder, line.StopUnder), Math.Min(line.Keep, keep));
+        var cut = Math.Max(Math.Max(Math.Max(TripUnderOf(index), StopUnderOf(index)), RuledKeepOf(index)), Math.Min(line.Keep, keep)); // a kept potion's line stands at the count the way out keeps (TripUnderOf); the taper ruling's keep is never cut
         if (cut >= line.Keep)
         {
             return false; // never raised: a line whose keep is its line keeps it
@@ -974,25 +994,113 @@ public sealed class LogisticsCounters
 
     private int[]? _keepBeforeCut;
 
+    /// <summary>The Prismatic Taper rule the lines stand at, as the last counted <see cref="Check"/> applied it (<see cref="TaperRule.Ground"/> while not every focus is held).</summary>
+    public TaperRule TaperRuleNow => _taperRule;
+
+    /// <summary>The keep the taper ruling holds the line <paramref name="index"/> at, which no budget cuts (<see cref="TaperRuling"/>); 0 for any other line, or while the ground's line stands.</summary>
+    /// <param name="index">The line's index.</param>
+    public int RuledKeepOf(int index) => index == _taperIndex && _taperRule != TaperRule.Ground ? TaperRuling.KeepOf(_taperRule) : 0;
+
+    /// <summary>The index of the Prismatic Taper line, or -1 when the ground stocks none.</summary>
+    public int TaperIndex => _taperIndex;
+
+    /// <summary>States the taper rule (see <see cref="TaperRuling"/>): the ruled line over the profile's, or the profile's line back with the buff plan's raise read again.</summary>
+    private void RuleTapers(TaperRule rule)
+    {
+        if (_taperIndex < 0)
+        {
+            return;
+        }
+
+        var i = _taperIndex;
+        if (rule == TaperRule.Ground)
+        {
+            if (_taperRule != TaperRule.Ground)
+            {
+                _taperRule = TaperRule.Ground;
+                _lines[i] = _profile[i];
+                _keepBeforePlan[i] = 0;
+                if (_keepRaised is not null)
+                {
+                    _keepRaised[i] = 0;
+                }
+
+                if (_keepBeforeCut is not null)
+                {
+                    _keepBeforeCut[i] = 0;
+                }
+
+                _needsSeen = int.MinValue; // the buff plan's raise is read again over the profile's line
+                ApplyNeeds();
+            }
+
+            return;
+        }
+
+        _taperRule = rule;
+        AssertTaperRule();
+    }
+
+    /// <summary>Holds the taper line at the rule after anything that restates the lines (the buff plan's raise), with an errand's raise of this visit kept over it.</summary>
+    private void AssertTaperRule()
+    {
+        if (_taperIndex < 0 || _taperRule == TaperRule.Ground)
+        {
+            return;
+        }
+
+        var i = _taperIndex;
+        var ruled = TaperRuling.Line(_profile[i], _taperRule, _needs.KeepOf(_profile[i].Wcid));
+        ruled = ruled with { Keep = ruled.Keep + (_keepRaised?[i] ?? 0) };
+        _keepBeforePlan[i] = 0;
+        if (_lines[i] != ruled)
+        {
+            _lines[i] = ruled;
+        }
+    }
+
     /// <summary>
     /// M6 16 E5d: the visit's buy list is made: every keep a visit cut (<see cref="CutKeep"/>) is the keep it was. The session's counters are the fight's too (<see cref="Quartermaster.TripDesk"/>), and the fight's keep the
     /// profile's keeps (a trip is called for a line when the purse lifts it clear of its trip line, <see cref="ClearOf"/>, which reads the keep): until this slice the cut died with the town trip's own counters.
     /// </summary>
     public void UncutKeeps()
     {
-        if (_keepBeforeCut is null)
-        {
-            return;
-        }
-
         for (var i = 0; i < _lines.Length; i++)
         {
-            if (_keepBeforeCut[i] > 0)
+            if (_keepRaised is not null && _keepRaised[i] > 0)
+            {
+                _lines[i] = _lines[i] with { Keep = _lines[i].Keep - _keepRaised[i] };
+                _keepRaised[i] = 0;
+            }
+
+            if (_keepBeforeCut is not null && _keepBeforeCut[i] > 0)
             {
                 _lines[i] = _lines[i] with { Keep = Math.Max(_lines[i].Keep, _keepBeforeCut[i]) };
                 _keepBeforeCut[i] = 0;
             }
         }
+    }
+
+    private int[]? _keepRaised;
+
+    /// <summary>
+    /// The visit's burden budget holds the stock line <paramref name="index"/> at the need of the errand that comes next (<see cref="PackErrandHold"/>): its keep is raised to <paramref name="keep"/> for this visit's buy
+    /// list, and <see cref="UncutKeeps"/> takes the raise back. True when the keep rose.
+    /// </summary>
+    /// <param name="index">The line's index.</param>
+    /// <param name="keep">The keep the visit buys to.</param>
+    public bool RaiseKeep(int index, int keep)
+    {
+        var line = _lines[index];
+        if (keep <= line.Keep)
+        {
+            return false;
+        }
+
+        _keepRaised ??= new int[_lines.Length];
+        _keepRaised[index] += keep - line.Keep;
+        _lines[index] = line with { Keep = keep };
+        return true;
     }
 
     /// <summary>M6 14 T: the pyreals one trip's stock buys may spend of <paramref name="purse"/> (the ground's <c>purse.trip_spend_percent</c>; 100 is all of it).</summary>
@@ -1107,6 +1215,7 @@ public sealed class LogisticsCounters
         }
 
         _accountOff = FociComponents.AllFociHeld(_holdsFocus); // M6 14 pack rules: every focus held, the account formula's lines are suspended
+        RuleTapers(_accountOff ? BuffBotCover.For(state).Tapers : TaperRule.Ground); // the ruling is for the climber with all four foci held, whose spells burn tapers and scarabs only
         _drinksOff = DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
         _keptPotions = Vitals.ManaWayOut.KeptManaPotions(state);
 
@@ -1125,7 +1234,7 @@ public sealed class LogisticsCounters
 
         for (var i = 0; i < _lines.Length; i++)
         {
-            var under = _held[i] < _lines[i].StopUnder && !_floorOnly[i] && !IsSuspended(i) ? _held[i] : -1;
+            var under = _held[i] < StopUnderOf(i) && !_floorOnly[i] && !IsSuspended(i) && !_skipOnly[i] ? _held[i] : -1;
             changed |= _underStopHeld[i] != under;
             _underStopHeld[i] = under;
         }
@@ -1140,8 +1249,15 @@ public sealed class LogisticsCounters
         for (var i = 0; i < _lines.Length; i++)
         {
             var kept = IsKeptPotionLine(i); // the way out's potion under the ditch: a trip when she holds fewer than it keeps, a buy up to that
-            if (_carried[i] || _held[i] >= (kept ? _keptPotions : Math.Max(_lines[i].TripUnder, _lines[i].StopUnder)) || IsSuspended(i))
+            _skipShort[i] = false;
+            if (_carried[i] || _held[i] >= Math.Max(TripUnderOf(i), StopUnderOf(i)) || IsSuspended(i))
             {
+                continue;
+            }
+
+            if (_skipOnly[i])
+            {
+                _skipShort[i] = true; // docs/session.md section 194.1 (m6-burn-skip): only buffs she may skip burn it: no trip of its own; the buff waits for the next trip, which buys it
                 continue;
             }
 
@@ -1348,19 +1464,103 @@ public sealed class LogisticsCounters
         _needsSeen = _needs.Version;
         for (var i = 0; i < _lines.Length; i++)
         {
-            var pass = _needs.PassOf(_lines[i].Wcid);
-            if (pass <= 0 || _carried[i])
+            if (_carried[i])
             {
                 continue;
             }
 
-            var trip = Math.Max(_lines[i].TripUnder, pass);
-            var keep = Math.Max(_lines[i].Keep, trip + _needs.WantOf(_lines[i].Wcid));
-            if (keep != _lines[i].Keep || trip != _lines[i].TripUnder)
+            var line = _lines[i];
+            var baseKeep = _keepBeforePlan[i] > 0 ? _keepBeforePlan[i] : line.Keep; // the keep without the plan's raise
+            var pass = _needs.PassOf(line.Wcid);
+            if (pass > 0)
             {
-                _lines[i] = _lines[i] with { Keep = keep, TripUnder = trip };
+                var trip = Math.Max(line.TripUnder, pass);
+                baseKeep = Math.Max(baseKeep, trip + _needs.WantOf(line.Wcid));
+                line = line with { TripUnder = trip };
+            }
+
+            // The buff plan (docs/session.md section 194.1): a component the full formula burns is kept for every planned cast before the next planned trip, over its own trip line unless only skippable buffs burn it.
+            _skipOnly[i] = _needs.SkipOnly(line.Wcid);
+            var planned = _needs.KeepOf(line.Wcid);
+            var keep = planned > 0 ? Math.Max(baseKeep, (_skipOnly[i] ? 0 : Math.Max(line.TripUnder, line.StopUnder)) + planned) : baseKeep;
+            _keepBeforePlan[i] = planned > 0 ? baseKeep : 0;
+            if (keep != line.Keep || line.TripUnder != _lines[i].TripUnder)
+            {
+                _lines[i] = line with { Keep = keep };
             }
         }
+
+        AssertTaperRule();
+    }
+
+    /// <summary>
+    /// States the buff plan's keeps on the lines now (the visit calls it after stating the plan and her measured use, before its buy list), and says each line whose keep the plan sets over the profile's, for the visit's log
+    /// (<c>stock: burn ... (m6-burn-keep)</c>).
+    /// </summary>
+    public IReadOnlyList<string> SizeBurns()
+    {
+        ApplyNeeds();
+        var said = new List<string>();
+        for (var i = 0; i < _lines.Length; i++)
+        {
+            if (_keepBeforePlan[i] <= 0 || !_needs.Plan.Components.TryGetValue(_lines[i].Wcid, out var c))
+            {
+                continue;
+            }
+
+            var measured = _needs.MeasuredOf(c.Wcid);
+            var source = measured > c.Floor
+                ? string.Create(CultureInfo.InvariantCulture, $"her measured use, {measured} in {PackBudgetRule.SupplyMinutes:0} min, over the plan's floor {c.Floor}")
+                : string.Create(CultureInfo.InvariantCulture, $"the plan's floor {c.Floor}: {c.FloorWords} in {PackBudgetRule.SupplyMinutes:0} min{(measured > 0 ? string.Create(CultureInfo.InvariantCulture, $" (her measured use {measured})") : ": no measure of her use yet")}");
+            said.Add(string.Create(CultureInfo.InvariantCulture, $"stock: burn {c.Name} ({c.Wcid}): the full formula of a school without its focus burns it; keep {_lines[i].Keep} (the profile's {_profile[i].Keep}): {source}{(_skipOnly[i] ? "; only buffs she may skip burn it, so it calls no trip of its own" : string.Empty)} (m6-burn-keep)"));
+        }
+
+        return said;
+    }
+
+    /// <summary>The components the counters read the stock and the plan against: the buff passes' needs and the buff plan (<see cref="ComponentNeeds.Plan"/>).</summary>
+    public ComponentNeeds Needs => _needs;
+
+    /// <summary>
+    /// True when the stock line <paramref name="index"/> is a component only buffs she may skip burn (<see cref="ComponentNeeds.SkipOnly"/>, read when the plan was last stated): under its lines it calls no trip and no stop; the buff
+    /// waits for the next trip, which buys the line to its keep (docs/session.md section 194.1).
+    /// </summary>
+    /// <param name="index">The line's index.</param>
+    public bool IsSkipOnly(int index) => _skipOnly[index];
+
+    /// <summary>
+    /// The skip-only lines under their trip or stop line at the last counted <see cref="Check"/>, as bits by line index (line 0 is bit 0; lines past 63 are not shown), for a cheap "has it changed" test. Allocation-free.
+    /// </summary>
+    public ulong SkipShortMask
+    {
+        get
+        {
+            var mask = 0UL;
+            for (var i = 0; i < _skipShort.Length && i < 64; i++)
+            {
+                if (_skipShort[i])
+                {
+                    mask |= 1UL << i;
+                }
+            }
+
+            return mask;
+        }
+    }
+
+    /// <summary>The skip-only lines under their lines at the last counted <see cref="Check"/>: each line, the count held and the skippable buffs that burn it. Allocates: ask when <see cref="SkipShortMask"/> changes.</summary>
+    public IReadOnlyList<(StockLine Line, int Held, IReadOnlyList<string> Buffs)> SkipShort()
+    {
+        var list = new List<(StockLine, int, IReadOnlyList<string>)>();
+        for (var i = 0; i < _skipShort.Length; i++)
+        {
+            if (_skipShort[i])
+            {
+                list.Add((_lines[i], _held[i], _needs.Plan.Components.TryGetValue(_lines[i].Wcid, out var c) ? c.SkippableLines : []));
+            }
+        }
+
+        return list;
     }
 
     /// <summary>
@@ -1420,6 +1620,11 @@ public sealed class LogisticsCounters
 
             var use = measure?.UseOf(stock[i].Wcid) ?? 0;
             var keep = SpareKeep(stock[i], use, measure?.Minutes ?? 0);
+            if (_keepBeforePlan[i] > 0)
+            {
+                _keepBeforePlan[i] = Math.Max(_keepBeforePlan[i], keep); // the plan's raise stands over it; the spare's keep is what the line returns to when the plan leaves it
+            }
+
             if (keep <= _lines[i].Keep)
             {
                 continue;

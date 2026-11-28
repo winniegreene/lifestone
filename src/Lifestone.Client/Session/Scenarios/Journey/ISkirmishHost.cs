@@ -79,7 +79,8 @@ internal interface ISkirmishHost
     /// <param name="why">The walk in words (logged).</param>
     /// <param name="maxSeconds">The walk's bound.</param>
     /// <param name="result">Why the walk did not arrive.</param>
-    IEnumerable<ActionHandle?> StepForLine(CellFrame spot, string why, double maxSeconds, LineStepResult result)
+    /// <param name="doneWhen">Read each frame of the walk: true ends it there, as arrived (the approach for a line stops once her bolt has one).</param>
+    IEnumerable<ActionHandle?> StepForLine(CellFrame spot, string why, double maxSeconds, LineStepResult result, Func<bool>? doneWhen = null)
     {
         result.Failure = "this host keeps its spot: it does not walk for a line";
         return [];

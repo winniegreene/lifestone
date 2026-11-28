@@ -24,7 +24,7 @@ public sealed class AutopilotDenRunTests(ITestOutputHelper output)
     private const string Outskirts = "holtburg-outskirts";
     private const string TiedFields = "ground=black-spawn-den-sho level=40 route=den-run hops=6 ran_m=2900 attackers=3 drinks=1 straight=13/0 inside_s=60 tied=yes home=recall ok=yes fail=none";
 
-    private static AutopilotOptions Order => new() { Job = AutopilotJob.LevelUp, Task = AutopilotTask.DenRun };
+    private static AutopilotOptions Order => new() { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, Task = AutopilotTask.DenRun };
 
     private static AutopilotOptions Parse(params string[] args) => AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(args));
 
@@ -185,7 +185,7 @@ public sealed class AutopilotDenRunTests(ITestOutputHelper output)
 
         var plain = AtHome();
         _ = new Script(plain);
-        var job = plain.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, Task = AutopilotTask.Errand, Level = 40 });
+        var job = plain.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, Task = AutopilotTask.Errand, Level = 40 });
         Assert.Equal(ScenarioStatus.Succeeded, plain.Run(job, null, 8000, _ => AnswerWieldsAndModes(plain)));
         Assert.Equal("level", job.StopName);
     }
@@ -211,7 +211,7 @@ public sealed class AutopilotDenRunTests(ITestOutputHelper output)
         var plain = AtHome();
         JourneyContext? other = null;
         plain.Prime = c => other = c;
-        var job = plain.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp });
+        var job = plain.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp });
         Assert.Empty(other!.Facts.LearnTravelLines);
         Assert.Empty(job.Counters.OrderLines);
     }

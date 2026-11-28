@@ -71,6 +71,12 @@ public sealed class WalkAwareness
     /// </summary>
     public bool GhostPilot { get; set; } = true;
 
+    /// <summary>
+    /// Whether the pilot has the doors: buildings, their doorways and a stop within reach of each shut door (<c>--pilot-doors</c>; the session's bootstrap sets it;
+    /// docs/wayfinding.md, "The pilot at doors"). On by default; off leaves every door to the doorway rules of the steerings before the pilot.
+    /// </summary>
+    public bool GhostPilotDoors { get; set; } = true;
+
     /// <summary>The travel legs' use of the wake discs (<c>--travel-aggro</c>; the session's bootstrap sets it). <see cref="TravelAggroMode.Pull"/> by default.</summary>
     public TravelAggroMode TravelAggro { get; set; } = TravelAggroMode.Pull;
 

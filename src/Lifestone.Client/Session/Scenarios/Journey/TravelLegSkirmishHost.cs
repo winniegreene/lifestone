@@ -43,8 +43,8 @@ internal abstract partial class TravelLeg : ISkirmishHost
 
     CellFrame? ISkirmishHost.WhereSheStands() => WhereSheStands().At;
 
-    IEnumerable<ActionHandle?> ISkirmishHost.StepForLine(CellFrame spot, string why, double maxSeconds, LineStepResult result) =>
-        Skirmish.WalkForLine(S, Context.Travel, Log, Destination("a spot with a line", spot.CellId, spot.Frame.Origin), why, maxSeconds, result);
+    IEnumerable<ActionHandle?> ISkirmishHost.StepForLine(CellFrame spot, string why, double maxSeconds, LineStepResult result, Func<bool>? doneWhen) =>
+        Skirmish.WalkForLine(S, Context.Travel, Log, Destination("a spot with a line", spot.CellId, spot.Frame.Origin), why, maxSeconds, result, doneWhen);
 
     bool ISkirmishHost.NextAttacker(out uint guid, out string name, out double metres) => Attacker(out guid, out name, out metres);
 

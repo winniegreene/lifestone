@@ -73,12 +73,13 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
             lines[i] = story.Back(i);
         }
 
+        var next = logic.PlainNext(out var tapers);
         return new AutopilotHudInput(
             logic.Mode,
             scenario?.Plain ?? new PlainNow("Waiting to start.", "The autopilot is not running.", null),
             targetName,
             targetHealth,
-            logic.PlainNext(),
+            next,
             logic.Options.Level,
             scenario?.Rung?.MoveOn.Level,
             level,
@@ -87,7 +88,8 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
             pyreals,
             lines,
             session?.Clock.Now ?? 0,
-            scenario?.PlainSince);
+            scenario?.PlainSince,
+            tapers);
     }
 
 }

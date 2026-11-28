@@ -81,13 +81,13 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
         };
         foreach (var name in on)
         {
-            if (name is not ("turn" or "arcs" or "hold" or "doors"))
+            if (name is not ("turn" or "arcs" or "hold" or "doors" or "pilot-doors"))
             {
-                throw new ArgumentException($"{ArcsVariable}: no option '{name}' (off, on, corners or all, or a list of turn, arcs, hold, doors)");
+                throw new ArgumentException($"{ArcsVariable}: no option '{name}' (off, on, corners or all, or a list of turn, arcs, hold, doors, pilot-doors)");
             }
         }
 
-        return options with { TurnOnTheRun = on.Contains("turn"), CornerArcs = on.Contains("arcs"), HoldRunKey = on.Contains("hold"), RunThroughDoors = on.Contains("doors") };
+        return options with { TurnOnTheRun = on.Contains("turn"), CornerArcs = on.Contains("arcs"), HoldRunKey = on.Contains("hold"), RunThroughDoors = on.Contains("doors"), PilotDoors = on.Contains("pilot-doors") };
     }
 
     private const double Fps = 60.0;
@@ -98,6 +98,9 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
     /// <summary>The hub legs' Run skill (<c>LIFESTONE_WALK_BENCH_RUN_SKILL</c>; the placeholder by default): a character's own, to walk them as she does.</summary>
     private static int BenchRunSkill => int.TryParse(Environment.GetEnvironmentVariable("LIFESTONE_WALK_BENCH_RUN_SKILL"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var skill) ? skill : OfflinePlayerWeenie.PlaceholderRunSkill;
 
+    /// <summary>The dungeon and fight sets' Run skill: the variable's, else the fighter's.</summary>
+    private static int DungeonRunSkill => int.TryParse(Environment.GetEnvironmentVariable("LIFESTONE_WALK_BENCH_RUN_SKILL"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var skill) ? skill : FighterRunSkill;
+
     /// <summary>The hub legs' body steps physics on the steady step, as a piloted player's does (<c>LIFESTONE_WALK_BENCH_STEADY=on</c>; off by default).</summary>
     private static bool BenchSteady => string.Equals(Environment.GetEnvironmentVariable("LIFESTONE_WALK_BENCH_STEADY"), "on", StringComparison.OrdinalIgnoreCase);
 
@@ -105,7 +108,7 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
 
     private static readonly ushort[] FacilityRooms = [0x0118, 0x0119, 0x011A, 0x011E, 0x011F, 0x0121, 0x0122, 0x0123, 0x01F4];
 
-    private static readonly string[] AllSets = ["hubs-ord", "hubs-pred", "hubs-pilot", "hops", "hops-seek", "hops-use", "dungeons-ord", "dungeons-pred", "dungeons-pilot"];
+    private static readonly string[] AllSets = ["hubs-ord", "hubs-pred", "hubs-pilot", "hops", "hops-seek", "hops-use", "dungeons-ord", "dungeons-pred", "dungeons-pilot", "fights-pred", "fights-pilot"];
 
     private static readonly string[] Columns = ["set", "walk", "state", "rungs", "refusals", "replans", "route_m", "run_s", "keys", "in_place", "reversals", "false_starts", "swings", "corner_turns", "wall_touches", "object_touches", "wall_frames", "reason", "stops", "stop_s", "run_flips", "door_walk_s", "walked_m", "arc_turns", "arc_corners", "pilot_plans", "pilot_differences", "pilot_handovers", "pilot_frames", "pilot_ms", "jumps"];
 
@@ -162,6 +165,8 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
                 "dungeons-ord" => Dungeons(set, predictive: false),
                 "dungeons-pred" => Dungeons(set, predictive: true),
                 "dungeons-pilot" => Dungeons(set, predictive: true, pilot: true),
+                "fights-pred" => Dungeons(set, predictive: true, fight: true),
+                "fights-pilot" => Dungeons(set, predictive: true, pilot: true, fight: true),
                 _ => throw new ArgumentException($"{SetsVariable}: no set '{set}' (the sets: {string.Join(", ", AllSets)})"),
             });
             output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[bench] {set}: {rows.Count - before} walks in {began.Elapsed.TotalSeconds:0} s of wall time"));
@@ -401,6 +406,7 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
                 }
 
                 using var trace = Trace(set + "/" + name);
+                Traced(options.Pilot, trace); // a traced hop's pilot writes its decisions too
                 var use = handOver ? new NavUseTarget(portal.Guid, new CellFrame(portal.Cell, new AcFrame(portal.Origin, Quaternion.Identity)), (float)DenTravelStation.PortalRangeMetres) : null;
                 var handed = false;
                 rig.Run(rig.PointGoal(cell, at), name, keep, options: options, measured: (runner, wall) => { row = Row.Of(set, name, runner, wall, runner.IsDone); handed = runner.HandedToUse; }, log: trace?.Log, stepped: trace is null ? null : trace.Step, use: use);
@@ -432,8 +438,16 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
         ArcTurns = a.ArcTurns + b.ArcTurns, ArcCorners = a.ArcCorners + b.ArcCorners,
     };
 
+    /// <summary>A fight leg's seconds before it is cancelled, and the seconds she then stands (the bench's own).</summary>
+    private const double FightLegSeconds = 4.0;
+    private const double FightStandSeconds = 2.0;
+
     /// <summary>Every dungeon ground's whole tour from its arrival, leg after leg, as <see cref="IndoorRunThroughDatTests"/> walks its first twelve.</summary>
-    private IEnumerable<Row> Dungeons(string set, bool predictive, bool pilot = false)
+    /// <remarks>
+    /// With <paramref name="fight"/> the legs are a fight's: each is cancelled after <see cref="FightLegSeconds"/> when it has not arrived (<see cref="NavRunner.Cancel"/>, as <c>RunnerLegs.Abandon</c>
+    /// cancels one for a creature in view), and the next begins from where she is: after <see cref="FightStandSeconds"/> standing on every other leg (a kill), in the next step on the others (a chase).
+    /// </remarks>
+    private IEnumerable<Row> Dungeons(string set, bool predictive, bool pilot = false, bool fight = false)
     {
         var dats = fixture.Dats;
         var geometry = new PhysicsGeometryLibrary(dats);
@@ -446,7 +460,7 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
             var graph = GroundRooms.GraphOf(LandblockCellSet.Load(new CellStructureLibrary(dats), coord), ground);
             var h = new ActionHarness(offline: true);
             using var audit = new MovementAudit(new RecordingMovementSink(), h.R.Bus, null, "bench");
-            var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(FighterRunSkill), sink: audit);
+            var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(DungeonRunSkill), sink: audit, options: BenchSteady ? new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep } : null);
             h.Api.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
             world.UseTime(0.0);
             Assert.Equal(Data.Physics.Objects.SetPositionError.OK, walker.Physics.SetPositionSimple(ground.Arrival.Frame, sliding: true));
@@ -454,6 +468,7 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
             var source = new RoomPathSource(graph);
             var now = 0.0;
             var pilotHost = PilotFor(pilot, walker, null);
+            var legs = 0;
             foreach (var cellId in ground.Tour.Where(c => graph.RoomFrame(c) is not null).Distinct())
             {
                 var goal = NavGoal.ToPoint(new NavPoint(cellId & 0xFFFF0000u, graph.RoomFrame(cellId)!.Value.Origin), cellId);
@@ -461,9 +476,9 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
                 using var trace = Trace(set + "/" + name);
                 using var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), source, confirmer, audit, Arcs(new NavRunnerOptions { Name = "bench", PredictiveSteering = predictive, Pilot = Traced(pilotHost, trace), FrameSeconds = 1.0 / Fps }), trace?.Log);
                 runner.Start(goal, now);
-                var end = now + 120;
+                var end = now + (fight ? FightLegSeconds : 120);
                 var wall = 0;
-                while (!runner.IsDone && now < end)
+                while (!runner.IsDone && (now < end || (fight && runner.JumpCommitted && now < end + 10)))
                 {
                     now += 1.0 / Fps;
                     walker.Controller.Tick(now);
@@ -473,7 +488,20 @@ public sealed class WalkBenchDatTests(DatSetFixture fixture, ITestOutputHelper o
                     wall += walker.Physics.CollidingWithEnvironment && runner.RouteMetres > 1f && runner.JumpsTaken == 0 ? 1 : 0;
                 }
 
-                yield return Row.Of(set, name, runner, wall, runner.IsDone);
+                var done = runner.IsDone;
+                if (fight && !done)
+                {
+                    runner.Cancel("the leg was cancelled");
+                    for (var stand = now + (legs % 2 == 0 ? FightStandSeconds : 0.0); now < stand;)
+                    {
+                        now += 1.0 / Fps;
+                        walker.Controller.Tick(now);
+                        h.Tick(1.0 / Fps);
+                    }
+                }
+
+                legs++;
+                yield return Row.Of(set, name, runner, wall, done || fight);
             }
         }
     }

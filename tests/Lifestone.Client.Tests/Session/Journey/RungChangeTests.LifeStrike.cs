@@ -350,7 +350,7 @@ public sealed partial class RungChangeTests
     }
 
     /// <summary>
-    /// The line's verdict belongs to the line it was read on. The Zefir attacks from 38.9 m (her bolts reach 68.2 m, Harm Other VI 33 m), the shot check calls the line blocked and no spot round her has one: the bolt is given up, no
+    /// The line's verdict belongs to the line it was read on. The Zefir attacks from 38.9 m (her bolts reach 68.2 m, Harm Other VI 33 m), the shot check calls the line blocked, no spot round her has one and the walk toward it finds no way: the bolt is given up, no
     /// Harm Other reaches it, and she runs past it. It closes to 2.4 m and bites, the line from there is clear, and the pick is the bolt. Live sprint 20 13:47:13 to 13:48:26 UTC: a Tusker Guard 0x80005484 blocked 9.7 m out at
     /// 65.8 m kept the verdict, and at 2.4 m took seven Heart Rends of 59.3 expected of its 400 health each where her bolt's kill time was 3.6 s (the aggro line at 13:47:10).
     /// </summary>
@@ -360,6 +360,7 @@ public sealed partial class RungChangeTests
         var t = HoveringZefirRig(68.2f, (rig, _, target) => rig.Kill(target));
         var shots = new LineShots();
         t.R.Api.UseShots(shots);
+        t.Travel.Refuse = r => r.Destination.Name == "a spot with a line" ? "no path: it hovers over the hill" : null; // the walk toward it for a line finds no way
         var bit = false;
 
         var (run, status) = t.RunStation(new RungChangeStation(), t.Context(Burrow), maxSeconds: 600, each: () =>

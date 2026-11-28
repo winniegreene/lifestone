@@ -15,7 +15,8 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="Value">The Value of the whole stack.</param>
 /// <param name="Burden">The burden of the whole stack.</param>
 /// <param name="Rule">The pack rule that sells it (the verdict's row: <c>gear-loot</c>, <c>trade-goods</c>, <c>scrolls</c>, a components row and the like).</param>
-public readonly record struct CarriedLoot(uint Guid, string Name, long Value, long Burden, string Rule = "gear-loot")
+/// <param name="Cantrips">The grade of the cantrips it casts (<see cref="CantripGrade"/>; none for plain loot): such a piece is dropped only for a piece of a higher grade, after all the plain loot.</param>
+public readonly record struct CarriedLoot(uint Guid, string Name, long Value, long Burden, string Rule = "gear-loot", CantripGrade Cantrips = default)
 {
     /// <summary>The value per burden unit: infinite for a weightless item with a value, 0 for one without.</summary>
     public double ValuePerBurden => Value <= 0 ? 0 : Burden <= 0 ? double.PositiveInfinity : (double)Value / Burden;
@@ -30,13 +31,17 @@ public readonly record struct CarriedLoot(uint Guid, string Name, long Value, lo
 /// <param name="BySlot">M6 14 (the slots): true when the swap's measure is the value (the slots bind, the burden does not).</param>
 /// <param name="ForValue">M6 14 (the slots): the swap's find's value.</param>
 /// <param name="Want">M6 14 want room: true when the drop makes room for the item the fight's quest wants (<see cref="MageLootRules.IsQuestWant"/>), which outranks every sell loot line.</param>
-public readonly record struct RoomDrop(CarriedLoot Loot, uint ForGuid, string ForName, bool Swap = false, double ForRatio = 0, bool BySlot = false, long ForValue = 0, bool Want = false)
+/// <param name="ForCantrips">The cantrips of the piece the drop makes room for when it is no useful great cantrip (<see cref="CantripGrade"/>), or null.</param>
+public readonly record struct RoomDrop(CarriedLoot Loot, uint ForGuid, string ForName, bool Swap = false, double ForRatio = 0, bool BySlot = false, long ForValue = 0, bool Want = false, string? ForCantrips = null)
 {
+    /// <summary>What the dropped item is, for its line: sell loot, or a cantrip piece of a lower grade.</summary>
+    private string What => Loot.Cantrips.Any ? "a cantrip piece of a lower grade: " + Loot.Cantrips : "sell loot, the lowest value per burden she carries";
+
     /// <summary>The line the drop logs before it is sent: what, its value, burden and value per burden, and why.</summary>
     public string Reason => Want
         ? string.Create(
             CultureInfo.InvariantCulture,
-            $"'{Loot.Name}' 0x{Loot.Guid:X8} value {Loot.Value} burden {Loot.Burden} v/b {CantripRoom.Ratio(Loot.ValuePerBurden)} (pack rule {Loot.Rule}: sell loot, the lowest value per burden she carries) to make room for the wanted item '{ForName}' 0x{ForGuid:X8} (m6-want-room: a quest's want outranks every sell loot line)")
+            $"'{Loot.Name}' 0x{Loot.Guid:X8} value {Loot.Value} burden {Loot.Burden} v/b {CantripRoom.Ratio(Loot.ValuePerBurden)} (pack rule {Loot.Rule}: {What}) to make room for the wanted item '{ForName}' 0x{ForGuid:X8} (m6-want-room: a quest's want outranks every sell loot line)")
         : Swap && BySlot
         ? string.Create(
             CultureInfo.InvariantCulture,
@@ -45,9 +50,13 @@ public readonly record struct RoomDrop(CarriedLoot Loot, uint ForGuid, string Fo
         ? string.Create(
             CultureInfo.InvariantCulture,
             $"'{Loot.Name}' 0x{Loot.Guid:X8} value {Loot.Value} burden {Loot.Burden} v/b {CantripRoom.Ratio(Loot.ValuePerBurden)} (pack rule {Loot.Rule}: sell loot, the lowest value per burden she carries, under the find's {CantripRoom.Ratio(ForRatio)}) to swap for the better sell loot '{ForName}' 0x{ForGuid:X8} (m6-hour-load)")
+        : ForCantrips is not null
+        ? string.Create(
+            CultureInfo.InvariantCulture,
+            $"'{Loot.Name}' 0x{Loot.Guid:X8} value {Loot.Value} burden {Loot.Burden} v/b {CantripRoom.Ratio(Loot.ValuePerBurden)} (pack rule {Loot.Rule}: {What}) to make room for the cantrip piece '{ForName}' 0x{ForGuid:X8} ({ForCantrips})")
         : string.Create(
             CultureInfo.InvariantCulture,
-            $"'{Loot.Name}' 0x{Loot.Guid:X8} value {Loot.Value} burden {Loot.Burden} v/b {CantripRoom.Ratio(Loot.ValuePerBurden)} (pack rule {Loot.Rule}: sell loot, the lowest value per burden she carries) to make room for the great cantrip '{ForName}' 0x{ForGuid:X8}");
+            $"'{Loot.Name}' 0x{Loot.Guid:X8} value {Loot.Value} burden {Loot.Burden} v/b {CantripRoom.Ratio(Loot.ValuePerBurden)} (pack rule {Loot.Rule}: {What}) to make room for the great cantrip '{ForName}' 0x{ForGuid:X8}");
 }
 
 /// <summary>M6 14 keep every great cantrip: a great-cantrip piece the plan could not make room for, with the reason (the loud line's).</summary>
@@ -57,7 +66,8 @@ public readonly record struct RoomDrop(CarriedLoot Loot, uint ForGuid, string Fo
 /// <param name="Verdict">What left it: <see cref="MageLootVerdict.Load"/> or <see cref="MageLootVerdict.Slots"/>.</param>
 /// <param name="Why">Why no room could be made.</param>
 /// <param name="Want">M6 14 want room: true for the item the fight's quest wants (its line is an error).</param>
-public readonly record struct RoomShort(uint Guid, string Name, long Burden, MageLootVerdict Verdict, string Why, bool Want = false);
+/// <param name="Cantrips">The cantrips of a piece that is no useful great cantrip (<see cref="CantripGrade"/>), or null.</param>
+public readonly record struct RoomShort(uint Guid, string Name, long Burden, MageLootVerdict Verdict, string Why, bool Want = false, string? Cantrips = null);
 
 /// <summary>
 /// M6 sprint (<c>m6-cantrip-over-line</c>): a great-cantrip piece the plan takes over the load line because no drop of sell loot could bring her under it (what she may not drop already passes it with the piece).
@@ -306,6 +316,22 @@ public static class CantripRoom
     }
 
     /// <summary>
+    /// The grade of the cantrips a held caster or wearable casts, by the verdict's cantrip judge (<see cref="CantripJudge.AllOf"/>); none for another item, one not appraised, or one that needs a defence skill (never kept, so plain
+    /// loot to the field).
+    /// </summary>
+    /// <param name="guid">The item's guid.</param>
+    /// <param name="item">The item.</param>
+    /// <param name="book">The verdict's context.</param>
+    public static CantripGrade GradeOf(uint guid, WorldObject item, SaleContext book)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(book);
+        return KeepAsideRule.NeedsAppraisal(item.ItemType) && book.Appraisal(guid) is { IsNotFound: false } appraisal && KeepAsideRule.DefenceSkillNeeded(appraisal) is null
+            ? CantripGrade.KeptOf(book.Cantrips.AllOf(appraisal, book.SpellName))
+            : default;
+    }
+
+    /// <summary>
     /// The sell loot she carries in her main pack that the make-room rule may drop (see the class remarks), in the main pack's order: every item, not worn, that <paramref name="book"/>'s verdict sells and no keep of the field
     /// stands on (<see cref="FieldKeep"/>). Allocates one list.
     /// </summary>
@@ -338,8 +364,9 @@ public static class CantripRoom
             }
 
             // M6 14 (live ladder42 19:51:19 UTC): every item the pack rules sell is sell loot (gear, trade goods, scrolls the scroll rule leaves, essences, healing kits, salvage), not gear and trade goods alone
-            list.Add(new CarriedLoot(entry.Guid, o.Name, o.Weenie.Value ?? 0, o.Weenie.Burden ?? 0, answer.Rule));
-            Count(census, "sell loot");
+            var grade = GradeOf(entry.Guid, o, book);
+            list.Add(new CarriedLoot(entry.Guid, o.Name, o.Weenie.Value ?? 0, o.Weenie.Burden ?? 0, answer.Rule, grade));
+            Count(census, grade.Any ? "sell loot with a cantrip" : "sell loot");
         }
 
         return list;

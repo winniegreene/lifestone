@@ -390,6 +390,160 @@ public sealed class FightTally : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// One of the player's own damage lines with its spell and target, for the records that keep them: a <see cref="MagicLineKind.DamageDealt"/> line read by <see cref="Classify"/>, or a landed Harm Other
+    /// (<see cref="TryHarmDealt"/>, never a critical: ACE writes that line with no prefix). ACE's dealt form is
+    /// <c>$"{critMsg}{overpowerMsg}{sneakMsg}You {verb} {target.Name} for {amount} points with {Spell.Name}.{critProt}"</c> (<c>SpellProjectile.cs</c> 814 @95ef426d), the verb one word of <c>Strings.GetAttackVerb</c>
+    /// and <c>critProt</c> empty or <see cref="CritAvoidedSuffix"/>. False for every other line, and for a dealt line whose spell or target cannot be read exactly.
+    /// </summary>
+    /// <param name="text">A Magic-typed line of the server's.</param>
+    /// <param name="amount">The points.</param>
+    /// <param name="critical">True with the "Critical hit! " prefix.</param>
+    /// <param name="spell">The spell's name.</param>
+    /// <param name="target">The target's name.</param>
+    public static bool TryOwnHit(string text, out long amount, out bool critical, out string spell, out string target)
+    {
+        (spell, target) = (string.Empty, string.Empty);
+        ArgumentNullException.ThrowIfNull(text);
+        switch (Classify(text, out amount, out critical))
+        {
+            case MagicLineKind.DrainDealt when TryHarmDealt(text, out var harmed, out var harmSpell, out var harmTarget):
+                (amount, critical, spell, target) = (harmed, false, harmSpell.ToString(), harmTarget.ToString());
+                return true;
+            case MagicLineKind.DamageDealt:
+                break;
+            default:
+                return false;
+        }
+
+        var body = text.AsSpan();
+        foreach (var prefix in (ReadOnlySpan<string>)[CritPrefix, OverpowerPrefix, SneakPrefix])
+        {
+            if (body.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                body = body[prefix.Length..]; // ACE's order: critical, overpower, sneak attack
+            }
+        }
+
+        if (body.EndsWith(CritAvoidedSuffix, StringComparison.Ordinal))
+        {
+            body = body[..^CritAvoidedSuffix.Length];
+        }
+
+        var verbEnd = body.Length > 4 ? body[4..].IndexOf(' ') : -1;
+        var with = body.IndexOf(PointsWith, StringComparison.Ordinal);
+        if (verbEnd <= 0 || with <= 0 || body.Length < with + PointsWith.Length + 2 || body[^1] != '.' || !TryDigitsBefore(body, with, out _, out var digits))
+        {
+            return false;
+        }
+
+        var head = body[..digits];
+        var from = 4 + verbEnd + 1;
+        if (!head.EndsWith(" for ", StringComparison.Ordinal) || head.Length - " for ".Length <= from)
+        {
+            return false;
+        }
+
+        target = head[from..^" for ".Length].ToString();
+        spell = body[(with + PointsWith.Length)..^1].ToString();
+        return true;
+    }
+
+    /// <summary>The spell named for a void tick, whose line names none.</summary>
+    public const string PeriodicNether = "periodic nether damage";
+
+    /// <summary>The name given to a bleed tick, whose line names no spell.</summary>
+    public const string PeriodicHealth = "periodic health damage";
+
+    /// <summary>ACE's chat type of the bleed tick (<c>ChatMessageType.CombatSelf</c>, ACE.Entity <c>ChatMessageType.cs</c> line 232).</summary>
+    public const uint CombatSelfChatType = 0x16;
+
+    /// <summary>
+    /// A damage-over-time tick of hers, as <c>Monster_Combat.cs</c> <c>TakeDamageOverTime_NotifySource</c> @95ef426d writes it (only with ACE's <c>show_dot_messages</c> on; retail and this server's default send none):
+    /// "You &lt;verb&gt; &lt;target&gt; for &lt;n&gt; points of periodic nether damage!" (Magic), "With Surge of Affliction you &lt;verb&gt; &lt;n&gt; points of health from &lt;target&gt;!" (Magic) and
+    /// "You bleed &lt;target&gt; for &lt;n&gt; points of periodic health damage!" (CombatSelf). <paramref name="spell"/> is the name the line gives, or <see cref="PeriodicNether"/> and <see cref="PeriodicHealth"/>.
+    /// </summary>
+    /// <param name="text">The line.</param>
+    /// <param name="amount">The points.</param>
+    /// <param name="spell">The spell, or what the tick is.</param>
+    /// <param name="target">The target's name.</param>
+    public static bool TryPeriodicHit(string text, out long amount, out string spell, out string target)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        (amount, spell, target) = (0, string.Empty, string.Empty);
+        const string nether = " points of periodic nether damage!";
+        const string bleed = " points of periodic health damage!";
+        const string surge = "With Surge of Affliction you ";
+        if (text.StartsWith(surge, StringComparison.Ordinal))
+        {
+            var rest = text.AsSpan(surge.Length);
+            var verb = rest.IndexOf(' ');
+            var from = rest.IndexOf(" points of health from ", StringComparison.Ordinal);
+            if (verb <= 0 || from <= verb + 1 || !text.EndsWith('!') || !long.TryParse(rest[(verb + 1)..from], NumberStyles.None, CultureInfo.InvariantCulture, out amount))
+            {
+                amount = 0;
+                return false;
+            }
+
+            var name = rest[(from + " points of health from ".Length)..^1];
+            (spell, target) = ("Surge of Affliction", name.ToString());
+            return name.Length > 0;
+        }
+
+        var tail = text.EndsWith(nether, StringComparison.Ordinal) ? nether : text.EndsWith(bleed, StringComparison.Ordinal) ? bleed : null;
+        if (tail is null || !text.StartsWith("You ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var body = text.AsSpan(0, text.Length - tail.Length);
+        var verbEnd = body[4..].IndexOf(' ');
+        if (verbEnd <= 0 || !TryDigitsBefore(body, body.Length, out amount, out var digits) || !body[..digits].EndsWith(" for ", StringComparison.Ordinal))
+        {
+            amount = 0;
+            return false;
+        }
+
+        var from2 = 4 + verbEnd + 1;
+        var end = digits - " for ".Length;
+        if (end <= from2)
+        {
+            amount = 0;
+            return false;
+        }
+
+        (spell, target) = (tail == nether ? PeriodicNether : PeriodicHealth, body[from2..end].ToString());
+        return true;
+    }
+
+    /// <summary>
+    /// The creature a transfer of hers drained health from: "You gain &lt;n&gt; points of health due to casting &lt;spell&gt; on &lt;target&gt;" (<c>WorldObject_Magic.cs</c> 853 @95ef426d). The amount is what she gained,
+    /// not what it lost, so it is no damage count; it is a damage line on the creature all the same.
+    /// </summary>
+    /// <param name="text">A Magic-typed line.</param>
+    /// <param name="spell">The spell.</param>
+    /// <param name="target">The target's name.</param>
+    public static bool TryHealthDrainedFrom(string text, out string spell, out string target)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        (spell, target) = (string.Empty, string.Empty);
+        const string lead = "You gain ";
+        const string mid = " points of health due to casting ";
+        const string on = " on ";
+        var at = text.StartsWith(lead, StringComparison.Ordinal) ? text.IndexOf(mid, StringComparison.Ordinal) : -1;
+        var onAt = at < 0 ? -1 : text.LastIndexOf(on, StringComparison.Ordinal);
+        if (at <= lead.Length || onAt <= at + mid.Length || onAt + on.Length >= text.Length)
+        {
+            return false;
+        }
+
+        (spell, target) = (text[(at + mid.Length)..onAt], text[(onAt + on.Length)..]);
+        return true;
+    }
+
+    /// <summary>ACE's <c>critProt</c> on the attacker's line when the defender's augmentation avoided the critical hit (<c>SpellProjectile.cs</c> 812 @95ef426d).</summary>
+    public const string CritAvoidedSuffix = " Your critical hit was avoided with their augmentation!";
+
     private static bool HasFullStop(ReadOnlySpan<char> text) => text.IndexOf('.') >= 0;
 
     /// <summary>The digits that follow <paramref name="lead"/> and are followed by <paramref name="trail"/>.</summary>

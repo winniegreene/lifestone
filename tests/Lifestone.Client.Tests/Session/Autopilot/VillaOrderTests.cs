@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
+using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
@@ -407,5 +408,88 @@ public sealed class VillaOrderTests(ITestOutputHelper output)
         Assert.Equal((ScenarioOrderState.Done, "held-to-discard"), (order.State, order.Outcome));
         Assert.Equal([(ring, "Ring")], order.Took);
         Assert.Equal([StorageTripStation.StationName], steps);
+    }
+    /// <summary>
+    /// A discard of pieces she carries (docs/session.md section 117, "Retrieve and discard"): no villa is read; it is taken at the first known state where she stands, a worn ring comes off first, each piece is appraised
+    /// (an attuned piece cannot be dropped), dropped, and read gone from her packs; the order ends <c>dropped</c>, and the story names the drop. No storage trip runs.
+    /// </summary>
+    [Fact]
+    public void A_discard_of_pieces_she_carries_drops_each_where_she_stands_a_worn_one_taken_off_first()
+    {
+        const uint staff = 0x80003011, ring = 0x80003012;
+        var (w, autopilot, steps) = Climber();
+        w.Trip.Shops.AnswersIdentify = true;
+        Run(w, autopilot, a => a.State == AutopilotState.KnownState && a.TripsMade >= 1);
+        w.Trip.Vendor.Own(staff, "Gnarled Staff", 0x8000, 100);
+        w.Trip.Vendor.Own(ring, "Iron Ring", 0x08, 300);
+        w.Trip.Vendor.R.Server((p, q) => AceM3Writers.WieldObject(p, q, ring, (int)EquipMask.FingerWearLeft));
+        w.Trip.Vendor.Tick();
+        Assert.True(w.Trip.Vendor.State.Self.Inventory.TryGetEquipped(ring, out _));
+
+        var order = new ScenarioOrder("c1", ScenarioOrderKind.Discard) { Storage = new StorageAsk([staff, ring], Discard: true) };
+        Assert.Null(autopilot.AskOrder(order));
+        var net = w.Trip.Vendor.H.Net;
+        var offAnswered = false;
+        w.Run(autopilot, a => order.Ended, 2000, _ =>
+        {
+            if (!offAnswered && net.Of(FakeSendKind.PutItemInContainer).Exists(s => s.Guid == ring))
+            {
+                offAnswered = true;
+                w.Trip.Vendor.Put(ring); // ACE answers the unwield with the ring in her main pack
+            }
+        });
+        Stop(w, autopilot);
+
+        Assert.Equal((ScenarioOrderState.Done, StorageOrderRule.Dropped, "known-state"), (order.State, order.Outcome, order.TakenAt));
+        Assert.Equal("check after: 2 of 2 piece(s) she carried gone from her packs: 'Gnarled Staff' 0x80003011, 'Iron Ring' 0x80003012", order.Detail);
+        Assert.Equal([(staff, "Gnarled Staff"), (ring, "Iron Ring")], order.Dropped);
+        Assert.False(w.Trip.Vendor.State.Self.Inventory.Contains(staff) || w.Trip.Vendor.State.Self.Inventory.Contains(ring));
+        Assert.True(offAnswered); // the worn ring came off before its drop
+        Assert.Equal(2, net.Of(FakeSendKind.DropItem).Count(s => s.Guid is staff or ring));
+        Assert.Contains(w.Lines, l => l.Contains("drop: 'Iron Ring' 0x80003012 is worn: it comes off first", StringComparison.Ordinal));
+        Assert.Contains("Dropped 2 pieces: you asked her to discard them.", Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text));
+        Assert.Empty(steps); // no villa station
+    }
+
+    /// <summary>
+    /// A carried discard's refusals and failed end: a pinned piece is refused at its ask, naming the unpin; one she does not hold with no villa is <c>not-held</c>; and a piece whose appraisal never comes is not dropped
+    /// (attunement is unread), so the order fails by that piece's token, the other piece still dropped.
+    /// </summary>
+    [Fact]
+    public void A_carried_discard_refuses_a_pinned_piece_and_one_not_held_and_fails_by_name_when_a_piece_is_not_dropped()
+    {
+        const uint staff = 0x80003021, wand = 0x80003022, pinned = 0x80003023;
+        var (w, autopilot, _) = Climber();
+        Run(w, autopilot, a => a.State == AutopilotState.KnownState && a.TripsMade >= 1);
+        w.Trip.Vendor.Own(staff, "Gnarled Staff", 0x8000, 100);
+        w.Trip.Vendor.Own(wand, "Ivory Wand", 0x8000, 100);
+        w.Trip.Vendor.Own(pinned, "Amuli Coat", 0x02, 500);
+        Lifestone.Client.Session.Quartermaster.Wardrobe.For(w.Trip.Vendor.State).StatePins(new HashSet<uint> { pinned }, revision: 1);
+        VillaRig.NoHouse(w);
+        w.Trip.Vendor.Tick();
+
+        Assert.Equal(StorageOrderRule.Pinned, autopilot.AskOrder(new ScenarioOrder("p1", ScenarioOrderKind.Discard) { Storage = new StorageAsk([staff, pinned], Discard: true) }));
+        Assert.Equal(StorageOrderRule.NotHeld, autopilot.AskOrder(new ScenarioOrder("n1", ScenarioOrderKind.Discard) { Storage = new StorageAsk([staff, 0x80009999], Discard: true) }));
+
+        // the staff's appraisal comes; the wand's never does
+        var net = w.Trip.Vendor.H.Net;
+        var appraised = false;
+        var order = new ScenarioOrder("f1", ScenarioOrderKind.Discard) { Storage = new StorageAsk([wand, staff], Discard: true) };
+        Assert.Null(autopilot.AskOrder(order));
+        w.Run(autopilot, a => order.Ended, 2000, _ =>
+        {
+            if (!appraised && net.Of(FakeSendKind.Identify).Exists(s => s.Guid == staff))
+            {
+                appraised = true;
+                w.Trip.Vendor.R.Server((p, q) => AceVendorWriters.IdentifyResponse(p, q, staff, new AceAppraisal { Success = true }));
+            }
+        });
+        Stop(w, autopilot);
+
+        Assert.Equal((ScenarioOrderState.Failed, StorageOrderRule.Unappraised), (order.State, order.Outcome));
+        Assert.Equal("check after: 1 of 2 piece(s) she carried gone from her packs ('Gnarled Staff' 0x80003021); not dropped: 0x80003022 unappraised", order.Detail);
+        Assert.Equal([(wand, "Ivory Wand")], order.Took); // still hers: the runner's end puts it on the discard list for the next town trip
+        Assert.True(w.Trip.Vendor.State.Self.Inventory.Contains(wand));
+        Assert.Contains("Dropped Gnarled Staff: you asked her to discard it.", Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text));
     }
 }

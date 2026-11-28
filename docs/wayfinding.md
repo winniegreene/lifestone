@@ -415,7 +415,7 @@ The sprint's runs 6, 9, 10 and 11 let forward go mid-walk to turn in place 1,162
 
 Section 193's tables, per option alone, with the arcs' faults and the multi-frame-rate bench, are in docs/session.md.
 
-**On by default** (session 128): every count is the run's own. `Start` resets them (`ResetRunCounters`), so a `run ended` line is the leg's. The fight's leg line reads them directly; `creatures_max_walk` and `creature_min_m_walk` read the runner's life (`LifeCreaturesMax`, `LifeCreatureMinMetres`). New report-only counters are in `SteeringFields` and the bench's columns:
+**On by default** (session 128): every count is the run's own. `Start` resets them (`ResetRunCounters`), so a `run ended` line is the leg's. A run its caller drops before it ends writes the line too, as `run ended Cancelled` with the reason (`NavRunner.Cancel`, and `Dispose` of a run not ended): the fight's cancelled legs and a journey leg that ends by its own measure are on record. The fight's leg line reads them directly; `creatures_max_walk` and `creature_min_m_walk` read the runner's life (`LifeCreaturesMax`, `LifeCreatureMinMetres`). New report-only counters are in `SteeringFields` and the bench's columns:
 
 - `stops=` and `stop_s=`: forward let go mid-walk and pressed again, each stop logged with the steering that let go;
 - `run_flips=`: the run key changed back within 0.3 s;
@@ -447,6 +447,40 @@ the ghost, meets nothing. The straight line from a turn's end ranks the candidat
 so few are run. Where something stands in the way within the 1.2 s and no turn on the run gets past it, she stops where the coast, run
 on the ghost, comes to rest a metre short of it, turns in place to the heading whose run gets furthest (each heading within 40 degrees of
 the line ahead is tried), and runs on. The run key goes down with the first key and is part of the plan.
+
+**The land carries no height** (`PilotRequest.Line`, `NavRunner.PilotLineHeight`). The pilot measures how far she is from her line with the
+line's height too, since a dungeon's ramp may turn back under itself. The height between two vertices is the straight slope between them,
+which is right on a floor and wrong on the land: on the hill between Renald's shop and the Archmage's hall, 28 m down in 110 m, the
+ground lies more than 1.5 m off that slope, and a body on its line read as metres from it. The plan then offered no turn on the run
+(`candidates=0` with her exactly on her heading), ran on, and stopped to turn in place, or found no heading at all and left the route. A
+vertex on the land now carries no height, and a leg with such an end is measured seen from above only. With that the shop walks' bench
+has no route left to the other steerings and at most three stops mid-walk on a trip.
+
+A floor over the land is not the land (`NavRunner.PilotOverTheLand`). An outdoor vertex more than `ArrivalHeightMetres` (1.5 m) over the
+tile's ground under it stands on a raised door's stairs or its deck (`LaneStairs`), and keeps its height: seen from above, the ground
+beside the flight and under the deck is the same place. Without the height a plan to Brighteyes' door in the Refuge ran along the ground
+and came to rest under the covered walk, 5.6 m below the door. A line that ends before the goal also asks its end's height of the
+arrival (`PilotRequest.ArriveHeight`).
+
+Three strict rules keep a turn in place from ending the plan (the hub legs at Run 15 and 100 lost three and four legs of 40 without
+them). They are a whole plan's (`PilotRequest.Strict`): one that does not end clean under them is made again without them before any
+step of it is played (`GhostPilot.BeginAgainLoose`), so a walk the plainer rules pilot is never lost to the stricter ones. A plan played
+while it is still being made (a body knocked off its plan, with no thinking thread) keeps the plainer rules.
+
+- **The stop with the most room.** Where no clean stop rests a metre short of what stands in the way, she takes the clean stop that rests
+  furthest from it, not a coast into it.
+- **A run she can stop.** A heading whose run from rest meets something inside the 1.2 s is kept only if a stop after the run's first
+  step, run on the ghost, meets nothing. Without this she was started towards a wall she could no longer stop short of.
+- **The wide search** (`WideTurnSearchDegrees`, `GhostPilot.WideTurns`). When no heading within 40 degrees has a clean run that gains
+  ground (she stands against a wall across her line, facing it), every heading within 100 degrees of the line, to either side, is tried:
+  the run along the wall takes her clear, and the turns on the run bring her back to the line.
+
+**The opening coast is hers.** A plan asked for while she still moves begins with her coast to rest, no key pressed. What that coast
+meets (the last walk ended with her sliding along a wall) is not counted against the plan (`GhostPilot.OpeningCoastMet`): before, a walk
+that began where the last one ended against a wall was never piloted.
+
+A plan that still finds no heading says what the headings met: how many were tried, how many met something at their first step and what
+(the object's id, or the wall's cell and normal), how many left the ground, left the line, or could not be stopped.
 
 **The arrival.** A stopping run ends with her standing on the spot. The other steerings end the run as she enters the arrival radius and
 let every key go there, the run key too, and a run key that changes as forward goes up glides her on (2.5 m against a coast of 0.8 m:
@@ -482,14 +516,87 @@ position she reports constrains her on a known step, which the ghost takes it to
 to the server's last echo scales her steps down, so a ghost that is not leashed as she is does not walk as she does.
 
 **Threads.** `GhostPilotHost.TakeLive` syncs the mirror world, reads her weenie into `PilotWeenie` and copies the body, on the game thread.
-With a thinking thread (`NavRunnerOptions.Thinking`, docs/thinking-thread.md) the route's whole plan is then a holding job there and the
-body stands until it is back; a route begun on the run goes to the other steerings. Without one the plan is made in the runner's step (the
-rigs, the headless host). A plan made again mid-walk is made in the step.
+With a thinking thread (`NavRunnerOptions.Thinking`, docs/thinking-thread.md) the route's whole plan is then a holding job there. Without
+one the plan is made in the runner's step (the rigs, the headless host).
+
+**The lead.** A plan made on the thinking thread takes physics steps to make, and she is not frozen meanwhile. So such a plan begins with
+a lead (`PilotRequest.LeadSteps`, `GhostPilot.LeadFrames`): the keys she holds at the snapshot, held for that many steps, which the ghost
+runs first, in the runner's step. Her keys are not touched while the plan is made. When it is back the runner joins it at the step she
+has reached (`Live.PhysicsSteps` since the snapshot), after checking that her body is where the plan's frame for that step put it.
+
+- **Standing** (no forward key; a turn in place lets its turn key go first): the lead is 4 steps, 0.14 s (`PilotStandLeadSteps`). A plan
+  back after its lead is made again with a longer one, doubling to 96 (`PilotLeadMost`), and the runner keeps the longer lead for the rest
+  of its run. In the fresh character's run of 2026-11-24 a plan took 36 ms at the median, 77 ms at the third quartile and 220 ms at the
+  95th percentile (pilot_ms over pilot_plans of its 378 piloted `run ended` lines), so four steps cover three plans in four. The lead was
+  12 steps before: 0.27 s more standing at each plan's start.
+- **On the run** (a route first met with forward held, or a plan made again in mid-run), in a dungeon's rooms: the lead is
+  `NavRunnerOptions.PilotRunLeadSteps` (12), and it must be clean. A lead that meets anything leaves the route to the other steerings at
+  once, with her keys as they are. The plan has a deadline two steps short of the lead (`GhostPilot.Deadline`,
+  `NavRunnerOptions.PilotLeadDeadline`): one not made by then is declined, and one back after its lead leaves the route, since she has
+  run past what the ghost checked.
+- **On the run on the land** the route is planned with the pilot at doors (below), the same way. Without it the route stays the other
+  steerings'.
+
+**The pilot at doors** (`NavRunnerOptions.PilotDoors`; `--pilot-doors`, on by default). A building's rooms and its doorways are the
+pilot's too, and a shut door is a planned stop:
+
+- **To the door.** The line ends at the first point of the route from which the door is in the server's reach (`PilotCut`), however the
+  route bends between there and the doorway: she must stop for the door once, and a stop there saves the turn in place that a bend before
+  the doorway would cost. The plan brings her to rest there (`PilotDoorStopMetres`, 0.3 m), and its line ends at that point to the
+  decimetre. The reach is the door's own use radius, as its CreateObject sent it (`NavDoor.UseRadius`, else `DoorUseReachMetres`), and
+  her body's radius, measured from her centre to the door's place. ACE measures between the two bodies' cylinders (`WorldObject_Use.cs`
+  IsWithinUseRadiusOf), so this is inside its rule by the door's radius. Of the world's placed doors 23,318 have a use radius of 2 m and
+  the 3,030 apartment doors 0.5 m (weenie type 19, `weenie_properties_float` key 54). For a door with the short reach the plan's stop is
+  nearer than the doorway rules' stand-off, and the door step waits for it (`PilotHeadsFor`).
+- **The Use.** The door step Uses the door from where she stands (`StepDoors`), and from where a walk begins when the door is already in
+  reach: Renald's door is used from his counter. The server turns her to the door and opens it after the time it estimates for that turn
+  (`Player_Move.cs` CreateMoveToChain, `Creature_Navigation.cs` Rotate), and `Door.Open` makes it Ethereal at once. The runner yields
+  while the server turns her, as for any server movement.
+- **Beyond it.** The walk on is planned once the door is open, from where she stands, through the doorway: an open door's leaf is passed
+  and not met (`PilotRequest.OpenDoors`). A door found open is run through with no stop.
+- **A stretch the pilot leaves** is left to the next door only (`_pilotGaveUpDoor`): past it the pilot plans again.
+
+A plan that cannot be made, or that ends out of the door's reach, is the doorway rules' as before: the stand-off 1.3 m before the
+doorway, the Use, the wait.
+
+The shop walks' bench (`HoltburgShopWalksDatTests`: six walks of a shopping trip in Holtburg through the town's 23 doors, and sprint
+20's walk out of Renald's open door; 800 m and 11 doors opened). Its door feed is the server's side of a Use as ACE makes it: her own
+turn for the TurnToObject, then 0.1 s to the open door, which gives the doorway rules waits of 0.6 to 1.3 s where the fresh run's 125
+live waits had a median of 0.53 s and a 95th percentile of 1.0 s. Measured 2026-11-25:
+
+| Run skill | The doorway rules: run s, stops mid-walk, wall touches | The pilot at doors | Steps piloted |
+|---|---|---|---|
+| 60 | 159.5 s, 7, 1 | 146.5 s, 2, 0 | 97 % |
+| 150 | 133.2 s, 10, 2 | 111.1 s, 0, 0 | 97 % |
+| 230 | 121.5 s, 10, 3 | 105.4 s, 3, 0 | 96 % |
+
+No route of the trip is left to the other steerings. A change of a few centimetres in where she stops moves a trip's time by up to 3 %
+(the same code gave 142.4 to 146.5 s at Run 60 across four such changes), so a difference smaller than that is not a result. With the
+doors given an apartment door's 0.5 m reach, all 11 are Used from inside it (117.6 s at Run 150). On the doorway rules a door costs 3.5 s
+at Run 150 (the first 4 m out of a shop take 3.4 to 4.2 s where 4 m of open ground take 0.45 s). `VillaPortalWalkDatTests` walks the
+villa's house-portal walk (the recall spot to the house portal, through the yard's gate and three doors) both ways at Run 158, 186 and
+the cap, the gate shut and open: 29.1 to 37.2 s with 0 to 2 stuck rungs on the doorway rules, 17.7 to 25.7 s with none with the pilot
+at doors (that rig's doors open 0.6 s after a Use, and its plans are made in the step).
+
+**A spot against a wall** (`PilotShortArriveMetres`, 0.35 m; `PilotShortArrivals`). A plan ends `StoppedShort` when she rests near the
+spot and no clean step from there reaches it: the spot stands nearer a wall than her body is wide (the Town Network's portal fronts,
+0.45 m from their walls). The run then ends where the plan rests, when that is within the goal's stop tolerance and 0.35 m of the spot.
+Before, the other steerings took the last decimetres and pressed her into the wall. On the walk bench (2026-11-25, against master
+370f8b1b): hops 266.0 to 264.9 s, stops 14 to 9; hops with the seek 296.0 to 289.8 s, wall touches 9 to 4; hops that end by a use
+269.9 to 266.9 s, wall touches 6 to 2; 14 legs changed and none is worse; the hubs and the dungeon tours are the same leg for leg.
 
 **Who has it.** The journeys' walks in the game (`GodotJourneyRunnerHost`, with the thinking thread and the steady step) and headless
-(`HeadlessBody`), the world walk's rooms verb (`--pilot`), and the walk bench's `-pilot` and hop sets. The fight's own walks (`FightWalk`,
-`GameFightWalk`) keep the steerings before it: they have no thinking thread yet (`TODO(pilot-fight-walks)`, with
-`TODO(thinking-stage-2)`).
+(`HeadlessBody`), the world walk's rooms verb (`--pilot`), and the walk bench's `-pilot`, hop and fight sets. The fight's walk in the
+autopilot's game (`GameFightWalk`, made by `GodotJourneyRunnerHost.FightWalk`) has it as the journeys' walks do, through the host's
+`PilotOptions`: the same pilot, thinking thread and door switch. A leg the fight cancels releases its keys (`NavRunner.Cancel`), and the
+next leg's plan is made from where she then stands or coasts. Its pilot's plan keeps only the walk waiting, so the fight decides while it is
+made (docs/thinking-thread.md, "The fight goes on while its walk's pilot plans"). The headless fight walk (`GroundWalk`) and the fight and death leg runners
+outside the autopilot keep the steerings before it (`TODO(pilot-fight-walks)`).
+
+**Any run speed.** ACE's run rate goes from 1.0 at Run 0 to 3.2 under Run 800 and is 4.5 from 800 (`MovementSystem.GetRunRate`). The
+bench's fight sets (`fights-pred`, `fights-pilot`: every dungeon tour, each leg cancelled after 4 s, the next begun after 2 s standing or
+in the next step) take `LIFESTONE_WALK_BENCH_RUN_SKILL`, and `GroundRulesTests.The_game_fight_walk_runs_its_legs_on_the_hosts_ghost_pilot`
+runs the game's fight walk at Run 10, 100, 230, 500 and 800. The numbers are in docs/session-log.md section 197.
 
 **Measured** (the walk bench, 2026-11-23, Debug, the plans made in the step; the old column is the predictive steering on the same legs.
 The old steerings end a leg as she enters the arrival radius, still moving; the pilot's legs end with her standing on the spot):
@@ -513,18 +620,48 @@ prove the steady step, the thinking thread and the arrival offline: frames of 12
 without; she rests 0.04 m from the spot and does not move after the run ends, where the run the other steerings finish rests 0.84 m away
 and glides 1.26 m after it.
 
+Since (2026-11-25, the turn in place's strict rules and the opening coast; the record is docs/session-log.md section 197): hops 266.0 s
+with 2 wall touches, hops with the seek 9 wall touches, hops that end by a use 6; the rooms 60,724 clean; and at Run 15 and Run 100 on
+the steady step all 40 hub legs are piloted, where 4 and 3 were left.
+
 **Live** (Qwinnie, 30 minutes, 2026-11-23, on the merge before the leash and the long frames were handled; the record is docs/session-log.md
 section 197): 54 of 56 walks arrived (the two others had no route). The pilot played 11 short walks to their ends, 516 steps with 5
 differences, and left 45 routes: 17 for the leash, 10 that began on the run, 6 with no clean turn in place, 2 that ended running. With the
 leash and the long frames handled it is not proved live yet.
 
+**A goal that is a person** (`NavRunner.PilotObjectStop`). A route to an object goal ends at the object, so a plan to its end walks into the
+body it is going to, meets it, and is not played at all: the other steerings then walk the whole stretch. The pilot's line now ends at the
+first point of the route's last stretch from which the object is within the goal's range less 0.3 m, and the plan stops there, as it does
+before a door. Her rest is inside the range, and the run's own arrival (`ObjectInReach`) ends the walk. The writ's walk to the Agent of the
+Arcanum in Holtburg, past the wedding planner who stands 2.9 m from him, is the test (`HoltburgShopWalksDatTests`).
+
+**The server's walk for the last metres to a person** (`TravelRequest.UseReach`, `NavUseTarget.MaxMetres`, `NavRunner.TryHandOver`). ACE
+answers a Use, a Give or a PickUp from beyond the use radius with its own straight walk to the object (`Player_Move.cs`
+`CreateMoveToChain` @95ef426d), and the quest and house stations already send that act from up to `QuestStepLeg.UseReachMetres` (5 m). A
+walk whose caller names that reach now ends inside it as soon as the hub walk's hand-over would: a straight line on one floor, clear of
+walls and door frames at her width, with no closed door on it and no hostile creature near (docs/session.md section 151). It is the same
+check, with one more refusal for every hand-over, a portal's too: `bystander:<name>`, a body of the feed other than the target nearer
+the line than her radius and its own. The server's walk is straight and the line's sweep passes people. The callers that name the reach
+are `HouseLeg.Meet` for a walk that ends in a Use (the writ's Agent, a guardian, a chest), `QuestStepLeg.WalkTo` at the use range and the
+quest station's go step to a person in view. A vendor's walk is left as it is: it ends at the vendor's own use radius, 3 to 5 m out.
+Indoors only, as the hub walk's.
+
 **Not built** (each named where it is left):
 
-- `TODO(pilot-fight-walks)`: the fight's own walks.
-- `TODO(pilot-on-the-run)`: a route first met with a key held (she leaves a building on the ordinary steering, or the other steerings
-  planned again mid-walk) is left to them: a plan made on the thinking thread begins standing. 10 of 45 routes left in the live look.
-- `TODO(pilot-object-goals)`: an object goal's route and the last 8 m before a building's door outdoors are planned to the line's end only,
-  and the other steerings take the rest.
+- `TODO(pilot-fight-walks)`, what is left of it: the headless fight walk and the fight and death leg runners outside the autopilot.
+- `TODO(pilot-object-goals)`, what is left of it: a portal is touched from further off than a rest inside a seek's range (its touch is
+  1.84 m, the seek's range 2 m), so a plan to a portal still meets it and is left to the other steerings. Without the pilot at doors the
+  last 8 m before a building's door are the other steerings' too.
+- `TODO(pilot-doors)`, what is left of it: the walk beyond a door is planned after it opens, not while she waits for it (when the door
+  opens is not known, and a plan cannot be joined later than its lead: her first step of a turn in place is not the same from one
+  standing step to the next); and a bend of 90 degrees inside a small room (Renald's counter, 1.3 m in from his door and 1.35 m to the
+  side) is run to, stopped at and turned in place, 1.2 s each time. Stopping so that the coast ends at such a bend was tried twice and
+  changed no trip's time by more than the bench's own scatter. A stop before a door that rests her against the room's wall leaves the
+  pilot no heading from there (Brighteyes' room on the way out at Run 230, `BrighteyesWalkDatTests`): the other steerings walk the rest.
+- `TODO(pilot-stall-finish)`: a body knocked off its plan in mid-run is planned again on the run, but of 14 stall times tried on one
+  dungeon walk (`GhostPilotLiveDatTests`, a 0.6 s stall at frames 110 to 340) four do not end clean. At three the plan made again runs
+  past the walk's last bend, rests against a wall 1.6 m from the spot and stops short there, and the other steerings, finishing, touch a
+  wall once or twice. At one the keys she holds meet something inside the plan's lead.
 - `TODO(pilot-jump)`: a route with a jump is not the pilot's (`PilotWeenie` counts any jump question a ghost asks).
 - What moves is frozen in the mirror at the plan's start: a creature that walks onto the route, a door, a server correction show as a
   difference at the step they happen, and the plan is made again from there.
@@ -732,6 +869,9 @@ Extents: `DoorCrossings.SetupExtents(dats)` is built once per host (headless and
 Station line: the journey's `vendor` station and `VendorFactsRun` print `door_opened=yes|no` on the vendor line, after `vendor_frame_max_ms=`, report-only. It is yes only for a door the walk itself Used that then gained Ethereal while the watch was live (F2, 5-R2); a trip by place prints nothing.
 
 The den's two doors (0x70105004 and 0x70105005, impregnable and locked) sit in no-go cell 0x104 and map to no doorway, and Tusker Temple has no door (d1). Tests: `DoorHostTests`, `DoorFeedTests`, `WayfindScenarioTests`, `WindowFramesStationTests`.
+
+With the pilot at doors (`--pilot-doors`, on by default; "The ghost pilot", "The pilot at doors") the walk to a shut door is a plan that
+ends at rest in the door's reach, and the stand-off above is the fall-back.
 
 **A door crossed on plain land.** The doorway rules key on the route's doorway waypoints: the thin-doorway walk within `WalkNearDoorwayMetres` (3 m), and the last `PredictDoorHandOverMetres` (8 m) before a building's door left to the ordinary steering by the predictive steering and the ghost pilot. A door in a yard's wall can stand on a lattice leg with no such waypoint: villa 1423's gate 0x7CB6401F in 0xCB640124 lies 2.25 m past a 113 degree corner of the storage walk, on a 10.2 m leg from (48.5, 45.5) to (38.5, 43.5). A door step whose crossing has no doorway or indoor waypoint within 3 m along the route (`NavRunner.BareCrossing`) now counts as a doorway for those rules: she walks within 3 m of the crossing, the predictive steering hands over 8 m before it, and the pilot plans only to the vertex 8 m before it. When even the route's next vertex lies inside those 8 m of a door, the pilot leaves the route at once (`a door is within the doorway rules' stretch of the route's next vertex`), since a plan to that vertex hands her over at a run inside the stretch. Sprint 18 (22:08 UTC) found it: the gate stood open, so there was no stop to Use it; the pilot ran her to the corner, she turned in place at 9.5 m/s, coasted off the leg and stuck on the gate's jamb at (45.72, 46.24), and the replan from there found no path. The same walk with the gate shut arrived twice, because the stop and the server's walk-to-use put her in front of the gate. The walk is fixed for every run speed she can reach, since she walks there at the walk's fixed speed; `VillaPortalWalkDatTests` walks it at Run 158, 186 and ACE's cap of 800, the gate open and shut.
 

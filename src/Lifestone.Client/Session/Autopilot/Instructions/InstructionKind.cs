@@ -54,6 +54,9 @@ public enum ArgType
     /// <summary>A whole JSON number.</summary>
     Integer,
 
+    /// <summary>A JSON number, whole or not.</summary>
+    Number,
+
     /// <summary>A catalog key: 1 to 64 letters, digits, <c>_</c>, <c>.</c> or <c>-</c> (no space, so the chat line keeps it whole).</summary>
     Key,
 

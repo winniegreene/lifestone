@@ -122,7 +122,15 @@ public sealed class PlayerQualities
     /// The current value is not enchanted.
     /// </summary>
     /// <returns>False until the description arrived or when the vital is missing.</returns>
-    public bool TryGetVitalLevels(uint maxId, out uint current, out uint max)
+    public bool TryGetVitalLevels(uint maxId, out uint current, out uint max) => TryGetVitalLevelsOver(maxId, _effective, out current, out max);
+
+    /// <summary><see cref="TryGetVitalLevels"/> over <paramref name="enchantments"/> in place of the registry: the maximum a chosen set of enchantments gives (the attributes under it and the vital's own lines alike).</summary>
+    /// <param name="maxId">The vital's maximum id (1 health, 3 stamina, 5 mana).</param>
+    /// <param name="enchantments">The enchantments counted.</param>
+    /// <param name="current">The current value (never enchanted).</param>
+    /// <param name="max">The maximum over them.</param>
+    /// <returns>False until the description arrived or when the vital is missing.</returns>
+    public bool TryGetVitalLevelsOver(uint maxId, ImmutableArray<EnchantmentDesc> enchantments, out uint current, out uint max)
     {
         current = 0;
         max = 0;
@@ -131,7 +139,7 @@ public sealed class PlayerQualities
             return false;
         }
 
-        uint FromAttribute(uint id) => Attributes.TryGetValue(id, out var a) ? EnchantmentRules.EnchantAttribute(_effective, id, a.Start + a.Ranks) : 0;
+        uint FromAttribute(uint id) => Attributes.TryGetValue(id, out var a) ? EnchantmentRules.EnchantAttribute(enchantments, id, a.Start + a.Ranks) : 0;
         var bonus = maxId switch
         {
             1 => (FromAttribute(EnduranceAttributeId) + 1) / 2,
@@ -140,7 +148,7 @@ public sealed class PlayerQualities
         };
         var gear = maxId == 1 && Ints.TryGetValue(GearMaxHealthProperty, out var g) ? g : 0; // CACQualities::InqAttribute2nd adds PropertyInt 0x17B to the health maximum
         current = vital.Current;
-        max = EnchantmentRules.EnchantSecondaryAttribute(_effective, maxId, unchecked((uint)(vital.Start + vital.Ranks + bonus + gear)));
+        max = EnchantmentRules.EnchantSecondaryAttribute(enchantments, maxId, unchecked((uint)(vital.Start + vital.Ranks + bonus + gear)));
         return true;
     }
 

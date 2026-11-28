@@ -92,6 +92,24 @@ public sealed class ArmoryLadderTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_set_aside_ground_that_records_no_approach_is_held_at_the_way_out_and_she_hunts_the_rung_before()
+    {
+        // docs/autopilot-rules.md, "A run never ends for doing badly": the second retreat from a ground sets it aside; a ground whose profile records no approach is held by the same verdict (ApproachCrossing.SetAside).
+        var lodge = L.Rungs.Single(r => r.Key == "lodge");
+        var ground = lodge.GroundKey!;
+        Assert.Null(GroundCatalog.Get(ground).Approach); // the case: no approach recorded
+        var aside = ApproachCrossing.SetAside(ground, "retreat:again:" + ground + ": the retreat 2");
+        Assert.True(aside.Holds);
+        Assert.Equal(ApproachCost.AbandonedPrefix, aside.Kind);
+
+        var held = RungOwner.Decide(L, Ask(17, ground, leaving: true) with { Approach = key => key == ground ? aside : null });
+        Assert.Equal(("approach-abandoned:lodge", "burrow", LadderStepKind.Moved), (held.Reason, held.Decision.Rung?.Key, held.Decision.Kind));
+
+        var weighed = RungOwner.Decide(L, Ask(17, ground, leaving: true) with { Approach = _ => null }); // the cycle passed: no verdict, the ladder's own rung
+        Assert.Equal(("lodge", LadderStepKind.Hunt), (weighed.Decision.Rung?.Key, weighed.Decision.Kind));
+    }
+
+    [Fact]
     public void With_the_Holding_held_unjudged_or_refused_by_its_portal_she_hunts_the_Barracks()
     {
         var both = RungOwner.Decide(L, Ask(65, Armory, leaving: true) with { Approach = Judge(Abandoned(Armory), Unsurvivable(Holding)) });

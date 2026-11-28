@@ -71,6 +71,8 @@ public sealed partial class AutopilotHost
     private SteerCamera? _steerCamera;
     private double _steerPriorFrameMs;
     private long _steerLastTick;
+    private string? _statsRoot;
+    private StatsRecord? _stats;
 
     /// <summary>The steer desk, or null when the option is absent or the desk has not opened (the checks read it).</summary>
     internal OrderDesk? Desk => _desk;
@@ -95,12 +97,30 @@ public sealed partial class AutopilotHost
         }
 
         _steerFolder = full;
+        _statsRoot = StatsRoot(hostOptions.StatsDirectory, full);
         _steerObserveOnly = hostOptions.SteerObserveOnly;
         _steerOrders = hostOptions.SteerOrders;
         if (!_steerOrders)
         {
             SetDeskClosed(NoCommandOrdersThisRun); // a previous run's saved model orders wait for their life; with orders on (observe-only or not) nothing is held
         }
+    }
+
+    /// <summary>The stats root: <c>--autopilot-stats-dir</c> by the output-path rule, else <c>stats</c> beside the run folder; null (no record) when the option's path cannot be used.</summary>
+    private string? StatsRoot(string? option, string steerFolder)
+    {
+        if (option is null)
+        {
+            return StatsRecord.DefaultRoot(steerFolder);
+        }
+
+        if (!Lifestone.Client.Diagnostics.OutputPaths.TryResolve(option, Diagnostics.ScreenshotWriter.RepositoryRoot, out var full, out var problem))
+        {
+            Log.Error(LogCategory, $"autopilot: --autopilot-stats-dir {problem}; no stats record is kept");
+            return null;
+        }
+
+        return full;
     }
 
     /// <summary>One frame of the desk: opens it once the character has been in the world for <see cref="SteerOpenDelaySeconds"/> (the server must be on this computer), then answers what the spool read.</summary>
@@ -167,6 +187,7 @@ public sealed partial class AutopilotHost
     private void NoteSteerFrame(double now, double ms)
     {
         _steerCamera?.NoteFrame(ms);
+        _steerDoll?.NoteFrame(ms);
         _steerPriorFrameMs = ms;
         if (_desk is null && !double.IsNaN(_steerInWorldAt) && now - _steerInWorldAt >= SteerOpenDelaySeconds - SteerFrameWatchBeforeSeconds)
         {
@@ -260,6 +281,12 @@ public sealed partial class AutopilotHost
         var spool = new SteerSpool(disk, _steerClientStarted, keep: _orders?.BookDeskIds);
         _spool = spool;
         _steerCamera = new SteerCamera(this, System.IO.Path.Combine(folder, "shots"));
+        _steerDoll = new SteerDoll(this, folder);
+        if (_statsRoot is { } statsRoot)
+        {
+            _stats ??= new StatsRecord(new StatsFiles(statsRoot), GodotLogSink.Instance, statsRoot); // one a process, as the run tally: a reopened desk is handed it
+        }
+
         _desk = NewDesk(spool, disk, folder, DeskHandover.FromEntries(_orders?.BookDeskEntries ?? []));
         _steerOpenedAt = session.Clock.Now;
         StartSteerThread(spool);
@@ -285,6 +312,7 @@ public sealed partial class AutopilotHost
 
         _steerReopen.Reopened(); // spent first: a throw below is the desk's second fault, never a second reopen
         var handover = _desk!.Handover();
+        _steerDoll?.Abandon(); // the handover ends its order by name; the next desk starts with no render under way
         var carry = _spool!.Unwritten(); // the dead spool's thread has stopped: what it never wrote is read once, now
         var disk = new SteerDiskFiles(folder);
         var spool = new SteerSpool(disk, _steerClientStarted, seen: handover.Answered, recover: false, carry: carry);
@@ -303,7 +331,7 @@ public sealed partial class AutopilotHost
     private OrderDesk NewDesk(SteerSpool spool, SteerDiskFiles disk, string folder, DeskHandover handover)
     {
         var margin = _jobOptions?.Buff?.RebuffMarginSeconds ?? BuffOptions.DefaultRebuffMarginSeconds;
-        return new OrderDesk(spool, System.IO.Path.GetFileName(folder.TrimEnd('/', '\\')), SteerBuild, margin, _steerTimers, GodotLogSink.Instance, startedBy => Press(startedBy), disk.ReadOverlay(), WithdrawSteerPress, _steerObserveOnly, _steerCamera, _orders, _steerOrders, _steerClientStarted.ToUnixTimeMilliseconds(), handover: handover);
+        return new OrderDesk(spool, System.IO.Path.GetFileName(folder.TrimEnd('/', '\\')), SteerBuild, margin, _steerTimers, GodotLogSink.Instance, startedBy => Press(startedBy), disk.ReadOverlay(), WithdrawSteerPress, _steerObserveOnly, _steerCamera, _orders, _steerOrders, _steerClientStarted.ToUnixTimeMilliseconds(), handover: handover, stats: _stats, doll: _steerDoll, dollUi: new Lifestone.Client.RetailUi.Panels.SteerDollWindows(() => _ui?.Screens?.Flow.CurrentScreen as Lifestone.Client.RetailUi.Screens.GamePlayScreen));
     }
 
     /// <summary>The spool's thread, with its own stop flag (M7 slice S4: a reopen starts a second thread, so the flag is the loop's, never the host's, and an old loop's stop never stops the new one).</summary>
@@ -335,6 +363,7 @@ public sealed partial class AutopilotHost
             {
                 spool.Step(clock.Elapsed.TotalSeconds);
                 _steerCamera?.SaveWaiting();
+                _steerDoll?.SaveWaiting();
                 if (clock.Elapsed.TotalSeconds - lastFlush >= LogFlushSeconds)
                 {
                     lastFlush = clock.Elapsed.TotalSeconds;
@@ -346,6 +375,7 @@ public sealed partial class AutopilotHost
 
             spool.Step(clock.Elapsed.TotalSeconds); // what the desk posted as it closed
             _steerCamera?.SaveWaiting();
+            _steerDoll?.SaveWaiting();
             FlushLogFromSpool();
         }
         catch (Exception e) when (LegFaultGuard.Guards(e))
@@ -439,6 +469,7 @@ public sealed partial class AutopilotHost
         }
 
         _steerCamera?.LogCost();
+        _steerDoll?.Abandon();
         StopSteerThread();
     }
 
@@ -530,6 +561,41 @@ public sealed partial class AutopilotHost
             {
                 Log.Info(LogCategory, "autopilot steer: the screenshots' cost on the game thread", ("captures", _count), ("readback_mean_ms", _readbackTotal / _count), ("readback_worst_ms", _readbackWorst), ("whole_frame_worst_with_capture_ms", _frameWorst), ("whole_frame_worst_before_capture_ms", _priorWorst));
             }
+        }
+    }
+
+    /// <summary>
+    /// The stats record's real files under the stats root (docs/autopilot-steer-contract.md, "The stats record"), written on the game thread: a summary is a temporary file flushed to the disk, then a move over the old one, so
+    /// a crash leaves the last whole summary.
+    /// </summary>
+    private sealed class StatsFiles(string root) : IStatsStore
+    {
+        private static readonly System.Text.UTF8Encoding NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+        public string? ReadSummary(string folder)
+        {
+            var path = System.IO.Path.Combine(root, folder, StatsRecord.SummaryFile);
+            return System.IO.File.Exists(path) ? System.IO.File.ReadAllText(path, NoBom) : null;
+        }
+
+        public void ReplaceSummary(string folder, string json)
+        {
+            var dir = System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, folder)).FullName;
+            var path = System.IO.Path.Combine(dir, StatsRecord.SummaryFile);
+            var temporary = path + ".tmp";
+            using (var stream = new System.IO.FileStream(temporary, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None))
+            {
+                stream.Write(NoBom.GetBytes(json));
+                stream.Flush(flushToDisk: true);
+            }
+
+            System.IO.File.Move(temporary, path, overwrite: true);
+        }
+
+        public void AppendSample(string folder, string line)
+        {
+            var dir = System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, folder)).FullName;
+            System.IO.File.AppendAllText(System.IO.Path.Combine(dir, StatsRecord.SamplesFile), line + "\n", NoBom);
         }
     }
 

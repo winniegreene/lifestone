@@ -100,6 +100,13 @@ public static class BoltElement
     public static BoltPick? Best(uint wcid, Func<uint, SpellInfo?> spell, Func<uint, bool> usable, uint skill, double chance, int cap, string? current = null, CasterWar? caster = null) =>
         Lines(wcid, spell, usable, skill, chance, cap, current, caster) is { Count: > 0 } lines ? lines[0] : null;
 
+    /// <summary>The element of a bolt whose line is not one of <see cref="WarSpellData.BoltLineIds"/> (an arc, a ring): the picker scores no vulnerability against it.</summary>
+    public const string Unknown = "unknown";
+
+    /// <summary>The element of the bolt <paramref name="id"/> (<see cref="ElementOfSpell"/>), or <see cref="Unknown"/>.</summary>
+    /// <param name="id">The spell id.</param>
+    public static string OfBolt(uint id) => ElementOfSpell(id) ?? Unknown;
+
     /// <summary>The element whose bolt line holds the spell <paramref name="id"/> (<see cref="WarSpellData.BoltLineIds"/>), or null.</summary>
     /// <param name="id">The spell id.</param>
     public static string? ElementOfSpell(uint id) => WarSpellData.BoltLineIds.FirstOrDefault(kv => kv.Value.Contains(id)).Key;

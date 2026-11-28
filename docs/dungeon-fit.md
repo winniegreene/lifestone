@@ -68,9 +68,10 @@ Like the fight simulator, it is safe to run anywhere:
    - The packs are kept by name in the run's `packs.json`, which every level's ranking shares, so a later round
      fights only the new ones.
 5. **The report.** It writes:
-   - `fit.md`: the best dungeons she can run, and the best ones shut to her with the reason;
+   - `fit.md`: the best dungeons she can run, by the higher of the spot's figure and the round's, and the best ones
+     shut to her with the reason;
    - `fit.tsv`: every dungeon that pays her, with the same landing figures as four columns (`bolts_land_min`,
-     `bolts_land_max`, `magic_defense_min`, `magic_defense_max`);
+     `bolts_land_max`, `magic_defense_min`, `magic_defense_max`) and its round's figures ("The tour");
    - `manifest.json`: what was run, what was cached, and how long each step took.
 
 A second run with the same sheet and code reuses the maps, her numbers and the packs, so it runs only the ranking.
@@ -102,9 +103,14 @@ A dungeon is listed as one she can run when all of these hold:
   - The bar is `rank`'s own healed bar.
   - With `-BoltsOnly`, a pack counts as safe at 1 death in 200 fights or fewer, with no heal and no mana count. That
     is the model the maps were checked against live.
+- **Every shot in line is safe.** The fight shoots whatever target is in a clear line, so a place where one such shot
+  brings a pack she does not survive is no spot (docs/dungeon-maps.md, "Every shot in line").
 - **The spot pays.** Its figure is the experience an hour she makes standing there: what reaches her, killed with her
-  fastest bolt, with the recovery between fights. Walking between spots, looting, buffing and town trips are not in
-  it.
+  fastest bolt, with the recovery between fights and her seconds between kills ("Between kills" below).
+- **The round pays.** Beside the spot's figure the report gives what she makes walking the dungeon as a round of stops
+  ("The tour" below). The dungeons are listed by the higher of the two.
+
+Buffing and town trips are in neither figure.
 
 **Her bolts land.** Each bolt goes through ACE's resist roll: her War Magic against the creature's Magic Defense, its
 buffs in (SpellProjectile.cs CalculateDamage → WorldObject_Magic.cs TryResistSpell, MagicDefenseCheck). A resisted
@@ -115,8 +121,73 @@ Magic at 386, `fight-sim matchup "Bronze Statue of a Shadow" --her Qwinnie` gave
 bolts landed. The cell reads "not known" when no kind at the spot has a land figure. Numbers worked out before these
 fields existed are never reused, because the simulator's code is part of the run's key.
 
-The check on the figure: at level 70 the ranking gives the Tusker Armory 11.2 M XP an hour. Her live rate there was
-10,947,192 XP an hour (run 13's cycle line, `cache/m6/sprint/run13/step3-levelup.log`, 2026-11-22T02:51:13Z).
+## Between kills
+
+A kill costs her more than its casting and its recovery. The ranking adds her pace (`SpotPace`), measured in one live
+run: Qwinnie in the Tusker Armory with her loot on, 2026-11-26T22:02Z to 2026-11-27T03:52Z
+(`cache/m6/sprint/run-fresh-r3/step3-levelup.log`; 16,598 s of fight windows and 1,157 kills by the fights' own end
+lines; docs/session-log.md section 217 has the measure).
+
+| Seconds a kill | Live | In the ranking |
+|---|---|---|
+| Casting at the creature | 8.17 (an opener 4.07, bolts 4.10) | the simulator's `seconds_per_kill` and the bolt's flight: 6.24 for an Armored Tusker |
+| Heals and mana | 1.51 (heals 0.78, the stamina-to-mana press 0.41, Revitalize 0.32) | the simulator's recovery: 0.59 |
+| Where she stands | 3.13 (looting 1.22, reading looted scrolls 0.74, the pauses round them 1.17) | `StandSecondsPerKill`, 3.13 |
+| The tour's walks | 1.54 (walking 0.95, the pause before each walk 0.60) | worked out from the map ("The tour") |
+| All | 14.35 | |
+
+- **A hold spot keeps** the first three rows, 12.81 s of the 14.35 s. It drops the tour's walks. The hold ran
+  report-only in that run, so this is read from the tour's lines, not from a held fight.
+- **A walk** takes 2.22 s before it starts (`WalkPauseSeconds`: 692 s over 312 walks, the runner's `run_s` less the span
+  from `run started` to `run ended`). She then moves at 6.53 m/s, 60% of her 10.84 m/s run (`WalkSpeedShare`: 8,808 m
+  in 1,350 s; her Run 313 to 336 by the log's `her Run N: rate` lines).
+- **`TODO(dungeon-fit-pace-derived)`:** these are one run's seconds, used for every dungeon and character. They are
+  not worked out from what a creature drops, her loot rule, ACE's pick-up motions and the runner's steering. The spots
+  verb prints the TODO each run, and `--pace=STAND,PAUSE,SHARE` gives other figures (`--pace=0,0,1`: none).
+- **The simulator and the live fight disagree on the kill itself.** The simulator's kill is bolts only: 6.24 s for an
+  Armored Tusker and 0.59 s of recovery (`kills.json`, wcid 22611). Live she spent 8.17 s a kill casting at the
+  creature and 1.51 s on heals and mana. The live fight opened with a vulnerability on 854 of 1,155 targets (5.51 s an
+  opener, then 1.37 bolts; 1.89 bolts on the targets it did not open on, 2.72 s a bolt). The simulator casts no opener
+  (`TODO(fight-sim-opener)`, "Open" below). This is the part of the live rate the ranking does not reproduce.
+
+## The tour
+
+A dungeon whose best spot leaves her idle pays more walked than held. `SpotRanking.Rank` works out a round of stops
+beside the best spots:
+
+- **The stops** are each room's place with the most slots in line, among the places that score. Each is safe by the
+  spot's own rules: her walk to it, the pack where she stands, and every shot in line.
+- **The round** starts at the best spot. It goes on to the nearest stop that adds a slot, by the map's walk over the
+  ways she can take. A slot in line from two stops counts at the first.
+- **Its walking** is its metres at her run's share over a routed walk, and the pause before each leg ("Between kills").
+  Her run speed is the client's own for her Run skill (`MotionInterpreter.RunAnimSpeed` times her run rate; the kills
+  file's `run_skill`).
+- **Its kills.** A slot is killed once a round when the round is at least its return time, and in that share of the
+  rounds when it is shorter. So the round's seconds are the smallest that hold its walking and her time on the kills
+  that are back: `P = W + sum(min(1, P / R) x busy)`.
+- **Where it ends.** After each stop the round is closed back to the first and priced. The round kept is the one that
+  pays most, so a stop that costs more walking than it brings is left out, and a dungeon where no round beats the best
+  spot keeps the spot's figure.
+
+The report's `fit.tsv` carries `tour_xp_per_hour`, `tour_kills_per_hour`, `tour_stops`, `tour_slots`, `tour_walk_m`,
+`tour_round_s` and `tour_reason`; `best-spots.json` lists each dungeon's stops.
+
+**The check on the figures**, for Qwinnie at level 68 (her run `2411e05658aa`, ranked on 2026-11-27 with the maps
+rebuilt by the way check):
+
+| Tusker Armory | Kills an hour | XP an hour |
+|---|---|---|
+| The best spot, 14 slots in line | 140 | 11,200,000 |
+| The round: 8 stops, 29 slots, 190 m and 360 s | 290 | 23,185,124 |
+| Live, while she fought (the log above) | 250.9 | 20.1 M at 80,000 a kill |
+
+The round walks 13% of its time and 6.6 m a kill. Live she walked 12% of her fight time and 7.6 m a kill. What
+separates the round's 290 kills an hour from the live 250.9 is the kill itself: with the live kill's 2.85 s added
+(`spots --pace=5.98,2.22,0.602`) the round pays 243 kills and 19,474,481 XP an hour, 3% under the live rate.
+
+An earlier check of the spot alone: at level 70 the ranking gave the Tusker Armory 11.2 M XP an hour, and her live
+rate there was 10,947,192 XP an hour (run 13's cycle line, `cache/m6/sprint/run13/step3-levelup.log`,
+2026-11-22T02:51:13Z).
 
 ## The what-if sheet (`-Set`)
 
@@ -262,6 +333,19 @@ portal quest alone does not change it either.
 
 ## Open
 
+- **`TODO(fight-sim-opener)`:** the simulator's kill is bolts only, and the live fight opens with a vulnerability
+  ("Between kills"). The Armory's round is 290 kills an hour by the simulator's kill and 250.9 live.
+- **`TODO(dungeon-fit-pace-derived)`:** her seconds between kills are one live run's, for every dungeon and character
+  ("Between kills").
+- **`TODO(dungeon-fit-hold-live)`:** what a hold spot keeps of her time between kills is read from a run whose hold was
+  report-only. A live run with `--fight-hold-spot=on` measures it.
+- **`TODO(dungeon-fit-tour-fresh-packs)`:** a tour's stop is judged as a held spot is: each shot by the packs a tick
+  brings back. She meets a stop's whole pack fresh each time she walks up to it, which the round does not judge.
+- **`TODO(dungeon-fit-loot-walks)`:** a creature that does not reach her dies where it stands, and the walk to its
+  corpse is in neither figure. In the Armory's run the tuskers died beside her: 7 loot walks, 12 s in all.
+- **The round is not the bot's tour.** The bot walks a ground profile's tour by its own rules (the timed return, the
+  walk worth). The round is the ranking's estimate of it. The Armory's holds 29 of the dungeon's 67 slots: with those
+  her time is full, and one more stop adds walking and no kills an hour.
 - **`TODO(dungeon-fit-pack-rounds)`:** after 10 rounds the ranking may still ask about packs that have no verdict.
   It then judges them by its share rule, and the run says how many: 13 for Qwinnie at level 80 on 2026-11-22.
 - **Generator rows with no cell.** Some dungeons' generator rows name no cell (`TODO(ground-draft-scatter)`), so

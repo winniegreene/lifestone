@@ -18,6 +18,9 @@ public sealed class QuestMaterials
     /// <summary>How many weenie classes are kept.</summary>
     public int Count => _quest.Count;
 
+    /// <summary>The weenie classes kept.</summary>
+    public IEnumerable<uint> Wcids => _quest.Keys;
+
     /// <summary>The materials of <paramref name="quests"/>, in order: a weenie class two quests use names the first.</summary>
     /// <param name="quests">The quests she may still run (<see cref="StillToRun"/>).</param>
     public static QuestMaterials Of(IEnumerable<Quest> quests)

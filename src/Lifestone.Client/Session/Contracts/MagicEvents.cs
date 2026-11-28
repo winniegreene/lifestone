@@ -78,3 +78,19 @@ public readonly record struct SpellbookChanged(SpellbookChange Change, uint Spel
 /// <param name="Bar">The bar it is on (0 is tab I).</param>
 /// <param name="Index">Its position on the bar.</param>
 public readonly record struct SpellBarCast(uint SpellId, int Bar, int Index) : IGameEvent;
+
+/// <summary>
+/// A cast left the client: the one place every cast is sent, the Magic lane's turn of <see cref="IActionApi.Cast(uint, ActionSource)"/> and its targeted overloads (GameAction 0x0048 or 0x004A), whoever asked. A cast refused
+/// before the send (the stance guard, the player's rule, the mana check) publishes nothing.
+/// </summary>
+/// <param name="SpellId">The spell.</param>
+/// <param name="Target">The target it went out with; 0 for an untargeted cast.</param>
+/// <param name="Source">Who asked.</param>
+public readonly record struct SpellCastSent(uint SpellId, uint Target, ActionSource Source) : IGameEvent;
+
+/// <summary>
+/// The cast in flight fizzled: ACE's WeenieError 0x028A <c>YourSpellFizzled</c> (0x0402), which <c>Player_Magic.cs</c> sends from <c>DoCastSpell_Inner</c>'s failed-cast branch before <c>FailCast</c>'s UseDone, settled the
+/// cast the client sent (one cast is in flight at a time: the Magic lane), so the spell is that cast's.
+/// </summary>
+/// <param name="SpellId">The spell that fizzled.</param>
+public readonly record struct SpellFizzled(uint SpellId) : IGameEvent;

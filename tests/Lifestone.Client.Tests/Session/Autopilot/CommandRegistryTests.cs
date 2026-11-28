@@ -48,13 +48,13 @@ public sealed class CommandRegistryTests
     /// <summary>The pins' and keeps' chat lines: built, each acting <see cref="CommandAction.Policy"/> (answered at once, never queued), with its group and argument counts.</summary>
     private static readonly Dictionary<string, (string Group, int Min, int Max)> PolicyLines = new(StringComparer.Ordinal)
     {
-        ["pin"] = ("gear", 0, 1), ["unpin"] = ("gear", 1, 1), ["keep"] = ("items", 0, 2), ["unkeep"] = ("items", 1, 1),
+        ["pin"] = ("gear", 0, 4), ["unpin"] = ("gear", 1, 1), ["keep"] = ("items", 0, 2), ["unkeep"] = ("items", 1, 1),
     };
 
     /// <summary>The town errands: built, each acting <see cref="CommandAction.Errand"/>, with its chat line's argument counts.</summary>
     private static readonly Dictionary<string, (int Min, int Max)> Errands = new(StringComparer.Ordinal)
     {
-        ["buy"] = (2, 3), ["go"] = (1, 2), ["get"] = (2, 3), ["equip"] = (1, 2), ["use"] = (1, 2), ["give"] = (2, 2),
+        ["buy"] = (2, 3), ["go"] = (1, 2), ["get"] = (2, 3), ["equip"] = (1, 5), ["use"] = (1, 2), ["give"] = (2, 2),
     };
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class CommandRegistryTests
             Assert.Null(spec.Todo);
         }
 
-        Assert.Equal("/equip <guid|wcid> [pin]", CommandRegistry.Default.Find("equip")!.Usage);
+        Assert.Equal("/equip <guid|wcid> [pin [until level N | for N h]]", CommandRegistry.Default.Find("equip")!.Usage);
 
         var hunt = CommandRegistry.Default.Find("hunt")!;
         Assert.Equal((true, CommandAction.Hunt, "hunting", 1, 4), (hunt.Built, hunt.Action, hunt.Group, hunt.MinArgs, hunt.MaxArgs)); // a ground alone reaches the row's line check, which answers until-required

@@ -53,6 +53,7 @@ public sealed partial class SteerDeskTests
         }
 
         Assert.Equal(["nearby", "vendor"], SteerPicture.Sections.Except(OrderDesk.SavedSections));
+        Assert.DoesNotContain(SteerPicture.ExamineSection, SteerPicture.Sections); // one item's lines, written only when asked about it
         Assert.False(rig.Disk.Files.ContainsKey("sheets/nearby.json"));
         Assert.False(rig.Disk.Files.ContainsKey("sheets/vendor.json"));
 
@@ -72,6 +73,7 @@ public sealed partial class SteerDeskTests
         rig.Turn();
         rig.Desk.Close("the game is closing", rig.View, fault: false);
         rig.Spool.Step(1e6);
+        Assert.False(rig.Disk.Files.ContainsKey($"sheets/{SteerPicture.ExamineSection}.json")); // one item's lines, never written without the item
         foreach (var section in SteerPicture.Sections)
         {
             using var sheet = JsonDocument.Parse(rig.Disk.Files[$"sheets/{section}.json"]);

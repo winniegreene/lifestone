@@ -185,6 +185,97 @@ public sealed class LootTableTests
         Assert.Equal(table.FloorFor(1000, 40, 50), floor);
     }
 
+    /// <summary>A session whose last cycle on <paramref name="ground"/> read 10 corpses in 600 s, and a new cycle begun on <paramref name="next"/> at 1000 s with one corpse planned: its opening.</summary>
+    private static CycleLoad Opening(string ground, string next)
+    {
+        var load = CycleLoad.For(new GameState());
+        load.Begin(ground, clock: 0, burden: 10_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
+        for (var i = 0; i < CycleLoad.TableFloorMinCorpses; i++)
+        {
+            load.NoteCorpse();
+        }
+
+        Assert.NotNull(load.TableFloor(ThreeKinds(), 600, 19_000, 20_000, 40, 100, hasJumps: false, out _));
+        load.End();
+        load.Begin(next, clock: 1000, burden: 19_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
+        load.NoteCorpse();
+        return load;
+    }
+
+    [Fact]
+    public void The_opening_of_a_cycle_prices_the_room_with_her_last_cycles_corpse_rate_on_the_ground()
+    {
+        var table = ThreeKinds();
+        var load = Opening("three", "three");
+
+        var floor = load.TableFloor(table, 1010, 19_000, 20_000, 40, 100, hasJumps: false, out var why);
+
+        // 10 corpses in 600 s carried over the 3590 s left of the new cycle's hour: 59.8 corpses share 1000 burden and 40 slots
+        var expected = table.FloorFor(1000, 40, 10.0 / 600 * 3590)!;
+        Assert.NotNull(floor);
+        Assert.Equal(expected.PerBurden, floor!.PerBurden, 9);
+        Assert.Equal(expected.PerSlot, floor.PerSlot, 9);
+        Assert.StartsWith(expected.Why, floor.Why, StringComparison.Ordinal);
+        Assert.Contains("the corpse rate 60 an hour, her last cycle's on this ground, until the cycle's corpse rate is read after 10 corpses and 300 s (1 in 10 s)", why, StringComparison.Ordinal);
+        Assert.Contains("her last cycle's on this ground", floor.Why, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_ground_with_no_rate_of_its_own_opens_with_the_lowest_rate_of_the_sessions_grounds_and_a_fresh_session_with_none()
+    {
+        var table = ThreeKinds();
+        var load = Opening("three", "fast");
+        for (var i = 0; i < 2 * CycleLoad.TableFloorMinCorpses - 1; i++)
+        {
+            load.NoteCorpse();
+        }
+
+        Assert.NotNull(load.TableFloor(table, 1600, 19_000, 20_000, 40, 100, hasJumps: false, out _)); // "fast": 20 corpses in 600 s
+        load.End();
+        load.Begin("new", clock: 2000, burden: 19_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
+
+        Assert.Equal(10.0 / 600, load.CarriedRate("new", out var source)!.Value, 9);
+        Assert.Contains("the lowest of her grounds (three)", source, StringComparison.Ordinal);
+        Assert.Equal(20.0 / 600, load.CarriedRate("fast", out _)!.Value, 9);
+
+        var fresh = CycleLoad.For(new GameState());
+        fresh.Begin("three", clock: 0, burden: 19_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
+        Assert.Null(fresh.TableFloor(table, 10, 19_000, 20_000, 40, 100, hasJumps: false, out var none));
+        Assert.Contains("no table floor yet", none, StringComparison.Ordinal);
+        Assert.Contains("no cycle has read one, in this session or an earlier one", none, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(10u, MageLootVerdict.Pyreals, MageLootVerdict.Pyreals)] // money is always taken
+    [InlineData(11u, MageLootVerdict.TableFloor, MageLootVerdict.Keep)] // a heavy weapon: the swap's first drop once the room is short
+    [InlineData(12u, MageLootVerdict.Keep, MageLootVerdict.Keep)] // a gem paying over its slot's price
+    [InlineData(13u, MageLootVerdict.Keep, MageLootVerdict.Keep)] // a component takes no slot
+    [InlineData(14u, MageLootVerdict.Keep, MageLootVerdict.Keep)] // light, dear clothing
+    [InlineData(15u, MageLootVerdict.DefenceSkill, MageLootVerdict.DefenceSkill)] // the owner's ruling, unchanged
+    [InlineData(16u, MageLootVerdict.KeepAside, MageLootVerdict.KeepAside)] // a quest's want, whatever its value
+    [InlineData(17u, MageLootVerdict.KeepAside, MageLootVerdict.KeepAside)] // a scroll she reads
+    [InlineData(18u, MageLootVerdict.KeepAside, MageLootVerdict.KeepAside)] // a great cantrip outranks every floor
+    [InlineData(19u, MageLootVerdict.TableFloor, MageLootVerdict.Keep)] // a scroll to sell, under its slot's price
+    [InlineData(20u, MageLootVerdict.ValueUnknown, MageLootVerdict.ValueUnknown)] // no Value shown: left as before
+    public void The_opening_leaves_what_the_swap_would_drop_and_no_standing_rule_changes(uint guid, MageLootVerdict carried, MageLootVerdict none)
+    {
+        var rules = new MageLootRules();
+        var opening = Opening("three", "three").TableFloor(ThreeKinds(), 1010, 19_000, 20_000, 40, 100, hasJumps: false, out _);
+        var fresh = CycleLoad.For(new GameState());
+        fresh.Begin("three", clock: 1000, burden: 19_000, capacity: 20_000, new CycleLoadSettings(), topPercent: 150);
+        var unread = fresh.TableFloor(ThreeKinds(), 1010, 19_000, 20_000, 40, 100, hasJumps: false, out _);
+
+        var plan = rules.WithTableFloor(opening).Plan("Corpse of Tusker Guard", "Amy", Corpse, burden: 5000, capacity: 30_000, freeSlots: 50);
+        var before = rules.WithTableFloor(unread).Plan("Corpse of Tusker Guard", "Amy", Corpse, burden: 5000, capacity: 30_000, freeSlots: 50);
+
+        Assert.Equal(carried, plan.VerdictOf(guid));
+        Assert.Equal(none, before.VerdictOf(guid));
+        if (carried == MageLootVerdict.TableFloor)
+        {
+            Assert.Contains(plan.DecisionLines(), l => l.StartsWith("loot: left ", StringComparison.Ordinal) && l.Contains("under the loot table's floor", StringComparison.Ordinal) && l.Contains("her last cycle's on this ground", StringComparison.Ordinal));
+        }
+    }
+
     private static MageLootItem Item(uint guid, string name, uint type, long? value, long burden, string? keepAside = null, bool great = false, string? defence = null) =>
         new(guid, name, type, value, burden, KeepAside: keepAside, Look: keepAside is not null && !keepAside.StartsWith(MageLootRules.QuestWantPrefix, StringComparison.Ordinal), GreatCantrip: great, DefenceSkill: defence);
 

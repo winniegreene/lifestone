@@ -3,8 +3,8 @@
   <!--
     The Lifestone MCP server (M7, docs/instructions.md section 7): a stdio JSON-RPC program a model client (Claude Code,
     OpenCode) starts, bound to one character's run folder (cache/avatar/<run>/). It reads the folder the steer desk writes
-    and the game's log, and it writes only the desk's inbox, through one writer lock. It listens on nothing: the game's only
-    network peer stays ACE on loopback (ArchitectureTests). The protocol is hand-written; no package is added.
+    and the game's log, and it writes only the desk's inbox, through one writer lock. With the mcp-web option it also serves the
+    owner's gear page on 127.0.0.1 only (Web/, docs/gear-page.md); it opens no connection to anything (ArchitectureTests). The protocol is hand-written; no package is added.
     Slices S1 and S2: read-only tools; slice S3: queue and wait for every role, and the act tools (instruct, queue_edit,
     policy) for a director or the owner. UseAppHost=false, so the build writes no unsigned .exe; run as 'dotnet Lifestone.Mcp.dll'.
     TargetFramework / Nullable / LangVersion come from ../../Directory.Build.props.
@@ -24,6 +24,11 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Lifestone.Mcp.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The owner's gear page (docs/gear-page.md): one file, served from the assembly, so the page fetches nothing from elsewhere. -->
+    <EmbeddedResource Include="Web\GearPage.html" LogicalName="Lifestone.Mcp.Web.GearPage.html" />
   </ItemGroup>
 
 </Project>

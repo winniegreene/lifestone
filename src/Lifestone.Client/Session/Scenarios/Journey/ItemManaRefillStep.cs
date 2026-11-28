@@ -340,7 +340,7 @@ public sealed partial class ResupplyRun
             var facts = new DrainFacts(
                 new DrainTarget(guid, o.Name, a.ItemMana.Value, a.ItemMaxMana.Value, value, Payout(ground, o.ItemType, value)),
                 Worn: (o.Weenie.WielderId is { } wielder && wielder != 0) || S.State.Self.Inventory.Find(guid).Kind == InventoryPlaceKind.Equipped,
-                QuestItem: QuestKeepReason(o, a, QuestItemWcids) is not null,
+                QuestItem: QuestKeepReason(o, a, QuestUseHolds.For(S.State).Over(QuestItemWcids)) is not null,
                 KeptAside: aside,
                 KeptCaster: keptCaster,
                 ArmourSet: armourSet,

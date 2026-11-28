@@ -78,7 +78,6 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
         private string? _botStop; // null: no stop at the bot was asked; else ok or failed:<token>
         private string? _botFailure; // the failed stop's verdict, for the check after
         private BotLinesRead? _botLines; // the bot's lines her pass knows, read after her own pass of a failed stop
-        private bool _botFallbackShort; // her own pass after a failed stop left a line she knows down after its recovery: the safe stop
 
         /// <inheritdoc />
         /// <remarks>Report-only (a new judge's first gate): <c>trigger= granted= places= loot= sold= bought= spent= notes_sold= spent_xp= raises= learned= scrolls_bought=</c> (M6 1 d: the resupply's learn step, <see cref="ResupplyRun.Learned"/>
@@ -231,11 +230,6 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 Stage = "buff-bot";
                 foreach (var h in BuffBotStop()) { yield return h; } // M6 item 14: the trip's own stop at the buff bot: a trip ends in the ground, so the autopilot's Home arrow never sees it
 
-                if (_botFallbackShort)
-                {
-                    yield break; // her own pass after a failed stop left a line she knows down after its recovery: the safe stop, at home
-                }
-
                 // M6 item 17 (the owner, 2026-11-22): she handed the real bot tapers; she is in town, so a second resupply buys her taper line back to its keep before the check after and the way back
                 if (_tapersGiven > 0)
                 {
@@ -377,7 +371,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
         /// <summary>
         /// The bot's stop failed, whatever the reason (no scarab, no credit, the bot absent, its round failing): check, act, check. Before: the bot's lines as her own pass knows them (<see cref="IBotStopOwner.ReadBotLines"/>).
         /// Act: her own whole pass, here at home (<see cref="IBotStopOwner.OwnPass"/>), at most the owner's limit, cut by name past it. After: the lines read again. A line she knows still down gets one named recovery, the pass
-        /// again (<c>recovery=pass-again</c>); still down after it, the station fails by name at home (<c>logistics: stop: bot-fallback-short</c>), a safe stop. A read in doubt names it and goes on.
+        /// again (<c>recovery=pass-again</c>); still down after it, a warning names them (<c>logistics: bot-fallback-short</c>) and the trip goes on without them. A read in doubt names it and goes on.
         /// </summary>
         private IEnumerable<ActionHandle?> OwnPassAfterFailedStop(ServerTools.BuffBotProfile profile)
         {
@@ -425,8 +419,8 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 }
             }
 
-            _botFallbackShort = true;
-            Fail("logistics: stop: bot-fallback-short: the buff bot's stop failed (" + _botFailure + ") and her own pass, run twice, left the lines she knows down: " + string.Join(", ", _botLines.Down) + "; she does not leave home without them");
+            // docs/autopilot-rules.md, "A run never ends for doing badly": named, and the trip goes on; the bot's stop is asked again at her next time home and her pass recasts the lines by its own rules.
+            Context.Log.Warn("journey", $"[live {Name}] logistics: bot-fallback-short: the buff bot's stop failed ({_botFailure}) and her own pass, run twice, left the lines she knows down: {string.Join(", ", _botLines.Down)}: no stop, she goes on without them (m6-bot-fail-own-pass)");
         }
 
         /// <summary>

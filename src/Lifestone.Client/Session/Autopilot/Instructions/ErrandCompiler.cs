@@ -122,6 +122,15 @@ public static class ErrandCompiler
                 w.WriteNumber("from_level", ladder.FromLevel);
                 w.WriteNumber("before_level", ladder.BeforeLevel);
                 w.WriteBoolean("once", ladder.Once);
+                if (ladder.Wield is { } wield)
+                {
+                    w.WriteStartObject("wield");
+                    w.WriteNumber("wcid", wield.Wcid);
+                    w.WriteNumber("skill", wield.Skill);
+                    w.WriteNumber("base", wield.Base);
+                    w.WriteEndObject();
+                }
+
                 w.WriteEndObject();
             }
 

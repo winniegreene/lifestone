@@ -238,6 +238,12 @@ public static class JourneyPlans
     public const string TripErrandRoom = "errand-room";
 
     /// <summary>
+    /// The value of <see cref="TripArgument"/> for the trip that buys a hunt's stock before an errand from home (<c>trigger=errand-stock</c>, <c>Quests.HuntStockRule</c>; docs/session.md section 131): forced as
+    /// <see cref="TripForced"/> is (the autopilot's stock check before the errand decided it), named by its own trigger.
+    /// </summary>
+    public const string TripErrandStock = Quests.HuntStockRule.Trigger;
+
+    /// <summary>
     /// M6 sprint (<c>m6-session-top-up</c>, docs/session.md section 191): the value of <see cref="TripArgument"/> for the session's first audit's top-up (<c>trigger=session-top-up</c>, <c>Mage.SupplyTopUp</c>): forced as
     /// <see cref="TripForced"/> is (the counters read every line over its trip line; the audit's read of her use decided it), named by its own trigger.
     /// </summary>

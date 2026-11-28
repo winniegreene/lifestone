@@ -78,6 +78,10 @@
     Passes --autopilot-villa=off to the level up job (M6 villa, default on): no writ stones, lockpick, purchase, storage or rent steps at the town trips. For a character
     about to be rebuilt (the owner, 2026-11-16: the rebuild tosses everything), whose villa steps would only spend her hunting time.
 
+.PARAMETER GroundsDir
+    Passes --autopilot-grounds-dir=<full path> to the level up job: the folder of generated grounds a hunt order may name
+    (docs/session.md section 217.6; toolsuto-ground.ps1 prints it). The ladder still hunts its own rungs' grounds. The folder must exist.
+
 .PARAMETER Finish
     The end goals the level stop waits for (default none): passes --autopilot-finish=<list> to the level up job. The list names wand (the Atlan wand's errand), villa (the purchase of her house) and turn-ins (a held trophy
     that is due, a kill task whose kills are complete), or all. While a named goal is open, -TargetLevel does not stop the run: the wand and the villa stay open until they are done (a failure only sets a step aside for
@@ -149,6 +153,7 @@ param(
     [string] $HoldGrounds = '',
     [string] $StartQuest = '',
     [switch] $NoVilla,
+    [string] $GroundsDir = '',
     [ValidatePattern('^(none|all|(wand|villa|turn-ins)(,(wand|villa|turn-ins))*)$')]
     [string] $Finish = 'none',
     [switch] $RungHoldsReport,
@@ -224,6 +229,19 @@ if ($NoVilla) {
     $levelUp[$at] += ' --autopilot-villa=off'
     $commands.LevelUp = $levelUp
     Write-Host '[climb] villa: off (-NoVilla: no villa steps at the town trips)'
+}
+if ($GroundsDir) {
+    if ($DenRun -or $DenRunRehearse) { Write-Host '[climb] REFUSED: -GroundsDir is the level up job''s own loop; the den run is a task of its own'; exit 1 }
+    $groundsFull = [IO.Path]::GetFullPath((Join-Path $repoRoot $GroundsDir))
+    if ([IO.Path]::IsPathRooted($GroundsDir)) { $groundsFull = [IO.Path]::GetFullPath($GroundsDir) }
+    if (-not (Test-Path -LiteralPath $groundsFull -PathType Container)) { Write-Host "[climb] REFUSED: -GroundsDir $groundsFull is not a folder"; exit 1 }
+    $levelUp = @($commands.LevelUp)
+    $at = -1
+    for ($i = 0; $i -lt $levelUp.Count; $i++) { if ($levelUp[$i] -like '-GameArgs:*') { $at = $i } }
+    if ($at -lt 0) { Write-Host '[climb] REFUSED: the level up command has no -GameArgs: to add --autopilot-grounds-dir to'; exit 1 }
+    $levelUp[$at] += " --autopilot-grounds-dir=$groundsFull"
+    $commands.LevelUp = $levelUp
+    Write-Host "[climb] grounds: $groundsFull (-GroundsDir: generated grounds a hunt order may name)"
 }
 if ($Finish -ne 'none') {
     if ($DenRun -or $DenRunRehearse) { Write-Host '[climb] REFUSED: -Finish is the level up job''s own loop; the den run is a task of its own'; exit 1 }

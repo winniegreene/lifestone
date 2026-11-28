@@ -101,7 +101,7 @@ public sealed class CasterKeepTests
     }
 
     /// <summary>
-    /// M6 safe load (the owner, 2026-11-20: no more than one caster for each element): the wielded fire baton claims fire, so the better-scored fire sceptre, the charged fire wand and a fire spend target are sold by name; the floor's
+    /// M6 safe load (the owner, 2026-11-20: no more than one caster for each element): the wielded fire baton claims fire, so the better-scored fire sceptre, the charged fire wand are sold by name, while a fire spend target, which replaces hers, is kept; the floor's
     /// spare is the plain staff, of another group; a great-cantrip caster of a held element is sold too; with only fire casters besides hers, the floor's spare is the best of them (two casters always: else the floor buys one back).
     /// </summary>
     [Fact]
@@ -126,8 +126,8 @@ public sealed class CasterKeepTests
         Assert.Null(why[2]); // the best fire score, but fire is hers
         Assert.Null(why[3]); // the charged one, fire
         Assert.Null(why[5]); // a useful great cantrip, fire
-        Assert.Null(why[6]); // the spend's target, fire
-        foreach (var guid in new uint[] { 2, 3, 5, 6 })
+        Assert.StartsWith("the experience spend works toward its wield requirement (", why[6], StringComparison.Ordinal); // the spend's target replaces her own fire caster, so her claim does not sell it
+        foreach (var guid in new uint[] { 2, 3, 5 })
         {
             Assert.EndsWith(", one caster an element: its element 0x10 is kept by 'Fire Baton' 0x00000001)", verdicts.Single(v => v.Guid == guid).Line, StringComparison.Ordinal);
         }
@@ -136,6 +136,11 @@ public sealed class CasterKeepTests
         var fireOnly = CasterKeep.Choose([casters[0], casters[1], casters[2]], [("fire", Fire)], Fire, Score, new Dictionary<uint, string>()).ToDictionary(v => v.Guid, v => v.KeptFor);
         Assert.Equal("the gear floor's spare (two casters always; score 3 on the element 0x10; no caster of another element, so the floor's spare shares one)", fireOnly[2]);
         Assert.Null(fireOnly[3]);
+
+        // a fire spend target is still sold when another kept caster (not hers) claims fire: her own is of another element
+        var notHers = CasterKeep.Choose([Held(1, "Staff", wielded: true), casters[4], casters[5]], [("fire", Fire)], Fire, Score, new Dictionary<uint, string> { [6] = "as wielded 4 against 'Staff' 1" }).ToDictionary(v => v.Guid, v => v.KeptFor);
+        Assert.Equal("a useful great cantrip", notHers[5]);
+        Assert.Null(notHers[6]);
     }
 
     /// <summary>ladder42's round held seven loot stones (2 Mana Stone, 3 Moderate, 2 Greater); the kit keeps its target of four, the charged first (the most mana first), then the empty by efficiency.</summary>

@@ -46,6 +46,10 @@ section of [session.md](session.md).
 - **Solid objects** (2026-11-21; session.md section 130). Every object that is not Ethereal and has a shape in the
   walking band is a body, outdoors and in rooms. It is read from the live object state and the Setup's shape, never
   from a hand list of types. `IgnoreCollisions` does not make an object walkable.
+- **Supplies in a fight-back** (2026-11-26; session.md section 111, "The keeper rule"). A fight-back still reads her
+  supplies. A line under its stop line sends her home at once by Lifestone Recall. A trip she owes (she was leaving for
+  one, or a line is under its trip line) waits for a lull at most 45 s, then she recalls home. Either way she leaves only
+  while the recall can be paid; otherwise she fights on and goes at the lull.
 - **A lull means no hits** (2026-11-15). A lull is no damage notice from any creature inside the window, whatever
   list the creature is on. A creature she left that hits her again is fought. Every "lull" or "no attacker" log line
   names the last hit heard.
@@ -81,16 +85,24 @@ section of [session.md](session.md).
   time, not stock, so fights are compared in all-in seconds a kill.
 - **Choices are made at cast time** from her live skills and vitals (which drain level, a bolt or a vulnerability
   first), never fixed when the character is built.
+- **The vulnerability matches the bolt** (2026-11-26; session.md section 56, "The opener"). Each element has its own
+  vulnerability spell, and only the one of the bolt she will cast next is scored: Lightning Vulnerability before a
+  lightning bolt, Acid before acid, and so on. A bolt whose element is not read gets none.
 - **Low health in a fight.** She drains an attacker when the drain heals more a second than Heal Self, and casts Heal
   Self otherwise. The choice comes from the spell data, her skill and the target's known health.
 - **She answers every attacker** (M5 D88), even a creature the ground marks as avoided. Travel legs are the one
   exception (see "Moving").
 - **A line before every bolt** (2026-11-23; session.md section 215). Off a mapped ground (travel, a quest's walk and
   kill, the pull on a walk) she checks her line before each War Magic bolt. With none, she steps once to a spot that
-  has one; still none, she pays for no bolt and Life Magic takes the target.
+  has one; with no such spot near, she walks toward the target, round the wall and through its doorway, until her
+  bolt has a line (2026-11-26). Still none, she pays for no bolt and Life Magic takes the target.
 - **The aggro-aware walk is for outdoors** (2026-11-23; session.md section 200.6). Indoors she runs to where she is
-  going and fights only what attacks her: no pull and no reroute round a group asleep on the way. A quest's hunt,
-  below, is the one exception.
+  going and fights only what attacks her: no pull and no reroute round a group asleep on the way. A hostile that
+  blocks her only way and a quest's hunt, both below, are the two exceptions.
+- **She fights a hostile that blocks her only way** (2026-11-25; session.md section 80, "A hostile in the lane"). When
+  a living hostile creature stands where her walk cannot go round, indoors or out, she fights it even if it has not
+  attacked her, then walks the same way again. Each creature is fought once a walk. A peaceful NPC in the way is never
+  fought: she waits for it or steps aside.
 - **A quest's dungeon is hunted when its file says so** (2026-11-24; session.md section 80, "A hunt in the quest's
   dungeon"). On Worcer's Missing Heirlooms, in the Holtburg Redoubt, she shoots every drudge she sees, not only the
   ones that attack her: a creature in the dungeon, within her cast range, with a clear line. She walks toward none.
@@ -120,9 +132,28 @@ section of [session.md](session.md).
 - **A missing supply never stops the climb** (2026-11-24). A supply she lacks calls a trip like any short line. When
   a buy fails she goes on without it. With too little mana to recall and no potion, she does what she can, and may
   die.
+- **A lost focus is replaced** (2026-11-25; session.md, "The foci audit"). Her War and Life foci leave the pack
+  only when something major has happened (a death's drop, a sale). The moment she finds one missing, at the start or
+  in a fight, she goes home by Lifestone Recall (under fire, the urgent recall) and buys it back there; the trip's end
+  checks that it is in the pack. If it cannot be replaced (no seller, too little coin after the trip's sale, or the
+  trip failed), the replacement is set aside for one buff cycle and she plays on, casting that school with the full
+  set of components; after the cycle she tries again.
+- **A run never ends for doing badly** (2026-11-25; session.md section 213.4). Only the owner's stop, the time limit,
+  the goal level, or the game being unable to go on (out of the world with every reconnect failed, a state the code
+  has no way out of) ends it. Every other failure sets its objective aside for one buff cycle: a second retreat from
+  one ground in a cycle sets the ground aside and the ladder picks another, whether or not the ground records its
+  approach; a town trip that failed twice, or on a stop of its own, is given up for the cycle; buffs the bot and her
+  own casts could not land are named and she goes on without them, at home or in a trip; a caster she cannot buy is
+  named and she goes on with what she holds; a refused training at a level-up is tried again after the cycle. The
+  third death stays the owner's stop. `AutopilotStopCatalogTests` lists every failure stop with
+  its reason and fails on a new one.
 - **Retreat on real danger only** (2026-11-22; session.md section 201). She leaves a fight when the next hit can kill
   her, no heal is payable, the emergency drain is set aside, or the race reads lost. A loss of health the race read
   says she holds is no reason to leave.
+- **The way in counts only the creatures that turned on her** (2026-11-26; m6-derived-rules.md, "The line from the
+  attackers present"). A sleeping creature of an attacker's name is not priced, and a caster's spell margin is its
+  plain top hit; its critical's chance is in its average. A trip out that retreats is tried once more; the second
+  retreat in one buff cycle sets that ground aside (session.md section 213.4).
 - **The race counts kills about to land** (2026-11-24; session.md section 140). An attacker is counted dead when her
   bolts in flight and the casts she can finish before her health reaches the safety line cover its health left. The
   race is then judged on the survivors' incoming. The hard safety lines do not move.
@@ -160,12 +191,16 @@ section of [session.md](session.md).
   door's recharge; a ground's profile names no posture. From level 36 her stamina comes from her own Revitalize Self,
   so she learns it by then; a missing spell or supply never stops the run: she goes on, warned by name. (Amended
   2026-11-24: it was "she never sits or lies down to recharge" at every level.)
+- **No top-off above 75%** (2026-11-26; session.md section 123, "The start line"). On a walk she stops to recharge her
+  mana only when it is under 75% of her maximum; then she fills it as before. A heal still stops the walk. Supersedes the
+  top-off of 2026-11-15 at every lull.
 - **Her own buffs, not the bot's** (2026-11-17). In a long hunt she renews lapsing lines herself between kills. A
   quest hunt never leaves for a trip to the buff bot. The bot helps; she does not depend on it.
 - **Once she casts every spell the bot does, she stops visiting it** (2026-11-23; session.md section 201). When her
   book holds each of the bot's lines at its level or higher, her own skill lands it and she holds or can buy its
   components, she plans no stop at the bot (no trip for its buffs, no fee stop) and buffs herself wherever she is.
   The Platinum Scarabs she holds stay; only the fee's buying stops. While any line falls short, the bot's stop stays.
+- **The cut-over at 75%** (2026-11-27): see "The cut-over from the buff bot", below.
 - **She recasts every buff the bot gives her that she knows** (2026-11-22; session.md section 201). The bot's lines
   she holds a level of are lines of her own pass, at the level her book holds.
 - **She casts her own buffs while the bot casts** (2026-11-22; session.md section 201). At the bot she casts her own
@@ -185,12 +220,34 @@ section of [session.md](session.md).
   every castable spell of her trained schools, as her coin allows above a reserve, ordered by use. She does not buy
   the lines that only weaken a target or its armour; buffs for others are still bought. Upgrades ride on trips she
   makes anyway. Only a spell a gate needs calls a trip of its own.
+- **Combat scrolls before the villa** (2026-11-26; `EverySpellPlan.IsCombatLine`). A spell she casts in combat (a
+  damage line, or a debuff her fight casts) has no limit but what she can pay: its scroll is paid from her coin and
+  trade notes above her supply money, and the villa's savings do not hold it back. Every other scroll still waits for
+  coin above the whole reserve.
+- **Debuffs by their score** (2026-11-26; session.md section 56, "The opener"). No ground forbids a debuff. On every
+  creature the fight scores each debuff she knows, at the highest level she holds up to the fight's cap, against her
+  bolt, and casts it when it kills faster. A creature's file may still name one to cast first. Supersedes the earlier
+  hand-set rule that a Tusker Guard gets bolts only.
 - **A target her bolts cannot hurt** (2026-11-16), such as one hovering out of a projectile's reach, is fought with
   Life Magic's direct damage (Harm Other, the drains), which has no projectile.
 - **A Mastery before a roll** (2026-11-23; session.md section 213). Before a recipe's roll she casts the strongest
   Mastery Self of the roll's skill that she knows, and her chance is weighed with it counted.
 - **Alchemy** (M6 D136; confirmed 2026-11-22). Her level-up credits bank. She trains Alchemy from them only when a job
   she takes needs it (the Atlan wand is the first). It is never trained at creation and never granted.
+- **The Atlan wand from 60** (2026-11-25, amended 2026-11-26; session.md section 131). The wand's job runs from level
+  60, when her sixth skill credit since level 40 pays Alchemy's 6. Her
+  level-up spend reaches the wand's wield requirement by then. The requirement is the job file's (`ladder.wield`, the
+  wand's own base War Magic); the spend gets there along a path over the levels before, not all at once, so her heals
+  and Mana Conversion keep the rest.
+- **The Atlan wand waits for its wield** (2026-11-26; session.md section 131). The wand's job does not start until her
+  base War Magic is at what the made wand asks to be wielded (the job file's `ladder.wield`). She never makes a wand
+  she cannot hold. A run that must finish the wand keeps buying toward it while it waits.
+- **A hunt's stock** (2026-11-26; session.md section 131, "The hunt's stock"). Before a ladder errand hunts for an
+  item that drops by chance (the Atlan wand's 16 Pyreal Motes is the first), she brings enough Prismatic Tapers to
+  nearly guarantee the whole count in one hunt: a chance of 0.99. The trip before the errand buys the tapers to their
+  trip line plus what that hunt burns, in place of the 75 minutes of her use. At home and short of it, a trip buys
+  first. Her load line and her purse's own rules cap the buy; a capped buy is named in the log with the chance it
+  leaves her.
 
 ## Gear and supplies
 
@@ -199,9 +256,21 @@ The mechanics are in [pack-rules.md](pack-rules.md).
 - **Cantrips first** (2026-11-15). The aim is a Minor or better cantrip for her core attributes and skills in every
   armour and jewellery slot. A piece's other built-in spells, and even its armour numbers, come second. A built-in
   spell that is not a cantrip is never counted as a gain or a loss: her own lines sit over it.
-- **Great cantrips are kept.** A piece with a Major or better cantrip is kept even while her Arcane Lore cannot light
-  it. A piece whose activation needs a skill she lacks is kept too, but she wears the best piece that works for her.
-  A defence skill is the exception (next line).
+- **Only useful great cantrips are kept** (2026-11-26; replaces the 2026-11-25 rule that any cantrip outranked plain
+  loot). A piece is kept for its cantrips only when one of them is Major or better and raises a basic attribute, a
+  skill she holds trained or specialised, or a skill her plan trains. Loyalty and Salvaging never count, though she
+  holds both trained. A Minor cantrip keeps nothing: such a piece is plain loot, judged by its value like any other.
+  A kept piece is kept even while her Arcane Lore cannot light it; a piece whose activation needs a skill she lacks is
+  kept too, but she wears the best piece that works for her. A defence skill is the exception (next line).
+- **A kept cantrip piece outranks plain loot** (2026-11-25; session.md section 145.4). No floor (the value per
+  burden, the loot table's, the opening's) leaves such a piece, and no room drop drops one for plain loot. When room
+  runs out, the plain loot goes first, then the kept cantrip piece of the lowest grade by her cantrip judgement.
+- **She picks up only what she keeps** (2026-11-25; [loot-table.md](loot-table.md), "The rule"). The loot table's
+  floor is in force from a cycle's first corpse: until the cycle reads its own corpse rate, it uses the rate her last
+  cycle on the ground read, kept between sessions, or on a ground she has no rate for, the lowest rate she read on any.
+- **No more mana stones than the kit keeps** (2026-11-26; session.md section 56, "the kit's stones"). She picks up a
+  mana stone only while she holds fewer than the kit's 4. Past that a stone is left on the corpse whatever its value;
+  a quest's want is the one exception.
 - **A piece that needs a defence skill is never picked up** (2026-11-22; session.md section 201): Melee, Missile or
   Magic Defense, to wield it or for its magic. A quest's want is the one exception. One she already holds is sold.
 - **A cantrip piece may come off** for a named reason (2026-11-18). The log line names it. An explicit equip order is
@@ -212,6 +281,10 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   owner's role or a person alone: a director's order cannot set a pin, though its buy, get or hunt keeps what it
   fetches. They limit the automation, never a person: a person's own wear and own sale always win. Her reflexes stay
   on.
+- **Pins that end by themselves** (2026-11-26; [instructions.md](instructions.md) section 16, "2026-11-26, pin
+  lifetimes"). A pin may end once she reaches a level, or after a number of hours of real time from when it is set;
+  forever stays the default. Each claim on a pin keeps its own end, and the pin ends once none stands. She checks at her
+  safe points and says so in the log and on the HUD.
 - **Unpin all** (2026-11-24). An unpin may name a scope in place of a piece: `worn` ends the pins of the pieces she
   wears, `carried` those of every other piece, and `all` both.
 - **Retrieve and discard** (2026-11-24; [instructions.md](instructions.md) sections 3 and 4; session.md section 117,
@@ -220,12 +293,39 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   dropped on the ground at home on her next town trip, where it decays; a pin or a keep holds it back until the owner
   ends that. The buff bot's pieces are discarded by the bot himself (his own drop order), never by her. A quest
   material is never discarded.
+- **A carried piece is dropped at once** (2026-11-26; session.md section 117, "A discard of what she carries"). A piece
+  she carries, in a pack or worn, that the owner discards is dropped where she stands at her next safe point, never
+  mid-fight; a worn one is taken off first. A pinned piece is not discarded until the owner unpins it.
 - **A worn, lit piece is never judged by her lore now**: a dip in lore does not make it dark.
 - **Arcane Lore** rises by experience. She spends on it when gear she holds needs more lore to light.
 - **Foci first** (2026-11-20). A missing focus of a trained school heads the trip's list. Single components are sold
   only once all four foci are held.
 - **Consumables are sized to about 75 minutes** of measured use, and to her carrying capacity, so that town trips
-  fall about once an hour and loot has room (2026-11-19).
+  fall about once an hour and loot has room (2026-11-19). A hunt's stock is the exception ("A hunt's stock", above).
+  For Prismatic Tapers on a generated ground this sizing is replaced by "Tapers" (next line).
+- **Tapers** (2026-11-27; session.md section 217.1; `AutoKit`). She loads up on Prismatic Tapers and goes to town for
+  them only when she is nearly out: under 25. Coming home with hundreds left is wrong. Her bolts are not capped.
+  - **With the buff bot** she keeps 750. What ends a hunt is the bot: she goes home when its buffs on her run out,
+    and tapers are never the reason to come home earlier.
+  - **The cut-over** is when she can cast on herself, at level VII, three quarters of the lines the bot casts on her.
+    The lines she cannot cast at VII she casts at VI.
+  - **After the cut-over** she buffs herself, keeps 1,500 and stays out until the tapers are nearly gone, under 25.
+    As the tapers burn, the burden they free fills with loot worth selling.
+  - **Later** the two keeps and the trip line become a setting of the player's (`TODO(taper-line-player-setting)`).
+  - **Every ground** (2026-11-28): the run plays this line on every ground, the hand dungeons and the generated ones,
+    by the cut-over option, on by default ("The cut-over from the buff bot", below). A generated ground's own file
+    still writes the line with the bot (`TODO(auto-ground-kit-cut-over)`); the run's line replaces it.
+- **A school without its focus is supplied for the stretch** (2026-11-25; session.md section 194.1). A component the
+  full formula of such a school burns is kept for every cast of her buffs until the next planned trip, from her buff
+  plan on the session's first visit and from her measured use after. A component that only buffs she may skip burn
+  calls no trip of its own: when it runs out, those buffs wait for the next trip. A buff a gate reads, her
+  protections and regenerations, and the fight's own spells keep their trips.
+- **Fifty of every scarab** (2026-11-24; session.md section 194; `ScarabStock`). Scarabs weigh little and burn slowly,
+  so of every scarab her book burns she carries 50, as the purse allows. Every shop tops them back up to 50, at home and
+  at the stop on the way out, whenever she is under it, so they never run short. A line that keeps more keeps more. Being
+  under 50 calls no trip of its own, and the pack budget never cuts them. The top-up comes after the wares before it
+  (the Prismatic Tapers and the drinks first); when the money runs short she buys what it pays and goes on. The Platinum
+  Scarab keeps its own rule (next line), and a scarab her book does not burn is not stocked.
 - **She carries a lot of Platinum Scarabs** (2026-11-23; session.md section 69). They pay the buff bot's fee and are the
   component of her level VII spells. She keeps 100, and 250 while that is easily affordable: while her spare money (her
   coin and trade notes above the coin floor and every reserve, the villa's money among them) covers the 150 more twice
@@ -234,8 +334,8 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   whenever her way passes him, and when she holds under an hour of the bot's fees the stop at the bot goes there first.
   A buy never spends the villa's money.
 - **Mana Scarabs go on her shopping list** (2026-11-24; session.md section 194). Every level VIII spell burns one.
-  She lists them only while her book holds a spell that burns them, at the list's usual count: two casts of each line
-  that burns them. Her home sells none, so the list names the cheapest seller away from home that a trip reaches. No
+  She lists them only while her book holds a spell that burns them, at the scarab stock's 50 (Fifty of every scarab,
+  above). (Amended 2026-11-24: it was two casts of each line that burns them.) Her home sells none, so the list names the cheapest seller away from home that a trip reaches. No
   such trip exists yet: the one seller without a gate is Gilly in Candeth Keep, which none of her routes reach. Until
   one does, each visit home says so as a warning, and her level VIII lines cast level VII.
 - **Potions** are supplies only until the stamina dance covers her mana, and are dropped then (2026-11-19). While
@@ -245,6 +345,14 @@ The mechanics are in [pack-rules.md](pack-rules.md).
 - **Weight is fine** (2026-11-22). Burden over 100% is not a fault, and the load line is never lowered. Loot left
   behind for want of a free slot is the real cost.
 - **Side packs.** She buys them and uses them.
+- **The last Sack becomes a Pack** (2026-11-25; session.md section 53, "The sack's swap"). With all four foci held her
+  spells burn Prismatic Tapers and scarabs only, so she needs far fewer components. From then on, at a town stop she
+  replaces the last Sack among her side packs with a Pack, the same backpack as her other packs. When no home shop
+  sells one, she cannot pay for it, or her pack has no room to empty the Sack, the swap is set aside for one buff
+  cycle and the trip goes on.
+- **The side column** (2026-11-25; session.md section 53, "The side column"). Her four foci sit at the top, her packs
+  below them, and the lowest pack holds her pieces with major cantrips. She puts the column back in this order
+  whenever it has drifted: after a purchase, a death or a reconnect.
 - **Packs, then a villa** (2026-11-15; session.md sections 117 and 118). The finds she keeps go into a villa's storage
   chests once her packs are full. She buys the villa with her own money.
 - **The villa waits for level 50** (2026-11-24; `VillaSchedule.FromLevel`). Under level 50, with no house owned, no villa
@@ -252,14 +360,61 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   any level.
 - **Quest materials stay with her** (2026-11-23; session.md section 117). Quest materials never go into storage, and
   any found there come back: an item a quest she may still run uses stays in her packs, and before such a quest's
-  errand she fetches what the villa's chests hold of it, so what she counts is all she has.
+  errand she fetches what the villa's chests hold of it, so what she counts is all she has. (Amended 2026-11-25: nor
+  does the sale offer one or drop it at home, while a quest she may still run uses it; [pack-rules.md](pack-rules.md),
+  `quest-item`.)
+- **Every tusk goes in on one visit** (2026-11-26; session.md section 83, "The trophy errand"). When she turns in a
+  tusk, she turns in every other held, due tusk at once before the way goes on. A ladder errand or a villa fetch
+  never uses up a trip's turn-in of a tusk: the tusks have their own.
 - **The villa is the owner's to buy** (2026-11-23; instructions.md section 16, slice S8). A model's order never buys
   the villa: it may run the schedule's other steps at the schedule's own pace, and at the purchase it is refused by
   name. Her own schedule and a person's `/villa` still buy it.
 - **Villa 1423 at Mire Hill** (2026-11-22). The survey of every villa through the trip planner
   (`cache/m6/villa/survey/survey.md`) found them all one building at one price. Of those whose storage walk plans,
   1423 stands nearest a dungeon she ranks well: 346.1 m from the Incunabula Vault's entrance.
-- **Armour.** A mage wears leather armour, not the robe and not plate (2026-11-12).
+- **Armour: the robe until a full set of cantrip armour** (2026-11-25; session.md section 65, "The cantrip set"). She
+  wears her robe until she owns a full set of cantrip armour, one piece on every part of the body, that beats it by the
+  wear pick's own score. No plain armour is bought to replace the robe, and no single piece takes it off. Until the set is
+  complete, the cantrip armour she saves for it goes into storage: first with the buff bot's bank, and into the villa's
+  chests when the bank is not reached on a trip or will not take a piece. When she weighs a set she counts everything she
+  owns: her packs, the bank and the villa's chests. Once a full set beats the robe she fetches its pieces, puts the whole
+  set on, checks that it is worn, and the robe leaves her (back to its giver). (Amended 2026-11-25: it was "a mage wears
+  leather armour, not the robe and not plate", 2026-11-12; plate stays out.)
+- **A set she will light is a set** (2026-11-25; session.md section 65, "The cantrip set"). A full set may go on while
+  some of its pieces are still dark, so long as every dark piece needs only Arcane Lore she can reach by experience
+  (her skill's rank cap, read from the experience table). A piece no reachable lore lights does not count. Such a set is
+  weighed as if its dark pieces were lit, for she will light them or replace them; its armour, burden and load count as
+  they are. Once it is on, each dark piece lights when her lore reaches it, and a better piece, found or stored, still
+  takes a piece's place by the same judgements.
+- **Lore for the set** (2026-11-25; session.md section 65). Her experience spend raises Arcane Lore toward the highest
+  ItemDifficulty among the dark pieces of the set she plans to wear, weighed by the set's gain under the spend's usual
+  rules, as it already does for single pieces and jewellery.
+- **Jewellery is worn as soon as it lights** (2026-11-25). Rings, bracelets, necklaces and trinkets are no part of the
+  robe-until-a-set rule: once she can light a piece's spells, the single-piece judge wears it whatever she wears on her
+  body. One she cannot light yet waits for her lore, never for a set.
+- **Nothing heavy rides unused** (2026-11-25). She does not leave town carrying heavy things she is not using: pieces
+  saved for later go to the bank or the villa at the town stop, not on her back.
+- **Prismatic Tapers with the bot and after it** (2026-11-27): see "The cut-over from the buff bot", below.
+
+## The cut-over from the buff bot
+
+The owner's rulings of 2026-11-27 (session.md section 201, "The cut-over"). They are behind the option
+`--autopilot-self-buff-cutover`, on by default since 2026-11-28: the taper rule holds on every ground, the hand
+dungeons too. `off` is the play before it; `report` logs the judge and changes nothing; `on` plays these rulings.
+
+- **The bot's buffs are the hard line until she can cast them herself.** While she works with the bot, she comes home
+  when its buffs run out, as before.
+- **The cut-over.** Once she can cast on herself 75% of the bot's buff lines at level VII, at the buff bar, on her own
+  skills (her own buffs counted, the bot's not), that is close enough. From then on she stays out until she is low on
+  Prismatic Tapers, and buffs herself: a line she cannot cast at VII she casts at the highest level she can. If she
+  loses the ability (a drained skill, a lost spell), she works with the bot again.
+- **The pick moment.** Her buff cycle is the moment for this decision: she is freshly buffed and standing still.
+- **Prismatic Tapers.** With all four foci held: keep 750 and go to town under 25 while she works with the bot; keep
+  1,500 and go to town under 25 once she buffs herself. She never goes to town for tapers while she holds more than 50.
+  No pack budget cuts these keeps, and her bolts are never capped below what she can cast. The player will set these
+  figures later; for now they are fixed.
+- **Not yet:** as tapers burn, the freed burden fills with loot to sell, and she leaves town loaded after banking and
+  selling. Not built; there is no 99% load.
 
 ## Moving
 
@@ -267,6 +422,9 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   the next respawn is due. What she sees updates what she believes: a spawn spot in view with no creature is empty.
 - **A walk must be worth it** (2026-11-22; `--fight-walk-worth`, on by default; session.md section 195). A tour walk
   goes only when its kill comes sooner than the next respawn she can reach without walking.
+- **One level early before the walk out** (2026-11-25; session.md section 195.1, `m6-errand-next-level`). Before she
+  walks out from home, a ladder errand whose band opens at her next level is taken now when the quest's own level range
+  already admits her, so she does not walk out, level, and walk home again for it. Away from home the band holds.
 - **Walking that looks bad is a defect**, even when it arrives. A swinging or oscillating camera stops the run.
   Steering is proved offline on the headless walker before any live run.
 - **Being surrounded is fine for a mage** (M5 D94). She fights where she stands and then resumes the walk.

@@ -166,6 +166,60 @@ public static class HostileReach
         }
     }
 
+    /// <summary>
+    /// The creatures of <paramref name="inReach"/> that have turned on her: one whose motion names her (ACE's chase, <c>MoveToObject</c>; its turn to face her before a swing or a cast, <c>TurnToObject</c>; a swing stuck to her) is
+    /// added to <paramref name="awake"/> and stays there for the caller's leg, since ACE keeps a monster's target until it dies or loses her. <paramref name="into"/> gets the awake ones; a kind heard attacking with none of its ones known
+    /// awake keeps its nearest, as one of them is hitting her. A sleeping creature of an attacker's name does not count: ACE's asleep monster has no target and attacks no one.
+    /// </summary>
+    /// <param name="session">The session (its objects).</param>
+    /// <param name="inReach">The hostiles in reach by name (<see cref="Present"/>), nearest first or in any order.</param>
+    /// <param name="awake">The guids seen turned on her, kept by the caller.</param>
+    /// <param name="into">The list filled (cleared first).</param>
+    public static void TurnedOnHer(IGameSessionView session, IReadOnlyList<Vitals.PresentAttacker> inReach, HashSet<uint> awake, List<Vitals.PresentAttacker> into)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(inReach);
+        ArgumentNullException.ThrowIfNull(awake);
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+        var self = session.State.Self.Guid;
+        foreach (var p in inReach)
+        {
+            if (session.State.Objects.TryGet(p.Guid, out var o) && Names(o.Motion, self))
+            {
+                awake.Add(p.Guid);
+            }
+        }
+
+        foreach (var p in inReach)
+        {
+            if (awake.Contains(p.Guid))
+            {
+                into.Add(p);
+            }
+        }
+
+        foreach (var p in inReach)
+        {
+            if (into.Exists(q => q.Name == p.Name))
+            {
+                continue;
+            }
+
+            var nearest = p;
+            foreach (var q in inReach)
+            {
+                nearest = q.Name == p.Name && q.Metres < nearest.Metres ? q : nearest;
+            }
+
+            into.Add(nearest);
+        }
+    }
+
+    /// <summary>True when <paramref name="motion"/> names <paramref name="self"/>: a move to her, a turn to her, or a motion stuck to her.</summary>
+    internal static bool Names(Lifestone.Net.Types.ServerMotionState? motion, uint self) => self != 0 && motion is { } m
+        && ((m.MovementType == Lifestone.Net.Types.MovementType.MoveToObject && m.MoveTo?.TargetGuid == self) || (m.MovementType == Lifestone.Net.Types.MovementType.TurnToObject && m.TurnTo?.TargetGuid == self) || m.StickyGuid == self);
+
     /// <summary>True for a living creature that may be attacked and is neither the player nor another player (a dead one's health is 0 or its motion Dead), placed in the world by the server's record.</summary>
     internal static bool LivingCreature(GameState state, WorldObject o) =>
         !o.IsSelf && o.Guid != state.Self.Guid && o.Position is not null && (o.ItemType & CreatureItemType) != 0 && (o.DescriptionFlags & AttackableFlag) != 0 && (o.DescriptionFlags & WorldObjectTable.PlayerFlag) == 0

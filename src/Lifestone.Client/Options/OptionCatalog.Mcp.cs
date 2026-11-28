@@ -14,5 +14,7 @@ public static partial class OptionCatalog
         new("--mcp-role", "observer|director|owner", "What the server's tools may do (default observer). It comes from the command line, never from the model."),
         new("--mcp-hide-file", "FILE", "Names to hide in everything the server returns, one a line (keep the file out of the repository). Each whole-word match reads [hidden]."),
         new("--mcp-bot-dir", "DIR", "The buff bot's desk folder, server/runtime/buffbot/desk (docs/bot-orders.md). With it the server lists bot_status, bot_inventory and bot_report, and for the owner role bot_order."),
+        new("--mcp-web", "PORT", "Also serves the owner's gear page on http://127.0.0.1:PORT/ (docs/gear-page.md). It binds 127.0.0.1 only, and needs --mcp-role=owner."),
+        new("--mcp-web-only", null, "Serves the gear page alone, with no stdio protocol; the process lives until it is stopped. Needs --mcp-web."),
     ]);
 }

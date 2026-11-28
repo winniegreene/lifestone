@@ -280,7 +280,6 @@ public sealed class LiveFightLine
         var worn = SelfEquipJudge.Worn(state);
         var pieces = ArmorReport.Read(worn, type, out var unread);
         var ledger = ArmourBuffLedger.For(state);
-        var baneLine = BaneLineOf(type);
         var (impen, bane, any) = (double.MaxValue, double.MaxValue, false);
         foreach (var w in worn)
         {
@@ -290,12 +289,25 @@ public sealed class LiveFightLine
             }
 
             any = true;
-            impen = Math.Min(impen, LineValue(ledger, w.Guid, ImpenetrabilityLine, now));
-            bane = Math.Min(bane, baneLine is null ? 0 : LineValue(ledger, w.Guid, baneLine, now));
+            var (pieceImpen, pieceBane) = PieceLines(ledger, w.Guid, type, now);
+            impen = Math.Min(impen, pieceImpen);
+            bane = Math.Min(bane, pieceBane);
         }
 
         (impen, bane) = any ? (impen, bane) : (0, 0);
         return new ArmourRead(ArmorReport.ArmourFactor(pieces, body, impen, bane), pieces.Count, unread, impen, bane, null);
+    }
+
+    /// <summary>The Impenetrability and the bane of <paramref name="type"/> the ledger holds on one piece now: the armour level each adds and what each adds to the protection, 0 for a line it holds none of or that ended.</summary>
+    /// <param name="ledger">The session's armour ledger.</param>
+    /// <param name="piece">The piece.</param>
+    /// <param name="type">One DamageType bit.</param>
+    /// <param name="now">Session-clock seconds.</param>
+    public static (double Impenetrability, double Bane) PieceLines(ArmourBuffLedger ledger, uint piece, uint type, double now)
+    {
+        ArgumentNullException.ThrowIfNull(ledger);
+        var baneLine = BaneLineOf(type);
+        return (LineValue(ledger, piece, ImpenetrabilityLine, now), baneLine is null ? 0 : LineValue(ledger, piece, baneLine, now));
     }
 
     /// <summary>

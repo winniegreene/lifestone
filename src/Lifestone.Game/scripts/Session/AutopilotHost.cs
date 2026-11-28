@@ -277,15 +277,25 @@ public sealed partial class AutopilotHost : Node
             return;
         }
 
-        if (_thinking.Computing)
+        if (_thinking.HoldsDecisions)
         {
             // The thinking thread: a plan computes there over the walk map and the room graphs, so nothing of the autopilot runs (it would touch them): its decisions wait, as they waited through the plan's
             // frame before (the owner, 2026-11-22), while this frame and the next are drawn, the network read and the physics stepped. The body stands (the plan's own slow rule).
+            EndWalkPlan();
             HoldForThinking();
             return;
         }
 
         EndHoldForThinking();
+        if (_thinking.Computing)
+        {
+            NoteWalkPlan(); // only a walk's own plan is out there (the fight walk's pilot, in its mirror): the decisions go on
+        }
+        else
+        {
+            EndWalkPlan();
+        }
+
         try
         {
             WireShell(_ui, new DialControls(() => StopHere(), Auto, task => RunTask(task), ChatOrder), PressButton, _logic, ref _wiredScreen, new MenuWiring(_jobs, ChooseFromMenu, StopFromMenu));
@@ -369,6 +379,36 @@ public sealed partial class AutopilotHost : Node
         _holdStarted = 0;
         Log.Info(LogCategory, "autopilot: the decisions waited for the thinking thread; the frames went on", ("ms", ms), ("frames", _holdFrames), ("job", _holdJob ?? "unknown"), ("stats", _thinking.StatsLine()));
     }
+
+    /// <summary>The thinking thread: a frame whose decisions went on while a walk's own plan was made there (the first names the job).</summary>
+    private void NoteWalkPlan()
+    {
+        if (_walkPlanStarted == 0)
+        {
+            _walkPlanStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            _walkPlanFrames = 0;
+            _walkPlanJob = _thinking.Oldest?.Name;
+        }
+
+        _walkPlanFrames++;
+    }
+
+    /// <summary>The thinking thread: the walk's plan is back, or a plan that holds the decisions came after it; one line with how long only the walk waited.</summary>
+    private void EndWalkPlan()
+    {
+        if (_walkPlanStarted == 0)
+        {
+            return;
+        }
+
+        var ms = System.Diagnostics.Stopwatch.GetElapsedTime(_walkPlanStarted).TotalMilliseconds;
+        _walkPlanStarted = 0;
+        Log.Info(LogCategory, "autopilot: a walk's plan was made on the thinking thread; the decisions went on", ("ms", ms), ("frames", _walkPlanFrames), ("job", _walkPlanJob ?? "unknown"));
+    }
+
+    private long _walkPlanStarted;
+    private int _walkPlanFrames;
+    private string? _walkPlanJob;
 
     /// <summary>M5 7 G3: the panels a person would keep open by the dial's state (<see cref="AutopilotPanelDirector"/>), over the play screen's panel host; nothing without a game screen.</summary>
     private void TickPanels(double now, Lifestone.Client.Session.GameSession session)

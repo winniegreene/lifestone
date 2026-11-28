@@ -5,9 +5,9 @@ using Lifestone.Client.Session.BuffBot;
 namespace Lifestone.Mcp.Tools;
 
 /// <summary>
-/// <c>storage_order</c>, the owner's one act tool over both stores (docs/instructions.md section 7, "storage_order"). It finds each piece in the
-/// <c>storage</c> view and routes it: a retrieve of villa pieces is one <c>instruct</c> item of the kind <c>retrieve</c> (a piece Koji holds is not routed: <c>TODO(m7-retrieve-koji)</c>); a discard of villa pieces is one
-/// <c>instruct</c> item of the kind <c>discard</c>, and of Koji's pieces his own <c>bot_order drop force=true</c>, one a piece; a release is a
+/// <c>storage_order</c>, the owner's one act tool over both stores and what she carries (docs/instructions.md section 7, "storage_order"). It finds each piece in the
+/// <c>storage</c> views and routes it: a retrieve of villa pieces is one <c>instruct</c> item of the kind <c>retrieve</c> (a piece Koji holds is not routed: <c>TODO(m7-retrieve-koji)</c>); a discard of pieces she carries is
+/// one <c>instruct</c> item of the kind <c>discard</c> (dropped where she stands), of villa pieces another, and of Koji's pieces his own <c>bot_order drop force=true</c>, one a piece; a release is a
 /// <c>policy unpin</c> a piece. Each route is the tool it names, with that tool's checks, budget and answer; nothing here acts on its own.
 /// </summary>
 public sealed partial class McpTools
@@ -22,7 +22,7 @@ public sealed partial class McpTools
 
     private ToolSpec StorageOrderTool() => new(
         "storage_order",
-        string.Create(CultureInfo.InvariantCulture, $"Acts on what storage lists (the owner's role only). op=retrieve: she takes the pieces out of her villa chests at her next stop at home and holds them pinned until released (a piece Koji holds is refused not-built for now: TODO(m7-retrieve-koji)). op=discard: villa pieces she takes out and drops at home on her next town run, where they decay; a piece Koji holds he drops himself, at once. op=release: ends the pin of each piece (policy unpin; unpin all, carried or worn is the policy tool's). items: 1 to {StorageOrderMax} guids from storage. why is required. dry_run: every check, no act. Each piece's route is the tool it names (instruct, bot_order or policy), with that tool's own checks, budget and answer; follow an instruct's id with wait. Answers {{op, routes[{{route, guids, answer}}]}}."),
+        string.Create(CultureInfo.InvariantCulture, $"Acts on what storage lists (the owner's role only). op=retrieve: she takes the pieces out of her villa chests at her next stop at home and holds them pinned until released (a piece Koji holds is refused not-built for now: TODO(m7-retrieve-koji)). op=discard: a piece she carries (storage where=carried: worn, main pack or side pack) she drops where she stands at her next safe point, never mid-fight, a worn one taken off first (a pinned one is refused pinned: release it first); villa pieces she takes out and drops at home on her next town run, where they decay; a piece Koji holds he drops himself, at once. A retrieve of a piece she carries is not routed (carried). op=release: ends the pin of each piece (policy unpin; unpin all, carried or worn is the policy tool's). items: 1 to {StorageOrderMax} guids from storage. why is required. dry_run: every check, no act. Each piece's route is the tool it names (instruct, bot_order or policy), with that tool's own checks, budget and answer; follow an instruct's id with wait. Answers {{op, routes[{{route, guids, answer}}]}}."),
         Schema(("op", Enum(StorageOps), true), ("items", Array("The pieces' guids, as storage lists them (0x8000A1B2)."), true), ("why", Text("Why, for her log and his (required)."), true), ("dry_run", Boolean("Every check, no act."), false)),
         false,
         StorageOrder);
@@ -88,17 +88,38 @@ public sealed partial class McpTools
             return new ToolAnswer(new JsonObject { ["op"] = op, ["routes"] = routes });
         }
 
-        // Where each piece is, from the storage view as it stands: a guid in neither store is refused by name before anything is sent.
+        // Where each piece is, from the storage views as they stand: both stores, then what she carries for a guid in neither; a guid in none is refused by name before anything is sent. A piece a chest's view still
+        // lists after she took it out is routed to the villa, and the game's own check finds it in her packs and drops it where she stands.
         var (rows, notes) = await StorageRowsAsync("all", cancel).ConfigureAwait(false);
+        if (guids.Any(g => !rows.Exists(r => string.Equals(Str(r["guid"]), g, StringComparison.OrdinalIgnoreCase))))
+        {
+            var (carriedRows, carriedNotes) = await StorageRowsAsync("carried", cancel).ConfigureAwait(false);
+            rows.AddRange(carriedRows);
+            notes["carried"] = carriedNotes["carried"]?.DeepClone();
+        }
+
         string? WhereOf(string guid) => rows.FirstOrDefault(r => string.Equals(Str(r["guid"]), guid, StringComparison.OrdinalIgnoreCase)) is { } row ? Str(row["where"]) : null;
         var missing = guids.Where(g => WhereOf(g) is null).ToList();
         if (missing.Count > 0)
         {
-            return ToolAnswer.Refused($"not-in-storage: {string.Join(", ", missing)} is in no chest her game has seen and not in Koji's bank for her ({S(notes)})");
+            return ToolAnswer.Refused($"not-in-storage: {string.Join(", ", missing)} is not in her packs, in no chest her game has seen and not in Koji's bank for her ({S(notes)})");
         }
 
+        var carried = guids.Where(g => WhereOf(g) == "carried").ToList();
         var villa = guids.Where(g => WhereOf(g) == "villa").ToList();
         var koji = guids.Where(g => WhereOf(g) == "koji").ToList();
+        if (op == "retrieve" && carried.Count > 0)
+        {
+            routes.Add(Route("not routed", carried, ToolAnswer.Refused("carried: she holds it already; to keep it on her, pin it (policy pin)")));
+        }
+
+        if (op == "discard" && carried.Count > 0)
+        {
+            var item = new JsonObject { ["do"] = "discard", ["items"] = string.Join(',', carried) };
+            var answer = await Instruct(new JsonObject { ["items"] = new JsonArray(item), ["why"] = why, ["dry_run"] = dryRun }, cancel).ConfigureAwait(false);
+            routes.Add(Route("instruct discard carried", carried, answer));
+        }
+
         if (op == "retrieve" && koji.Count > 0)
         {
             // The game refuses it by the same name: a piece he gives back comes under a new guid, and nothing maps it to his bank number yet.

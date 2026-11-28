@@ -83,6 +83,9 @@ public sealed class CantripJudge
     /// <summary>The name an unread target carries in the log.</summary>
     public const string UnreadTodo = "TODO(m6-cantrip-target-unread)";
 
+    /// <summary>The skills whose cantrips are never useful, though every mage holds them trained from creation (<see cref="MageTemplate.CreationTrained"/>).</summary>
+    public static IReadOnlySet<uint> NeverKept { get; } = new HashSet<uint> { MageTemplate.Loyalty, MageTemplate.Salvaging };
+
     private readonly Func<uint, uint?> _skillClass;
     private readonly Func<uint, CantripStatMod?> _statOf;
 
@@ -147,6 +150,11 @@ public sealed class CantripJudge
         if (row.IsSkill)
         {
             var skill = GameExaminePanel.SkillName((int)row.Key);
+            if (NeverKept.Contains(row.Key))
+            {
+                return new(spellId, spellName, CantripUse.NotUseful, $"{spellName} raises {skill}, a skill whose cantrip is never kept (docs/autopilot-rules.md, \"Only useful great cantrips are kept\")");
+            }
+
             var held = _skillClass(row.Key);
             if (held >= SkillRules.SpecializedClass)
             {
@@ -198,6 +206,32 @@ public sealed class CantripJudge
         return verdicts;
     }
 
+    /// <summary>
+    /// The verdicts on every cantrip of any tier the appraisal casts (<see cref="WearScore.IsCantrip"/>: Minor, Major, Epic or Legendary), in the appraisal's order, each spell once: what <see cref="CantripGrade.Of"/> grades a piece by.
+    /// Empty with no appraisal, a not-found one, or no cantrip.
+    /// </summary>
+    /// <param name="appraisal">The item's appraisal, or null.</param>
+    /// <param name="spellName">The name of a spell id (the SpellTable's), or null for an id it does not know.</param>
+    public List<CantripVerdict> AllOf(Appraisal? appraisal, Func<uint, string?> spellName)
+    {
+        ArgumentNullException.ThrowIfNull(spellName);
+        var verdicts = new List<CantripVerdict>();
+        if (appraisal is null || appraisal.IsNotFound)
+        {
+            return verdicts;
+        }
+
+        foreach (var id in appraisal.Spells)
+        {
+            if (spellName(id) is { } name && WearScore.IsCantrip(name) && !verdicts.Exists(v => v.SpellId == id))
+            {
+                verdicts.Add(Judge(id, name));
+            }
+        }
+
+        return verdicts;
+    }
+
     /// <summary>The name of attribute <paramref name="id"/> (ACE's <c>PropertyAttribute</c>), or null for none of the six.</summary>
     /// <param name="id">The attribute id.</param>
     public static string? AttributeName(uint id) => id switch
@@ -220,6 +254,96 @@ public sealed class CantripJudge
         var t when (t & CantripStatMod.BodyArmorFlag) != 0 => "body armour",
         _ => string.Create(CultureInfo.InvariantCulture, $"stat_Mod_Type 0x{row.Type:X} key {row.Key}"),
     };
+}
+
+/// <summary>
+/// How much a piece's cantrips are worth to her, by her cantrip judgement (<see cref="CantripJudge"/>), for the field's loot rule: a piece with any cantrip is never left or dropped for plain loot, and when room runs out the lowest grade
+/// goes first (docs/autopilot-rules.md, "Gear and supplies"; docs/session.md section 145.4). Grades compare by the highest tier of the cantrips the judge calls useful (or cannot read), then how many those are, then the highest tier of
+/// any cantrip, then how many. The tiers run Minor 1, Major 2, Epic 3, Legendary 4, as the spell's name begins.
+/// </summary>
+/// <param name="UsefulTier">The highest tier of a useful (or unread) cantrip, 0 for none.</param>
+/// <param name="Useful">How many useful (or unread) cantrips it casts.</param>
+/// <param name="Tier">The highest tier of any cantrip it casts, 0 for none.</param>
+/// <param name="Count">How many cantrips it casts.</param>
+/// <param name="Names">The cantrips with their verdicts, for the log.</param>
+public readonly record struct CantripGrade(int UsefulTier, int Useful, int Tier, int Count, string? Names) : IComparable<CantripGrade>
+{
+    /// <summary>True when the piece casts any cantrip.</summary>
+    public bool Any => Count > 0;
+
+    /// <summary>The tier a cantrip's name begins with: Minor 1, Major 2, Epic 3, Legendary 4; 0 for no cantrip.</summary>
+    /// <param name="spellName">The spell's name.</param>
+    public static int TierOf(string? spellName) =>
+        !WearScore.IsCantrip(spellName) ? 0
+        : spellName!.StartsWith("Legendary ", StringComparison.OrdinalIgnoreCase) ? 4
+        : spellName.StartsWith("Epic ", StringComparison.OrdinalIgnoreCase) ? 3
+        : spellName.StartsWith("Major ", StringComparison.OrdinalIgnoreCase) ? 2
+        : 1;
+
+    /// <summary>The tier of a Major cantrip: the lowest that keeps a piece (<see cref="KeptOf"/>).</summary>
+    public const int MajorTier = 2;
+
+    /// <summary>
+    /// The grade that keeps a piece: its grade (<see cref="Of"/>) when it casts a useful (or unread) cantrip of <see cref="MajorTier"/> or better, else none, so the piece is plain loot judged by its value (docs/autopilot-rules.md,
+    /// "Only useful great cantrips are kept"). A Minor cantrip, or a great one the judge calls not useful, keeps nothing.
+    /// </summary>
+    /// <param name="verdicts">The verdicts on every cantrip it casts (<see cref="CantripJudge.AllOf"/>).</param>
+    public static CantripGrade KeptOf(IReadOnlyList<CantripVerdict> verdicts) => Of(verdicts) is { UsefulTier: >= MajorTier } grade ? grade : default;
+
+    /// <summary>The grade of a piece from its cantrips' verdicts (<see cref="CantripJudge.AllOf"/>).</summary>
+    /// <param name="verdicts">The verdicts.</param>
+    public static CantripGrade Of(IReadOnlyList<CantripVerdict> verdicts)
+    {
+        ArgumentNullException.ThrowIfNull(verdicts);
+        if (verdicts.Count == 0)
+        {
+            return default;
+        }
+
+        int usefulTier = 0, useful = 0, tier = 0;
+        foreach (var v in verdicts)
+        {
+            var t = TierOf(v.SpellName);
+            tier = Math.Max(tier, t);
+            if (v.Keeps)
+            {
+                usefulTier = Math.Max(usefulTier, t);
+                useful++;
+            }
+        }
+
+        return new(usefulTier, useful, tier, verdicts.Count, string.Join(", ", verdicts.Select(v => v.SpellName + (v.Use == CantripUse.NotUseful ? " (not useful)" : v.Use == CantripUse.Unread ? " (unread)" : " (useful)"))));
+    }
+
+    /// <inheritdoc/>
+    public int CompareTo(CantripGrade other) =>
+        UsefulTier != other.UsefulTier ? UsefulTier.CompareTo(other.UsefulTier)
+        : Useful != other.Useful ? Useful.CompareTo(other.Useful)
+        : Tier != other.Tier ? Tier.CompareTo(other.Tier)
+        : Count.CompareTo(other.Count);
+
+    /// <summary>The cantrips with their verdicts.</summary>
+    public override string ToString() => Names ?? string.Empty;
+
+    /// <summary>True when <paramref name="a"/> grades under <paramref name="b"/>.</summary>
+    /// <param name="a">One grade.</param>
+    /// <param name="b">The other.</param>
+    public static bool operator <(CantripGrade a, CantripGrade b) => a.CompareTo(b) < 0;
+
+    /// <summary>True when <paramref name="a"/> grades over <paramref name="b"/>.</summary>
+    /// <param name="a">One grade.</param>
+    /// <param name="b">The other.</param>
+    public static bool operator >(CantripGrade a, CantripGrade b) => a.CompareTo(b) > 0;
+
+    /// <summary>True when <paramref name="a"/> grades at or under <paramref name="b"/>.</summary>
+    /// <param name="a">One grade.</param>
+    /// <param name="b">The other.</param>
+    public static bool operator <=(CantripGrade a, CantripGrade b) => a.CompareTo(b) <= 0;
+
+    /// <summary>True when <paramref name="a"/> grades at or over <paramref name="b"/>.</summary>
+    /// <param name="a">One grade.</param>
+    /// <param name="b">The other.</param>
+    public static bool operator >=(CantripGrade a, CantripGrade b) => a.CompareTo(b) >= 0;
 }
 
 /// <summary>

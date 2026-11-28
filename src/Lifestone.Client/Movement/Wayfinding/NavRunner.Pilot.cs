@@ -13,7 +13,7 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// What a runner needs to pilot its body by the ghost (<see cref="NavRunnerOptions.Pilot"/>): the live controller, the mirror of
 /// its world, a frozen copy of what the ghosts ask her weenie, and a pilot over ghosts in the mirror (docs/wayfinding.md,
 /// "The ghost pilot"). One a walker. <see cref="TakeLive"/> is the game thread's; between two of them the pilot may plan on
-/// another thread.
+/// another thread, and <see cref="Planning"/> names that plan's job so no other runner of the walker touches the pilot meanwhile.
 /// </summary>
 public sealed class GhostPilotHost
 {
@@ -39,6 +39,9 @@ public sealed class GhostPilotHost
 
     /// <summary>The pilot.</summary>
     public GhostPilot Pilot { get; }
+
+    /// <summary>The job of the plan last handed to the thinking thread, or null. While it has not ended, the mirror and the pilot are that thread's. The game thread's.</summary>
+    public ThinkingJob? Planning { get; set; }
 
     /// <summary>
     /// The host's frame for the ghosts, in seconds: the live controller's steady physics step when it has one (<see cref="MovementOptions.SteadyStepSeconds"/>), else
@@ -85,6 +88,26 @@ public sealed partial class NavRunner
     /// <summary>Routes whose whole plan the ghost ran to its end without meeting anything, before the first key.</summary>
     public int PilotConfirmed { get; private set; }
 
+    /// <summary>Runs that ended where the pilot's plan rested short of a spot that stands against a wall (<see cref="PilotShortArriveMetres"/>).</summary>
+    public int PilotShortArrivals { get; private set; }
+
+    /// <summary>
+    /// How much further from the spot than the goal's stop tolerance a plan that stopped short may rest and the run still end there, in metres. A plan stops
+    /// short only when no clean step from rest reaches the spot (<see cref="PilotEnd.StoppedShort"/>): on the walk to the Town Network room 0x00070110, whose
+    /// spot stands 0.45 m from a wall, the plans rested 0.47 to 0.81 m from it against a tolerance of 0.5 m (<c>GhostPilotLiveDatTests</c>, 14 stall times).
+    /// </summary>
+    public const float PilotShortArriveMetres = 0.35f;
+
+    /// <summary>Whether she stands within the goal's stop tolerance and <see cref="PilotShortArriveMetres"/> of its spot, on its floor.</summary>
+    private bool PilotRestsBySpot(in CellFrame position, NavGoal goal)
+    {
+        var here = NavMap.FromCellFrame(position);
+        return here.HorizontalDistance(goal.Point) <= goal.StopTolerance + PilotShortArriveMetres
+            && !(goal.CellId is { } indoor && !LandDefs.IsOutdoorCell(indoor) && MathF.Abs(here.Z - goal.Point.Z) > ArrivalHeightMetres);
+    }
+
+    private bool _pilotWhole;
+
     /// <summary>Plans the pilot began in this run (each route's first, and one after each difference).</summary>
     public int PilotPlans { get; private set; }
 
@@ -114,14 +137,42 @@ public sealed partial class NavRunner
         CultureInfo.InvariantCulture,
         $"pilot_confirmed={PilotConfirmed} pilot_plans={PilotPlans} pilot_differences={PilotDifferences} pilot_handovers={PilotHandOvers} pilot_steps={PilotFrames} pilot_ghost_steps={PilotGhostSteps} pilot_ms={PilotPlanMilliseconds:F1} pilot_left={(PilotHandOverWhy is { } why ? "\"" + why + "\"" : "none")}{PilotEchoFields()}");
 
-    /// <summary>The live player's echo counts since it was made (<see cref="MovementStats.EchoesHeld"/> and the rest), when a pilot has one: how the hold of <see cref="MovementOptions.EchoDelaySteps"/> fares.</summary>
-    private string PilotEchoFields() => Options.Pilot?.Live.Stats is { } stats
-        ? string.Create(CultureInfo.InvariantCulture, $" echoes_held={stats.EchoesHeld} echoes_late={stats.EchoesLate} echoes_unmatched={stats.EchoesUnmatched} echo_steps_max={stats.EchoStepsMax}")
+    /// <summary>
+    /// The live player's echo counts in this run (<see cref="MovementStats.EchoesHeld"/> and the rest, since <see cref="Start"/>), for a body that is the
+    /// player's controller: how the hold of <see cref="MovementOptions.EchoDelaySteps"/> fares.
+    /// </summary>
+    private string PilotEchoFields() => EchoStats is { } stats
+        ? string.Create(
+            CultureInfo.InvariantCulture,
+            $" echoes_held={stats.EchoesHeld - _echoesHeldAtStart} echoes_late={stats.EchoesLate - _echoesLateAtStart} echoes_unmatched={stats.EchoesUnmatched - _echoesUnmatchedAtStart} echo_steps_max={stats.EchoStepsMax}")
         : string.Empty;
+
+    private MovementStats? EchoStats => Options.Pilot?.Live.Stats ?? (_body as ControllerNavBody)?.Controller.Stats;
+
+    private long _echoesHeldAtStart;
+    private long _echoesLateAtStart;
+    private long _echoesUnmatchedAtStart;
+
+    /// <summary>
+    /// A pause or a cancel with the pilot's plan still on the thinking thread: the plan was for keys now let go, so the thread is told to drop it
+    /// (<see cref="GhostPilot.GiveUp"/>) and the walk that comes next is planned anew. Without this the thread would finish a plan nobody plays before the next.
+    /// </summary>
+    private void DropPilotPlanOutThere()
+    {
+        if (_pilotJob is { IsCompleted: false } && Options.Pilot is { } host)
+        {
+            host.Pilot.GiveUp();
+            _pilotRoute = null;
+        }
+    }
+
+    private bool _pilotWaitNamed;
 
     private void ResetPilotCounters()
     {
+        _pilotWaitNamed = false;
         PilotConfirmed = 0;
+        PilotShortArrivals = 0;
         PilotPlans = 0;
         PilotDifferences = 0;
         PilotHandOvers = 0;
@@ -129,6 +180,13 @@ public sealed partial class NavRunner
         PilotFrames = 0;
         PilotGhostSteps = 0;
         PilotPlanMilliseconds = 0.0;
+        if (EchoStats is { } stats)
+        {
+            _echoesHeldAtStart = stats.EchoesHeld;
+            _echoesLateAtStart = stats.EchoesLate;
+            _echoesUnmatchedAtStart = stats.EchoesUnmatched;
+            stats.EchoStepsMax = 0;
+        }
     }
 
     private NavRoute? _pilotRoute;
@@ -141,6 +199,27 @@ public sealed partial class NavRunner
     private long _pilotStepsCounted;
     private int _pilotRouteDifferences;
     private CellFrame _pilotStart;
+    private long _pilotStartStep;
+    private bool _pilotOnTheRun;
+    private int _pilotLead = PilotStandLeadSteps;
+    private int _pilotStaleStarts;
+
+    /// <summary>
+    /// The lead of a plan made on the run, in physics steps (0.41 s on the steady step): she holds her keys that long, and the plan begins from the state she
+    /// is in then. A plan that comes back later leaves the route to the other steerings.
+    /// </summary>
+    public const int PilotLeadSteps = 12;
+
+    /// <summary>
+    /// The first lead of a plan made standing, in physics steps (0.14 s on the steady step): she stands that long at least. A plan that comes back later is
+    /// made again with a longer lead, to <see cref="PilotLeadMost"/>, and the runner keeps the longer lead for the rest of its run. Measured on the fresh
+    /// character's run of 2026-11-24 (pilot_ms over pilot_plans of its 378 piloted <c>run ended</c> lines): a plan took 36 ms at the median, 77 ms at the third
+    /// quartile and 220 ms at the 95th percentile, so four steps cover three plans in four.
+    /// </summary>
+    public const int PilotStandLeadSteps = 4;
+
+    /// <summary>The longest lead of a plan made standing, in physics steps (3.3 s).</summary>
+    public const int PilotLeadMost = 96;
     private ThinkingJob<long>? _pilotJob;
     private readonly List<Vector3> _pilotLine = [];
 
@@ -158,14 +237,32 @@ public sealed partial class NavRunner
         }
 
         var pilot = host.Pilot;
+        if (host.Planning is { IsCompleted: false } other && !ReferenceEquals(other, _pilotJob))
+        {
+            // Another runner of this walker has its plan on the thinking thread, in this pilot's mirror: nothing of the pilot is touched. Standing, she stands on
+            // until it is back; with a key held the step is the other steerings'.
+            _pilotRoute = null;
+            if (!_pilotWaitNamed)
+            {
+                _pilotWaitNamed = true;
+                _log.Info(LogCategory, "the pilot is planning another walk on the thinking thread: this one waits for it", new LogField("name", Options.Name), new LogField("job", other.Name));
+            }
+
+            if (_forward || _turn != 0)
+            {
+                return false;
+            }
+
+            _lastProgressTime = _lastTime;
+            return true;
+        }
+
         if (_pilotJob is { } job)
         {
             if (!job.IsCompleted)
             {
-                SetTurn(0);
-                SetForward(false);
                 _lastProgressTime = _lastTime;
-                return true; // the route's plan is on the thinking thread: the body stands until it is back
+                return true; // the route's plan is on the thinking thread: the keys stay as they are (up, or held on the plan's lead) until it is back
             }
 
             _pilotJob = null;
@@ -186,13 +283,41 @@ public sealed partial class NavRunner
             {
                 return false;
             }
-            else if (!PilotSame(position, _pilotStart) || _forward || _turn != 0)
+            else
             {
-                _pilotRoute = null; // she is not where the plan began (something moved her while it was made): planned again
+                // The plan is joined at the step she has reached: its lead is the steps she took, the keys as they were, while it was made.
+                var behind = host.Live.PhysicsSteps - _pilotStartStep;
+                var held = _forward == _pilotForward && _turn == _pilotTurn && _runKey == _pilotRunKey;
+                if (behind > pilot.LeadFrames)
+                {
+                    if (_pilotOnTheRun)
+                    {
+                        return PilotLeaves(route, position, string.Create(CultureInfo.InvariantCulture, $"the plan came back {behind} steps on, after its lead of {pilot.LeadFrames} (she ran on meanwhile)"));
+                    }
+
+                    _pilotLead = Math.Min(Math.Max(_pilotLead * 2, (int)behind + PilotStandLeadSteps), PilotLeadMost);
+                    _pilotRoute = null; // she stood longer than the lead: the plan is made again with a longer one
+                    PilotNote(string.Create(CultureInfo.InvariantCulture, $"the plan came back {behind} steps on, after its lead: made again with a lead of {_pilotLead}"), position, default);
+                }
+                else if (!held || !PilotSame(position, behind == 0 ? _pilotStart : pilot.Frames[(int)behind - 1].After))
+                {
+                    if (_pilotOnTheRun || ++_pilotStaleStarts > PilotMaxDifferences)
+                    {
+                        return PilotLeaves(route, position, held ? "she is not where the plan's lead put her" : "the keys changed while the plan was made");
+                    }
+
+                    _pilotRoute = null; // something moved her while it was made: planned again
+                }
+                else
+                {
+                    _pilotIndex = (int)behind;
+                    _pilotSerial = host.Live.PhysicsSteps - 1;
+                    _pilotStaleStarts = 0;
+                }
             }
         }
 
-        if (ReferenceEquals(route, _pilotGaveUpOn) || !_body.OnGround)
+        if ((ReferenceEquals(route, _pilotGaveUpOn) && (!Options.PilotDoors || _pilotGaveUpDoor == _doorIndex)) || !_body.OnGround)
         {
             _pilotRoute = null;
             return false;
@@ -204,6 +329,13 @@ public sealed partial class NavRunner
         {
             planned = false; // another hand changed the keys (a door's stop, a rung, a pause): the plan is not what is held
             PilotNote("the keys are not the plan's", position, default);
+        }
+
+        if (planned && _pilotPlanDoor != 0 && _pilotIndex >= pilot.Frames.Count && pilot.End != PilotEnd.Planning && serial > _pilotSerial + 1)
+        {
+            planned = false; // the plan to a door's stop was played to its end and the door step took the wait: the walk beyond is a new plan
+            _pilotRoute = null;
+            _pilotPlanDoor = 0;
         }
 
         if (planned && _pilotIndex > 0)
@@ -234,35 +366,68 @@ public sealed partial class NavRunner
                 SimplifyRoute(route);
             }
 
-            if (PilotCut(route, next) < 0)
+            var cutArc = PilotCut(route, next, out var doorStep);
+            if (cutArc < 0)
             {
                 return PilotLeaves(route, position, PilotDoorTooNearWhy);
+            }
+
+            if (doorStep >= 0 && (cutArc - _steerProgress <= PilotDoorStopMetres || PilotInDoorReach(position, _doorSteps[doorStep].Guid)))
+            {
+                if (_forward || _speed > PilotStandingSpeed)
+                {
+                    return false; // in the door's reach and still moving under another hand: the door step stops her
+                }
+
+                // She stands at the stop before a shut door: the door step Uses it from here, and the walk beyond it is planned once it is open.
+                _pilotRoute = null;
+                _pilotDoorStop = _doorSteps[doorStep].Guid;
+                SetTurn(0);
+                _lastProgressTime = _lastTime;
+                return true;
             }
 
             var first = !ReferenceEquals(route, _pilotRoute) && _pilotRouteDifferences == 0;
             try
             {
-                if (first && Options.Thinking is { } thinking)
+                if (Options.Thinking is { } thinking)
                 {
-                    if (_forward || _turn != 0)
+                    // The plan is made on the thinking thread. Standing, she stands on; with a key held (a route first met on the run, or a body knocked off
+                    // its plan in mid-run) she holds her keys for the plan's lead, which the ghost runs first, here, in the step: a lead that meets
+                    // something leaves the route to the other steerings, as does a plan not back before the lead is spent.
+                    if (!_forward && _turn != 0)
                     {
-                        // TODO(pilot-on-the-run): a plan that begins with the keys she holds for the steps its making takes would take these routes too.
-                        return PilotLeaves(route, position, "the route began on the run (a plan made on the thinking thread begins standing)");
+                        SetTurn(0); // turning in place: the turn key goes up and the plan is made standing
+                        _pilotTurn = 0;
                     }
 
-                    if (_speed > PilotStandingSpeed)
+                    _pilotOnTheRun = _forward;
+                    if (_pilotOnTheRun && _pOutdoors && !Options.PilotDoors)
+                    {
+                        return PilotLeaves(route, position, "the route began on the run on the land (the other steerings turn onto it without a stop)");
+                    }
+
+                    if (!_pilotOnTheRun && _speed > PilotStandingSpeed)
                     {
                         _lastProgressTime = _lastTime;
                         return true; // still coasting from the walk before, keys up: the plan begins once she stands
                     }
 
-                    BeginPilot(host, route, next, position);
-                    _pilotJob = thinking.Queue(string.Create(CultureInfo.InvariantCulture, $"pilot {Options.Name}"), () => WholePlan(pilot));
+                    BeginPilot(host, route, next, position, _pilotOnTheRun ? Options.PilotRunLeadSteps : _pilotLead);
+                    if (_pilotOnTheRun && (pilot.MetFrames > 0 || pilot.End != PilotEnd.Planning))
+                    {
+                        return PilotLeaves(route, position, "on the run, and the keys she holds meet something within the plan's lead");
+                    }
+
+                    pilot.Deadline = _pilotOnTheRun && Options.PilotLeadDeadline
+                        ? Stopwatch.GetTimestamp() + (long)(Math.Max(1, Options.PilotRunLeadSteps - 2) * host.Live.Options.SteadyStepSeconds * Stopwatch.Frequency)
+                        : 0;
+                    host.Planning = _pilotJob = thinking.Queue(string.Create(CultureInfo.InvariantCulture, $"pilot {Options.Name}"), () => WholePlan(pilot), holdsDecisions: Options.PilotPlanHoldsDecisions);
                     _lastProgressTime = _lastTime;
                     return true;
                 }
 
-                BeginPilot(host, route, next, position);
+                BeginPilot(host, route, next, position, strict: first);
                 if (first)
                 {
                     var watch = Stopwatch.GetTimestamp();
@@ -296,6 +461,33 @@ public sealed partial class NavRunner
 
         if (_pilotIndex >= pilot.Frames.Count)
         {
+            if (_pilotPlanDoor != 0 && pilot.WalkedClean && PilotInDoorReach(position, _pilotPlanDoor))
+            {
+                // The plan brought her to rest before a shut door: the door step Uses it from here, and the walk beyond it is planned once it is open.
+                _pilotDoorStop = _pilotPlanDoor;
+                _pilotPlanDoor = 0;
+                _pilotRoute = null;
+                _lastProgressTime = _lastTime;
+                return true;
+            }
+
+            if (pilot.End == PilotEnd.StoppedShort && _pilotWhole && Options.Stop && _goal is { IsObject: false } goal && PilotRestsBySpot(position, goal))
+            {
+                // The plan rests as near the spot as she can stand clean: the spot is nearer a wall than her body is wide. The run ends here. Left to the
+                // other steerings, they pressed her into that wall for the last decimetres.
+                _log.Info(
+                    LogCategory,
+                    "arrived where the pilot's plan rests, short of a spot that stands against a wall",
+                    new LogField("name", Options.Name),
+                    new LogField("short_m", NavMap.FromCellFrame(position).HorizontalDistance(goal.Point)),
+                    new LogField("why", pilot.Why),
+                    new LogField("at", position.ToString()));
+                PilotShortArrivals++;
+                _pilotRoute = null;
+                End(NavRunState.Arrived, null, _lastTime);
+                return true;
+            }
+
             // The plan has no more steps: it could not go on clean, or it reached its end with the run still going (an object goal out of reach yet, a door ahead).
             return PilotLeaves(route, position, pilot.End + ": " + pilot.Why);
         }
@@ -337,6 +529,11 @@ public sealed partial class NavRunner
     private static long WholePlan(GhostPilot pilot)
     {
         pilot.Extend(int.MaxValue, PilotWholeBudget);
+        if (!pilot.WalkedClean && pilot.BeginAgainLoose())
+        {
+            pilot.Extend(int.MaxValue, PilotWholeBudget); // the plainer rules, as before the strict ones: what they piloted is still piloted
+        }
+
         return pilot.GhostSteps;
     }
 
@@ -367,6 +564,8 @@ public sealed partial class NavRunner
     private bool PilotLeaves(NavRoute route, in CellFrame position, string why)
     {
         _pilotGaveUpOn = route;
+        _pilotGaveUpDoor = _doorIndex;
+        _pilotPlanDoor = 0;
         _pilotRoute = null;
         PilotHandOvers++;
         PilotHandOverWhy = why;
@@ -381,7 +580,7 @@ public sealed partial class NavRunner
     }
 
     /// <summary>A plan begun from the live body: the mirror synced, the body copied, the line and the goal given.</summary>
-    private void BeginPilot(GhostPilotHost host, NavRoute route, int next, in CellFrame position)
+    private void BeginPilot(GhostPilotHost host, NavRoute route, int next, in CellFrame position, int lead = 0, bool strict = true)
     {
         var goal = _goal!;
         SetBack(false);
@@ -395,22 +594,47 @@ public sealed partial class NavRunner
 
         var vertices = route.Vertices;
         _pilotLine.Clear();
-        var cut = PilotCut(route, next);
-        var kept = next;
-        _pilotLine.Add(new Vector3(vertices[next].Global, vertices[next].Z));
-        for (var i = next + 1; i <= cut; i++)
+        var cutArc = PilotCut(route, next, out var doorStep);
+        _pilotPlanDoor = doorStep >= 0 ? _doorSteps[doorStep].Guid : 0;
+        var objectStop = false;
+        if (float.IsPositiveInfinity(cutArc) && PilotObjectStop(route, goal) is { } inReach)
         {
-            if (_sKeep[i] || i == cut)
+            (cutArc, objectStop) = (inReach, true);
+        }
+
+        var exact = doorStep >= 0 || objectStop; // the line ends at a stop she must rest at to the decimetre
+        var cut = vertices.Count - 1;
+        while (cut >= next && route.ArcLengthAt(cut) > cutArc)
+        {
+            cut--; // the last vertex before the line's end
+        }
+
+        var kept = next;
+        if (cut >= next)
+        {
+            _pilotLine.Add(new Vector3(vertices[next].Global, PilotLineHeight(route, next)));
+            for (var i = next + 1; i <= cut; i++)
             {
-                PilotHeights(route, kept, i);
-                _pilotLine.Add(new Vector3(vertices[i].Global, vertices[i].Z));
-                kept = i;
+                if (_sKeep[i] || i == cut)
+                {
+                    PilotHeights(route, kept, i);
+                    _pilotLine.Add(new Vector3(vertices[i].Global, PilotLineHeight(route, i)));
+                    kept = i;
+                }
             }
         }
 
-        // TODO(pilot-object-goals): an object goal's route, and outdoors the stretch before a building's door, are planned to the line's end only; the other
-        // steerings take the rest (the hand-over's line in the log says so each time).
-        var whole = cut == vertices.Count - 1 && !goal.IsObject;
+        // A door's stop, or an object goal's, is the line's end to the decimetre: her rest there must be in reach. Another hand-over's point may be the vertex before it.
+        if (!float.IsPositiveInfinity(cutArc) && (cut < next || cutArc - route.ArcLengthAt(cut) > (exact ? 0.05f : 0.5f)))
+        {
+            var handOver = route.PointAt(cutArc); // the hand-over's point before a door, on the leg it lies on
+            _pilotLine.Add(new Vector3(handOver.Global, float.IsNaN(PilotLineHeight(route, Math.Max(cut, next))) ? float.NaN : handOver.Z));
+        }
+
+        // TODO(pilot-object-goals): a plan to a portal still meets it (its touch is wider than a rest in a seek's range), and without the pilot at doors the
+        // stretch before a building's door is planned to the line's end only; the other steerings take the rest (the hand-over's line in the log says so).
+        var whole = float.IsPositiveInfinity(cutArc) && !goal.IsObject;
+        _pilotWhole = whole;
         var end = new Vector2(_pilotLine[^1].X, _pilotLine[^1].Y);
         if (!ReferenceEquals(route, _pilotRoute))
         {
@@ -421,10 +645,10 @@ public sealed partial class NavRunner
         {
             Line = _pilotLine.ToArray(),
             Arrive = whole ? goal.Point.Global : end,
-            ArriveRadius = whole ? (Options.Stop ? goal.StopTolerance : goal.PassTolerance) : PilotLineEndMetres,
-            ArriveHeight = whole && goal.CellId is { } indoor && !LandDefs.IsOutdoorCell(indoor) ? goal.Point.Z : float.NaN,
+            ArriveRadius = whole ? (Options.Stop ? goal.StopTolerance : goal.PassTolerance) : exact ? PilotDoorStopMetres : PilotLineEndMetres,
+            ArriveHeight = whole ? (goal.CellId is { } indoor && !LandDefs.IsOutdoorCell(indoor) ? goal.Point.Z : float.NaN) : _pilotLine[^1].Z,
             Rest = whole ? goal.Point.Global : end,
-            Stops = whole && Options.Stop,
+            Stops = (whole && Options.Stop) || doorStep >= 0 || (objectStop && Options.Stop),
             FrameSeconds = host.FrameSeconds(Options.FrameSeconds),
             SteadyStep = host.Live.Options.SteadyStepSeconds > 0.0,
             Band = _pOutdoors ? CrossTrackMetres : PredictBandMetres,
@@ -432,14 +656,41 @@ public sealed partial class NavRunner
             Turn = _turn,
             RunKey = _runKey,
             RunKeyToRun = !_move.RunByDefault,
+            LeadSteps = lead,
+            OpenDoors = PilotOpenDoors(),
+            Strict = strict,
         });
         _pilotRoute = route;
         _pilotIndex = 0;
         _pilotStepsCounted = 0;
         _pilotStart = position;
+        _pilotStartStep = host.Live.PhysicsSteps;
         (_pilotForward, _pilotTurn, _pilotRunKey) = (_forward, _turn, _runKey);
         PilotPlans++;
         PilotPlanMilliseconds += Stopwatch.GetElapsedTime(watch).TotalMilliseconds;
+    }
+
+    private readonly List<NavDoor> _pilotDoors = [];
+
+    /// <summary>The doors the feed reads open now (the game thread's read, before the plan goes to its thread), or null with none.</summary>
+    private HashSet<uint>? PilotOpenDoors()
+    {
+        if (Doors is not { } feed || !Options.PilotDoors)
+        {
+            return null;
+        }
+
+        feed.Fill(_pilotDoors);
+        HashSet<uint>? open = null;
+        foreach (var door in _pilotDoors)
+        {
+            if (door.Open)
+            {
+                (open ??= []).Add(door.Guid);
+            }
+        }
+
+        return open;
     }
 
     private void ExtendPilot(GhostPilot pilot)
@@ -488,49 +739,193 @@ public sealed partial class NavRunner
         }
 
         PilotHeights(route, first, at);
-        _pilotLine.Add(new Vector3(vertices[at].Global, vertices[at].Z));
+        _pilotLine.Add(new Vector3(vertices[at].Global, PilotLineHeight(route, at)));
         PilotHeights(route, at, last);
+    }
+
+    /// <summary>
+    /// The height the pilot's line carries at a vertex of the route: the floor's, for a vertex in a room, in a doorway or on a floor over the land
+    /// (<see cref="PilotOverTheLand"/>); none (NaN) for one on the land (<see cref="PilotRequest.Line"/>).
+    /// </summary>
+    private float PilotLineHeight(NavRoute route, int i)
+    {
+        var waypoints = _path!.Waypoints;
+        var vertex = route.Vertices[i];
+        return i < waypoints.Count && !waypoints[i].Indoor && !waypoints[i].Doorway && !PilotOverTheLand(vertex) ? float.NaN : vertex.Z;
+    }
+
+    /// <summary>
+    /// True for an outdoor vertex that stands on a floor over the land: a raised door's stairs or its deck (<see cref="LaneStairs"/>), more than
+    /// <see cref="ArrivalHeightMetres"/> over the tile's ground under it. Seen from above, the ground beside or under such a floor is on the line too, so there
+    /// the line keeps its height. Nearer the ground than that, a body on the ground is at the line's height by the same measure, and the height tells nothing.
+    /// </summary>
+    private bool PilotOverTheLand(in NavPoint vertex)
+    {
+        if (_paths.Map is not { } map || !map.TryGetTile(vertex.LandblockId, out var tile))
+        {
+            return false;
+        }
+
+        var (x, y) = NavTile.NodeAt(new Vector2(vertex.Local.X, vertex.Local.Y));
+        return vertex.Z - tile.Z[NavTile.Index(x, y)] > ArrivalHeightMetres;
+    }
+
+    /// <summary>
+    /// Where the pilot's line ends on a route to an object goal: the first point of the route's last stretch from which the object is within the goal's range less
+    /// <see cref="PilotDoorStopMetres"/>, so her rest there is in range and the run's own arrival ends the walk (<see cref="ObjectInReach"/>). The route itself ends at
+    /// the object, and a plan to its end walks into the body it is going to. Null when the goal is no object, the route does not end in its range, or she is
+    /// already at that point.
+    /// </summary>
+    private float? PilotObjectStop(NavRoute route, NavGoal goal)
+    {
+        if (goal.Guid is not { } guid)
+        {
+            return null;
+        }
+
+        var place = BodyFeed is { } feed && feed.TryPlace(guid, out var live) ? NavMap.FromCellFrame(live).Global : goal.Point.Global;
+        var reach = goal.Range - PilotDoorStopMetres;
+        var stop = route.ArcLength;
+        if (reach <= 0f || Vector2.Distance(route.PointAt(stop).Global, place) > reach)
+        {
+            return null;
+        }
+
+        while (stop - 0.1f > _steerProgress && Vector2.Distance(route.PointAt(stop - 0.1f).Global, place) <= reach)
+        {
+            stop -= 0.1f;
+        }
+
+        return stop - _steerProgress > PilotDoorStopMetres ? stop : null;
     }
 
     /// <summary>How far a dropped vertex's height may be off the slope between its kept neighbours before the pilot's line keeps it, in metres.</summary>
     public const float PilotHeightMetres = 0.5f;
 
     /// <summary>
-    /// The last vertex of the route the pilot plans to: the route's end, or outdoors the vertex <see cref="PredictDoorHandOverMetres"/> before a building's door or a door the
-    /// route crosses on plain land (<see cref="BareCrossing"/>): the ordinary steering's doorway rules take the approach and the doorway. -1 when even the next vertex lies within
-    /// that distance of the door: a plan to it would hand her over at a run inside the doorway rules' stretch, so there is nothing for the pilot to take.
+    /// How far along the route the pilot plans: to its end (positive infinity), or outdoors to the last vertex <see cref="PredictDoorHandOverMetres"/> before a building's door
+    /// or a door the route crosses on plain land (<see cref="BareCrossing"/>): the ordinary steering's doorway rules take the approach and the doorway. Negative when even the
+    /// next vertex lies within that distance of the door: there is nothing for the pilot to take.
+    ///
+    /// <para>With <see cref="NavRunnerOptions.PilotDoors"/> the doorways are the pilot's too, indoors and out: the line ends only at the stop before the next door that
+    /// is shut (<see cref="DoorStep.StopArc"/>; <paramref name="doorStep"/> is its index, else -1), where the plan brings her to rest and the door step Uses the door
+    /// (<see cref="StepDoors"/>). A door that stands open is run through.</para>
     /// </summary>
-    private int PilotCut(NavRoute route, int next)
+    private float PilotCut(NavRoute route, int next, out int doorStep)
     {
+        doorStep = -1;
         var last = route.Vertices.Count - 1;
-        if (!_pOutdoors)
+        if (Options.PilotDoors)
         {
-            return last;
+            if (Doors is not { } feed)
+            {
+                return float.PositiveInfinity;
+            }
+
+            for (var i = _doorIndex; i < _doorSteps.Count; i++)
+            {
+                var step = _doorSteps[i];
+                if (_steerProgress <= step.CrossArc + DoorClearMetres && feed.TryGet(step.Guid, out var door) && !door.Open)
+                {
+                    // The first point of the route from which the door is in reach, however the route bends between it and the doorway: she must stop for
+                    // the door once, and a stop there saves the turn in place a bend before the doorway would cost. A door whose reach is shorter than the
+                    // stand-off is stopped at nearer, as near as the route comes before the doorway's own clearance.
+                    doorStep = i;
+                    var at = NavMap.FromCellFrame(door.At).Global;
+                    var reach = PilotDoorReach(door) - PilotDoorStopMetres;
+                    var stop = MathF.Max(step.StopArc, 0f);
+                    while (stop - 0.1f > _steerProgress && Vector2.Distance(route.PointAt(stop - 0.1f).Global, at) <= reach)
+                    {
+                        stop -= 0.1f;
+                    }
+
+                    while (stop + 0.1f < step.CrossArc - DoorClearMetres && Vector2.Distance(route.PointAt(stop).Global, at) > reach)
+                    {
+                        stop += 0.1f;
+                    }
+
+                    return stop;
+                }
+            }
+
+            return float.PositiveInfinity;
         }
 
-        var door = BareCrossingAhead(route, _steerProgress);
-        for (var i = next; i <= last && route.ArcLengthAt(i) < door; i++)
+        if (!_pOutdoors)
+        {
+            return float.PositiveInfinity;
+        }
+
+        var doorArc = BareCrossingAhead(route, _steerProgress);
+        for (var i = next; i <= last && route.ArcLengthAt(i) < doorArc; i++)
         {
             if (i < _sDoor.Length && _sDoor[i])
             {
-                door = route.ArcLengthAt(i);
+                doorArc = route.ArcLengthAt(i);
                 break;
             }
         }
 
-        if (float.IsPositiveInfinity(door))
+        if (float.IsPositiveInfinity(doorArc))
         {
-            return last;
+            return float.PositiveInfinity;
         }
 
         var cut = last;
-        while (cut > next && door - route.ArcLengthAt(cut) < PredictDoorHandOverMetres)
+        while (cut > next && doorArc - route.ArcLengthAt(cut) < PredictDoorHandOverMetres)
         {
             cut--;
         }
 
-        return door - route.ArcLengthAt(cut) < PredictDoorHandOverMetres ? -1 : cut;
+        return doorArc - route.ArcLengthAt(cut) < PredictDoorHandOverMetres ? -1f : route.ArcLengthAt(cut);
     }
+
+    /// <summary>How near the stop before a shut door a plan must bring her to rest, in metres (<see cref="DoorStep.StopArc"/>).</summary>
+    public const float PilotDoorStopMetres = 0.3f;
+
+    /// <summary>
+    /// How far from a door's own place her centre may stand for the server to take her Use at once, in metres: the door's use radius
+    /// (<see cref="NavDoor.UseRadius"/>, else <see cref="NavRunnerOptions.DoorUseReachMetres"/>) and her own body's radius. ACE measures between the two bodies'
+    /// cylinders (<c>WorldObject_Use.cs</c> IsWithinUseRadiusOf: the distance between the centres less both radii), so this is inside its rule by the door's
+    /// radius. A Use from further off is not refused: the server walks her to the door first (<c>Player_Move.cs</c> CreateMoveToChain), as it did for every
+    /// door before the pilot had them.
+    /// </summary>
+    private float PilotDoorReach(in NavDoor door) => (door.UseRadius ?? Options.DoorUseReachMetres) + (Options.Pilot?.Live.Player.Radius ?? 0f);
+
+    /// <summary>
+    /// Whether she stands where the server takes a Use of the shut door <paramref name="guid"/> at once: within <see cref="PilotDoorReach"/> of the door's place,
+    /// on the storey of the doorway (the route's height where it crosses it: a door's own origin may lie off its floor).
+    /// </summary>
+    private bool PilotInDoorReach(in CellFrame position, uint guid)
+    {
+        if (Doors is not { } feed || !feed.TryGet(guid, out var door) || _route is not { } route)
+        {
+            return false;
+        }
+
+        var here = NavMap.FromCellFrame(position);
+        if (Vector2.Distance(here.Global, NavMap.FromCellFrame(door.At).Global) > PilotDoorReach(door))
+        {
+            return false;
+        }
+
+        foreach (var step in _doorSteps)
+        {
+            if (step.Guid == guid)
+            {
+                return MathF.Abs(here.Z - route.PointAt(step.CrossArc).Z) <= ArrivalHeightMetres;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the pilot is making or playing a plan that ends at its own stop before the shut door <paramref name="guid"/>: the door step waits for it.</summary>
+    private bool PilotHeadsFor(uint guid) => _pilotPlanDoor == guid && _pilotRoute is not null && ReferenceEquals(_pilotRoute, _route);
+
+    private uint _pilotPlanDoor;
+    private uint _pilotDoorStop;
+    private int _pilotGaveUpDoor = -1;
 
     /// <summary>Why the pilot leaves a route whose door is nearer than <see cref="PredictDoorHandOverMetres"/> to its next vertex (<see cref="PilotCut"/> answers -1).</summary>
     private const string PilotDoorTooNearWhy = "a door is within the doorway rules' stretch of the route's next vertex";

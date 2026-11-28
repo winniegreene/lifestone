@@ -114,7 +114,7 @@ public abstract class HouseLeg : StationLeg
 
             var seek = thing.Generated && guid == 0 ? new TravelPerson(thing.Name, thing.Wcid, () => LiveGuid(thing), range) : null;
             var request = guid != 0 && S.State.Objects.TryGet(guid, out var live) && live.Position is { } at
-                ? new TravelRequest(Destination(thing.Name, at.CellId, at.Origin), purpose, guid, range)
+                ? new TravelRequest(Destination(thing.Name, at.CellId, at.Origin), purpose, guid, range, UseReach: purpose == TravelPurpose.Cell ? reach : 0)
                 : new TravelRequest(Destination(thing.Name, thing.Cell, thing.Point), purpose, Range: range, Person: seek);
             Log(string.Create(CultureInfo.InvariantCulture, $"walking: purpose={purpose.ToString().ToLowerInvariant()} ({Prefix}: to {thing.Name} 0x{(guid == 0 ? thing.Guid : guid):X8} in 0x{thing.Cell:X8}, walk {walk + 1})"));
             foreach (var h in TravelTo(request, thing.Name, optional: true)) { yield return h; }

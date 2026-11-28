@@ -40,8 +40,12 @@ public sealed partial class FightScenarioTests
         Assert.Contains(" openers=sent:1,landed:1,resisted:0,skipped:0 ", scenario.VerdictFields(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// No ground forbids a debuff (docs/autopilot-rules.md, "Debuffs by their score"): a Tusker Guard, whose profile names no opener, gets Fire Vulnerability Other when the picker's score puts it ahead of the bolt, as a Slave does.
+    /// The rule before it gave a Guard bolts only by hand.
+    /// </summary>
     [Fact]
-    public void A_Tusker_Guard_gets_bolts_only()
+    public void A_Tusker_Guard_with_no_opener_named_gets_the_vulnerability_when_its_score_wins()
     {
         var r = new Rig(openers: true);
         var guard = r.Add(TuskerGuid, TuskerGuard, FloorCell, 30, "Tusker Guard");
@@ -50,11 +54,9 @@ public sealed partial class FightScenarioTests
         Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
 
         Assert.True(guard.Dead);
-        Assert.All(r.CastSpells, id => Assert.DoesNotContain(id, OpenerIds));
-        Assert.Equal(2, r.CastSpells.Count);
-        Assert.Equal((0, 0, 0, 0), (scenario.OpenersSent, scenario.OpenersLanded, scenario.OpenersResisted, scenario.OpenersSkipped));
-        Assert.Equal(0, LinesWith(r, "opener: "));
-        Assert.Contains(" openers=sent:0,landed:0,resisted:0,skipped:0 ", scenario.VerdictFields(), StringComparison.Ordinal);
+        Assert.Single(r.CastSpells, id => OpenerIds.Contains(id));
+        Assert.Equal((1, 1, 0, 0), (scenario.OpenersSent, scenario.OpenersLanded, scenario.OpenersResisted, scenario.OpenersSkipped));
+        Assert.Equal(1, LinesWith(r, " on Tusker Guard 0x80001001: landed"));
     }
 
     [Fact]

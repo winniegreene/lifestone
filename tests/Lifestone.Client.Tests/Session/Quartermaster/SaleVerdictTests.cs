@@ -42,6 +42,9 @@ public sealed class SaleVerdictTests
 
         public HashSet<uint> Leather { get; } = [];
 
+        /// <summary>The pieces the armour rule saves for a set, by guid, with why.</summary>
+        public Dictionary<uint, string> ArmourSaved { get; } = [];
+
         /// <summary>The standing keeps' reasons by weenie class, as <see cref="OrderKeeps.ReasonOf"/> answers them.</summary>
         public Dictionary<uint, string> Keeps { get; } = [];
 
@@ -73,6 +76,7 @@ public sealed class SaleVerdictTests
             Packs = Packs,
             LeatherKeeps = Leather.Contains,
             DrinkSurplus = Surplus.Contains,
+            ArmourSetSaves = g => ArmourSaved.GetValueOrDefault(g),
             OrderKept = w => Keeps.GetValueOrDefault(w),
             OrderPinned = Pins.Contains,
             Component = (_, o) => FociComponents.Judge(o.Weenie.WeenieClassId, o.ItemType, AllFoci, new Dictionary<uint, int> { [LeadScarab] = 1 }, Den.Supplies.StockOf(o.Weenie.WeenieClassId) is not null),
@@ -124,6 +128,7 @@ public sealed class SaleVerdictTests
         new("scrolls-kept", PackAction.Keep, SaleStep.KeptAside, t => { t.Scrolls[5] = "her book can use it"; return Item(5, 9005, "Scroll of Infernae", Writable, 2000); }, Detail: "her book can use it"),
         new("gear-review", PackAction.Keep, SaleStep.KeptAside, t => { t.Packs.WearReview.Add(6); return Item(6, 9006, "Covenant Sollerets", Armor, 9000); }, Detail: "the wear pick keeps it for the next visit's review (pack rule gear-review)"),
         new("kept-aside-noted", PackAction.Keep, SaleStep.KeptAside, t => { t.Memory.KeptAside.Add(7); return Item(7, 9007, "Odd Find", Misc, 300); }, Detail: "noted by the loot step"),
+        new("armour-set-saved", PackAction.Keep, SaleStep.KeptAside, t => { t.ArmourSaved[61] = "saved for a full set"; return Item(61, 9061, "Cantrip Girth", Armor, 900); }, Detail: "saved for a full set"),
         new("mana-stones", PackAction.Keep, SaleStep.StoneKept, t => { t.StonesKept.Add(8); return Item(8, 2436, "Greater Mana Stone", Stone, 5000); }),
         new("gear-rotation", PackAction.Keep, SaleStep.Rotation, t => { t.Packs.Rotation.Add(9); return Item(9, 9009, "Old Helm", Armor, 800); }),
         new("gear-leather-set", PackAction.Keep, SaleStep.Leather, t => { t.Leather.Add(115); return Item(10, 115, "Leather Boots", Clothing, 1100); }),
@@ -410,5 +415,27 @@ public sealed class SaleVerdictTests
         Assert.True(SaleVerdict.SoldFromSidePack(Item(102, 49422, "Acid Spectre Essence (80)", Misc, 5000)));
         Assert.False(SaleVerdict.SoldFromSidePack(Item(103, 2394, "Black Garnet", Gem, 373)));
         Assert.False(SaleVerdict.SoldFromSidePack(Item(104, 9104, "Old Helm", Armor, 800)));
+    }
+
+    [Theory]
+    [InlineData("unread", "quest-item", PackAction.Keep, "quest material: the quest lubziklan-stolen-goods uses it (which quests she may still run is not read yet, so every quest file's are kept)")]
+    [InlineData("may still run", "quest-item", PackAction.Keep, "quest material: the quest lubziklan-stolen-goods, which she may still run, uses it")]
+    [InlineData("done for good", "value-zero-drop", PackAction.Drop, "value 0")]
+    public void A_quests_pick_up_item_of_no_value_is_kept_while_its_errand_can_use_it_and_dropped_at_home_after(string quests, string rule, PackAction action, string detail)
+    {
+        var state = new GameState();
+        var holds = QuestUseHolds.For(state);
+        var errand = Lifestone.Client.Session.Quests.QuestCatalog.All.Single(q => q.Key == "lubziklan-stolen-goods");
+        if (quests != "unread")
+        {
+            holds.Publish(Lifestone.Client.Session.Quests.QuestMaterials.Of(quests == "may still run" ? [errand] : []));
+        }
+
+        var trip = new Trip();
+        var pan = Item(40, 30543, "Cove Apple Baking Pan", Misc, 0); // the errand's pick-up and give item; ACE gives it no Value
+        var answer = SaleVerdict.Of(pan.Guid, pan, false, trip.Book with { QuestItems = holds.Over(ResupplyRun.QuestItemWcids) });
+
+        Assert.DoesNotContain(30543u, ResupplyRun.QuestItemWcids); // no hunt-until, expected or done item of a quest file: the materials alone keep it
+        Assert.Equal((rule, action, detail), (answer.Rule, answer.Action, answer.Detail));
     }
 }

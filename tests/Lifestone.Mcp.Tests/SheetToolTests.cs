@@ -63,7 +63,24 @@ public sealed class SheetToolTests : IDisposable
         Assert.Null((await call).Refusal);
     }
 
+    [Fact]
+    public async Task The_examine_sections_guid_and_appraise_reach_the_order_as_given()
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var call = Call(new JsonObject { ["section"] = "examine", ["guid"] = "0x80001234", ["appraise"] = true });
+
+        var (args, id) = await TakeOrder(cancel.Token);
+        Assert.Equal(["section", "guid", "appraise"], args.Select(p => p.Key));
+        Assert.Equal("0x80001234", args["guid"]!.GetValue<string>());
+        Assert.True(args["appraise"]!.GetValue<bool>());
+
+        await Answer(id, "examine", """{"section":"examine","guid":"0x80001234","appraised":true,"lines":[]}""", cancel.Token);
+        Assert.Null((await call).Refusal);
+    }
+
     [Theory]
+    [InlineData("""{"section":"armour","guid":"0x80001234"}""")]
+    [InlineData("""{"section":"doll","appraise":true}""")]
     [InlineData("""{"section":"chat","since":-1}""")]
     [InlineData("""{"section":"chat","since":"12"}""")]
     [InlineData("""{"section":"chat","since":1.5}""")]

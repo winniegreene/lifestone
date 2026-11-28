@@ -105,6 +105,13 @@ public sealed partial class PlayerMovementController
     }
 
     private const int MaxPendingEchoes = 32;
+
+    /// <summary>
+    /// How many holds (<see cref="MovementOptions.EchoDelaySteps"/>) a report waits for its echo before it is forgotten. An echo in time arrives within one
+    /// hold; one that comes this much later is not counted as this report's answer (standing in a fight, the server's own position messages name the place
+    /// of a report made long before). Lifestone's own, not retail.
+    /// </summary>
+    private const int EchoExpiryHolds = 6;
     private const float EchoSameMetres = 0.001f;
     private readonly List<PendingEcho> _echoes = [];
 
@@ -191,6 +198,10 @@ public sealed partial class PlayerMovementController
                 ConstrainToServer(pending.Reported);
                 _echoes.RemoveAt(i);
             }
+            else if (!pending.Arrived && PhysicsSteps - pending.Sent > (long)EchoExpiryHolds * Options.EchoDelaySteps)
+            {
+                _echoes.RemoveAt(i); // unanswered for too long: forgotten, so a later message from that place counts as unmatched, not as its late echo
+            }
             else
             {
                 i++;
@@ -203,6 +214,11 @@ public sealed partial class PlayerMovementController
         _echoes.Clear();
         foreach (var pending in source._echoes)
         {
+            if (PredictsEchoes && !pending.Arrived && pending.Due <= source.PhysicsSteps)
+            {
+                continue; // its step has passed without its echo: it can no longer arrive in time, and a late one constrains the live player at a step no plan knows
+            }
+
             _echoes.Add(PredictsEchoes ? pending with { Arrived = true } : pending);
         }
     }

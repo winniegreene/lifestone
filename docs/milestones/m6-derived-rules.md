@@ -73,6 +73,13 @@ Live 2026-11-14 10:59:18 UTC (`cache/m6/14/live/holdtrial1`): on the Holding's i
   `TODO(m6-fight-lines-damage-types)`) and her live resistance to it. The travel legs read it in place of the
   destination's line; a derived fight takes the larger of the place's and theirs (a place with no facts keeps its own,
   the den's D91 0 among them).
+  - **Only the ones that turned on her** (`HostileReach.TurnedOnHer`): a creature counts once its motion has named her (a
+    chase, a turn to face her, a swing stuck to her), and stays counted for the leg. A kind heard attacking with none seen
+    turned keeps its nearest. A sleeping creature of an attacker's name is not counted: try 5 r2 (14:12:30 UTC) priced
+    four Tusker Worshippers for the one awake.
+  - **A spell's margin is its plain top** (`AttackTimings.SpellMargin`): the critical's add at ACE's 5% is in the spell's
+    mean, not the one-hit margin. The same read priced a critical Shock Wave V under its own Bludgeoning Vulnerability at
+    178.5 of her 233 health as a certain hit; fight-sim matchup 22516 has its spells landing 46 to 51% of the time.
 - **Unknown attackers**: the general fallback, 50% (`FightLines.GeneralFallbackPercent`, the autopilot's old default), named.
 - **The measured floor**: the hits this fight or fight-back has seen over the seconds she needs to leave plus the largest
   (`FightLines.MeasuredPercent`); the travel legs' fight-backs feed it (`AttackWatch.Measured`).
@@ -155,6 +162,8 @@ base War Magic 290 with 287, and her spend gave War Magic its 13.4% share, so th
   share: after the floors, before every share, the caps standing and the rest of the allocation spent as before. Priced in
   experience and in hours at her measured rate (the run's experience over its seconds), beside the hours at the skill's own
   running share. Out of reach: logged with the numbers, nothing changes.
+- **The keep** (`CasterKeep`): the spend's target is never sell loot for sharing an element with the caster she wields, because
+  it replaces that caster. One caster an element still sells it when another kept caster, not hers, claims its element.
 - **The swap**: the pick wields it at the next home visit, in peace mode. A wield that does not land (the server's answer, the
   caster in the hands) is `caster-wield-failed`, and the caster is held back for the run (`CasterHeldBack`): the pick, the rearm
   and the spend pass it over by name.

@@ -782,14 +782,14 @@ public static class JourneyStations
                 return false;
             }
 
-            return trip is JourneyPlans.TripForced or JourneyPlans.TripErrandRoom or JourneyPlans.TripTopUp
+            return trip is JourneyPlans.TripForced or JourneyPlans.TripErrandRoom or JourneyPlans.TripErrandStock or JourneyPlans.TripTopUp
                 ? true
-                : throw new ArgumentException($"journey: the logistics station '{spec.Name}' has trip={trip}: the trip is {JourneyPlans.TripForced}, {JourneyPlans.TripErrandRoom}, {JourneyPlans.TripTopUp} or {TripByCounters}");
+                : throw new ArgumentException($"journey: the logistics station '{spec.Name}' has trip={trip}: the trip is {JourneyPlans.TripForced}, {JourneyPlans.TripErrandRoom}, {JourneyPlans.TripErrandStock}, {JourneyPlans.TripTopUp} or {TripByCounters}");
         }
 
-        /// <summary>M6 14 sell first: the forced trip's trigger name (<c>trigger=errand-room</c>; M6 sprint <c>m6-session-top-up</c>: <c>trigger=session-top-up</c>), or null for <c>trigger=forced</c>.</summary>
+        /// <summary>The forced trip's trigger name (<c>trigger=errand-room</c>, <c>trigger=errand-stock</c>, <c>trigger=session-top-up</c>), or null for <c>trigger=forced</c>.</summary>
         private static string? TripTrigger(StationSpec spec) =>
-            spec.Arguments.TryGetValue(JourneyPlans.TripArgument, out var trip) && trip is JourneyPlans.TripErrandRoom or JourneyPlans.TripTopUp ? trip : null;
+            spec.Arguments.TryGetValue(JourneyPlans.TripArgument, out var trip) && trip is JourneyPlans.TripErrandRoom or JourneyPlans.TripErrandStock or JourneyPlans.TripTopUp ? trip : null;
 
         private string KitAccount(ILogSink? log)
         {

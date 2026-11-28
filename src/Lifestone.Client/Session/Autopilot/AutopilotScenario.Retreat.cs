@@ -16,9 +16,9 @@ namespace Lifestone.Client.Session.Autopilot;
 /// (<c>f23-guard-nothing-paid</c>'s answer). Its inputs are what the run already reads: the health share, the <see cref="HostileWatch"/>'s incoming rate, the guard's payable heal a second (<see cref="AutopilotVitalsGuard.AssessHeal"/>),
 /// nothing payable, the guard's emergency set aside, and the ground's line (<see cref="RetreatLineFor"/>: the profile's <c>fight.retreat_health_percent</c>, 0 = never; without it the derived <see cref="HealthFloorPercent"/>, named).
 /// A retreat is the way home (the Travel state, <see cref="AutopilotTravelRule.Home"/>: Lifestone Recall or the way home by portals; the keeper is not run before it), then the keeper's pass at home, then the known state, which goes
-/// back out. The second retreat from one ground in one cycle stops <c>retreat:again:&lt;ground&gt;</c> (<c>TODO(m6-retreat-rung-drop)</c>: the ladder's step back to the rung below, placed item 10).</item>
+/// back out. The second retreat from one ground in one cycle (<c>retreat:again:&lt;ground&gt;</c>) goes home the same way and sets the ground aside for one buff cycle, so the ladder picks another ground; the run goes on.</item>
 /// <item><b>The way out</b> (M6 7 BE, <see cref="ManaWayOut"/>). On the ladder, with Lifestone Recall ready, attackers on her and the mana at the line (the recall's need plus one Drain Health Other I), she leaves by the same stop and the same way home,
-/// named apart (<c>retreat: mana:</c>, the cycle's <c>why=retreat-mana</c>), whatever the ground's health line says: the Lodge's is 0. A retreat for mana counts in <c>retreats=</c> and never toward <c>retreat:again</c>: it is the rule working, not a rung too hard.</item>
+/// named apart (<c>retreat: mana:</c>, the cycle's <c>why=retreat-mana</c>), whatever the ground's health line says: the Lodge's is 0. A retreat for mana counts in <c>retreats=</c> and never toward <c>retreat:again</c>: it is the rule working, not a ground too hard.</item>
 /// <item><b>The vitae.</b> One <see cref="VitaeLedger"/> a run: its <see cref="VitaeLedger.Fields"/> close the cycle and done lines.</item>
 /// <item><b>The worn set.</b> One <see cref="WornMemory"/> a run (the snapshot while alive, the checkpoint's seed and entries, the audit's restorer, the death station through <see cref="JourneyFacts.Worn"/> into
 /// <see cref="DeathOptions.Worn"/>): two runs in one process never share one (B2's "Collection was modified" race in <see cref="WornRestorer"/>'s plan).</item>
@@ -26,10 +26,10 @@ namespace Lifestone.Client.Session.Autopilot;
 /// </summary>
 public sealed partial class AutopilotScenario
 {
-    /// <summary>The prefix of the stop after the second retreat from one ground in one cycle (<c>retreat:again:&lt;ground&gt;</c>).</summary>
+    /// <summary>The prefix that names the second retreat from one ground in one cycle (<c>retreat:again:&lt;ground&gt;</c>), the ground's set-aside and a quest's failure at the same bound.</summary>
     public const string RetreatAgainPrefix = "retreat:again:";
 
-    /// <summary>The retreats from one ground in one cycle at which the run stops (Lifestone's own: one retreat is a bad pull; a second on the same rung says the rung is too hard for the mage today).</summary>
+    /// <summary>The retreats from one ground in one cycle at which the ground is set aside (Lifestone's own: one retreat is a bad pull; a second on the same ground says the ground is too hard for the mage today).</summary>
     public const int RetreatsPerGroundCycle = 2;
 
     /// <summary>The cycle line's <c>why=</c> name of a retreat.</summary>
@@ -445,8 +445,8 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// Takes the retreat: counted (<c>retreats=</c>), the rule reset, then the way home (<see cref="HomeSpec"/>) with no keeper's pass first; the second retreat from this ground in this cycle stops <c>retreat:again:&lt;ground&gt;</c>. M6 7 BE: a retreat for mana is counted the same, and never
-    /// toward that stop (<paramref name="forMana"/>): the fight went as it should and the run goes on.
+    /// Takes the retreat: counted (<c>retreats=</c>), the rule reset, then the way home (<see cref="HomeSpec"/>) with no keeper's pass first; the second retreat from this ground in this cycle also sets the ground aside
+    /// (<see cref="RetreatAgainSetsGroundAside"/>). M6 7 BE: a retreat for mana is counted the same, and never toward that bound (<paramref name="forMana"/>): the fight went as it should.
     /// </summary>
     private ScenarioStatus TakeRetreat(string why, bool forMana = false)
     {
@@ -467,15 +467,36 @@ public sealed partial class AutopilotScenario
         }
 
         _retreatsHere++;
+        _retreating = true;
         if (_retreatsHere >= RetreatsPerGroundCycle)
         {
-            _log.Error(LogCategory, string.Create(CultureInfo.InvariantCulture, $"retreat: the retreat {_retreatsHere} from {_ground.Key} in cycle {_cycle} ({why}): the run stops; the ladder's step back to the rung below is not built (TODO(m6-retreat-rung-drop), item 10)"));
-            return Stop(RetreatAgainPrefix + _ground.Key, ok: false, string.Create(CultureInfo.InvariantCulture, $"the second retreat from {_ground.Key} in cycle {_cycle} ({why}); TODO(m6-retreat-rung-drop)"));
+            RetreatAgainSetsGroundAside(why);
+            return BeginRun(AutopilotState.Travel, HomeSpec(), "retreat: " + why);
         }
 
-        _retreating = true;
         _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"retreat: taken from {_ground.Key} in the {StateName(_state)} state, cycle {_cycle} (retreat {_retreatsHere} of {RetreatsPerGroundCycle - 1} this cycle on this ground; {why}): the way home, the keeper's pass at home, then out again"));
         return BeginRun(AutopilotState.Travel, HomeSpec(), "retreat: " + why);
+    }
+
+    /// <summary>
+    /// The <see cref="RetreatsPerGroundCycle"/>th retreat from the ground in one cycle (<c>retreat:again:&lt;ground&gt;</c>): she still goes home as for any retreat, and the ground is set aside for one buff cycle
+    /// (<see cref="SetAsides.CycleSeconds"/>) the way a retreating trip out sets it aside (<see cref="RetreatSetsGroundAside"/>), so the next way out holds it and the ladder picks another ground. No recovery is spent and the run
+    /// goes on; once the cycle has passed the ground is weighed again by its own rules (<see cref="StationAsideWatch"/>). A ground whose profile records no approach is held the same way (<see cref="ApproachCrossing.SetAside"/>).
+    /// With no other ground in reach she hunts the one the ladder gives her.
+    /// </summary>
+    private void RetreatAgainSetsGroundAside(string why)
+    {
+        var ground = _ground.Key;
+        var c = CultureInfo.InvariantCulture;
+        var giveUp = string.Create(c, $"{RetreatAgainPrefix}{ground}: the retreat {_retreatsHere} from {ground} in cycle {_cycle} ({why})");
+        _context.Facts.SetAsideAfterRetreat(ground, giveUp, _options.RungHoldsReportOnly);
+        if (_context.Facts.ApproachAbandonedOf(ground) is null)
+        {
+            _log.Error(LogCategory, $"retreat: TODO(m6-retreat-sets-ground-aside): the run's facts do not read {ground} as set aside after the act: she goes home, and the next way out reads the ground as before: {giveUp}");
+            return;
+        }
+
+        _log.Warn(LogCategory, string.Create(c, $"retreat: again: taken from {ground} in the {StateName(_state)} state, cycle {_cycle} (retreat {_retreatsHere} this cycle on this ground; {why}): the way home, then {ground} is set aside for one buff cycle ({SetAsides.CycleSeconds / 60:0} min) and weighed again after it; the next way out holds it and the ladder picks another ground; no recovery is spent and the run goes on (recoveries used {_watchdogs.Recoveries} of {_watchdogs.MaxRecoveries})"));
     }
 
     /// <summary>The way home of a retreat ended: the keeper's pass at home (the heal in place's needs), then the known state.</summary>

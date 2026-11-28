@@ -594,7 +594,9 @@ counts the steps. `GhostPilotDatTests` pins it: frames of 12 to 22 ms, every ste
   and constrains to it `EchoDelaySteps` physics steps after the report, once the echo of that position has arrived; one that arrives later
   constrains at once (`MovementStats.EchoesHeld`, `EchoesLate`, `EchoesUnmatched`, `EchoStepsMax`). The step the leash is reset on is then
   known before it is taken. The hold is never shorter than the echo's own delay, so the leash is never looser than retail's on the same
-  network. `GhostPilotLiveDatTests` pins it.
+  network. `GhostPilotLiveDatTests` pins it. A report unanswered for six holds is forgotten: a later message from that place counts as
+  unmatched, not as its late echo, and a ghost never takes a report whose step has passed as still to arrive. A `run ended` line prints
+  the counts of its own run (`NavRunner.PilotFields`), for any runner whose body is the player's controller.
 
 **Keys** (`HandleCommand`, `SetHoldRun`, `SetHoldSidestep`, `ToggleAutoRun`; `CommandInterpreter::HandleKeyboardCommand`,
 11.4186 0x006B3690, 11.6096 0x006B45D0):

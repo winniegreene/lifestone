@@ -304,7 +304,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     /// <summary>The ground this scenario was built on (the steer desk's reports and live picture read it).</summary>
     public HuntingGround Ground => _ground;
 
-    private readonly IReadOnlyDictionary<uint, IReadOnlyList<string>> _floorOnly; // M5 7 P7s (D148): the carried lines whose floor drops spells, with the spells
+    private IReadOnlyDictionary<uint, IReadOnlyList<string>> _floorOnly; // M5 7 P7s (D148): the carried lines whose floor drops spells, with the spells
+    private int _floorFoci = AccountFormula.StarterFoci; // the foci _floorOnly was planned on (AccountFormula.FociHeld's bits)
+    private readonly List<uint> _fociScratch = [];
     private ulong _floorAnnounced; // M5 7 P7s (D148): the floor-only lines at their floor that were last said in chat
     private readonly List<string> _lines = [];
     private readonly AutopilotTally _total = new();
@@ -387,7 +389,6 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ActionHandle? _pending;
     private FightStopReason? _fightStop;
     private string? _stopAsked;
-    private string? _countersStop;
     private int _keptPotionAsideCycle = -1;
 
     /// <summary>
@@ -525,7 +526,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         var formulaAccount = JourneyStations.IsHostFactory(factory) ? JourneyStations.AccountNameFor(factory, context.Log) : context.Account; // M6 1 w, 1-R9: the name the server hashes (the host's login name; null, with a warning, when the host gave none: the foci rule), not the account key h1 passed; a scripted factory (a test's) keeps the context's
         context.Facts.FormulaAccount = formulaAccount; // M6, the recall's components: every way-home decision of the run judges Lifestone Recall's components on this account's formula (RecallReadiness)
         _options = _options with { Buff = (_options.Buff ?? new BuffOptions()) with { AccountName = formulaAccount, ComponentNeeds = ComponentNeeds.Shared } }; // M6 7 AT: the passes name a short component to the counters; M6 1 h1 (TODO(m6-account-formula-callers)): the account's name reaches the autopilot's buff cycle and vitals guard through the buff options
-        _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, school => !CharacterPolicy.For(context.Character).StarterFoci || school is DatReaderWriter.Enums.MagicSchool.WarMagic or DatReaderWriter.Enums.MagicSchool.LifeMagic); // M6 1 h1: the climber holds the starter foci of War and Life only (StartupAudit.AssumedFoci); any other character holds the foci its kit lists. M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run
+        _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, FloorFociRule(context.Character, AccountFormula.StarterFoci)); // planned on her starter foci until the pack is read (ReplanFloors). M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run
         _counters = Quartermaster.TripDesk.Stated(_ground, _floorOnly.Keys); // M6 16 E5d: the job's statement; the session's trip desk adopts it at the first step (AutopilotScenario.Trips.cs)
         _checkpoints = checkpoints;
         _host = host;
@@ -856,6 +857,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         TrophyPickupWatch(session); // M6 audit: a tusk's first moment in the pack starts its quest's timer (AutopilotScenario.TrophyPickups.cs)
         VillaWatch(session); // M6 villa: the session's one HouseQuery while the status is unread, and the run's money at its start
         DiscardWatch(session); // the town trip's discard drops, for the owner's discard list and the HUD's story (AutopilotScenario.Storage.cs)
+        ArmourWatch(session);
         FinishWatch(session);
         BuffBotCoverSync(session); // M6 item 14 S3: the plans read what the bot covers
         if (BodyApartStep(session) is { } apart)
@@ -999,7 +1001,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _deathAnsweredCut = false; // M6 7 U: the known state is where a cut after the death's answer was going
         (_retreating, _suppliesLeave) = (false, false); // M6 6 F2: the known state decides afresh
         _taskFightBack = false; // M6 6 FXM1 (6-M11): a task's fight-back that ended by a retreat, a death, a trip or a station failure is over too
-        _urgentRecall = false;
+        (_urgentRecall, _urgentNoLull) = (false, false);
         _lastResortKey = null; // M6 8 N: the known state is where a failed errand's recovery ends; the last resort is not armed past it
         _lastResortForLeave = false;
         KeeperForget(); // M6 7 BD: the known state decides afresh
@@ -1050,6 +1052,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return decided; // M5 7: the start-up audit's fix (the corpse, the bind, the trip), its stop, or its wait for the pack to read
         }
 
+        if (PackOrderStep(session) is { } sorting)
+        {
+            return sorting;
+        }
+
         if (_deathPending)
         {
             return ResumeDeath(); // a death station that was cut: the corpse is still to be recovered, wherever the mage stands (4-R2)
@@ -1083,6 +1090,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         {
             case AutopilotPlace.Home:
                 _recalledHome = false;
+                HomeJobCheckAfter(null); // the cycle's check and the orders started nothing the trip's end named
                 if (RebindOwed() is { } rebind)
                 {
                     return rebind; // M6 item 14: a respawn proved the bind wrong: bound again before anything else
@@ -1218,6 +1226,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         KeeperForget(); // M6 7 BD: a run that begins owes nothing to a fight-back before it
+        if (state == AutopilotState.Buff)
+        {
+            CutOverAtBuffCycle(); // the owner, 2026-11-27: her buff cycle is the moment the cut-over is judged
+        }
+        else
+        {
+            HomeJobCheckAfter($"{state} ({why})"); // a pass at home runs before the job the trip's end named (PassBeforeErrand)
+        }
+
+        PublishQuestKeeps();
+        CarryCorpseRates();
         if (state != AutopilotState.Buff)
         {
             _botFallbackPass = 0; // a run of another state began: the pass after a failed stop was cut or left, and its check after is owed to no later pass
@@ -1234,6 +1253,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         (_urgentRecall, _urgentAsked) = (_urgentAsked, false);
+        (_urgentNoLull, _urgentNoLullAsked) = (_urgentRecall && _urgentNoLullAsked, false);
         if (state == AutopilotState.Fight)
         {
             _fightPassSeen = 0; // M5 7 F29: a new fight counts its line passes from 0
@@ -1289,8 +1309,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             if (!resume)
             {
                 _tripStartedAt = _clock; // D126 (a): the trip's length is measured
-                _tripForced = spec.Arguments.TryGetValue(JourneyPlans.TripArgument, out var trip) && trip is JourneyPlans.TripForced or JourneyPlans.TripErrandRoom or JourneyPlans.TripTopUp; // M6 14 sell first: the errand's sale is forced too; M6 sprint (m6-session-top-up): and the session's first audit's top-up
+                _tripForced = spec.Arguments.TryGetValue(JourneyPlans.TripArgument, out var trip) && trip is JourneyPlans.TripForced or JourneyPlans.TripErrandRoom or JourneyPlans.TripErrandStock or JourneyPlans.TripTopUp; // M6 14 sell first: the errand's sale is forced too; M6 sprint (m6-session-top-up): and the session's first audit's top-up
                 _tripCutWork = false;
+            }
+
+            if (spec.Kind == StationKinds.Logistics)
+            {
+                StateErrandStock(); // the trip's burden budget buys to the need of the errand that comes next (AutopilotScenario.ErrandStock.cs)
             }
         }
 
@@ -1995,6 +2020,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                     }
 
                     audit.EndWait();
+                    ReplanFloors(state);
                     NoteFloors(); // M5 7 P7s (D148): a carried line already at its floor is said once, and the run goes on
                     // M6 sprint (m6-drinks-ditched): check before the kit's verdict: the stamina dance read live on this session's state (run 8, 2026-11-20 18:34:30 UTC: a new session's audit called a trip for "Mana Potion 0<2" while the dance covered her)
                     _log.Info(LogCategory, StartupAudit.Line("drinks", (kit.DrinksDitched ? "ditched: " : "kept: ") + kit.DrinksWhy, kit.DrinksDitched
@@ -2021,10 +2047,26 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
                     if (kit.FociMissing.Count > 0)
                     {
-                        // M6 item 0 F2 (belt's finding): the casts assume the starter foci (the foci formula); without one ACE casts the account's full formula under stock lines planned for the foci. A stop by name, never a silent guess.
+                        // docs/autopilot-rules.md, "A lost focus is replaced": without a school's focus ACE casts it on the account's full formula (Player.HasFoci, Player_Spells.cs:458-488 @95ef426d). She goes home at once and
+                        // the trip's foci step buys it back (AutopilotScenario.Foci.cs); set aside, she plays on the full formula, which the stock lines, floors and war picks read from the pack as held (AccountFormula, ReplanFloors).
                         audit.Kit = "gap";
-                        _log.Error(LogCategory, StartupAudit.Line("kit", $"the foci the casts assume are not in the pack: {string.Join(',', kit.FociMissing)} (ACE casts that school on the account's full formula without them; TODO(m6-account-formula-plan)){missing}", "stop: m6-foci-missing"));
-                        return AuditStop("m6-foci-missing", $"the pack lacks the foci the casts assume ({string.Join(',', kit.FociMissing)}): the formula under the stock lines would change (TODO(m6-account-formula-plan))");
+                        var lost = StarterFociLost(state);
+                        var found = $"starter foci not in the pack: {string.Join(',', kit.FociMissing)}: ACE casts that school on the account's full formula without them, and the stock lines, floors and war picks follow it (AccountFormula){missing}";
+                        if (lost.Count > 0 && !AsideNow(FocusReplaceKey) && !audit.TripTried && audit.Attacker is null)
+                        {
+                            _log.Warn(LogCategory, StartupAudit.Line("kit", found, $"a trip to {_ground.Home.Town} first to replace it (forced: the purse is read after the trip's sale) (foci-missing)"));
+                            FocusTripCalled(lost, "audit");
+                            audit.TripTried = true;
+                            audit.Kit = "trip";
+                            Notice(audit, $"a starter focus is lost ({FociWords(lost)}): a trip to {_ground.Home.Town} first to replace it");
+                            audit.Note($"made a trip to {_ground.Home.Town} to replace a lost focus");
+                            return BeginRun(AutopilotState.Trip, TripSpec(forced: true), "audit: a starter focus is lost (" + FociWords(lost) + ")");
+                        }
+
+                        _log.Warn(LogCategory, StartupAudit.Line("kit", found, AsideNow(FocusReplaceKey)
+                            ? "none: no stop: the replacement is set aside (" + AsideText(FocusReplaceKey) + "): she plays on the full formula (foci-missing)"
+                            : audit.Attacker is not null ? "deferred: a hostile is on it: the fight's counted check calls the trip, by the urgent recall when it is payable (foci-missing)"
+                            : "none: no stop: the audit's trip was made and the trip's end judged it (foci-missing)"));
                     }
 
                     if (kit.FloorNote is { } floorNote)
@@ -2526,7 +2568,21 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         else if (_keeperBack is not null)
         {
             KeeperFightBuffs(session); // M6 14 gate lapse: the fight-back's fight keeps the buff lines as every fight does; it is never stopped for them
-            return; // M6 7 BD: a keeper's fight-back reads no other trigger: the state it stands in for comes next
+            if (!KeeperFightTripOut(session, out var owed))
+            {
+                return; // a keeper's fight-back reads no other trigger: the state it stands in for comes next
+            }
+
+            _tripCadence = false;
+            reason = FightStopReason.LogisticsTrip; // the urgent recall, then the trip from home (KeeperFightTripOut)
+            if (owed is { } verdict)
+            {
+                CallTrip(session, verdict);
+            }
+            else
+            {
+                CallTrip(session, KeeperTripTag, "the fight-back stood in for a trip and no lull came");
+            }
         }
         else if (LadderTrialOver(session))
         {
@@ -2579,13 +2635,20 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
             if (verdict.Kind != LogisticsKind.Unread)
             {
+                ReplanFloors(session.State);
                 NoteFloors(); // M5 7 P7s (D148)
                 NoteHeldBack();
                 NoteWaits(session); // M6 14 T: a scroll or a sale that waits for coin is named once
                 NoteUnderStop();
+                NoteSkipShort(); // docs/session.md section 194.1 (m6-burn-skip)
             }
 
-            if ((verdict.IsStop || verdict.IsUnderStop) && _rung is not null && !verdict.Carried && _counters.FirstCarriedShort() < 0 && !_tripLoop.Holding(_tally.Kills + kills))
+            if (verdict.Kind != LogisticsKind.Unread && FocusTripDue(session))
+            {
+                _tripCadence = true; // forced: the station's own counters call no trip for a focus the purse may not pay before the sale
+                reason = FightStopReason.LogisticsTrip;
+            }
+            else if ((verdict.IsStop || verdict.IsUnderStop) && _rung is not null && !verdict.Carried && _counters.FirstCarriedShort() < 0 && !_tripLoop.Holding(_tally.Kills + kills))
             {
                 // M6 7 lead (the rehearsal's stop at level 7, 2 Iron Scarabs): a line a home vendor sells under its stop line is what a trip restocks, as the station has read it since M5 7's audit; the run stops only when the trip cannot help.
                 _log.Info(LogCategory, $"autopilot fight: the counters say stop, and the line is sold at home: a trip restocks it: {verdict.Reason}");
@@ -2596,13 +2659,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                     CallTrip(session, verdict); // M6 16 E5d: the verdict the trip carries
                 }
             }
-            else if (verdict.IsStop)
-            {
-                _countersStop = JourneyVerdict.Token(verdict.Trigger);
-                _log.Warn(LogCategory, $"autopilot fight: the counters say stop: {verdict.Reason}");
-                reason = FightStopReason.LogisticsStop;
-            }
-            else if (verdict.IsTrip && TripHeldBy(session, verdict, kills, inFight: true) is null)
+            else if (verdict.IsTrip && !FocusTripAside(verdict) && TripHeldBy(session, verdict, kills, inFight: true) is null)
             {
                 _log.Info(LogCategory, $"autopilot fight: the counters say a trip is due: {verdict.Reason}");
                 _tripCadence = verdict.Cause == LogisticsCause.Cadence;
@@ -2754,6 +2811,34 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         _heldBackAnnounced = mask;
+    }
+
+    /// <summary>
+    /// Whether a character holds a school's focus, for the floor-only lines: the climber holds the foci of <paramref name="held"/> (<see cref="AccountFormula.FociHeld"/>'s bits); any other character is taken to hold the foci its kit lists.
+    /// </summary>
+    private static Func<DatReaderWriter.Enums.MagicSchool, bool> FloorFociRule(string? character, int held) =>
+        school => !CharacterPolicy.For(character).StarterFoci || AccountFormula.MaskHolds(held, school);
+
+    /// <summary>
+    /// The climber's floor-only lines planned again on the foci the pack holds now, when they differ from the ones they were planned on: without a school's focus ACE casts it on the account's full formula (<see cref="AccountFormula"/>),
+    /// so a lost or bought focus changes which carried lines only the war options burn. The session's counters take the new statement (<see cref="Quartermaster.TripDesk.Adopt"/> names it). Reads the pack's foci, allocation-free; plans only on a change.
+    /// </summary>
+    private void ReplanFloors(GameState state)
+    {
+        if (!CharacterPolicy.For(state.Self.Name).StarterFoci || AccountFormula.FociHeld(state, _fociScratch) is not { } held || held == _floorFoci)
+        {
+            return;
+        }
+
+        AccountFormula.Changed(_floorFoci, held, out var lost, out var gained);
+        _floorFoci = held;
+        _floorOnly = ComponentFloor.FloorOnly(_ground, _context.Spells, FormulaAccountName, FloorFociRule(state.Self.Name, held));
+        if (_trips is not null)
+        {
+            _counters = _trips.Adopt(_ground, _counters, _floorOnly.Keys, m => _log.Info(LogCategory, m));
+        }
+
+        _log.Info(LogCategory, $"components: the pack's foci changed ({(lost.Count > 0 ? "lost " + string.Join(", ", lost) : string.Empty)}{(lost.Count > 0 && gained.Count > 0 ? "; " : string.Empty)}{(gained.Count > 0 ? "held " + string.Join(", ", gained) : string.Empty)}): the floor-only lines are planned on the formula ACE now casts with: {(_floorOnly.Count == 0 ? "none" : string.Join(", ", _floorOnly.Keys))}");
     }
 
     /// <summary>
@@ -3108,11 +3193,6 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 ?? BeginRun(AutopilotState.Trip, TripSpec(forced: _tripCadence), botTrip ? "the buff bot's trip: its lines are about to lapse (m6-buffbot-trip)" : hourTrip ? "the hour's trip: the cycle's minutes are fought on a comfortable ground (m6-hour-load)" : _tripCadence ? "the sell trip on the buff-cycle schedule (F29, D96)" : "the counters' trip");
         }
 
-        if (reason == FightStopReason.LogisticsStop)
-        {
-            return Stop("logistics-stop:" + (_countersStop ?? "?"), ok: false, "the logistics counters say stop");
-        }
-
         if (reason == BuffMargin)
         {
             return BeginRun(AutopilotState.Upkeep, UpkeepSpec, $"buff-margin: {_upkeepDetail}");
@@ -3262,6 +3342,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         _tripEndedAt = _clock; // M6 sprint (m6-trip-before-way-out): the trip had its chance: the way out after it calls no second one
+        if (!ok || Token(fields, "skipped") is not null)
+        {
+            _homeJob = null; // only a trip that ended well at home starts what its end named
+        }
+
         var cutWork = _tripCutWork;
         if (Token(fields, "skipped") is { } skipped && !cutWork)
         {
@@ -3269,7 +3354,14 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             _errandAfterTrip = false; // no sale was made: the next way home asks the errand again
             ErrandRoomDropped($"made no visit (skipped={skipped})");
             _log.Info(LogCategory, $"autopilot trip: no trip was made (skipped={skipped}): back to the fight");
+            FocusTripEnded("made no visit");
             return _deathSeen ? UnscriptedDeath() : InGround() ? BeginRun(AutopilotState.Fight, FightSpec, "no trip was due") : EnterKnown("no trip was due");
+        }
+
+        if (!ok && LogisticsStopped(why))
+        {
+            FoldTrip(fields);
+            return TripGivenUp(why); // a logistics stop no retry changes: the trip is given up for the cycle, never the run
         }
 
         if (!ok && !Unrecoverable(why))
@@ -3311,6 +3403,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         _tally.SpentXp += Long(fields, "spent_xp");
+        FocusTripEnded(ok ? "ended" : "failed");
         if (_deathSeen)
         {
             ErrandRoomDropped("ended in a death");
@@ -3323,7 +3416,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         {
             _errandAfterTrip = false;
             ErrandRoomDropped("failed");
-            return Stop("failed:trip:" + JourneyVerdict.Token(why ?? "failed"), ok: false, "the logistics station failed");
+            return Stop("failed:trip:" + JourneyVerdict.Token(why ?? "failed"), ok: false, "the logistics station failed with the third death, the owner's stop"); // only Unrecoverable reaches here: every other failure is retried or given up above
         }
 
         return PassBeforeErrand() ?? ErrandAfterRoom() ?? ErrandAfterTrip() ?? VillaErrand("after the trip", boundary: true) ?? EnterKnown("after the trip"); // M6 8: a ladder errand that waited for the sale runs now, lighter; M6 villa: then the villa schedule's step of this town trip
@@ -3342,7 +3435,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     {
         var owed = _passAtHomeOwed;
         _passAtHomeOwed = false;
-        if (_session is not { } session || Classify(session.State, _ground) != AutopilotPlace.Home || (_errandRoomPending is null && !_errandAfterTrip && !VillaOn))
+        if (_session is not { } session || Classify(session.State, _ground) != AutopilotPlace.Home || (_errandRoomPending is null && !_errandAfterTrip && !VillaOn && _homeJob is null))
         {
             return null;
         }
@@ -3356,34 +3449,38 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         _afterTripPass = true;
-        _log.Info(LogCategory, $"ladder: pass: check before: {(owed ? "the trip's end owes the pass at home" : string.Create(CultureInfo.InvariantCulture, $"the trip ended at home with {down} line(s) of her pass down"))} and {(_errandRoomPending is { } room ? "the errand " + room.Key : _errandAfterTrip ? "an errand that waited for the sale" : "the villa's step")} waits: the pass runs first, then what waits (m6-pass-before-errand)");
+        _log.Info(LogCategory, $"ladder: pass: check before: {(owed ? "the trip's end owes the pass at home" : string.Create(CultureInfo.InvariantCulture, $"the trip ended at home with {down} line(s) of her pass down"))} and {(_errandRoomPending is { } room ? "the errand " + room.Key : _errandAfterTrip ? "an errand that waited for the sale" : _homeJob is { } job ? job.Why : "the villa's step")} waits: the pass runs first, then what waits (m6-pass-before-errand)");
         return BeginRun(AutopilotState.Buff, BuffSpec, "the trip's end at home owes the pass: it runs before the errand (m6-pass-before-errand)");
     }
 
     /// <summary>
-    /// M5 7 (TODO(m5-trip-failed-continue)): the trip failed after its one retry. A stock truly under its stop line (or a pack that cannot be read) stops the run by name, as before; with every line at or over its stop line the trip is given up for this
-    /// cycle: a named gap line with the reason, the counters kept, the next trip held back by <see cref="TripLoopGuard.Hold"/> (<see cref="TripLoopGuard.HoldKills"/> kills, more than a buff cycle), and the mage goes back to the fight through the known state.
+    /// The trip failed after its one retry: it is given up for this cycle (docs/autopilot-rules.md, "A run never ends for doing badly"): a named gap line with the reason, the counters kept, the next trip held back by
+    /// <see cref="TripLoopGuard.Hold"/> (<see cref="TripLoopGuard.HoldKills"/> kills, more than a buff cycle), and the mage goes back to the fight through the known state. A stock under its stop line, or a pack that cannot be read,
+    /// is named in the same line as a supply-short warning: she fights with what she holds ("A missing supply never stops the climb").
     /// </summary>
     private ScenarioStatus TripGivenUp(string? why)
     {
         TripsGivenUp++; // the command registry: a trip order's check after
-        var token = JourneyVerdict.Token(why ?? "failed");
         var kit = _session is { } session ? StartupAudit.ReadKit(session.State, _ground, TripReader, _options.LootOn) : null;
-        if (kit is null || kit.Unread || kit.Short.Count > 0 || kit.CarriedShort.Count > 0 || kit.Verdict.IsStop)
-        {
-            var named = kit is null || kit.Unread ? "the pack could not be read" : kit.Short.Count + kit.CarriedShort.Count > 0 ? "under their stop line: " + string.Join(',', kit.Short.Concat(kit.CarriedShort)) : kit.Verdict.Reason;
-            return Stop("failed:trip:" + token, ok: false, $"the logistics station failed twice and the stock cannot go on ({named})");
-        }
-
-        _log.Warn(LogCategory, $"autopilot trip: the trip is given up for this cycle after its retry failed ({why ?? "failed"}); every stock line is at or over its stop line, so the run goes back to the fight; the next trip waits {TripLoopGuard.HoldKills} kills (TODO(m5-trip-failed-continue))");
+        List<string> shortOf = kit is null || kit.Unread ? [] : [.. kit.Short, .. kit.CarriedShort];
+        var stock = kit is null || kit.Unread ? "supply-short: the pack could not be read, so the stock lines are not known"
+            : shortOf.Count > 0 ? "supply-short: under their stop line: " + string.Join(',', shortOf)
+            : kit.Verdict.IsStop ? "supply-short: " + kit.Verdict.Reason
+            : "every stock line is at or over its stop line";
+        _log.Warn(LogCategory, $"autopilot trip: the trip is given up for this cycle after its retry failed ({why ?? "failed"}); {stock}: no stop, the run goes back to the fight with what she holds; the next trip waits {TripLoopGuard.HoldKills} kills");
+        _story.Add(_clock, AutopilotPlain.TripGivenUp([.. shortOf.Select(StockName)]));
         _tripPending = false;
         _tripCutWork = false;
         _tripFailedOnce = false;
         _errandAfterTrip = false; // no sale was made: the next way home asks the errand again
         ErrandRoomDropped("was given up");
         _tripLoop.Hold(_tally.Kills);
+        FocusTripEnded("was given up");
         return _deathSeen ? UnscriptedDeath() : EnterKnown("the trip was given up");
     }
+
+    /// <summary>A kit line's name without its count (<c>Prismatic Taper 3&lt;5</c>: <c>Prismatic Taper</c>, <see cref="StartupAudit.ReadKit"/>'s form).</summary>
+    private static string StockName(string line) => line.LastIndexOf(' ') is var space and > 0 && line.IndexOf('<', space) > space ? line[..space] : line;
 
     /// <summary>M5 7 F29 (D96): an upkeep (a buff line refreshed by the buff station) ended well: one buff cycle. The home buff before the fight (login, after a trip or a death) is the start of a cycle, not one.</summary>
     private void NoteBuffCycle() => _buffStations++;
@@ -3451,6 +3548,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.CorpseRotLevel = null;
         VitaeBurnAfterDeath(); // M6 sprint: a deferred corpse's tally goes to the burn; the run keeps a new one
         PackHoldAfterDeath(); // M6 7 AY
+        PackOrderAfterDeath();
         _deathSeen = false;
         _unscripted = false;
         _deathPending = false;
@@ -3730,9 +3828,15 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private static bool SawDeath(DeathTally? tally) =>
         tally is { } t && (t.VictimNotices > 0 || t.Deaths > 0 || t.DeadMotions > 0 || t.LastCorpseGuid != 0);
 
-    /// <summary>The facts a recall cannot change: the logistics counters' stop (a line under its stop line) and the third death. A failure text that merely contains "kit" is none of them (M5 7 G2, edge audit 12h): it goes to the recovery like any station failure. They stop the run by name at once (4-R6).</summary>
-    private static bool Unrecoverable(string? why) =>
-        why is { } w && (w.Contains("logistics: stop", StringComparison.Ordinal) || w.Contains("logistics:_stop", StringComparison.Ordinal) || w.Contains(DeathHandler.ThirdDeathStop, StringComparison.Ordinal));
+    /// <summary>The fact a recall cannot change: the third death, the owner's stop (M5 D92). A failure text that merely contains "kit" is not it (M5 7 G2, edge audit 12h): it goes to the recovery like any station failure. It stops the run by name at once (4-R6).</summary>
+    private static bool Unrecoverable(string? why) => why is { } w && w.Contains(DeathHandler.ThirdDeathStop, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The logistics station's own stop (<c>logistics: stop: &lt;why&gt;</c>: a carried line under its stop line), which no retry changes: the trip is given up for the cycle (<see cref="TripGivenUp"/>), and a quest order's errand is set
+    /// aside by its own road (docs/autopilot-rules.md, "A run never ends for doing badly").
+    /// </summary>
+    private static bool LogisticsStopped(string? why) =>
+        why is { } w && !Unrecoverable(w) && (w.Contains("logistics: stop", StringComparison.Ordinal) || w.Contains("logistics:_stop", StringComparison.Ordinal));
 
     /// <summary>
     /// A station failed (4-R6): the same per-cycle recovery budget as the watchdogs (a recall home, then the known state), logged <c>recovery after &lt;state&gt;:&lt;why&gt;</c>; past the budget, or for a fact a recall cannot change
@@ -3798,6 +3902,15 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         var giveUp = $"the trip out to {ground} by {_context.Facts.RouteOut!.Value.Route} retreated and she is home alive ({stop}): {why}";
+        var retreats = _context.Facts.NoteTripOutRetreat(ground);
+        if (retreats < JourneyFacts.TripOutRetreatsBeforeSetAside)
+        {
+            FoldInFlight();
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot recovery: the trip out retreated ({retreats} of {JourneyFacts.TripOutRetreatsBeforeSetAside} in one buff cycle): she tries {ground} once more before it is set aside; no recovery is spent (cycle {_cycle}, recoveries used {_watchdogs.Recoveries} of {_watchdogs.MaxRecoveries}): {giveUp}"));
+            _story.Add(_clock, AutopilotPlain.TripOutAgain(CrossingPlain(ground)));
+            return RecoverTo($"the trip out to {ground} retreated: tried once more");
+        }
+
         _context.Facts.SetAsideAfterRetreat(ground, giveUp, _options.RungHoldsReportOnly);
         if (_context.Facts.ApproachAbandonedOf(ground) is null)
         {
@@ -4168,6 +4281,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         ReadCheckpointBind(); // M6 item 14: and the lifestone bind's proof
         RecallSupplyUse(); // M6 sprint (m6-session-top-up, section 191): and her measured use
         RecallChests(); // and the villa chests' last views (section 117)
+        RecallCorpseRates(); // and each ground's corpse rate, for the loot table's floor
         var checkpoint = AutopilotCheckpoint.Load(_checkpoints, _context.Character, out var note, out var warn, _characterGuid, _options.RunTag);
         if (checkpoint is not null && _options.TestDeath)
         {
@@ -4319,6 +4433,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             Bind = CheckpointBind.From(_bindProof), // M6 item 14: the bind's proof, the character's (read back by the guid at each start)
             SupplyUse = CheckpointSupplyUse.From(SupplyUseNow()), // M6 sprint (m6-session-top-up): her measured use, the character's (read back by the guid at each start)
             Chests = ChestsForCheckpoint(), // the villa chests' last views, the character's (read back by the guid at each start)
+            CorpseRates = CheckpointCorpseRate.From(CorpseRatesNow()), // the corpse rate of each ground, the character's (read back by the guid at each start)
         };
         try
         {
@@ -4407,6 +4522,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ScenarioStatus FinalAttemptFailed(string why)
     {
         DisposeRun();
+        if (_session is { } at && at.State.Phase == SessionPhase.InWorld && Classify(at.State, _ground) == AutopilotPlace.Home)
+        {
+            // Try 5, 2026-11-26 09:54:44 UTC: a person's @lifestone took her home in the middle of the way home by portals; the leg failed "moved-elsewhere" and the stop said she was not home while she stood in Holtburg.
+            _log.Info(LogCategory, $"autopilot: the attempt home before the stop failed ({why}), but she stands at home: the stop goes on from there");
+            return FinishFinal(arrived: true, "home");
+        }
+
         if (_finalAttempts < FinalRecallAttempts)
         {
             _log.Warn(LogCategory, $"autopilot: the recall home before the stop failed ({why}); it is tried once more");

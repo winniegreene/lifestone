@@ -28,7 +28,12 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// opened by its lever 0x72581044 and shut again after its ResetInterval 300 s). The walk does not Use one (<c>TODO(door-lever)</c>).</param>
 /// <param name="LockedFrom">Where <paramref name="Locked"/> was read from (<c>appraised</c>, <c>refused-use</c> or <c>property-update</c>), or null while unknown (M6 8 C).</param>
 /// <param name="Name">The door's name for the logs, or null.</param>
-public readonly record struct NavDoor(uint Guid, CellFrame At, float Radius, bool Open, bool? Locked, bool Unusable = false, string? LockedFrom = null, string? Name = null);
+/// <param name="UseRadius">
+/// The use radius the door's CreateObject sent, in metres, or null when it sent none: how near the server must hold her before a Use acts (ACE
+/// <c>IsWithinUseRadiusOf</c>, <c>WorldObject_Use.cs:47-61</c> @95ef426d: the distance between the two bodies' cylinders). Of the world's placed doors 23,318 have 2
+/// and the 3,030 apartment doors 0.5 (weenie type 19, <c>weenie_properties_float</c> key 54, joined to <c>landblock_instance</c>).
+/// </param>
+public readonly record struct NavDoor(uint Guid, CellFrame At, float Radius, bool Open, bool? Locked, bool Unusable = false, string? LockedFrom = null, string? Name = null, float? UseRadius = null);
 
 /// <summary>
 /// A door matched to the doorway it stands in (<see cref="DoorCrossings.Map(IReadOnlyList{NavDoor}, INavPathSource)"/>): the tile's doorway lane (an outside door) or the room graph's portal crossing,
@@ -175,7 +180,7 @@ public static class DoorCrossings
     public static NavDoor Describe(WorldObject o, float radius)
     {
         ArgumentNullException.ThrowIfNull(o);
-        return new NavDoor(o.Guid, o.Position!.Value, radius, (o.State & PhysicsState.Ethereal) != 0, o.Locked, o.Weenie.Usable == UsableNo, o.LockedFrom, o.Name);
+        return new NavDoor(o.Guid, o.Position!.Value, radius, (o.State & PhysicsState.Ethereal) != 0, o.Locked, o.Weenie.Usable == UsableNo, o.LockedFrom, o.Name, o.Weenie.UseRadius);
     }
 
     /// <summary>The doorway of each door on the path source's landblocks (see the class remarks); doors with none are left out.</summary>

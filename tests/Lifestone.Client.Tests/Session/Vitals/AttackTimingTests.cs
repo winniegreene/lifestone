@@ -152,11 +152,11 @@ public sealed class AttackTimingTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Contains("their hits a second are", line.Why(), StringComparison.Ordinal);
         Assert.DoesNotContain("TODO(f11-swing-seconds)", line.Why(), StringComparison.Ordinal);
 
-        // a caster's priced spells join its hits: Frost Bolt IV at 52 to 105 (a critical adds half its top at 5%) on her cold resistance
-        var bolt = new SpellAttack(72, "Frost Bolt IV", 0.2, 52 + 26.5 + (0.05 * 0.5 * 105), 105 * 1.5, 0x8, null);
+        // a caster's priced spells join its hits: Frost Bolt IV at 52 to 105 (a critical adds half its top at 5%, in the mean) on her cold resistance; the margin is its plain top (AttackTimings.SpellMargin)
+        var bolt = new SpellAttack(72, "Frost Bolt IV", 0.2, 52 + 26.5 + (0.05 * 0.5 * 105), 105, 0x8, null);
         var wasp = new AttackTiming(7105, "White Phyntos Wasp", 2.0, 0.8, 1, [bolt], "test");
         Assert.Equal(0.2 * 81.125 * 0.35 / 2.0, wasp.SpellPerSecond(_ => 0.35), 9);
-        Assert.Equal(157.5 * 0.35, wasp.LargestSpellHit(_ => 0.35), 9);
+        Assert.Equal(105 * 0.35, wasp.LargestSpellHit(_ => 0.35), 9);
         Assert.Equal((10 * 0.5 * 0.4) + (0.2 * 81.125 * 0.35 / 2.0), wasp.PerSecond(10, 0.5, _ => 0.35), 9);
     }
 

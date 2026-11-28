@@ -70,6 +70,8 @@ public sealed class FinishRuleTests
 
     private const string RollWait = "Alchemy 150 against 150 is a chance of 0.500, under 0.80 (skill 197)";
 
+    private const string WieldWait = "base War Magic 289 is under the 290 the item it makes (46128) asks to be wielded";
+
     [Fact]
     public void The_wand_and_the_villa_stay_open_until_done_and_close_only_out_of_reach_or_switched_off()
     {
@@ -92,6 +94,9 @@ public sealed class FinishRuleTests
             ("wand's roll still short four levels past the stop level", Goal(W, W, WandRead(84) with { RollWait = RollWait }, level: 84), FinishEnd.Open, "waits-for-roll", RollWait),
             ("wand due, its start waiting for her vitae after a death in it", Goal(W, W, WandRead(80) with { RecoverWait = "she died in it and her vitae is 5%" }), FinishEnd.Open, "waits-to-recover", "its start waits for her vitae: she died in it and her vitae is 5%"),
             ("wand waiting for her vitae and its roll: the vitae is named", Goal(W, W, WandRead(80) with { RollWait = RollWait, RecoverWait = "she died in it" }), FinishEnd.Open, "waits-to-recover", "she died in it"),
+            ("wand due, its start waiting for its wield rule", Goal(W, W, WandRead(80) with { WieldWait = WieldWait }), FinishEnd.Open, "waits-for-wield", "its start waits for its wield rule: " + WieldWait),
+            ("wand waiting for its wield rule and its roll: the wield rule is named", Goal(W, W, WandRead(80) with { WieldWait = WieldWait, RollWait = RollWait }), FinishEnd.Open, "waits-for-wield", WieldWait),
+            ("wand waiting for her vitae and its wield rule: the vitae is named", Goal(W, W, WandRead(80) with { WieldWait = WieldWait, RecoverWait = "she died in it" }), FinishEnd.Open, "waits-to-recover", "she died in it"),
             ("wand recorded done", Goal(W, W, WandRead(80, done: true)), FinishEnd.Done, "done-once", "recorded done 1 time(s)"),
             ("wand set aside after a failure", Goal(W, W, WandRead(80, aside: AsideText)), FinishEnd.Open, AutopilotQuestRule.SetAsideRefusal, "weighed again in 38 min"),
             ("wand held for the cycle", Goal(W, W, WandRead(80, held: "its hunt gained")), FinishEnd.Open, AutopilotQuestRule.HeldThisCycle, "called again in the next cycle"),

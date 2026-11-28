@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -42,8 +43,22 @@ public sealed partial class LogisticsCountersTests
         Assert.Equal((LogisticsKind.Trip, LogisticsCause.StockLow, ManaPotion), (none.Kind, none.Cause, none.Line?.Wcid ?? 0)); // none held: a trip for it
         Assert.False(counters.IsSuspended(IndexOf(counters, ManaPotion)));
 
-        var one = counters.Check(KeptPotionPack(level: 25, manaPotions: 1).State);
+        var noneKit = StartupAudit.ReadKit(KeptPotionPack(level: 25).State, Ground(Quarters), counters);
+        Assert.Contains("Mana Potion 0<1", noneKit.Low); // the start audit reads the counters' own line: a trip for the one kept
+        Assert.True(noneKit.TripDue);
+
+        var onePack = KeptPotionPack(level: 25, manaPotions: 1);
+        var one = counters.Check(onePack.State);
         Assert.NotEqual(ManaPotion, one.Line?.Wcid ?? 0); // one held: no trip for it, though the profile's trip line is 2
+
+        // One decision for every reader of the line (try 5, 2026-11-25 23:38:17 UTC: the start audit called a trip for "Mana Potion 1<10" and the trip's cut keep stood at the trip line 10, so its buy list took 9, while the counters kept 1)
+        var i = IndexOf(counters, ManaPotion);
+        Assert.Equal((1, 0), (counters.TripUnderOf(i), counters.StopUnderOf(i))); // the kept count, never over the profile's stop line 0
+        var kit = StartupAudit.ReadKit(onePack.State, Ground(Quarters), counters);
+        Assert.DoesNotContain(kit.Short.Concat(kit.Low), s => s.StartsWith("Mana Potion", StringComparison.Ordinal));
+        Assert.True(counters.CutKeep(i, 1)); // the visit's budget cut to the kept one
+        Assert.Equal(1, counters.LineAt(i).Keep); // not the trip line 2: the buy list buys none over the one held
+        counters.UncutKeeps();
 
         // The budget under the ditch: the potion's target is the kept one, no more is bought and the one held is not sold; with three held, two are sold.
         var line = new PackLine(ManaPotion, "Mana Potion", PackLineKind.Stock, Held: 3, Keep: 5, Floor: 0, Unit: 15, Drink: true); // burden 15 (SELECT value FROM weenie_properties_int WHERE object_Id = 379 AND type = 5)

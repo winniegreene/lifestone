@@ -204,8 +204,16 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"fight walk: ground {ground.Key} is not the journey's {_ground.Key}: its room graph is the leg planner's (built from the dats at its first use, kept) ms={System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0.0}"));
         }
 
-        return new GameFightWalk(new RoutePlayHost(() => _mode.Rig?.Controller.Walker, () => _mode.MovementGate?.Held ?? 0), graph, ground, _log, _setupRadius, _tours.For(ground, () => GroundTour.For(ground, graph, _log)), _setupExtent);
+        return new GameFightWalk(new RoutePlayHost(() => _mode.Rig?.Controller.Walker, () => _mode.MovementGate?.Held ?? 0), graph, ground, _log, _setupRadius, _tours.For(ground, () => GroundTour.For(ground, graph, _log)), _setupExtent, FightWalkOptions);
     }
+
+    /// <summary>The fight's walk: as every walk of this host, and its pilot's plan keeps only the walk waiting, so the fight goes on deciding while it is made (docs/thinking-thread.md, "The pilot's plan").</summary>
+    private NavRunnerOptions FightWalkOptions(IGameSessionView session, PlayerMovementController controller, NavRunnerOptions options) =>
+        PilotOptions(session, controller, options) with { PilotPlanHoldsDecisions = false };
+
+    /// <summary>The ghost pilot and the thinking thread on a runner's options: every journey walk of this host has them, and the fight's walk.</summary>
+    private NavRunnerOptions PilotOptions(IGameSessionView session, PlayerMovementController controller, NavRunnerOptions options) =>
+        options with { Thinking = _thinking, Pilot = PilotOf(session, controller), PilotStepsPerStep = PilotStepsAFrame, PilotDoors = session.State.Objects.WalkAwareness.GhostPilotDoors };
 
     /// <inheritdoc />
     /// <remarks>True: the walker is the play's player, the body the screen draws (M6 14 body).</remarks>
@@ -312,7 +320,7 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
                 source,
                 host._confirmer,
                 null,
-                new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true, Thinking = host._thinking, Pilot = host.PilotOf(session, rig.Controller.Controller), PilotStepsPerStep = PilotStepsAFrame },
+                host.PilotOptions(session, rig.Controller.Controller, new NavRunnerOptions { Name = name, ConfirmBudgetMilliseconds = ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true }),
                 host._log,
                 new HostileCreatureFeed(session.State.Objects, session.State.Self.Guid, host._log, host._setupRadius)) // the run's creature layer (nav-creature-avoid), each creature's own radius
             {

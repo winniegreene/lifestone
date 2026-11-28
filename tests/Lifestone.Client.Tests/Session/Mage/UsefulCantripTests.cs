@@ -73,7 +73,24 @@ public sealed class UsefulCantripTests
         Assert.Equal((CantripUse.Specialised, "Major War Magic Aptitude raises War Magic (specialised)"), (Judge(Qwinnie, MajorWar).Use, Judge(Qwinnie, MajorWar).Why));
         Assert.Equal((CantripUse.Trained, "Major Arcane Prowess raises Arcane Lore (trained)"), (Judge(Qwinnie, MajorArcane).Use, Judge(Qwinnie, MajorArcane).Why));
         Assert.Equal(CantripUse.Trained, Judge(Qwinnie, MajorSprint).Use); // Run, trained at creation
-        Assert.Equal(CantripUse.Trained, Judge(Qwinnie, MajorFealty).Use); // Loyalty, trained at creation: the owner's rule keeps what she holds trained
+        Assert.Equal(CantripUse.NotUseful, Judge(Qwinnie, MajorFealty).Use); // Loyalty, trained at creation, is never kept (CantripJudge.NeverKept)
+        var salvaging = new CantripJudge(_ => 3u, statOf: id => new CantripStatMod(id, "Major Salvaging", 0x9010, MageTemplate.Salvaging)); // a skill row of Salvaging, held specialised
+        Assert.Equal(CantripUse.NotUseful, salvaging.Judge(9_001, "Major Salvaging").Use);
+    }
+
+    [Fact]
+    public void Only_a_useful_Major_or_better_keeps_a_piece_and_a_Minor_keeps_nothing()
+    {
+        var focus = Judge(Qwinnie, MajorFocus);
+        var minor = Judge(Qwinnie, MinorFocus);
+        var ward = Judge(Qwinnie, MajorPiercingWard);
+        var fealty = Judge(Qwinnie, MajorFealty);
+
+        Assert.Equal(CantripGrade.MajorTier, CantripGrade.KeptOf([focus, minor]).UsefulTier);
+        Assert.False(CantripGrade.KeptOf([minor]).Any); // a Minor of a basic attribute: plain loot
+        Assert.False(CantripGrade.KeptOf([ward, fealty]).Any); // great, but not useful
+        Assert.False(CantripGrade.KeptOf([]).Any);
+        Assert.True(CantripGrade.Of([minor]).Any); // the grade itself still names every cantrip, for the log
     }
 
     [Fact]
@@ -165,7 +182,7 @@ public sealed class UsefulCantripTests
             (Necklace, 9201, 0x8, 2000, 30, "Necklace", MajorImpregnability), // Missile Defense untrained: sell loot
             (Shoes, 9202, 0x2, 1500, 200, "Shoes", MajorHeavy), // Heavy Weapons: sell loot
             (Kote, 9203, 0x2, 1800, 150, "Kote", MajorArcane), // Arcane Lore trained: kept
-            (Doublet, 9204, 0x4, 1200, 100, "Doublet", MajorFealty), // Loyalty trained: kept
+            (Doublet, 9204, 0x4, 1200, 100, "Doublet", MajorFealty), // Loyalty, trained but never kept: sell loot
             (Girth, 9205, 0x2, 4000, 400, "Studded Leather Girth", MajorFocus), // an attribute: kept
             (Bracelet, 9206, 0x8, 1600, 40, "Heavy Bracelet", MajorLeadership), // Leadership untrained: sell loot
         };
@@ -190,9 +207,10 @@ public sealed class UsefulCantripTests
         var useful = items.Where(i => CantripRoom.IsUsefulGreatPiece(state, i.Guid, Spells, log: lines.Add)).Select(i => i.Guid).ToList();
         var loot = CantripRoom.SellLoot(state, CantripRoomTests.Book(state, ground, new KeepAsideRule(KeepAsideRule.ClimberDefault), Spells));
 
-        Assert.Equal([Kote, Doublet, Girth], useful); // the review pack's pieces: the sorter moves the rest back to the main pack, where the sale offers them
-        Assert.Equal([Kote, Doublet, Girth], items.Where(i => CantripRoom.IsGreatPiece(state, i.Guid, Spells)).Select(i => i.Guid)); // the old name is the same predicate
-        Assert.Equal([(Necklace, "gear-loot"), (Shoes, "gear-loot"), (Bracelet, "gear-loot")], loot.Select(l => (l.Guid, l.Rule))); // judged by value per burden like any other item
+        Assert.Equal([Kote, Girth], useful); // the review pack's pieces: the sorter moves the rest back to the main pack, where the sale offers them
+        Assert.Equal([Kote, Girth], items.Where(i => CantripRoom.IsGreatPiece(state, i.Guid, Spells)).Select(i => i.Guid)); // the old name is the same predicate
+        Assert.Equal([Necklace, Shoes, Doublet, Bracelet], loot.Select(l => l.Guid).Order()); // judged by value per burden like any other item
+        Assert.All(loot, l => Assert.Equal("gear-loot", l.Rule));
         // M6 16 E5c2: the field's great-cantrip keep is the keeper question (IsUsefulGreatPiece), asked with no keep-aside rule in force: never the on-her-body question of the wear pick (GearScore.GreatOn)
         var noRule = CantripRoomTests.Book(state, ground, null, Spells);
         Assert.All(items, i => Assert.Equal(

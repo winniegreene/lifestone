@@ -65,8 +65,10 @@ internal static class PackBudgetRead
     /// <param name="ground">The ground.</param>
     /// <param name="counters">The ground's logistics counters (their lines, with what the buff passes' needs raised), or null: the profile's stock lines as they are written (a read outside a trip on a ground the session has no counters for yet).</param>
     /// <param name="suspended">True for a stock line that is suspended (an account formula's line while every focus is held; a drink's line while the stamina dance covers her mana).</param>
-    public static List<PackLine> Lines(GameState state, HuntingGround ground, LogisticsCounters? counters, Func<int, bool> suspended)
+    /// <param name="scarabs">The scarab stock (<see cref="ScarabStock"/>): a scarab her book burns is weighed at its stock keep and never cut under it; null: none.</param>
+    public static List<PackLine> Lines(GameState state, HuntingGround ground, LogisticsCounters? counters, Func<int, bool> suspended, ScarabStock? scarabs = null)
     {
+        scarabs ??= ScarabStock.None;
         var scratch = new List<uint>();
         int Held(uint wcid) => GearInventory.CountOf(state, scratch, wcid);
         var lines = new List<PackLine>();
@@ -81,7 +83,9 @@ internal static class PackBudgetRead
             }
 
             var kind = (counters?.IsCarried(i) ?? ground.IsCarried(line.Wcid)) || ground.VendorSelling(line.Wcid) is null ? PackLineKind.Held : PackLineKind.Stock;
-            lines.Add(new PackLine(line.Wcid, line.Name, kind, Held(line.Wcid), line.Keep, Math.Max(line.TripUnder, line.StopUnder), UnitOf(state, ground, line.Wcid), ResupplyRun.DrinkInUse(line.Wcid)));
+            var keep = scarabs.KeepOf(line.Wcid, line.Keep);
+            var ruled = Math.Min(keep, counters?.RuledKeepOf(i) ?? 0); // the taper ruling's keep (TaperRuling): the budget never cuts under it
+            lines.Add(new PackLine(line.Wcid, line.Name, kind, Held(line.Wcid), keep, Math.Max(line.TripUnder, line.StopUnder), UnitOf(state, ground, line.Wcid), ResupplyRun.DrinkInUse(line.Wcid), Math.Max(scarabs.Covers(line.Wcid) ? keep : 0, ruled)));
         }
 
         var level = state.Self.Qualities.Level;
@@ -93,7 +97,8 @@ internal static class PackBudgetRead
             }
 
             var kind = town.FeeOnly && level < town.FeeFromLevel ? PackLineKind.Held : PackLineKind.Town; // under the bot's fee level nothing buys its line
-            lines.Add(new PackLine(town.Wcid, town.Name, kind, Held(town.Wcid), town.Keep, town.TripUnder, town.Burden > 0 ? town.Burden : UnitOf(state, ground, town.Wcid), ResupplyRun.DrinkInUse(town.Wcid)));
+            var keep = scarabs.KeepOf(town.Wcid, town.Keep);
+            lines.Add(new PackLine(town.Wcid, town.Name, kind, Held(town.Wcid), keep, town.TripUnder, town.Burden > 0 ? town.Burden : UnitOf(state, ground, town.Wcid), ResupplyRun.DrinkInUse(town.Wcid), scarabs.Covers(town.Wcid) ? keep : 0));
         }
 
         foreach (var wcid in DrinkWcids.Concat(GearKit.FociWcids))
@@ -127,7 +132,9 @@ internal static class PackBudgetRead
     /// <param name="measure">What she used and the loot since the last visit, or null (unmeasured).</param>
     /// <param name="ditch">True when the stamina dance covers her mana: every drink held is sold.</param>
     /// <param name="lines">The wares weighed.</param>
-    public static PackBudget? Plan(GameState state, HuntingGround ground, LogisticsCounters? counters, Func<int, bool> suspended, long saleBurden, PackUseMeasure? measure, bool ditch, out List<PackLine> lines)
+    /// <param name="scarabs">As <see cref="Lines"/>.</param>
+    /// <param name="errand">What the hunt of the errand that comes next burns of one ware (<see cref="HuntStockMemory.Stated"/>), or null.</param>
+    public static PackBudget? Plan(GameState state, HuntingGround ground, LogisticsCounters? counters, Func<int, bool> suspended, long saleBurden, PackUseMeasure? measure, bool ditch, out List<PackLine> lines, ScarabStock? scarabs = null, PackErrandNeed? errand = null)
     {
         var load = LootContext.Of(state);
         if (!state.Self.Qualities.TryGetAttributeLevels(1, out _, out _) || load.Capacity <= 0 || state.Self.Inventory.Burden is null)
@@ -136,8 +143,8 @@ internal static class PackBudgetRead
             return null;
         }
 
-        lines = Lines(state, ground, counters, suspended);
-        return PackBudgetRule.Plan(load.Capacity, MageLootThresholds.LoadLineOf(ground), load.Burden, saleBurden, lines, measure, ditch, counters?.KeptPotionAside == true ? 0 : Vitals.ManaWayOut.KeptManaPotions(state));
+        lines = Lines(state, ground, counters, suspended, scarabs);
+        return PackBudgetRule.Plan(load.Capacity, MageLootThresholds.LoadLineOf(ground), load.Burden, saleBurden, lines, measure, ditch, counters?.KeptPotionAside == true ? 0 : Vitals.ManaWayOut.KeptManaPotions(state), errand);
     }
 
     /// <summary>The drinks of a cut still over its cut keep when <paramref name="held"/> are held: the cut's count to sell, never more than what is held over the keep.</summary>
@@ -203,7 +210,7 @@ internal static class PackBudgetRead
         var measure = memory.Measure(memory.VisitedAt, Wcids(ground), w => GearInventory.CountOf(state, scratch, w)); // the minutes are only the log's: no clock is asked here
         var kept = Vitals.ManaWayOut.KeptManaPotions(state) > 0 && counters?.KeptPotionAside != true;
         bool Suspended(int i) => LineAt(ground, counters, i).Wcid is var wcid && ((allFociHeld && FociComponents.IsAccountOnly(wcid)) || (ditch && PackBudgetRule.DrinkBurdens.ContainsKey(wcid) && !(kept && wcid == FighterKit.ManaPotionWcid))); // LogisticsCounters.IsSuspended, from the facts
-        if (Plan(state, ground, counters, Suspended, saleBurden, measure, ditch, out _) is not { } budget)
+        if (Plan(state, ground, counters, Suspended, saleBurden, measure, ditch, out _, ScarabStock.Of(state.Self.Spellbook, spells)) is not { } budget)
         {
             return surplus;
         }

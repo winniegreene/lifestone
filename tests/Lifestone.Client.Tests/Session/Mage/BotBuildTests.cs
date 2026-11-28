@@ -359,19 +359,20 @@ public sealed class BotBuildTests(DatSetFixture fixture, ITestOutputHelper outpu
         var ground = GroundCatalog.Get(Outskirts);
         var q = Winnie(16);
         static bool HerOwn(string line, int level) => line is "Impenetrability" or "Bludgeon Bane"; // the book of the bot's build: her item lines, none of the bot's
+        static int StarterHeld(uint wcid) => wcid is 15270 or 15271 ? 1 : 0; // her starter foci are in the pack: a lost one would come before the gate
 
         // Before: the Burrow gate's Focus Self II, Willpower Self II, Life Magic Mastery III, Armor Self IV and Bludgeon Protection IV are never learned, so no focus was ever bought.
-        Assert.Null(FociPlan.Next(ground, L, C, q, HerOwn, _ => 0, new HashSet<uint>(), out var waits));
+        Assert.Null(FociPlan.Next(ground, L, C, q, HerOwn, StarterHeld, new HashSet<uint>(), out var waits));
         Assert.Contains("Focus Self II learned", waits, StringComparison.Ordinal);
 
         // With the cover: only her own conditions are waited for; Creature Enchantment is untrained, so the first focus is Item Enchantment's.
-        var need = FociPlan.Next(ground, L, C, q, HerOwn, _ => 0, new HashSet<uint>(), out var why, botCovers: Tusker);
+        var need = FociPlan.Next(ground, L, C, q, HerOwn, StarterHeld, new HashSet<uint>(), out var why, botCovers: Tusker);
         Assert.NotNull(need);
         Assert.Equal(DatReaderWriter.Enums.MagicSchool.ItemEnchantment, need.Focus.School);
         Assert.Contains("the burrow gate's conditions are met", why, StringComparison.Ordinal);
 
         // Her own lines are still waited for.
-        Assert.Null(FociPlan.Next(ground, L, C, q, static (_, _) => false, _ => 0, new HashSet<uint>(), out var own, botCovers: Tusker));
+        Assert.Null(FociPlan.Next(ground, L, C, q, static (_, _) => false, StarterHeld, new HashSet<uint>(), out var own, botCovers: Tusker));
         Assert.Contains("Impenetrability III learned", own, StringComparison.Ordinal);
         Assert.DoesNotContain("Focus Self", own, StringComparison.Ordinal);
     }

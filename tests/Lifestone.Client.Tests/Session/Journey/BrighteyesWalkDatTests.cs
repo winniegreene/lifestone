@@ -6,15 +6,18 @@ using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Navigation;
+using Lifestone.Client.Physics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Tests.Movement;
+using Lifestone.Client.Tests.Movement.Wayfinding;
 using Lifestone.Client.Tests.Session;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Dat;
+using Lifestone.Data.Physics;
 using Lifestone.Data.Physics.Primitives;
 using Lifestone.Data.Physics.World;
 using Lifestone.Data.Terrain;
@@ -115,6 +118,121 @@ public sealed class BrighteyesWalkDatTests(DatSetFixture fixture, ITestOutputHel
         Assert.True(runner.State == NavRunState.Arrived, $"{runner.State}: {runner.FailureReason} at 0x{walker.Position.CellId:X8} {walker.Position.Origin}");
         Assert.Equal(0, runner.Rungs);
         Assert.True(walker.Position.CellId == BrighteyesCell || walker.Position.CellId == 0xF682011B, $"the run ended in 0x{walker.Position.CellId:X8}");
+    }
+
+    /// <summary>
+    /// The same climb as the journeys run it, with the ghost pilot and her room's door shut in the world: the pilot's plan takes the flight to the door's stop on the
+    /// covered walk, and the walk touches no wall and climbs no rung. Live (2026-11-25 23:42 UTC, Run 107 under her buffs) the plan ran along the ground and came to
+    /// rest under the covered walk, 5.6 m below the door, and the walk then climbed four rungs in 31.4 s.
+    /// </summary>
+    /// <remarks>
+    /// The door, read-only from the world database (<c>landblock_instance</c> of landblock 0xF682): 0x7F682004, wcid 720 <c>doorshoslide</c> (Setup 0x02000310,
+    /// <c>weenie_properties_d_i_d</c> type 1; UseRadius 2, <c>weenie_properties_float</c> type 54) at (180, 33.025, 63.6), turned (w 0, z -1).
+    /// </remarks>
+    [RequiresDatsTheory]
+    [InlineData(60)]
+    [InlineData(107)]
+    [InlineData(150)]
+    [InlineData(190)]
+    [InlineData(230)]
+    [InlineData(300)]
+    public void The_pilot_climbs_the_turned_stairs_to_Brighteyes_door(int runSkill)
+    {
+        var from = Routes.Edges.Where(e => e.DestCell == 0xF6820033).Select(e => new CellFrame(e.DestCell, new AcFrame(e.DestOrigin, Quaternion.Identity))).First();
+        var walk = PilotWalk($"up run={runSkill}", runSkill, from, rig => rig.QuestGoal(BrighteyesGuid, BrighteyesCell, BrighteyesAt, QuestStepLeg.UseRange));
+        Assert.True(walk.Top > 63f, $"the walk's highest point was {walk.Top:F2}");
+        Assert.DoesNotContain(walk.Log, l => l.Contains("the pilot leaves the route", StringComparison.Ordinal));
+
+        // She takes the flight from its foot, 11.5 m from the door seen from above, and never the ground under the covered walk: the live rest there was 2.3 m from it.
+        Assert.True(walk.GroundToDoor > 5f, $"on the ground she came within {walk.GroundToDoor:F1} m of the door seen from above: under the covered walk");
+        Assert.True(walk.End.CellId is BrighteyesCell or 0xF682011B, $"the run ended in 0x{walk.End.CellId:X8}");
+    }
+
+    /// <summary>
+    /// The way back with the pilot: out through her door, along the covered walk, down the flight and to the Refuge arrival, with no wall touched and no rung. At
+    /// Run 230 her stop before the door rests against the room's wall, the pilot finds no heading from there, and the other steerings walk the rest
+    /// (<c>TODO(pilot-doors)</c>, docs/wayfinding.md "Not built"), so this does not ask that the pilot walked it all.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(107)]
+    [InlineData(150)]
+    [InlineData(230)]
+    public void The_pilot_comes_down_the_turned_stairs_from_Brighteyes(int runSkill)
+    {
+        var from = new CellFrame(BrighteyesCell, new AcFrame(BrighteyesAt with { Y = BrighteyesAt.Y + 0.8f }, Quaternion.Identity));
+        var arrival = Routes.Edges.First(e => e.DestCell == 0xF6820033);
+        var walk = PilotWalk($"down run={runSkill}", runSkill, from, rig => rig.PointGoal(arrival.DestCell, arrival.DestOrigin));
+        Assert.True(MathF.Abs(walk.End.Origin.Z - arrival.DestOrigin.Z) <= NavRunner.ArrivalHeightMetres, $"the run ended at {walk.End.Origin}");
+    }
+
+    /// <summary>
+    /// A walk as the journeys run it, with her room's door shut in the world (the server-object host, a Use opening it 0.6 s later) and the ghost pilot at the doors:
+    /// arrived, no rung, no wall touched and the door Used once. <c>GroundToDoor</c> is the nearest she came to the door seen from above while on the ground below it.
+    /// </summary>
+    private (CellFrame End, float Top, float GroundToDoor, IReadOnlyList<string> Log) PilotWalk(string name, int runSkill, CellFrame from, Func<StreamRig, NavGoal> goalOf)
+    {
+        const uint door = 0x7F682004;
+        const uint doorSetup = 0x02000310;
+        const double fps = 60.0;
+        var doorAt = new Vector3(180f, 33.025f, 63.6f);
+        var ground = Routes.Edges.First(e => e.DestCell == 0xF6820033).DestOrigin.Z; // the Refuge arrival stands on the ground the flight leaves
+        using var rig = Rig(from);
+        var host = new ServerObjectPhysicsHost(rig.World, Dats, log: NullLogSink.Instance);
+        host.Create(
+            new ServerObjectDescription(door, doorSetup, 1f, (uint)PhysicsState.ReportCollisions, IsCreature: false, IsSelf: false, DescriptionFlags: DoorCrossings.DoorFlag),
+            new CellFrame(0xF682003A, new AcFrame(doorAt, new Quaternion(0f, 0f, -1f, 0f))));
+        Assert.True(host.Hosts(door), "the door stands in the world");
+
+        var h = new ActionHarness(offline: true);
+        var now = 0.0;
+        var log = new RecordingLogSink();
+        using var audit = new MovementAudit(new RecordingMovementSink(), h.R.Bus, () => now, "brighteyes-pilot");
+        var walker = OfflineWalker.Create(Dats, rig.World, NullLogSink.Instance, new OfflinePlayerWeenie(runSkill), sink: audit);
+        h.Api.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
+        rig.World.UseTime(0.0);
+        Assert.True(walker.Place(from), $"placed at {from}");
+        var doors = new HostDoors(host, DoorCrossings.SetupExtents(Dats)(doorSetup)!.Value, [door]) { UseRadius = 2f };
+        var goal = goalOf(rig);
+        rig.Streamer.EnsureNow(from.CellId);
+        var source = rig.Planner.SourceFor(from.CellId, JourneyLegPlanner.GoalCellOf(goal), rig.Map);
+        var options = new NavRunnerOptions
+        {
+            Name = "brighteyes-pilot", PredictiveSteering = true, PredictiveOutdoors = true, Pilot = new GhostPilotHost(walker.Controller), FrameSeconds = 1.0 / fps, PilotDoors = true,
+        };
+        using var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), source, rig.Confirmer, audit, options, log) { Doors = doors };
+        runner.Start(goal, now);
+        var top = float.MinValue;
+        var groundToDoor = float.MaxValue;
+        while (!runner.IsDone && now < 120.0)
+        {
+            now += 1.0 / fps;
+            doors.Now = now;
+            rig.Streamer.Pump();
+            walker.Controller.Tick(now);
+            host.Tick();
+            walker.ReplaceAfterObjectsEntered(host.Stats);
+            runner.Step(now);
+            h.Tick(1.0 / fps);
+            var at = walker.Position.Origin;
+            top = MathF.Max(top, at.Z);
+            if (LandDefs.IsOutdoorCell(walker.Position.CellId) && at.Z < ground + NavRunner.ArrivalHeightMetres)
+            {
+                groundToDoor = MathF.Min(groundToDoor, Vector2.Distance(new Vector2(at.X, at.Y), new Vector2(doorAt.X, doorAt.Y)));
+            }
+        }
+
+        var lines = log.Entries.Where(e => e.Category == "wayfinding").Select(e => e.Line).ToList();
+        foreach (var line in lines.Where(l => l.Contains("touched", StringComparison.Ordinal) || l.Contains("stuck", StringComparison.Ordinal) || l.Contains("the pilot", StringComparison.Ordinal) || l.Contains("stop mid-walk", StringComparison.Ordinal)))
+        {
+            output.WriteLine("  " + line);
+        }
+
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"brighteyes-pilot {name} {runner.State} t={now:F1} top_z={top:F2} ground_to_door_m={groundToDoor:F1} wall_touches={runner.WallTouches} stops={runner.RunStops} {runner.VerdictFields()} end=0x{walker.Position.CellId:X8} {walker.Position.Origin}"));
+        Assert.True(runner.State == NavRunState.Arrived, $"{runner.State}: {runner.FailureReason} at 0x{walker.Position.CellId:X8} {walker.Position.Origin}");
+        Assert.Equal(0, runner.Rungs);
+        Assert.Equal(0, runner.WallTouches);
+        Assert.Equal([door], doors.Used);
+        return (walker.Position, top, groundToDoor, lines);
     }
 
     /// <summary>M6 7 A: the way back: from beside her out through the door, down the stairs and to the Refuge arrival, planned and confirmed (the errand's way out of the room).</summary>

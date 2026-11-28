@@ -74,8 +74,9 @@ public enum TravelStatus
 /// <param name="KeepOff">M6 7 AI: for a walk to a portal, the other portals its plans keep clear of (<see cref="RungPortal.KeepOffTheOthers"/>), or null. Only a walk reads it.</param>
 /// <param name="Way">M6 8 B1: the points of a way the room graph cannot plan (<see cref="AuthoredWaySource"/>), or null: the planner plans the walk.</param>
 /// <param name="Use">The hub walk (2026-11-18): the object the walk ends by Using (<see cref="NavRunner.UseTarget"/>): the walk hands over to the server's walk-to-use once the line to it is clear. Null: walked to the end.</param>
+/// <param name="UseReach">For an object goal the caller then Uses, gives to or picks up: the distance from which it sends that act and lets the server's move-to walk the rest (<c>QuestStepLeg.UseReachMetres</c>). A walk on foot ends inside it once the straight line to the object is clear (<see cref="NavUseTarget.MaxMetres"/>). 0: walked to its range.</param>
 /// <param name="Person">M6 sprint (<c>m6-quest-person-reach</c>): for a point walk to a person not in view when it began, that person (<see cref="TravelPerson"/>): a walk on foot makes him its goal once he is in view, and a contact with him ends it as arrived. Null: none.</param>
-public sealed record TravelRequest(TeleportDestination Destination, TravelPurpose Purpose, uint ObjectGuid = 0, double Range = 0, bool NeedSight = false, PortalKeepOff? KeepOff = null, IReadOnlyList<CellFrame>? Way = null, NavUseTarget? Use = null, TravelPerson? Person = null);
+public sealed record TravelRequest(TeleportDestination Destination, TravelPurpose Purpose, uint ObjectGuid = 0, double Range = 0, bool NeedSight = false, PortalKeepOff? KeepOff = null, IReadOnlyList<CellFrame>? Way = null, NavUseTarget? Use = null, TravelPerson? Person = null, double UseReach = 0);
 
 /// <summary>
 /// M6 sprint (<c>m6-quest-person-reach</c>; runs 6 and 11: the quest's walk to Shoichi in Lin, 0xDA3B0116, run 11 2026-11-21 14:45:08 to 14:45:44 UTC, and the Worcer heirlooms step in Holtburg, 0xA9B40169, run 6 2026-11-19

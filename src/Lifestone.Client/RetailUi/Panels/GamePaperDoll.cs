@@ -380,16 +380,7 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         var objects = session.State.Objects;
         for (var i = 0; i < _lists.Length; i++)
         {
-            var mask = SlotTable[i].Mask;
-            uint want = 0;
-            for (var j = 0; j < equipped.Count; j++)
-            {
-                if ((equipped[j].Location & mask) != 0 && objects.Contains(equipped[j].Guid))
-                {
-                    want = equipped[j].Guid;
-                }
-            }
-
+            var want = ShownIn(SlotTable[i].Mask, equipped, objects);
             var list = _lists[i];
             list.EnsureCells(1);
             if (list.CellAt(0) is not { } cell)
@@ -428,6 +419,26 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         {
             SelectInSlots(_selected); // a refilled slot keeps the one selected object's highlight (UIElement_ItemList::RecvNotice_SetSelectedItem 0x004E41F0)
         }
+    }
+
+    /// <summary>
+    /// The worn piece a slot of <paramref name="mask"/> shows (<c>SetUIItemIntoLocation</c> 0x004A6300 over <c>RemakeCharacterInventory</c>'s order): the last of <paramref name="equipped"/> whose locations include one of the
+    /// slot's and whose world object has arrived; 0 for none.
+    /// </summary>
+    public static uint ShownIn(uint mask, IReadOnlyList<EquippedItem> equipped, WorldObjectTable objects)
+    {
+        ArgumentNullException.ThrowIfNull(equipped);
+        ArgumentNullException.ThrowIfNull(objects);
+        uint want = 0;
+        for (var j = 0; j < equipped.Count; j++)
+        {
+            if ((equipped[j].Location & mask) != 0 && objects.Contains(equipped[j].Guid))
+            {
+                want = equipped[j].Guid;
+            }
+        }
+
+        return want;
     }
 
     /// <summary>The checkbox's click (<c>gmPaperDollUI::ListenToElementMessage</c>, 0x004A5FA0): checked shows the armour slots, unchecked the figure.</summary>
@@ -623,19 +634,30 @@ public sealed partial class GamePaperDoll : IGamePanel, IUiElementListener, IDis
         _context.Session.State.Self.Qualities.TryGetInt(AetheriaBitfieldProperty, out var bits);
         for (var i = 0; i < _lists.Length; i++)
         {
-            var bit = SlotTable[i].Mask switch
+            if (SigilBit(SlotTable[i].Mask) != 0)
             {
-                0x10000000 => 1,
-                0x20000000 => 2,
-                0x40000000 => 4,
-                _ => 0,
-            };
-            if (bit != 0)
-            {
-                _lists[i].SetVisible((bits & bit) != 0);
+                _lists[i].SetVisible(SigilShown(SlotTable[i].Mask, bits));
             }
         }
     }
+
+    /// <summary>The <see cref="AetheriaBitfieldProperty"/> bit a sigil slot of <paramref name="mask"/> needs (1 blue, 2 yellow, 4 red), or 0 for a slot that is no sigil slot.</summary>
+    private static int SigilBit(uint mask) => mask switch
+    {
+        0x10000000 => 1,
+        0x20000000 => 2,
+        0x40000000 => 4,
+        _ => 0,
+    };
+
+    /// <summary>True when a slot of <paramref name="mask"/> is no sigil slot or its sigil is unlocked in <paramref name="aetheriaBits"/> (<c>UpdateAetheria</c>).</summary>
+    private static bool SigilShown(uint mask, int aetheriaBits) => SigilBit(mask) is var bit && (bit == 0 || (aetheriaBits & bit) != 0);
+
+    /// <summary>
+    /// True when retail's figure view shows <paramref name="slot"/>: <c>PostInit</c> (0x004A56D0) and the checkbox (<see cref="ApplyView"/>) hide the nine armour slots while the figure shows, and
+    /// <c>UpdateAetheria</c> shows a sigil slot only when its bit of <paramref name="aetheriaBits"/> (<see cref="AetheriaBitfieldProperty"/>) is set.
+    /// </summary>
+    public static bool FigureViewShows(PaperDollSlot slot, int aetheriaBits) => !slot.Armour && SigilShown(slot.Mask, aetheriaBits);
 
     private void OnQualitiesChanged(in QualitiesChanged change)
     {

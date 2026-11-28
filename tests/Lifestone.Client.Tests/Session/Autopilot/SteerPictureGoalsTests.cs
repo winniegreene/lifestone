@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
@@ -5,6 +6,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Net.Messages;
@@ -150,6 +152,29 @@ public sealed class SteerPictureGoalsTests(ITestOutputHelper output)
 
         var none = Sheet("house", new Rig().View, null, null);
         Assert.Equal(JsonValueKind.Null, none.GetProperty("chests").ValueKind); // no owned house: no chest is listed
+    }
+
+    [Fact]
+    public void A_chest_piece_her_storage_trip_recorded_carries_its_armour_facts_and_one_she_never_examined_carries_none()
+    {
+        var rig = new Rig();
+        var house = rig.OwnMireHill();
+        var chest = house.Chests[0].Guid;
+        const uint Coat = 0x80002010;
+        var answer = new IdentifyResponseMsg(
+            Coat, IdentifyResponseFlags.IntStatsTable | IdentifyResponseFlags.ArmorProfile, true, new Dictionary<uint, int> { [28] = 244, [5] = 1341 }.ToImmutableDictionary(),
+            ImmutableDictionary<uint, long>.Empty, ImmutableDictionary<uint, bool>.Empty, ImmutableDictionary<uint, double>.Empty, ImmutableDictionary<uint, string>.Empty,
+            ImmutableDictionary<uint, uint>.Empty, [], new AppraisalArmorProfile(1f, 1.1f, 1f, 0.4f, 0.4f, 0.6f, 1f, 0.4f), null, null, null, null, null, null, null);
+        VillaArmourBook.For(rig.View.State).Stored(chest, new GearCandidate(Coat, "Amuli Coat", 0x2, (uint)EquipMask.ChestArmor, 0x400, 1341, new Appraisal(answer, 1, 0)));
+        VillaChestMemory.For(rig.View.State).Saw(chest, [new ChestThing(Coat, 6046, "Amuli Coat", 1), new ChestThing(0x80002011, Mote, "Pyreal Mote", 2)], rig.View.Clock.Now);
+
+        var items = Sheet("house", rig.View, null, null).GetProperty("chests")[0].GetProperty("items");
+        var coat = items[0].GetProperty("piece");
+        Assert.True(coat.GetProperty("examined").GetBoolean());
+        Assert.Equal(["chest"], coat.GetProperty("coverage").EnumerateArray().Select(c => c.GetString()));
+        Assert.Equal(244, coat.GetProperty("al").GetProperty("base").GetInt32());
+        Assert.Equal(1.1, coat.GetProperty("protections").GetProperty("pierce").GetDouble(), 4);
+        Assert.Equal(JsonValueKind.Null, items[1].GetProperty("piece").ValueKind); // the mote: no record and no examination
     }
 
     [Fact]

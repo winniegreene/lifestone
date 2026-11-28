@@ -135,6 +135,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// </summary>
     protected virtual bool WalksFightBack => false;
 
+    /// <summary>A move's sentence for the HUD's story (<see cref="IStationSays"/>): nothing by default; the quest station tells it.</summary>
+    /// <param name="sentence">The sentence, in a player's words (<c>AutopilotPlain</c>).</param>
+    protected virtual void Say(string sentence)
+    {
+    }
+
     /// <summary>M6 8 G: the fight-backs this station's walks made (report-only; a go's <c>fought_back=</c>).</summary>
     protected int WalkFightBacks { get; private set; }
 
@@ -1031,7 +1037,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
         _walkedReach++;
         Log(string.Create(CultureInfo.InvariantCulture, $"reach=walk: {what} (0x{guid:X8}) is {d:0.0} m away, beyond the use reach {UseReachMetres:0.0} m: walking to within {range:0.0} m"));
-        foreach (var h in WalkWithRecovery(new TravelRequest(Destination(what, p.CellId, p.Origin), TravelPurpose.Cell, guid, range), what)) { yield return h; }
+        foreach (var h in WalkWithRecovery(new TravelRequest(Destination(what, p.CellId, p.Origin), TravelPurpose.Cell, guid, range, UseReach: range <= UseRange ? UseReachMetres : 0), what)) { yield return h; }
 
         if (S.State.Objects.TryGet(guid, out var after) && Distance(guid) <= UseReachMetres && after.Position is not null)
         {
@@ -1116,9 +1122,24 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         try
         {
             var fights = 0;
+            _laneFought.Clear();
             while (true)
             {
-                foreach (var h in TravelTo(request, what, optional, AttackerStopsWalk)) { yield return h; }
+                foreach (var h in TravelTo(request, what, optional: true, AttackerStopsWalk)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
+
+                if (TravelInterrupted is null && HostileInLane(LastTravelFailure) is var blocker and not 0 && fights < MaxWalkFightBacks)
+                {
+                    foreach (var h in FightInLane(blocker, what, fights)) { yield return h; }
+
+                    fights++;
+                    continue;
+                }
+
+                if (TravelInterrupted is null && LastTravelFailure is { } refused && !optional)
+                {
+                    Check(false, $"travel to {what}: {refused}");
+                    throw new InvalidOperationException(refused);
+                }
 
                 if (TravelInterrupted is not { } stopped)
                 {

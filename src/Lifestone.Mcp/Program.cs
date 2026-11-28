@@ -4,9 +4,11 @@ using Lifestone.Mcp;
 using Lifestone.Mcp.Rpc;
 using Lifestone.Mcp.Run;
 using Lifestone.Mcp.Tools;
+using Lifestone.Mcp.Web;
 
 // The Lifestone MCP server (M7, docs/instructions.md section 7). A model client starts it over stdio:
 //   dotnet cache/mcp/<build>/Lifestone.Mcp.dll --mcp-run-dir=cache/avatar/<run> | --mcp-runs-root=cache/avatar [--mcp-log=FILE] [--mcp-role=observer] [--mcp-hide-file=FILE]
+//     [--mcp-web=PORT [--mcp-web-only]] (the owner's gear page on 127.0.0.1, docs/gear-page.md)
 // stdout carries only the protocol; anything else goes to stderr.
 if (McpOptions.TryParse(args, out var options) is { } refused)
 {
@@ -27,10 +29,7 @@ const string Instructions = "Lifestone: one character playing Asheron's Call by 
     + "With the director or owner role, instruct queues work for her (checked here first, then judged by the game, which takes each item at her next safe point), queue_edit edits the queue, and wait follows what you sent; help says what is built. "
     + "When the bot tools are listed, bot_status and bot_inventory read the buff bot, Koji the Enchanter, and the owner's bot_order credits a character, drops an item or gives one.";
 
-var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = false, NewLine = "\n" };
-var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
 using var calls = CallLog.Open(options.RunDirectory ?? options.RunsRoot!, redact);
-var server = new JsonRpcServer(tools, stdout, redact, version, Instructions, calls);
 using var stop = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
@@ -38,5 +37,28 @@ Console.CancelKeyPress += (_, e) =>
     stop.Cancel();
 };
 
+// The gear page, beside the protocol or alone: the same tools, in this process (docs/gear-page.md).
+await using var page = options.WebPort is { } port ? GearPage.Start(port, tools, calls, Console.Error, runDirectory: runSwitch is not null ? () => runSwitch.CurrentDirectory : () => run!.Directory) : null;
+if (options.WebPort is not null && page is null)
+{
+    return 2;
+}
+
+if (options.WebOnly)
+{
+    try
+    {
+        await Task.Delay(Timeout.Infinite, stop.Token).ConfigureAwait(false);
+    }
+    catch (OperationCanceledException)
+    {
+    }
+
+    return 0;
+}
+
+var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = false, NewLine = "\n" };
+var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+var server = new JsonRpcServer(tools, stdout, redact, version, Instructions, calls);
 await server.RunAsync(stdin, stop.Token).ConfigureAwait(false);
 return 0;

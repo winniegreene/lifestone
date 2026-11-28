@@ -410,7 +410,11 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
 
         _runner = body.NewRunner(session, source, "journey-" + name);
         _runner.Doors = new SessionDoorFeed(session, log, body.SetupExtent); // M5 item 5, d1: a closed door on the route is opened (purpose=door), not walked through
-        _runner.UseTarget = request.Use; // the hub walk: hand over to the server's walk-to-use once the line is clear
+        // The hub walk: hand over to the server's walk-to-use once the line is clear. A walk to someone its caller Uses from a reach does the same inside that reach.
+        _runner.UseTarget = request.Use
+            ?? (request.UseReach > 0 && request.ObjectGuid != 0 && session.State.Objects.TryGet(request.ObjectGuid, out var used) && used.Position is { } usedAt
+                ? new NavUseTarget(request.ObjectGuid, usedAt, (float)request.Range) { MaxMetres = (float)request.UseReach }
+                : null);
         // M6 14 (m6-14-plaza): every walk keeps clear of every portal near its line: the request's list, the known and placed portals, and the ones the client holds (LegKeepOff)
         _goalGlobal = goal.Point.Global;
         if (LegKeepOff(session, request, NavMap.FromCellFrame(from).Global, goal.Point.Global) is { } keep)

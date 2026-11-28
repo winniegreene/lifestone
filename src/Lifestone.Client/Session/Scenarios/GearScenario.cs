@@ -1209,7 +1209,6 @@ public static class GearCasts
     public static double NoBurnProbability(SpellInfo info, string account, uint skill, bool foci = false)
     {
         ArgumentNullException.ThrowIfNull(info);
-        var skillMod = skill == 0 ? 1.0 : Math.Min(1.0, info.Power / (double)skill);
         var none = 1.0;
         if (foci)
         {
@@ -1217,7 +1216,7 @@ public static class GearCasts
             {
                 if (ComponentWeenies.TryGetByComponent(id, out var fociWeenie))
                 {
-                    none *= Math.Pow(1.0 - Math.Min(1.0, info.ComponentLoss * (double)fociWeenie.Cdm * skillMod), slots);
+                    none *= Math.Pow(1.0 - SlotBurnChance(info, fociWeenie.Cdm, skill), slots);
                 }
             }
 
@@ -1231,10 +1230,36 @@ public static class GearCasts
                 continue;
             }
 
-            none *= 1.0 - Math.Min(1.0, info.ComponentLoss * (double)weenie.Cdm * skillMod);
+            none *= 1.0 - SlotBurnChance(info, weenie.Cdm, skill);
         }
 
         return none;
+    }
+
+    /// <summary>The chance one slot of a cast's formula burns its component: ACE's <c>Spell.TryBurnComponents</c> (<c>Entity/Spell.cs</c> 157-189 @95ef426d), <c>ComponentLoss x CDM x min(1, Power / skill)</c>, at most 1.</summary>
+    /// <param name="info">The spell.</param>
+    /// <param name="cdm">The component's destruction modifier.</param>
+    /// <param name="skill">The caster's current skill in the spell's school (0: not read, the rate with no skill discount).</param>
+    public static double SlotBurnChance(SpellInfo info, float cdm, uint skill)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        var skillMod = skill == 0 ? 1.0 : Math.Min(1.0, info.Power / (double)skill);
+        return Math.Min(1.0, info.ComponentLoss * (double)cdm * skillMod);
+    }
+
+    /// <summary>
+    /// The mean count of the component <paramref name="componentId"/> one cast of <paramref name="info"/> burns on the foci formula (<see cref="GearKit.FociFormulaCounts"/>): its slots times <see cref="SlotBurnChance"/>;
+    /// 0 when the formula has no slot of it.
+    /// </summary>
+    /// <param name="info">The spell.</param>
+    /// <param name="componentId">The component's id in the dat's table (the Prismatic Taper is <see cref="SpellFormulaRules.PrismaticTaperId"/>).</param>
+    /// <param name="skill">The caster's current skill in the spell's school.</param>
+    public static double FociBurnPerCast(SpellInfo info, uint componentId, uint skill)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return GearKit.FociFormulaCounts(info.Formula).TryGetValue(componentId, out var slots) && ComponentWeenies.TryGetByComponent(componentId, out var weenie)
+            ? slots * SlotBurnChance(info, weenie.Cdm, skill)
+            : 0;
     }
 
     /// <summary>

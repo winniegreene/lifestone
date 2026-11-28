@@ -33,7 +33,7 @@ public sealed partial class ResupplyStationTests
         PlaceSmith(f.Home);
         f.OwnSpareWand();
         var boots = f.Home.Own("Leather Boots", 115, ClothingType, 1_100); // the boots she was created in, taken off for the robe and kept by the Pathwarden station
-        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true, Leather: true));
 
         Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
 
@@ -55,7 +55,7 @@ public sealed partial class ResupplyStationTests
         PlaceSmith(f.Home);
         f.OwnSpareWand();
         var boots = f.Home.Own("Leather Boots", 115, ClothingType, 1_100);
-        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true, Leather: true));
 
         Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
 
@@ -90,7 +90,7 @@ public sealed partial class ResupplyStationTests
         f.OwnSpareWand();
         var boots = f.Home.Own("Leather Boots", 115, ClothingType, 1_100);
         f.RefuseOnly.Add(boots); // ACE refuses the boots' wield: the feet would be bare
-        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true, Leather: true));
 
         Assert.NotEqual(ScenarioStatus.Running, f.Run(run));
 
@@ -110,7 +110,7 @@ public sealed partial class ResupplyStationTests
         var f = new FloorHome(coins: 10_000, notes: false); // no blacksmith stands in this home yet
         f.OwnSpareWand();
         f.Home.Own("Leather Boots", 115, ClothingType, 1_100);
-        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true, Leather: true));
 
         Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
 
@@ -122,7 +122,7 @@ public sealed partial class ResupplyStationTests
 
         // The next trip of the same run: nothing is remembered against him; he stands there now, the set is bought and worn.
         PlaceSmith(f.Home);
-        var next = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        var next = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true, Leather: true));
         Assert.Equal(ScenarioStatus.Succeeded, f.Run(next));
         Assert.Equal("worn", next.Leather);
         Assert.Equal(2_644L, next.Spent);
@@ -141,7 +141,7 @@ public sealed partial class ResupplyStationTests
         f.Home.Own("Leather Boots", 115, ClothingType, 1_100);
         var walks = 0;
         f.Home.Travel.FailFor = name => name == "Sedor Wystan the Blacksmith" && ++walks == 1 ? LaneFailure : null;
-        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true, Leather: true));
 
         Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
 
@@ -173,7 +173,7 @@ public sealed partial class ResupplyStationTests
             walks++;
             return failure;
         };
-        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true, Leather: true));
 
         Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
 
@@ -202,7 +202,7 @@ public sealed partial class ResupplyStationTests
         var boots = f.Home.Own("Leather Boots", 115, ClothingType, 1_100);
         var bought = new[] { ("Metal Cap", 46u), ("Studded Leather Breastplate", 42u), ("Studded Leather Girth", 63u), ("Studded Leather Pauldrons", 89u), ("Studded Leather Bracers", 38u), ("Studded Leather Leggings", 84u) }
             .Select(p => f.Home.Own(p.Item1, p.Item2, ClothingType, 100)).ToList();
-        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true, Leather: true));
 
         Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
 
@@ -231,7 +231,7 @@ public sealed partial class ResupplyStationTests
         PlaceSmith(f.Home);
         f.OwnSpareWand();
         f.Home.Own("Leather Boots", 115, ClothingType, 1_100);
-        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true, Leather: true));
 
         Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
 
@@ -249,7 +249,7 @@ public sealed partial class ResupplyStationTests
         f.OwnSpareWand();
         f.Home.Own("Leather Boots", 115, ClothingType, 1_100);
         Lifestone.Client.Session.Quartermaster.Wardrobe.For(f.Home.Vendor.State).StatePins(new HashSet<uint> { f.Robe }, 1);
-        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        var run = f.Home.Start(new ResupplyOptions(true, () => [], Gear: true, Leather: true));
 
         Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
 

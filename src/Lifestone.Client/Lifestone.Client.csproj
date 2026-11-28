@@ -60,6 +60,8 @@
     <InternalsVisibleTo Include="Lifestone.WorldWalk" />
     <InternalsVisibleTo Include="Lifestone.Loopback.Tests" />
     <InternalsVisibleTo Include="Lifestone.ServerMod.Tests" />
+    <!-- The gear page composes item icons with UiItemIcons.Compose, outside any engine (docs/gear-page.md, "Icons"). -->
+    <InternalsVisibleTo Include="Lifestone.Mcp" />
   </ItemGroup>
 
 </Project>

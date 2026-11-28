@@ -97,7 +97,8 @@ public sealed class EverySpellPlanTests
         Assert.Contains("Imperil Other", EverySpellPlan.CastDebuffLines);
         Assert.Contains("Fire Vulnerability Other", EverySpellPlan.CastDebuffLines);
         Assert.DoesNotContain("Blade Lure", EverySpellPlan.CastDebuffLines);
-        Assert.Equal(16, EverySpellPlan.CastDebuffLines.Count); // one line per kind the picker scores
+        Assert.Equal(22, EverySpellPlan.CastDebuffLines.Count); // one line per kind the picker scores, the seven element vulnerabilities among them
+        Assert.Contains("Lightning Vulnerability Other", EverySpellPlan.CastDebuffLines);
     }
 
     [Fact]
@@ -129,6 +130,28 @@ public sealed class EverySpellPlanTests
         Assert.Empty(none.Buys);
         Assert.Equal(0, none.Spendable);
         Assert.Equal(none.Wanted, none.Count(EverySpellVerdict.Purse));
+    }
+
+    /// <summary>
+    /// Try 5 at level 46 (<c>cache/m6/sprint/run-fresh/one-window.log</c>, 2026-11-26 09:56:42 UTC): a purse of 2,535,325 under a reserve of 2,588,346, 2,100,000 of it the villa's, held back Lightning Bolt VI, Whirling Blade VI,
+    /// Flame Streak VI, Flame Volley V and Flame Blast V. A spell she casts in combat (a damage line, or a debuff the picker scores) is paid from the purse above the reserve less the villa's part; every other scroll keeps the whole
+    /// reserve, and the supplies' part still holds every scroll.
+    /// </summary>
+    [Fact]
+    public void A_combat_scroll_is_not_held_back_for_the_villa_and_every_other_scroll_is()
+    {
+        var reserve = new EverySpellReserve(100_000, 0, 2_100_000, 0, "test");
+        var rich = EverySpellPlan.Plan(Input(purse: 2_150_000) with { Reserve = reserve }); // 50,000 above the reserve less the villa's part, none above the whole
+
+        Assert.Equal(["Frost Bolt IV", "Harm Other IV", "Flame Streak IV", "Bafflement Other IV"], rich.Buys.Select(p => p.Spell!.Name));
+        Assert.All(["Focus Self", "Armor Self", "Strength Other"], line => Assert.Equal(EverySpellVerdict.Purse, PickOf(rich, line).Verdict));
+
+        var tight = EverySpellPlan.Plan(Input(purse: 112_000) with { Reserve = reserve }); // 12,000 above the supplies: two combat scrolls
+        Assert.Equal(["Frost Bolt IV", "Harm Other IV"], tight.Buys.Select(p => p.Spell!.Name));
+        Assert.Contains("waits: 5000 is over the 2000 the purse 112000 holds above the reserve 100000 (a combat line: the villa's part left out)", PickOf(tight, "Flame Streak").Why, StringComparison.Ordinal);
+
+        var broke = EverySpellPlan.Plan(Input(purse: 99_000) with { Reserve = reserve }); // under the supplies' part: nothing
+        Assert.Empty(broke.Buys);
     }
 
     [Fact]

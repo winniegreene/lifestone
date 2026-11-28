@@ -97,6 +97,22 @@ public sealed class BuffBotCover
         return true;
     }
 
+    /// <summary>The Prismatic Taper line the autopilot rules for the session (<see cref="TaperRuling"/>); <see cref="TaperRule.Ground"/> unless the cut-over option is on.</summary>
+    public TaperRule Tapers { get; private set; }
+
+    /// <summary>Sets <see cref="Tapers"/>; true when it changed.</summary>
+    /// <param name="rule">The rule.</param>
+    public bool SetTapers(TaperRule rule)
+    {
+        if (Tapers == rule)
+        {
+            return false;
+        }
+
+        Tapers = rule;
+        return true;
+    }
+
     /// <summary>True once the autopilot has set the cover (<see cref="Set"/>).</summary>
     public bool IsSet => _set;
 

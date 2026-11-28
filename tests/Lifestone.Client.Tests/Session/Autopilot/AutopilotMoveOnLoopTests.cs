@@ -134,7 +134,7 @@ public sealed class AutopilotMoveOnLoopTests(ITestOutputHelper output)
 
         public ApWorld World { get; }
 
-        public AutopilotOptions Options { get; } = new() { Job = AutopilotJob.LevelUp, LadderQuests = false };
+        public AutopilotOptions Options { get; } = new() { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, LadderQuests = false };
 
         public AutopilotHostLogic Logic { get; }
 

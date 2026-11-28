@@ -354,7 +354,7 @@ drain and two presses cost 40 mana and gave 41.
 ## 120. The fight's attacker and its line (M6 fight targeting; `m6-blow-unpinned`, `m6-line-first`, `m6-shot-drop-place`)
 
 **The finding.** Run 9's live log (`cache/m6/sprint/run9/step3-levelup.log`, 2026-11-20 19:51:11 to 2026-11-21 04:58:57 UTC, the
-Tusker Holding) holds 355 `m6-life-through: ... cannot be reached by the bolt` decisions at Tusker Slaves: 339 Harm Other VI and 16 Drain
+Tusker Quarters) holds 355 `m6-life-through: ... cannot be reached by the bolt` decisions at Tusker Slaves: 339 Harm Other VI and 16 Drain
 Health Other. Two causes, read from the log (the counts are `grep` over that window):
 
 - **The far ones (253 decisions, "no clear line from here").** They went at 32 Slaves 9.6 to 32.7 m off. Each of the 32 was first made an
@@ -556,6 +556,41 @@ walk as off the named list (`MageTemplate.OnClimberList`), whose one exception w
 **Tests.** `RecipeSpendWalkTests`, on `LoreSpendTests`' rig (the scripted ACE, the rising table, every stat at the plan of her total, Alchemy trained with no
 rank): ten points short, the walk sends the ten Alchemy raises first (1,500), each named for the roll, none passed over as off the list; at the floor it buys
 none. With the old push and walk the same test sees no Alchemy raise at all, as the live run did.
+
+**The wield by 55** (the owner's ruling of 2026-11-25; `m6/wand-55`). The job file's band moved from 65 to 55 and gained `ladder.wield` (46128, War
+Magic, 290). The first version bought War Magic ranks alone before the shares; the projection then fell short at 55 (base 286), because the shares that paid
+for them took Focus and Self from 211 to 188. The buy now takes the cheapest of a War Magic rank and two ranks each of Focus and Self, and holds all three as
+targets.
+
+The projection (`WieldSpendTests`, the retail dats; old is the shares alone, `SpellPlan.SharesWarBase` under the rung rule):
+
+| Level | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 to 64 | 65 |
+|---|---|---|---|---|---|---|---|---|---|
+| Old base War Magic | 265 | 267 | 268 | 270 | 272 | 273 | 275 | 275 to 288 | 290 |
+| New base War Magic | 265 | 267 | 273 | 278 | 281 | 287 | 290 | 291 | 291 |
+| War Magic ranks, old to new | 153 | 154 | 155 to 159 | 156 to 163 | 157 to 166 | 158 to 171 | 159 to 174 | 159 to 174 .. 168 to 170 | 169 |
+| Experience over the shares on War Magic | 0 | 0 | 2,628,417 | 6,125,089 | 9,471,127 | 17,518,412 | 23,447,866 | 23,447,866 .. 3,593,611 | 0 |
+
+The simulator (`toolsight-sim.ps1 matchup <wcid> --set "<the sheet>"`, the projected sheets from `WieldSpendTests.The_projected_sheets_for_the_simulator`;
+the rung's hitter: the Abode's Tusker Redeemer 22520 at 30, the Barracks' Tusker Guard 1629 at 40, the Armory's Armored Tusker 11540 from 50; every rung's
+pack is 1). The sheets of 30, 40 and 50 are the same under both spends. Each figure is "with her heals": she dies / runs out of mana, in % of 2,000 fights.
+
+| Level | Sheet, old -> new (base War, Life, Mana Conversion; Focus/Self; health) | 1 to 3 on her | 4 | 5 | 6 |
+|---|---|---|---|---|---|
+| 30 | 203, 202, 135; 174; 109 (both) | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 40 | 237, 237, 159; 192; 136 (both) | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 50 | 267, 267, 178; 206/205; 157 (both) | 0 / 0 | 1.0 / 0 | 11.9 / 0.5 | 60.8 / 2.5 |
+| 53 old | 272, 272, 183; 209; 162 | 0 / 0 | 0.5 / 0 | 6.6 / 0.3 | 43.2 / 5.6 |
+| 53 new | 281, 270, 173; 210; 162 | 0 / 0 | 0.4 / 0.1 | 6.4 / 1.1 | 47.4 / 10.5 |
+| 55 old | 275, 274, 185; 211; 166 | 0 / 0 | 0.4 / 0 | 4.5 / 0.4 | 34.9 / 4.4 |
+| 55 new | 290, 268, 172; 212; 166 | 0 / 0 | 0.3 / 0 | 4.8 / 0.7 | 40.8 / 10.1 |
+| 60 old | 282, 281, 192; 217/216; 173 | 0 / 0 | 0.3 / 0 | 2.5 / 0.1 | 19.9 / 1.1 |
+| 60 new | 291, 281, 184; 217; 173 | 0 / 0 | 0.3 / 0 | 2.6 / 0 | 20.2 / 2.5 |
+
+No count at which she dies under the new spend shows 0 % under the old. At five and six on her the new spend dies up to 5.9 points more (55, six on her) and runs out
+of mana up to 5.7 points more, from the Mana Conversion it gives up; one on her clears faster (55: 11.3 s against 12.4 s; all in with her heals 21.93 M an hour
+against 20.53). The `--set` caveats: her saved Endurance starts at 100, so the 30 and 40 sheets could not go under it (75 and 94 asked), the same under both
+spends; the vitals are set as maxima with her saved enchantments in.
 
 ## 140. A race is lost only before the kills (M6 the race against the kills; `LosingRace.Decide`)
 
@@ -1258,6 +1293,148 @@ the Facility Hub portal's room):
 Left as found: 10 routes that began on the run (`TODO(pilot-on-the-run)`). Outside the walking: the run's 30 minute rule never ended it
 (each rung change restarts the run and its clock), and the game's own timeout stopped it at 45 minutes.
 
+**Sprint 20's walking faults** (2026-11-24 and 25; the logs read were sprint 20's, 62 walks, and the fresh character's run, 279 walks
+when read). What was reproduced offline, what was changed, what is left:
+
+- **Routes begun on the run** (10 hand-overs in sprint 20, 92 in the fresh run when read, 90 of them on the land). A plan made on the
+  thinking thread now begins with a lead and is joined at the step she has reached (docs/wayfinding.md, "The lead"). Proved in a
+  dungeon's rooms: a walk stalled 0.6 s in mid-run is off its plan once, planned again on the run and piloted to its end. On the land
+  it is built and off: the shop walks' bench (below) is 4 to 9 % slower piloted from each doorway.
+- **No heading with a clean run** (103 hand-overs in the fresh run when read). Three causes. A pocket by a wall, reproduced on the hub
+  legs (3 of 40 lost at Run 100, 4 at Run 15, with 6 and 12 wall touches) and fixed by three rules of the turn in place, with the plan
+  made again by the plainer rules when the strict one does not end clean. A shut door 5 m ahead of the Facility Hub's drop (7): the
+  pilot has no doors (`TODO(pilot-doors)`). Walks of 2 m to the Town Network portal in Holtburg (13), which arrive in a second either
+  way. The 13 at Holtburg's lifestone arrival are not reproduced: the same start is piloted offline; the refusal now says what each
+  heading met.
+- **Doors** (the villa's house-portal walk: 71.6 m in 30.3 s live). Reproduced: `VillaPortalWalkDatTests` walks it in 29.1 to 37.2 s with
+  0 to 2 rungs. Not changed.
+- **The fight's stops at corners** (122 in the Tusker Armory in sprint 20). Reproduced on the walk bench: on the Armory's 52 tour legs
+  the fight's steering stops 49 times (34 corner turns, 19.8 s standing) and the pilot not once; over all 997 dungeon legs 1,314 stops
+  against 101. The fight's runner has no pilot (`TODO(pilot-fight-walks)`). Not changed: a fight is proved live.
+- **A cancelled fight walk left no record** (90 started, 3 ended): `run ended Cancelled`.
+- **The echo counts**: a run's own now, and a report unanswered for six holds is forgotten (`echo_steps_max=156` came from a message
+  matched to a report made long before).
+- **The rung outside Renald's door** (0xA9B40029): not reproduced; the shop bench's same walk with his door open has no rung at Run 60,
+  150 and 230.
+- **The Holtburg blacksmith skipped on every trip of the fresh run** (12 walks Blocked): not reproduced with the forge, every placed
+  object of the town and both buildings' bodies; the plan's failure now logs its reason and the bodies stamped.
+
+The walk bench against master 9c2e42c4 (Debug): the ordinary and predictive sets are unchanged. Hubs with the pilot 585.1 to 584.7 s.
+Hops 272.2 to 266.0 s, wall touches 5 to 2, stops 25 to 14. Hops with the seek 297.6 to 296.0 s, wall touches 13 to 9, legs the pilot
+left 7 to 2. Hops that end by a use 273.1 to 269.9 s, wall touches 7 to 6. Dungeon tours with the pilot 4,839.5 to 4,839.6 s, 13 wall
+touches both, legs left 6 to 4. Legs that are worse: three hop legs to the Neydisa portal (0.8, 2.1 and 0.8 s) and the seek to Mayoi
+(2.3 s), each with fewer keys and no more wall touches; the use legs to Lin and Uziz touch a wall once where they touched none, and are
+1.1 and 2.5 s faster. All of them end at a spot that stands 0.45 m from a wall, where the plan stops short and the other steerings
+finish. The world walk's rooms, 60,788 legs: 60,718 to 60,724 clean, six fixed (the three copies of 01CC to 01C8 the first pilot merge
+lost among them) and none newly not clean. The hub legs at other Run skills on the steady step, with the pilot: at Run 15, 4 legs left
+to 0 and 12 wall touches to 0 (908.7 to 908.2 s); at Run 100, 3 to 0 and 6 to 0 (581.7 to 582.6 s); Run 60 and 230 unchanged (669.2
+and 470.8 s).
+
+**The pilot at doors** (2026-11-25, branch `m6/pilot-doors`). Where a shop walk's time goes, on the shop walks' bench at Run 150 with
+the doorway rules: open ground takes 0.45 s for 4 m; the first 4 m out of a shop take 3.4 to 4.2 s and the last 8 m into one 3.9 s. Two
+doors cost 6.5 s of a 21 s walk. The turn out of the doorway, which the first try blamed, costs 0.4 s.
+
+What the server does at a Use, read from ACE (`Player_Move.cs` CreateMoveToChain, `Creature_Navigation.cs` Rotate and GetRotateDelay,
+`Door.cs` Open @95ef426d): inside the door's use radius it sends her a TurnToObject, waits the time it estimates for that turn (the angle
+over her motion table's turn rate) and opens the door, which is Ethereal at once. The 125 door waits of the fresh run's log
+(`the door opened: walking on ... waited_s=`): least 0.033 s, first quartile 0.134, median 0.533, third quartile 0.817, 95th percentile
+1.0. The bench's door feed now does the same (her own turn for the TurnToObject, then 0.1 s), and the doorway rules wait 0.6 to 1.3 s on
+it.
+
+Built (docs/wayfinding.md, "The pilot at doors"): the plan to a stop in a shut door's reach, the Use from there, the plan beyond the open
+door; a turn on the run back to the line from further than 1.5 m off it, on the land; a standing plan's lead of 4 steps, not 12. The shop
+bench: 159.5 to 145.2 s at Run 60, 133.2 to 117.9 s at Run 150, 121.5 to 112.8 s at Run 230; stops mid-walk 7, 10 and 10 to 3, 4 and
+7; wall touches 1, 2 and 3 to none. The villa's house-portal walk (`VillaPortalWalkDatTests`, six rows): 29.1 to 37.2 s with 0 to 2
+stuck rungs, to 17.2 to 21.5 s with none. The walk bench's pilot sets (hubs, hops, hops with the seek, hops that end by a use, the dungeon
+tours) are the same leg for leg as master 370f8b1b, with the option off and on: none of them has a door, the turn back to the line is the
+land's, and their plans are made in the step, where there is no lead.
+
+A finding on the way (`TODO(pilot-stall-finish)`): the test of a body stalled 0.6 s in mid-run passed at its three stall times and, with
+the shorter lead moving the walk eight steps earlier, failed at one of them. Of 14 stall times then tried, four do not end clean. The
+rows are now three of the ten that do.
+
+Tried and dropped: joining a plan made standing at any later step when she is settled (no motion pending). Her first step of a turn in
+place then differed from the plan's on every walk (the body left its plan 4 times at the start), so a standing step is not the same body
+a step later, and the lead stays.
+
+**The pilot at doors, the remainders** (2026-11-25, branch `m6/pilot-doors-2`).
+
+- **The land carries no height.** The stops mid-walk on the land, the plans declined at Renald's counter and the stretch of
+  `candidates=0` on every walk between the two shops had one cause: the pilot's distance from its line counted the line's height, the
+  straight slope between two vertices, and the hill there lies more than 1.5 m off it. Found by playing the clean first part of a
+  declined plan, which put the decline 30 m from the shop, on the hill, and not at the counter. The turn back to the line of the merge
+  before it was a patch over this and is removed: the bench is the same to the tenth of a second without it.
+- **Doors.** The reach has her body's radius; the plan's line ends exactly at the door's stop (it ended at the vertex before it when
+  that was within 0.5 m, and she then rested out of reach); the door step waits for the pilot's own stop, so a door with the short reach
+  is Used from inside it.
+- **A spot against a wall** ends the run where the plan rests (docs/wayfinding.md): 14 hop legs better, none worse.
+- **Tried and dropped,** each measured on the shop bench: a turn on the run from far off the line judged only by the run after it
+  (119.5 against 117.9 s at Run 150); the same while the turn slows her drift (119.9 s); the stop where the coast rests on the line,
+  before a sharp bend and at a wall past one (no trip changed by more than the scatter, and the stall test's four bad times stayed
+  bad); playing the clean first part of a plan that cannot go on (128.8 s: the rest of the stretch was then the other steerings').
+- **Not built:** the plan beyond a door made while she waits. It needs a plan joined later than its lead, which the turn in place
+  does not allow.
+
+The shop bench, the doorway rules against the pilot at doors now: 159.5 to 146.5 s at Run 60, 133.2 to 111.1 s at Run 150, 121.5 to
+105.4 s at Run 230; stops mid-walk 7, 10 and 10 to 2, 0 and 3; no wall touched and no route left to the other steerings.
+
+**The pilot on a raised door's stairs** (2026-11-25, branch `m6/pilot-stairs`). The land's missing height had a hole: the flight and the
+covered walk of a Refuge hut are outdoor vertices too, so the line up to Brighteyes' door carried no height, and the ground beside the
+flight and under the deck was on the line seen from above. Live (`cache/m6/sprint/run-fresh/one-window.log`, 23:31:40 and 23:42:45 UTC)
+the plan came to rest under the deck at (178.3, 34.9, 58.0), 5.6 m below the door (`rise_m=5.595`), the door was out of reach, and the
+walk climbed four rungs: 31.4 s for a 44.8 m route, and 8 of the run's 10 rungs to that hour. `BrighteyesWalkDatTests` rebuilt it with
+the door in the world: at Run 150 the same rest, four rungs and 33.1 s; at Run 107 and 230 the ghost happened onto the flight. With a
+vertex over the land keeping its height, the climb takes 8.5 to 10.8 s at Run 60 to 300 with no rung and no wall touched, and the way
+down 8.7 to 9.2 s.
+
+**The pilot and a goal that is a person** (2026-11-26, branch `m6/pilot-agent-hall`). The writ's walk to the Agent of the Arcanum
+(`cache/m6/sprint/run-fresh-r2/step3-levelup.log`, `journey-cell-24`, 12:10:52 UTC): the pilot ran the 77 m to his hall's door in 8 s, left
+the route after the door, and the other steerings took 30 s inside, with 11 stops, two rungs and a touch of the wedding planner
+(`run_s=40.0 rungs=2 stops=11 door_walk_s=14.2`). Rebuilt on the shop bench with the hall's three people in the world and the walk's own
+goal (him, within 1.5 m): the plan's ghost walked on to the route's end, which is the Agent, met him or the planner on the way to him,
+and the plan was dropped whole (18.0 and 19.4 s at Run 150 and 107, both people touched). With the line ended in range of him the walk is
+14.5 to 16.6 s at Run 107, 150 and 230, nobody touched, no stretch left to the other steerings. The live refusal read `19 left the line`
+where the rebuild reads `met something at the first step`; the live cause is taken to be the same and is not proved.
+
+On the walk bench (`h1` against `h0`, the same tree without the edit): hubs, hops and the dungeon tours the same; the 28 seeks to a
+portal 289.8 to 292.2 s with 54 turns in place for 69 and 9 stops for 12; the 28 walks to Use one 266.9 to 267.1 s. The Refuge's climb is
+0.1 to 0.4 s slower (she stops before Brighteyes and no longer runs into her); the villa walk 0.1 s.
+
+**The server's walk for the last metres to a person** (2026-11-26, branch `m6/use-hand-over-people`; the owner's question). Portal hops
+already hand over: 93 times in `cache/m6/sprint/run-fresh/one-window.log`, from 2.0 to 59.9 m, median 16.4 m. Tried first and dropped: a
+pilot plan that ends outside a portal's touch (hops-seek 292.2 to 307.4 s with a stop, 296.2 s without; hops-use 267.1 to 270.5 and 267.4 s).
+The hand-over inside the stations' 5 m use reach is built for walks to a person. On the writ's walk it changes nothing: the Agent stands
+behind his hall's inner doorway, the line to him clears 1.7 to 2.4 m out, and the walk takes 14.4 to 16.5 s against 14.5 to 16.6 s. No walk
+in the tests has a person in an open room, so the gain is not measured.
+
+**The pilot for the fight's walks** (2026-11-27, branch `m6/fight-walks`). Live before it, `cache/m6/sprint/run-fresh-r3/step3-levelup.log`,
+2026-11-26 22:02 to 2026-11-27 03:51 UTC, the Tusker Armory: 315 walks named `ground-walk` (304 cancelled, 11 arrived), 2,051.4 s,
+8,820 m, 4.30 m/s, 441 stops (167.6 s), 830 turns in place, 31 wall touches; the journeys' 257 walks of the same log, on the pilot, ran
+7.04 m/s, a plan took 92.7 ms on average, and the decisions waited for the thinking thread 326 times (median 83 ms, the longest 1.66 s).
+The fight's walk now takes the same options. The bench's fight sets, the steady step on, 997 legs a set, by Run skill, without and with
+the pilot (legs arrived inside 4 s / wall touches / stops):
+
+| Run | Without | With |
+|---|---|---|
+| 10 | 78 / 17 / 214 | 88 / 0 / 0 |
+| 50 | 206 / 27 / 313 | 200 / 2 / 7 |
+| 100 | 288 / 34 / 380 | 306 / 3 / 10 |
+| 165 | 356 / 45 / 501 | 376 / 3 / 27 |
+| 230 | 416 / 57 / 650 | 442 / 16 / 59 |
+| 315 | 432 / 80 / 890 | 460 / 16 / 90 |
+| 400 | 446 / 95 / 986 | 476 / 15 / 131 |
+| 600 | 408 / 108 / 1,305 | 498 / 12 / 182 |
+| 800 | 274 / 225 / 2,953 | 493 / 9 / 508 |
+
+Run 50, 165, 315 and 600 were the spot check for a finer grid: each lies between its neighbours on every count, so none was added. The
+counts step in two places, the same with and without the pilot. The jumps: the tours' pit and plate jumps are no edge for a body whose
+flight is too short or whose landing run is too long (Jump 100 in the bench), and the legs beyond them end `rooms-no-path` with her on
+an ordinary floor cell, never in a pit: 100 legs at Run 10, 66 at Run 50 to 165, 4 to 10 at Run 230 to 600, 78 at Run 800 (the Tusker
+Holding's plates: the floor past the landing is shorter than her stop at that speed). And the run rate's own step at Run 800. Found and
+left: in the rigs that plan in the step, a leg begun in the step after a cancel, while she coasts, lands 5 mm off its plan at the first
+step and is planned again (233 of 1,227 plans at Run 230); the game's plans are made on the thinking thread with a lead, which the
+ghost coasts through. Not seen live.
+
 ## 198. Retail collision vs ACE: the 231 differences traced (world walk W7, `PhysicsCompat` rows 8-24)
 
 **Tests:** `AceDeviationSwitchTests`:
@@ -1367,3 +1544,74 @@ which the owner read as not right. From her log, Koji's log (`cache/buffbot/koji
 - **The pass dropped at the trip's end.** At 06:52:00.742 the trip's end read "8 line(s) to cast ... the pass runs here". At .751 the errand that
   waited for the sale (atlan-wand) started from home with no cast; her banes lapsed from 06:52:03, and she fought Zefirs from 06:57:40 without
   them. `PassBeforeErrand` closes it; `LadderErrandTests.PassFirst` proves the order.
+
+## 217. A ground worked out from the dungeon itself
+
+**2026-11-27, the tapers of the live run, for the kit's taper line.** The same log (`cache/m6/sprint/run-fresh-r3/step3-levelup.log`, Qwinnie in the Tusker Armory at levels 62 to 69). Its `pack budget: measured:` lines give six stretches between town visits, 74.6, 53.7, 53.9, 54.1, 54.4 and 54.5 minutes, with 452, 359, 347, 340, 321 and 242 Prismatic Tapers used: 2,061 in 345.2 minutes, 358.2 an hour of her whole time, 1.78 a kill over the 1,157 kills. Inside the 14 fight windows (16,598 s) the chat's "The spell consumed" lines name 1,861 tapers: 403.6 an hour of fight time, 1.61 a kill. The 14 fights' end lines total 935 openers sent, 235 heals, 105 Revitalizes and 131 Stamina to Mana presses, 1.215 casts a kill beside the bolts (`AutoKit.LiveOtherCastsPerKill`). The generator's burn for the Armory on her level-68 run is a mean of 258.1 tapers an hour with bolts only, 28% under the live 358.2, and 427.6 with those other casts counted as casts of the bolt, 19% over it; its kills an hour are the ranking's 289.8 against the live 250.9. The visits fall every 54 minutes because the buff bot's hour ends them (`BuffBotRule.TripUnderSeconds`, 420 s before a line lapses); she came home holding 396 to 501 tapers each time. At 02:46Z the log's budget line reads capacity 23,550, 8,263 fixed and 5,654 of supplies with 451 tapers held: 11,211 that is no taper, so 99% of her capacity is 2,017 tapers, 60,510 pyreals at Archmage Cindrue's 30.
+
+**2026-11-27, the ranking against the live run.** The ranking (`tools\dungeon-fit.ps1 -Her Qwinnie`, worked out 2026-11-27 03:37 UTC, `cache/dungeon-fit/runs/Qwinnie/12ecaa18340e/level-68`) gives the Tusker Armory 11,200,000 XP an hour at its best spot 0x594801A3: 14 Armored Tusker slots, 29% busy, largest pack 4. That is 140 kills an hour at 80,000 (`kills.json`: xp 80000, 6.21 s a kill; the generator's delay 300 s and tick 60 s give each slot back every 360 s by the maps' respawn rule).
+
+The live run (`cache/m6/sprint/run-fresh-r3/step3-levelup.log`, 2026-11-26T22:02:45Z to 2026-11-27T03:52:04Z) holds 1,162 `[fight] kill` lines, every one an Armored Tusker, in fight windows of 16,492 s in all: 253.6 kills an hour, 20.3 M XP an hour at 80,000. The first window, 732 s, ran at 211 kills an hour and the six long ones at 246 to 266. The median time between two kills was 11.1 s. The cycle lines agree: cycle 7 (03:45:00Z) reads kills=187, xp=14,963,302 (80,017 a kill), kills_per_h=201 and xp_per_h=16,047,424 over its 3,357 s with the trip. `cache/avatar/fresh/status.json` at 03:51:01Z reads xp_gained 100,273,758 in 21,759.6 s, 16.6 M an hour, with 1,264 kills and 7 trips. One quest reward is in it: 2,500,000 at 23:05:42Z. No other experience line is in the log, so the ranking leaves out no experience source; it leaves out kills.
+
+The hold spot ran in report mode: `hold spot: mode=report spot=0x594801A3 ... walks_the_hold_would_not_make=307` at 03:41:05Z. She walked the tour over the Armory's 67 slots, and the ranking counts the 14 in line from one spot. A rate of 27.2 M an hour over 1.4 hours was reported for this run. It is not in these lines: no window is over 266 kills an hour (21.3 M).
+
+**The same day, the reproduction and the Foundry.** `AutoGroundReproductionTests` over the 18 dungeon profiles: 257 of 314 derived section comparisons the same, the rest explained (session.md 217.3). Rules found by the diffs and built: the arrival's cell by ACE's landing rule (Crater Caves), the cells the no-go set cuts off (the two Temples), the tour by the walk where a jump is kept (the Abode, the Holding), a jump kept only where the walk needs it (the dens' and Crater Caves' pits reach nothing new), and boxes too close to pass between as one wall (the Barracks' three traps).
+
+The Foundry's first draft named weenie 19130 as its entry: it shares the destination 0x545701C5 with 19715 and is placed nowhere. `GroundDraft.World` now prefers a placed entry and takes the one named.
+
+The Foundry's first walk proof stopped at (110.07, -114.70, 0) in 0x54570197 on 42 of 47 legs: "no walkable ground within 0.6 m up or 1.8 m down". A bare body run south from y -110 at x 107.6, 108.5, 110, 111.5 and 112.4 stopped at y -114.12 to -114.13 each time, and one run north from (110, -120) in 0x54570198 stopped at y -115.61. The floors of both cells meet at y -115 (the map's `rooms`), so the opening is walled in the collision and open in the room graph. The world SQL places nothing there (`SELECT ... FROM landblock_instance WHERE landblock = 0x5457`: two generators, two exit portals, two hot spots, and the creatures). With the cell closed the second round arrived on every leg.
+
+**2026-11-27, loading, the way in and the packs.** The first way in went by Kara, the shortest on foot. The travel file already holds the Town Network's portal to Fort Tethana, where another Foundry portal stands and where the Foundry's exits put her, so the search now prefers a chain already in the file, and the Foundry's route is the file's own to Fort Tethana with one run. A body ran all three legs on the dats: 84.6 m, 67.0 m and 209.4 m, each arrived clean.
+
+The pack rule was first written as "every creature in a clear line must be one of the place's hits". That cut places for creatures the ranking only leaves out of her hour ("2 more in line pay too little a second"). `SpotRanking.Score` now hands back the shots it leaves out for their bursts, and the rule reads those. The architecture test refused a folder read inside the client library, so the game's host reads the files and supplies the texts.
+
+`tools\auto-ground.ps1 -Her Qwinnie -Dungeon 5457 -Kit tusker-armory` read her newest run, `2411e05658aa` (03:41:16Z), not the 03:37Z run the first slice used. Its best Foundry spot is another room, and the generator dropped it for 4 unsafe shots of 15 in line. The ground it wrote, `cache/auto-ground/Qwinnie/15d564462918/auto-colossus-foundry-portal-5457`, has 10 tour cells, no hold spot, and a proof with no refusal.
+
+**2026-11-27, why two runs four minutes apart ranked the Foundry differently.** Her bolts did not change: for all three statues the two runs' `kills.json` hold the same seconds a kill, the same share of bolts landed and the same spell. Her sheet differs only in enchantments (the two `sheet.json` files): the 03:41Z sheet no longer holds Major Piercing Ward (spell 2613, piercing damage times 0.85) or Armor Tinkering Expertise Self V (706), and holds Mana Renewal Self V (216) and Major Item Enchantment Aptitude (2516; Item Enchantment 323 to 333). What she loses a kill rose for the two kinds that pierce and stayed for the one that does not: the Grievver 45.0 to 47.6 health, the Shadow 76.3 to 79.0, the Virindi 26.4 both times. That moved packs across the bar of 1 fight in 100: a Grievver, a Shadow and two Virindi went from 1.0% not won to 4.0%, three Shadows from 0 to 1.0%, a Grievver and two Virindi from 0.5% to 2.5% (`packs.json`, `kills.json`, 200 fights each). The walk to the Shadows' rooms on the z 6 storey passes the first of those packs, so 0x545701ED, first at 59,953,510 XP an hour in the 03:37Z run, is in no place of the 03:41Z run's ten, and its first is 0x5457017C, 43,650,000, reached by a walk of 542 m round them. Each verdict is 200 seeded fights, so 1.0% is two fights and 4.0% eight.
+
+**2026-11-27, the generated ground's picture.** `tools\auto-ground.ps1 -Her Qwinnie -Dungeon 5457 -Kit tusker-armory` now ends by drawing `<key>.svg` beside the profile (the world walk's `tours --tours-ground`). The generator's sources changed, so the Foundry's ground is in a new folder, `cache/auto-ground/Qwinnie/09c0eac52b9d/auto-colossus-foundry-portal-5457`, from the same run (`2411e05658aa`, level 68); its profile, cuts and proof came out as before, and the proof stands.
+
+What the picture shows, each number read from the SVG's own text and checked against the profile and the `.txt`:
+
+- 5 panels (z 18, 12, 6, 0 and -6); 10 tour stops in the profile's order: stop 1 in 0x545702F7 on z 18, stop 2 in 0x5457023A on z 6, stops 3 to 10 on z 0;
+- the tour's legs 350 m in from the arrival and 760 m a round (the last stop back to the first is 292 m), no jump. The walk proof's body ran the ten legs from the arrival in 836.6 m (`.walk.txt`: 352.3 m to stop 1, 64.1 m the last); the picture's legs are the planned route between the rooms' frames (350 m to stop 1, 60 m the last), each within 5 m of the body's;
+- no hold spot: the struck `H` stands at (95.5, -54.5) in 0x5457017C on z 0, with the `.txt`'s reason (4 of 15 in a clear line);
+- the way out: `X` in 0x545701C7 on z 0, 29 m by the planned walk from the arrival (the profile's `from_arrival_m` 20.2 is the straight line);
+- 3 no-go cells hatched (the two exits' cells 0x545701C7 and 0x5457030B, and 0x54570197, closed by the walk proof), and the 2 avoid boxes on z 0;
+- 35 cut cells barred, the same 35 cells and reasons as the `.txt`'s `tour cut` lines: 7 on z 18, 10 on z 6, 9 on z 0 and 9 on z -6; 29 for the walk in, 1 for where she stands, 5 for a shot. None is a tour stop or a no-go cell.
+
+Two of the cut cells, 0x5457016A and 0x5457018F on z 0, hold a waypoint of the tour's legs: both were cut for a shot that brings a pack, and she still walks through them (`TODO(auto-ground-leg-packs)`, session.md 217.2). The picture's line counts them and their hovers say so.
+
+Looking at the first picture found one wrong label, on the hand grounds' pictures too: "1110 m a round" counted the 350 m from the arrival, which no later round walks. The line now gives the metres in and a round's apart. The maps run's file is not ranked (the ranking goes to the run's `spots` folder), so the picture's subtitle reads "not ranked yet" and draws no star; the hold spot it shows is the generator's.
+**2026-11-27, the ranking against the live run: what her time was made of.** The Armory's log (`cache/m6/sprint/run-fresh-r3/step3-levelup.log`, 2026-11-26T22:02Z to 2026-11-27T03:52Z) holds 14 fights, from `the fight begins` to `the fight was asked to stop`. Their end lines sum to fight_s 16,598, kills 1,157, walks 314 and walk_s 2,042: 250.9 kills an hour and 14.35 s a kill. (The 1,162 kill lines of the earlier note include 5 of a fifteenth fight that had begun and not ended at 03:52:05Z.) Every 0.05 s of the 14 fights was given to one thing by the log's own lines: a cast from its `[cast] fight ...` end line back over the seconds it names, a corpse from `loot: plan` to `loot: closed`, a scroll from `read: the scroll` to `read: check after`, a walk from `run started name=ground-walk` to `run ended`; a cast wins over loot, loot over a walk.
+
+| | Seconds | A kill |
+|---|---|---|
+| Openers (849 landed, 5.51 s each) | 4,706 | 4.07 |
+| Bolts (1,666 landed, 2.72 s each; 58 at a target that died) | 4,747 | 4.10 |
+| Heals (235 landed) | 897 | 0.78 |
+| The stamina-to-mana press (129) and Revitalize (105) | 847 | 0.73 |
+| Loot (1,128 corpses) | 1,407 | 1.22 |
+| Looted scrolls read | 856 | 0.74 |
+| Walks: to a seen creature 774, a timed return 270, a presumed slot 43, to loot 8 | 1,095 | 0.95 |
+| The wait for the server's end of a pick-up before a walk | 119 | 0.10 |
+| No line | 1,925 | 1.66 |
+
+The seconds no line names sit round the loot: 746 gaps from one corpse's `loot: closed` to the next's `loot: plan` (1,208 s), 300 from a kill to its corpse's plan (597 s), and 289 from the last corpse to a walk (728 s, the waits among them). The runner's own `run_s` sums to 2,042 s over 312 walks and the spans from `run started` to `run ended` to 1,350 s, so 692 s, 2.22 s a walk, pass before a walk starts; 574 s of the no-line seconds are those. That leaves 1,352 s, 1.17 s a kill, where she stands. In those spans she moved 8,808 m, 6.53 m/s, and the log's 26 `her Run N: rate` lines give her run as 10.71 to 10.90 m/s.
+
+The kill itself is not the simulator's. Of 1,155 targets she cast a bolt at, 854 got an opener first (665 Fire Vulnerability Other VI, 196 Inferno's Gift by first tries) and then 1.37 bolts; the 301 others got 1.89 bolts. The simulator's kill for an Armored Tusker is 6.24 s of Flame Arc VII with 0.59 s of recovery (`cache/dungeon-fit/runs/Qwinnie/12ecaa18340e/kills.json`, wcid 22611), and it casts no opener. 91% of her casts were chosen with the target within 5 m: the tuskers come to her, and she made 7 loot walks. The scripts and their output are `cache/auto-ground-rank/scripts/between_kills.py` and `kill_detail.py`, `between-kills.json` and `kill-detail.json`.
+
+**The same day, the ways walked by a body.** The first check placed the body 0.8 m before a way's first point and stepped it across. It closed the Foundry's doorway both ways, and also the den's 0x01050119 to 0x01050104 and the Redoubt's 0x01630117 to 0x01630116: both run down a ramp, and the point 0.8 m back at the first point's height lies under the ramp's floor. The body is now placed at the way's own point and stepped back over the ground. The whole world then gave 405 stopped ways in 94 dungeons, 137 of them in one direction only, some with the body stuck where the step back had put it. So a second try starts at the point itself, a body-wide sweep must be stopped too, and a way is closed only when its way back is stopped as well. The final run: 570,626 ways walked, 138 closed in 29 dungeons, 90 stopped one way only, 101 where the sweep passes, 2,563 not placed. The Foundry's sisters carry such walls too: the Effigy Foundry (0x5459) 8 closed ways, the Mammet Foundry (0x5458) 4 and the Mannikin Foundry (0x545A) 4 (the run's `ways-closed.tsv`). The maps run took 3.2 minutes before (190 s of wall clock) and 3.1 after (185 s), by its own `maps ended` line both times, beside the live climb.
+
+**The same day, the rankings before and after.** Both of the morning's runs were ranked again into `cache/auto-ground-rank/rank/` with their own `kills.json` and `packs.json`, at level 68. Each ranking took 15 to 16 s and asked about 4 to 6 packs the run had no verdict for, which the share rule judged. 369 dungeons she can run pay, where 370 did, and in 335 of them (336 for the second run) a round beats the best spot.
+
+| | The 03:37Z run (`12ecaa18340e`) | The 03:41Z run (`2411e05658aa`) |
+|---|---|---|
+| Armory, before | spot 11,200,000, 29% busy, 43rd | spot 11,200,000, 29% busy, 44th |
+| Armory, after | spot 11,200,000, 42% busy; round 23,185,089; 21st | spot 11,200,000, 42% busy; round 23,185,124 (8 stops, 29 slots, 190 m, 360 s, 290 kills an hour); 20th |
+| Foundry, before | spot 0x545701ED 59,953,510, walk in 212 m; 1st | spot 0x5457017C 43,650,000, walk in 542 m; 1st |
+| Foundry, unsafe shots out, old maps, no pace | the same spot, 59,953,510 | spot 0x54570196 25,575,000; round 43,509,224 (6 stops, 12 slots) |
+| Foundry, with her pace, old maps | 54,327,012; no round beats it | spot 25,575,000; round 35,927,624 (4 stops, 10 slots) |
+| Foundry, after, the maps rebuilt | 54,327,012, walk in 226 m; 1st | spot 0x545701B1 18,075,000; round 35,475,000 (5 stops, 8 slots, 203 m, 207 s, 120 kills an hour); 1st |
+
+The Armory live: 250.9 kills an hour, 20.1 M XP an hour at 80,000 a kill. With the live kill's 2.85 s added to her standing seconds (`spots --pace=5.98,2.22,0.602`) the Armory's round is 243 kills and 19,474,481 XP an hour. The first run's Foundry spot 0x545701ED has no unsafe shot in line and stays first; its walk in now goes round the walled doorway. In the second run the old maps' walk to 0x54570196 went through the walled doorway (0x54570197 at 80 m from the arrival, 0x54570196 at 89 m). With it closed none of the rooms behind it is ranked, and the best spot is 0x545701B1, 33 m from the arrival.

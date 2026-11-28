@@ -81,6 +81,30 @@ public static class StorageOrderRule
     /// <summary>The done outcome of a discard: the pieces are held, on the discard list, until the next town trip drops them at home.</summary>
     public const string HeldToDiscard = "held-to-discard";
 
+    /// <summary>The done outcome of a discard of pieces she carries: each was dropped where she stood and is gone from her packs.</summary>
+    public const string Dropped = "dropped";
+
+    /// <summary>The refusal of a discard of a pinned piece she carries: the owner's unpin goes first.</summary>
+    public const string Pinned = "pinned";
+
+    /// <summary>The refusal of a discard of a piece neither in her packs nor in a villa she owns.</summary>
+    public const string NotHeld = "not-held";
+
+    /// <summary>The end of a carried piece whose weenie the owner keeps: the unkeep goes first.</summary>
+    public const string Kept = "kept";
+
+    /// <summary>The end of a carried piece that is attuned: ACE refuses its drop (Player_Inventory.cs:1389-1393 @95ef426d).</summary>
+    public const string Attuned = "attuned";
+
+    /// <summary>The end of a carried piece whose appraisal did not come: whether it is attuned is unread, so it is not dropped.</summary>
+    public const string Unappraised = "unappraised";
+
+    /// <summary>The end of a worn piece that did not come off.</summary>
+    public const string TakeOffRefused = "take-off-refused";
+
+    /// <summary>The end of a carried piece still in her packs after its drop.</summary>
+    public const string DropRefused = "drop-refused";
+
     /// <summary>
     /// The guids of an order's <c>items</c> (<c>0x80001234,0x80005678</c>): 1 to <see cref="VillaFacts.ChestItems"/> (a chest's item slots), each a hex guid from 1 with its <c>0x</c>, none twice. Null with <paramref name="fault"/> in
     /// words when the text does not read.
@@ -133,6 +157,8 @@ public static class StorageOrderRule
     /// The check of an order at its ask and again at its take: the house status read (else it holds <see cref="StatusUnread"/>); an owned house this file knows (<see cref="NoVilla"/>) whose portal walk is established
     /// (<see cref="WalkMissing"/>); then each piece in order: one the buff bot holds is <see cref="KojiHolds"/> for a discard and <see cref="KojiNotBuilt"/> for a retrieve; one she holds already counts as found (a take before a
     /// cut may have taken it); one no chest view lists is <see cref="NotInStorage"/>; a discard of a quest material is <see cref="QuestMaterial"/>. Room is not read here: the take reads it.
+    /// <para>A discard whose every piece she holds needs no villa: no house check is read, and the pieces are dropped where she stands. A discard of a pinned piece she holds is <see cref="Pinned"/>; with no villa, one she
+    /// does not hold is <see cref="NotHeld"/>.</para>
     /// </summary>
     /// <param name="discard">True for a discard, false for a retrieve.</param>
     /// <param name="guids">The pieces.</param>
@@ -142,7 +168,8 @@ public static class StorageOrderRule
     /// <param name="botHolds">The name of the piece the buff bot holds under a guid, or null.</param>
     /// <param name="holds">The piece she holds under a guid (its weenie and name), or null.</param>
     /// <param name="materials">The quest materials she keeps, read only for a discard.</param>
-    public static StorageOrderVerdict Judge(bool discard, IReadOnlyList<uint> guids, HouseOwnership status, VillaHouse? house, VillaChestMemory memory, Func<uint, string?> botHolds, Func<uint, ChestThing?> holds, Func<QuestMaterials> materials)
+    /// <param name="pinned">True for a piece pinned now, read only for a discard of a piece she holds; null: none is.</param>
+    public static StorageOrderVerdict Judge(bool discard, IReadOnlyList<uint> guids, HouseOwnership status, VillaHouse? house, VillaChestMemory memory, Func<uint, string?> botHolds, Func<uint, ChestThing?> holds, Func<QuestMaterials> materials, Func<uint, bool>? pinned = null)
     {
         ArgumentNullException.ThrowIfNull(guids);
         ArgumentNullException.ThrowIfNull(memory);
@@ -150,19 +177,26 @@ public static class StorageOrderRule
         ArgumentNullException.ThrowIfNull(holds);
         ArgumentNullException.ThrowIfNull(materials);
         var c = CultureInfo.InvariantCulture;
-        if (status == HouseOwnership.Unknown)
+        var fromChest = discard ? guids.FirstOrDefault(g => botHolds(g) is null && holds(g) is null) : 0u; // a discard of pieces she holds and the bot's reads no house
+        if (!discard || fromChest != 0)
         {
-            return Hold(StatusUnread, "the house status is unread: it is asked once a session, and the order waits for the answer");
-        }
+            if (status == HouseOwnership.Unknown)
+            {
+                return Hold(StatusUnread, "the house status is unread: it is asked once a session, and the order waits for the answer");
+            }
 
-        if (status != HouseOwnership.Owned || house is null)
-        {
-            return Refuse(NoVilla, status == HouseOwnership.Owned ? "the owned house is in no block this file knows (TODO(villa-more-houses))" : "the account owns no villa: there are no chests to take from");
-        }
+            if (status != HouseOwnership.Owned || house is null)
+            {
+                var none = status == HouseOwnership.Owned ? "the owned house is in no block this file knows (TODO(villa-more-houses))" : "the account owns no villa";
+                return discard
+                    ? Refuse(NotHeld, string.Create(c, $"0x{fromChest:X8} is not in her packs, and {none} to take it from"))
+                    : Refuse(NoVilla, status == HouseOwnership.Owned ? none : none + ": there are no chests to take from");
+            }
 
-        if (!StorageTripStation.WalkEstablished(house))
-        {
-            return Refuse(WalkMissing, string.Create(c, $"the walk to house {house.HouseId}'s portal is not established ({house.PortalWalkTodo})"));
+            if (!StorageTripStation.WalkEstablished(house))
+            {
+                return Refuse(WalkMissing, string.Create(c, $"the walk to house {house.HouseId}'s portal is not established ({house.PortalWalkTodo})"));
+            }
         }
 
         var pieces = new List<StoredPiece>(guids.Count);
@@ -176,15 +210,20 @@ public static class StorageOrderRule
                     : Refuse(KojiNotBuilt, string.Create(c, $"TODO({KojiTodo}): 0x{guid:X8} '{held}' is held by the buff bot; taking it back by order is not built (it comes back under a new guid, which is not mapped to his number for it); nothing was done"));
             }
 
-            var piece = holds(guid) is { } own ? new StoredPiece(guid, own.Name, own.Wcid, 0, false, Held: true) : Find(house, memory, guid);
+            var piece = holds(guid) is { } own ? new StoredPiece(guid, own.Name, own.Wcid, 0, false, Held: true) : Find(house!, memory, guid);
             if (piece is not { } found)
             {
-                return Refuse(NotInStorage, string.Create(c, $"0x{guid:X8} is in no chest of house {house.HouseId} as last seen (this session's views and an earlier session's), and the buff bot does not hold it"));
+                return Refuse(NotInStorage, string.Create(c, $"0x{guid:X8} is in no chest of house {house!.HouseId} as last seen (this session's views and an earlier session's), not in her packs, and the buff bot does not hold it"));
             }
 
             if (discard && (kept ??= materials()).QuestOf(found.Wcid) is { } quest)
             {
                 return Refuse(QuestMaterial, string.Create(c, $"0x{guid:X8} '{found.Name}' is a quest material (the quest {quest} uses it): quest materials stay with her"));
+            }
+
+            if (discard && found.Held && pinned?.Invoke(guid) == true)
+            {
+                return Refuse(Pinned, string.Create(c, $"0x{guid:X8} '{found.Name}' is pinned: send its unpin first (/unpin 0x{guid:X8}, or the policy tool's unpin), then the discard"));
             }
 
             pieces.Add(found);
@@ -193,7 +232,8 @@ public static class StorageOrderRule
         var where = string.Join("; ", pieces.Select(p => p.Held
             ? string.Create(c, $"0x{p.Guid:X8} '{p.Name}' in her packs already")
             : string.Create(c, $"0x{p.Guid:X8} '{p.Name}' in the chest 0x{p.Chest:X8}{(p.Earlier ? " (an earlier session's view)" : string.Empty)}")));
-        return new StorageOrderVerdict(StorageOrderAnswer.Run, RunToken, string.Create(c, $"{pieces.Count} piece(s) to take from house {house.HouseId}: {where}"), pieces);
+        var lead = !discard || fromChest != 0 ? string.Create(c, $"{pieces.Count} piece(s) to take from house {house!.HouseId}") : string.Create(c, $"{pieces.Count} piece(s) she carries, to drop where she stands");
+        return new StorageOrderVerdict(StorageOrderAnswer.Run, RunToken, $"{lead}: {where}", pieces);
     }
 
     /// <summary>Where <paramref name="guid"/> was last seen in <paramref name="house"/>'s chests: this session's view of a chest first, else an earlier session's; null when none lists it.</summary>

@@ -54,6 +54,15 @@ public sealed record SelfBuffVerdict(IReadOnlyList<SelfBuffLine> Lines, string? 
     /// <summary>True when every line of the bot's is one she casts herself, read with no doubt.</summary>
     public bool Holds => Doubt is null && Total > 0 && Covered == Total;
 
+    /// <summary>The lines she must cast herself for the cut-over (<see cref="SelfBuffRule.CutOverShare"/> of <see cref="Total"/>, rounded up).</summary>
+    public int CutOverNeed => SelfBuffRule.NeedFor(Total);
+
+    /// <summary>True when she casts at least <see cref="CutOverNeed"/> of the bot's lines at its level, read with no doubt: the cut-over (the owner, 2026-11-27).</summary>
+    public bool CutsOver => Doubt is null && Total > 0 && Covered >= CutOverNeed;
+
+    /// <summary>The lines she does not cast at the bot's level, by name, in the profile's order.</summary>
+    public IReadOnlyList<string> NotCovered => [.. Lines.Where(l => !l.Covered).Select(l => l.Bot.Line)];
+
     /// <summary>The lines she does not cover, each with its reason.</summary>
     public string Missing => string.Join("; ", Lines.Where(l => !l.Covered).Select(l => $"{l.Bot.Line} ({l.Bot.Spell}): {Token(l.Miss)}: {l.Why}"));
 
@@ -85,10 +94,43 @@ public sealed record SelfBuffInput(BuffBotProfile Bot, GameState State, IReadOnl
 /// </summary>
 public static class SelfBuffRule
 {
+    /// <summary>The owner's ruling of 2026-11-27: once she casts 75% of the bot's lines herself at the bot's level (VII), that is close enough, and she buffs herself. A policy figure, not a game fact.</summary>
+    public const double CutOverShare = 0.75;
+
+    /// <summary>The lines of <paramref name="total"/> the cut-over needs: <see cref="CutOverShare"/> of them, rounded up (21 of 28).</summary>
+    /// <param name="total">The bot's lines.</param>
+    public static int NeedFor(int total) => total <= 0 ? 0 : (int)Math.Ceiling(total * CutOverShare - 1e-9);
+
+    /// <summary>The cut-over judge's line, logged at each judge's moment: the count at the bot's level, the need, and the lines she does not cast at it.</summary>
+    /// <param name="verdict">The verdict.</param>
+    /// <param name="mode">The option's mode (<c>report</c> or <c>on</c>).</param>
+    /// <param name="moment">When it was read (the run's first read, a buff cycle).</param>
+    public static string CutOverLine(SelfBuffVerdict verdict, SelfBuffCutover mode, string moment)
+    {
+        ArgumentNullException.ThrowIfNull(verdict);
+        var c = CultureInfo.InvariantCulture;
+        var head = string.Create(c, $"buff: cut-over judge ({(mode == SelfBuffCutover.On ? "on" : "report")}, {moment}): ");
+        if (verdict.Doubt is { } doubt)
+        {
+            return head + "not read now (" + doubt + ")";
+        }
+
+        var not = verdict.NotCovered;
+        return head + string.Create(c, $"she casts {verdict.Covered} of the bot's {verdict.Total} lines at level VII on her own skills (the cut-over needs {verdict.CutOverNeed}, {CutOverShare:0%}): {(verdict.CutsOver ? "past the cut-over" : "short of the cut-over")}; not at VII: {(not.Count == 0 ? "none" : verdict.Missing)}");
+    }
+
     /// <summary>The line logged when the rule switches on.</summary>
     /// <param name="verdict">The verdict that holds.</param>
     public static string OnLine(SelfBuffVerdict verdict) =>
         string.Create(CultureInfo.InvariantCulture, $"buff: she casts every spell the bot does ({verdict.Covered} of {verdict.Total}): the bot is no longer visited for buffs");
+
+    /// <summary>The line logged when the cut-over switches her to her own buffs while some of the bot's lines are not hers at its level.</summary>
+    /// <param name="verdict">The verdict past the cut-over.</param>
+    public static string CutOverOnLine(SelfBuffVerdict verdict)
+    {
+        ArgumentNullException.ThrowIfNull(verdict);
+        return string.Create(CultureInfo.InvariantCulture, $"buff: she casts {verdict.Covered} of the bot's {verdict.Total} lines at level VII, at least the cut-over's {verdict.CutOverNeed} (the owner, 2026-11-27): the bot is no longer visited for buffs, and her own pass keeps every line up, each at the highest level she casts; not at VII: {(verdict.Covered == verdict.Total ? "none" : verdict.Missing)}");
+    }
 
     /// <summary>The line logged when it does not hold: the missing lines and why.</summary>
     /// <param name="verdict">The verdict that does not hold.</param>

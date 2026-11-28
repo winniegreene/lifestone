@@ -56,7 +56,8 @@ public readonly record struct SteerWaiting(string Id, string Kind, string Line, 
 /// <param name="EventsSeq">The last event's <c>seq</c>.</param>
 /// <param name="Built">The built commands' names.</param>
 /// <param name="Run">The process's run tally; null writes <c>run_tally</c> null.</param>
-public sealed record SteerDeskPicture(long Boot, CommandRunner? Orders, SteerSec Sec, IReadOnlyList<SteerWaiting> Waiting, long EventsSeq, IReadOnlyList<string> Built, SteerRunTally? Run = null);
+/// <param name="Stats">The process's stats record; null writes <c>stats_record</c> null.</param>
+public sealed record SteerDeskPicture(long Boot, CommandRunner? Orders, SteerSec Sec, IReadOnlyList<SteerWaiting> Waiting, long EventsSeq, IReadOnlyList<string> Built, SteerRunTally? Run = null, StatsRecord? Stats = null);
 
 /// <summary>
 /// The character and the dial as JSON (the steer contract, sections 6 and 8): <c>status.json</c> and the sections of <c>sheet</c>. Read-only over the session's read model: nothing here sends anything. A value the state does not hold yet is <c>null</c>, never a
@@ -65,10 +66,13 @@ public sealed record SteerDeskPicture(long Boot, CommandRunner? Orders, SteerSec
 public static partial class SteerPicture
 {
     /// <summary>
-    /// The sections <c>sheet</c> answers. Every one answers <c>done</c> to an order that names only the section (the live play check asks each once that way); <c>since</c> and
-    /// <c>limit</c> are optional (M7 slice S2: <c>queue</c> to <c>vendor</c>, docs/instructions.md section 6).
+    /// The sections that answer <c>done</c> to a <c>sheet</c> order naming only the section (the live play check asks each once that way, and the timed save writes them); <c>since</c> and
+    /// <c>limit</c> are optional (M7 slice S2: <c>queue</c> to <c>vendor</c>, docs/instructions.md section 6). <see cref="ExamineSection"/>, which needs an item, is in <see cref="AllSections"/> only.
     /// </summary>
-    public static IReadOnlyList<string> Sections { get; } = ["skills", "attributes", "spells", "buffs", "inventory", "equipped", "quests", QueueSection, "gear", "spellbar", "nearby", "chat", "actions", "house", "vendor", RecentSection];
+    public static IReadOnlyList<string> Sections { get; } = ["skills", "attributes", "spells", "buffs", "inventory", "equipped", "quests", QueueSection, "gear", "spellbar", "nearby", "chat", "actions", "house", "vendor", ArmourSection, DollSection, RecentSection];
+
+    /// <summary>Every section a <c>sheet</c> order may name: <see cref="Sections"/> and <see cref="ExamineSection"/>, which refuses an order with no <c>guid</c> (<c>no-guid</c>).</summary>
+    public static IReadOnlyList<string> AllSections { get; } = [.. Sections, ExamineSection];
 
     /// <summary>The section the desk answers from its own history (<see cref="SteerHistory"/>): the last 15 minutes of game stats.</summary>
     public const string RecentSection = "recent";
@@ -209,7 +213,7 @@ public static partial class SteerPicture
             w.WriteString("running", runningOrder);
             w.WriteEndObject();
 
-            WriteQueue(w, desk?.Orders, scenario, state);
+            WriteQueue(w, desk?.Orders, scenario, state, utc);
             WriteThreat(w, session, logic);
             WriteSec(w, desk);
             if (desk?.Run is { } tally)
@@ -219,6 +223,15 @@ public static partial class SteerPicture
             else
             {
                 w.WriteNull("run_tally");
+            }
+
+            if (desk?.Stats is { } stats)
+            {
+                stats.WriteStatus(w);
+            }
+            else
+            {
+                w.WriteNull("stats_record");
             }
 
             w.WriteStartObject("cursors");
@@ -312,7 +325,7 @@ public static partial class SteerPicture
     public static HuntingGround? GroundAt(uint cell, HuntingGround? ground) =>
         ground is not null && ground.InLandblocks(cell) ? ground : GroundsByLandblock.Value.GetValueOrDefault((ushort)(cell >> 16));
 
-    private static void WriteQueue(Utf8JsonWriter w, CommandRunner? orders, AutopilotScenario? scenario, GameState state)
+    private static void WriteQueue(Utf8JsonWriter w, CommandRunner? orders, AutopilotScenario? scenario, GameState state, DateTimeOffset utc)
     {
         if (orders is null)
         {
@@ -339,16 +352,51 @@ public static partial class SteerPicture
         WriteHeld(w, orders);
         w.WriteNull("default"); // slice S9: the default activity
         WriteLease(w, orders.Lease, scenario);
-        WritePolicy(w, orders.PolicyStore, scenario, state);
+        WritePolicy(w, orders.PolicyStore, scenario, state, utc);
+        w.WriteEndObject();
+    }
+
+    /// <summary>
+    /// A pin's lifetime (docs/instructions.md section 16, "2026-11-26, pin lifetimes"): <c>until</c> is null while any claim stands forever, else <c>{"level":n}</c>, <c>{"utc":"..."}</c>, or both when its claims differ (it
+    /// ends once both have passed); <c>ends_in</c> is null with it, else <c>{"levels":n}</c> (left from her live level; null while her level is not read) and <c>{"seconds":n}</c> (whole seconds left, from 0) for the parts it has.
+    /// </summary>
+    internal static void WritePinUntil(Utf8JsonWriter w, PolicyPin pin, GameState state, DateTimeOffset utc)
+    {
+        WritePinUntilOnly(w, pin);
+        var (level, at) = pin.Lifetime();
+        if (level is null && at is null)
+        {
+            w.WriteNull("ends_in");
+            return;
+        }
+
+        w.WriteStartObject("ends_in");
+        if (level is { } left)
+        {
+            if (state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var hers) && hers > 0)
+            {
+                w.WriteNumber("levels", Math.Max(0, left - hers));
+            }
+            else
+            {
+                w.WriteNull("levels");
+            }
+        }
+
+        if (at is { } end)
+        {
+            w.WriteNumber("seconds", (long)Math.Ceiling(Math.Max(0, (end - utc).TotalSeconds)));
+        }
+
         w.WriteEndObject();
     }
 
     /// <summary>
     /// The pins and keeps (<c>queue.policy</c>; docs/instructions.md section 4, "Pins and keeps"): the policy's revision, <c>read_revision</c> (the revision the run read at its last safe point, null with no run: a pin or keep is
     /// in force once it is at least the revision), each pin with its name, whether she wears it and its claimants, each keep with its count, what she holds of it and its claimants, and each piece on the discard list with its
-    /// name, claimants and time (section 4, "The discard list"). Null when none stands.
+    /// name, claimants and time (section 4, "The discard list"). Each pin writes its lifetime, <c>until</c>, and what is left of it, <c>ends_in</c> (<see cref="WritePinUntil"/>). Null when none stands.
     /// </summary>
-    private static void WritePolicy(Utf8JsonWriter w, OrderPolicy? policy, AutopilotScenario? scenario, GameState state)
+    private static void WritePolicy(Utf8JsonWriter w, OrderPolicy? policy, AutopilotScenario? scenario, GameState state, DateTimeOffset utc)
     {
         if (policy is null || (policy.Pins.Count == 0 && policy.Keeps.Count == 0 && policy.Discards.Count == 0))
         {
@@ -373,6 +421,7 @@ public static partial class SteerPicture
             }
 
             w.WriteEndArray();
+            WritePinUntil(w, pin, state, utc);
             w.WriteEndObject();
         }
 
@@ -611,6 +660,15 @@ public static partial class SteerPicture
                     break;
                 case "quests":
                     WriteQuests(w, session, timers, args.Run, utc);
+                    break;
+                case ArmourSection:
+                    WriteArmourSheet(w, session, args);
+                    break;
+                case DollSection:
+                    WriteDollSheet(w, session, args.Ui);
+                    break;
+                case ExamineSection:
+                    WriteExamineSheet(w, session, args);
                     break;
                 default:
                     throw new ArgumentException($"no such section: {section}", nameof(section));

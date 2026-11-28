@@ -25,6 +25,13 @@ public sealed class UseHandOverTests
     }
 
     [Fact]
+    public void Someone_standing_on_the_line_is_a_refusal_by_name()
+    {
+        Assert.Equal("bystander:Wedding_Planner", UseHandOver.Refusal(Body, 0f, Portal, 0f, 9f, false, null, null, null, Flat, () => true, () => "Wedding Planner"));
+        Assert.Null(UseHandOver.Refusal(Body, 0f, Portal, 0f, 9f, false, null, null, null, Flat, () => true, () => null));
+    }
+
+    [Fact]
     public void Its_own_portals_disc_at_the_lines_end_is_no_refusal()
     {
         var keep = new PortalKeepOff([new KeptPortal("Own", Portal, 0f, Outdoor: false, Own: true)], ownClearance: 2.8f);

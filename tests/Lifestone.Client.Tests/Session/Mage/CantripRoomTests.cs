@@ -231,7 +231,7 @@ public sealed class CantripRoomTests
     }
 
     [Fact]
-    public void A_wand_kept_for_its_war_bonus_and_a_Minor_cantrip_piece_keep_their_present_rule_and_the_great_pieces_go_first()
+    public void A_wand_kept_for_its_war_bonus_keeps_its_rule_a_Minor_or_unused_cantrip_is_plain_loot_and_the_great_pieces_go_first()
     {
         var rules = Climber();
         var wand = Piece(rules, 61, "Acid Baton", Caster, 10_000, 50, war: 1.03); // v/b 200: before, the best of the keep-aside finds
@@ -244,8 +244,8 @@ public sealed class CantripRoomTests
         var oneSlot = rules.Plan("Corpse of Tusker Guard", "Winnie", [wand, epic, legendary], burden: 1_000, Capacity, freeSlots: 1, sellLoot: Carried);
 
         Assert.Equal((false, true), (wand.GreatCantrip, wand.KeepAside is not null)); // a war bonus alone is no great cantrip
-        Assert.Equal((false, null), (minor.GreatCantrip, minor.KeepAside)); // Minor: no tier of the rule; plain loot by its value per burden
-        Assert.Equal((false, null), (other.GreatCantrip, other.KeepAside)); // M6 14 useful cantrips: a Major cantrip of a skill she neither holds nor plans (Heavy Weapons)
+        Assert.Equal((false, null, false), (minor.GreatCantrip, minor.KeepAside, minor.Cantrips.Any)); // a Minor keeps nothing: plain loot
+        Assert.Equal((false, null, false), (other.GreatCantrip, other.KeepAside, other.Cantrips.Any)); // a Major cantrip of a skill she neither holds nor plans (Heavy Weapons): plain loot
         Assert.True(epic.GreatCantrip && legendary.GreatCantrip);
         Assert.Empty(atTheLine.Shorts); // no great cantrip's room is made for any of the three
         Assert.Equal(MageLootVerdict.Load, atTheLine.VerdictOf(61)); // the wand keeps its present rule: left over the line, no room made for it
@@ -255,11 +255,8 @@ public sealed class CantripRoomTests
         room.NoteLoot(atTheLine);
         Assert.Equal(0, room.LoadLeftKeepers);
 
-        // M6 14 hour load (the owner's ruling, 2026-11-16: she is not married to something just because she picked it up): the Minor ring and the other Major ring are plain sell loot of v/b 60: the first is swapped in for the chainmail (v/b 2),
-        // whose 400 make room for the second too
-        Assert.Equal([21u], atTheLine.Drops.Select(d => d.Loot.Guid));
-        Assert.All(atTheLine.Drops, d => Assert.True(d.Swap && d.ForGuid == 62u));
-        Assert.Equal([62u, 63u], atTheLine.Kept);
+        // a Minor ring and a ring of a Major she has no use for are plain loot: no room is made for either as a cantrip piece, at most the plain swap of a lower value per burden
+        Assert.DoesNotContain(atTheLine.Drops, d => d.ForCantrips is not null);
 
         Assert.Equal([64u, 65u], oneSlot.Kept); // the great pieces first: the Epic ring takes the one slot, room is made for the Legendary amulet
         Assert.Equal([21u], oneSlot.Drops.Select(d => d.Loot.Guid));
@@ -369,7 +366,9 @@ public sealed class CantripRoomTests
         Assert.Equal(1, census["pack rule kept-aside-match (keep)"]); // the ring
         Assert.Equal(1, census["pack rule gear-caster-kept (keep)"]); // the baton
         Assert.Equal(1, census["pack rule drinks-in-use (keep)"]);
-        Assert.Equal(7, census.Where(c => c.Key != "sell loot").Sum(c => c.Value)); // the taper and the stock ware are the components rule's keeps
+        Assert.Equal(7, census.Where(c => c.Key is not "sell loot" and not "sell loot with a cantrip").Sum(c => c.Value)); // the taper and the stock ware are the components rule's keeps
+        Assert.False(census.ContainsKey("sell loot with a cantrip")); // the girth's Major cantrip is of no use to her: plain sell loot (CantripGrade.KeptOf)
+        Assert.DoesNotContain(loot, l => l.Cantrips.Any);
         Assert.Equal(1, census["pack rule self-buff-gem (keep)"]);
         Assert.Equal((3000L, 1000L), (loot[0].Value, loot[0].Burden));
         var fill = CantripRoom.PackFill(state, loot);

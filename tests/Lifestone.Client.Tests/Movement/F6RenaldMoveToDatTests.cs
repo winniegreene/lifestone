@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Avatars;
 using Lifestone.Client.Diagnostics;
@@ -29,7 +30,7 @@ namespace Lifestone.Client.Tests.Movement;
 /// <c>Player_Move.cs:16, 119-124</c> @95ef426d: the OpenVendor's UseDone 0 came 15.0 s after the Use, 18.07 s with the vendor wait's 3.0 s) and sent nothing more, while the
 /// client's MoveTo stayed under way: retail's <c>MoveToManager</c> counts no-progress checks (<c>fail_progress_count</c>) and never ends on them, so the next station's runner
 /// yielded to it for 570 s. On the dats the MoveTo from the journey's arrivals (the floor point, the doorway) arrives within Renald's use radius, and one toward an NPC touches his
-/// cylinder and arrives; a MoveTo an NPC holds in the shop's doorway is ended by the controller's stuck rule (ACE's timeout, <c>TODO(m5-moveto-stuck)</c>), named, and the runner that
+/// cylinder and arrives; a MoveToPosition an NPC holds in the shop's doorway is ended by the controller's no-progress rule (<c>m6-moveto-no-progress</c>), named, and the runner that
 /// yielded to it runs on.
 /// </summary>
 /// <remarks>
@@ -106,21 +107,22 @@ public sealed class F6RenaldMoveToDatTests(DatSetFixture fixture, ITestOutputHel
     }
 
     [RequiresDatsFact]
-    public void A_MoveTo_two_NPCs_hold_in_the_doorway_ends_named_by_the_stuck_rule_at_ACEs_timeout()
+    public void A_MoveToPosition_two_NPCs_hold_in_the_doorway_ends_named_by_the_no_progress_rule()
     {
         var log = new RecordingLogSink();
         var scene = Blocked(log);
         var seconds = scene.RunWhileMovingTo(30.0);
 
-        var line = log.Lines.FirstOrDefault(l => l.Contains("TODO(m5-moveto-stuck)", StringComparison.Ordinal));
+        var line = log.Lines.FirstOrDefault(l => l.Contains("(m6-moveto-no-progress)", StringComparison.Ordinal));
         output.WriteLine($"{seconds:F2} s, {scene.Walker.Position}; {scene.Walker.Controller.LastServerMoveToEnd}; {line}");
         Assert.Equal("stuck", scene.Walker.Controller.LastServerMoveToEnd);
         Assert.Equal(1, scene.Walker.Controller.ServerMoveToStuckEnds);
-        Assert.InRange(seconds, PlayerMovementController.ServerMoveToLimitSeconds - 0.1, PlayerMovementController.ServerMoveToLimitSeconds + 0.2);
+        Assert.InRange(seconds, PlayerMovementController.ServerMoveToNoProgressSeconds - 0.1, PlayerMovementController.ServerMoveToNoProgressSeconds + 0.5);
+        Assert.DoesNotContain(log.Lines, l => l.Contains("TODO(m5-moveto-stuck)", StringComparison.Ordinal)); // ACE's 15 s never came
         Assert.False(scene.Walker.Physics.IsMovingTo);
         Assert.Equal(WeenieError.ActionCancelled, scene.Walker.Physics.Movement!.MoveTo!.LastCancelReason);
         Assert.NotNull(line);
-        Assert.Contains("held_s=15.0", line, StringComparison.Ordinal);
+        Assert.Contains("type=MoveToPosition", line, StringComparison.Ordinal);
         Assert.True(scene.Walker.Position.Frame.Origin.X > 133.0f, "the NPC held the body inside the shop");
     }
 
@@ -164,7 +166,7 @@ public sealed class F6RenaldMoveToDatTests(DatSetFixture fixture, ITestOutputHel
         Assert.Contains("end=stuck", ended, StringComparison.Ordinal);
         Assert.Equal(1, runner.YieldsStuck);
         Assert.NotNull(resumed);
-        Assert.InRange(resumed!.Value, PlayerMovementController.ServerMoveToLimitSeconds - 0.1, PlayerMovementController.ServerMoveToLimitSeconds + 0.3); // the MoveTo began at 0
+        Assert.InRange(resumed!.Value, PlayerMovementController.ServerMoveToNoProgressSeconds - 0.1, PlayerMovementController.ServerMoveToNoProgressSeconds + 0.5); // the MoveTo began at 0; the no-progress rule ended it
         Assert.NotEqual(NavRunState.Yielding, runner.State); // running on to its own goal, the keys its own again
         Assert.DoesNotContain("m5-moveto-stuck", runner.FailureReason ?? string.Empty, StringComparison.Ordinal);
     }
@@ -267,6 +269,61 @@ public sealed class F6ServerMoveToWatchTests
         Assert.Equal("arrived", controller.LastServerMoveToEnd); // retail's unpack_movement moves to the sent origin when the object is unknown (MovementManager)
         Assert.True(PositionFrames.Distance(nowhere, controller.Position) < 1.5f, controller.Position.ToString());
         Assert.Equal(0, controller.ServerMoveToStuckEnds);
+    }
+
+    /// <summary>
+    /// docs/session.md section 151.6: ACE's walk to a portal is a MoveToPosition to its origin at distance 0 with its default flags, UseSpheres among them (<c>Creature.MoveToPosition</c>, Creature.cs:295-303;
+    /// <c>MoveToParameters.SetDefaults</c> @95ef426d), from 27 m as the climb's Tusker Abode hop. A standing body rests 0.005 m over its floor, so the cylinder distance to a point on the floor stops
+    /// at that height and never reaches 0; the Tusker Abode's origin stands 0.0554 m under the hall floor (landblock_instance 0x78A0207A z -12.0504; her body at z -11.995 in the climb's log,
+    /// 2026-11-26 00:34:26.984 UTC). Either way the MoveTo never arrives: she runs over the point and circles it, and the no-progress rule ends it, its path counted, long before ACE's 15 s.
+    /// The same walk with a distance to reach arrives, and the rule stays quiet.
+    /// </summary>
+    [Theory]
+    [InlineData(0f, 0.6f, "arrived")]
+    [InlineData(0f, 0f, "stuck")]
+    [InlineData(-0.0554f, 0f, "stuck")]
+    public void ACEs_walk_to_a_portals_origin_at_distance_0_never_arrives_and_circles_until_the_no_progress_rule_ends_it(float belowFloor, float distance, string end)
+    {
+        var log = new RecordingLogSink();
+        var world = MovementTestKit.WorldOf(MovementTestKit.Flat(MovementTestKit.Block));
+        var player = MovementTestKit.Player(world, MovementTestKit.At(MovementTestKit.Block, 96f, 96f, 0f));
+        var sink = new RecordingMovementSink();
+        var controller = new PlayerMovementController(player, sink, MovementOptions.Default, log);
+        sink.Clock = () => controller.Now;
+        var body = new PhysicsPlayerBody(controller.Player) { ServerControl = controller };
+        var portal = MovementTestKit.At(MovementTestKit.Block, 96f, 123f, belowFloor);
+        var parameters = new MovementParameters { Flags = MovementParameters.DefaultFlags | MovementParameterFlags.CanCharge, DistanceToObject = distance };
+        Assert.Equal(MovementUnpackResult.Applied, body.ApplyServerMovement(new WireMovement(WireMovementType.MoveToPosition, NonCombat, false, false, default, MoveTo: new WireMoveTo(0, portal, parameters, 1f)), [], autonomous: false, out _));
+        var began = controller.Now;
+        var nearest = float.MaxValue;
+        var nearestAt = began;
+        var endedAt = double.NaN;
+        MovementTestKit.Run(controller, PlayerMovementController.ServerMoveToLimitSeconds + 1.0, perFrame: now =>
+        {
+            var metres = PositionFrames.Distance(controller.Position, portal);
+            (nearest, nearestAt) = metres < nearest ? (metres, now) : (nearest, nearestAt);
+            endedAt = double.IsNaN(endedAt) && !controller.IsMovingTo ? now : endedAt;
+        });
+
+        var line = log.Lines.FirstOrDefault(l => l.Contains("(m6-moveto-no-progress)", StringComparison.Ordinal));
+        Assert.False(controller.IsMovingTo);
+        Assert.True(end == controller.LastServerMoveToEnd, $"{controller.LastServerMoveToEnd} after {endedAt - began:F2} s, {nearest:F2} m at the nearest; {line}");
+        Assert.DoesNotContain(log.Lines, l => l.Contains("TODO(m5-moveto-stuck)", StringComparison.Ordinal)); // ACE's 15 s never came
+        if (end == "arrived")
+        {
+            Assert.Null(line);
+            Assert.Equal(0, controller.ServerMoveToStuckEnds);
+            return;
+        }
+
+        Assert.NotNull(line);
+        Assert.Contains("type=MoveToPosition", line, StringComparison.Ordinal);
+        Assert.Equal(1, controller.ServerMoveToStuckEnds);
+        Assert.Equal(WeenieError.ActionCancelled, controller.Player.Movement!.MoveTo!.LastCancelReason);
+        Assert.True(nearest < player.Radius, $"she ran over the point ({nearest:F2} m at the nearest)");
+        Assert.InRange(endedAt - nearestAt, PlayerMovementController.ServerMoveToNoProgressSeconds - 0.1, PlayerMovementController.ServerMoveToNoProgressSeconds + 0.5); // ended by the rule, from her nearest pass
+        var path = float.Parse(line.Split("path_m=")[1].Split(' ')[0], CultureInfo.InvariantCulture);
+        Assert.True(path > PlayerMovementController.ServerMoveToNoProgressSeconds, $"she kept running for the whole window (path_m={path:F2}), more than a metre a second"); // circling, not held
     }
 
     [Fact]

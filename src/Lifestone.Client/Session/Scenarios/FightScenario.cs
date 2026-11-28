@@ -1417,6 +1417,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         _tally.Start(session);
         _fightStart = clock;
+        BeginHuntUse(session.State);
         _untilMark = session.State.Chat.Total; // M6 5 q4: the until's chat form reads the lines since here
         _target = 0;
         _missesInARow = 0;

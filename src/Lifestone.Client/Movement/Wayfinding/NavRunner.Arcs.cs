@@ -575,7 +575,11 @@ public sealed partial class NavRunner
             }
         }
 
-        var rooms = _rooms!;
+        if (_rooms is not { } rooms)
+        {
+            return false;
+        }
+
         if (rooms.Cells.GetCell(position.CellId) is { } bodyCell && !rooms.Planner.InStatic(bodyCell, position.Origin))
         {
             var holder = bodyCell.Id;

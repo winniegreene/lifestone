@@ -44,6 +44,12 @@ internal sealed record WorldWalkOptions
     /// <summary>dungeon-fit, spots: the folder the ranking goes to, the maps run left as it is (null: each map is written back with its spots, as before).</summary>
     public string? SpotsOut { get; private init; }
 
+    /// <summary><c>--tours-out=DIR</c>, for tours: where each ground's picture goes.</summary>
+    public string? ToursOut { get; private init; }
+
+    /// <summary><c>--tours-ground=PATH</c>, for tours: the generated grounds to draw in place of the catalogue's (a profile file, a ground's folder, or a folder of them).</summary>
+    public string? ToursGround { get; private init; }
+
     /// <summary>dungeon-fit, spots with <see cref="SpotsOut"/>: the pictures of this many best open dungeons.</summary>
     public int SvgTop { get; private init; } = 25;
 
@@ -52,6 +58,9 @@ internal sealed record WorldWalkOptions
 
     /// <summary>dungeon-fit, spots: the quests whose portals let her through, in place of the kills file's (null: the file's).</summary>
     public IReadOnlySet<string>? Quests { get; private init; }
+
+    /// <summary>dungeon-fit, spots: <c>--pace=STAND,PAUSE,SHARE</c>, the seconds a kill between kills where she stands, the pause before each walk of a round, and her speed on a walk as a share of her run, in place of the live measure (<c>SpotPace.MeasuredLive</c>); <c>--pace=0,0,1</c> for none.</summary>
+    public Lifestone.Client.Session.Grounds.Maps.SpotPace? Pace { get; private init; }
 
     public string? Trace { get; private init; }
 
@@ -70,9 +79,9 @@ internal sealed record WorldWalkOptions
     /// <returns>The options; a bad argument throws <see cref="ArgumentException"/> with its name.</returns>
     public static WorldWalkOptions Parse(IReadOnlyList<string> args)
     {
-        if (args.Count == 0 || args[0] is not ("census" or "pilot" or "graph" or "walks" or "oracle" or "detour" or "rooms" or "long" or "places" or "moves" or "maps" or "spots" or "map" or "compare"))
+        if (args.Count == 0 || args[0] is not ("census" or "pilot" or "graph" or "walks" or "oracle" or "detour" or "rooms" or "long" or "places" or "moves" or "maps" or "spots" or "tours" or "map" or "compare"))
         {
-            throw new ArgumentException("the first argument is the verb: census, pilot, graph, walks, oracle, detour, rooms, long, places, moves, maps, spots, map or compare");
+            throw new ArgumentException("the first argument is the verb: census, pilot, graph, walks, oracle, detour, rooms, long, places, moves, maps, spots, tours, map or compare");
         }
 
         var o = new WorldWalkOptions { Verb = args[0] };
@@ -134,6 +143,12 @@ internal sealed record WorldWalkOptions
                 case "--spots-out":
                     o = o with { SpotsOut = value };
                     break;
+                case "--tours-out":
+                    o = o with { ToursOut = value };
+                    break;
+                case "--tours-ground":
+                    o = o with { ToursGround = value.Length > 0 ? value : throw new ArgumentException("--tours-ground needs a path (--tours-ground=PATH)") };
+                    break;
                 case "--svg-top":
                     o = o with { SvgTop = int.Parse(value, CultureInfo.InvariantCulture) };
                     break;
@@ -142,6 +157,16 @@ internal sealed record WorldWalkOptions
                     break;
                 case "--quests":
                     o = o with { Quests = value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase) };
+                    break;
+                case "--pace":
+                    var pace = value.Split(',');
+                    if (pace.Length != 3 || !double.TryParse(pace[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var stand) || !double.TryParse(pace[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var pause)
+                        || !double.TryParse(pace[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var share) || stand < 0 || pause < 0 || share <= 0 || share > 1)
+                    {
+                        throw new ArgumentException("--pace is STAND,PAUSE,SHARE: two numbers of seconds, 0 or more, and a share of her run speed, above 0 and at most 1");
+                    }
+
+                    o = o with { Pace = new Lifestone.Client.Session.Grounds.Maps.SpotPace(stand, pause, share) };
                     break;
                 case "--world-sql":
                     o = o with { WorldSql = value };

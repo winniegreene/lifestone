@@ -23,7 +23,9 @@ public enum McpRole
 /// <param name="HideFile">A file of names to hide (one a line), or null.</param>
 /// <param name="BotDirectory">The buff bot's desk folder (docs/bot-orders.md), or null when the server has no bot tools.</param>
 /// <param name="RunsRoot">A folder of run folders (cache/avatar): each call reads the one whose status.json was written last; null with <paramref name="RunDirectory"/>.</param>
-public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole Role, string? HideFile, string? BotDirectory = null, string? RunsRoot = null)
+/// <param name="WebPort">The gear page's port on 127.0.0.1 (docs/gear-page.md), or null when the server serves no page.</param>
+/// <param name="WebOnly">True: the page alone, with no stdio protocol; the process lives until it is stopped.</param>
+public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole Role, string? HideFile, string? BotDirectory = null, string? RunsRoot = null, int? WebPort = null, bool WebOnly = false)
 {
     /// <summary>Parses the command line, or returns why it cannot.</summary>
     /// <param name="args">The arguments.</param>
@@ -34,6 +36,8 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
         ArgumentNullException.ThrowIfNull(args);
         options = null;
         string? run = null, root = null, log = null, hide = null, bot = null;
+        int? webPort = null;
+        var webOnly = false;
         var role = McpRole.Observer;
         foreach (var arg in args)
         {
@@ -57,6 +61,22 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
                 case "--mcp-bot-dir":
                     bot = value;
                     break;
+                case "--mcp-web":
+                    if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
+                    {
+                        return $"bad-port: --mcp-web takes a port from 1 to 65535, not '{value}'";
+                    }
+
+                    webPort = port;
+                    break;
+                case "--mcp-web-only":
+                    if (value is not null)
+                    {
+                        return "bad-args: --mcp-web-only takes no value";
+                    }
+
+                    webOnly = true;
+                    break;
                 case "--mcp-role":
                     if (!TryRole(value, out role))
                     {
@@ -65,7 +85,7 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
 
                     break;
                 default:
-                    return $"unknown-option: {name} (the options are --mcp-run-dir, --mcp-runs-root, --mcp-log, --mcp-role, --mcp-hide-file and --mcp-bot-dir)";
+                    return $"unknown-option: {name} (the options are --mcp-run-dir, --mcp-runs-root, --mcp-log, --mcp-role, --mcp-hide-file, --mcp-bot-dir, --mcp-web and --mcp-web-only)";
             }
         }
 
@@ -78,7 +98,18 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
                 : "no-run-dir: --mcp-run-dir=DIR (the run's steer folder, cache/avatar/<run>) or --mcp-runs-root=DIR (cache/avatar: whichever run under it was written last) is required";
         }
 
-        options = new McpOptions(hasRun ? run : null, string.IsNullOrWhiteSpace(log) ? null : log, role, string.IsNullOrWhiteSpace(hide) ? null : hide, string.IsNullOrWhiteSpace(bot) ? null : bot, hasRoot ? root : null);
+        if (webOnly && webPort is null)
+        {
+            return "web-only-needs-port: --mcp-web-only serves the gear page alone, so it needs --mcp-web=<port>";
+        }
+
+        // The page acts as the owner (docs/gear-page.md): a server of another role serves none.
+        if (webPort is not null && role != McpRole.Owner)
+        {
+            return "web-needs-owner: --mcp-web serves the owner's gear page, so it needs --mcp-role=owner";
+        }
+
+        options = new McpOptions(hasRun ? run : null, string.IsNullOrWhiteSpace(log) ? null : log, role, string.IsNullOrWhiteSpace(hide) ? null : hide, string.IsNullOrWhiteSpace(bot) ? null : bot, hasRoot ? root : null, webPort, webOnly);
         return null;
     }
 

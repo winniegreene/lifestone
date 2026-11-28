@@ -9,7 +9,7 @@ namespace Lifestone.Mcp.Tools;
 
 /// <summary>
 /// The worked-out tools (docs/instructions.md section 7, "stats" and "storage"): <c>stats</c> does the run's arithmetic so a model reads
-/// numbers, and <c>storage</c> lists her villa chests and the pieces Koji holds for her in one view. Both read only.
+/// numbers, and <c>storage</c> lists her villa chests and the pieces Koji holds for her in one view, or what she carries. Both read only.
 /// </summary>
 public sealed partial class McpTools
 {
@@ -17,7 +17,7 @@ public sealed partial class McpTools
     public const int StoragePage = 100;
 
     private static readonly string[] StatsWindows = ["boot", "run", "hours", "since"];
-    private static readonly string[] StorageWheres = ["all", "villa", "koji"];
+    private static readonly string[] StorageWheres = ["all", "villa", "koji", "carried"];
 
     private ToolSpec StatsTool() => new(
         "stats",
@@ -28,7 +28,7 @@ public sealed partial class McpTools
 
     private ToolSpec StorageTool() => new(
         "storage",
-        string.Create(CultureInfo.InvariantCulture, $"What she has put away, in one list: each villa chest's items as her game last saw that chest open (a probe of the house sheet; a chest not seen says so), and each piece Koji the Enchanter holds for her in his bank (his inventory.json, when the server has --mcp-bot-dir). Each row: where (villa or koji), the chest or Koji's bank number, guid (the id an order names), name, wcid, count, the quest that uses it, pinned (her standing pins), and how many seconds ago it was seen or given. where filters villa, koji or all; query is part of a name, case-blind; {StoragePage} rows a page."),
+        string.Create(CultureInfo.InvariantCulture, $"What she has put away, in one list: each villa chest's items as her game last saw that chest open (a probe of the house sheet; a chest not seen says so), and each piece Koji the Enchanter holds for her in his bank (his inventory.json, when the server has --mcp-bot-dir). Each row: where (villa or koji), the chest or Koji's bank number, guid (the id an order names), name, wcid, count, the quest that uses it, pinned (her standing pins), and how many seconds ago it was seen or given. where filters villa, koji or all (both stores); where=carried lists instead what she carries now (a probe of her inventory and equipped sheets), each row with where carried, place (worn, main pack or side pack n), guid, name, wcid, count and pinned: storage_order op=discard drops such a piece where she stands. query is part of a name, case-blind; {StoragePage} rows a page."),
         Schema(("where", Enum(StorageWheres), false), ("query", Text("Part of an item's name, case-blind."), false), ("page", Integer("Page, from 1."), false)),
         true,
         StorageAnswer);
@@ -167,6 +167,12 @@ public sealed partial class McpTools
 
         var rows = new List<JsonObject>();
         var notes = new JsonObject();
+        if (where == "carried")
+        {
+            await CarriedRowsAsync(rows, notes, pinned, cancel).ConfigureAwait(false);
+            return (rows, notes);
+        }
+
         if (where is "all" or "villa")
         {
             var (house, why) = await SheetNodeAsync("house", cancel).ConfigureAwait(false);
@@ -194,7 +200,7 @@ public sealed partial class McpTools
 
                     foreach (var item in items.OfType<JsonObject>())
                     {
-                        rows.Add(new JsonObject
+                        rows.Add(WithPiece(item["piece"] as JsonObject, new JsonObject
                         {
                             ["where"] = "villa",
                             ["place"] = string.Create(CultureInfo.InvariantCulture, $"chest {n}"),
@@ -207,7 +213,7 @@ public sealed partial class McpTools
                             ["pinned"] = Str(item["guid"]) is { } ig && pinned.Contains(ig),
                             ["seen_ago_s"] = seenAgo,
                             ["seen_this_session"] = chest["seen"]?.DeepClone(),
-                        });
+                        }));
                     }
                 }
 
@@ -237,7 +243,7 @@ public sealed partial class McpTools
                     .ToList();
                 foreach (var item in mine)
                 {
-                    rows.Add(new JsonObject
+                    rows.Add(WithBotStats(item, new JsonObject
                     {
                         ["where"] = "koji",
                         ["place"] = "Koji's bank #" + S(F(item, "banked", "number")),
@@ -248,7 +254,7 @@ public sealed partial class McpTools
                         ["count"] = item["stack"]?.DeepClone(),
                         ["pinned"] = Str(item["guid"]) is { } ig && pinned.Contains(ig),
                         ["given_ago_s"] = AgoOf(Str(F(item, "banked", "given_utc")), now),
-                    });
+                    }));
                 }
 
                 var age = _bot.Status() is { } bs ? _bot.AgeSeconds(bs) : null;
@@ -257,6 +263,106 @@ public sealed partial class McpTools
         }
 
         return (rows, notes);
+    }
+
+    /// <summary>The armour facts the page's cards read, copied onto a villa row from her house sheet's <c>piece</c>: null when her game has not looked at it closely.</summary>
+    internal static JsonObject WithPiece(JsonObject? piece, JsonObject row)
+    {
+        row["examined"] = piece?["examined"]?.DeepClone() ?? false;
+        foreach (var key in PieceFacts)
+        {
+            row[key] = piece?[key]?.DeepClone();
+        }
+
+        return row;
+    }
+
+    /// <summary>
+    /// The same facts for a piece Koji holds, from his inventory's <c>stats</c> (his own appraisal): the armour level as the base (no spell of hers is on it), the
+    /// protections under the armour sheet's names, and the spells by name. Nether is left out, as the armour sheet leaves it out.
+    /// </summary>
+    internal static JsonObject WithBotStats(JsonObject item, JsonObject row)
+    {
+        var stats = item["stats"] as JsonObject;
+        var examined = item["appraised"] is JsonValue ap && ap.TryGetValue<bool>(out var seen) && seen && stats is not null;
+        row["examined"] = examined;
+        row["al"] = examined && stats!["armor_level"] is JsonValue al && al.TryGetValue<double>(out var level) ? new JsonObject { ["base"] = level } : null;
+        JsonObject? protections = null;
+        if (row["al"] is not null && stats!["protections"] is JsonObject from)
+        {
+            protections = [];
+            foreach (var (bot, sheet) in BotProtectionNames)
+            {
+                if (from[bot] is JsonValue v && v.TryGetValue<double>(out var mod))
+                {
+                    protections[sheet] = mod;
+                }
+            }
+        }
+
+        row["protections"] = protections;
+        row["spells"] = examined && stats!["spells"] is JsonArray spells
+            ? new JsonArray([.. spells.OfType<JsonObject>().Select(sp => (JsonNode?)JsonValue.Create(Str(sp["name"]) ?? "Spell " + S(sp["id"])))])
+            : null;
+        return row;
+    }
+
+    private static readonly string[] PieceFacts = ["coverage", "icon", "al", "protections", "spells"];
+
+    // His names (the bot's appraisal) to the armour sheet's (ArmourSheet.DamageTypes).
+    private static readonly (string Bot, string Sheet)[] BotProtectionNames =
+        [("slashing", "slash"), ("piercing", "pierce"), ("bludgeoning", "bludgeon"), ("fire", "fire"), ("cold", "cold"), ("acid", "acid"), ("lightning", "electric")];
+
+    // What she carries, from her equipped and inventory sheets: each worn piece, then each item of the main pack, then each side pack's items; a piece is listed once.
+    private async Task CarriedRowsAsync(List<JsonObject> rows, JsonObject notes, HashSet<string> pinned, CancellationToken cancel)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(JsonNode? item, string place, JsonNode? pack)
+        {
+            if (item is not JsonObject o || Str(o["guid"]) is not { } guid || !seen.Add(guid))
+            {
+                return;
+            }
+
+            rows.Add(new JsonObject
+            {
+                ["where"] = "carried",
+                ["place"] = place,
+                ["pack"] = pack?.DeepClone(),
+                ["guid"] = guid,
+                ["name"] = o["name"]?.DeepClone(),
+                ["wcid"] = o["wcid"]?.DeepClone(),
+                ["count"] = (o["stack"] ?? o["stack_size"])?.DeepClone(),
+                ["pinned"] = pinned.Contains(guid),
+            });
+        }
+
+        var (equipped, wornWhy) = await SheetNodeAsync("equipped", cancel).ConfigureAwait(false);
+        foreach (var item in equipped?["equipped"] as JsonArray ?? [])
+        {
+            Add(item, "worn", null);
+        }
+
+        var (inventory, packWhy) = await SheetNodeAsync("inventory", cancel).ConfigureAwait(false);
+        foreach (var item in inventory?["pack"] as JsonArray ?? [])
+        {
+            Add(item, "main pack", null);
+        }
+
+        var n = 0;
+        foreach (var side in (inventory?["side_packs"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            n++;
+            foreach (var item in side["items"] as JsonArray ?? [])
+            {
+                Add(item, string.Create(CultureInfo.InvariantCulture, $"side pack {n}"), side["guid"]);
+            }
+        }
+
+        var complete = inventory?["lists_complete"]?.GetValue<bool>() == true;
+        notes["carried"] = string.Create(CultureInfo.InvariantCulture, $"{rows.Count} pieces: {rows.Count(r => S(r["place"]) == "worn")} worn, {n} side packs")
+            + (equipped is null ? "; equipped not read: " + wornWhy : wornWhy is null ? string.Empty : "; equipped: " + wornWhy)
+            + (inventory is null ? "; inventory not read: " + packWhy : (packWhy is null ? string.Empty : "; inventory: " + packWhy) + (complete ? string.Empty : "; her pack lists are not complete yet"));
     }
 
     private static double? AgoOf(string? utc, DateTimeOffset now) =>

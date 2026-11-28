@@ -1109,6 +1109,54 @@ public sealed class CellRoutePlanner
     }
 
     /// <summary>
+    /// The pair of a floor crossing (<see cref="FloorCrossingOf"/>) moved <paramref name="offset"/> metres along its edge from the shared edge's middle, a quarter turn left of walking through (the room graph's crossings beside a
+    /// body or a wall on the middle's pair, <c>RoomGraph.Beside</c>); null for a portal walked otherwise, or where the moved pair does not stand: a point not on its cell's floor, a point more than
+    /// <see cref="StepUpMetres"/> off the height of the middle's pair, or a point whose cell does not hold the floor <see cref="HumanHalfWidth"/> and <see cref="PushIntoCellMetres"/> either side of it along the edge
+    /// (the doorways' margin, <see cref="CrossingSpan"/>). A floor crossing is one shared edge of two floor polygons, which can be half the opening: the Stone Cathedral's 0x0154010A into 0x01540109 crosses at x 31.15 of a
+    /// floor open from 27.7 to 32.3, and a Drudge Prowler stands on that pair's push (landblock_instance 0x70154002 at (31.14, -32.12), read-only SELECT on ace_world).
+    /// </summary>
+    /// <param name="cell">The cell the walk leaves.</param>
+    /// <param name="portal">The portal it crosses.</param>
+    /// <param name="offset">Metres along the edge from its middle.</param>
+    public (CellFrame? Approach, CellFrame Push)? FloorPairAtOffset(EnvCellData cell, CellPortalData portal, float offset)
+    {
+        ArgumentNullException.ThrowIfNull(cell);
+        if (IsDoorway(cell, portal) || FloorCrossingOf(cell, portal) is not { } crossing || _cells.GetCell(portal.OtherCellId) is not { } other)
+        {
+            return null;
+        }
+
+        var along = new Vector3(-crossing.Into.Y, crossing.Into.X, 0f);
+        var middle = FloorPair(cell, other, crossing);
+        var shift = along * offset;
+        var (approach, push) = FloorPair(cell, other, crossing with { From = crossing.From + shift, To = crossing.To + shift });
+        if (!Stands(other, push.Origin, middle.Push.Origin.Z) || (middle.Approach is { } was && (approach is not { } a || !Stands(cell, a.Origin, was.Origin.Z))))
+        {
+            return null;
+        }
+
+        return (approach, push);
+
+        bool Stands(EnvCellData room, Vector3 at, float level)
+        {
+            if (MathF.Abs(at.Z - level) > StepUpMetres)
+            {
+                return false;
+            }
+
+            foreach (var side in (ReadOnlySpan<float>)[0f, HumanHalfWidth + PushIntoCellMetres, -(HumanHalfWidth + PushIntoCellMetres)])
+            {
+                if (FloorPoint(room, at + (along * side), at.Z) is null)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
     /// The pair of waypoints of a walk through <paramref name="portal"/>: the approach <see cref="ApproachMetres"/> before it in
     /// <paramref name="cell"/> (null when the room is too thin for it) and the push <see cref="PushIntoCellMetres"/> past it in the
     /// neighbour (the doorway's centre when neither lies inside the neighbour).

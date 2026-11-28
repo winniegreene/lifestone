@@ -153,6 +153,34 @@ public sealed class CastTrackerTests(DatSetFixture fixture) : IClassFixture<DatS
     }
 
     [Fact]
+    public void A_cast_publishes_its_send_once_and_a_fizzle_once_whether_ACE_sends_the_0x028A_and_the_UseDone_or_the_UseDone_alone()
+    {
+        var r = Rig();
+        var sent = new List<SpellCastSent>();
+        var fizzled = new List<SpellFizzled>();
+        using var a = r.H.R.Bus.Subscribe((in SpellCastSent e) => sent.Add(e));
+        using var b = r.H.R.Bus.Subscribe((in SpellFizzled e) => fizzled.Add(e));
+
+        r.Api.Cast(FlameBolt, Target, ActionSource.Automation);
+        r.Tick();
+        r.WeenieError(0x0402);
+        r.UseDone(0x0402); // FailCast sends both: one fizzle
+        r.Tick();
+        r.Api.Cast(FlameBolt, Target, ActionSource.Ui);
+        r.Tick();
+        r.UseDone(0x0402); // the UseDone alone
+        r.Tick();
+        r.Api.Cast(StrengthSelf, ActionSource.Ui);
+        r.Tick();
+        r.Enchant((ushort)StrengthSelf);
+        r.UseDone();
+        r.Tick();
+
+        Assert.Equal([new SpellCastSent(FlameBolt, Target, ActionSource.Automation), new SpellCastSent(FlameBolt, Target, ActionSource.Ui), new SpellCastSent(StrengthSelf, WorldActionRig.Player, ActionSource.Ui)], sent);
+        Assert.Equal([new SpellFizzled(FlameBolt), new SpellFizzled(FlameBolt)], fizzled);
+    }
+
+    [Fact]
     public void A_fizzle_UseDone_with_the_code_is_the_same_answer_as_the_0x028A()
     {
         var r = Rig();

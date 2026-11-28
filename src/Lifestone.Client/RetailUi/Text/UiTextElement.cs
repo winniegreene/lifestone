@@ -460,6 +460,9 @@ public class UiTextElement : UiScrollable, IUiTickTarget
         }
     }
 
+    /// <summary>The font colour of index <paramref name="index"/> in the element's list (what <see cref="AppendTextWithFont(string, int, int)"/> draws in), or null when the list has none at that index.</summary>
+    public UiRgbaColor? FontColorAt(int index) => TryGetColor(UiPropertyIds.TextFontColors, index, out var color) ? color : null;
+
     private bool TryGetColor(uint id, int index, out UiRgbaColor color)
     {
         color = default;

@@ -1,0 +1,1406 @@
+using System.Globalization;
+using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Lifestone.Client.Movement.Routes;
+using Lifestone.Client.Session.Grounds.Maps;
+using Lifestone.Client.Session.Travel;
+using Lifestone.Data.World.Cells;
+
+namespace Lifestone.Client.Session.Grounds;
+
+/// <summary>The place a generated ground holds at: the dungeon maps' best spot for the character (<c>SpotRanking</c>), with the ranking's own line as its source.</summary>
+/// <param name="Cell">The room.</param>
+/// <param name="Point">The point, landblock-local.</param>
+/// <param name="XpPerHour">The ranking's experience an hour standing there.</param>
+/// <param name="Source">The ranking's reason line and the run it came from.</param>
+public sealed record AutoSpot(uint Cell, Vector3 Point, double XpPerHour, string Source);
+
+/// <summary>The character's numbers against one creature kind, from the fight simulator's kills file.</summary>
+/// <param name="Wcid">The kind.</param>
+/// <param name="DeathAlone">The share of fights not won against one of it, or null when the simulator has no numbers for it.</param>
+/// <param name="DeathBar">The bar the run judged by.</param>
+/// <param name="Spell">The bolt the simulator's fastest kill casts.</param>
+public sealed record AutoKind(uint Wcid, double? DeathAlone, double DeathBar, string? Spell)
+{
+    /// <summary>Her mean seconds a kill with that bolt, resisted and fizzled casts counted, or null.</summary>
+    public double? SecondsPerKill { get; init; }
+}
+
+/// <summary>One hop of a way in: the walk from where the last hop put her to a portal, and the portal.</summary>
+/// <param name="From">The cell she starts the walk in.</param>
+/// <param name="Portal">The portal she takes.</param>
+/// <param name="WalkMetres">The straight line from her start to the portal, in metres: a hint, the walk itself is planned on the dats.</param>
+public sealed record AutoHop(uint From, MapPortal Portal, double WalkMetres)
+{
+    /// <summary>The point she starts the walk at, in <see cref="From"/>'s landblock.</summary>
+    public Vector3 FromPoint { get; init; }
+
+    /// <summary>The guid of the portal that put her at <see cref="From"/>, or 0 for the start: with <see cref="Portal"/>'s guid it names the walk to the walk proof.</summary>
+    public uint FromPortal { get; init; }
+
+    /// <summary>True when the walk is inside a dungeon's landblock, not on the surface.</summary>
+    public bool InDungeon { get; init; }
+}
+
+/// <summary>A way from a start to a dungeon's arrival: a chain of portals the search found, or the travel file's own routes to the entry portal, or the reason there is neither.</summary>
+/// <param name="Hops">The searched chain's hops in order; empty when the search found none.</param>
+/// <param name="Refusal">Why there is no way in, a named TODO, or null.</param>
+/// <param name="Shut">The entry portals her level or quests do not pass, each with its gate.</param>
+public sealed record AutoRoute(IReadOnlyList<AutoHop> Hops, string? Refusal, IReadOnlyList<string> Shut)
+{
+    /// <summary>The routes of one ground of the travel file, in the file's order, taken when the search found no chain: each runs to the entry portal, or has no leg and is the recall to a tie on it. Empty otherwise.</summary>
+    public IReadOnlyList<TravelRoute> Taken { get; init; } = [];
+
+    /// <summary>The key of the travel file's ground <see cref="Taken"/> came from, or null.</summary>
+    public string? TakenFrom { get; init; }
+
+    /// <summary>The entry portal the runs of <see cref="Taken"/> end at, or null.</summary>
+    public MapPortal? TakenEntry { get; init; }
+
+    /// <summary>True when the chain was found by the long search: a walk of it is over <see cref="AutoGround.WayInWalkCapMetres"/>, or leads through another dungeon.</summary>
+    public bool Long { get; init; }
+
+    /// <summary>The entry portal the way in ends at, or null when there is no way in.</summary>
+    public MapPortal? Entry => Hops.Count > 0 ? Hops[^1].Portal : TakenEntry;
+}
+
+/// <summary>What a generated ground is built from.</summary>
+/// <param name="Key">The profile's key.</param>
+/// <param name="All">Every cell of the landblock.</param>
+/// <param name="Cells">The draft's dats part, with the pits' jumps.</param>
+/// <param name="World">The draft's SQL part, town half included when the home is known.</param>
+public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCells Cells, DraftWorld World)
+{
+    /// <summary>The dungeon's map, or null when none was built: the hazards and the hold spot's check read it.</summary>
+    public DungeonMap? Map { get; init; }
+
+    /// <summary>The pits a running jump crosses (<c>PitFinder</c>, each with a flight it needs), empty for none.</summary>
+    public IReadOnlyList<PitJump> Jumps { get; init; } = [];
+
+    /// <summary>The cells only a crossing walked over a floorless cell reaches (the maps' need-0 ways), which a profile cannot name: they are left out of the storeys.</summary>
+    public IReadOnlyList<uint> PastWalkedCrossings { get; init; } = [];
+
+    /// <summary>The ranked best spot for the character, or null when no ranking was read.</summary>
+    public AutoSpot? Spot { get; init; }
+
+    /// <summary>Her numbers by kind, or null when no kills file was read (the roles are then the draft's).</summary>
+    public IReadOnlyDictionary<uint, AutoKind>? Kinds { get; init; }
+
+    /// <summary>Her numbers as the ranking reads them (the run's kills and packs files), or null: with them and the map, a tour cell whose packs she is not judged to survive is cut.</summary>
+    public SpotHer? Her { get; init; }
+
+    /// <summary>The character's kit sections, as a profile writes them, or null: without them the ground is refused by name.</summary>
+    public JsonObject? Kit { get; init; }
+
+    /// <summary>Where the kit came from, for the sources.</summary>
+    public string? KitSource { get; init; }
+
+    /// <summary>Her sheet and the spell table, or null: with them and her numbers by kind, the kit's element and its Prismatic Taper line are derived for the dungeon (<see cref="AutoKit"/>); without them the kit is copied whole.</summary>
+    public AutoKitHer? KitHer { get; init; }
+
+    /// <summary>
+    /// The arrival cell when the portal's destination row names a stale one: the first cell of the landblock, in id order, that holds the destination point (<c>LandblockCellSet.Contains</c>), as ACE lands her
+    /// (WorldObject.AdjustDungeonCells, WorldObjects/WorldObject.cs:745-763 @95ef426d). Null: the row's.
+    /// </summary>
+    public uint? ArrivalCell { get; init; }
+
+    /// <summary>The walk between two rooms in metres over the room graph with its jumps (<c>GroundTour.RoomMetres</c>), or null: the tour then orders its cells by the straight line.</summary>
+    public Func<uint, uint, double>? WalkMetres { get; init; }
+
+    /// <summary>A placed object's footprint in metres from its Setup and scale (<c>DatSpotWorld.FootprintOf</c>), or null when the dats give none.</summary>
+    public Func<uint, float, float?>? FootprintOf { get; init; }
+}
+
+/// <summary>A generated ground.</summary>
+/// <param name="Key">The profile's key.</param>
+/// <param name="Json">The profile's text, in the hand profiles' shape.</param>
+/// <param name="Refusals">The named TODOs that keep the ground from being used; empty when it loads.</param>
+/// <param name="Notes">What was derived with a limit worth knowing, each a named TODO that does not stop the ground.</param>
+public sealed record AutoGroundResult(string Key, string Json, IReadOnlyList<string> Refusals, IReadOnlyList<string> Notes)
+{
+    /// <summary>The tour cells the pack rule cut and the ranked hold spot it dropped, each with its reason: what the ground's picture draws as cut (docs/dungeon-maps.md, "The walk on the picture").</summary>
+    public IReadOnlyList<MapWalkCut> Cuts { get; init; } = [];
+}
+
+/// <summary>
+/// A hunting ground worked out from the dats, the world SQL, the dungeon map and the character's fight numbers, with no hand mapping (docs/session.md section 217). It fills the fields <see cref="GroundDraft"/> leaves
+/// as <see cref="GroundDraft.HandSet"/>, and names every field it cannot derive as a TODO that refuses the ground.
+/// </summary>
+public static class AutoGround
+{
+    /// <summary>The runner's stop rules every dungeon profile but the den's two carries (stop within 1 m, dwell 0.25 s, a leg at most 90 s). They are the walk's settings, not game facts.</summary>
+    public const double StopWithinMetres = 1.0, StopDwellSeconds = 0.25, LegSeconds = 90;
+
+    /// <summary>Her body's radius in metres: the player Setup's sphere, as the profiles' avoid boxes take it (tusker-armory.json, sources.no_go).</summary>
+    public const float BodyRadiusMetres = 0.48f;
+
+    /// <summary>The room the walk leaves beside a hazard past her body, in metres: the Barracks' rule (tusker-armory.json, avoid_regions).</summary>
+    public const float HazardSpareMetres = 0.4f;
+
+    /// <summary>The avoid box's half height in metres: the Barracks' rule.</summary>
+    public const float HazardHalfHeightMetres = 2f;
+
+    /// <summary>The longest outdoor walk between two portals of the way-in search's short chain, in metres. A search setting: the Armory's approach is 345 m (tusker-armory.json, approach). <see cref="WayInRunCapMetres"/> is the long chain's.</summary>
+    public const double WayInWalkCapMetres = 400;
+
+    /// <summary>The kit sections a profile must carry, and the ones it may.</summary>
+    public static readonly IReadOnlyList<string> KitRequired = ["home", "vendors", "spell_plan", "components", "supplies"], KitOptional = ["town_stock", "fight", "loot", "learn", "wants_known"];
+
+    private static string Hex(uint v) => $"0x{v:X8}";
+
+    private static string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>Generates the ground.</summary>
+    public static AutoGroundResult Generate(AutoGroundInputs inputs)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        var (cells, world, map) = (inputs.Cells, inputs.World, inputs.Map);
+        var refusals = new List<string>();
+        var notes = new List<string>();
+        var root = JsonNode.Parse(GroundDraft.Json(inputs.Key, inputs.All, cells, world))!.AsObject();
+        var sources = root["sources"]!.AsObject();
+        var walkable = cells.Walkable.ToHashSet();
+
+        // The name: the entry portal's own, else the map's (its first entry portal's).
+        var name = world.Town?.Entry.Name ?? map?.Header.Name;
+        if (name is null)
+        {
+            refusals.Add("TODO(auto-ground-name): no entry portal and no map names the dungeon");
+        }
+        else
+        {
+            root["name"] = name;
+        }
+
+        if (inputs.ArrivalCell is { } stands && stands != cells.Arrival)
+        {
+            throw new ArgumentException($"the draft's cells start at {Hex(cells.Arrival)}, not at the arrival {Hex(stands)}", nameof(inputs));
+        }
+
+        if (world.Arrival is { } row && row.Cell != cells.Arrival)
+        {
+            sources["arrival"] = $"the pinned world SQL: weenie {row.Wcid}'s Destination (PositionType 2) names cell {Hex(row.Cell)}, a stale id: the first cell in id order that holds its point is {Hex(cells.Arrival)} (the dats, LandblockCellSet.Contains), where ACE lands her (WorldObject.AdjustDungeonCells, WorldObjects/WorldObject.cs:745-763 @95ef426d), so the arrival is {Hex(cells.Arrival)} at the row's point";
+        }
+
+        var walk = root["walk"]!.AsObject();
+        walk["stop_within_m"] = StopWithinMetres;
+        walk["stop_dwell_s"] = StopDwellSeconds;
+        walk["leg_s"] = LegSeconds;
+        sources["walk"] = $"the draft's doorway lean {N(cells.DoorwayLean)}; the leg's stop rules are the runner's own (AutoGround.StopWithinMetres, StopDwellSeconds, LegSeconds), the dungeons' common ones";
+
+        if (inputs.PastWalkedCrossings.Count > 0)
+        {
+            notes.Add($"TODO(auto-ground-walked-crossings): {inputs.PastWalkedCrossings.Count} cell(s) are reached only by walking across a floorless cell whose floor another cell holds ({string.Join(", ", inputs.PastWalkedCrossings.Take(6).Select(Hex))}); a profile has no field for such a way, so they are on no storey");
+        }
+
+        // A creature standing in a cell that is on no storey stands on a walkway whose floor another cell holds: the profile's galleries section names those cells, and it is not derived.
+        if (map?.Slots.Where(s => s.StandsIn is { } stood && !walkable.Contains(stood)).Select(s => s.StandsIn!.Value).Distinct().Order().ToArray() is { Length: > 0 } walkways)
+        {
+            refusals.Add($"TODO(auto-ground-galleries): {walkways.Length} cell(s) a creature stands in are on no storey ({string.Join(", ", walkways.Take(6).Select(Hex))}): floorless cells over a floor another cell holds; the profile's galleries section is not derived, so the walk has no way over them");
+        }
+
+        Hazards(inputs, root, sources, walkable, refusals, notes);
+        Jumps(inputs, root);
+        Targets(inputs, root, sources, notes);
+
+        if (root["level_band"]!["min"]!.GetValueKind() == JsonValueKind.String)
+        {
+            refusals.Add("TODO(auto-ground-no-target): no creature of the dungeon is a target with a level, so there is no level band");
+        }
+
+        if (root["entry"]!.GetValueKind() == JsonValueKind.String)
+        {
+            refusals.Add("TODO(auto-ground-entry): the entry portal has no placed instance in the draft's town half (GroundDraft.World with the home landblock)");
+        }
+
+        if (root["portal"] is JsonValue portalMarker && portalMarker.GetValueKind() == JsonValueKind.String)
+        {
+            root["portal"] = null;
+            sources["portal"] = "none: no entry portal instance was drafted (TODO(auto-ground-entry))";
+        }
+        else if (root["portal"] is JsonObject)
+        {
+            notes.Add("TODO(m6-ground-live-facts): the entry portal can be tied; the tie and the recall are not measured live");
+        }
+
+        Kit(inputs, root, sources, refusals, notes);
+        HoldSpot(inputs, root, sources, walkable, notes);
+
+        // The tour: the cells of the target slots that are walkable and not no-go, by the draft's rule; with a jump, ordered by the walk so a round crosses each pit once each way.
+        var noGo = CellsOf(root["no_go"]).ToHashSet();
+        var targetKinds = root["targets"]!.AsArray().Where(t => t!["role"]!.GetValue<string>() == "target").Select(t => t!["wcid"]!.GetValue<uint>()).ToHashSet();
+        var cutByPack = PackCuts(inputs, world.Slots.Where(s => targetKinds.Contains(s.Wcid) && walkable.Contains(s.Cell) && !noGo.Contains(s.Cell)).Select(s => s.Cell).Distinct().Order(), targetKinds);
+        var hunted = world.Slots.Where(s => targetKinds.Contains(s.Wcid) && walkable.Contains(s.Cell) && !noGo.Contains(s.Cell) && !cutByPack.ContainsKey(s.Cell)).Select(s => s.Cell).ToArray();
+        var cuts = new List<MapWalkCut>();
+        foreach (var (cell, why) in cutByPack)
+        {
+            notes.Add($"tour cut {Hex(cell)}: {why}");
+            cuts.Add(new MapWalkCut(MapWalkKind.Tour, cell, null, why));
+        }
+
+        if (inputs.Her is null || map is null)
+        {
+            notes.Add("TODO(auto-ground-pack-cut): no map or no fight numbers were read, so no tour cell was judged by the packs she meets there");
+        }
+        else
+        {
+            notes.Add("TODO(auto-ground-leg-packs): the packs are judged where she stops, by the ranking's own rules; the packs a leg between two stops walks past are judged only on the ranking's walk in");
+            if (root["hold_spots"] is JsonArray { Count: > 0 } held && CellsOf(new JsonArray(held[0]!["cell"]!.DeepClone())).First() is var spotCell && PackCuts(inputs, [spotCell], targetKinds).TryGetValue(spotCell, out var spotWhy))
+            {
+                root["hold_spots"] = new JsonArray();
+                sources["hold_spots"] = $"none: the ranked spot {Hex(spotCell)} is cut: {spotWhy}";
+                notes.Add($"hold spot cut {Hex(spotCell)}: {spotWhy}");
+                cuts.Add(new MapWalkCut(MapWalkKind.Hold, spotCell, inputs.Spot?.Point, spotWhy));
+            }
+        }
+
+        var byWalk = inputs.Jumps.Count > 0 && inputs.WalkMetres is not null;
+        var tour = GroundDraft.FirstTour(inputs.All, cells.Storeys, cells.Arrival, hunted, byWalk ? inputs.WalkMetres : null);
+        root["tour"] = new JsonArray([.. tour.Select(c => (JsonNode)Hex(c))]);
+        KitDerived(inputs, root, sources, notes, world.Slots.Where(s => targetKinds.Contains(s.Wcid) && walkable.Contains(s.Cell) && !noGo.Contains(s.Cell) && !cutByPack.ContainsKey(s.Cell)).GroupBy(s => s.Wcid).ToDictionary(g => g.Key, g => g.Count()));
+        var standing = world.Slots.Count(s => targetKinds.Contains(s.Wcid)) - hunted.Length;
+        sources["tour"] = $"the draft's first tour (GroundDraft.FirstTour): the {tour.Count} cells of the {hunted.Length} target slots in walkable cells outside the no-go set{(cutByPack.Count == 0 ? string.Empty : $" and outside the {cutByPack.Count} cell(s) cut for the packs she meets there (AutoGround.PackCuts, by the ranking's own rules: {string.Join(", ", cutByPack.Keys.Select(Hex))})")}, storey by storey from the highest z down, from the arrival, each next cell the nearest by {(byWalk ? "the walk over the room graph with its jumps (GroundTour.RoomMetres)" : "the straight line")}; {standing} target slot(s) stand where the walk does not go; no leg is walked by a body until the ground's own layout test runs (TODO(auto-ground-body-run))";
+        if (tour.Count == 0)
+        {
+            refusals.Add("TODO(auto-ground-no-target): no target slot stands in a walkable cell outside the no-go set, so there is no tour");
+        }
+
+        notes.Add("TODO(auto-ground-body-run): the tour's legs are planned on the room graph but not yet run by a body on the dats");
+
+        foreach (var g in root["respawn"]!["generators"]!.AsArray())
+        {
+            foreach (var field in new[] { "delay_s", "tick_s" })
+            {
+                if (g![field]!.GetValueKind() == JsonValueKind.String)
+                {
+                    refusals.Add($"TODO(ground-draft-tick): generator {g["guid"]} has no {field} in the world SQL");
+                }
+            }
+        }
+
+        // A marker left inside a source text is a limit the text already names, not a field to fill: only a field that is the marker itself refuses the load.
+        foreach (var owner in new[] { sources, root["entry"] as JsonObject, root["exit"] as JsonObject })
+        {
+            foreach (var (field, value) in owner?.ToArray() ?? [])
+            {
+                if (value is JsonValue v && v.TryGetValue<string>(out var text) && text.Contains(GroundDraft.HandSet, StringComparison.Ordinal) && (owner == sources || field == "source"))
+                {
+                    owner![field] = text.Replace(GroundDraft.HandSet, "not derived", StringComparison.Ordinal);
+                }
+            }
+        }
+
+        var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        return new AutoGroundResult(inputs.Key, json, refusals, notes) { Cuts = cuts };
+    }
+
+    /// <summary>
+    /// The no-go cells and the hazards. No-go: the exits' cells (the draft's). A lever nothing links to (a trap's switch) or a hot spot standing in a walkable cell becomes an avoid box, its half width the object's
+    /// footprint, her body and the spare. Pressure plates need the profile's <c>plates</c> section, which is not derived yet.
+    /// </summary>
+    private static void Hazards(AutoGroundInputs inputs, JsonObject root, JsonObject sources, HashSet<uint> walkable, List<string> refusals, List<string> notes)
+    {
+        var exits = inputs.World.ExitCells;
+        var hazardText = "no map was read, so no trap, plate or hot spot was looked for (TODO(auto-ground-hazards))";
+        if (inputs.Map is { } map)
+        {
+            var objects = (map.Objects ?? []).Where(o => walkable.Contains(o.Cell)).ToArray();
+            // One box an object; boxes of one landblock too close for her body to pass between (her width and the spare) are one wall.
+            var made = new List<(Vector3 Min, Vector3 Max, List<MapObject> Of, List<string> Why)>();
+            foreach (var o in objects.Where(o => o.Kind == "hotspot" || (o.Kind == "lever" && o.Links.Count == 0)))
+            {
+                var footprint = o.Setup != 0 ? inputs.FootprintOf?.Invoke(o.Setup, o.Scale) : null;
+                if (footprint is null)
+                {
+                    notes.Add($"TODO(auto-ground-hazard-shape): {o.Kind} {Hex(o.Guid)} '{o.Name}' has no footprint from its Setup 0x{o.Setup:X8}; its box takes her body and the spare alone");
+                }
+
+                var half = MathF.Ceiling(((footprint ?? 0f) + BodyRadiusMetres + HazardSpareMetres) * 10f) / 10f;
+                var why = $"landblock_instance guid {Hex(o.Guid)}, weenie {o.Wcid} '{o.Name}' ({(o.Kind == "hotspot" ? "WeenieType 13 HotSpot" : "WeenieType 26 Switch with no landblock_instance_link row")}), at ({N(o.Point.X)}, {N(o.Point.Y)}, {N(o.Point.Z)}), footprint {(footprint is { } f ? N(f) + " m (its Setup's shape, DatSpotWorld.FootprintOf)" : "not read")}";
+                made.Add((new Vector3(o.Point.X - half, o.Point.Y - half, o.Point.Z - HazardHalfHeightMetres), new Vector3(o.Point.X + half, o.Point.Y + half, o.Point.Z + HazardHalfHeightMetres), [o], [why]));
+            }
+
+            var pass = (2 * BodyRadiusMetres) + HazardSpareMetres;
+            for (var merged = true; merged;)
+            {
+                merged = false;
+                for (var i = 0; i < made.Count && !merged; i++)
+                {
+                    for (var j = i + 1; j < made.Count && !merged; j++)
+                    {
+                        var (a, b) = (made[i], made[j]);
+                        static float Gap(float aMin, float aMax, float bMin, float bMax) => MathF.Max(0, MathF.Max(aMin - bMax, bMin - aMax));
+                        if (a.Of[0].Cell >> 16 == b.Of[0].Cell >> 16 && Gap(a.Min.X, a.Max.X, b.Min.X, b.Max.X) < pass && Gap(a.Min.Y, a.Max.Y, b.Min.Y, b.Max.Y) < pass && Gap(a.Min.Z, a.Max.Z, b.Min.Z, b.Max.Z) <= 0)
+                        {
+                            made[i] = (Vector3.Min(a.Min, b.Min), Vector3.Max(a.Max, b.Max), [.. a.Of, .. b.Of], [.. a.Why, .. b.Why]);
+                            made.RemoveAt(j);
+                            merged = true;
+                        }
+                    }
+                }
+            }
+
+            var boxes = new JsonArray();
+            foreach (var (min, max, of, why) in made)
+            {
+                var kind = of.All(o => o.Kind == "hotspot") ? "hot spot" : "trap";
+                var where = string.Join(" and ", of.Select(o => Hex(o.Cell)).Distinct());
+                boxes.Add(new JsonObject
+                {
+                    ["name"] = of.Count == 1 ? $"the {kind} in {where}" : $"the {of.Count} {kind}s in {where}",
+                    ["landblock"] = $"0x{of[0].Cell >> 16:X4}",
+                    ["min"] = Point(min),
+                    ["max"] = Point(max),
+                    ["source"] = $"the pinned world SQL: {string.Join("; ", why)}; each box is the footprint plus her body {N(BodyRadiusMetres)} m and {N(HazardSpareMetres)} m to spare, rounded up to 0.1 m, and {N(HazardHalfHeightMetres)} m in z{(of.Count == 1 ? string.Empty : $"; boxes nearer than her width and the spare ({N(pass)} m) are one wall")}",
+                });
+            }
+
+            if (boxes.Count > 0)
+            {
+                root["avoid_regions"] = boxes;
+            }
+
+            var plates = objects.Where(o => o.Kind == "plate").ToArray();
+            if (plates.Length > 0)
+            {
+                refusals.Add($"TODO(auto-ground-plates): {plates.Length} pressure plate(s) stand in walkable cells ({string.Join(", ", plates.Select(p => Hex(p.Cell)).Distinct().Take(6))}); the profile's plates section (the plate's spells, MapWorld reads no PropertyDataId 28) is not derived");
+            }
+
+            var levers = objects.Count(o => o.Kind == "lever" && o.Links.Count > 0);
+            var doors = objects.Count(o => o.Kind == "door");
+            if (levers > 0)
+            {
+                notes.Add($"TODO(auto-ground-levers): {levers} linked lever(s) and {doors} door(s) stand in walkable cells; what a lever opens is not modelled, so a room behind a locked door may be counted as reached");
+            }
+
+            hazardText = $"the map's objects in walkable cells: {boxes.Count} avoid box(es) (an unlinked lever is a trap's switch, a hot spot hurts while she stands in it), {plates.Length} pressure plate(s), {levers} linked lever(s), {doors} door(s)";
+        }
+        else
+        {
+            notes.Add("TODO(auto-ground-hazards): no map was read, so the hazards were not looked for");
+        }
+
+        // A walkable cell the no-go cells cut off from the arrival is no-go too: the walk cannot reach it without crossing one.
+        var cut = exits.Count == 0 ? [] : GroundDraft.CutOff(inputs.All, inputs.Cells.Arrival, inputs.Cells.DoorwayLean, walkable, exits.Contains, inputs.Jumps);
+        if (cut.Count > 0)
+        {
+            root["no_go"] = new JsonArray([.. exits.Concat(cut).Distinct().Order().Select(c => (JsonNode)Hex(c))]);
+        }
+
+        var exitText = exits.Count == 0 ? "none" : string.Join(", ", exits.Select(Hex));
+        sources["no_go"] = $"the pinned world SQL: the exit portals' cells and the cells of creatures whose emote is an exit ({exitText}){(cut.Count == 0 ? string.Empty : $", and the {cut.Count} walkable cell(s) they cut off from the arrival (GroundDraft.CutOff: {string.Join(", ", cut.Select(Hex))})")}; {hazardText}";
+    }
+
+    private static void Jumps(AutoGroundInputs inputs, JsonObject root)
+    {
+        if (inputs.Jumps.Count == 0)
+        {
+            return;
+        }
+
+        var jumps = new JsonArray();
+        foreach (var j in inputs.Jumps)
+        {
+            JsonObject Side(PitJumpSide s) => new() { ["cell"] = Hex(s.Cell), ["brink"] = Point(s.Brink), ["run_up"] = Point(s.RunUp), ["landing"] = Point(s.Landing) };
+            jumps.Add(new JsonObject
+            {
+                ["name"] = j.Name,
+                ["pit_cell"] = Hex(j.PitCell),
+                ["gap_m"] = Math.Round(j.GapMetres, 2),
+                ["need_m"] = Math.Round(j.NeedMetres, 2),
+                ["sides"] = new JsonArray(Side(j.A), Side(j.B)),
+                ["source"] = $"the dats (PitFinder.Find): the floorless cell {Hex(j.PitCell)} between two doorways at one height, {N(j.GapMetres)} m brink to brink; the flight it needs, {N(j.NeedMetres)} m, is the room graph's own (measured by the runner's jump where the graph is the maps': docs/dungeon-maps.md, Pits); kept because the walk reaches cells by it that it reaches no other way",
+            });
+        }
+
+        root["jumps"] = jumps;
+    }
+
+    /// <summary>
+    /// The targets: each creature the slots hold, its numbers by reference to the bestiary. With her numbers, a kind is a target when the simulator has numbers for it and she survives one alone at the run's bar, else
+    /// avoided; without them the roles are the draft's.
+    /// </summary>
+    private static void Targets(AutoGroundInputs inputs, JsonObject root, JsonObject sources, List<string> notes)
+    {
+        var world = inputs.World;
+        var roles = new List<string>();
+        var levels = new List<int>();
+        foreach (var t in root["targets"]!.AsArray().Select(t => t!.AsObject()))
+        {
+            var wcid = t["wcid"]!.GetValue<uint>();
+            var role = GroundDraft.ProposedRole(world, wcid) == GroundRole.Target ? "target" : "avoid";
+            var why = role == "avoid" ? "an exit by emote" : "the draft's";
+            if (role == "target" && inputs.Kinds is { } kinds)
+            {
+                if (!kinds.TryGetValue(wcid, out var k) || k.DeathAlone is null)
+                {
+                    (role, why) = ("avoid", "the simulator has no numbers for it");
+                }
+                else if (k.DeathAlone > k.DeathBar)
+                {
+                    (role, why) = ("avoid", $"one alone is not won in {N(k.DeathAlone.Value * 100)}% of fights, over the bar {N(k.DeathBar * 100)}%");
+                }
+                else
+                {
+                    why = $"one alone is not won in {N(k.DeathAlone.Value * 100)}% of fights, within the bar {N(k.DeathBar * 100)}%";
+                }
+            }
+
+            t["role"] = role;
+            roles.Add($"{wcid} {t["name"]} {role} ({why})");
+            if (role == "target" && t["level"] is JsonValue lv && lv.GetValueKind() == JsonValueKind.Number)
+            {
+                levels.Add(lv.GetValue<int>());
+            }
+
+            if (Creatures.Bestiary.TableFactsOf(wcid) is { } facts)
+            {
+                var moved = new JsonArray();
+                if (facts.MaxHealth >= 1)
+                {
+                    moved.Add("max_health");
+                    t.Remove("max_health");
+                }
+
+                if (facts.MagicDefence >= 1)
+                {
+                    moved.Add("magic_defence");
+                    t.Remove("magic_defence");
+                }
+
+                if (facts.Xp >= 1)
+                {
+                    moved.Add("xp");
+                }
+
+                if (facts.ResistHealthDrain is >= 0 and <= 10)
+                {
+                    moved.Add("resist_health_drain");
+                }
+
+                if (moved.Count > 0)
+                {
+                    t["from_bestiary"] = moved;
+                }
+            }
+        }
+
+        if (levels.Count > 0)
+        {
+            root["level_band"] = new JsonObject { ["min"] = levels.Min(), ["max"] = levels.Max() };
+            sources["level_band"] = $"the targets' levels only (GroundDraft.LevelBandOf over the roles below): {levels.Min()} to {levels.Max()}";
+        }
+
+        sources["targets"] = $"the pinned world SQL: every slot's weenie with its Name and Level; max_health, magic_defence, xp and resist_health_drain by reference to the bestiary's tables; the roles{(inputs.Kinds is null ? " are the draft's (no kills file was read)" : " are her numbers' (fight-sim kills)")}: {string.Join("; ", roles)}. Not derived: an opener, a kill-first role, d_val, d_var and swing_s (TODO(auto-ground-attack-facts))";
+        notes.Add("TODO(auto-ground-attack-facts): no target carries d_val, d_var, an opener or a kill-first role; the fight line reads the bestiary's numbers alone");
+    }
+
+    private static void Kit(AutoGroundInputs inputs, JsonObject root, JsonObject sources, List<string> refusals, List<string> notes)
+    {
+        if (inputs.Kit is not { } kit)
+        {
+            refusals.Add("TODO(auto-ground-kit): the home, the vendors, the spell plan, the components and the supplies are the character's, and no kit was given; each is still the draft's marker");
+            return;
+        }
+
+        foreach (var section in KitRequired.Concat(KitOptional))
+        {
+            if (kit[section] is { } value)
+            {
+                root[section] = value.DeepClone();
+                if (sources.ContainsKey(section))
+                {
+                    sources[section] = $"the character's kit, not this dungeon's facts: {inputs.KitSource}";
+                }
+            }
+            else if (KitRequired.Contains(section))
+            {
+                refusals.Add($"TODO(auto-ground-kit): the kit has no {section}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The kit's facts of the dungeon (docs/session.md section 217.1, "The kit"): the plan's family, its uncapped level and its foci formula's component rows from her fastest kills and her book, and the Prismatic
+    /// Taper's line, with the burn of hunting it. The purse's coin is written as 0. Everything else of the kit stays as copied, and the note names it.
+    /// </summary>
+    /// <param name="inputs">The generator's inputs.</param>
+    /// <param name="root">The profile being written.</param>
+    /// <param name="sources">Its sources.</param>
+    /// <param name="notes">Receives each derived figure and what is still copied.</param>
+    /// <param name="hunted">The target slots the tour reaches, by kind.</param>
+    private static void KitDerived(AutoGroundInputs inputs, JsonObject root, JsonObject sources, List<string> notes, IReadOnlyDictionary<uint, int> hunted)
+    {
+        if (inputs.Kit is null)
+        {
+            return;
+        }
+
+        var copied = new List<string>
+        {
+            "home", "vendors", "the plan's level bands", "the account formula's component rows", "every stock line but the Prismatic Taper's (the scarabs, the drinks, the account formula's lines)",
+            "burden_trip_percent", "the purse's notes", "town_stock", "fight (its pull_aggro_metres is a fact of the kit ground's creatures)", "loot", "learn", "wants_known",
+        };
+        // The profile's coin is only what a build grants (GearKit.KitPlan.For), and a climber is never granted anything; at run time her purse is her coin and the face of her trade notes (LogisticsCounters).
+        if (root["supplies"]?["purse"] is JsonObject purse)
+        {
+            notes.Add($"kit purse: coin 0 (copied: {purse["coin"]}): the profile's coin is only a build's grant (GearKit.KitPlan.For) and a climber is granted nothing; at run time her purse is the coin she holds and the face of her trade notes (LogisticsCounters), so no figure is sized here");
+            purse["coin"] = 0;
+        }
+
+        if (inputs.KitHer is not { } her || inputs.Kinds is not { } kinds || root["spell_plan"] is not JsonArray { Count: > 0 } plan)
+        {
+            notes.Add($"TODO(auto-ground-kit): the kit is copied whole ({inputs.KitSource}): no sheet of hers, no kills file or no plan row was read, so neither its element nor its counts are this dungeon's");
+            return;
+        }
+
+        var names = root["targets"]!.AsArray().ToDictionary(t => t!["wcid"]!.GetValue<uint>(), t => t!["name"]!.GetValue<string>());
+        AutoKitKind KindOf(uint wcid, int slots) =>
+            new(wcid, names.GetValueOrDefault(wcid) ?? inputs.Map?.Slots.FirstOrDefault(s => s.Wcid == wcid)?.Name ?? wcid.ToString(CultureInfo.InvariantCulture), slots, kinds.GetValueOrDefault(wcid)?.Spell, kinds.GetValueOrDefault(wcid)?.SecondsPerKill);
+
+        // The element: the plan's family, and the foci formula's rows of its bolt at each level the plan names.
+        var levels = plan.Select(r => r!["spell_level"]!.GetValue<int>()).Distinct().Order().ToArray();
+        var copiedFamily = plan[0]!["family"]!.GetValue<string>();
+        var hunts = hunted.OrderBy(h => h.Key).Select(h => KindOf(h.Key, h.Value)).ToArray();
+        var element = AutoKit.Element(hunts, her, copiedFamily, levels[^1]);
+        if (element.Element is { } chosen)
+        {
+            var family = Mage.SpellPlan.BoltLineNames[chosen];
+            foreach (var row in plan)
+            {
+                row!["family"] = family;
+            }
+
+            // No bolt cap: where no live cap governs, the row's level caps the fight (FightScenario.PlanCap), so every row names at least the highest level of the line her book casts at the ladder's chance.
+            var ids = Mage.WarSpellData.BoltLineIds[chosen];
+            var top = 0;
+            for (var i = Math.Min(Scenarios.FightScenario.Levels, ids.Count); i >= 1 && top == 0; i--)
+            {
+                top = her.Book.Contains(ids[i - 1]) && her.Spells.TryGetValue(ids[i - 1], out var known) && Scenarios.GearCasts.Chance(her.WarMagic, known.Power) >= LadderLoader.WarMage.PlanCastChance ? i : 0;
+            }
+
+            var raisedRows = plan.Where(r => r!["spell_level"]!.GetValue<int>() < top).ToArray();
+            foreach (var row in raisedRows)
+            {
+                row!["spell_level"] = top;
+            }
+
+            levels = [.. plan.Select(r => r!["spell_level"]!.GetValue<int>()).Distinct().Order()];
+            var capped = $"; no bolt cap: the highest level of {family} her book casts at the ladder's chance {N(LadderLoader.WarMage.PlanCastChance)} on War Magic {her.WarMagic} is {top}{(raisedRows.Length == 0 ? ", and no copied row names less" : $", so {raisedRows.Length} copied row(s) that named less name it (FightScenario.PlanCap caps a fight with no live cap at the row's level)")}";
+            notes.Add($"kit element: {element.Text}{capped}");
+            sources["spell_plan"] = $"the family is derived for this dungeon (AutoKit.Element): {element.Text}{capped}. The level bands are copied: {inputs.KitSource}";
+
+            var rows = new JsonArray();
+            levels = [.. levels.Union((root["components"] as JsonArray ?? []).Select(c => c!["spell_level"]!.GetValue<int>())).Order()];
+            var lines = (root["supplies"]?["stock"] as JsonArray ?? []).Concat(root["town_stock"] as JsonArray ?? []).Select(l => l!["wcid"]!.GetValue<uint>()).ToHashSet();
+            string? gap = null;
+            foreach (var level in levels)
+            {
+                if (level < 1 || level > ids.Count || !her.Spells.TryGetValue(ids[level - 1], out var bolt))
+                {
+                    gap = $"the SpellTable holds no level {level} of {family}";
+                    break;
+                }
+
+                foreach (var (component, n) in Mage.GearKit.FociFormulaCounts(bolt.Formula).OrderBy(c => c.Key))
+                {
+                    if (!Lifestone.Data.Magic.ComponentWeenies.TryGetByComponent(component, out var weenie) || !lines.Contains(weenie.Wcid))
+                    {
+                        gap = $"{bolt.Name}'s foci formula burns component {component}, which is no line of the kit's stock or town stock";
+                        break;
+                    }
+
+                    rows.Add(new JsonObject { ["wcid"] = weenie.Wcid, ["name"] = weenie.Name, ["spell_level"] = level, ["per_cast"] = n });
+                }
+
+                if (gap is not null)
+                {
+                    break;
+                }
+
+                foreach (var row in (root["components"] as JsonArray ?? []).Where(c => c!["spell_level"]!.GetValue<int>() == level && Mage.FociComponents.IsAccountOnly(c["wcid"]!.GetValue<uint>())))
+                {
+                    rows.Add(row!.DeepClone());
+                }
+            }
+
+            if (gap is null)
+            {
+                var same = JsonNode.DeepEquals(rows, root["components"]);
+                root["components"] = rows;
+                sources["components"] = $"the foci formula's rows are derived (GearKit.FociFormulaCounts over the dats' formula of {family} at each level the plan names: the level's scarab and the Prismatic Tapers){(same ? ", and are the copied ones" : string.Empty)}; the account formula's rows beside them are copied, a backup no cast burns while she holds the school's focus (FociComponents): {inputs.KitSource}";
+            }
+            else
+            {
+                copied.Insert(3, $"the foci formula's component rows ({gap})");
+            }
+        }
+        else
+        {
+            notes.Add($"TODO(auto-ground-kit-element): the plan's family {copiedFamily} is copied: {element.Text}");
+            copied.Insert(2, "the plan's family");
+            copied.Insert(3, "the foci formula's component rows");
+        }
+
+        // The counts: the Prismatic Taper's line is the owner's, the burn of the ranking's kills an hour says how long it lasts.
+        var taperLine = (root["supplies"]?["stock"] as JsonArray)?.FirstOrDefault(l => l!["wcid"]!.GetValue<uint>() == Mage.GearKit.PrismaticTaperWcid)?.AsObject();
+        var why = "the kit has no Prismatic Taper line";
+        AutoKitBurn? burn = null;
+        AutoKitUse? taper = null;
+        if (taperLine is not null && KitRate(inputs, out why) is { } rate)
+        {
+            burn = AutoKit.Burn([.. rate.Slots.OrderBy(r => r.Key).Select(r => KindOf(r.Key, r.Value))], her, rate, out why, AutoKit.LiveOtherCastsPerKill);
+            if (burn is not null && !burn.Uses.TryGetValue(Mage.GearKit.PrismaticTaperWcid, out taper))
+            {
+                why = "no bolt of hers burns a Prismatic Taper";
+            }
+        }
+
+        if (taperLine is not null && burn is not null && taper is not null)
+        {
+            var bot = AutoKit.Bot(her, Lifestone.ServerTools.BuffBotWire.Default.Lines, LadderLoader.WarMage.PlanBuffChance);
+            var (keep, trip, stop) = AutoKit.TaperLine(taper.SlotsACast);
+            var after = AutoKit.TaperLine(taper.SlotsACast, selfBuffed: true);
+            var was = $"{taperLine["keep"]}, {taperLine["trip_under"]}, {taperLine["stop_under"]}";
+            (taperLine["keep"], taperLine["trip_under"], taperLine["stop_under"]) = (keep, trip, stop);
+            string Lasts(int kept) => taper.MeanPerHour > 0 ? $"{N((kept - trip) / taper.MeanPerHour)} hours" : "not known";
+            var counts = $"Prismatic Taper keep {keep}, trip_under {trip}, stop_under {stop} (copied: {was}): the owner's line while she works with the buff bot (2026-11-27, AutoKit.TaperLine; TODO(taper-line-player-setting): to be a setting of the player's); the stop line one over the {taper.SlotsACast} a cast needs. For information: this dungeon's casts burn a mean of {N(taper.MeanPerHour)} tapers an hour, so the {keep - trip} over the trip line last {Lasts(keep)}";
+            var standing = bot is null ? "her standing against the cut-over is not read (TODO(auto-ground-kit-bot): the bot's spells were not read from the SpellTable)" : $"the cut-over ({N(100 * AutoKit.CutOverShare)}% of the bot's lines cast on herself at level VII): her book and her skills as saved cast {bot.Hers} of the {bot.Lines} at the buff cycle's chance {N(LadderLoader.WarMage.PlanBuffChance)}{(bot.Missing.Count == 0 ? string.Empty : $" (not {string.Join(", ", bot.Missing)})")}, {N(100.0 * bot.Hers / bot.Lines)}%: {(bot.CutOver ? "she is past it" : "she is short of it")}";
+            notes.Add($"TODO(auto-ground-kit-cut-over): {standing}. After it the owner's line is keep {after.Keep}, trip_under {after.TripUnder}, stop_under {after.StopUnder}, which lasts {Lasts(after.Keep)} here. It is not switched on: the line written is the one with the bot, because the run time has no rule yet that stays out past the bot's buffs");
+            notes.Add($"kit burn: {burn.Text}");
+            notes.Add($"kit counts: {counts}");
+            notes.Add("TODO(auto-ground-kit-tour-rate): the kills an hour are the ranking's for the dungeon (its best spot or its round); the ground's own tour, as the bot walks it, is not priced");
+
+            // The scarabs her bolts burn keep their copied lines: a keep of theirs is a stack and the run-time scarab rules' (ScarabStock, BuffBotFee), not a burn's. How long each lasts is said.
+            var stocked = (root["supplies"]!["stock"] as JsonArray ?? []).Concat(root["town_stock"] as JsonArray ?? []).ToArray();
+            foreach (var use in burn.Uses.Values.Where(u => u.Wcid != taper.Wcid).OrderBy(u => u.Wcid))
+            {
+                var line = stocked.FirstOrDefault(l => l!["wcid"]!.GetValue<uint>() == use.Wcid);
+                notes.Add(line is null
+                    ? $"kit counts: {use.Name}: her casts burn a mean of {N(use.MeanPerHour)} an hour and the kit has no line of it"
+                    : $"kit counts: {use.Name} keep {line["keep"]}, trip_under {line["trip_under"]} (copied, not sized by the burn): her casts burn a mean of {N(use.MeanPerHour)} an hour, so the keep lasts {N(line["keep"]!.GetValue<int>() / use.MeanPerHour)} hours");
+            }
+
+            sources["supplies"] = $"the owner's taper line and this dungeon's burn (AutoKit.TaperLine, AutoKit.Burn): {counts}; the purse's coin is 0, a build's grant alone. The burn: {burn.Text}. Everything else is copied: {inputs.KitSource}";
+        }
+        else
+        {
+            if (taperLine is not null)
+            {
+                (taperLine["keep"], taperLine["trip_under"]) = (AutoKit.TaperKeepWithBot, Math.Max(AutoKit.TaperTripUnder, taperLine["stop_under"]!.GetValue<int>()));
+            }
+
+            notes.Add($"TODO(auto-ground-kit-counts): {(taperLine is null ? "the Prismatic Taper's line is copied" : $"the Prismatic Taper's keep {AutoKit.TaperKeepWithBot} and trip line are the owner's (AutoKit.TaperKeepWithBot, AutoKit.TaperTripUnder)")}; its stop line is copied, and how long the keep lasts here is not known: {why}");
+            copied.Add("the Prismatic Taper's stop line");
+        }
+
+        notes.Add($"TODO(auto-ground-kit): still copied, not this dungeon's ({inputs.KitSource}): {string.Join("; ", copied)}");
+    }
+
+    /// <summary>
+    /// The kills an hour the supplies are sized on: the ranking's own figure for the dungeon, worked out again on the run's map and numbers at the live pace, as the spots verb ranks (<c>SpotRanking.Rank</c>,
+    /// <c>SpotPace.MeasuredLive</c>): the higher paying of the best spot and the round, as dungeon-fit lists a dungeon. Null with <paramref name="why"/> when there is none.
+    /// </summary>
+    private static AutoKitRate? KitRate(AutoGroundInputs inputs, out string why)
+    {
+        why = string.Empty;
+        if (inputs.Map is not { } map || inputs.Her is not { } her)
+        {
+            why = "no map or no fight numbers were read, so the ranking gives no kills an hour";
+            return null;
+        }
+
+        var ranked = SpotRanking.Rank(map, her with { Pace = SpotPace.MeasuredLive }, 1, null, out var tour);
+        if (ranked.BestSpots is not { Count: > 0 } spots)
+        {
+            why = "the ranking scores no spot of the dungeon for her, so it gives no kills an hour";
+            return null;
+        }
+
+        static string Xp(double v) => v.ToString("N0", CultureInfo.InvariantCulture);
+        Dictionary<uint, int> ByKind(IEnumerable<int> hits) => hits.GroupBy(id => map.Slots[id].Wcid).ToDictionary(g => g.Key, g => g.Count());
+        var spot = spots[0];
+        var filed = inputs.Spot is { } file && Math.Abs(file.XpPerHour - spot.XpPerHour) >= 1 ? $"; the run's own file gives its best spot {Xp(file.XpPerHour)}, ranked by the rules of its day" : string.Empty;
+        const string How = "SpotRanking.Rank on the run's map and numbers at the live pace (SpotPace.MeasuredLive), the higher paying of the best spot and the round";
+        if (tour is not null && tour.XpPerHour > spot.XpPerHour)
+        {
+            return new AutoKitRate(tour.KillsPerHour, ByKind(tour.Stops.SelectMany(s => s.Hits)), $"{How}: the round, {tour.Stops.Count} stops over {tour.Slots} slots, {Xp(tour.XpPerHour)} XP an hour against the best spot's {Xp(spot.XpPerHour)}{filed}");
+        }
+
+        var xp = spot.Hits.Sum(id => her.Kills.TryGetValue(map.Slots[id].Wcid, out var kill) ? kill.Xp : 0);
+        if (spot.Hits.Count == 0 || xp <= 0)
+        {
+            why = "the ranking's best spot hits no slot with experience, so it gives no kills an hour";
+            return null;
+        }
+
+        return new AutoKitRate(spot.XpPerHour * spot.Hits.Count / xp, ByKind(spot.Hits), $"{How}: the best spot, {spot.Hits.Count} slots in line, {Xp(spot.XpPerHour)} XP an hour over the slots' mean experience a kill{filed}");
+    }
+
+    private static void HoldSpot(AutoGroundInputs inputs, JsonObject root, JsonObject sources, HashSet<uint> walkable, List<string> notes)
+    {
+        root["hold_spots"] = new JsonArray();
+        if (inputs.Spot is not { } spot)
+        {
+            sources["hold_spots"] = "none: no ranking was read, so the ground walks its tour (TODO(auto-ground-spot))";
+            notes.Add("TODO(auto-ground-spot): no ranked spot was read; the ground has no hold spot and walks its tour");
+            return;
+        }
+
+        var noGo = inputs.World.ExitCells.ToHashSet();
+        if (!walkable.Contains(spot.Cell) || noGo.Contains(spot.Cell))
+        {
+            sources["hold_spots"] = $"none: the ranking's best spot {Hex(spot.Cell)} is not a walkable cell of the draft's storeys (TODO(auto-ground-spot-cell)); {spot.Source}";
+            notes.Add($"TODO(auto-ground-spot-cell): the ranked spot {Hex(spot.Cell)} is on no storey of the draft, so it is left out");
+            return;
+        }
+
+        root["hold_spots"] = new JsonArray(new JsonObject { ["cell"] = Hex(spot.Cell), ["point"] = Point(spot.Point) });
+        sources["hold_spots"] = $"the dungeon maps' best spot for her, rank 1: {spot.Source}";
+    }
+
+    /// <summary>
+    /// The cells a walked tour may not stop in, each with the reason, judged at every place of the room the map holds (its candidates) by the ranking's own rules (<c>SpotRanking.Score</c>). A cell is cut when the
+    /// creatures that notice her standing there, with the friends they alert, are a pack she is not judged to survive; when her walk in meets one; when a bolt at a target in a clear line within her reach brings one
+    /// (the ranking leaves that shot out for its bursts); or when the map holds no place in the room, so nothing was judged. Empty without the map or her numbers.
+    /// </summary>
+    internal static IReadOnlyDictionary<uint, string> PackCuts(AutoGroundInputs inputs, IEnumerable<uint> cells, IReadOnlySet<uint> targetKinds)
+    {
+        var cut = new SortedDictionary<uint, string>();
+        if (inputs.Map is not { } map || inputs.Her is not { } her)
+        {
+            return cut;
+        }
+
+        var places = map.Candidates.ToLookup(c => c.Cell);
+        foreach (var cell in cells)
+        {
+            if (!places[cell].Any())
+            {
+                cut[cell] = "the map holds no place in the room, so no pack was judged there";
+                continue;
+            }
+
+            foreach (var place in places[cell])
+            {
+                var unsafeShots = new List<int>();
+                var spot = SpotRanking.Score(map, her, place, unsafeShots);
+                var at = $"({N(place.Point.X)}, {N(place.Point.Y)}, {N(place.Point.Z)})";
+                if (!spot.Survives)
+                {
+                    cut[cell] = $"at {at}: {spot.Reason}";
+                    break;
+                }
+
+                var risky = unsafeShots.Select(id => map.Slots[id]).Where(s => targetKinds.Contains(s.Wcid)).ToArray();
+                if (risky.Length > 0)
+                {
+                    cut[cell] = $"at {at}: a bolt at {risky.Length} of the {place.Lines.Count(l => l.Clear)} creatures in a clear line brings a pack she is not judged to survive ({string.Join(", ", risky.GroupBy(s => s.Name).Select(g => $"{g.Count()} {g.Key}"))}; SpotRanking.Score, the shot's bursts)";
+                    break;
+                }
+            }
+        }
+
+        return cut;
+    }
+
+    /// <summary>The folder name a generated ground's inputs make: the first 12 hex digits of the SHA-256 over the named parts (the dungeon-fit run's key, the maps' key, her level, the generator's code), as dungeon-fit keys its cache.</summary>
+    public static string CacheKey(IReadOnlyDictionary<string, string> parts) =>
+        GeneratedGrounds.Sha256(string.Join("\n", parts.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}")))[..12].ToLowerInvariant();
+
+    /// <summary>
+    /// The way in and the way out as the travel file writes them (<see cref="GeneratedGrounds.MergeTravel"/>): a hop that is an edge of <paramref name="known"/> between the places she stands in and is put in is named by its key; any other becomes a new edge
+    /// between those places (new places where the file has none, and one of two landblocks where the next portal stands in another landblock than her drop); the last hop is the route's run to the entry portal. Routes taken from the travel file (<see cref="AutoRoute.Taken"/>) are written as the file holds them, each naming the
+    /// route it was taken from. The way home is Lifestone Recall when her book holds it, as the rung change goes home (<c>RungRoute</c>: the recall when it is known and castable, else the exit and the file's way home); without it the
+    /// way home is the file's own from where the profile's exit puts her, and with none known the ground is refused by name.
+    /// </summary>
+    /// <param name="key">The ground's key.</param>
+    /// <param name="route">The way in (<see cref="WayIn"/>).</param>
+    /// <param name="known">The travel file read so far.</param>
+    /// <param name="exitDestination">The cell the profile's exit portal puts her in, or null when she leaves by recall.</param>
+    /// <param name="level">Her level.</param>
+    /// <param name="refusals">Receives the named reasons the overlay cannot be used.</param>
+    /// <param name="knowsLifestoneRecall">Her book holds Lifestone Recall (spell 1635, <c>RecallHome.LifestoneRecallSpell</c>): a missing way home by portals is then a note.</param>
+    /// <param name="notes">Receives how she goes home and what a sheet cannot tell about it. Null: not wanted.</param>
+    public static JsonObject TravelOverlay(string key, AutoRoute route, TravelRoutes known, uint? exitDestination, int level, ICollection<string> refusals, bool knowsLifestoneRecall = false, ICollection<string>? notes = null)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(known);
+        ArgumentNullException.ThrowIfNull(refusals);
+        var (places, edges, steps) = (new JsonArray(), new JsonArray(), new JsonArray());
+        var overlay = new JsonObject { ["places"] = places, ["edges"] = edges, ["ways_home"] = new JsonArray(), ["grounds"] = new JsonObject() };
+        if (route.Taken.Count > 0)
+        {
+            overlay["grounds"]![key] = new JsonObject { ["routes"] = new JsonArray([.. route.Taken.Select(r => (JsonNode)TakenRoute(r, route.TakenFrom!))]) };
+        }
+        else if (route.Hops.Count == 0)
+        {
+            refusals.Add(route.Refusal ?? "TODO(auto-ground-way-in): no way in was found");
+            return overlay;
+        }
+
+        // A place of the travel file is a set of landblocks, and an edge's portal stands in a landblock of the place the edge leaves (TravelRoutes.Parse; the hop reads the place's landblocks for where the body may start, PortalHopLeg).
+        // A hop's drop is therefore the file's place of its landblock, or a new place of that landblock alone; and when the next portal stands in another landblock than that place holds (a long chain's walk), a new place of
+        // the two landblocks, the drop's and the portal's, which the hop before it is written to lead to.
+        var made = new HashSet<string>(StringComparer.Ordinal);
+        string PlaceOf(uint cell, uint? next, string name)
+        {
+            var landblock = (ushort)(cell >> 16);
+            var nextLandblock = (ushort)((next ?? cell) >> 16);
+            var held = known.PlaceAt(landblock);
+            if (held is not null && held.Landblocks.Contains(nextLandblock))
+            {
+                return held.Key;
+            }
+
+            var joint = held is not null || nextLandblock != landblock;
+            var placeKey = joint ? $"auto-{landblock:x4}-{nextLandblock:x4}" : $"auto-{landblock:x4}";
+            if (made.Add(placeKey))
+            {
+                places.Add(new JsonObject
+                {
+                    ["key"] = placeKey,
+                    ["name"] = joint ? $"landblocks 0x{landblock:X4} and 0x{nextLandblock:X4} ({name}, and the walk to the next portal)" : $"landblock 0x{landblock:X4} ({name})",
+                    ["landblocks"] = joint && nextLandblock != landblock ? new JsonArray($"0x{landblock:X4}", $"0x{nextLandblock:X4}") : new JsonArray($"0x{landblock:X4}"),
+                    ["source"] = $"AutoGround.TravelOverlay: the landblock of a portal of the way in to '{key}'{(joint ? ", with the landblock of the portal the walk from its drop ends at" : string.Empty)}",
+                });
+            }
+
+            return placeKey;
+        }
+
+        static JsonObject Facing(Quaternion q) => new() { ["w"] = Math.Round(q.W, 6), ["x"] = Math.Round(q.X, 6), ["y"] = Math.Round(q.Y, 6), ["z"] = Math.Round(q.Z, 6) };
+        var here = known.StartPlace;
+        for (var i = 0; i < route.Hops.Count; i++)
+        {
+            var hop = route.Hops[i];
+            var p = hop.Portal;
+            if (p.Facing is not { } facing)
+            {
+                refusals.Add($"TODO(auto-ground-way-in): portal {Hex(p.Guid)} '{p.Name}' was read with no facing");
+                return overlay;
+            }
+
+            if (i == route.Hops.Count - 1)
+            {
+                overlay["grounds"]![key] = new JsonObject
+                {
+                    ["routes"] = new JsonArray(new JsonObject
+                    {
+                        ["key"] = "auto-way-in",
+                        ["start"] = known.StartPlace,
+                        ["steps"] = steps,
+                        ["run"] = new JsonObject
+                        {
+                            ["to"] = new JsonObject { ["wcid"] = p.Wcid, ["name"] = p.Name, ["guid"] = Hex(p.Guid), ["cell"] = Hex(p.Cell), ["origin"] = Point(p.Point), ["facing"] = Facing(facing) },
+                            ["metres"] = hop.WalkMetres,
+                            ["source"] = $"AutoGround.WayIn: the straight line from where the last hop puts her ({Hex(hop.From)}) to the entry portal's landblock_instance row (guid {Hex(p.Guid)}, weenie {p.Wcid}); a hint: the run is planned at run time from the profile's entry front point; facing: the row's angles",
+                        },
+                        ["note"] = route.Long
+                            ? $"generated: no chain with walks of at most {N(WayInWalkCapMetres)} m; the fewest metres walked with walks of at most {N(WayInRunCapMetres)} m, then the fewest portals (AutoGround.WayIn). The creatures on the way are not judged (TODO(auto-ground-approach))"
+                            : "generated: the fewest portals from the start, then the fewest that are not already edges of the travel file, then the fewest metres (AutoGround.WayIn)",
+                    }),
+                };
+                break;
+            }
+
+            if (i == 0 && known.PlaceOf(here) is { } start && !start.Landblocks.Contains((ushort)(p.Cell >> 16)))
+            {
+                refusals.Add($"TODO(auto-ground-way-in-start): the way in's first portal {Hex(p.Guid)} '{p.Name}' stands in landblock 0x{p.Cell >> 16:X4}, outside the start place '{here}' of {TravelRoutes.FileName}: a route's first edge leaves its start place, and the overlay adds no landblock to a place of the file");
+                return overlay;
+            }
+
+            // The hop after this one is an edge when it is not the entry: the run to the entry is no edge, and leaves no place.
+            var to = PlaceOf(p.Destination, i + 1 < route.Hops.Count - 1 ? route.Hops[i + 1].Portal.Cell : null, p.Name);
+            var edge = known.Edges.FirstOrDefault(e => e.Guid == p.Guid && e.From == here && e.To == to);
+            var plain = (known.PlaceAt((ushort)(p.Cell >> 16))?.Key ?? $"auto-{p.Cell >> 16:x4}") == here && (known.PlaceAt((ushort)(p.Destination >> 16))?.Key ?? $"auto-{p.Destination >> 16:x4}") == to;
+            var edgeKey = edge?.Key ?? $"auto-{DungeonSplit.Slug(p.Name)}-{p.Guid:x8}{(plain ? string.Empty : $"-{here}-{to}")}";
+            if (edge is null && !edges.Any(e => e!["key"]!.GetValue<string>() == edgeKey))
+            {
+                edges.Add(new JsonObject
+                {
+                    ["key"] = edgeKey, ["name"] = p.Name, ["from"] = here, ["to"] = to, ["wcid"] = p.Wcid, ["guid"] = Hex(p.Guid), ["cell"] = Hex(p.Cell),
+                    ["origin"] = Point(p.Point), ["facing"] = Facing(facing), ["dest_cell"] = Hex(p.Destination), ["dest_origin"] = Point(p.DestinationPoint), ["min_level"] = p.MinLevel, ["max_level"] = p.MaxLevel is > 0 ? p.MaxLevel : null,
+                    ["bitmask"] = p.Bitmask ?? 1, // no PortalBitmask row: ACE reads Unrestricted, 0x01 (Portal_Properties.cs:10, ACE.Entity/Enum/PortalBitmask.cs:10 @95ef426d)
+                    ["source"] = $"AutoGround.TravelOverlay from MapWorld.Portals: landblock_instance guid {Hex(p.Guid)} (weenie_Class_Id {p.Wcid}, {p.Name}): cell, origin and facing; weenie_properties_position object_Id {p.Wcid} position_Type 2: destination; weenie_properties_int types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit)",
+                });
+            }
+
+            steps.Add(new JsonObject { ["edge"] = edgeKey, ["walk_m"] = hop.WalkMetres });
+            here = to;
+        }
+
+        // ACE casts Lifestone Recall from anywhere: HandleCastSpell_PortalRecall refuses it only with no lifestone linked, for an Olthoi player and under the PK timer (WorldObjects/WorldObject_Magic.cs @95ef426d); no portal's or
+        // dungeon's NoRecall is read for it (Portal.NoRecall is read for a portal recall alone).
+        var byPortals = exitDestination is { } lands ? known.WayHomeFrom($"0x{lands >> 16:X4}", level) : null;
+        if (knowsLifestoneRecall)
+        {
+            notes?.Add("home by Lifestone Recall (spell 1635, in her book)"
+                + (byPortals is { Outcome: not TravelOutcome.Admitted } ? $"; the travel file has no way home by portals from where the exit puts her ({Hex(exitDestination!.Value)}: {byPortals.Stop}), so a run where the recall cannot be cast stops there by name" : string.Empty));
+            notes?.Add("TODO(auto-ground-recall-ready): a sheet does not tell whether a lifestone is linked (ACE refuses the recall with none: HandleCastSpell_PortalRecall, YouMustLinkToLifestoneToRecall) nor whether the pack holds the cast's components; the run reads both before it casts (RecallReadiness)");
+        }
+        else if (byPortals is { Outcome: not TravelOutcome.Admitted })
+        {
+            refusals.Add($"TODO(auto-ground-way-home): the exit puts her in {Hex(exitDestination!.Value)}, and the travel file has no way home from there she passes ({byPortals.Stop}); her book holds no Lifestone Recall (spell 1635)");
+        }
+
+        return overlay;
+    }
+
+    /// <summary>A route of the travel file as the file writes one, for another ground's key: the same key, start, steps, run and via points, with the route it was taken from named in the run's source and the note.</summary>
+    private static JsonObject TakenRoute(TravelRoute r, string from)
+    {
+        var taken = $"taken from route '{r.Key}' of the ground '{from}' in {TravelRoutes.FileName}";
+        var json = new JsonObject
+        {
+            ["key"] = r.Key,
+            ["start"] = r.Start,
+            ["steps"] = new JsonArray([.. r.Steps.Select(s => (JsonNode)new JsonObject { ["edge"] = s.Edge.Key, ["walk_m"] = s.WalkMetres })]),
+            ["run"] = null,
+            ["note"] = (r.Run is null
+                ? $"{taken}: no travel leg, the recall to a tie on the entry portal, which the profile's portal section names (AutoGround.WayIn)"
+                : $"{taken}, whose run ends at this dungeon's entry portal (AutoGround.WayIn)") + (r.Note is null ? string.Empty : ": " + r.Note),
+        };
+        if (r.Run is { } run)
+        {
+            var to = new JsonObject { ["wcid"] = run.EntryWcid, ["name"] = run.EntryName, ["guid"] = Hex(run.EntryGuid), ["cell"] = Hex(run.EntryCell), ["origin"] = Point(run.EntryOrigin) };
+            if (run.EntryFacing is { } f)
+            {
+                to["facing"] = new JsonObject { ["w"] = f.W, ["x"] = f.X, ["y"] = f.Y, ["z"] = f.Z };
+            }
+
+            var written = new JsonObject { ["to"] = to, ["metres"] = run.Metres, ["source"] = $"{taken}: {run.Source}" };
+            if (run.Via is { } via)
+            {
+                written["via"] = new JsonObject
+                {
+                    ["below_level"] = via.BelowLevel,
+                    ["points"] = new JsonArray([.. via.Points.Select(p => (JsonNode)new JsonObject { ["cell"] = Hex(p.Cell), ["origin"] = Point(p.Origin), ["why"] = p.Why })]),
+                    ["source"] = via.Source,
+                };
+            }
+
+            json["run"] = written;
+        }
+
+        return json;
+    }
+
+    private static JsonObject Point(Vector3 p) => new() { ["x"] = Math.Round(p.X, 4), ["y"] = Math.Round(p.Y, 4), ["z"] = Math.Round(p.Z, 4) };
+
+    /// <summary>
+    /// The longest walk between two portals the long way-in search takes, in metres. A search setting: the longest run a hand route makes is 3,450.5 m (travel-routes.json, tusker-temple-20-40, by-neydisa-castle, run.metres), and the way-in
+    /// walk proof judges every walk taken (docs/session.md section 217.4).
+    /// </summary>
+    public const double WayInRunCapMetres = 3500;
+
+    /// <summary>The spacing of the points along a walk's straight line whose landblocks <see cref="WayInNotes"/> names, in metres: an outdoor cell's side (a landblock is 8 by 8 cells of 24 m).</summary>
+    private const float CellMetres = 24f;
+
+    /// <summary>A point in global metres: the landblock's index times 192 plus the local point. Meaningful between outdoor cells only.</summary>
+    private static Vector2 Global(uint cell, Vector3 p) => new(((cell >> 24) * 192f) + p.X, (((cell >> 16) & 0xFF) * 192f) + p.Y);
+
+    private static bool Outdoor(uint cell) => !DungeonSplit.IsRoom(cell);
+
+    /// <summary>
+    /// The way in: a chain of placed portals from a start to a portal whose destination is the dungeon's arrival. A walk between two hops is taken on the surface (a building's indoor cell on a surface landblock counts), and within one
+    /// landblock when an end is in a dungeon. A portal her level or her quests do not pass is not taken. Three ways are looked for, in this order, and the first found is the way in:
+    /// <list type="number">
+    /// <item>The short chain: every surface walk at most <see cref="WayInWalkCapMetres"/>; fewest portals first, then the fewest that are not already edges of the travel file, then the fewest metres walked.</item>
+    /// <item>The travel file's own: when a ground of <paramref name="known"/> has a route whose run ends at an entry portal she passes (the same guid, weenie, landblock and point), that ground's routes
+    /// (<see cref="AutoRoute.Taken"/>): each route with such a run that her level passes, and a route with no leg when the entry can be tied.</item>
+    /// <item>The long chain (<see cref="AutoRoute.Long"/>): every surface walk at most <see cref="WayInRunCapMetres"/>; the fewest metres walked first, then the fewest portals, then the fewest that are not edges of the travel file.
+    /// Every metre between two hops is counted: each is ground the walk proof must cross and creatures stand on, and a portal costs her nothing. A walk inside a dungeon is taken only in a landblock that is a place of
+    /// <paramref name="known"/> (the town network, the hubs): another dungeon's creatures are not judged (<c>TODO(auto-ground-approach-dungeon)</c>).</item>
+    /// </list>
+    /// A found chain is a hint: the walk proof judges it, and a walk it refuses is handed back in <paramref name="refusedWalks"/> for the next-best chain.
+    /// </summary>
+    /// <param name="portals">Every placed portal with its gates (<c>MapWorld.Portals</c>).</param>
+    /// <param name="startCell">Where she starts (her home's lifestone).</param>
+    /// <param name="startPoint">Its point.</param>
+    /// <param name="arrival">The dungeon's arrival cell.</param>
+    /// <param name="level">Her level.</param>
+    /// <param name="quests">The quest flags she holds.</param>
+    /// <param name="proven">The portals that are already edges of the travel file (their guids). Null: none.</param>
+    /// <param name="known">The travel file, whose routes to the entry portal are taken when the short search finds no chain. Null: none is looked for.</param>
+    /// <param name="surface">True for a landblock whose dat record holds a building (<c>LandblockStatics.Buildings</c>): its indoor cells are a building's, in the surface's frame, though no portal stands outdoors there. Null: only a landblock with a portal or a portal's destination outdoors is surface.</param>
+    /// <param name="refusedWalks">The walks the walk proof refused, each from a portal's drop (its guid; 0 for the start) to a portal (its guid): no chain takes one. Null: none.</param>
+    public static AutoRoute WayIn(IReadOnlyList<MapPortal> portals, uint startCell, Vector3 startPoint, uint arrival, int level, IReadOnlySet<string> quests, IReadOnlySet<uint>? proven = null, TravelRoutes? known = null, Func<uint, bool>? surface = null,
+        IReadOnlySet<(uint From, uint To)>? refusedWalks = null)
+    {
+        ArgumentNullException.ThrowIfNull(portals);
+        ArgumentNullException.ThrowIfNull(quests);
+        bool Passes(MapPortal p) => (p.MinLevel is not { } min || level >= min) && (p.MaxLevel is not { } max || max <= 0 || level <= max) && (p.Quest is null || quests.Contains(p.Quest));
+        var entries = portals.Where(p => p.Destination == arrival).ToArray();
+        var shut = entries.Where(p => !Passes(p)).Select(p => $"{Hex(p.Guid)} '{p.Name}' in {Hex(p.Cell)}: level {p.MinLevel?.ToString(CultureInfo.InvariantCulture) ?? "-"} to {p.MaxLevel?.ToString(CultureInfo.InvariantCulture) ?? "-"}, quest {p.Quest ?? "none"}").ToArray();
+        if (entries.Length == 0)
+        {
+            return new AutoRoute([], $"TODO(auto-ground-way-in): no placed portal's destination is {Hex(arrival)}", shut);
+        }
+
+        // A landblock with a portal or an arrival in an outdoor cell is a piece of the surface, and so is one whose dat record holds a building: an indoor cell there is a building's, placed in the landblock's own frame, so the straight line to it is a walk's hint.
+        var outdoors = portals.Where(p => Outdoor(p.Cell)).Select(p => p.Cell >> 16).Concat(portals.Where(p => Outdoor(p.Destination)).Select(p => p.Destination >> 16)).ToHashSet();
+        var built = new Dictionary<uint, bool>();
+        bool OnSurface(uint cell)
+        {
+            if (Outdoor(cell) || outdoors.Contains(cell >> 16))
+            {
+                return true;
+            }
+
+            if (surface is null)
+            {
+                return false;
+            }
+
+            if (!built.TryGetValue(cell >> 16, out var has))
+            {
+                built[cell >> 16] = has = surface(cell >> 16);
+            }
+
+            return has;
+        }
+
+        // A long chain walks inside a dungeon only where the travel file has a place (the town network, the hubs): any other dungeon's rooms hold creatures nobody judged, and the walk proof meets none.
+        (double Metres, bool InDungeon)? Walk(uint fromCell, Vector3 from, MapPortal to, double cap, bool placesOnly)
+        {
+            if (OnSurface(fromCell) && OnSurface(to.Cell))
+            {
+                var metres = Vector2.Distance(Global(fromCell, from), Global(to.Cell, to.Point));
+                return metres <= cap ? (metres, false) : null;
+            }
+
+            return fromCell >> 16 == to.Cell >> 16 && (!placesOnly || known is null || known.PlaceAt((ushort)(fromCell >> 16)) is not null) ? (Vector3.Distance(from, to.Point), true) : null;
+        }
+
+        // Dijkstra over where a hop puts her. The cost is (portals taken, portals new to the travel file, metres walked), compared in that order for the short chain and metres first for the long one.
+        var open = portals.Where(Passes).ToArray();
+        var byGuid = portals.ToDictionary(p => p.Guid);
+        AutoRoute? Chain(double cap, bool metresFirst)
+        {
+            (double, double, double) Key((int Hops, int New, double Metres) c) => metresFirst ? (c.Metres, c.Hops, c.New) : (c.Hops, c.New, c.Metres);
+            var best = new Dictionary<uint, (int Hops, int New, double Metres)>(); // by the portal's guid: the cheapest way to have taken it
+            var came = new Dictionary<uint, (uint? Prev, uint From, Vector3 FromPoint, double Walk, bool InDungeon)>();
+            var queue = new PriorityQueue<MapPortal?, (double, double, double, uint)>();
+            queue.Enqueue(null, (0, 0, 0, 0));
+            var done = new HashSet<uint>();
+            MapPortal? goal = null;
+            while (queue.TryDequeue(out var at, out _))
+            {
+                if (at is not null && !done.Add(at.Guid))
+                {
+                    continue;
+                }
+
+                if (at is not null && at.Destination == arrival)
+                {
+                    goal = at;
+                    break;
+                }
+
+                var (cell, point) = at is null ? (startCell, startPoint) : (at.Destination, at.DestinationPoint);
+                var cost = at is null ? (Hops: 0, New: 0, Metres: 0.0) : best[at.Guid];
+                foreach (var next in open)
+                {
+                    if (done.Contains(next.Guid) || Walk(cell, point, next, cap, placesOnly: metresFirst) is not { } walk || (refusedWalks is not null && refusedWalks.Contains((at?.Guid ?? 0, next.Guid))))
+                    {
+                        continue;
+                    }
+
+                    // The entry itself is new on every chain, so it is not counted.
+                    var to = (Hops: cost.Hops + 1, New: cost.New + (next.Destination == arrival || proven is null || proven.Contains(next.Guid) ? 0 : 1), Metres: cost.Metres + walk.Metres);
+                    if (!best.TryGetValue(next.Guid, out var had) || Key(to).CompareTo(Key(had)) < 0)
+                    {
+                        best[next.Guid] = to;
+                        came[next.Guid] = (at?.Guid, cell, point, walk.Metres, walk.InDungeon);
+                        var key = Key(to);
+                        queue.Enqueue(next, (key.Item1, key.Item2, key.Item3, next.Guid));
+                    }
+                }
+            }
+
+            if (goal is null)
+            {
+                return null;
+            }
+
+            var hops = new List<AutoHop>();
+            for (uint? g = goal.Guid; g is { } guid; g = came[guid].Prev)
+            {
+                hops.Add(new AutoHop(came[guid].From, byGuid[guid], Math.Round(came[guid].Walk, 1)) { FromPoint = came[guid].FromPoint, FromPortal = came[guid].Prev ?? 0, InDungeon = came[guid].InDungeon });
+            }
+
+            hops.Reverse();
+            return new AutoRoute(hops, null, shut) { Long = metresFirst };
+        }
+
+        if (Chain(WayInWalkCapMetres, metresFirst: false) is { } near)
+        {
+            return near;
+        }
+
+        var refusal = $"TODO(auto-ground-way-in): no chain of portals she passes leads from {Hex(startCell)} to {Hex(arrival)} with outdoor walks of at most {N(WayInWalkCapMetres)} m";
+        var tried = "none";
+        if (known is not null)
+        {
+            // The row's point to the centimetre. The travel file stores an outdoor row's cell as the landblock alone, so the cell's low word is not compared.
+            static bool EndsAt(TravelRun run, MapPortal p) => run.EntryGuid == p.Guid && run.EntryWcid == p.Wcid && run.EntryCell >> 16 == p.Cell >> 16 && Vector3.Distance(run.EntryOrigin, p.Point) <= 0.01f;
+            var passed = entries.Where(Passes).ToArray();
+            foreach (var ground in known.GroundKeys.Order(StringComparer.Ordinal))
+            {
+                var routes = known.RoutesFor(ground);
+                if (passed.FirstOrDefault(p => routes.Any(r => r.Run is { } run && EndsAt(run, p))) is not { } entry)
+                {
+                    continue;
+                }
+
+                // A route with no leg is the recall to a tie on the ground's portal. The generated profile names that portal only when it can be tied: GroundDraft writes no tie record for a NoRecall portal.
+                var tieable = ((entry.Bitmask ?? 0) & GroundDraft.NoRecallBit) == 0;
+                var taken = routes.Where(r => r.Run is { } run ? EndsAt(run, entry) && r.Admits(level, entry.MinLevel, entry.MaxLevel is > 0 ? entry.MaxLevel : null) : r.Steps.Count == 0 && tieable).ToArray();
+                if (taken.Any(r => r.Run is not null))
+                {
+                    return new AutoRoute([], null, shut) { Taken = taken, TakenFrom = ground, TakenEntry = entry };
+                }
+            }
+
+            tried = passed.Length == 0 ? "none" : string.Join(", ", passed.Select(p => Hex(p.Guid)));
+        }
+
+        if (Chain(WayInRunCapMetres, metresFirst: true) is { } far)
+        {
+            return far;
+        }
+
+        refusal += $", and none with walks of at most {N(WayInRunCapMetres)} m and no walk through a dungeon that is no place of {TravelRoutes.FileName} (TODO(auto-ground-approach-dungeon): its creatures are not judged){(refusedWalks is { Count: > 0 } ? $" outside the {refusedWalks.Count} walk(s) the walk proof refused" : string.Empty)}";
+        return new AutoRoute([], known is null
+            ? refusal
+            : $"{refusal}; and no route of {TravelRoutes.FileName} that her level passes runs to an entry portal she passes ({tried}). TODO(auto-ground-way-in-tie): a route of the file with no leg, the recall to a tie she holds, names no portal, so it is matched to no dungeon, and no walk proves that the tie can be made", shut);
+    }
+
+    /// <summary>
+    /// What the way in costs and what is not judged about it, for the ground's <c>.txt</c>: each walk's metres and the landblocks its straight line crosses, whether the entry can be tied, and, for a long chain or a run of the travel file over
+    /// <see cref="WayInWalkCapMetres"/>, the note that no danger on the way is judged (<c>TODO(auto-ground-approach)</c>). Notes, not refusals.
+    /// </summary>
+    public static IReadOnlyList<string> WayInNotes(AutoRoute route)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        var notes = new List<string>();
+        var (run, inside, n) = (0.0, 0.0, 0);
+        var crossed = new List<uint>();
+        var dungeons = new List<uint>();
+        foreach (var hop in route.Hops)
+        {
+            n++;
+            if (hop.InDungeon)
+            {
+                inside += hop.WalkMetres;
+                if (!dungeons.Contains(hop.From >> 16))
+                {
+                    dungeons.Add(hop.From >> 16);
+                }
+
+                notes.Add($"way in, walk {n}: {N(hop.WalkMetres)} m (straight) inside the dungeon landblock 0x{hop.From >> 16:X4} to '{hop.Portal.Name}' {Hex(hop.Portal.Guid)}");
+                continue;
+            }
+
+            // The landblocks under the straight line, one point a cell's side: a hint, as the metres are. The walk itself is planned on the dats.
+            var (a, b) = (Global(hop.From, hop.FromPoint), Global(hop.Portal.Cell, hop.Portal.Point));
+            var over = new List<uint>();
+            var steps = Math.Max(1, (int)Math.Ceiling(Vector2.Distance(a, b) / CellMetres));
+            for (var i = 0; i <= steps; i++)
+            {
+                var at = Vector2.Lerp(a, b, (float)i / steps);
+                var landblock = ((uint)Math.Clamp((int)MathF.Floor(at.X / 192f), 0, 255) << 8) | (uint)Math.Clamp((int)MathF.Floor(at.Y / 192f), 0, 255);
+                if (!over.Contains(landblock))
+                {
+                    over.Add(landblock);
+                }
+            }
+
+            run += hop.WalkMetres;
+            crossed.AddRange(over.Where(l => !crossed.Contains(l)));
+            notes.Add($"way in, walk {n}: {N(hop.WalkMetres)} m (straight) on the surface to '{hop.Portal.Name}' {Hex(hop.Portal.Guid)}, over the landblock(s) {string.Join(", ", over.Select(l => $"0x{l:X4}"))}");
+        }
+
+        foreach (var taken in route.Taken.Where(r => r.Run is not null))
+        {
+            run = Math.Max(run, taken.Run!.Metres);
+            notes.Add($"way in, route '{taken.Key}' of {TravelRoutes.FileName}: its run is {N(taken.Run.Metres)} m (straight, the file's run.metres)");
+        }
+
+        if (route.Entry is { } entry)
+        {
+            var bits = entry.Bitmask is { } b ? $"PortalBitmask 0x{b:X} (PropertyInt 111)" : "no PortalBitmask row (PropertyInt 111: ACE reads Unrestricted, 0x01, Portal_Properties.cs:10 @95ef426d)";
+            var tieable = ((entry.Bitmask ?? 0) & GroundDraft.NoRecallBit) == 0;
+            notes.Add(tieable
+                ? $"the entry {Hex(entry.Guid)} '{entry.Name}' can be tied: {bits}, no NoRecall bit (0x20). ACE refuses a tie on Portal.NoTie, which is NoRecall (Portal_Properties.cs:14-16; WorldObject_Magic.cs HandleCastSpell_PortalLink), and a recall on Portal.NoRecall (HandleCastSpell_PortalRecall), each after the portal's own use requirements. With Primary Portal Tie and Primary Portal Recall in her book the rung change ties it on the first run and recalls to it after (RungRoute)"
+                : $"the entry {Hex(entry.Guid)} '{entry.Name}' cannot be tied: {bits}, which carries NoRecall (0x20): ACE's Portal.NoTie (Portal_Properties.cs:14-16; WorldObject_Magic.cs HandleCastSpell_PortalLink refuses the tie, HandleCastSpell_PortalRecall the recall). Every trip is the whole way in");
+        }
+
+        if (route.Long || route.Taken.Any(r => r.Run is { Metres: > WayInWalkCapMetres }))
+        {
+            notes.Add($"TODO(auto-ground-approach): the way in runs {N(Math.Round(run, 1))} m on the surface{(crossed.Count > 0 ? $" over {crossed.Count} landblock(s) ({string.Join(", ", crossed.Select(l => $"0x{l:X4}"))})" : string.Empty)}"
+                + (inside > 0 ? $" and {N(Math.Round(inside, 1))} m inside the dungeon landblock(s) {string.Join(", ", dungeons.Select(l => $"0x{l:X4}"))}" : string.Empty)
+                + ". The creatures on that way are not judged: the hand profiles' approach section (the crossing's cost) is not derived, and the walk proof meets no creature");
+        }
+
+        return notes;
+    }
+
+    /// <summary>One section's difference between a hand profile and a generated one.</summary>
+    /// <param name="Section">The top-level field.</param>
+    /// <param name="Verdict">same, differs, hand-only or generated-only.</param>
+    /// <param name="Detail">What differs, in a line.</param>
+    public sealed record SectionDiff(string Section, string Verdict, string Detail);
+
+    /// <summary>
+    /// Compares a hand profile with a generated one, section by section. Numbers are compared to four decimals, the no-go cells, the storeys' cells and the respawn rows as sets (their order and a range's spelling carry
+    /// nothing); the tour's order counts. <c>sources</c> is left out: its text is the derivation's own.
+    /// </summary>
+    public static IReadOnlyList<SectionDiff> Diff(string handJson, string generatedJson)
+    {
+        var hand = Rounded(JsonNode.Parse(handJson))!.AsObject();
+        var made = Rounded(JsonNode.Parse(generatedJson))!.AsObject();
+        var diffs = new List<SectionDiff>();
+        foreach (var section in hand.Select(p => p.Key).Union(made.Select(p => p.Key)).Where(s => s != "sources").Order(StringComparer.Ordinal))
+        {
+            var (h, m) = (hand[section], made[section]);
+            if (!hand.ContainsKey(section))
+            {
+                diffs.Add(new SectionDiff(section, "generated-only", Short(m)));
+            }
+            else if (!made.ContainsKey(section))
+            {
+                diffs.Add(new SectionDiff(section, "hand-only", Short(h)));
+            }
+            else if (JsonNode.DeepEquals(h, m))
+            {
+                diffs.Add(new SectionDiff(section, "same", string.Empty));
+            }
+            else
+            {
+                var detail = Describe(section, h, m);
+                var sameSet = detail == "the source text only" || (section is "no_go" or "storeys" or "respawn" && !detail.Contains("hand-only", StringComparison.Ordinal) && !detail.Contains("hand ", StringComparison.Ordinal));
+                diffs.Add(new SectionDiff(section, sameSet ? "same" : "differs", detail));
+            }
+        }
+
+        return diffs;
+    }
+
+    private static JsonNode? Rounded(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                foreach (var (k, v) in o.ToArray())
+                {
+                    o[k] = Rounded(v?.DeepClone());
+                }
+
+                return o;
+            case JsonArray a:
+                for (var i = 0; i < a.Count; i++)
+                {
+                    a[i] = Rounded(a[i]?.DeepClone());
+                }
+
+                return a;
+            case JsonValue v when v.GetValueKind() == JsonValueKind.Number:
+                return JsonValue.Create(Math.Round(v.GetValue<double>(), 4));
+            default:
+                return node;
+        }
+    }
+
+    private static string Short(JsonNode? n)
+    {
+        var text = n?.ToJsonString() ?? "null";
+        return text.Length <= 160 ? text : text[..160] + "...";
+    }
+
+    private static IEnumerable<uint> CellsOf(JsonNode? n)
+    {
+        foreach (var e in n as JsonArray ?? [])
+        {
+            if (e is JsonValue v && v.TryGetValue<string>(out var s))
+            {
+                var parts = s.Split('-');
+                var from = Convert.ToUInt32(parts[0], 16);
+                var to = parts.Length == 2 ? Convert.ToUInt32(parts[1], 16) : from;
+                for (var c = from; c <= to; c++)
+                {
+                    yield return c;
+                }
+            }
+        }
+    }
+
+    private static string SetDiff<T>(IEnumerable<T> hand, IEnumerable<T> made, Func<T, string> show, string what)
+    {
+        var (h, m) = (hand.ToHashSet(), made.ToHashSet());
+        var handOnly = h.Except(m).ToArray();
+        var madeOnly = m.Except(h).ToArray();
+        if (handOnly.Length == 0 && madeOnly.Length == 0)
+        {
+            return $"the same {h.Count} {what}, in another order or spelling";
+        }
+
+        static string Some(IEnumerable<string> items) => string.Join(", ", items.Take(8));
+        return $"{h.Intersect(m).Count()} {what} shared; {handOnly.Length} hand-only{(handOnly.Length > 0 ? " (" + Some(handOnly.Select(show)) + ")" : string.Empty)}; {madeOnly.Length} generated-only{(madeOnly.Length > 0 ? " (" + Some(madeOnly.Select(show)) + ")" : string.Empty)}";
+    }
+
+    private static string Describe(string section, JsonNode? h, JsonNode? m)
+    {
+        switch (section)
+        {
+            case "no_go":
+            case "tour":
+                return SetDiff(CellsOf(h), CellsOf(m), Hex, "cells") + (section == "tour" ? $"; hand {(h as JsonArray)?.Count} stops, generated {(m as JsonArray)?.Count}" : string.Empty);
+            case "storeys":
+                return SetDiff((h as JsonArray ?? []).SelectMany(s => CellsOf(s!["cells"])), (m as JsonArray ?? []).SelectMany(s => CellsOf(s!["cells"])), Hex, "cells") + ((h as JsonArray)?.Count == (m as JsonArray)?.Count ? string.Empty : $"; hand {(h as JsonArray)?.Count} storeys, generated {(m as JsonArray)?.Count}");
+            case "targets":
+            {
+                static string Key(JsonNode? t) => $"{t!["wcid"]} {t["name"]?.GetValue<string>()}: {t["role"]?.GetValue<string>()}";
+                var keys = SetDiff((h as JsonArray ?? []).Select(Key), (m as JsonArray ?? []).Select(Key), s => s, "kinds with their roles");
+                // Field by field over the kinds both hold: which fields only one side writes, and which both write with another value.
+                var byWcid = (m as JsonArray ?? []).ToDictionary(t => t!["wcid"]!.GetValue<double>(), t => t!.AsObject());
+                var (handOnly, madeOnly, other) = (new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
+                foreach (var ht in (h as JsonArray ?? []).Select(t => t!.AsObject()).Where(t => byWcid.ContainsKey(t["wcid"]!.GetValue<double>())))
+                {
+                    var mt = byWcid[ht["wcid"]!.GetValue<double>()];
+                    foreach (var field in ht.Select(p => p.Key).Union(mt.Select(p => p.Key)).Where(k => k != "attack_source"))
+                    {
+                        _ = !mt.ContainsKey(field) ? handOnly.Add(field) : !ht.ContainsKey(field) ? madeOnly.Add(field) : !JsonNode.DeepEquals(ht[field], mt[field]) && other.Add(field);
+                    }
+                }
+
+                return $"{keys}; fields hand-only: {string.Join(", ", handOnly)}; generated-only: {string.Join(", ", madeOnly)}; another value: {string.Join(", ", other)}";
+            }
+
+            case "respawn":
+            {
+                static string G(JsonNode? g) => $"{g!["guid"]?.GetValue<string>()} delay {g["delay_s"]} tick {g["tick_s"]}";
+                static string S(JsonNode? s) => $"{s!["generator"]?.GetValue<string>()} {s["cell"]?.GetValue<string>()} {s["wcid"]}";
+                return "generators: " + SetDiff((h?["generators"] as JsonArray ?? []).Select(G), (m?["generators"] as JsonArray ?? []).Select(G), s => s, "generators")
+                    + "; slots: " + SetDiff((h?["slots"] as JsonArray ?? []).Select(S), (m?["slots"] as JsonArray ?? []).Select(S), s => s, "slots");
+            }
+
+            case "avoid_regions":
+            case "hold_spots":
+            case "jumps":
+                return $"hand {Short(h)} | generated {Short(m)}";
+            default:
+                if (h is JsonObject ho && m is JsonObject mo)
+                {
+                    var fields = ho.Select(p => p.Key).Union(mo.Select(p => p.Key)).Where(k => k != "source" && !JsonNode.DeepEquals(ho[k], mo[k])).ToArray();
+                    return fields.Length == 0
+                        ? "the source text only"
+                        : string.Join("; ", fields.Select(k => $"{k}: hand {Short(ho[k])} | generated {Short(mo[k])}"));
+                }
+
+                return $"hand {Short(h)} | generated {Short(m)}";
+        }
+    }
+}

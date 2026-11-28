@@ -42,7 +42,11 @@ public sealed partial class AutopilotScenario
     private readonly List<uint> _roomScratch = [];
 
     /// <summary>An errand's call, kept while its sale is made.</summary>
-    private sealed record ErrandCall(QuestThen Then, bool Forced, string Key, string From, bool Ladder, QuestReason Reason, string Why, string? Steps);
+    private sealed record ErrandCall(QuestThen Then, bool Forced, string Key, string From, bool Ladder, QuestReason Reason, string Why, string? Steps)
+    {
+        /// <summary>The trigger of the trip the call waits for: the sale's, or the hunt's stock's (<see cref="ErrandStocksFirst"/>).</summary>
+        public string Trigger { get; init; } = ErrandRoomRule.Trigger;
+    }
 
     /// <summary>
     /// The room check before an errand (see the class remarks): true when the sale goes first, with <paramref name="status"/> the trip begun here (from home), or null at the fight's trip (the caller's trip is the sale and its end asks
@@ -141,7 +145,7 @@ public sealed partial class AutopilotScenario
 
         _errandRoomPending = null;
         ReleaseSaleHold(call.Key);
-        var started = StartErrand(call.Then, call.Forced, call.Key, call.From, call.Ladder, call.Reason, $"after the sale trip ({ErrandRoomRule.Trigger}): {call.Why}", call.Steps);
+        var started = StartErrand(call.Then, call.Forced, call.Key, call.From, call.Ladder, call.Reason, $"after the sale trip ({call.Trigger}): {call.Why}", call.Steps);
         if (started is not null && _errandTakes.GetValueOrDefault(call.Key)?.Order is { Ended: false } order && _context.OrderQuests.Find(call.Key) is { } booked)
         {
             order.Detail = ErrandRunsDetail(call.Key, booked, "after the sale trip");

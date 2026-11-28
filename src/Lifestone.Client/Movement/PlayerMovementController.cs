@@ -363,9 +363,11 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
 
     /// <summary>
     /// M6 sprint (run 5, cache/m6/sprint/run5/step3-levelup.log 14:51:06-14:51:21 UTC: a Use of a corpse 23.1 m away let ACE walk her straight at a wall; she made 8.99 m and then
-    /// pressed into the wall until the 15 s rule, and every sprint run held 1 or 2 such walks, 15 s each): a server MoveTo (to an object or a position, once initialized and in contact) that
+    /// pressed into the wall until the 15 s rule, and every sprint run held 1 or 2 such walks, 15 s each): a server MoveTo (to an object or a position, stepping and in contact) that
     /// has not closed its distance by <see cref="ServerMoveToProgressMetres"/> for this long is cancelled as a key would end it. Lifestone's own, not retail (retail's <c>MoveToManager</c>
-    /// only counts <c>fail_progress_count</c>): longer than a half turn in place before the walk starts, so a MoveTo that turns first is never cut.
+    /// only counts <c>fail_progress_count</c>): longer than a half turn in place before the walk starts, so a MoveTo that turns first is never cut. It also ends the circling a MoveTo that cannot
+    /// arrive falls into (docs/session.md section 151.6): ACE walks her to a portal with a MoveToPosition to its origin at distance 0 (<c>Creature.MoveToPosition</c>, Creature.cs:295-303 @95ef426d),
+    /// and an origin under her floor leaves the cylinder distance at the height between (<see cref="PositionFrames.CylinderDistance"/>), never 0.
     /// </summary>
     public const double ServerMoveToNoProgressSeconds = 3.0;
 
@@ -377,6 +379,8 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
     private double _serverMoveToProgressAt = double.NaN;
     private int _serverMoveToCancels = -1;
     private CellFrame _serverMoveToFrom;
+    private CellFrame _serverMoveToLastAt;
+    private float _serverMoveToPathSinceProgress;
 
     /// <summary>The server MoveTos the stuck rule ended (<see cref="ServerMoveToLimitSeconds"/>, <c>TODO(m5-moveto-stuck)</c>).</summary>
     public int ServerMoveToStuckEnds { get; private set; }
@@ -395,6 +399,8 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
         _serverMoveToFrom = _player.Position;
         _serverMoveToBest = float.NaN;
         _serverMoveToProgressAt = _now;
+        _serverMoveToLastAt = _player.Position;
+        _serverMoveToPathSinceProgress = 0f;
         LastServerMoveToEnd = null;
     }
 
@@ -438,7 +444,7 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
         _log.Warn(
             "movement",
             noProgress
-                ? string.Create(CultureInfo.InvariantCulture, $"the server's MoveTo closed less than {ServerMoveToProgressMetres:0.0} m on its target in {ServerMoveToNoProgressSeconds:0.0} s (a wall or a body in the way): cancelled as a key would end it (0x36 ActionCancelled), and a MoveToState sent so ACE's walk-to-use chain stops too (m6-moveto-no-progress)")
+                ? string.Create(CultureInfo.InvariantCulture, $"the server's MoveTo closed less than {ServerMoveToProgressMetres:0.0} m on its target in {ServerMoveToNoProgressSeconds:0.0} s (held by a wall or a body when path_m is short, circling a point it cannot arrive at when it is long): cancelled as a key would end it (0x36 ActionCancelled), and a MoveToState sent so ACE's walk-to-use chain stops too (m6-moveto-no-progress)")
                 : "TODO(m5-moveto-stuck): the server's MoveTo held the player past ACE's MoveTo timeout without ending (retail's MoveToManager counts no-progress checks and never ends on them); cancelled as a key would end it (0x36 ActionCancelled)",
             new LogField("held_s", held.ToString("F1", CultureInfo.InvariantCulture)),
             new LogField("moved_m", moved.ToString("F2", CultureInfo.InvariantCulture)),
@@ -450,6 +456,8 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
             new LogField("fail_progress", (moveTo?.FailProgressCount ?? 0).ToString(CultureInfo.InvariantCulture)),
             new LogField("distance_m", moveTo is null ? "none" : moveTo.GetCurrentDistance().ToString("F2", CultureInfo.InvariantCulture)),
             new LogField("wanted_m", moveTo is null ? "none" : moveTo.MovementParams.DistanceToObject.ToString("F2", CultureInfo.InvariantCulture)),
+            new LogField("best_m", _serverMoveToBest.ToString("F2", CultureInfo.InvariantCulture)),
+            new LogField("path_m", _serverMoveToPathSinceProgress.ToString("F2", CultureInfo.InvariantCulture)),
             new LogField("contact", _player.HasContact.ToString()),
             new LogField("motions_pending", _motion.MotionsPending.ToString()),
             new LogField("obstacle", _player.LastTransitionObstacle.Kind.ToString()),
@@ -463,21 +471,29 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
     }
 
     /// <summary>
-    /// M6 sprint: true when the watched server MoveTo walks (to an object or a position, initialized, the body in contact) and has not closed its distance by <see cref="ServerMoveToProgressMetres"/>
-    /// for <see cref="ServerMoveToNoProgressSeconds"/>. A turn, a MoveTo not yet initialized (its target has not reported) or a body in the air is not judged, and restarts the clock.
+    /// M6 sprint: true when the watched server MoveTo walks (to an object or a position, stepping, the body in contact) and has not closed its distance by <see cref="ServerMoveToProgressMetres"/>
+    /// for <see cref="ServerMoveToNoProgressSeconds"/>; the path the body ran meanwhile is kept for the line (<c>path_m</c>). A turn, a MoveToObject whose target has not reported, or a body in the
+    /// air is not judged, and restarts the clock. A MoveTo steps when retail's <c>MoveToManager::UseTime</c> (11.4186 0x0052A780) advances it: no target asked for, or the target has reported
+    /// (<c>initialized</c>). A MoveToPosition asks for none and is never initialized.
     /// </summary>
     private bool NoServerMoveToProgress(MoveToManager? moveTo)
     {
-        if (moveTo is not { Initialized: true } || moveTo.MovementType is not (WireMovementType.MoveToObject or WireMovementType.MoveToPosition) || !_player.HasContact)
+        var at = _player.Position;
+        var step = _serverMoveToLastAt.CellId == 0 || at.CellId == 0 ? 0f : PositionFrames.Distance(_serverMoveToLastAt, at);
+        _serverMoveToLastAt = at;
+        if (moveTo is null || !(moveTo.Initialized || moveTo.TopLevelObjectId == 0) || moveTo.MovementType is not (WireMovementType.MoveToObject or WireMovementType.MoveToPosition) || !_player.HasContact)
         {
             _serverMoveToProgressAt = _now;
+            _serverMoveToPathSinceProgress = 0f;
             return false;
         }
 
+        _serverMoveToPathSinceProgress += float.IsFinite(step) ? step : 0f;
         var distance = moveTo.GetCurrentDistance();
         if (!float.IsFinite(distance))
         {
             _serverMoveToProgressAt = _now;
+            _serverMoveToPathSinceProgress = 0f;
             return false;
         }
 
@@ -485,6 +501,7 @@ public sealed partial class PlayerMovementController : IPlayerMovementIntents, I
         {
             _serverMoveToBest = distance;
             _serverMoveToProgressAt = _now;
+            _serverMoveToPathSinceProgress = 0f;
             return false;
         }
 

@@ -28,6 +28,7 @@ public sealed class CastHandsTests(DatSetFixture fixture, ITestOutputHelper outp
     private static readonly ushort MagicWord = MotionCommandTable.ToWire(MotionCommands.Magic);
     private static readonly ushort WindupWord = MotionCommandTable.ToWire(MotionCommands.MagicPowerUp01);
     private static readonly ushort ReadyWord = MotionCommandTable.ToWire(MotionCommands.Ready);
+    private static readonly ushort GestureWord = MotionCommandTable.ToWire(MotionCommands.MagicSelfHeart);
 
     private WorldActionRig Rig()
     {
@@ -106,28 +107,140 @@ public sealed class CastHandsTests(DatSetFixture fixture, ITestOutputHelper outp
         Assert.True(r.H.R.Log.AnyLineContains("past the wait's bound"));
     }
 
+    [RequiresDatsFact]
+    public void A_cast_asked_before_her_last_casts_ready_waits_for_it_and_then_for_its_return()
+    {
+        var r = Rig();
+        Magic(r, ReadyWord);
+        r.Tick(2.0);
+        Assert.Equal(0.0, r.Api.HandsBusySeconds());
+
+        // A cast's gesture whose raise has played, its end not yet sent: a fizzle's WeenieError ends the cast for the client before ACE's Ready (FinishCast).
+        Magic(r, GestureWord, CastGesturePlanner.CastSpeed);
+        r.Tick(2.0);
+        Assert.Equal(0.0, r.Api.HandsBusySeconds());
+        Assert.True(r.Api.HandsAwaitReady());
+
+        var cast = r.Api.Cast(FlameBolt, ActionSource.Automation);
+        r.Tick();
+        Assert.Equal(ActionStatus.Queued, cast.Status);
+        Assert.True(r.H.R.Log.AnyLineContains("waits for her last cast's return to Ready"));
+
+        // The Ready comes after the wait's first bound would have passed for links alone; the wait now holds the return's links.
+        r.Tick(0.5);
+        Magic(r, ReadyWord);
+        r.Tick();
+        var left = r.Api.HandsBusySeconds();
+        Assert.True(left > 0.5, $"the gesture's return plays ({left} s left)");
+        Assert.Equal(ActionStatus.Queued, cast.Status);
+        Assert.True(r.H.R.Log.AnyLineContains("her last cast's Ready came"));
+        r.Tick(left - 0.05);
+        Assert.Equal(ActionStatus.Queued, cast.Status);
+        r.Tick(0.1);
+        Assert.Equal(ActionStatus.Sent, cast.Status);
+        Assert.False(r.H.R.Log.AnyLineContains("the cast goes"));
+    }
+
+    [RequiresDatsFact]
+    public void A_ready_that_never_comes_ends_the_wait_at_aces_recoil_with_a_warning()
+    {
+        var r = Rig();
+        Magic(r, ReadyWord);
+        r.Tick(2.0);
+        Magic(r, GestureWord, CastGesturePlanner.CastSpeed);
+        r.Tick(2.0);
+        var cast = r.Api.Cast(FlameBolt, ActionSource.Automation);
+        r.Tick();
+        Assert.Equal(ActionStatus.Queued, cast.Status);
+        r.Tick(CastGesturePlanner.RecoilSeconds);
+        Assert.Equal(ActionStatus.Queued, cast.Status);
+        r.Tick(ActionPolicy.BusyChainMarginSeconds + 0.05);
+        Assert.Equal(ActionStatus.Sent, cast.Status);
+        Assert.True(r.H.R.Log.AnyLineContains("has not come, past the wait's bound"));
+    }
+
     /// <summary>
-    /// The buff bot's round of every line (<see cref="BuffBotWire.All"/>) on his motion table (the human one, 0x09000001: his biota's MotionTable in the shard),
-    /// laid out as ACE sends it (<see cref="CastGesturePlanner"/>, 60 frames a second, as the oracle's cast scenes): each next cast goes the frame ACE frees him,
-    /// <see cref="CastGesturePlanner.RecoilSeconds"/> after the effect, and with the wait also once his mirrored sequence has no link left. With the wait every cast
-    /// starts from rest; the round's length both ways is written to the test's output.
+    /// With a drawn body (<see cref="IActionApi.UseHands"/>) the wait reads its links, and a disagreement with the mirror at the cast's first check is logged,
+    /// report-only. The body here is a second sequence on her table given a change to the Magic stance the mirror never saw.
     /// </summary>
     [RequiresDatsFact]
-    public void The_buff_bots_round_with_the_wait_starts_every_cast_from_rest()
+    public void With_a_drawn_body_the_wait_reads_its_links_and_reports_a_disagreement_with_the_mirror()
+    {
+        var r = Rig();
+        var animations = new DatAnimationSource(fixture.Dats);
+        var body = new SelfMotionMirror(animations.GetMotionTable(OfflineWalker.HumanMotionTableId)!, animations, r.Api.Clock.Now);
+        Assert.True(body.Apply(WireMovement.Interpreted(MagicWord, new WireInterpretedMotion(MagicWord, ReadyWord, null, null, null, null, null)), [], autonomous: false));
+        r.Api.UseHands(() => body.Parts.Sequence);
+        var left = r.Api.HandsBusySeconds();
+        Assert.True(left > 0.1, $"her body plays the stance's link ({left} s left)");
+        Assert.Equal(0.0, r.Api.HandsMirrorSeconds());
+
+        var cast = r.Api.Cast(FlameBolt, ActionSource.Automation);
+        r.Tick();
+        Assert.Equal(ActionStatus.Queued, cast.Status);
+        Assert.True(r.H.R.Log.AnyLineContains("hands report-only: her drawn body has"));
+        for (var t = 0.0; t < left + 0.05; t += 1.0 / 60.0)
+        {
+            r.Tick(1.0 / 60.0);
+            body.AdvanceTo(r.Api.Clock.Now);
+        }
+
+        r.Tick();
+        Assert.Equal(0.0, r.Api.HandsBusySeconds());
+        Assert.Equal(ActionStatus.Sent, cast.Status);
+    }
+
+    /// <summary>The chains of the table test: the buff bot's round of every line, the live run's self chain, and each spell she casts at level 13 four times.</summary>
+    public static TheoryData<string, uint[], bool> Chains()
+    {
+        var rows = new TheoryData<string, uint[], bool>
+        {
+            { "the buff bot's round", BuffBotWire.All.Lines.Select(l => l.SpellId).ToArray(), false },
+
+            // one-window.log 22:14:30.612 to 22:14:41.846: Heal Self III twice, Stamina to Mana Self II, Revitalize Self II twice, Flame Bolt III.
+            { "the live self chain", [1158, 1158, 1677, 1178, 1178, 82], true },
+        };
+
+        // Heal Self III, Stamina to Mana Self II, Revitalize Self II, Flame Bolt III, Flame Volley III, Drain Health Other I, Drain Stamina Other I (one-window.log).
+        foreach (var id in new uint[] { 1158, 1677, 1178, 82, 143, 1237, 1249 })
+        {
+            rows.Add("spell " + id + " four times", [id, id, id, id], false);
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// A chain on the human motion table (0x09000001, hers and the buff bot's: their biotas' MotionTable in the shard), laid out as ACE sends it
+    /// (<see cref="CastGesturePlanner"/>, 60 frames a second, as the oracle's cast scenes): each next cast goes the frame ACE frees the caster,
+    /// <see cref="CastGesturePlanner.RecoilSeconds"/> after the effect, and with the wait also once the mirrored sequence has no link left and her last cast's
+    /// Ready has come. With the wait every cast starts from rest; without it a drifting chain sends each cast with more links left than the one before. The
+    /// chain's length both ways is written to the test's output.
+    /// </summary>
+    [RequiresDatsTheory]
+    [MemberData(nameof(Chains))]
+    public void With_the_wait_every_cast_of_a_chain_starts_from_rest(string chain, uint[] spellIds, bool drifts)
     {
         var animations = new DatAnimationSource(fixture.Dats);
         var table = animations.GetMotionTable(OfflineWalker.HumanMotionTableId)!;
         var spells = SpellTableData.Load(fixture.Dats);
         var components = SpellComponentTableData.Load(fixture.Dats);
-        var plans = BuffBotWire.All.Lines.Select(l => CastGesturePlanner.Plan(spells.Spells[l.SpellId], components, table, animations)).ToArray();
+        var plans = spellIds.Select(id => CastGesturePlanner.Plan(spells.Spells[id], components, table, animations)).ToArray();
 
         var (without, busyAtSend) = Round(plans, table, animations, waitForHands: false);
         var (with, busyAtSendWaiting) = Round(plans, table, animations, waitForHands: true);
 
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{plans.Length} casts: {without:F3} s without the wait ({without / plans.Length:F3} s a cast), {with:F3} s with it ({with / plans.Length:F3} s a cast), {with - without:F3} s more"));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{chain}, {plans.Length} casts: {without:F3} s without the wait ({without / plans.Length:F3} s a cast), {with:F3} s with it ({with / plans.Length:F3} s a cast), {with - without:F3} s more"));
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"without the wait, {busyAtSend.Count(b => b > 0.0)} of {plans.Length} casts were sent with links left: {string.Join(", ", busyAtSend.Select(b => b.ToString("F3", CultureInfo.InvariantCulture)))} s"));
         Assert.All(busyAtSendWaiting, b => Assert.Equal(0.0, b));
         Assert.True(with >= without);
+        if (drifts)
+        {
+            for (var i = 2; i < busyAtSend.Count; i++)
+            {
+                Assert.True(busyAtSend[i] > busyAtSend[i - 1], $"without the wait cast {i + 1} goes with more links left than cast {i}");
+            }
+        }
     }
 
     // One round at 60 frames a second, from Ready settled in the Magic stance: the round's seconds from the first cast's send to the frame ACE frees him after
@@ -166,7 +279,7 @@ public sealed class CastHandsTests(DatSetFixture fixture, ITestOutputHelper outp
                 continue;
             }
 
-            if (frame + 1 >= freeAt && (!waitForHands || hands.LinksLeftSeconds <= 0.0))
+            if (frame + 1 >= freeAt && (!waitForHands || (hands.LinksLeftSeconds <= 0.0 && !hands.AwaitsReady)))
             {
                 var at = frame + 1;
                 busyAtSend.Add(hands.LinksLeftSeconds);

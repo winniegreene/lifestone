@@ -41,7 +41,7 @@ public static class Catalog
             "rungs" => LadderLoader.WarMage.Rungs.Select(Rung),
             "commands" => CommandRegistry.Default.All.Select(Command),
             "instructions" => InstructionKinds.All.Select(Instruction),
-            "sections" => SteerPicture.Sections.Select(s => new JsonObject { ["key"] = s, ["name"] = s }),
+            "sections" => McpTools.SheetSections.Select(s => new JsonObject { ["key"] = s, ["name"] = s }),
             "items" => ItemSources.Items.Select(i => new JsonObject { ["key"] = Wcid(i.Wcid), ["name"] = i.Name, ["wcid"] = i.Wcid }),
             "vendors" => PlaceStands.Vendors.Select(v => new JsonObject { ["key"] = v.Key, ["name"] = v.Name, ["place"] = v.PlaceKey }),
             "targets" => PlaceStands.Targets.Select(t => new JsonObject { ["key"] = t.Key, ["name"] = t.Name, ["wcid"] = t.Wcid, ["place"] = t.PlaceKey }),

@@ -208,4 +208,71 @@ public sealed class QuestSkirmishTests
         Assert.NotEmpty(rig.Lines("kill: the skirmish's way out is due (why=timeout)"));
         Assert.Contains(rig.Lines("quest: key=test-go"), l => l.Contains(" fail=go:walk-fight:kill:timeout", StringComparison.Ordinal));
     }
+
+    private const uint Prowler = 0x800040E4;
+    private const uint ProwlerWcid = 192; // Drudge Prowler (try 5, 2026-11-25 22:00:43.246 UTC: "weenie 192")
+
+    /// <summary>
+    /// Her mana at <paramref name="mana"/> and her stamina at 0 (no dance pays), a Drudge Prowler that does not attack her standing where her walk cannot go round it (the walker's <c>npc-in-lane</c>), the scripted ACE regenerating her mana: the fight
+    /// with it, with <paramref name="tinctures"/> Mana Tinctures in her pack.
+    /// </summary>
+    private static (QuestRig Rig, QuestRun Run, ScenarioStatus Status) NoManaInTheLane(uint mana, uint tinctures)
+    {
+        var rig = new QuestRig(manaTinctures: tinctures) { CasterVitals = true };
+        rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
+        rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+        rig.CastAt = (_, target) => rig.Kill(target);
+        rig.Caster.SetVitals(mana, 0);
+        rig.Creature(Prowler, "Drudge Prowler", 10f, ProwlerWcid);
+        var walks = 0;
+        rig.Travel.Refuse = r => r.Destination.Name == "her room" && ++walks == 1 ? $"plan 2 rung 0: no path: npc-in-lane:0x{Prowler:X8}: 0x{Prowler:X8} (Drudge Prowler) stands where the plan cannot go round" : null;
+        var run = GoRun(rig);
+        var (_, status) = rig.Run(run, maxSeconds: 400);
+        return (rig, run, status);
+    }
+
+    /// <summary>
+    /// Try 5, 2026-11-25 21:22:05 UTC (Worcer's Missing Heirlooms, step 10): mana 2 of 155 under Harm Other II's 20, no Mana Potion held (her first was bought at 21:25:02), Mana Conversion untrained so no dance pays: the quest
+    /// failed <c>go:walk-fight:kill:no-mana</c>. Now, with no drink and nothing attacking her, she rests for the mana once (<c>recovery=rest-for-mana</c>) and the fight goes on to the kill and the walk.
+    /// </summary>
+    [Fact]
+    public void Out_of_mana_with_no_drink_and_nothing_on_her_she_rests_once_and_fights_on()
+    {
+        var (rig, run, status) = NoManaInTheLane(mana: 0, tinctures: 0);
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig) + " | " + string.Join(" | ", rig.Lines("rest")));
+        Assert.Single(rig.Lines("recovery=rest-for-mana: mana 0 is under "));
+        Assert.Single(rig.Lines("check after: recovery=rest-for-mana: the mana is back after "));
+        Assert.Empty(rig.Lines("a mana drink first"));
+        Assert.Equal(1, CastsAt(rig, Prowler));
+        Assert.Single(rig.Lines("walk fight-back 1: 'Drudge Prowler' 0x800040E4 is dead; the same walk to to Brighteyes goes on"));
+        var said = ((IStationSays)run).Said?.Text;
+        Assert.Equal(AutopilotPlain.RestsForManaInFight(lying: false), said); // the Prowler 10 m off is in sight: on her feet
+        Assert.Null(AutopilotPlain.Jargon(said!));
+        Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.RestsForManaInFight(lying: true)));
+    }
+
+    /// <summary>The same with a Mana Tincture held and her mana at 30: the fight's own drink rule drinks it and she fights on; no rest.</summary>
+    [Fact]
+    public void Out_of_mana_with_a_drink_held_she_drinks_and_fights_on_with_no_rest()
+    {
+        var (rig, _, status) = NoManaInTheLane(mana: 30, tinctures: 1); // the tincture's 50 pays the rig's 70-mana bolt from 30
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.NotEmpty(rig.Lines("a mana drink first: Mana Tincture"));
+        Assert.Single(rig.Caster.ManaTincturesDrunk);
+        Assert.Empty(rig.Lines("recovery=rest-for-mana"));
+        Assert.Equal(1, CastsAt(rig, Prowler));
+    }
+
+    /// <summary>The rest's refusals, in their order: one rest a fight, a held drink first, never under attack, and from level 36 or with Mana Conversion trained none (docs/autopilot-rules.md, "Her rest to recharge").</summary>
+    [Theory]
+    [InlineData(false, false, false, true, true, null)]
+    [InlineData(false, false, false, false, false, null)] // a character the rest policy does not hold rests as the kill always did
+    [InlineData(true, false, false, true, true, "the one rest for mana of this fight was taken")]
+    [InlineData(false, false, true, true, true, "a mana drink is held: the drink comes first")]
+    [InlineData(false, true, false, true, true, "a creature attacks her: no rest under attack")]
+    [InlineData(false, false, false, true, false, "from level 36, or with Mana Conversion trained, she does not rest for mana")]
+    public void The_rest_for_mana_is_refused_by_rule(bool taken, bool attacked, bool drinkHeld, bool policy, bool mayLieDown, string? why) =>
+        Assert.Equal(why, QuestStepLeg.ManaRestRefusal(taken, attacked, drinkHeld, policy, mayLieDown));
 }

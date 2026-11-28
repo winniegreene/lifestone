@@ -114,6 +114,9 @@ internal static class MapRun
 
         // Phase C: each dungeon's map, with its spot facts.
         var failures = 0;
+        var (waysTried, waysStopped, waysUnsure, waysNotPlaced, waysClosed, dungeonsClosed) = (0, 0, 0, 0, 0, 0);
+        var closedLines = new ConcurrentBag<string>();
+        var wayLines = new ConcurrentBag<string>();
         var kinds = new ConcurrentDictionary<uint, byte>();
         RunThreads(options.Threads, limits, plans.Count, i =>
         {
@@ -138,7 +141,24 @@ internal static class MapRun
             try
             {
                 var host = new DatSpotWorld(context.Dats, context.Geometry, context.Animations, context.Structures, coord => context.Store.Get(coord), player ?? default, bolt ?? default);
-                var map = DungeonMapBuilder.Build(plan, host.GraphOf, world.Draft, world.Source, host.StandOf, world.ObjectsIn, host.DropsOf, host.BodyCellOf, host.PlatesOf);
+                var map = DungeonMapBuilder.Build(plan, host.GraphOf, world.Draft, world.Source, host.StandOf, world.ObjectsIn, host.DropsOf, host.BodyCellOf, host.PlatesOf, host.WalksOf);
+                Interlocked.Add(ref waysTried, host.WaysTried);
+                Interlocked.Add(ref waysStopped, host.WaysStopped);
+                Interlocked.Add(ref waysUnsure, host.WaysUnsure);
+                Interlocked.Add(ref waysNotPlaced, host.WaysNotPlaced);
+                foreach (var line in host.WayLines)
+                {
+                    wayLines.Add(plan.Key + "\t" + line);
+                }
+
+                var walled = map.Closed.Where(c => c.Cause == RoomWayCheck.Cause).ToArray();
+                Interlocked.Add(ref waysClosed, walled.Length);
+                Interlocked.Add(ref dungeonsClosed, walled.Length > 0 ? 1 : 0);
+                foreach (var c in walled)
+                {
+                    closedLines.Add(string.Create(CultureInfo.InvariantCulture, $"{plan.Key}\t0x{c.From:X8}\t0x{c.To:X8}\t{c.Centre?.X:0.00}\t{c.Centre?.Y:0.00}\t{c.Centre?.Z:0.00}"));
+                }
+
                 if (player is not null && bolt is not null)
                 {
                     map = SpotFacts.With(map, host);
@@ -168,6 +188,10 @@ internal static class MapRun
             }
         });
 
+        // The ways the maps close (RoomWayCheck: a body is stopped on them both ways), and every way the stepped body was stopped on, by dungeon. A resumed run lists only the dungeons it built itself.
+        File.WriteAllLines(Path.Combine(store.Folder, "ways-closed.tsv"), ["dungeon\tfrom\tto\tstart_x\tstart_y\tstart_z", .. closedLines.Order(StringComparer.Ordinal)]);
+        File.WriteAllLines(Path.Combine(store.Folder, "ways-stopped.tsv"), ["dungeon\tanswer\tkind\tfrom\tto\tstopped_x\tstopped_y\tstopped_z", .. wayLines.Order(StringComparer.Ordinal)]);
+        store.Note(string.Create(CultureInfo.InvariantCulture, $"maps: ways walked by a body: {waysTried}; {waysClosed} closed by the collision in {dungeonsClosed} dungeons (stopped both ways); {waysStopped - waysClosed} stopped one way only and {waysUnsure} where a body-wide sweep passes, left open; {waysNotPlaced} with no body placed before them, left open"));
         WriteIndex(store.Folder);
         File.WriteAllLines(Path.Combine(store.Folder, "wcids.txt"), kinds.Keys.Order().Select(w => w.ToString(CultureInfo.InvariantCulture))); // fight-sim kills --wcid-list
         store.Note(string.Create(CultureInfo.InvariantCulture, $"maps ended: {store.DoneCount} of {plans.Count} in {clock.Elapsed.TotalMinutes:F1} min, {failures} threw"));
@@ -193,6 +217,7 @@ internal static class MapRun
             stood = map.Rooms.Count(r => r.Stand is not null),
             ways = map.Ways.Count,
             closed = map.Closed.Count,
+            closed_by_collision = map.Closed.Count(c => c.Cause == RoomWayCheck.Cause),
             entries = map.Entries.Count,
             exits = map.Exits.Count,
             inner = map.Inner.Count,

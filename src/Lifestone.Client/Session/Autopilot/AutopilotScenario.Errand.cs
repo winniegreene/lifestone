@@ -104,6 +104,7 @@ public sealed partial class AutopilotScenario
         ArgumentNullException.ThrowIfNull(order);
         ArgumentNullException.ThrowIfNull(ask);
         var key = ask.Key;
+        var here = InPack(ask) && Classify(session.State, _ground) == AutopilotPlace.Ground; // nothing to walk to or buy: it runs where she stands on the ground
         var at = $"autopilot order: {order.Id} errand {key}";
         _errandTakes.Remove(key); // a fresh take: nothing named before it stands
         _errandResults.Remove(key);
@@ -207,7 +208,7 @@ public sealed partial class AutopilotScenario
         }
 
         // check before: the pack (the quest order's own line, OrderQuestAtHome's)
-        if (!order.TripFirst && TryLoadShares(out var free, out var burden) && (burden > _counters.BurdenTripPercent || free < _counters.MinFreeSlots))
+        if (!here && !order.TripFirst && TryLoadShares(out var free, out var burden) && (burden > _counters.BurdenTripPercent || free < _counters.MinFreeSlots))
         {
             // TODO(m6-cmd-quest-sellfirst): the sell-first rule of m6/14-sellfirst is not merged; until it is, the order's own check runs the trip before the errand
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{at}: check before: burden {burden:0}% (trip line {_counters.BurdenTripPercent}%), {free} free slots (floor {_counters.MinFreeSlots}): a trip first, then the errand (TODO(m6-cmd-quest-sellfirst): the order's own check stands in for the sell-first rule)"));
@@ -275,7 +276,9 @@ public sealed partial class AutopilotScenario
 
         // act: the take, then the errand from home
         OrderTake(order, "known-state");
-        var started = StartErrand(QuestThen.Home, forced: false, key, JourneyPlans.FromHome, ladder: false, QuestPurpose.Order, $"order {order.Id}: the errand {key} now, one compiled quest from home");
+        var started = here
+            ? StartErrand(QuestThen.Here, forced: false, key, JourneyPlans.FromGround, ladder: false, QuestPurpose.Order, $"order {order.Id}: the errand {key} now, where she stands: every item acts on what she holds")
+            : StartErrand(QuestThen.Home, forced: false, key, JourneyPlans.FromHome, ladder: false, QuestPurpose.Order, $"order {order.Id}: the errand {key} now, one compiled quest from home");
         if (started is null)
         {
             OrderEnd(order, ok: false, "failed:held", $"the errand's own check holds {key} (the line above names it)");

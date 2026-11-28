@@ -82,8 +82,14 @@ public sealed partial class CharGenViewportBinder : Node, IUiViewportSource
     /// <summary>The off-screen view.</summary>
     public CreatureModeView View => _view;
 
+    /// <summary>True: the view clears to transparent, not creature mode's black (the steer desk's doll picture, which the gear page lays over the panel's own background).</summary>
+    public bool Transparent { get; init; }
+
     /// <summary>How many times the parts were posed again (checks).</summary>
     public int Redraws => _redraws;
+
+    /// <summary>The game thread's time in every pose so far (the parts' meshes built and placed), in milliseconds: the steer desk's doll picture reports it.</summary>
+    public double PoseMilliseconds { get; private set; }
 
     /// <summary>The part nodes of the character (checks).</summary>
     public IReadOnlyList<MeshInstance3D> Parts => _parts;
@@ -101,6 +107,12 @@ public sealed partial class CharGenViewportBinder : Node, IUiViewportSource
     public override void _Ready()
     {
         _view = CreatureModeView.Create($"CharGenView_{_label}", new Vector2I(2, 2), _services.GetViewport().Msaa3D);
+        if (Transparent)
+        {
+            _view.TransparentBg = true;
+            _view.Environment.BackgroundColor = new Color(0f, 0f, 0f, 0f);
+        }
+
         AddChild(_view);
         _meshes = new ActorMeshLibrary(_services, SurfaceLighting.CreatureMode, fadeTwins: true); // a translucent figure draws its parts' blended twins (ICreatureView.Translucency)
         var towardLight = CreatureModeLighting.FromAc(LightTravelsAlongVector ? -Cg3DViewModel.LightDirection : Cg3DViewModel.LightDirection);
@@ -256,7 +268,9 @@ public sealed partial class CharGenViewportBinder : Node, IUiViewportSource
         }
 
         _lastVersion = _model.Version;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         Pose();
+        PoseMilliseconds += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
     }
 
     /// <summary>Poses the camera, the character and the backdrop from the model.</summary>

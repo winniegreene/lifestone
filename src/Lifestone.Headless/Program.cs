@@ -172,6 +172,13 @@ internal static class Program
             return 0;
         }
 
+        // The generated grounds are read by the game's play host alone (docs/session.md section 217.6). Here the option is refused by name, so no headless run hunts without the grounds it was asked to read.
+        if (args.Any(a => a == Lifestone.Client.Session.Grounds.GeneratedGrounds.Option || a.StartsWith(Lifestone.Client.Session.Grounds.GeneratedGrounds.Option + "=", StringComparison.Ordinal)))
+        {
+            error.WriteLine($"headless: {Lifestone.Client.Session.Grounds.GeneratedGrounds.Option}: the headless host does not read generated grounds (TODO(auto-ground-load-headless)); the game's play host does");
+            return BadArgumentsExitCode;
+        }
+
         if (options.Errors.Count > 0)
         {
             foreach (var problem in options.Errors)
@@ -181,6 +188,7 @@ internal static class Program
 
             return BadArgumentsExitCode;
         }
+
 
         var console = new TextLogSink(error, options.LogLevel, environment.Time);
         if (options.Workers is not null)

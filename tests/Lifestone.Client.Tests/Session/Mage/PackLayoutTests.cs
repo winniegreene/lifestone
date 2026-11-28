@@ -227,4 +227,26 @@ public sealed class PackLayoutTests
         var layout = PackLayout.Assign(Me, 102, 10, EmptyPacks(), [inKit with { Container = Me }], rules, None, None);
         Assert.Empty(layout.Sort([inKit with { Container = Me }], rules, None, None)); // stays in the main pack for the sale
     }
+
+    [Fact]
+    public void The_major_cantrip_pieces_hold_the_review_pack_and_the_side_column_puts_that_pack_lowest()
+    {
+        // The callers' keep-aside is the major-cantrip predicate (CantripRoom.IsUsefulGreatPiece): the Compass casts one, so it is the review pack's; without it, the same piece is loot for the main pack.
+        var compass = new PackItem(0x90000009, "Compass", 9_001, 0x8, Pack1);
+        var items = new List<PackItem> { compass, new(0x90000001, "Pyreal Scarab", 690, 0x1000, Sack), new(0x90000004, "Greater Mana Stone", 2436, 0x80000, Pack2) };
+        var packs = new List<SidePack> { new(Pack1, "Pack", 24, 1, 136), new(Pack2, "Pack", 24, 1, 136), new(Sack, "Sack", 24, 1, 166) };
+
+        var layout = PackLayout.Assign(Me, 102, 10, packs, items, Rules, KeptAside, None);
+
+        Assert.Equal(PackJob.Review, Rules.JobOf(compass, keptAside: true, rotation: false));
+        Assert.Equal(PackJob.Main, Rules.JobOf(compass, keptAside: false, rotation: false));
+        Assert.Equal(Pack1, layout.PackOf(PackJob.Review)?.Guid);
+        Assert.Equal(Sack, layout.PackOf(PackJob.Components)?.Guid);
+
+        // The column as the live run left it: the packs above the two starter foci. The plan puts the foci on top and the review pack, the first pack, lowest.
+        List<ColumnEntry> column = [new(Pack1, "Pack", false), new(Pack2, "Pack", false), new(Sack, "Sack", false), new(0x80000101, "Foci of Verdancy", true), new(0x80000102, "Foci of Strife", true)];
+        var after = SideColumn.Plan(column, layout.PackOf(PackJob.Review)!.Value.Guid).Aggregate(column, (c, m) => SideColumn.Apply(c, m));
+
+        Assert.Equal([0x80000101u, 0x80000102u, Pack2, Sack, Pack1], after.Select(e => e.Guid));
+    }
 }

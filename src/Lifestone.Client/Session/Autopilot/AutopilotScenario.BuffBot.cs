@@ -188,6 +188,7 @@ public sealed partial class AutopilotScenario
             SelfBuffSync(session);
         }
 
+        TaperRuleSync(session.State);
         here &= !_selfBuffs;
         var unanswered = BuffBotFailures > 0 && BuffBotStops == 0;
         var on = here && _botStationKnown != false && !unanswered;
@@ -204,7 +205,7 @@ public sealed partial class AutopilotScenario
         }
 
         var why = on ? $"the stop at {BuffBotWire.Name} applies to this run (home {_ground.Home.Town})"
-            : _selfBuffs ? SelfBuffRule.OnLine(_selfBuffVerdict!)[6..]
+            : _selfBuffs ? (_selfBuffVerdict!.Holds ? SelfBuffRule.OnLine(_selfBuffVerdict) : SelfBuffRule.CutOverOnLine(_selfBuffVerdict))[6..]
             : !_options.BuffBot ? "--autopilot-buff-bot=off"
             : !here ? $"the home of {_ground.Key} is {_ground.Home.Town}, and the bot stands in Holtburg (TODO(m6-buffbot-towns))"
             : _botStationKnown == false ? $"the host's station catalog makes no {BuffBotStation.StationName} station"
@@ -253,9 +254,11 @@ public sealed partial class AutopilotScenario
 
         _selfBuffVerdict = verdict;
         var was = _selfBuffs;
-        _selfBuffs = verdict.Holds;
+        var mode = _options.SelfBuffCutover;
+        CutOverJudge(verdict, mode);
+        _selfBuffs = verdict.Holds || (mode == SelfBuffCutover.On && _cutOver);
         BuffBotCover.For(session.State).SetSelfBuffs(_selfBuffs);
-        var text = _selfBuffs ? SelfBuffRule.OnLine(verdict) : SelfBuffRule.NotLine(verdict);
+        var text = !_selfBuffs ? SelfBuffRule.NotLine(verdict) : verdict.Holds ? SelfBuffRule.OnLine(verdict) : SelfBuffRule.CutOverOnLine(verdict);
         if (!string.Equals(_selfBuffSaid, text, StringComparison.Ordinal))
         {
             _selfBuffSaid = text;
@@ -265,11 +268,68 @@ public sealed partial class AutopilotScenario
         if (_selfBuffs != was && (_selfBuffs || _selfBuffStoryOn))
         {
             _selfBuffStoryOn |= _selfBuffs;
-            _story.Add(_clock, _selfBuffs ? AutopilotPlain.SelfBuffsOn(verdict.Total) : AutopilotPlain.SelfBuffsOff(verdict.Covered, verdict.Total));
+            _story.Add(_clock, mode != SelfBuffCutover.On ? (_selfBuffs ? AutopilotPlain.SelfBuffsOn(verdict.Total) : AutopilotPlain.SelfBuffsOff(verdict.Covered, verdict.Total))
+                : _selfBuffs ? AutopilotPlain.CutOverOn(BuffBotWire.Name, verdict.Covered, verdict.Total)
+                : AutopilotPlain.CutOverOff(BuffBotWire.Name, verdict.Covered, verdict.Total, verdict.CutOverNeed));
         }
     }
 
     private bool _selfBuffStoryOn;
+    private bool _cutOver;
+    private bool _cutOverRead;
+    private bool _cutOverDue;
+
+    /// <summary>True while the cut-over judge says she is past the cut-over (any mode but off; it acts only in <see cref="SelfBuffCutover.On"/>).</summary>
+    internal bool CutOverNow => _cutOver;
+
+    /// <summary>
+    /// The owner's ruling of 2026-11-27 (<see cref="SelfBuffRule.CutOverShare"/>; docs/session.md section 201, "The cut-over"): the cut-over judge. It is read at the run's first settled read and at each buff cycle
+    /// (<see cref="CutOverAtBuffCycle"/>: her own pass begins, freshly buffed and standing still), never between, so a drain in a fight does not flip her. Each read is logged with its count; a change is logged
+    /// by name. Off: nothing is read or said.
+    /// </summary>
+    private void CutOverJudge(SelfBuffVerdict verdict, SelfBuffCutover mode)
+    {
+        if (mode == SelfBuffCutover.Off || (_cutOverRead && !_cutOverDue))
+        {
+            return;
+        }
+
+        var moment = _cutOverRead ? "a buff cycle" : "the run's first read";
+        (_cutOverRead, _cutOverDue) = (true, false);
+        _log.Info(LogCategory, SelfBuffRule.CutOverLine(verdict, mode, moment));
+        var was = _cutOver;
+        _cutOver = verdict.CutsOver;
+        if (was != _cutOver)
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: cut-over: {(_cutOver ? "past it" : "short of it again")} at {moment}: {verdict.Covered} of {verdict.Total} at level VII, the need {verdict.CutOverNeed}{(mode == SelfBuffCutover.On ? (_cutOver ? ": she buffs herself and the bot's buffs call no trip home" : ": the bot's buffs are the hard line again") : ": report only, nothing changes")}"));
+        }
+    }
+
+    /// <summary>Her own buff pass begins: the cut-over judge reads again at the next settled read (<see cref="CutOverJudge"/>).</summary>
+    private void CutOverAtBuffCycle()
+    {
+        if (_options.SelfBuffCutover == SelfBuffCutover.Off)
+        {
+            return;
+        }
+
+        _cutOverDue = true;
+        _selfBuffReadAt = double.NegativeInfinity;
+        if (_session is { } session)
+        {
+            BuffBotCoverSync(session); // read now, as the pass begins; a read in doubt stays due for the next settled read
+        }
+    }
+
+    /// <summary>The Prismatic Taper line the session stands at (<see cref="TaperRuling"/>): the ground's unless the cut-over option is on; logged once at each change.</summary>
+    private void TaperRuleSync(GameState state)
+    {
+        var rule = _options.SelfBuffCutover != SelfBuffCutover.On ? TaperRule.Ground : _selfBuffs ? TaperRule.SelfBuffs : TaperRule.WithBot;
+        if (BuffBotCover.For(state).SetTapers(rule))
+        {
+            _log.Info(LogCategory, "stock: the Prismatic Taper line is " + TaperRuling.Words(rule) + (rule == TaperRule.Ground ? string.Empty : "; it stands while she holds all four foci, and no pack budget cuts its keep"));
+        }
+    }
 
     /// <summary>Why the stop at the bot is due now, or null: check before, each reason for no stop logged once until it changes.</summary>
     private string? BuffBotDue(IGameSessionView session)
@@ -289,7 +349,9 @@ public sealed partial class AutopilotScenario
         }
         else if (_selfBuffs)
         {
-            no = "she casts every spell the bot does: her own pass alone, wherever she is (the owner, 2026-11-23)";
+            no = _selfBuffVerdict is { Holds: false }
+                ? "she is past the cut-over (the owner, 2026-11-27: 75% of the bot's lines at level VII): her own pass alone, wherever she is"
+                : "she casts every spell the bot does: her own pass alone, wherever she is (the owner, 2026-11-23)";
         }
         else if (_botFailedThisVisit)
         {

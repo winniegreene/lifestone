@@ -28,7 +28,11 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <param name="Replace">M6 7 AH (the death handler's replace step): the trip buys only the gear floor's missing pieces (a robe, gauntlets, one caster: <see cref="DeathReplace.Plan"/>), wears them (<see cref="ResupplyRun.EquipPass"/>) and nothing else: no count, no sale, no kit, no mana charge.</param>
 /// <param name="AccountName">The login name the server hashes (the host's, never the secrets key), for a scroll's components on the account's full formula (<see cref="ScrollSupply"/>); null: a school without its focus cannot be named (a loud TODO; the scroll is still bought, D116). Hashed, never logged.</param>
 /// <param name="TownShop">M6 14 T: the buys of a stop in another town, all at one vendor (<see cref="TownStockOrder"/>): the run then walks to that vendor, buys the lines and ends; the rung change runs it between the two hops of the stop. Null: the home walk.</param>
-public sealed record ResupplyOptions(bool Loot = false, Func<IReadOnlyCollection<uint>>? Kept = null, IReadOnlyList<KitLine>? Kit = null, SaleMemory? Memory = null, bool Gear = false, bool Replace = false, string? AccountName = null, IReadOnlyList<TownStockOrder>? TownShop = null);
+/// <param name="Leather">
+/// True to buy the plain leather set and wear it in the robe's place (<see cref="LeatherSwap"/>). Off by default: the owner's armour rule keeps the robe on until a full set of cantrip armour beats it (<see cref="ArmourSetRule"/>), so no
+/// trip buys plain armour she would carry unworn. docs/session.md section 65, "The cantrip set".
+/// </param>
+public sealed record ResupplyOptions(bool Loot = false, Func<IReadOnlyCollection<uint>>? Kept = null, IReadOnlyList<KitLine>? Kit = null, SaleMemory? Memory = null, bool Gear = false, bool Replace = false, string? AccountName = null, IReadOnlyList<TownStockOrder>? TownShop = null, bool Leather = false);
 
 /// <summary>
 /// M5 7 G1 (edge audit item 2): the items a vendor refused, trip after trip. A sale offers every main-pack item that is not the kit, so an item no vendor will take would be offered for ever; one refused on two trips is dropped at the
@@ -134,13 +138,23 @@ public sealed class OrderSaleHolds
     {
         ArgumentNullException.ThrowIfNull(quest);
         _ = HolderOf(0); // drops the holds whose order no longer waits
-        return _held.Count == 0 ? quest : new OrderKeptWcids(quest.Concat(_held.Values.SelectMany(h => h.Wcids)), this);
+        if (_held.Count == 0)
+        {
+            return quest;
+        }
+
+        var kept = new OrderKeptWcids(quest, this);
+        kept.UnionWith(_held.Values.SelectMany(h => h.Wcids));
+        return kept;
     }
 }
 
 /// <summary>The sale's quest keeps with the waiting errand orders' items over them (<see cref="OrderSaleHolds.Over"/>): each held weenie class keeps its order's reason.</summary>
-internal sealed class OrderKeptWcids(IEnumerable<uint> wcids, OrderSaleHolds holds) : HashSet<uint>(wcids)
+internal sealed class OrderKeptWcids(IReadOnlySet<uint> inner, OrderSaleHolds holds) : HashSet<uint>(inner)
 {
+    /// <summary>The keeps the holds lie over (the quest files' and the quest materials', <see cref="QuestUseHolds"/>).</summary>
+    public IReadOnlySet<uint> Inner => inner;
+
     /// <summary>Why a waiting order keeps weenie <paramref name="wcid"/>, or null.</summary>
     public string? ReasonOf(uint wcid) => holds.ReasonOf(wcid);
 }
@@ -214,7 +228,7 @@ public static class ResupplyPlanner
     public static IReadOnlyList<ResupplyBuy> BuyList(HuntingGround ground, LogisticsCounters counters) => BuyList(ground, counters, -1);
 
     /// <summary>
-    /// M6 7 X (spells are the armor): the buy list with the trip's scrolls inside the budget (<see cref="BuyList(HuntingGround, LogisticsCounters, long, uint?)"/>). With a scroll to buy the order of need is: every line to its stop line (the run
+    /// M6 7 X (spells are the armor): the buy list with the trip's scrolls inside the budget (<see cref="BuyList(HuntingGround, LogisticsCounters, long, uint?, ScarabStock?)"/>). With a scroll to buy the order of need is: every line to its stop line (the run
     /// cannot fight under it); the scrolls in the plan's order, each while the budget pays it (one it cannot pay goes to <paramref name="waiting"/>, the next is still tried); one of each component with no stop line, from the whole
     /// purse (a scroll read with no component to cast it is coin thrown away, and these wares cost 7 to 34 pyreals); then every line to its trip line, clear of it (M6 14 T, the cheapest lift first) and to its keep. The list is the stock lines in the profile's order, then the scrolls kept. With
     /// no scroll, or no budget, it is the list without scrolls.
@@ -226,21 +240,22 @@ public static class ResupplyPlanner
     /// <param name="waiting">Takes the scrolls the budget cannot pay this trip.</param>
     /// <param name="shopping">The standing shopping list's lines (D116: components an earlier trip could not buy), bought ahead of new scrolls, from the whole purse; null or empty when there is none.</param>
     /// <param name="called">M6 16 Q10: the weenie class id of the stock line the carried trip order names, or null. Its lift clear of its trip line comes before the cheapest-lift pass (after the stop lines), inside the same trip share; null is today's list.</param>
-    public static IReadOnlyList<ResupplyBuy> BuyList(HuntingGround ground, LogisticsCounters counters, long purse, IReadOnlyList<ResupplyBuy> scrolls, List<ResupplyBuy> waiting, IReadOnlyList<ResupplyBuy>? shopping = null, uint? called = null)
+    /// <param name="scarabs">The scarab stock (<see cref="ScarabStock"/>): each scarab her book burns is topped up to its stock keep after every line's own keep, inside the trip share, in part when that is all it pays; null: none.</param>
+    public static IReadOnlyList<ResupplyBuy> BuyList(HuntingGround ground, LogisticsCounters counters, long purse, IReadOnlyList<ResupplyBuy> scrolls, List<ResupplyBuy> waiting, IReadOnlyList<ResupplyBuy>? shopping = null, uint? called = null, ScarabStock? scarabs = null)
     {
         ArgumentNullException.ThrowIfNull(scrolls);
         ArgumentNullException.ThrowIfNull(waiting);
         shopping ??= [];
         var supplied = scrolls.Any(s => s.Components is not null); // the owner's rule: a scroll's components are planned beside it, budget or not
         return shopping.Count == 0 && (scrolls.Count == 0 || (!supplied && (purse < 0 || ground.Supplies.Purse.TripSpendPercent >= 100)))
-            ? [.. BuyList(ground, counters, purse, called), .. scrolls]
-            : Filled(ground, counters, purse < 0 ? int.MaxValue : purse, scrolls, waiting, shopping, called);
+            ? [.. BuyList(ground, counters, purse, called, scarabs), .. scrolls]
+            : Filled(ground, counters, purse < 0 ? int.MaxValue : purse, scrolls, waiting, shopping, called, scarabs ?? ScarabStock.None);
     }
 
     /// <summary>
     /// M6 7 V (r1h: one trip at level 10 spent 9,907 of the climber's coin on 198 items and the next found 14): the buy list within a budget. <paramref name="purse"/> is the pyreals the trip may count (the coin and the face of the notes), or a
     /// negative number for no budget (today's list for every caller that gives none). The budget is the ground's <c>purse.trip_spend_percent</c> of it, spent in the order of need: first every line to its trip line (the lines with a stop
-    /// line, the components, before the others, the potion), then the top-up to the keeps in the same order; a line the budget cannot pay in full is bought in part, at the profile's price. The list stays in the profile's order.
+    /// line, the components, before the others, the potion), then the top-up to the keeps in the same order, then each scarab her book burns to its stock keep (<see cref="ScarabStock"/>); a line the budget cannot pay in full is bought in part, at the profile's price. The list stays in the profile's order.
     /// <para>M6 14 T (the sprint of 2026-11-12: a visit with 14,658 in the purse bought 27 Mana Potions and left the Silver Scarab on its trip line, one use from the next trip): between the two, every line is lifted clear of its trip line
     /// (<see cref="LogisticsCounters.ClearOf"/>), the cheapest lift first, so a short budget leaves as few lines as it can sitting on their trip lines; only then is any line topped up to its keep.</para>
     /// </summary>
@@ -248,22 +263,24 @@ public static class ResupplyPlanner
     /// <param name="counters">The counters after a <see cref="LogisticsCounters.Check"/> that read the pack.</param>
     /// <param name="purse">The pyreals the trip may count, or negative for no budget.</param>
     /// <param name="called">M6 16 Q10: the weenie class id of the stock line the carried trip order names, or null. Its lift clear of its trip line comes before the cheapest-lift pass (after the stop lines), inside the same trip share; null is today's list.</param>
-    public static IReadOnlyList<ResupplyBuy> BuyList(HuntingGround ground, LogisticsCounters counters, long purse, uint? called = null)
+    /// <param name="scarabs">The scarab stock (<see cref="ScarabStock"/>): its top-up is the pass after the keeps, inside the trip share; null: none.</param>
+    public static IReadOnlyList<ResupplyBuy> BuyList(HuntingGround ground, LogisticsCounters counters, long purse, uint? called = null, ScarabStock? scarabs = null)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(counters);
-        var rows = RowsOf(ground, counters);
+        scarabs ??= ScarabStock.None;
+        var rows = RowsOf(ground, counters, scarabs);
         var budget = purse < 0 || ground.Supplies.Purse.TripSpendPercent >= 100 ? long.MaxValue : purse * ground.Supplies.Purse.TripSpendPercent / 100; // 100: no budget (BSD Mage, as before)
         var left = budget == long.MaxValue ? long.MaxValue : purse; // M6 sprint: the whole purse, for the casting components' last pass
         var order = Enumerable.Range(0, rows.Count).OrderBy(r => counters.LineAt(rows[r].Index).StopUnder > 0 ? 0 : 1).ToList(); // stable: the profile's order within a class
-        for (var pass = 0; pass < 4; pass++)
+        for (var pass = 0; pass < 5; pass++)
         {
             foreach (var r in pass == 1 ? ClearOrder(ground, counters, rows, order, called) : order)
             {
                 var (index, vendor, bought) = rows[r];
                 var line = counters.LineAt(index);
                 var have = counters.HeldOf(index) + bought;
-                var target = pass switch { 0 => Math.Min(line.Keep, Math.Max(line.TripUnder, line.StopUnder)), 1 => ClearTarget(line), 2 => line.Keep, _ => CastingComponentKeep(line) }; // M6 sprint: pass 3, from the whole purse
+                var target = pass switch { 0 => Math.Min(line.Keep, Math.Max(line.TripUnder, line.StopUnder)), 1 => ClearTarget(line), 2 => line.Keep, 3 => scarabs.KeepOf(line.Wcid, line.Keep), _ => CastingComponentKeep(line) }; // pass 3: the scarab stock, after every keep; M6 sprint: pass 4, from the whole purse
                 var want = target - have;
                 if (want <= 0)
                 {
@@ -272,7 +289,7 @@ public static class ResupplyPlanner
 
                 if (ground.PriceOf(line.Wcid) is { } price && price > 0 && budget != long.MaxValue)
                 {
-                    want = (int)Math.Min(want, (pass == 3 ? left : Math.Min(budget, left)) / price);
+                    want = (int)Math.Min(want, (pass == 4 ? left : Math.Min(budget, left)) / price);
                     budget = Math.Max(0, budget - ((long)want * price));
                     left -= (long)want * price;
                 }
@@ -281,7 +298,7 @@ public static class ResupplyPlanner
             }
         }
 
-        return ListOf(rows, counters);
+        return ListOf(rows, counters, scarabs);
     }
 
     /// <summary>
@@ -307,8 +324,8 @@ public static class ResupplyPlanner
         return [.. order.OrderBy(r => called is { } wcid && counters.LineAt(rows[r].Index).Wcid == wcid ? 0 : 1).ThenBy(Cost)]; // stable; M6 16 Q10: the line the trip was called for is lifted first, then the cheapest lift
     }
 
-    /// <summary>The stock lines a home vendor sells, under their keeps, nothing bought yet.</summary>
-    private static List<(int Index, GroundVendor Vendor, int Count)> RowsOf(HuntingGround ground, LogisticsCounters counters)
+    /// <summary>The stock lines a home vendor sells, under their keeps (a scarab of the scarab stock: under its stock keep), nothing bought yet.</summary>
+    private static List<(int Index, GroundVendor Vendor, int Count)> RowsOf(HuntingGround ground, LogisticsCounters counters, ScarabStock scarabs)
     {
         var rows = new List<(int Index, GroundVendor Vendor, int Count)>();
         for (var i = 0; i < counters.LineCount; i++)
@@ -319,7 +336,7 @@ public static class ResupplyPlanner
                 continue; // M6 14 pack rules: an account formula's line is not bought while every focus is held (FociComponents)
             }
 
-            if (counters.HeldOf(i) < line.Keep)
+            if (counters.HeldOf(i) < scarabs.KeepOf(line.Wcid, line.Keep))
             {
                 rows.Add((i, vendor, 0));
             }
@@ -328,14 +345,16 @@ public static class ResupplyPlanner
         return rows;
     }
 
-    private static List<ResupplyBuy> ListOf(List<(int Index, GroundVendor Vendor, int Count)> rows, LogisticsCounters counters)
+    /// <summary>The rows bought from, as buys; a scarab of the scarab stock carries its stock keep.</summary>
+    private static List<ResupplyBuy> ListOf(List<(int Index, GroundVendor Vendor, int Count)> rows, LogisticsCounters counters, ScarabStock scarabs)
     {
         var list = new List<ResupplyBuy>();
         foreach (var (index, vendor, count) in rows)
         {
             if (count > 0)
             {
-                list.Add(new ResupplyBuy(counters.LineAt(index), vendor, counters.HeldOf(index), count));
+                var line = counters.LineAt(index);
+                list.Add(new ResupplyBuy(line with { Keep = scarabs.KeepOf(line.Wcid, line.Keep) }, vendor, counters.HeldOf(index), count));
             }
         }
 
@@ -349,10 +368,10 @@ public static class ResupplyPlanner
     /// <summary>M6 7 AU: the foci's weenies (paid from the whole purse, as the first scrolls).</summary>
     internal static readonly Lazy<HashSet<uint>> FociWcids = new(() => [.. ScrivenerCatalog.Default.Foci.Select(f => f.Wcid)]);
 
-    /// <summary>The list with scrolls under a budget: the order of <see cref="BuyList(HuntingGround, LogisticsCounters, long, IReadOnlyList{ResupplyBuy}, List{ResupplyBuy}, IReadOnlyList{ResupplyBuy}, uint?)"/>. D116: the stop lines, then the standing shopping list, then each scroll by its own price alone, then the components of the scrolls kept, from what is left of the whole purse and in part if that is all it pays.</summary>
-    private static List<ResupplyBuy> Filled(HuntingGround ground, LogisticsCounters counters, long purse, IReadOnlyList<ResupplyBuy> scrolls, List<ResupplyBuy> waiting, IReadOnlyList<ResupplyBuy> shopping, uint? called = null)
+    /// <summary>The list with scrolls under a budget: the order of <see cref="BuyList(HuntingGround, LogisticsCounters, long, IReadOnlyList{ResupplyBuy}, List{ResupplyBuy}, IReadOnlyList{ResupplyBuy}, uint?, ScarabStock?)"/>. D116: the stop lines, then the standing shopping list, then each scroll by its own price alone, then the components of the scrolls kept, from what is left of the whole purse and in part if that is all it pays.</summary>
+    private static List<ResupplyBuy> Filled(HuntingGround ground, LogisticsCounters counters, long purse, IReadOnlyList<ResupplyBuy> scrolls, List<ResupplyBuy> waiting, IReadOnlyList<ResupplyBuy> shopping, uint? called, ScarabStock scarabs)
     {
-        var rows = RowsOf(ground, counters);
+        var rows = RowsOf(ground, counters, scarabs);
         var budget = purse * ground.Supplies.Purse.TripSpendPercent / 100;
         var left = purse;
         var order = Enumerable.Range(0, rows.Count).OrderBy(r => counters.LineAt(rows[r].Index).StopUnder > 0 ? 0 : 1).ToList(); // stable: the profile's order within a class
@@ -479,8 +498,9 @@ public static class ResupplyPlanner
         Fill(line => Math.Min(line.Keep, Math.Max(line.TripUnder, line.StopUnder)), wholePurse: false);
         Fill(ClearTarget, wholePurse: false, cheapestFirst: true); // M6 14 T: every line clear of its trip line, the cheapest lift first, before any is topped up to its keep
         Fill(line => line.Keep, wholePurse: false);
+        Fill(line => scarabs.KeepOf(line.Wcid, line.Keep), wholePurse: false); // the scarab stock, after every line's keep (ScarabStock)
         Fill(CastingComponentKeep, wholePurse: true); // M6 sprint: a casting component's line to its keep from the rest of the purse (CastingComponentKeep)
-        return [.. ListOf(rows, counters), .. extras, .. kept];
+        return [.. ListOf(rows, counters, scarabs), .. extras, .. kept];
     }
 
     /// <summary>The index of the stock line of <paramref name="wcid"/>, or -1.</summary>
@@ -963,6 +983,8 @@ public sealed partial class ResupplyRun : ShopLeg
             {
                 Log("resupply: " + line); // M6 sprint (m6-spare-burn): a spare's keep stands one burn, or 75 minutes of her use, over its line
             }
+
+            SizeBurns(counters); // docs/session.md section 194.1 (m6-burn-keep): the full formula's components kept for every planned cast until the next planned trip
         }
 
         // M6 1 L2 (live, 2026-11-02): the home is the town, not the lifestone's landblock alone: a start in a home vendor's landblock is at home too (Fort Tethana's lifestone, 0x2780,
@@ -1164,6 +1186,11 @@ public sealed partial class ResupplyRun : ShopLeg
             }
         }
 
+        if (_options.Gear && _options.Kit is null)
+        {
+            foreach (var h in PackSwapPass(ground)) { yield return h; } // every focus held: the Sack is swapped for a Pack, after the sale and the buys, so the purse it reads is what the trip left
+        }
+
         foreach (var h in DropJunk(ground)) { yield return h; } // M6 14 pack rules: the value-0 junk and the tool no Holtburg buyer takes, dropped at the home with check, act, check
 
         if (_options.Kit is null && (_options.Gear || _floorBuys.Count > 0))
@@ -1207,7 +1234,10 @@ public sealed partial class ResupplyRun : ShopLeg
         CutPackKeeps(counters); // M6 14 pack room (m6-pack-room): the stock is bought to the budget's keeps
         var scrolls = LearnsOn(ground) ? PlanLearns(ground) : []; // M6 1 c: the ground's list or the plan's lines at the home town's scriveners; M5 7 P7j (D143): a scroll the spellbook needs joins the walk at its vendor
         var waiting = new List<ResupplyBuy>();
-        var stockList = ResupplyPlanner.BuyList(ground, counters, FloorPurse(), scrolls, waiting, ShoppingBuys(ground), TripDesk.For(S.State).InHand?.Verdict.Line?.Wcid); // M6 16 Q10 (engine-trip-order-acts): the line the trip was called for is lifted clear first; // M6 7 V: within the ground's trip budget; M6 7 X: the scrolls inside it, in the plan's order
+        var scarabs = Scarabs;
+        var stockList = ResupplyPlanner.BuyList(ground, counters, FloorPurse(), scrolls, waiting, ShoppingBuys(ground), TripDesk.For(S.State).InHand?.Verdict.Line?.Wcid, scarabs); // M6 16 Q10 (engine-trip-order-acts): the line the trip was called for is lifted clear first; // M6 7 V: within the ground's trip budget; M6 7 X: the scrolls inside it, in the plan's order
+        ScarabTopUpLines(ground, counters, scarabs, stockList);
+        ErrandStockLine(counters, stockList);
         counters.UncutKeeps(); // M6 16 E5d: the cut keeps were this visit's buy list's alone: the session's counters are the fight's too, which keeps the profile's
         _buyList = [.. floor, .. HoldUnseen([.. stockList, .. PackBuys(ground, stockList)])]; // M6 7 AX: a buy that has not shown is not bought twice; M6 8 D: a side pack rides on this trip when the layout is short
         foreach (var scroll in waiting)
@@ -1228,6 +1258,28 @@ public sealed partial class ResupplyRun : ShopLeg
         }
     }
 
+    /// <summary>
+    /// The scarab stock's top-up at this shop (<see cref="ScarabStock"/>), one line for each scarab her book burns that a home vendor sells and she holds under its stock keep: what the buy list buys of it, and when the trip's
+    /// budget pays less than the whole top-up, that the buy is partial and the run goes on.
+    /// </summary>
+    private void ScarabTopUpLines(HuntingGround ground, LogisticsCounters counters, ScarabStock scarabs, IReadOnlyList<ResupplyBuy> list)
+    {
+        for (var i = 0; i < counters.LineCount; i++)
+        {
+            var line = counters.LineAt(i);
+            var keep = scarabs.KeepOf(line.Wcid, line.Keep);
+            var held = counters.HeldOf(i);
+            if (!scarabs.Covers(line.Wcid) || counters.IsCarried(i) || counters.IsSuspended(i) || ground.VendorSelling(line.Wcid) is null || held >= keep)
+            {
+                continue;
+            }
+
+            var want = keep - held;
+            var bought = list.Where(b => b.Line.Wcid == line.Wcid).Sum(b => b.Count);
+            Log(Text($"resupply: {line.Name} ({line.Wcid}) held {held}, the stock keep {keep} ({ScarabStock.Why(counters.ProfileLineAt(i).Keep)}): {(bought >= want ? $"buys the {want} to it" : $"buys {bought} of the {want}: a partial buy, all the trip's budget pays after the lines before it; the rest waits for the next shop and the run goes on")}"));
+        }
+    }
+
     private void LogBuyList()
     {
         foreach (var b in _buyList)
@@ -1235,6 +1287,9 @@ public sealed partial class ResupplyRun : ShopLeg
             Log(Text($"resupply: {b.Line.Name} held {b.Held} keep {b.Line.Keep}: buy {b.Count} at {b.Vendor.Name}"));
         }
     }
+
+    /// <summary>Opens the shop of the vendor met, <paramref name="guid"/>: the trip's one open of a home vendor, for its walk's stops and the sack's swap. The caller checks the shop that opened.</summary>
+    private ActionHandle OpenShop(uint guid) => S.Actions.OpenVendor(guid, ActionSource.Automation);
 
     private IEnumerable<ActionHandle?> VisitVendor(HuntingGround ground, ResupplyVisit visit, List<(uint Guid, WorldObject Object)> kept)
     {
@@ -1271,7 +1326,7 @@ public sealed partial class ResupplyRun : ShopLeg
             yield break;
         }
 
-        var open = S.Actions.OpenVendor(guid, ActionSource.Automation);
+        var open = OpenShop(guid);
         yield return open;
         if (open.Outcome is not { Kind: ActionOutcomeKind.Confirmed } || S.State.Vendor is not { } opened || opened.Vendor != guid)
         {
@@ -1289,7 +1344,7 @@ public sealed partial class ResupplyRun : ShopLeg
 
         foreach (var buy in visit.Buys)
         {
-            foreach (var h in _floorBuys.Contains(buy) ? FloorBuy(ground, visit.Vendor, guid, buy) : BuyLine(ground, visit.Vendor, guid, buy)) { yield return h; }
+            foreach (var h in _floorBuys.Contains(buy) ? FloorBuy(ground, visit.Vendor, guid, buy) : BuyLine(ground, visit.Vendor, guid, buy, chunked: RuledTaperBuy(buy))) { yield return h; }
         }
     }
 
@@ -1764,9 +1819,21 @@ public sealed partial class ResupplyRun : ShopLeg
     /// <param name="appraisal">The session's appraisal of it, or null.</param>
     /// <param name="questItems">The quests' hunt-until wcids.</param>
     /// <remarks>Keeps with a waiting errand order's items over them (<see cref="OrderSaleHolds.Over"/>) name the order for its items.</remarks>
-    internal static string? QuestKeepReason(WorldObject item, Appraisal? appraisal, IReadOnlySet<uint> questItems) =>
-        questItems is OrderKeptWcids order && order.ReasonOf(item.Weenie.WeenieClassId) is { } held ? held
-        : questItems.Contains(item.Weenie.WeenieClassId) ? "quest item: a hunt-until, expected or done item of a quest file" : null;
+    internal static string? QuestKeepReason(WorldObject item, Appraisal? appraisal, IReadOnlySet<uint> questItems)
+    {
+        var wcid = item.Weenie.WeenieClassId;
+        if (questItems is OrderKeptWcids order && order.ReasonOf(wcid) is { } held)
+        {
+            return held;
+        }
+
+        if ((questItems is OrderKeptWcids over ? over.Inner : questItems) is QuestKeptWcids materials && materials.ReasonOf(wcid) is { } used)
+        {
+            return used;
+        }
+
+        return questItems.Contains(wcid) ? "quest item: a hunt-until, expected or done item of a quest file" : null;
+    }
 
     private Func<WorldObject, string?>? _scrollKeep;
 
@@ -2188,6 +2255,13 @@ public sealed partial class ResupplyRun : ShopLeg
 
         dropping.Clear();
     }
+
+    /// <summary>
+    /// True for a buy of the Prismatic Taper line while the taper ruling stands (<see cref="TaperRuling"/>): it goes in the chunks her free slots carry (<see cref="BuyChunks"/>). ACE makes each bought stack a new object and
+    /// refuses the whole buy, with nothing bought, when the stacks are more than her free pack slots (<c>Vendor.BuyItems_ValidateTransaction</c>, Vendor.cs 470-503 @95ef426d, over <c>ItemsToReceive</c> and
+    /// <c>Container.GetFreeInventorySlots</c>, which counts the main pack and the side packs); a keep of 1,500 is two or more stacks. While the ruling does not stand, the buy is as it was.
+    /// </summary>
+    private bool RuledTaperBuy(ResupplyBuy buy) => buy.Line.Wcid == GearKit.PrismaticTaperWcid && BuffBotCover.For(S.State).Tapers != TaperRule.Ground;
 
     /// <summary>
     /// Buys one line of the list: the wire's price checked against the profile's, a note changed when the coin is short, what the purse pays, and ACE's answer named. The vendor's price is <c>Vendor.GetSellCost</c> (<c>Vendor.cs</c> 577-585

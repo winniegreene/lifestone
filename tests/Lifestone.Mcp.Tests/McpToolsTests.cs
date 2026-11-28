@@ -147,7 +147,7 @@ public sealed class McpToolsTests : IDisposable
         Assert.Equal(LadderLoader.WarMage.Rungs.Select(r => r.Key).Order(StringComparer.Ordinal), await Keys("rungs"));
         Assert.Equal(CommandRegistry.Default.All.Select(c => c.Name).Order(StringComparer.Ordinal), await Keys("commands"));
         Assert.Equal(InstructionKinds.All.Select(k => k.Name).Order(StringComparer.Ordinal), await Keys("instructions"));
-        Assert.Equal(SteerPicture.Sections.Order(StringComparer.Ordinal), await Keys("sections"));
+        Assert.Equal(McpTools.SheetSections.Order(StringComparer.Ordinal), await Keys("sections"));
     }
 
     [Fact]

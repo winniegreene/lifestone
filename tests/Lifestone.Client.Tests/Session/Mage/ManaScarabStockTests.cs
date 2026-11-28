@@ -54,18 +54,19 @@ public sealed class ManaScarabStockTests(DatSetFixture fixture) : IClassFixture<
         var plan = PlanFor(Book(RevitalizeSelfViii, StaminaToManaSelfViii, 1182), 0, needs.WantOf(ManaScarab));
 
         Assert.True(plan.Needed);
-        Assert.Equal((0, 4, 4), (plan.Held, plan.Want, plan.Count)); // two passes of the two lines that burn it, one a cast (ComponentNeeds.WantOf)
+        Assert.Equal(4, needs.WantOf(ManaScarab)); // two passes of the two lines that burn it, one a cast (ComponentNeeds.WantOf)
+        Assert.Equal((0, ScarabStock.Keep, ScarabStock.Keep), (plan.Held, plan.Want, plan.Count)); // the scarab stock: never fewer than 50 of a scarab her book burns
         Assert.Equal(("Gilly", 24588u, "Candeth Keep", 0x72B12019u), (plan.Seller!.Name, plan.Seller.Wcid, plan.Place!.Town, plan.Place.Guid));
         Assert.Equal(27_000, plan.Price); // ACE's Vendor.GetSellCost: ceil(SellPrice 1.8 x Value 15,000 - 0.1)
-        Assert.Equal((108_000L, 16), (plan.Cost, plan.Burden)); // burden 4 each (weenie 37155, PropertyInt 5)
+        Assert.Equal((1_350_000L, 200), (plan.Cost, plan.Burden)); // 50 at 27,000; burden 4 each (weenie 37155, PropertyInt 5)
         Assert.Equal("no-route", plan.Token);
         Assert.Contains(ManaScarabRestock.RouteTodo, plan.Why, StringComparison.Ordinal);
         Assert.Equal("off-network", Assert.Single(plan.Route!.Verdicts).Refusal); // Candeth Keep is no place of travel-routes.json
-        Assert.Contains("4 at Gilly in Candeth Keep, 108000 pyreals at 27000 each, burden 16", plan.Why, StringComparison.Ordinal);
+        Assert.Contains("50 at Gilly in Candeth Keep, 1350000 pyreals at 27000 each, burden 200", plan.Why, StringComparison.Ordinal);
 
-        // No need noted yet: the list wants two casts of the burner, and a pack that holds the want buys none.
-        Assert.Equal((2, 2), (PlanFor(Book(RevitalizeSelfViii), 0, 0).Want, PlanFor(Book(RevitalizeSelfViii), 0, 0).Count));
-        var holds = PlanFor(Book(RevitalizeSelfViii), 4, 4);
+        // No need noted yet: the list wants the scarab stock's keep, and a pack that holds it buys none.
+        Assert.Equal((ScarabStock.Keep, ScarabStock.Keep), (PlanFor(Book(RevitalizeSelfViii), 0, 0).Want, PlanFor(Book(RevitalizeSelfViii), 0, 0).Count));
+        var holds = PlanFor(Book(RevitalizeSelfViii), ScarabStock.Keep, 4);
         Assert.Equal((true, 0, "holds"), (holds.Needed, holds.Count, holds.Token));
     }
 

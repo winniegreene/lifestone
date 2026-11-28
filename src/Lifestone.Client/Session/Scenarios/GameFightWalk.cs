@@ -25,6 +25,7 @@ public sealed class GameFightWalk : IFightWalk
     private readonly ILogSink _log;
     private readonly Func<uint, float?>? _setupRadius;
     private readonly Func<uint, float?>? _setupExtent;
+    private readonly Func<IGameSessionView, Lifestone.Client.Movement.PlayerMovementController, NavRunnerOptions, NavRunnerOptions>? _runnerOptions;
     private readonly RunnerLegs _legs;
     private NavRunner? _runner;
     private RouteConfirmer? _confirmer;
@@ -40,13 +41,14 @@ public sealed class GameFightWalk : IFightWalk
     /// <param name="setupRadius">A creature's Setup radius by id (<see cref="HostileCreatureFeed.SetupRadii"/>), so the creature layer's discs use each creature's own radius; null: every disc assumes 1 m, named once (<c>TODO(nav-creature-radius-host)</c>).</param>
     /// <param name="tour">Where each leg's next waypoint comes from; null: the ground's tour (<see cref="GroundTour.For"/>: a <see cref="GroundTour"/> for a dungeon with slots).</param>
     /// <param name="setupExtent">A door Setup's extent by its id (<see cref="DoorCrossings.SetupExtents"/>) for the walk's door feed; null: every door assumes <see cref="DoorCrossings.UnknownRadiusMetres"/>, named once.</param>
-    public GameFightWalk(RoutePlayHost host, RoomGraph planner, HuntingGround ground, ILogSink log, Func<uint, float?>? setupRadius = null, IGroundTour? tour = null, Func<uint, float?>? setupExtent = null)
+    /// <param name="runnerOptions">What the host adds to the runner's options for the player's controller: its ghost pilot and its thinking thread (docs/wayfinding.md, "The ghost pilot"). Null: the steerings before the pilot.</param>
+    public GameFightWalk(RoutePlayHost host, RoomGraph planner, HuntingGround ground, ILogSink log, Func<uint, float?>? setupRadius = null, IGroundTour? tour = null, Func<uint, float?>? setupExtent = null, Func<IGameSessionView, Lifestone.Client.Movement.PlayerMovementController, NavRunnerOptions, NavRunnerOptions>? runnerOptions = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(planner);
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(log);
-        (_host, _planner, _ground, _log, _setupRadius, _setupExtent) = (host, planner, ground, log, setupRadius, setupExtent);
+        (_host, _planner, _ground, _log, _setupRadius, _setupExtent, _runnerOptions) = (host, planner, ground, log, setupRadius, setupExtent, runnerOptions);
         _legs = new RunnerLegs(ground, tour ?? GroundTour.For(ground, planner, log), planner, log);
     }
 
@@ -150,13 +152,15 @@ public sealed class GameFightWalk : IFightWalk
             }
 
             _confirmer = new RouteConfirmer(walker.World, setup, _log);
+            var options = new NavRunnerOptions { Name = "ground-walk", ConfirmBudgetMilliseconds = ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true };
+            options = _runnerOptions?.Invoke(session, walker.Controller, options) ?? options; // TODO(pilot-fight-walks): a host that gives none (the fight and death leg runners outside the autopilot) keeps the steerings before the pilot
             _runner = new NavRunner(
                 session.Actions.Move,
                 new ControllerNavBody(walker.Controller),
                 new RoomPathSource(_planner),
                 _confirmer,
                 null,
-                new NavRunnerOptions { Name = "ground-walk", ConfirmBudgetMilliseconds = ConfirmBudgetMilliseconds, PredictiveSteering = true, PredictiveOutdoors = true }, // TODO(pilot-fight-walks): no ghost pilot here yet: this walk has no thinking thread to make its plan on (TODO(thinking-stage-2))
+                options,
                 _log,
                 new HostileCreatureFeed(session.State.Objects, session.State.Self.Guid, _log, _setupRadius))
             {

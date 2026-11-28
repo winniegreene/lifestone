@@ -188,8 +188,8 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// The home arrow's check after her pass that followed a failed stop: the bot's lines as her pass knows them. A line she knows still down gets one named recovery (the pass again); still down after it, the run stops at home
-    /// by name (<c>failed:buff:bot-fallback-short</c>). Null: nothing owed, the pass's end goes on.
+    /// The home arrow's check after her pass that followed a failed stop: the bot's lines as her pass knows them. A line she knows still down gets one named recovery (the pass again); still down after it, she goes on
+    /// without them, warned by name (<see cref="BotFallbackShort"/>) with the story's sentence. Null: the pass's end goes on.
     /// </summary>
     /// <param name="pass">The pass that ended: 1 the pass after the failed stop, 2 its recovery, 0 none (the flag is taken and cleared at every end of a buff station, so it never reaches a later pass).</param>
     private ScenarioStatus? BotFallbackCheckAfter(int pass)
@@ -214,6 +214,12 @@ public sealed partial class AutopilotScenario
             return again;
         }
 
-        return Stop("failed:buff:bot-fallback-short", ok: false, $"the buff bot's stop failed and her own pass, run twice, left the lines she knows down: {string.Join(", ", read.Down)}; she does not leave home without them");
+        // docs/autopilot-rules.md, "A run never ends for doing badly": she goes on without them, by name; the bot's stop is asked again at her next time home and her own pass recasts each line by its own rules.
+        _log.Warn(LogCategory, $"buff bot: her own pass after the failed stop: {BotFallbackShort}: the buff bot's stop failed and her own pass, run twice, left the lines she knows down: {string.Join(", ", read.Down)}: no stop, she goes on without them; the bot's stop is tried again at her next time home and her pass recasts them by its own rules (m6-bot-fail-own-pass)");
+        _story.Add(_clock, AutopilotPlain.GoesOnWithout(read.Down));
+        return null;
     }
+
+    /// <summary>The name of her going on with lines of the bot's she knows still down after her own pass ran twice.</summary>
+    public const string BotFallbackShort = "bot-fallback-short";
 }

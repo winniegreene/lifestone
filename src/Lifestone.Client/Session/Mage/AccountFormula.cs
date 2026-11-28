@@ -1,10 +1,11 @@
 using DatReaderWriter.Enums;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
 
 /// <summary>
-/// M6 item 1 g (closes <c>m6-account-formula-plan</c> and <c>m6-outskirts-account-formula</c>): the components a spell line burns for THIS character, pure. ACE casts a school on the foci formula when the character has the school's focus
+/// The components a spell line burns for THIS character, pure. ACE casts a school on the foci formula when the character has the school's focus
 /// (<c>Player.HasFoci</c>, Player_Spells.cs:458-488 @95ef426d: the school's infusion augmentation above 0, or the focus item in the inventory, <c>FociWCIDs</c> 451-457); otherwise it casts the account's full formula
 /// (<c>SpellFormula.GetPlayerFormula</c>, SpellFormula.cs:224, over <c>SpellTable.GetSpellFormula</c>: the base formula with its taper slots rewritten from the hash of the account name, <see cref="SpellFormulaRules.CustomizeForAccount"/>).
 /// The starter foci exist only for the schools trained at creation (War 15271 and Life 15270, docs/session.md section 64), so a school trained later from the credits (Creature and Item Enchantment, M6 item 1) has no focus and its casts
@@ -65,5 +66,90 @@ internal static class AccountFormula
         ArgumentNullException.ThrowIfNull(held);
         var focus = LevelFloor.FocusOf(school);
         return focus != 0 && held.GetValueOrDefault(focus) > 0;
+    }
+
+    /// <summary>The four schools a mage casts that have a focus item, in the order of the bits of <see cref="FociHeld"/>.</summary>
+    internal static IReadOnlyList<MagicSchool> FociSchools { get; } = [MagicSchool.CreatureEnchantment, MagicSchool.ItemEnchantment, MagicSchool.LifeMagic, MagicSchool.WarMagic];
+
+    /// <summary>The bits of <see cref="FociHeld"/> for the climber's starter foci, War and Life (<c>starterGear.json</c>, ACE's PlayerFactory.cs 225-300 @95ef426d).</summary>
+    internal static int StarterFoci { get; } = Bit(MagicSchool.LifeMagic) | Bit(MagicSchool.WarMagic);
+
+    /// <summary>
+    /// A bit for each school of <see cref="FociSchools"/> whose focus item the player holds now (<see cref="GearInventory.CountOf"/>: worn, the main pack, the side packs and beside them, where ACE lists a focus), or null while the pack's
+    /// lists are not in. Allocation-free over <paramref name="scratch"/>.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="scratch">A list the read reuses.</param>
+    internal static int? FociHeld(GameState state, List<uint> scratch)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var inventory = state.Self.Inventory;
+        if (!inventory.IsKnown || !inventory.ListsComplete)
+        {
+            return null;
+        }
+
+        var mask = 0;
+        foreach (var school in FociSchools)
+        {
+            mask |= GearInventory.CountOf(state, scratch, LevelFloor.FocusOf(school)) > 0 ? Bit(school) : 0;
+        }
+
+        return mask;
+    }
+
+    /// <summary>True when <paramref name="mask"/> (<see cref="FociHeld"/>) holds the focus of <paramref name="school"/>.</summary>
+    /// <param name="mask">The foci held.</param>
+    /// <param name="school">The spell's school.</param>
+    internal static bool MaskHolds(int mask, MagicSchool school) => (mask & Bit(school)) != 0;
+
+    /// <summary>The names of the foci <paramref name="before"/> held and <paramref name="after"/> does not (<paramref name="lost"/>), and the other way round (<paramref name="gained"/>), as <see cref="GearKit.FociName"/> gives them.</summary>
+    internal static void Changed(int before, int after, out List<string> lost, out List<string> gained)
+    {
+        (lost, gained) = ([], []);
+        foreach (var school in FociSchools)
+        {
+            var (was, now) = (MaskHolds(before, school), MaskHolds(after, school));
+            if (was != now)
+            {
+                (was ? lost : gained).Add(GearKit.FociName(LevelFloor.FocusOf(school)));
+            }
+        }
+    }
+
+    /// <summary>The starter foci (<see cref="StarterFoci"/>) that <paramref name="held"/> (<see cref="FociHeld"/>) lacks, each by the focus item's name and its school in words, for the player's line.</summary>
+    /// <param name="held">The foci held.</param>
+    internal static List<(string Focus, string School)> StarterFociLost(int held)
+    {
+        var lost = new List<(string Focus, string School)>();
+        foreach (var school in FociSchools)
+        {
+            if (MaskHolds(StarterFoci, school) && !MaskHolds(held, school))
+            {
+                var wcid = LevelFloor.FocusOf(school);
+                lost.Add((Grounds.ScrivenerCatalog.Default.Foci.FirstOrDefault(f => f.Wcid == wcid)?.Name ?? "focus", school switch
+                {
+                    MagicSchool.LifeMagic => "Life Magic",
+                    MagicSchool.WarMagic => "War Magic",
+                    _ => school.ToString(),
+                }));
+            }
+        }
+
+        return lost;
+    }
+
+    /// <summary>The bit of <paramref name="school"/> in <see cref="FociHeld"/>'s mask; 0 for a school with no focus item.</summary>
+    internal static int Bit(MagicSchool school)
+    {
+        for (var i = 0; i < FociSchools.Count; i++)
+        {
+            if (FociSchools[i] == school)
+            {
+                return 1 << i;
+            }
+        }
+
+        return 0;
     }
 }

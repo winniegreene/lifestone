@@ -9,7 +9,7 @@ namespace Lifestone.Client.RetailUi.LifestonePanels;
 /// <param name="Why">Why.</param>
 /// <param name="Next">What comes next.</param>
 /// <param name="Goal">Her goals.</param>
-/// <param name="Character">Her level, experience, pack and purse.</param>
+/// <param name="Character">Her level, experience, pack, purse and Prismatic Tapers.</param>
 /// <param name="Story">The story's lines, newest first.</param>
 /// <param name="NowHeading">The first section's heading, with how long she has been at the current move (hh:mm:ss) when its start is known.</param>
 public sealed record AutopilotHudView(string Title, string Now, string Why, string Next, string Goal, string Character, IReadOnlyList<string> Story, string NowHeading = AutopilotHudModel.NowHeading);
@@ -31,7 +31,7 @@ public static class AutopilotHudModel
         if (input.TargetName is { } name)
         {
             now += "\n" + (input.TargetHealth is { } health
-                ? string.Create(CultureInfo.InvariantCulture, $"Fighting {Article(name)} ({health * 100:0}% health).")
+                ? string.Create(CultureInfo.InvariantCulture, $"Fighting {Article(name)} ({health * 100:0}%).")
                 : $"Fighting {Article(name)}.");
         }
 
@@ -63,7 +63,7 @@ public static class AutopilotHudModel
             goal.Add("Keep hunting.");
         }
 
-        var her = new List<string>(3);
+        var her = new List<string>(4);
         if (input.Level > 0)
         {
             her.Add(input.XpToNext is { } xp
@@ -73,6 +73,10 @@ public static class AutopilotHudModel
 
         her.Add(string.Create(CultureInfo.InvariantCulture, $"{input.PackFree} free pack slots."));
         her.Add(string.Create(CultureInfo.InvariantCulture, $"{input.Pyreals:N0} pyreals."));
+        if (input.Tapers is { } tapers)
+        {
+            her.Add(string.Create(CultureInfo.InvariantCulture, $"{tapers.Held:N0} {tapers.Name}."));
+        }
 
         var story = new string[input.Story.Count];
         for (var i = 0; i < story.Length; i++)

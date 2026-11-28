@@ -28,6 +28,12 @@ public enum BankedKind
     /// (<see cref="KeepAsideRule.DefenceSkillNeeded"/>; live, sprint 15: 23 such pieces rode in her review pack, 12,427 burden). Given back only when asked (<c>giveback n</c>).
     /// </summary>
     Keeper,
+
+    /// <summary>
+    /// A piece of cantrip armour she keeps and does not wear while she wears a robe (<see cref="Quartermaster.ArmourSetRule"/>): saved for a full set, so she does not carry it. Given back when a set the wardrobe wants names it
+    /// (<see cref="BankBook.AskBacks"/>).
+    /// </summary>
+    Armour,
 }
 
 /// <summary>
@@ -200,6 +206,8 @@ public sealed class BankBook
         var casters = new List<(uint Guid, string Name, bool Wielded, bool Usable, bool Great, uint Element, string? HeldBack)>();
         var pins = Quartermaster.Wardrobe.For(state);
         var keeps = Quartermaster.OrderKeeps.For(state);
+        var set = Quartermaster.ArmourSetMemory.For(state).Plan;
+        var robe = Quartermaster.ArmourSetRule.Robe(SelfEquipJudge.Worn(state)) is not null;
         void Kept(uint guid, string name, string why) => log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"bank: '{name}' 0x{guid:X8} is {why}: not banked"));
         foreach (var g in guids)
         {
@@ -221,8 +229,32 @@ public sealed class BankBook
                 continue;
             }
 
-            if (wielded || !great)
+            if (wielded)
             {
+                continue;
+            }
+
+            if (set.Holds(g))
+            {
+                log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"bank: '{o.Name}' 0x{g:X8} is a piece of the armour set she is putting on: not banked"));
+                continue;
+            }
+
+            if (!great)
+            {
+                // docs/autopilot-rules.md, "Gear and supplies": while she wears a robe, the cantrip armour she keeps waits for a full set in the bank, not in her pack
+                var piece = SelfEquipJudge.CandidateOf(state, o);
+                if (robe && a is not null && KeepAsideRule.DefenceSkillNeeded(a) is null && Quartermaster.ArmourStore.IsCantripArmour(piece, spellName))
+                {
+                    if (heldBack is not null)
+                    {
+                        Kept(g, o.Name, heldBack);
+                        continue;
+                    }
+
+                    pieces.Add((new BankDeposit(g, BankedKind.Armour, string.Create(CultureInfo.InvariantCulture, $"cantrip armour she keeps for a full set while she wears a robe; burden {piece.Burden}")), piece.Burden));
+                }
+
                 continue;
             }
 
@@ -272,9 +304,23 @@ public sealed class BankBook
         return deposits;
     }
 
-    /// <summary>The banked pieces to ask back now, with why (see the class).</summary>
+    /// <summary>The banked pieces to ask back now, with why (see the class): and every piece of an armour set the wardrobe wants that the bot holds.</summary>
     /// <param name="state">The read model.</param>
     public List<(BankedPiece Piece, string Why)> AskBacks(GameState state)
+    {
+        var back = AskBacksBefore(state);
+        foreach (var p in Quartermaster.ArmourSetMemory.For(state).Plan.At(Quartermaster.ArmourPlace.Koji))
+        {
+            if (Find(p.BankNumber) is { } piece && back.All(b => b.Piece.Number != piece.Number))
+            {
+                back.Add((piece, "a piece of the full armour set she puts on in place of her robe"));
+            }
+        }
+
+        return back;
+    }
+
+    private List<(BankedPiece Piece, string Why)> AskBacksBefore(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
         var skills = new QualitiesSkills(state.Self.Qualities);

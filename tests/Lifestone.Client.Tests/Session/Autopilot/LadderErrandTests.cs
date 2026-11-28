@@ -28,8 +28,9 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
 
     private static uint Holtburg => Burrow.Home.LifestoneCell;
 
-    internal static Quest Errand(int from = 10, int before = 30, bool once = true, int? timer = null, string key = Key, uint? firstCell = null) => new()
+    internal static Quest Errand(int from = 10, int before = 30, bool once = true, int? timer = null, string key = Key, uint? firstCell = null, QuestLevel? range = null) => new()
     {
+        Level = range,
         Key = key,
         Name = "A test errand",
         Giver = null,
@@ -44,23 +45,40 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
     private static TrophyQuestInput Input(int level = 10, QuestTimers? timers = null, uint? cell = null, params Quest[] quests) =>
         new(null, quests.Length == 0 ? [Errand()] : quests, timers ?? new QuestTimers("Winnie"), Now, _ => 0, level, false, cell ?? Holtburg, GroundCatalog.All, TravelRoutes.Default);
 
-    private static LadderErrandCall One(TrophyQuestInput input, IReadOnlyDictionary<string, string>? failed = null) => Assert.Single(AutopilotQuestRule.LadderCalls(input, failed ?? NoFailures));
+    private static LadderErrandCall One(TrophyQuestInput input, IReadOnlyDictionary<string, string>? failed = null, bool beforeOut = false) => Assert.Single(AutopilotQuestRule.LadderCalls(input, failed ?? NoFailures, beforeOut: beforeOut));
 
     // ------------------------------------------------------------------------------------------------ the rule
 
+    /// <summary>
+    /// The band (from 10 before 30) at her level; with <paramref name="beforeOut"/>, at home before the walk out, where a band that opens at her next level runs now when the quest's own range admits her (the owner, 2026-11-25;
+    /// <see cref="AutopilotQuestRule.EarlyTag"/>). <paramref name="rangeMin"/> 0 is a quest with no range of its own; any other is the range from it to 40.
+    /// </summary>
     [Theory]
-    [InlineData(9, false, "level-out-of-band")] // one under
-    [InlineData(10, true, null)] // the first in
-    [InlineData(29, true, null)] // the last in
-    [InlineData(30, false, "level-out-of-band")] // one over
-    public void The_band_runs_from_from_level_up_to_below_before_level(int level, bool runs, string? refusal)
+    [InlineData(9, false, 0, false, "level-out-of-band", null)] // one under
+    [InlineData(10, false, 0, true, null, null)] // the first in
+    [InlineData(29, false, 0, true, null, null)] // the last in
+    [InlineData(30, false, 0, false, "level-out-of-band", null)] // one over
+    [InlineData(9, true, 1, true, null, "is one under the ladder band from 10 before 30 once, and the quest's own range 1-40 admits her")] // try 5: Nen Ai's at 10, band from 11, range 1-20
+    [InlineData(9, false, 1, false, "level-out-of-band", null)] // the same, but not at home before a walk out: the band holds
+    [InlineData(9, true, 10, false, "level-out-of-band", "the quest's own range 10-40 does not admit level 9")]
+    [InlineData(9, true, 0, false, "level-out-of-band", "the quest names no level range of its own")]
+    [InlineData(8, true, 1, false, "level-out-of-band", null)] // two under: only the next level's band is taken early
+    [InlineData(30, true, 1, false, "level-out-of-band", null)] // a band passed is never taken
+    public void The_band_runs_from_from_level_up_to_below_before_level(int level, bool beforeOut, int rangeMin, bool runs, string? refusal, string? why)
     {
-        var call = One(Input(level));
+        var call = One(Input(level, quests: Errand(range: rangeMin == 0 ? null : new QuestLevel(rangeMin, 40))), beforeOut: beforeOut);
 
         Assert.Equal((runs, refusal), (call.Runs, call.Refusal));
         Assert.Equal(runs ? JourneyPlans.FromHome : null, call.From);
         Assert.Equal(level == 30, call.Missed); // only a band passed is missed, never one not reached yet
+        Assert.Equal(runs && level == 9, call.Early);
         Assert.StartsWith($"autopilot quest: key={Key} due=yes errand=ladder from={(runs ? "home" : "none")} why=", call.Line, StringComparison.Ordinal);
+        if (why is not null)
+        {
+            Assert.Contains(why, call.Why, StringComparison.Ordinal);
+            Assert.EndsWith(runs ? $"(D118)" : $"({AutopilotQuestRule.EarlyTag})", call.Why, StringComparison.Ordinal);
+            Assert.Contains($"level {level}", call.Why, StringComparison.Ordinal); // her level, the band and the quest's range, each by its number
+        }
     }
 
     [Fact]
@@ -311,7 +329,7 @@ public sealed partial class LadderErrandTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData("give:no-answer: the golem said nothing")]
-    [InlineData("logistics: stop: the words a recall cannot change")] // Unrecoverable's text: a failed trophy would stop the run on it
+    [InlineData("logistics: stop: a carried line under its stop line")] // a logistics stop's text: an errand is set aside for it as for any failure
     public void A_failed_errand_is_named_set_aside_and_the_climb_goes_on(string failure)
     {
         var (w, autopilot, _) = Climber(Errand(), (spec, _) => new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => Fields(spec, done: false, "give:no-answer")) { Failure = failure });

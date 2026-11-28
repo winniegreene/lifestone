@@ -2,6 +2,7 @@ using Lifestone.Client.RetailUi.LifestonePanels;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
@@ -33,6 +34,11 @@ public sealed partial class AutopilotHostTests
         output.WriteLine(string.Join(Environment.NewLine, view.Now, view.Why, view.Next, view.Goal, view.Character));
         Assert.True(view.Next.Contains("Stops at level 80.", StringComparison.Ordinal), view.Next);
         Assert.True(view.Goal.StartsWith("Reach level 80", StringComparison.Ordinal), view.Goal);
+        var tapers = Assert.IsType<SupplyCount>(input.Tapers); // the den's stock has a Prismatic Taper line: its count is in her character and its line leads "up next"
+        Assert.Equal("Prismatic Tapers", tapers.Name);
+        Assert.EndsWith($"\n{tapers.Held:N0} Prismatic Tapers.", view.Character, StringComparison.Ordinal);
+        var taperLine = GroundCatalog.Get(Den).Supplies.Stock.First(l => l.Wcid == FociComponents.PrismaticTaperWcid);
+        Assert.StartsWith($"Back to town when Prismatic Tapers drop under {taperLine.TripUnder:N0} ({tapers.Held:N0} left).", view.Next, StringComparison.Ordinal);
         foreach (var text in new[] { view.Title, view.Now, view.Why, view.Next, view.Goal, view.Character }.Concat(view.Story).Concat(story))
         {
             Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");

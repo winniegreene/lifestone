@@ -116,7 +116,7 @@ public sealed partial class FightScenario
         var pick = picker.Decide(in _snap, clock);
         if (pick.Kind == FightMoveKind.Debuff)
         {
-            if (TryBeginOpener(session, clock, guid))
+            if (TryBeginOpener(session, clock, guid, LineOf(pick.Debuff)))
             {
                 picker.Count(_openerSpell); // the level F8's rule casts (the plan cap's, the pack's)
                 return true;
@@ -137,7 +137,7 @@ public sealed partial class FightScenario
                 picker.Count(pick.Spell);
                 return true;
 
-            case FightMoveKind.Debuff when TryBeginOpener(session, clock, guid):
+            case FightMoveKind.Debuff when TryBeginOpener(session, clock, guid, LineOf(pick.Debuff)):
                 picker.Count(_openerSpell); // the level F8's rule casts (the plan cap's, the pack's)
                 return true;
 
@@ -265,6 +265,7 @@ public sealed partial class FightScenario
 
         // The bolt and F9's best war option.
         (s.BoltName, s.BoltMeanDamage, s.BoltCastSeconds, s.BoltBaseMana, s.BoltPower, s.BoltLevel) = (string.Empty, 0, 0, 0, 0, _level + 1);
+        s.BoltElement = BoltElement.Unknown;
         (s.WarName, s.WarSeconds, s.WarBoltSeconds, s.WarMana, s.WarLevel) = (null, 0, 0, 0, 0);
         WarBuildOptions(q, book, war, session.State, clock);
         _ringPredicted = 0;
@@ -279,7 +280,7 @@ public sealed partial class FightScenario
                 FightPicker.FillBolt(ref s, FallbackWarPicker, hand.Id, hand.Name, hand.BaseMana, hand.Power, war, distance);
             }
 
-            s.DebuffCastSeconds = DebuffCastSeconds(FallbackWarPicker.Settings);
+            s.DebuffCastSeconds = DebuffCastSeconds(session, FallbackWarPicker.Settings);
             SeedHealRate(in s);
             return true;
         }
@@ -289,10 +290,11 @@ public sealed partial class FightScenario
         var settings = picks.Picker.Settings;
         var bolt = picks.Options[0];
         s.BoltName = bolt.Name;
+        s.BoltElement = BoltElement.OfBolt(bolt.Row.Id); // the vulnerability scored is this element's
         s.BoltMeanDamage = picks.Picker.MeanHit(bolt, war);
-        s.BoltCastSeconds = bolt.EffectSeconds + settings.CastOverheadSeconds + (bolt.Row.SpeedMetresPerSecond > 0 ? distance / bolt.Row.SpeedMetresPerSecond : 0);
+        s.BoltCastSeconds = CastSeconds(session, bolt.Row.Id, bolt.EffectSeconds + settings.CastOverheadSeconds) + (bolt.Row.SpeedMetresPerSecond > 0 ? distance / bolt.Row.SpeedMetresPerSecond : 0);
         (s.BoltBaseMana, s.BoltPower, s.BoltLevel) = (bolt.BaseMana, bolt.Power, bolt.Row.Level);
-        s.DebuffCastSeconds = DebuffCastSeconds(settings); // M6 1 f (f10-debuff-gesture closed): the measured seconds of the opener's casts, the bolt's gesture until one is measured
+        s.DebuffCastSeconds = DebuffCastSeconds(session, settings); // M6 1 f (f10-debuff-gesture closed): the measured seconds of the opener's casts, the bolt's gesture until one is measured
         SeedHealRate(in s);
         if (picks.Options.Count > 1)
         {
@@ -376,10 +378,10 @@ public sealed partial class FightScenario
         return 0;
     }
 
-    /// <summary>M6 1 f: a bit per debuff kind whose spell at the cap level the spellbook holds, with its school trained (Life Magic is, or the snapshot was not filled); none read in the arena (no book).</summary>
+    /// <summary>M6 1 f: a bit per debuff kind whose spell at the cap level or under the spellbook holds, with its school trained (Life Magic is, or the snapshot was not filled), and the highest such level; none read in the arena (no book).</summary>
     private void FillDebuffBook(ref FightSnapshot s, Spellbook? book, bool creatureTrained)
     {
-        s.KnownDebuffs = 0;
+        (s.KnownDebuffs, s.KnownDebuffLevels) = (0, 0);
         s.BookRead = book is not null;
         if (book is null)
         {
@@ -390,9 +392,13 @@ public sealed partial class FightScenario
         var level = Math.Min(s.DebuffLevel, 7);
         foreach (var kind in DebuffKinds)
         {
-            if (rows.Find(kind, level) is { } spell && book.Knows(spell.Id) && (spell.School == DebuffSchool.LifeMagic || creatureTrained))
+            for (var at = level; at >= 1; at--)
             {
-                s.KnownDebuffs |= FightPicker.Bit(kind);
+                if (rows.Find(kind, at) is { } spell && book.Knows(spell.Id) && (spell.School == DebuffSchool.LifeMagic || creatureTrained))
+                {
+                    FightPicker.MarkKnown(ref s, kind, at);
+                    break;
+                }
             }
         }
     }
@@ -400,10 +406,36 @@ public sealed partial class FightScenario
     private static readonly DebuffKind[] DebuffKinds = Enum.GetValues<DebuffKind>();
 
     /// <summary>
+    /// A spell's cast seconds for the picker: its measured cast cycle once <see cref="CastCycleMeter.MinCasts"/> are measured (the time from its send to her next send, docs/session.md section 56, "The cast cycle"), else
+    /// <paramref name="estimate"/>, the spell data's gesture and the overhead.
+    /// </summary>
+    private double CastSeconds(IGameSessionView session, uint spell, double estimate)
+    {
+        if (!CastCycleMeter.For(session.State).TryMean(spell, out var cycle, out var count))
+        {
+            return estimate;
+        }
+
+        if (_cycleNoted.Add(spell))
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"pick: {(_spells.TryGetValue(spell, out var info) ? info.Name : spell.ToString(CultureInfo.InvariantCulture))}'s cast seconds are its measured cast cycle {cycle:0.00} s over {count} cast(s), not the estimate {estimate:0.00} s"));
+        }
+
+        return cycle;
+    }
+
+    private readonly HashSet<uint> _cycleNoted = []; // the spells whose measured cycle this fight has named
+
+    /// <summary>
     /// M6 1 f (<c>f10-debuff-gesture</c> closed): a debuff's cast seconds are the measured mean of the opener's casts at another (<see cref="DebuffCastKey"/>); until one is measured, the bolt's gesture and overhead (the seed, named once).
     /// </summary>
-    private double DebuffCastSeconds(WarPickSettings settings)
+    private double DebuffCastSeconds(IGameSessionView session, WarPickSettings settings)
     {
+        if (_openerSpellId != 0 && CastCycleMeter.For(session.State).TryMean(_openerSpellId, out _, out _))
+        {
+            return CastSeconds(session, _openerSpellId, double.NaN); // the debuff's own measured cast cycle, as the bolt's
+        }
+
         var measured = _heals.Seconds(DebuffCastKey, double.NaN);
         if (!double.IsNaN(measured))
         {
@@ -420,25 +452,54 @@ public sealed partial class FightScenario
         return seed;
     }
 
-    /// <summary>The debuff kinds the target's profile entry allows: its <c>opener</c> line (the hint and the default; F8).</summary>
+    /// <summary>
+    /// The debuff kinds the fight may cast on a target: every kind whose line the opener's cast holds (<see cref="CastableDebuffs"/>), on every creature, and the profile's <c>opener</c> line besides. No ground forbids a debuff: the
+    /// picker's score decides (docs/autopilot-rules.md, "Debuffs by their score").
+    /// </summary>
     private uint AllowedDebuffsOf(uint wcid)
     {
-        if (_options.OpenerTries <= 0 || _options.ArenaHere || _ground.OpenerOf(wcid) is not { } line)
+        if (_options.OpenerTries <= 0 || _options.ArenaHere)
         {
             return 0;
         }
 
-        var spells = FightDebuffs.Spells;
-        for (var i = 0; i < spells.Count; i++)
+        var allowed = CastableDebuffs;
+        if (_ground.OpenerOf(wcid) is { } line)
         {
-            if (spells[i].Name.StartsWith(line, StringComparison.Ordinal))
+            var spells = FightDebuffs.Spells;
+            for (var i = 0; i < spells.Count; i++)
             {
-                return FightPicker.Bit(spells[i].Kind);
+                if (spells[i].Name.StartsWith(line, StringComparison.Ordinal))
+                {
+                    allowed |= MaskOf([spells[i].Kind]);
+                    break;
+                }
             }
         }
 
-        return 0;
+        return allowed;
     }
+
+    /// <summary>
+    /// Each debuff kind's line, the line the opener's cast casts: the <see cref="ArenaProfile.Extras"/> line that holds one of its rows (Fire Vulnerability Other), else, for an element vulnerability, its level VI row's line
+    /// (<see cref="VulnerabilityLine"/>); a kind with none has no cast here. Read by the kind, since a level VII has a name of its own (Inferno's Gift).
+    /// </summary>
+    private static readonly Dictionary<DebuffKind, string> DebuffLines = FightDebuffs.Spells
+        .Where(s => s.Kind is not (DebuffKind.DrainHealthOther or DebuffKind.DrainStaminaOther))
+        .Select(s => (s.Kind, Line: ArenaProfile.Extras.FirstOrDefault(l => l.Spells.Any(x => x.Id == s.Id))?.Name
+            ?? (FightDebuffs.ElementOf(s.Kind) is not null && s.Level == 6 && s.Name.EndsWith(" VI", StringComparison.Ordinal) ? s.Name[..^3] : null)))
+        .Where(x => x.Line is not null)
+        .GroupBy(x => x.Kind)
+        .ToDictionary(g => g.Key, g => g.First().Line!);
+
+    /// <summary>The debuff kinds the opener's cast can cast (<see cref="DebuffLines"/>).</summary>
+    internal static uint CastableDebuffs { get; } = MaskOf(DebuffLines.Keys);
+
+    /// <summary>The picker's bits of <paramref name="kinds"/>.</summary>
+    private static uint MaskOf(IEnumerable<DebuffKind> kinds) => kinds.Aggregate(0u, (bits, kind) => bits | FightPicker.Bit(kind));
+
+    /// <summary>The line of <paramref name="kind"/> the opener's cast casts, or null when it has none.</summary>
+    internal static string? LineOf(DebuffKind kind) => DebuffLines.TryGetValue(kind, out var line) ? line : null;
 
     /// <summary>
     /// Which Drain Health Other levels (VI 1242, VII 2328) are offered now: known, paid for, the mana over the floor and the target in range; M6 14 drain resistance: none on a target whose kind lets no drain through

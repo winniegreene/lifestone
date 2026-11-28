@@ -28,6 +28,7 @@ public readonly record struct StoryEntry(double At, string Text);
 /// <param name="Story">The run's story, newest first.</param>
 /// <param name="Now">The session clock the story's times are read against.</param>
 /// <param name="PlainSince">The session clock when what she is doing last changed, or null when not known.</param>
+/// <param name="Tapers">Her Prismatic Tapers as the supply line's read counts them, or null when her stock has no taper line or the counts are not read.</param>
 public sealed record AutopilotHudInput(
     AutopilotMode Mode,
     PlainNow Plain,
@@ -42,7 +43,13 @@ public sealed record AutopilotHudInput(
     long Pyreals,
     IReadOnlyList<StoryEntry> Story,
     double Now,
-    double? PlainSince = null);
+    double? PlainSince = null,
+    SupplyCount? Tapers = null);
+
+/// <summary>A supply she holds, by its stock line's name.</summary>
+/// <param name="Name">The name as the count reads it: singular for one, plural otherwise.</param>
+/// <param name="Held">The count held.</param>
+public readonly record struct SupplyCount(string Name, int Held);
 
 /// <summary>What the autopilot HUD reads: the dial's mode, a story version that moves with each new line, the input of a refresh, and a change notice.</summary>
 public interface IAutopilotHudFeed

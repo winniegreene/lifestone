@@ -65,7 +65,7 @@ public sealed class PassAtRestTests(ITestOutputHelper output)
             }, static () => string.Empty)
             : null;
         Creature(w, 22); // past the fight's reach, inside the quiet distance: stretch 12's Mite Scion
-        var run = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, Minutes = 30 });
+        var run = w.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, Minutes = 30 });
 
         w.Run(run, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => AnswerWieldsAndModes(w));
 
@@ -85,7 +85,7 @@ public sealed class PassAtRestTests(ITestOutputHelper output)
         // before (the report alone): nothing within 24 m: the pass ran where she stood
         var before = Outskirts(output);
         Creature(before, 40);
-        before.Run(before.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, Minutes = 30 }), _ => before.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => AnswerWieldsAndModes(before));
+        before.Run(before.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, Minutes = 30 }), _ => before.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => AnswerWieldsAndModes(before));
         Assert.Contains(before.Lines, l => l.Contains("ladder: pass: place: ", StringComparison.Ordinal) && l.EndsWith(": here", StringComparison.Ordinal));
         Assert.DoesNotContain(before.Factory.Made, m => m.Kind == StationKinds.RungChange);
 
@@ -105,7 +105,7 @@ public sealed class PassAtRestTests(ITestOutputHelper output)
             : null;
         Creature(w, 40);
         w.Trip.View.Live = new Lifestone.Client.Tests.Session.Contracts.ScriptedBodies().StandEast(Scion, w.Trip.View.State.Self.Position!.Value, 22).Over(w.Trip.View.Clock);
-        w.Run(w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, Minutes = 30 }), _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => AnswerWieldsAndModes(w));
+        w.Run(w.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, Minutes = 30 }), _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => AnswerWieldsAndModes(w));
 
         Assert.Equal(1, walked);
         var place = w.Lines.First(l => l.Contains("ladder: pass: place: ", StringComparison.Ordinal));
@@ -117,7 +117,7 @@ public sealed class PassAtRestTests(ITestOutputHelper output)
     public void Over_the_scripted_ACE_a_full_pass_with_nothing_near_runs_where_she_stands()
     {
         var w = Outskirts(output);
-        var run = w.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, Minutes = 30 });
+        var run = w.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, Minutes = 30 });
 
         w.Run(run, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => AnswerWieldsAndModes(w));
 

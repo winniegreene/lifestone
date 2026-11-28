@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Xunit.Abstractions;
@@ -146,6 +147,36 @@ public sealed class AutopilotStopRecallTests(ITestOutputHelper output)
         Assert.DoesNotContain(w.Lines, l => l.Contains("the mage is not home", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Try 5 (<c>cache/m6/sprint/run-fresh/one-window.log</c>, 2026-11-26 09:54:44 to 09:55:04 UTC): a person's @lifestone moved her home in the middle of the way home before the stop; the leg failed and the stop said she was not
+    /// home while she stood in Holtburg. A failed attempt that leaves her at home ends the stop at home.
+    /// </summary>
+    [Fact]
+    public void A_failed_attempt_that_leaves_her_at_home_stops_at_home_and_says_so()
+    {
+        var w = new ApWorld(Den, output, atHome: false);
+        w.Factory.FailWith = spec =>
+        {
+            if (spec.Kind != StationKinds.RecallHome)
+            {
+                return null;
+            }
+
+            w.Trip.Vendor.StandAt(w.Ground.Home.LifestoneCell, w.Ground.Home.LifestonePoint); // moved home by the person, not by the station
+            return "scripted: hop:exit:moved-elsewhere";
+        };
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, a => a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight { Kills: >= 1 });
+        autopilot.RequestStop("test");
+
+        Assert.Equal(ScenarioStatus.Succeeded, w.Run(autopilot));
+        Assert.Equal("request:test", autopilot.StopName);
+        Assert.Equal(1, Kinds(w).Count(k => k == "recall-home")); // no second try: she is home
+        Assert.True(Home(w));
+        Assert.Contains(w.Lines, l => l.Contains("but she stands at home: the stop goes on from there", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("the mage is not home", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void M5_7_G2_a_retry_that_lands_after_the_two_tries_failed_stops_at_home_and_logs_nothing_off_in_the_ground()
     {
@@ -182,12 +213,12 @@ public sealed class AutopilotStopRecallTests(ITestOutputHelper output)
     [Fact]
     public void A_failure_that_leaves_the_session_usable_recalls_home_before_it_stops_and_a_dropped_session_does_not()
     {
-        // a failure on the ground (the counters' stop in a trip is the same shape): the stop is the failure's, the recall comes first
+        // a failure on the ground (the third death in a trip): the stop is the failure's, the recall comes first
         var w = new ApWorld(Den, output, atHome: false);
-        w.Factory.FailWith = spec => spec.Kind == StationKinds.Logistics ? "logistics: stop: a line is under its stop line" : null;
+        w.Factory.FailWith = spec => spec.Kind == StationKinds.Logistics ? DeathHandler.ThirdDeathStop + ": scripted" : null;
         var autopilot = w.Autopilot(new AutopilotOptions { TripAfterKills = 1 });
         Assert.Equal(ScenarioStatus.Failed, w.Run(autopilot));
-        Assert.StartsWith("failed:trip:logistics:", autopilot.StopName, StringComparison.Ordinal);
+        Assert.StartsWith("failed:trip:" + DeathHandler.ThirdDeathStop, autopilot.StopName, StringComparison.Ordinal);
         Assert.False(autopilot.Ok);
         Assert.Equal("recall-home", Kinds(w)[^1]);
         Assert.True(Home(w));

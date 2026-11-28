@@ -8,7 +8,8 @@ namespace Lifestone.Client.Tests.Repository;
 /// could be dodged by a <c>using static</c> or an alias, in the built assemblies' metadata (<see cref="BuiltAssemblies"/>):
 /// <list type="bullet">
 /// <item>only Lifestone.Game uses Godot;</item>
-/// <item>only Lifestone.Net uses sockets, and nothing in src/ uses HTTP or the engine's networking;</item>
+/// <item>only Lifestone.Net and the MCP server's gear page (src/Lifestone.Mcp/Web, docs/gear-page.md) use sockets, and nothing in
+/// src/ uses an HTTP client or the engine's networking;</item>
 /// <item>Lifestone.Client does no file or process I/O (hosts supply bytes and streams);</item>
 /// <item>Lifestone.Net and the Client's session layer read no wall clock and never sleep (System.TimeProvider instead);</item>
 /// <item>only DatSet touches DatReaderWriter's DatCollection, which always opens client_highres.dat (an error when it is
@@ -20,6 +21,7 @@ public sealed partial class ArchitectureTests
 {
     private const string GameFolder = "src/Lifestone.Game/";
     private const string NetFolder = "src/Lifestone.Net/";
+    private const string McpWebFolder = "src/Lifestone.Mcp/Web/";
     private const string ClientFolder = "src/Lifestone.Client/";
     private const string ClientSessionFolder = "src/Lifestone.Client/Session/";
     private const string DatSetFile = "src/Lifestone.Data/Dat/DatSet.cs";
@@ -150,6 +152,9 @@ public sealed partial class ArchitectureTests
         Assert.Contains(DatSetFile, CheckoutFiles.All);
         Assert.Contains(Built, a => a.Name == "Lifestone.Client");
         Assert.Contains(Built, a => a.Name == "Lifestone.Data");
+        Assert.True(
+            !CheckoutFiles.All.Contains(BuiltAssemblies.McpProject) || Built.Any(a => a.Name == "Lifestone.Mcp"),
+            $"{BuiltAssemblies.McpProject} exists but Lifestone.Mcp.dll is not next to the tests, so its metadata checks would be skipped");
         if (CheckoutFiles.All.Contains(BuiltAssemblies.NetProject))
         {
             Assert.True(
@@ -171,14 +176,19 @@ public sealed partial class ArchitectureTests
     }
 
     [Fact]
-    public void Only_Lifestone_Net_uses_sockets()
+    public void Only_Lifestone_Net_and_the_gear_page_use_sockets()
     {
+        // The gear page's listener binds 127.0.0.1 only (LoopbackOnlyTests); the rest of Lifestone.Mcp names no socket type.
         var sources = CheckoutFiles.CSharpUnder("src/").Concat(ClientSources()).Distinct(StringComparer.Ordinal)
-            .Where(p => !p.StartsWith(NetFolder, StringComparison.Ordinal));
-        AssertNone(Offences(sources, SocketUse(), CheckoutFiles.ReadCSharpCode), "sockets outside src/Lifestone.Net");
-        var references = Built.Where(a => a.Name != "Lifestone.Net")
+            .Where(p => !p.StartsWith(NetFolder, StringComparison.Ordinal) && !p.StartsWith(McpWebFolder, StringComparison.Ordinal));
+        AssertNone(Offences(sources, SocketUse(), CheckoutFiles.ReadCSharpCode), "sockets outside src/Lifestone.Net and src/Lifestone.Mcp/Web");
+        var references = Built.Where(a => a.Name is not ("Lifestone.Net" or "Lifestone.Mcp"))
             .SelectMany(a => a.AssemblyReferences.Where(r => r == "System.Net.Sockets").Select(r => $"{a.Name} references {r}")).ToList();
-        AssertNone(references, "the sockets assembly referenced outside Lifestone.Net");
+        AssertNone(references, "the sockets assembly referenced outside Lifestone.Net and Lifestone.Mcp");
+        var mcpSockets = Built.Single(a => a.Name == "Lifestone.Mcp").MemberUses
+            .Where(u => u.Type.StartsWith("System.Net.Sockets.", StringComparison.Ordinal) && !u.Caller.StartsWith("Lifestone.Mcp.Web.", StringComparison.Ordinal))
+            .Select(u => $"{u.Caller} uses {u.Type}.{u.Member}").Distinct(StringComparer.Ordinal).ToList();
+        AssertNone(mcpSockets, "socket types used in Lifestone.Mcp outside its Web namespace");
     }
 
     [Fact]

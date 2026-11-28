@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.RetailUi.Flow;
 using Lifestone.Client.RetailUi.Input;
@@ -8,6 +9,7 @@ using Lifestone.Client.RetailUi.Text;
 using Lifestone.Client.RetailUi.Toolbar;
 using Lifestone.Client.RetailUi.Widgets;
 using Lifestone.Client.Session.Actions;
+using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.StandIn;
 using Lifestone.Client.Tests.RetailUi.Screens;
@@ -1070,5 +1072,81 @@ public sealed class GameExaminePanelTests(DatSetFixture fixture) : IClassFixture
         }
 
         Assert.Equal(9, found.Count);
+    }
+
+    /// <summary>
+    /// The steer desk's <c>examine</c> sheet writes what this window writes: for each stated appraisal, after the window filled from it, the sheet's lines are the window's lines in order, each in the colour the item text drew
+    /// it in (a raised and a lowered line included), and the window's size, background and title are the layout's and the panel's. An item with no appraisal yet answers <c>appraised:false</c> and no lines.
+    /// </summary>
+    [RequiresLocalDatsFact]
+    public void The_examine_sheet_gives_the_windows_own_lines_in_the_colours_it_draws_them_for_each_stated_appraisal()
+    {
+        using var g = Enter();
+        var examine = g.Examine;
+        var ui = new SteerDollWindows(() => g.Screen);
+        JsonElement Sheet(uint guid)
+        {
+            using var doc = JsonDocument.Parse(SteerPicture.Sheet(SteerPicture.ExamineSection, g.Rig.Session, null, new SteerSheetArgs(Ui: ui, Guid: guid)));
+            return doc.RootElement.Clone();
+        }
+
+        var unappraised = Sheet(Cuirass);
+        Assert.False(unappraised.GetProperty("appraised").GetBoolean());
+        Assert.Empty(unappraised.GetProperty("lines").EnumerateArray());
+        Assert.Equal("Leather Cuirass", unappraised.GetProperty("name").GetString());
+
+        var table = new (uint Guid, AceAppraisal Answer)[]
+        {
+            (Kit, KitAnswer()),
+            (Mace, MaceAnswer()),
+            (Cuirass, new AceAppraisal
+            {
+                Success = true,
+                Ints = new Dictionary<uint, int> { [AppraisalIds.ItemType] = 0x2, [AppraisalIds.Value] = 500, [AppraisalIds.ArmorLevel] = 75 },
+                Armor = [1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f],
+                ArmorBits = (0x1 | 0x2, 0x1), // the level raised, slashing lowered
+            }),
+        };
+        var text = Assert.IsAssignableFrom<UiTextElement>(g.Screen.Root!.GetChildRecursive(GameExaminePanel.ItemTextId));
+        var colours = new HashSet<string?>();
+        foreach (var (guid, answer) in table)
+        {
+            examine.Open(guid);
+            g.Answer(guid, answer);
+            g.Frames(2);
+            var sheet = Sheet(guid);
+            Assert.True(sheet.GetProperty("appraised").GetBoolean());
+            var lines = sheet.GetProperty("lines").EnumerateArray().ToList();
+            Assert.Equal(examine.Lines, lines.Select(l => l.GetProperty("text").GetString()));
+            Assert.Equal(string.Join('\n', examine.Lines), text.Text);
+            var at = 0;
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (examine.Lines[i].Length > 0)
+                {
+                    var drawn = text.Glyphs.Glyphs[at].Color.ToColor32() & 0xFFFFFF;
+                    Assert.Equal("#" + drawn.ToString("x6", System.Globalization.CultureInfo.InvariantCulture), lines[i].GetProperty("color").GetString());
+                    colours.Add(lines[i].GetProperty("color").GetString());
+                }
+
+                at += examine.Lines[i].Length + 1;
+            }
+
+            var window = sheet.GetProperty("window");
+            var box = examine.Window.Box;
+            Assert.Equal((box.X1 - box.X0, box.Y1 - box.Y0), (window.GetProperty("w").GetInt32(), window.GetProperty("h").GetInt32()));
+            // the window has no image of its own: its frame pieces, its title bar and the item page (0x1000012E, image 0x06004CC2 at (5, 30) in the dats) are what it shows
+            Assert.False(examine.Window.Image.HasImage);
+            var images = window.GetProperty("backgrounds").EnumerateArray().Select(b => (b.GetProperty("image").GetString(), b.GetProperty("x").GetInt32(), b.GetProperty("y").GetInt32(), b.GetProperty("w").GetInt32(), b.GetProperty("h").GetInt32())).ToList();
+            var page = g.Screen.Root!.GetChildRecursive(GameExaminePanel.ItemFieldId)!;
+            Assert.Contains((SteerJson.Guid(page.Image.Did), page.Box.X0, page.Box.Y0, page.Box.X1 - page.Box.X0, page.Box.Y1 - page.Box.Y0), images);
+            Assert.Equal("0x06004CC2", SteerJson.Guid(page.Image.Did));
+            Assert.Equal(images[0].Item1, window.GetProperty("background").GetString());
+            Assert.True(images.Count > 8, "the frame's eight pieces and more");
+            Assert.Equal(examine.Title, window.GetProperty("title").GetString());
+            Assert.Equal(SteerJson.Guid(examine.Icon.IconId), sheet.GetProperty("icon").GetProperty("id").GetString());
+        }
+
+        Assert.Equal(3, colours.Count); // plain, raised and lowered
     }
 }

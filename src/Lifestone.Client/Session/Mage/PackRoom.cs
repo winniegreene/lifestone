@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 
@@ -306,10 +307,53 @@ public enum PackLineKind
 /// <param name="Floor">The line's floor: the higher of its <c>trip_under</c> and <c>stop_under</c> (a town line's: its <c>trip_under</c>; a loot drink's: 0). A cut never goes under it.</param>
 /// <param name="Unit">The burden of one.</param>
 /// <param name="Drink">True for a drink she uses (<c>ResupplyRun.DrinkInUse</c>): its count over the cut keep is sold.</param>
-public sealed record PackLine(uint Wcid, string Name, PackLineKind Kind, int Held, int Keep, int Floor, int Unit, bool Drink)
+/// <param name="Least">The least a cut leaves it at, never over its top: a scarab her book burns holds its stock keep (<see cref="ScarabStock"/>), the ruled taper line its ruled keep (<see cref="TaperRuling"/>); 0 for any other ware.</param>
+public sealed record PackLine(uint Wcid, string Name, PackLineKind Kind, int Held, int Keep, int Floor, int Unit, bool Drink, int Least = 0)
 {
     /// <summary>True when the budget may cut it.</summary>
     public bool Cuttable => Kind != PackLineKind.Held && Unit > 0;
+
+    /// <summary>The least a cut leaves it at for the errand that comes next (<see cref="PackErrandHold.Least"/>); 0: none.</summary>
+    public int Errand { get; init; }
+}
+
+/// <summary>What the hunt of the errand that comes next burns of one ware (<see cref="HuntStockMemory.Stated"/>): the visit buys the ware to its line plus this, under the load line.</summary>
+/// <param name="Wcid">The ware.</param>
+/// <param name="Count">The count the hunt burns.</param>
+/// <param name="LoadLinePercent">The load line of the hunt's ground, in percent of her capacity (0: no limit of its own).</param>
+/// <param name="Quest">The errand's key.</param>
+/// <param name="Reserve">The burden kept free under the load line for what the errand's own steps gain (0: none known).</param>
+public sealed record PackErrandNeed(uint Wcid, int Count, int LoadLinePercent, string Quest, int Reserve = 0);
+
+/// <summary>What the budget did with an errand's need (<see cref="PackBudgetRule.Plan"/>).</summary>
+/// <param name="Need">The need.</param>
+/// <param name="Name">The ware's name, or null when no line the budget may cut holds it (<see cref="Unmet"/>).</param>
+/// <param name="Want">The ware's line plus the hunt's count.</param>
+/// <param name="Fits">The most of the ware that fits under the load line with every other ware at its need, the errand's own gain kept room for (<see cref="PackErrandNeed.Reserve"/>) and no room kept for the loot.</param>
+/// <param name="Least">The count the errand holds the line at: <see cref="Want"/>, or <see cref="Fits"/> when the load line caps it; never under where the line stood without the errand.</param>
+/// <param name="Without">The count the budget gave the line with no errand.</param>
+/// <param name="LoadLine">The burden at the load line the cap was read at.</param>
+/// <param name="Unmet">Why the need could not be planned, or null.</param>
+public sealed record PackErrandHold(PackErrandNeed Need, string? Name, int Want, int Fits, int Least, int Without, long LoadLine, string? Unmet = null)
+{
+    /// <summary>True when the load line holds the stock under the errand's need.</summary>
+    public bool LoadCapped => Unmet is null && Least < Want;
+
+    /// <summary>The hold in one line for the visit's log.</summary>
+    /// <param name="target">The count the visit buys the ware to.</param>
+    public string Line(int target)
+    {
+        var c = CultureInfo.InvariantCulture;
+        if (Unmet is not null)
+        {
+            return string.Create(c, $"pack budget: errand stock ({HuntStockRule.Tag}): the errand {Need.Quest} needs {Need.Count} of {Need.Wcid} over its line: {Unmet}: the keeps stand as they are");
+        }
+
+        var cap = LoadCapped
+            ? string.Create(c, $": capped by burden: the load line {LoadLine} holds {Fits}, {Want - Least} short of the need")
+            : string.Empty;
+        return string.Create(c, $"pack budget: errand stock ({HuntStockRule.Tag}): {Name} ({Need.Wcid}) for the errand {Need.Quest}: its line {Want - Need.Count} and the hunt's {Need.Count} = {Want}; {Fits} fit under the load line {LoadLine} with every other ware at its need, {Need.Reserve} burden kept for what the errand gains and no room kept for the loot; this visit buys to {target}, not {Without}{cap}");
+    }
 }
 
 /// <summary>The budget's answer for one ware it may cut.</summary>
@@ -328,6 +372,12 @@ public sealed record PackCut(PackLine Line, int Use, int Need, int Top, int Low,
     /// <summary>True when the cut changes anything.</summary>
     public bool Cuts => Target < Top;
 }
+
+/// <summary>A cut the scarab stock kept from a line (<see cref="PackLine.Least"/>).</summary>
+/// <param name="Line">The ware.</param>
+/// <param name="Cut">The target the budget would have cut it to.</param>
+/// <param name="Kept">The target it stands at.</param>
+public sealed record PackStockHold(PackLine Line, int Cut, int Kept);
 
 /// <summary>What the budget decided at a visit.</summary>
 public enum PackBudgetVerdict
@@ -371,6 +421,21 @@ public sealed record PackBudget(PackBudgetVerdict Verdict, int Capacity, int Loa
 {
     /// <summary>M6 audit: the room the loot wanted between the two visits (<see cref="PackUseMeasure.LootWanted"/>); <see cref="Room"/> is what it is given, less when the needs come first (<see cref="PackBudgetVerdict.KitFirst"/>).</summary>
     public long Wanted { get; init; }
+
+    /// <summary>The lines the scarab stock kept from a cut (<see cref="PackLine.Least"/>), each with the target the budget would have cut it to.</summary>
+    public IReadOnlyList<PackStockHold> Holds { get; init; } = [];
+
+    /// <summary>What the budget did with the need of the errand that comes next, or null when none was stated.</summary>
+    public PackErrandHold? Errand { get; init; }
+
+    /// <summary>The count this visit buys the errand's ware to, or null: no errand's need was planned.</summary>
+    public int? ErrandKeep => Errand is { Unmet: null } hold && Cuts.FirstOrDefault(x => x.Line.Wcid == hold.Need.Wcid) is { } cut ? cut.Target : null;
+
+    /// <summary>One line for each cut the scarab stock kept from a line, with its numbers.</summary>
+    public IEnumerable<string> HoldLines() =>
+        Holds.Select(h => h.Line.Wcid == GearKit.PrismaticTaperWcid
+            ? string.Create(CultureInfo.InvariantCulture, $"pack budget: {h.Line.Name} ({h.Line.Wcid}, {h.Line.Kind}) stays at {h.Kept}, not cut to {h.Cut} (held {h.Line.Held}): the taper ruling (the owner, 2026-11-27): the budget never cuts the taper keep {h.Line.Least}")
+            : string.Create(CultureInfo.InvariantCulture, $"pack budget: {h.Line.Name} ({h.Line.Wcid}, {h.Line.Kind}) stays at {h.Kept}, not cut to {h.Cut} (held {h.Line.Held}): {ScarabStock.Tag}: the budget never cuts a scarab her book burns under its stock keep {h.Line.Least}"));
 
     /// <summary>The room the plan leaves for the loot: the line less the fixed and the planned wares.</summary>
     public long RoomLeft => Line - Fixed - Planned;
@@ -522,8 +587,67 @@ public static class PackBudgetRule
     /// <param name="measure">What she used and the loot since the last visit, or null (unmeasured).</param>
     /// <param name="ditchDrinks">M6 14 (the owner, 2026-11-14): the stamina dance covers her mana: every drink's keep is 0 and those held are sold, measured or not.</param>
     /// <param name="keptPotions">The Mana Potions the way out keeps for the recall (<see cref="Vitals.ManaWayOut.KeptManaPotions"/>): exempt from the ditch, their line keeps that many (the owner's ruling of 2026-11-24).</param>
-    public static PackBudget Plan(int capacity, int loadLinePercent, long burden, long saleBurden, IReadOnlyList<PackLine> lines, PackUseMeasure? measure, bool ditchDrinks = false, int keptPotions = 0) =>
-        Ditched(ditchDrinks, keptPotions, PlanCuts(capacity, loadLinePercent, burden, saleBurden, lines, measure));
+    /// <param name="errand">What the hunt of the errand that comes next burns of one ware, or null: its line is held at its floor plus that count, as far as the load line allows (<see cref="PackErrandHold"/>).</param>
+    public static PackBudget Plan(int capacity, int loadLinePercent, long burden, long saleBurden, IReadOnlyList<PackLine> lines, PackUseMeasure? measure, bool ditchDrinks = false, int keptPotions = 0, PackErrandNeed? errand = null)
+    {
+        PackErrandHold? hold = null;
+        if (errand is not null)
+        {
+            (lines, hold) = WithErrand(capacity, loadLinePercent, burden, saleBurden, lines, measure, errand);
+        }
+
+        var budget = Ditched(ditchDrinks, keptPotions, PlanCuts(capacity, loadLinePercent, burden, saleBurden, lines, measure)) with { Errand = hold };
+        if (!lines.Any(l => l.Least > 0))
+        {
+            return budget;
+        }
+
+        // The scarab stock (ScarabStock): the same budget with no line held, so the log names each cut the stock kept from a line
+        var bare = PlanCuts(capacity, loadLinePercent, burden, saleBurden, [.. lines.Select(l => l with { Least = 0 })], measure);
+        var holds = new List<PackStockHold>();
+        foreach (var cut in budget.Cuts.Where(c => c.Line.Least > 0))
+        {
+            if (bare.Cuts.FirstOrDefault(b => b.Line.Wcid == cut.Line.Wcid) is { } free && free.Target < cut.Target)
+            {
+                holds.Add(new PackStockHold(cut.Line, free.Target, cut.Target));
+            }
+        }
+
+        return budget with { Holds = holds };
+    }
+
+    /// <summary>
+    /// The lines with the errand's ware held at its line plus the hunt's count, as far as the load line allows. The budget is planned once without the errand: where the ware stood there, and every other ware at its need
+    /// (at its keep while nothing is measured, when no keep is cut), give the most of it that fits under the load line: the lower of the visit's and the hunt's ground's, less the room the errand's own gain takes. The
+    /// errand's need comes before the loot's room, as every need does; it never takes her over the line.
+    /// </summary>
+    private static (IReadOnlyList<PackLine> Lines, PackErrandHold Hold) WithErrand(int capacity, int loadLinePercent, long burden, long saleBurden, IReadOnlyList<PackLine> lines, PackUseMeasure? measure, PackErrandNeed errand)
+    {
+        var index = -1;
+        for (var i = 0; i < lines.Count && index < 0; i++)
+        {
+            index = lines[i].Wcid == errand.Wcid ? i : -1;
+        }
+
+        if (index < 0 || !lines[index].Cuttable)
+        {
+            var unmet = index < 0 ? "no line of the visit holds the ware" : "its line is not one a visit buys (carried, sold by no home vendor, or of no known burden)";
+            return (lines, new PackErrandHold(errand, null, 0, 0, 0, 0, 0, unmet));
+        }
+
+        var l = lines[index];
+        var plain = PlanCuts(capacity, loadLinePercent, burden, saleBurden, lines, measure);
+        var cut = plain.Cuts.First(x => x.Line.Wcid == errand.Wcid);
+        var stood = measure is null ? cut.Top : cut.Low;
+        var others = (measure is null ? plain.AtTop : plain.AtLow) - ((long)stood * l.Unit);
+        var percent = Math.Min(loadLinePercent <= 0 ? 100 : loadLinePercent, errand.LoadLinePercent <= 0 ? 100 : errand.LoadLinePercent);
+        var loadLine = (long)Math.Max(0, capacity) * percent / 100;
+        var fits = (int)Math.Clamp((loadLine - plain.Fixed - others - Math.Max(0, errand.Reserve)) / l.Unit, 0, int.MaxValue / 2);
+        var want = (int)Math.Min(int.MaxValue / 2, (long)l.Floor + Math.Max(0, errand.Count));
+        var least = Math.Max(stood, Math.Min(want, fits));
+        var held = new List<PackLine>(lines) { [index] = l with { Keep = Math.Max(l.Keep, least), Errand = least } };
+        return (held, new PackErrandHold(errand, l.Name, want, fits, least, cut.Target, loadLine));
+    }
 
     /// <summary>The budget with every drink ditched when <paramref name="ditch"/> (its target 0, every one held sold), the Mana Potion's line kept at <paramref name="keptPotions"/>; else as it is.</summary>
     private static PackBudget Ditched(bool ditch, int keptPotions, PackBudget budget)
@@ -651,6 +775,6 @@ public static class PackBudgetRule
     private static int LowOf(PackLine l, int need, int top)
     {
         var low = l.Drink ? need : Math.Max(l.Held, need);
-        return Math.Min(top, Math.Max(low, Math.Min(l.Floor, top)));
+        return Math.Min(top, Math.Max(Math.Max(low, Math.Max(l.Least, l.Errand)), Math.Min(l.Floor, top)));
     }
 }

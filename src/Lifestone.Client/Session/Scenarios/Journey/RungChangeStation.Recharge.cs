@@ -68,6 +68,9 @@ public sealed partial class RungChangeStation
     /// <summary>M6 14 walk dance: the dance's stop when the line is not met in <see cref="PullRestRule.CapSeconds"/> of dancing (its fight-backs and the survival layer's holds not counted).</summary>
     public const string WalkDanceNotFull = "walk-dance:not-full";
 
+    /// <summary>The share of her maximum mana under which a walk stops for its dance (the ruling of 2026-11-26 in docs/autopilot-rules.md, "No top-off above 75%"); at or above it the walk goes on, and a heal still stops it.</summary>
+    public const int WalkDanceStartPercent = 75;
+
     /// <summary>M6 14 walk dance: the dance's stop when it does not cover her any more (her live state read again at its start).</summary>
     public const string WalkDanceCannot = "walk-dance:cannot";
 
@@ -181,9 +184,12 @@ public sealed partial class RungChangeStation
             Bars(out var mana, out var manaMax, out var stamina, out var staminaMax);
             var (manaTarget, staminaTarget) = (targets.Mana, targets.Stamina);
             var healFirst = dance is not null && !_healsAside && HealDue(out _) is { Move: not HealMove.Full } due ? due : (HealStep?)null; // the owner, 2026-11-24: she heals to full before she walks on
-            var under = mana < manaTarget || stamina < staminaTarget || healFirst is not null;
+            var startLine = Share(manaMax, WalkDanceStartPercent);
+            var under = dance is not null
+                ? mana < startLine || healFirst is not null // the walk stops for mana only under its start line, then tops off as before (docs/autopilot-rules.md, "No top-off above 75%")
+                : mana < manaTarget || stamina < staminaTarget;
             var healthWord = dance is null ? string.Empty : $", health {HealthWord()}{(healFirst is { } first ? $" (the heal first: {first.Why})" : string.Empty)}";
-            Log(string.Create(c, $"{check}: {where}: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}{healthWord}, {targets.Why} (mana {manaTarget}, stamina {staminaTarget}): {(under ? dance is null ? "the recharge first, by the vitals policy" : "the dance first, a round at a time" : goes)}"));
+            Log(string.Create(c, $"{check}: {where}: mana {mana} of {manaMax}, stamina {stamina} of {staminaMax}{healthWord}, {targets.Why} (mana {manaTarget}, stamina {staminaTarget}){(dance is null ? string.Empty : string.Create(c, $"; it starts under mana {startLine} ({WalkDanceStartPercent}%)"))}: {(under ? dance is null ? "the recharge first, by the vitals policy" : "the dance first, a round at a time" : goes)}"));
             if (!under)
             {
                 yield break;

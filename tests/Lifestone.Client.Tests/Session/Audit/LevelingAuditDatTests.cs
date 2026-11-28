@@ -31,7 +31,7 @@ public sealed class LevelingAuditDatTests(DatSetFixture fixture) : IClassFixture
         var first = Enumerable.Range(1, 126).First(level => SpellPlan.ProjectedWarBase(table, level) >= WandWieldDifficulty);
         var window = QuestCatalog.Get("atlan-wand").Ladder!;
 
-        Assert.Equal(65, first);
+        Assert.Equal(60, first); // the ruling of 2026-11-26 in docs/autopilot-rules.md, 'The Atlan wand from 60': the level-up spend reaches the wield by 60 (WieldSpend); 65 on the shares alone
         Assert.Equal(first, window.FromLevel); // fixed (the owner's decision of 2026-11-19): the window opens where the projection can wield it; the roll's floor (0.80) gates the start
     }
 

@@ -101,7 +101,16 @@ public static class ArmorReport
     /// <param name="bodyArmour">The body armour the enchantments add.</param>
     /// <param name="impenetrability">The armour level Impenetrability adds to each piece.</param>
     /// <param name="bane">What the bludgeon bane adds to each piece's protection.</param>
-    public static double PartArmour(IReadOnlyList<ArmorPiece> worn, uint coverage, double bodyArmour, double impenetrability, double bane)
+    public static double PartArmour(IReadOnlyList<ArmorPiece> worn, uint coverage, double bodyArmour, double impenetrability, double bane) =>
+        FactorOf(PartArmourLevel(worn, coverage, bodyArmour, impenetrability, bane));
+
+    /// <summary>The armour <see cref="PartArmour"/> turns into a factor: the body armour plus each covering piece's <c>(ArmorLevel + max(impenetrability, its own)) x clamp(protection + bane, -2, 2)</c>.</summary>
+    /// <param name="worn">The worn pieces.</param>
+    /// <param name="coverage">The part's coverage bits.</param>
+    /// <param name="bodyArmour">The body armour the enchantments add.</param>
+    /// <param name="impenetrability">The armour level Impenetrability adds to each piece.</param>
+    /// <param name="bane">What the bane adds to each piece's protection.</param>
+    public static double PartArmourLevel(IReadOnlyList<ArmorPiece> worn, uint coverage, double bodyArmour, double impenetrability, double bane)
     {
         ArgumentNullException.ThrowIfNull(worn);
         var armor = bodyArmour;
@@ -113,8 +122,12 @@ public static class ArmorReport
             }
         }
 
-        return armor > 0 ? ArmorMod / (ArmorMod + armor) : armor < 0 ? 1.0 - (armor / ArmorMod) : 1.0;
+        return armor;
     }
+
+    /// <summary>ACE's damage factor of an armour (<c>SkillFormula.CalcArmorMod</c>): <c>66.67 / (66.67 + armour)</c>, and <c>1 - armour / 66.67</c> for a negative one.</summary>
+    /// <param name="armour">The armour.</param>
+    public static double FactorOf(double armour) => armour > 0 ? ArmorMod / (ArmorMod + armour) : armour < 0 ? 1.0 - (armour / ArmorMod) : 1.0;
 
     /// <summary>M6 14 holding safety: <see cref="PartArmour"/> over the body, each part weighed by its share of the hits (<see cref="HitShares"/>): the armour's factor before her resistance.</summary>
     /// <param name="worn">The worn pieces.</param>

@@ -37,13 +37,16 @@ internal static class SpotRun
             her = her with { Quests = quests }; // dungeon-fit: her portal quests as her sheet holds them now
         }
 
+        // What a kill costs her beyond its casting and recovery: one live run's measure unless the caller gives its own (--pace).
+        her = her with { Pace = options.Pace ?? SpotPace.MeasuredLive };
+
         // dungeon-fit (docs/dungeon-fit.md): with --spots-out the ranking goes to that folder and the maps run is only read, so one maps run serves every character and two characters can be ranked at once.
         var target = options.SpotsOut ?? options.Out;
         Directory.CreateDirectory(target);
         var asked = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         var files = Directory.GetFiles(options.Out, "*.json").Where(f => Path.GetFileName(f) is not ("index.json" or "spots.json" or "best-spots.json")).Order(StringComparer.Ordinal).ToArray();
-        var rows = new ConcurrentBag<(bool Open, double Xp, object Row)>();
-        var bests = new ConcurrentBag<(bool Open, double Xp, string Key, object Row)>();
+        var rows = new ConcurrentBag<(bool Open, double Xp, double Best, object Row)>();
+        var bests = new ConcurrentBag<(bool Open, double Xp, double Best, string Key, object Row)>();
         var failures = new ConcurrentBag<string>();
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = options.Threads }, file =>
         {
@@ -56,13 +59,14 @@ internal static class SpotRun
                 }
 
                 var mine = new List<string>();
-                map = SpotRanking.Rank(map, her, 10, mine);
+                map = SpotRanking.Rank(map, her, 10, mine, out var tour);
                 foreach (var key in mine)
                 {
                     asked.TryAdd(key, 0);
                 }
                 var best = map.BestSpots.FirstOrDefault();
                 var closed = ClosedToHer(map, her.Level, her.Quests);
+                var pays = Math.Max(best?.XpPerHour ?? 0, tour?.XpPerHour ?? 0); // what the bot makes of the dungeon: its best spot held, or its round walked
 
                 // dungeon-fit: the kinds a spot fights, by weenie (a name can stand for several: four Burun Ruuk Seer weenies), most slots first, so the report can read her numbers on each.
                 var slotById = map.Slots.ToDictionary(s => s.Id);
@@ -90,12 +94,28 @@ internal static class SpotRun
 
                 if (map.BestSpots.Count > 0)
                 {
-                    bests.Add((closed is null, best!.XpPerHour, map.Header.Key, new
+                    bests.Add((closed is null, best!.XpPerHour, pays, map.Header.Key, new
                     {
                         id = map.Header.Key,
                         name = map.Header.Name,
                         open_to_her = closed is null,
                         why_closed = closed,
+                        tour = tour is null ? null : new
+                        {
+                            xp_per_hour = tour.XpPerHour,
+                            kills_per_hour = tour.KillsPerHour,
+                            slots = tour.Slots,
+                            walk_metres = tour.WalkMetres,
+                            round_seconds = tour.RoundSeconds,
+                            reason = tour.Reason,
+                            stops = tour.Stops.Select(t => new
+                            {
+                                cell = t.Cell.ToString("X8", CultureInfo.InvariantCulture),
+                                point = new[] { MathF.Round(t.Point.X, 2), MathF.Round(t.Point.Y, 2), MathF.Round(t.Point.Z, 2) },
+                                slots = t.Hits.Count,
+                                leg_metres = t.LegMetres,
+                            }),
+                        },
                         spots = map.BestSpots.Select(s => new
                         {
                             rank = s.Rank,
@@ -110,7 +130,7 @@ internal static class SpotRun
                     }));
                 }
 
-                rows.Add((closed is null, best?.XpPerHour ?? 0, new
+                rows.Add((closed is null, best?.XpPerHour ?? 0, pays, new
                 {
                     id = map.Header.Key,
                     open_to_her = closed is null,
@@ -118,6 +138,13 @@ internal static class SpotRun
                     name = map.Header.Name,
                     landblock = map.Header.Landblock.ToString("X4", CultureInfo.InvariantCulture),
                     xp_per_hour = best?.XpPerHour ?? 0,
+                    tour_xp_per_hour = tour?.XpPerHour ?? 0,
+                    tour_kills_per_hour = tour?.KillsPerHour ?? 0,
+                    tour_stops = tour?.Stops.Count ?? 0,
+                    tour_slots = tour?.Slots ?? 0,
+                    tour_walk_metres = tour?.WalkMetres ?? 0,
+                    tour_round_seconds = tour?.RoundSeconds ?? 0,
+                    tour_reason = tour?.Reason,
                     spots = map.BestSpots.Count,
                     cell = best?.Cell.ToString("X8", CultureInfo.InvariantCulture),
                     point = best is null ? null : new[] { MathF.Round(best.Point.X, 2), MathF.Round(best.Point.Y, 2), MathF.Round(best.Point.Z, 2) },
@@ -142,15 +169,15 @@ internal static class SpotRun
             writer.WriteNumber("level", her.Level);
             writer.WriteString("source", her.Source);
             writer.WritePropertyName("dungeons");
-            JsonSerializer.Serialize(writer, rows.OrderByDescending(r => r.Open).ThenByDescending(r => r.Xp).Select(r => r.Row).ToArray());
+            JsonSerializer.Serialize(writer, rows.OrderByDescending(r => r.Open).ThenByDescending(r => r.Best).ThenByDescending(r => r.Xp).Select(r => r.Row).ToArray());
             writer.WriteEndObject();
         }
 
         if (options.SpotsOut is not null)
         {
             // Every dungeon's ranked spots (up to ten, best first), open ones first; and only the best SvgTop open pictures kept.
-            File.WriteAllText(Path.Combine(target, "best-spots.json"), JsonSerializer.Serialize(new { character = her.Character, level = her.Level, source = her.Source, dungeons = bests.OrderByDescending(b => b.Open).ThenByDescending(b => b.Xp).ThenBy(b => b.Key, StringComparer.Ordinal).Select(b => b.Row) }, new JsonSerializerOptions { WriteIndented = true }));
-            var keep = bests.Where(b => b.Open && b.Xp > 0).OrderByDescending(b => b.Xp).ThenBy(b => b.Key, StringComparer.Ordinal).Take(options.SvgTop).Select(b => b.Key + ".svg").ToHashSet(StringComparer.Ordinal);
+            File.WriteAllText(Path.Combine(target, "best-spots.json"), JsonSerializer.Serialize(new { character = her.Character, level = her.Level, source = her.Source, dungeons = bests.OrderByDescending(b => b.Open).ThenByDescending(b => b.Best).ThenByDescending(b => b.Xp).ThenBy(b => b.Key, StringComparer.Ordinal).Select(b => b.Row) }, new JsonSerializerOptions { WriteIndented = true }));
+            var keep = bests.Where(b => b.Open && b.Xp > 0).OrderByDescending(b => b.Best).ThenByDescending(b => b.Xp).ThenBy(b => b.Key, StringComparer.Ordinal).Take(options.SvgTop).Select(b => b.Key + ".svg").ToHashSet(StringComparer.Ordinal);
             foreach (var svg in Directory.GetFiles(target, "*.svg").Where(f => !keep.Contains(Path.GetFileName(f))))
             {
                 File.Delete(svg);
@@ -169,6 +196,12 @@ internal static class SpotRun
         if (SpotRanking.BurstsJudged(BurstMixes.Cut) > 0)
         {
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"spots: TODO(maps-burst-mixes): {SpotRanking.BurstsJudged(BurstMixes.Cut):N0} shots left out: more than {PackTick.MostMixes} mixes of the pack could come back at once even by the swap rule, so they were not judged and do not count as safe"));
+        }
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"spots: between kills {her.Pace.StandSecondsPerKill:0.##} s where she stands and {her.Pace.WalkPauseSeconds:0.##} s before each walk of a round; her run {(her.RunMetresPerSecond is { } run ? $"{run:0.00} m/s, {100 * her.Pace.WalkSpeedShare:0}% of it over a routed walk" : "not known: no round is worked out")}"));
+        if (options.Pace is null)
+        {
+            Console.WriteLine("spots: TODO(dungeon-fit-pace-derived): the seconds between kills are one live run's (Qwinnie in the Tusker Armory, SpotPace.MeasuredLive) for every dungeon and character; they are not worked out from the loot and ACE's pick-up motions (--pace=STAND,PAUSE,SHARE gives others)");
         }
 
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"spots: {her.Character} level {her.Level}: {rows.Count} dungeons ranked, {rows.Count(r => r.Xp > 0)} with a spot that pays, {rows.Count(r => r.Xp > 0 && r.Open)} of them open to her, {failures.Count} failed, in {clock.Elapsed.TotalSeconds:F0} s"));

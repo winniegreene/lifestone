@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.Session.Contracts;
 
 namespace Lifestone.Client.RetailUi.Panels;
@@ -33,11 +34,10 @@ public sealed partial class GameExaminePanel
     /// <summary>The weapon mask bits of the damage modifier and the attack bonus (ACE <c>WeaponMask</c>: 0x20 DamageMod, 0x1 AttackSkill).</summary>
     internal const uint WeaponDamageModBit = 0x20, WeaponAttackSkillBit = 0x1;
 
-    /// <summary>The item window's context for <paramref name="obj"/> (null: a vendor's row or an object the client lost).</summary>
-    private ExamineItemContext ItemContextFor(WorldObject? obj, Appraisal appraisal)
+    /// <summary>The item window's context for <paramref name="guid"/>, whose world object is <paramref name="obj"/> (null: a vendor's row or an object the client lost).</summary>
+    private static ExamineItemContext ItemContextFor(IGameSessionView session, UiServices services, uint guid, WorldObject? obj, Appraisal appraisal)
     {
-        var session = _context.Session;
-        ExamineObjectFields? fields = obj is not null ? obj.ExamineFields() : session.State.Vendor?.Find(ShownGuid)?.ExamineFields(); // a vendor's row is no world object: its description is the vendor's list's
+        ExamineObjectFields? fields = obj is not null ? obj.ExamineFields() : session.State.Vendor?.Find(guid)?.ExamineFields(); // a vendor's row is no world object: its description is the vendor's list's
         uint? valid = appraisal.HookValidLocations ?? fields?.ValidLocations;
         var table = session.SkillTable;
         var q = session.State.Self.Qualities;
@@ -55,7 +55,7 @@ public sealed partial class GameExaminePanel
             fields?.ItemsCapacity ?? 0,
             fields?.ContainersCapacity ?? 0,
             table is null ? null : id => table.TryGetSkill(id, out var skill) && skill.Name.Length > 0 ? skill.Name : null,
-            ExamineItemWords.MaterialLookup(_context.Manager.Services.MaterialName),
+            ExamineItemWords.MaterialLookup(services.MaterialName),
             shield,
             (int)SkillRules.ClassOf(q, ShieldSkillId),
             id => q.SharedCooldownLeft(id, now));

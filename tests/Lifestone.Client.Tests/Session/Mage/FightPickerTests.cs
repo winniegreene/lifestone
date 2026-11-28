@@ -109,6 +109,36 @@ public sealed class FightPickerTests(ITestOutputHelper output)
         Assert.Equal(lines, log.Lines.Count); // never a line per repeated cast
     }
 
+    /// <summary>
+    /// The vulnerability scored is the bolt's element's (the owner's rule of 2026-11-26; r2 19:17:16 UTC: Fire Vulnerability Other VI at a Nubilous Golem, then Alset's Coil, a lightning bolt, at it). Every element vulnerability is
+    /// allowed and known; the bolt's element picks the one that can win: a lightning bolt takes Lightning Vulnerability Other VI, a fire bolt Fire Vulnerability Other VI, and a bolt whose element is not read takes none.
+    /// </summary>
+    [Theory]
+    [InlineData("electric", DebuffKind.LightningVulnerability, "Lightning Vulnerability Other VI")]
+    [InlineData("fire", DebuffKind.FireVulnerability, "Fire Vulnerability Other VI")]
+    [InlineData("acid", DebuffKind.AcidVulnerability, "Acid Vulnerability Other VI")]
+    [InlineData(BoltElement.Unknown, null, null)]
+    public void Only_the_vulnerability_of_the_bolts_element_is_scored(string element, DebuffKind? kind, string? spell)
+    {
+        var all = FightDebuffs.ElementVulnerabilities.Aggregate(0u, (bits, k) => bits | FightPicker.Bit(k));
+        var s = Slave(allowed: all);
+        s.BoltElement = element;
+        var p = Picker(new Recording());
+
+        var pick = p.Decide(in s, clock: 10);
+
+        if (kind is null)
+        {
+            Assert.Equal(FightMoveKind.Bolt, pick.Kind);
+            return;
+        }
+
+        Assert.Equal((FightMoveKind.Debuff, kind.Value, spell), (pick.Kind, pick.Debuff, pick.Spell));
+        p.NoteLanded(SlaveGuid, kind.Value, 2.5, 10 + 210);
+        Assert.Equal(FightMoveKind.Bolt, p.Decide(in s, clock: 13).Kind); // on now: the bolt follows
+        Assert.Equal(1.0, p.VulnerabilityOn(SlaveGuid, 13, kind == DebuffKind.FireVulnerability ? DebuffKind.ColdVulnerability : DebuffKind.FireVulnerability)); // another element's is not on it
+    }
+
     [Fact]
     public void A_Guard_bolts()
     {
@@ -363,6 +393,27 @@ public sealed class FightPickerTests(ITestOutputHelper output)
         Assert.Equal((FightMoveKind.Debuff, DebuffKind.FireVulnerability, 3, "Fire Vulnerability Other III"), (pick.Kind, pick.Debuff, pick.Level, pick.Spell));
         Assert.DoesNotContain(log.Lines, l => l.Contains("f10-debuff-levels", StringComparison.Ordinal));
         Assert.Single(log.Lines, l => l.StartsWith("pick: Weakness Other III is skipped: the spellbook does not hold it", StringComparison.Ordinal) || l.StartsWith("pick: Weakness level III is skipped", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Try 5 (<c>cache/m6/sprint/run-fresh/one-window.log</c>, 2026-11-26 10:08:57 UTC): her book held Fire Vulnerability Other V under the fight's cap of VI, and the picker, reading VI alone, skipped the kind as unknown. The
+    /// level scored is the highest the book holds up to the cap.
+    /// </summary>
+    [Fact]
+    public void A_vulnerability_held_only_under_the_cap_is_scored_at_the_level_the_book_holds()
+    {
+        var log = new Recording();
+        var p = Picker(log, healRate: 0.1, incoming: 5);
+        p.Rows = LowRows();
+        var s = Band(known: FightPicker.Bit(DebuffKind.FireVulnerability));
+        s.KnownDebuffLevels = FightPicker.WithKnownLevel(0, DebuffKind.FireVulnerability, 2);
+
+        var pick = p.Decide(in s, clock: 1);
+
+        Assert.Equal(2, FightPicker.KnownLevel(in s, DebuffKind.FireVulnerability, 3));
+        Assert.Equal(3, FightPicker.KnownLevel(in s, DebuffKind.Imperil, 3)); // no level recorded: the cap
+        Assert.DoesNotContain(log.Lines, l => l.Contains("Fire Vulnerability Other III", StringComparison.Ordinal));
+        Assert.True(pick.Spell == "Fire Vulnerability Other II" || log.Lines.Any(l => l.StartsWith("pick: Fire Vulnerability Other II ", StringComparison.Ordinal)), string.Join(" | ", log.Lines));
     }
 
     [Fact]

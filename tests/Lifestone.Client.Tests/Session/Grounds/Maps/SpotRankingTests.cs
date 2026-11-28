@@ -80,12 +80,98 @@ public sealed class SpotRankingTests
     }
 
     [Fact]
-    public void The_pack_a_shot_brings_must_be_one_she_survives()
+    public void A_place_with_a_shot_that_brings_a_pack_she_does_not_survive_scores_nothing()
     {
-        // Shooting slot 0 wakes its three friends: four tuskers at once, a 0.2 death chance: no hit. Slot 4 has no friends: one tusker, safe.
+        // Shooting slot 0 wakes its three friends: four tuskers at once, a 0.2 death chance. The fight shoots whatever is in line, so the place with slot 0 in line is out, and the room's other place, with slot 4
+        // alone in line, is its spot.
         var slots = new[] { Slot(0, alerts: [1, 2, 3]), Slot(1), Slot(2), Slot(3), Slot(4) };
-        var ranked = SpotRanking.Rank(Map(slots, [Candidate(0, 0x57480142, [0, 4])]), Her());
-        Assert.Equal([4], ranked.BestSpots[0].Hits);
+        var map = Map(slots, [Candidate(0, 0x57480142, [0, 4]), Candidate(1, 0x57480142, [4])]);
+        var unsafeShots = new List<int>();
+        var both = SpotRanking.Score(map, Her(), map.Candidates[0], unsafeShots);
+        Assert.Equal(0, both.XpPerHour);
+        Assert.False(both.Survives);
+        Assert.Contains("a bolt at 1 of the 2 creatures in a clear line brings a pack she is not judged to survive (1 Female Tusker)", both.Reason, StringComparison.Ordinal);
+        Assert.Equal([0], unsafeShots);
+        var best = Assert.Single(SpotRanking.Rank(map, Her()).BestSpots);
+        Assert.Equal(1, best.Candidate);
+        Assert.Equal([4], best.Hits);
+    }
+
+    [Fact]
+    public void A_kind_she_does_not_win_against_alone_is_no_target_and_costs_the_place_nothing()
+    {
+        // One Brute is a 0.5 death chance: the fight leaves it be (a ground's avoid role), so a Brute in line that does not notice her does not make the place unsafe.
+        var map = Map([Slot(0, Brute), Slot(1)], [Candidate(0, 0x57480142, [0, 1])]);
+        Assert.Equal([1], Assert.Single(SpotRanking.Rank(map, Her()).BestSpots).Hits);
+        Assert.False(SpotRanking.IsTarget(Her().Kills[Brute], 0.005));
+        Assert.True(SpotRanking.IsTarget(Her().Kills[Tusker], 0.005));
+    }
+
+    [Fact]
+    public void Her_seconds_between_kills_count_in_her_hour()
+    {
+        // 30 slots at ten kills an hour: 20 s a kill and 5 s between kills is 7,500 s of her time, so her hour holds 3,600 / 25 kills. A place with time to spare pays the same with or without them.
+        var slots = Enumerable.Range(0, 30).Select(i => Slot(i)).ToArray();
+        var paced = Her(secondsPerKill: 20) with { Pace = new SpotPace(5, 0, 1) };
+        Assert.Equal(Math.Round(3600.0 / 25 * 2000), SpotRanking.Rank(Map(slots, [Candidate(0, 0x57480142, [.. slots.Select(s => s.Id)])]), paced).BestSpots[0].XpPerHour);
+        Assert.Equal(2 * 10 * 2000.0, SpotRanking.Rank(Map([Slot(0), Slot(1)], [Candidate(0, 0x57480142, [0, 1])]), paced).BestSpots[0].XpPerHour);
+    }
+
+    /// <summary>Two rooms 11 m apart by the ways (a doorway each way, 10 m long and 1 m from the place it leaves), each with one place and its own slots: a round is 22 m.</summary>
+    private static DungeonMap TwoRooms(int slotsARoom)
+    {
+        const uint A = 0x57480142, B = 0x5748013D;
+        var slots = Enumerable.Range(0, 2 * slotsARoom).Select(i => Slot(i)).ToArray();
+        var map = Map(slots, [Candidate(0, A, [.. Enumerable.Range(0, slotsARoom)]), Candidate(1, B, [.. Enumerable.Range(slotsARoom, slotsARoom)])]);
+        return map with { Ways = [.. map.Ways, new MapWay("doorway", A, B, null, new Vector3(0, 1, 0), [], 10f, 2f), new MapWay("doorway", B, A, null, new Vector3(0, 0, 0), [], 10f, 2f)] };
+    }
+
+    [Fact]
+    public void A_round_of_two_rooms_pays_both_when_her_time_at_one_is_to_spare()
+    {
+        // One slot a room, each back every 360 s: 20,000 an hour at either place, and her time there 10 s in 360. The round takes both: 40,000, the walking done in her idle time.
+        var her = Her() with { RunMetresPerSecond = 5, Pace = new SpotPace(0, 2, 1) };
+        var ranked = SpotRanking.Rank(TwoRooms(1), her, 10, null, out var tour);
+        Assert.Equal(20000.0, ranked.BestSpots[0].XpPerHour);
+        Assert.NotNull(tour);
+        Assert.Equal(2, tour.Stops.Count);
+        Assert.Equal(2, tour.Slots);
+        Assert.Equal(40000.0, tour.XpPerHour, 0);
+        Assert.Equal(tour.Stops[1].LegMetres + tour.Stops[0].LegMetres, tour.WalkMetres, 1);
+    }
+
+    [Fact]
+    public void A_round_whose_walking_costs_more_than_it_brings_stays_at_the_best_spot()
+    {
+        // 30 slots a room at 20 s a kill: her hour at one place is full (180 kills). The round over both rooms kills the same 180 an hour less its walking, so the tour is the spot.
+        var her = Her(secondsPerKill: 20) with { RunMetresPerSecond = 5, Pace = new SpotPace(0, 2, 1) };
+        var ranked = SpotRanking.Rank(TwoRooms(30), her, 10, null, out var tour);
+        Assert.NotNull(tour);
+        Assert.Single(tour.Stops);
+        Assert.Equal(ranked.BestSpots[0].XpPerHour, tour.XpPerHour);
+    }
+
+    [Fact]
+    public void A_full_round_kills_every_slot_once_and_its_walking_is_its_metres_at_her_run_and_a_pause_a_leg()
+    {
+        // 20 slots a room, back every 360 s, 10 s a kill: at one place 200 kills an hour. The round's 40 kills take 400 s of her time, longer than the slots' 360 s, so every slot is back each round: the round is
+        // 400 s and its walking, 22 m at 5 m/s and a 2 s pause before each of its two legs.
+        var her = Her() with { RunMetresPerSecond = 5, Pace = new SpotPace(0, 2, 1) };
+        _ = SpotRanking.Rank(TwoRooms(20), her, 10, null, out var tour);
+        Assert.NotNull(tour);
+        Assert.Equal(2, tour.Stops.Count);
+        var walking = (tour.WalkMetres / 5) + (2 * 2);
+        Assert.Equal(400 + walking, tour.RoundSeconds, 0);
+        Assert.Equal(40 * 3600 / (400 + walking), tour.KillsPerHour, 0);
+        Assert.InRange(tour.XpPerHour, (40 * 2000 * 3600 / (400 + walking)) - 1, (40 * 2000 * 3600 / (400 + walking)) + 1);
+        Assert.Equal(22.0, tour.WalkMetres, 1);
+    }
+
+    [Fact]
+    public void No_round_is_worked_out_without_her_run_speed()
+    {
+        _ = SpotRanking.Rank(TwoRooms(1), Her(), 10, null, out var tour);
+        Assert.Null(tour);
     }
 
     [Fact]

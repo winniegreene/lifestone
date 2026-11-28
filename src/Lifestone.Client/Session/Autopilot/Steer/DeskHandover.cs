@@ -36,14 +36,15 @@ public sealed class DeskHandover
         int linesSeen = 0,
         SteerSec? sec = null,
         IReadOnlySet<string>? standing = null,
-        SteerRunTally? run = null)
+        SteerRunTally? run = null,
+        StatsRecord? stats = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(eventsSeq);
         ArgumentOutOfRangeException.ThrowIfNegative(pictureSeq);
         ArgumentOutOfRangeException.ThrowIfNegative(bookNotesSeen);
         ArgumentOutOfRangeException.ThrowIfNegative(linesSeen);
         (From, Commands, Groups, Running, Lost, Answered, ItemIds, EventsSeq, PictureSeq, BookNotesSeen) = (from, commands, groups, running, lost, answered, itemIds, eventsSeq, pictureSeq, bookNotesSeen);
-        (LinesSeen, Sec, Standing, Run) = (linesSeen, sec, standing ?? NoIds, run);
+        (LinesSeen, Sec, Standing, Run, Stats) = (linesSeen, sec, standing ?? NoIds, run, stats);
     }
 
     /// <summary>Nothing to take over: a desk with no book and no predecessor.</summary>
@@ -102,6 +103,9 @@ public sealed class DeskHandover
 
     /// <summary>The closed desk's run tally (the live picture's <c>run_tally</c>), which the next desk goes on counting in; null for a fresh process's desk, which starts its own.</summary>
     internal SteerRunTally? Run { get; }
+
+    /// <summary>The closed desk's stats record (one a process, as the run tally); null for a fresh process's desk and for a run with none.</summary>
+    internal StatsRecord? Stats { get; }
 
     /// <summary>
     /// A fresh process's desk: the book's desk entries (<see cref="CommandRunner.BookDeskEntries"/>), followed again and each one's report posted at open. Each grouped entry joins its group's synthetic envelope (kind
@@ -173,7 +177,8 @@ public sealed class DeskHandover
         int linesSeen,
         SteerSec sec,
         IReadOnlySet<string> standing,
-        SteerRunTally? run) => new("the closed desk", commands, groups, running, lost, answered, itemIds, eventsSeq, pictureSeq, bookNotesSeen, linesSeen, sec, standing, run);
+        SteerRunTally? run,
+        StatsRecord? stats) => new("the closed desk", commands, groups, running, lost, answered, itemIds, eventsSeq, pictureSeq, bookNotesSeen, linesSeen, sec, standing, run, stats);
 
     /// <summary>
     /// The synthetic order a book entry is followed under: its id and kind, the entry's writer, issued when the entry joined the queue and asking the longest life an order may (its own life is the entry's,

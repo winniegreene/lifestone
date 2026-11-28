@@ -381,7 +381,8 @@ try {
         $out | Set-Content (Join-Path $runDir ("spots-round{0}.log" -f $round))
         if ($LASTEXITCODE -ne 0) { $out | Select-Object -Last 20 | Write-Host; throw "the world walk's spots verb failed (exit $LASTEXITCODE)" }
         $out | Where-Object { "$_" -match '^spots:' } | ForEach-Object { Say "  $_" }
-        $lastSpots = @($out | Where-Object { "$_" -match '^spots: (shots judged|TODO)' } | ForEach-Object { "$_" -replace '^spots: ', '' }) # the pack rule's mixes, for the report
+        $lastSpots = @($out | Where-Object { "$_" -match '^spots: (shots judged|TODO\(maps)' } | ForEach-Object { "$_" -replace '^spots: ', '' }) # the pack rule's mixes, for the report
+        $lastPace = @($out | Where-Object { "$_" -match '^spots: (between kills|TODO\(dungeon-fit-pace)' } | ForEach-Object { "$_" -replace '^spots: ', '' })
 
         $asked = @(Get-Content (Join-Path $spotsDir 'packs.txt') | Where-Object { $_.Trim() })
         $known = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -452,17 +453,20 @@ try {
         $defenceText = if ($defence.Minimum -eq $defence.Maximum) { "$($defence.Minimum)" } else { "$($defence.Minimum)-$($defence.Maximum)" }
         return [pscustomobject]@{ Cell = "$landText (MD $defenceText)"; LandMin = '{0:0.000}' -f $land.Minimum; LandMax = '{0:0.000}' -f $land.Maximum; DefenceMin = $defence.Minimum; DefenceMax = $defence.Maximum }
     }
+    # A dungeon pays what the bot makes of it: its best spot held, or its round walked (the tour), whichever is more.
+    function Pays($d) { [math]::Max([double]$d.xp_per_hour, [double]$d.tour_xp_per_hour) }
     $all = @($spots.dungeons | Where-Object { $_.xp_per_hour -gt 0 })
-    $open = @($all | Where-Object open_to_her | Sort-Object { [double]$_.xp_per_hour } -Descending)
-    $shut = @($all | Where-Object { -not $_.open_to_her } | Sort-Object { [double]$_.xp_per_hour } -Descending)
+    $open = @($all | Where-Object open_to_her | Sort-Object { Pays $_ } -Descending)
+    $shut = @($all | Where-Object { -not $_.open_to_her } | Sort-Object { Pays $_ } -Descending)
     $tsv = [System.Collections.Generic.List[string]]::new()
-    $tsv.Add("rank`topen`tdungeon`tkey`tlandblock`txp_per_hour`tfights`tbolts_land_min`tbolts_land_max`tmagic_defense_min`tmagic_defense_max`tnotice_her`tlargest_pack`tbusy`twalk_m`tmin_level`tmax_level`twhy_closed`treason")
+    $tsv.Add("rank`topen`tdungeon`tkey`tlandblock`txp_per_hour`tfights`tbolts_land_min`tbolts_land_max`tmagic_defense_min`tmagic_defense_max`tnotice_her`tlargest_pack`tbusy`twalk_m`tmin_level`tmax_level`twhy_closed`treason`ttour_xp_per_hour`ttour_kills_per_hour`ttour_stops`ttour_slots`ttour_walk_m`ttour_round_s`ttour_reason")
     $r = 0
     foreach ($d in @($open) + @($shut)) {
         $r++
         $l = Lands $d
         $tsv.Add(@($r, $d.open_to_her, $d.name, $d.id, $d.landblock, [math]::Round($d.xp_per_hour), (Fact $d.reason $reFights), $l.LandMin, $l.LandMax, $l.DefenceMin, $l.DefenceMax, (Fact $d.reason $reNotice), (Fact $d.reason $rePack),
-            (Fact $d.reason $reBusy), (Fact $d.reason $reWalk), $d.min_entry_level, $d.max_entry_level, $d.why_closed, $d.reason) -join "`t")
+            (Fact $d.reason $reBusy), (Fact $d.reason $reWalk), $d.min_entry_level, $d.max_entry_level, $d.why_closed, $d.reason,
+            [math]::Round($d.tour_xp_per_hour), $d.tour_kills_per_hour, $d.tour_stops, $d.tour_slots, $d.tour_walk_metres, $d.tour_round_seconds, $d.tour_reason) -join "`t")
     }
     $tsv | Set-Content (Join-Path $viewDir 'fit.tsv')
 
@@ -478,8 +482,8 @@ try {
     $md.Add('')
     $md.Add("## The $([math]::Min($Top, $open.Count)) best of the $($open.Count) dungeons she can run")
     $md.Add('')
-    $md.Add('| # | Dungeon | XP an hour at its best spot | What she fights from it | Her bolts land (its Magic Defense) | Largest pack | Busy | Walk in | Way in |')
-    $md.Add('|---|---|---|---|---|---|---|---|---|')
+    $md.Add('| # | Dungeon | XP an hour at its best spot | XP an hour walking its round | What she fights from the spot | Her bolts land (its Magic Defense) | Largest pack | Busy | Walk in | Way in |')
+    $md.Add('|---|---|---|---|---|---|---|---|---|---|')
     $i = 0
     foreach ($d in $open | Select-Object -First $Top) {
         $i++
@@ -487,26 +491,31 @@ try {
         $high = if ($d.max_entry_level) { " to $($d.max_entry_level)" } else { '+' }
         $way = if ($d.min_entry_level -or $d.max_entry_level) { "level $low$high" } else { 'any level' }
         $rate = '{0:N1}' -f ($d.xp_per_hour / 1e6)
-        $cells = @($i, "$($d.name) (0x$($d.landblock))", "$rate M", (Fact $d.reason $reFights), (Lands $d).Cell, (Fact $d.reason $rePack), (Fact $d.reason $reBusy), ((Fact $d.reason $reWalk) + ' m'), $way)
+        $round = if ($d.tour_stops -gt 1) { "$('{0:N1}' -f ($d.tour_xp_per_hour / 1e6)) M ($($d.tour_stops) stops, $($d.tour_slots) slots, $('{0:N0}' -f $d.tour_walk_metres) m)" } else { 'no round beats the spot' }
+        $cells = @($i, "$($d.name) (0x$($d.landblock))", "$rate M", $round, (Fact $d.reason $reFights), (Lands $d).Cell, (Fact $d.reason $rePack), (Fact $d.reason $reBusy), ((Fact $d.reason $reWalk) + ' m'), $way)
         $md.Add('| ' + ($cells -join ' | ') + ' |')
     }
     $md.Add('')
     $md.Add("## Shut to her, best first (what they would pay her if she could get in)")
     $md.Add('')
-    $md.Add('| Dungeon | XP an hour | Her bolts land (its Magic Defense) | Why shut |')
-    $md.Add('|---|---|---|---|')
+    $md.Add('| Dungeon | XP an hour at its best spot | XP an hour walking its round | Her bolts land (its Magic Defense) | Why shut |')
+    $md.Add('|---|---|---|---|---|')
     foreach ($d in $shut | Select-Object -First 15) {
         $rate = '{0:N1}' -f ($d.xp_per_hour / 1e6)
-        $md.Add('| ' + (@("$($d.name) (0x$($d.landblock))", "$rate M", (Lands $d).Cell, $d.why_closed) -join ' | ') + ' |')
+        $round = if ($d.tour_stops -gt 1) { "$('{0:N1}' -f ($d.tour_xp_per_hour / 1e6)) M" } else { '' }
+        $md.Add('| ' + (@("$($d.name) (0x$($d.landblock))", "$rate M", $round, (Lands $d).Cell, $d.why_closed) -join ' | ') + ' |')
     }
     $md.Add('')
     $md.Add('## What the numbers are')
     $md.Add('')
-    $md.Add('- Each figure is the experience an hour she makes standing at that dungeon''s best spot, fighting what reaches her there and recovering between fights (the spot ranking, docs/dungeon-maps.md). Walking between spots, looting, buffing and town trips are not in it.')
-    $md.Add('- A dungeon is listed only when she survives the walk in and every pack at the spot under the rule above, and a portal lets her in at her level with the quests above.')
+    $md.Add('- The spot''s figure is the experience an hour she makes standing at that dungeon''s best spot: fighting what reaches her there, recovering, and looting between kills (the spot ranking, docs/dungeon-maps.md).')
+    $md.Add('- The round''s figure is what she makes walking from stop to stop over the dungeon''s safe places, at her run, each slot killed when it is back (docs/dungeon-fit.md, "The tour"). The dungeons are listed by the higher of the two.')
+    $md.Add('- Buffing and town trips are in neither figure. The seconds between kills are one live run''s measure (docs/dungeon-fit.md, "Between kills").')
+    $md.Add('- A dungeon is listed only when she survives the walk in and every pack at the spot under the rule above, every shot in line from it included, and a portal lets her in at her level with the quests above.')
     $md.Add("- Her bolts land: the share of her bolts that each kind at the best spot does not resist, lowest to highest, with the kinds' Magic Defense (MD) against her War Magic $(if ($herWar) { $herWar } else { '(not in the sheet)' }) (ACE's resist roll, WorldObject_Magic.cs MagicDefenseCheck). The resisted bolts are already counted in the XP an hour; fizzles are apart.")
     $md.Add("- Sources: her numbers, $($kills.source); the packs, $(if (Test-Path $packsFile) { (Get-Content $packsFile -Raw | ConvertFrom-Json).source } else { 'none fought' }); the ranking, world walk spots --spots-out --level=$rankLevel (SpotRanking) over the maps $mapsDir.")
     foreach ($line in @($lastSpots)) { if ($line) { $md.Add("- The pack rule (PackTick.Bursts: every mix that can come back at once): $line.") } }
+    foreach ($line in @($lastPace)) { if ($line) { $md.Add("- Her pace: $line.") } }
     if (@($kills.her_restored).Count) { $md.Add("- TODO(fight-sim-her-drift): $(@($kills.her_restored).Count) creatures left her changed after their fights; she was restored afresh for the next (kills.json, her_restored).") }
     $md.Add("- Files: fit.tsv (every dungeon that pays, open first), spots\best-spots.json (each dungeon's ten best spots), spots\*.svg (the best $SvgTop open dungeons, her spots drawn), kills.json, packs.json, sheet.json.")
     $md | Set-Content (Join-Path $viewDir 'fit.md')
@@ -514,11 +523,11 @@ try {
     [ordered]@{ character = $sheet.character; level = $rankLevel; sheet_level = $sheet.level; stand_ins = $standLine; reused = $reused; model = $model; run_key = $runKey; fight_code = $fightKey; maps = $mapsDir; finished_utc = (Get-Date).ToUniversalTime().ToString('o'); seconds = [math]::Round($clock.Elapsed.TotalSeconds); steps = $steps } |
         ConvertTo-Json -Depth 5 | Set-Content (Join-Path $viewDir 'manifest.json')
     $index = Join-Path $CacheRoot 'index.tsv'
-    $line = @((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm'), $sheet.character, $rankLevel, $model, $standLine, $viewDir,$(if ($open.Count) { $open[0].name } else { '' }), $(if ($open.Count) { [math]::Round($open[0].xp_per_hour) } else { 0 }), $open.Count) -join "`t"
+    $line = @((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm'), $sheet.character, $rankLevel, $model, $standLine, $viewDir,$(if ($open.Count) { $open[0].name } else { '' }), $(if ($open.Count) { [math]::Round((Pays $open[0])) } else { 0 }), $open.Count) -join "`t"
     if (-not (Test-Path $index)) { "utc`tcharacter`tlevel`tmodel`tstand_ins`tfolder`tbest_open`tbest_xp_per_hour`topen_paying" | Set-Content $index }
     Add-Content $index $line
 
-    Say "done: $($open.Count) dungeons she can run that pay; the best: $(if ($open.Count) { "$($open[0].name), $('{0:N1}' -f ($open[0].xp_per_hour / 1e6)) M XP an hour" } else { 'none' })"
+    Say "done: $($open.Count) dungeons she can run that pay; the best: $(if ($open.Count) { "$($open[0].name), $('{0:N1}' -f ((Pays $open[0]) / 1e6)) M XP an hour" } else { 'none' })"
     Say "report: $(Join-Path $viewDir 'fit.md')"
 }
 finally { $runLock.Dispose() }

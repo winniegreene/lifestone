@@ -628,6 +628,30 @@ public sealed class JourneyFacts
         }
     }
 
+    /// <summary>
+    /// The trips out to one ground that may retreat in one buff cycle before its crossing is set aside (<see cref="SetAsideAfterRetreat"/>): the first is tried once more. Try 5 r2
+    /// (cache/m6/sprint/run-fresh-r2/step3-levelup.log, 14:12:33 to 15:05:25 UTC): one retreat from the Armory's approach set it aside for the cycle, and she hunted the Barracks at 4.1 M experience in 2270 s against the Armory's
+    /// 10.9 M in 2361 s (the fight verdicts at 14:53:06 and 15:52:18). Lifestone's own bound.
+    /// </summary>
+    public const int TripOutRetreatsBeforeSetAside = 2;
+
+    private readonly Dictionary<string, List<double>> _tripOutRetreats = new(StringComparer.Ordinal);
+
+    /// <summary>A trip out to <paramref name="groundKey"/> retreated: the count of its retreats in the last buff cycle (<see cref="SetAsides.CycleSeconds"/>), this one included.</summary>
+    /// <param name="groundKey">The ground's key.</param>
+    public int NoteTripOutRetreat(string groundKey)
+    {
+        var now = Clock();
+        if (!_tripOutRetreats.TryGetValue(groundKey, out var times))
+        {
+            _tripOutRetreats[groundKey] = times = [];
+        }
+
+        times.RemoveAll(t => now - t >= SetAsides.CycleSeconds);
+        times.Add(now);
+        return times.Count;
+    }
+
     private readonly Dictionary<string, string> _abandonedOverReport = new(StringComparer.Ordinal);
 
     /// <summary>

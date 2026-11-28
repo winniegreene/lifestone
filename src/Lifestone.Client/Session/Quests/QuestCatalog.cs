@@ -618,6 +618,7 @@ public static class QuestCatalog
             var fromElement = section.Take("from_level");
             var beforeElement = section.Take("before_level");
             var onceElement = section.Take("once");
+            var wieldElement = section.TakeOptional("wield");
             section.End();
             if (fromElement.ValueKind != JsonValueKind.Number || !fromElement.TryGetInt32(out var from) || from < 1)
             {
@@ -634,7 +635,27 @@ public static class QuestCatalog
                 throw Fail("$.ladder.once", $"is {onceElement.ValueKind}, not true or false");
             }
 
-            return new QuestLadder(from, before, onceElement.GetBoolean());
+            return new QuestLadder(from, before, onceElement.GetBoolean()) { Wield = Wield(wieldElement) };
+        }
+
+        /// <summary>The ladder's <c>wield</c>: <c>{"wcid", "skill", "base"}</c>, each a whole number over 0, or null when absent or null.</summary>
+        private QuestWield? Wield(JsonElement? e)
+        {
+            if (e is not { } element || element.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+
+            var section = new Section(this, element, "$.ladder.wield");
+            uint Positive(string name)
+            {
+                var value = section.Take(name);
+                return value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var n) && n > 0 ? n : throw Fail("$.ladder.wield." + name, "is not a whole number over 0");
+            }
+
+            var wield = new QuestWield(Positive("wcid"), Positive("skill"), Positive("base"));
+            section.End();
+            return wield;
         }
 
         private QuestHunt? Hunt(JsonElement? e, int stepCount, QuestLadder? ladder, QuestExperience? experience)

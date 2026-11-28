@@ -4,6 +4,7 @@ using Lifestone.Client.Interiors;
 using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Navigation;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Tools;
@@ -210,6 +211,239 @@ public sealed class GroundRulesTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.True(walk.BeginLeg(rig.View, rig.Now, out _), walk.Failure);
         Assert.IsType<NpcBodyFeed>(walk.Runner!.BodyFeed);
         Assert.IsType<SessionDoorFeed>(walk.Runner.Doors);
+    }
+
+    /// <summary>
+    /// The game's fight walk takes its host's ghost pilot: a tour leg of the den is run on the pilot's plan from the standing start to its rest in the goal's cell, a
+    /// leg cancelled in mid-run releases its keys, and the leg begun after it is the pilot's again.
+    /// </summary>
+    /// <remarks>The Run skills span ACE's run rate, 1.13 at Run 10 to 4.5 from Run 800 (<c>MovementSystem.GetRunRate</c>).</remarks>
+    [RequiresDatsTheory]
+    [InlineData(10)]
+    [InlineData(100)]
+    [InlineData(FighterRunSkill)]
+    [InlineData(500)]
+    [InlineData(800)]
+    public void The_game_fight_walk_runs_its_legs_on_the_hosts_ghost_pilot(int runSkill)
+    {
+        const double Frame = 1.0 / 60.0;
+        var dats = fixture.Dats;
+        var den = DenGround.Profile;
+        var world = new PhysicsWorld();
+        world.Attach(new LandblockCollisionBuilder(dats, new PhysicsGeometryLibrary(dats)).Build(GroundRooms.CoordOf(den)));
+        var rig = new J1JourneyRig(J1JourneyRig.DenCell);
+        var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(runSkill), sink: new RecordingMovementSink(), options: new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep });
+        rig.View.Actions.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
+        world.UseTime(0.0);
+        Assert.Equal(Data.Physics.Objects.SetPositionError.OK, walker.Physics.SetPositionSimple(den.Arrival.Frame, sliding: true));
+        GhostPilotHost? pilot = null;
+        using var walk = new GameFightWalk(
+            new RoutePlayHost(() => walker, () => 0), GroundRooms.Load(dats, den), den, NullLogSink.Instance,
+            runnerOptions: (_, controller, options) => options with { Pilot = pilot ??= new GhostPilotHost(controller), FrameSeconds = Frame });
+        walk.Prepare(rig.View, rig.Now);
+        var now = rig.Now;
+
+        FightWalkStatus Run(double seconds)
+        {
+            var status = FightWalkStatus.Walking;
+            for (var end = now + seconds; status == FightWalkStatus.Walking && now < end;)
+            {
+                now += Frame;
+                rig.Frame(Frame); // the session's clock: the leg's dwell and its time limit
+                walker.Controller.Tick(now);
+                status = walk.Tick(rig.View, now);
+            }
+
+            return status;
+        }
+
+        Assert.True(walk.BeginLeg(rig.View, now, out var first), walk.Failure);
+        var firstGoal = walk.LegGoalCell;
+        Assert.Equal(FightWalkStatus.Arrived, Run(85));
+        var runner = walk.Runner!;
+        output.WriteLine($"run {runSkill}: {first}: {runner.RunSeconds:F1} s, {runner.RouteMetres:F1} m, pilot steps {runner.PilotFrames}, hand-overs {runner.PilotHandOvers} ({runner.PilotHandOverWhy}), stops {runner.RunStops}, wall touches {runner.WallTouches}");
+        Assert.True(runner.PilotFrames > 0, "no step of the leg was the pilot's");
+        Assert.Equal(0, runner.PilotHandOvers);
+        Assert.Equal(0, runner.WallTouches);
+        Assert.Equal(firstGoal, walker.Position.CellId);
+
+        Assert.True(walk.BeginLeg(rig.View, now, out var second), walk.Failure);
+        Assert.Equal(FightWalkStatus.Walking, Run(1.0));
+        Assert.True(runner.PilotFrames > 0, "the second leg did not begin on the pilot");
+        walk.Abandon();
+        Assert.False(runner.SteeringState.Forward);
+        Run(1.0); // she coasts to rest with no leg
+
+        Assert.True(walk.BeginLeg(rig.View, now, out var third), walk.Failure);
+        var thirdGoal = walk.LegGoalCell;
+        Assert.Equal(FightWalkStatus.Arrived, Run(85));
+        output.WriteLine($"{second} (cancelled after 1 s); {third}: {runner.RunSeconds:F1} s, pilot steps {runner.PilotFrames}, hand-overs {runner.PilotHandOvers} ({runner.PilotHandOverWhy}), wall touches {runner.WallTouches}");
+        Assert.True(runner.PilotFrames > 0, "no step of the leg after the cancel was the pilot's");
+        Assert.Equal(0, runner.WallTouches);
+        Assert.Equal(thirdGoal, walker.Position.CellId);
+    }
+
+    /// <summary>
+    /// The fight goes on deciding while its walk's pilot plan is on the thinking thread (<see cref="NavRunnerOptions.PilotPlanHoldsDecisions"/> false, as the game's host gives the
+    /// fight's walk): the plan keeps the thread computing and holds no decision, the walk is ticked through it with her keys up, and the leg then arrives on the pilot. A leg
+    /// abandoned with its plan still out has the thread drop that plan, another runner of her body leaves the pilot alone meanwhile, and the leg begun next is the pilot's again.
+    /// </summary>
+    /// <remarks>The thread is kept from the pilot's plan by a job handed in before it, so the frames the plan is out are counted, never timed.</remarks>
+    [RequiresDatsFact]
+    public void The_fight_decides_while_its_walks_pilot_plan_is_on_the_thinking_thread()
+    {
+        const double Frame = 1.0 / 60.0;
+        const int GatedFrames = 6;
+        var dats = fixture.Dats;
+        var den = DenGround.Profile;
+        var world = new PhysicsWorld();
+        world.Attach(new LandblockCollisionBuilder(dats, new PhysicsGeometryLibrary(dats)).Build(GroundRooms.CoordOf(den)));
+        var rig = new J1JourneyRig(J1JourneyRig.DenCell);
+        var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(FighterRunSkill), sink: new RecordingMovementSink(), options: new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep });
+        rig.View.Actions.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
+        world.UseTime(0.0);
+        Assert.Equal(Data.Physics.Objects.SetPositionError.OK, walker.Physics.SetPositionSimple(den.Arrival.Frame, sliding: true));
+        using var thread = new ThinkingThread(NullLogSink.Instance);
+        var graph = GroundRooms.Load(dats, den);
+        GhostPilotHost? pilot = null;
+        using var walk = new GameFightWalk(
+            new RoutePlayHost(() => walker, () => 0), graph, den, NullLogSink.Instance,
+            runnerOptions: (_, controller, options) => options with { Pilot = pilot ??= new GhostPilotHost(controller), FrameSeconds = Frame, Thinking = thread, PilotPlanHoldsDecisions = false });
+        walk.Prepare(rig.View, rig.Now);
+        var now = rig.Now;
+        var status = FightWalkStatus.Idle;
+        ManualResetEventSlim? gate = null;
+
+        void Wait(Func<bool> done, string what)
+        {
+            for (var waited = 0; !done() && waited < 10_000; waited++)
+            {
+                Thread.Sleep(1);
+                thread.Pump();
+            }
+
+            Assert.True(done(), what + " within 10 s");
+        }
+
+        // One frame as the autopilot's host runs it: the jobs that ended are settled, the body steps, the fight's walk is ticked unless a plan holds the decisions, and the
+        // jobs queued are handed over. A plan that holds the decisions is waited for here, so no frame count depends on how long it takes.
+        void OneFrame()
+        {
+            now += Frame;
+            rig.Frame(Frame);
+            thread.Pump();
+            walker.Controller.Tick(now);
+            Assert.False(thread.HoldsDecisions);
+            status = walk.Tick(rig.View, now);
+            if (gate is not null && thread.Oldest is { IsHanded: false, HoldsDecisions: false })
+            {
+                _ = thread.Run("gate", gate.Wait); // ahead of the pilot's plan, which Start hands over next
+            }
+
+            thread.Start(waitMilliseconds: 8);
+            Wait(() => !thread.HoldsDecisions, "the route's plan came back");
+            if (gate is null && pilot?.Planning is { IsCompleted: false } plan)
+            {
+                Wait(() => plan.IsCompleted, "the pilot's plan came back");
+            }
+        }
+
+        // Frames until the pilot's plan is out and kept there; then the frames it stays out.
+        int FramesWithThePlanOut(int frames)
+        {
+            gate = new ManualResetEventSlim();
+            for (var i = 0; i < 600 && !(thread.Computing && pilot?.Planning is { IsCompleted: false }); i++)
+            {
+                OneFrame();
+            }
+
+            Assert.True(pilot?.Planning is { IsCompleted: false, HoldsDecisions: false }, "the pilot's plan was not queued within 600 frames");
+            var decided = 0;
+            for (var i = 0; i < frames; i++)
+            {
+                OneFrame();
+                Assert.True(thread.Computing);
+                Assert.Equal(FightWalkStatus.Walking, status);
+                Assert.False(walk.Runner!.SteeringState.Forward);
+                decided++;
+            }
+
+            return decided;
+        }
+
+        void Release()
+        {
+            var held = gate!;
+            gate = null;
+            held.Set();
+            var plan = pilot!.Planning!;
+            Wait(() => plan.IsCompleted, "the pilot's plan ended once the thread was free");
+            held.Dispose();
+        }
+
+        FightWalkStatus Run(double seconds)
+        {
+            for (var end = now + seconds; now < end;)
+            {
+                OneFrame();
+                if (status != FightWalkStatus.Walking)
+                {
+                    break;
+                }
+            }
+
+            return status;
+        }
+
+        // A leg whose plan stays out for six frames: every one of them is a frame the fight's walk was ticked in.
+        Assert.True(walk.BeginLeg(rig.View, now, out var first), walk.Failure);
+        var firstGoal = walk.LegGoalCell;
+        Assert.Equal(GatedFrames, FramesWithThePlanOut(GatedFrames));
+        Release();
+        Assert.Equal(FightWalkStatus.Arrived, Run(85));
+        var runner = walk.Runner!;
+        output.WriteLine($"{first}: {runner.RunSeconds:F1} s, pilot plans {runner.PilotPlans}, pilot steps {runner.PilotFrames}, hand-overs {runner.PilotHandOvers} ({runner.PilotHandOverWhy}), wall touches {runner.WallTouches}");
+        Assert.True(runner.PilotFrames > 0, "no step of the leg was the pilot's");
+        Assert.Equal(0, runner.PilotHandOvers);
+        Assert.Equal(0, runner.WallTouches);
+        Assert.Equal(firstGoal, walker.Position.CellId);
+
+        // The fight abandons a leg with its plan still out: the thread drops the plan, and another runner of her body does not touch the pilot while it is there.
+        Assert.True(walk.BeginLeg(rig.View, now, out _), walk.Failure);
+        var secondGoal = walk.LegGoalCell;
+        FramesWithThePlanOut(2);
+        var dropped = pilot!.Planning!;
+        walk.Abandon();
+        using (var check = new RouteConfirmer(world, walker.Physics.Setup!))
+        using (var other = new NavRunner(
+            rig.View.Actions.Move, new ControllerNavBody(walker.Controller), new RoomPathSource(graph), check, null,
+            new NavRunnerOptions { Name = "other", PredictiveSteering = true, Pilot = pilot, FrameSeconds = Frame }, NullLogSink.Instance))
+        {
+            other.Start(NavGoal.ToPoint(NavMap.FromCellFrame(graph.RoomFrame(secondGoal)!.Value), secondGoal), now);
+            for (var i = 0; i < 3; i++)
+            {
+                now += Frame;
+                rig.Frame(Frame);
+                walker.Controller.Tick(now);
+                Assert.Equal(NavRunState.Running, other.Step(now));
+            }
+
+            Assert.Equal(0, other.PilotPlans);
+            Assert.False(other.SteeringState.Forward);
+            Assert.False(dropped.IsCompleted);
+        }
+
+        Release();
+        Assert.Equal(PilotEnd.Declined, pilot.Pilot.End);
+        Assert.Contains("cancelled", pilot.Pilot.Why, StringComparison.Ordinal);
+
+        Assert.True(walk.BeginLeg(rig.View, now, out var third), walk.Failure);
+        var thirdGoal = walk.LegGoalCell;
+        Assert.Equal(FightWalkStatus.Arrived, Run(85));
+        output.WriteLine($"{third}: {runner.RunSeconds:F1} s, pilot plans {runner.PilotPlans}, pilot steps {runner.PilotFrames}, hand-overs {runner.PilotHandOvers} ({runner.PilotHandOverWhy}), wall touches {runner.WallTouches}");
+        Assert.True(runner.PilotFrames > 0, "no step of the leg after the abandoned one was the pilot's");
+        Assert.Equal(0, runner.WallTouches);
+        Assert.Equal(thirdGoal, walker.Position.CellId);
     }
 
     [RequiresDatsFact]

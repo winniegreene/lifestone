@@ -74,8 +74,16 @@ The fight's loot rule (`MageLootRules.Plan`) gets the table's floor for each cor
 1. **The room.** The burden she may add before the load line at the cycle's ramp end (the top on a comfortable
    ground, else the base line: `CycleLoad.LineAt`), and the main pack's free slots.
 2. **The corpses left.** The cycle's own corpse rate so far times the seconds to the ramp's end (the hour, or the buff
-   bot's trip when it comes first). It is read after 10 corpses and 300 s of the cycle, Lifestone's own bounds; before
-   that, or with no hour load, there is no floor and the log says why.
+   bot's trip when it comes first). It is read after 10 corpses and 300 s of the cycle, Lifestone's own bounds.
+   - **The opening.** Before that, the rate is the one her last cycle on this ground read; on a ground with none, the
+     lowest rate any ground's cycle read (`CycleLoad.CarriedRate`). The lowest is the choice that leaves the least. The
+     rates are kept between sessions in the autopilot's checkpoint (`AutopilotCheckpoint.CorpseRates`, read back by the
+     character's guid at each start, `autopilot loot: the corpse rates carried from ...`), so a session's first cycle
+     has them too. The table's line and the left items' lines name the carried rate and where it came from. Without
+     the carry, the opening took what passed the flat floor while her pack sat near its line, and the next better
+     finds' swaps dropped it within minutes.
+   - **No floor.** With no rate read in this session or carried from an earlier one, or with no hour load, there is
+     no floor and the log says why.
 3. **The fill.** The room is shared out as a burden budget b and a slot budget s a corpse. Every sold sample is scored
    by its payout over the share of the two budgets it uses, `payout / (burden / b + slot / s)`, and taken best first
    until the table's own corpses' budgets are spent. The score of the first that does not fit is the line T.
@@ -85,7 +93,7 @@ The fight's loot rule (`MageLootRules.Plan`) gets the table's floor for each cor
 
 Plain sell loot whose shown payout is under the floor is left with the verdict `TableFloor` and the numbers in its
 decision line. The check sits after every standing rule of `docs/autopilot-rules.md`, "Gear and supplies", so none of
-them changes: money is always taken; a quest's want, a scroll she reads, a great cantrip, a kit stone, a keep-aside
+them changes: money is always taken; a quest's want, a scroll she reads, a piece with a useful Major or better cantrip, a kit stone, a keep-aside
 find and a wear upgrade are kept whatever the floor; a potion, a ditched drink and a piece that needs a defence skill
 are left as before; an item with no Value shown is left as unknown.
 

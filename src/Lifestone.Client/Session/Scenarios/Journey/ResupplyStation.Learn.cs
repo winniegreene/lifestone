@@ -223,7 +223,7 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>
-    /// M6 7 AU (the owner: acquire the foci of the other schools): the Foci of Enchantment, then of Artifice, one a trip by name (<see cref="FociPlan.Next"/>: the Burrow gate's conditions met, the school trained, not held, sold at home). Check before: the purse (coin and
+    /// M6 7 AU (the owner: acquire the foci of the other schools): a lost starter focus first, then the Foci of Enchantment, then of Artifice, one a trip by name (<see cref="FociPlan.Next"/>: the Burrow gate's conditions met but for a lost starter focus, the school trained, not held, sold at home). Check before: the purse (coin and
     /// note faces, <see cref="FloorPurse"/>) pays the price and the load stays under the burden line with its burden; a short purse or a full load names the fallback and buys nothing (the full formula's components at two passes' keep, AT's stock rule). The buy is
     /// <see cref="BuyLine"/>, which changes a note at the scrivener when the coin is short; its check after is the focus in the pack, logged.
     /// </summary>
@@ -493,7 +493,7 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>
-    /// M6 7 X: a scroll the trip's budget cannot pay (<see cref="ResupplyPlanner.BuyList(HuntingGround, LogisticsCounters, long, IReadOnlyList{ResupplyBuy}, List{ResupplyBuy}, IReadOnlyList{ResupplyBuy}, uint?)"/>) waits: it is not read, and its learn trigger is held until the
+    /// M6 7 X: a scroll the trip's budget cannot pay (<see cref="ResupplyPlanner.BuyList(HuntingGround, LogisticsCounters, long, IReadOnlyList{ResupplyBuy}, List{ResupplyBuy}, IReadOnlyList{ResupplyBuy}, uint?, ScarabStock?)"/>) waits: it is not read, and its learn trigger is held until the
     /// coin pays it within the budget or the level rises, so the counters do not call the same trip again at once (a trip that bought another scroll holds nothing by itself, M6 1 d). Logged with the numbers.
     /// </summary>
     private void WaitLearn(HuntingGround ground, ResupplyBuy scroll, LogisticsCounters counters)

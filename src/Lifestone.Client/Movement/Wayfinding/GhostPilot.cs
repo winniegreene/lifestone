@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Numerics;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Physics;
@@ -37,7 +39,12 @@ public enum PilotEnd : byte
 /// <summary>What a pilot plans for: the steering line ahead of the body, the goal and the host's frame.</summary>
 public sealed record PilotRequest
 {
-    /// <summary>The steering line from the first vertex ahead of the body to the route's end: global metres east and north, and the floor's height (the body's own frame of heights).</summary>
+    /// <summary>
+    /// The steering line from the first vertex ahead of the body to the route's end: global metres east and north, and the floor's height (the body's own frame
+    /// of heights). A vertex on the land carries NaN for its height: the ground between two of them is not the straight slope between their heights (a hill's
+    /// flank was 1.5 m and more off it, and a body on the line read as far from it). A vertex on a floor over the land (a raised door's stairs, its deck)
+    /// carries that floor's height: the ground beside and under it is the same place seen from above.
+    /// </summary>
     public required IReadOnlyList<Vector3> Line { get; init; }
 
     /// <summary>The centre the runner measures arrival from.</summary>
@@ -46,7 +53,10 @@ public sealed record PilotRequest
     /// <summary>The distance from <see cref="Arrive"/> within which the run has arrived.</summary>
     public required float ArriveRadius { get; init; }
 
-    /// <summary>The floor's height at the goal when the runner's arrival also asks for it (an indoor goal: within <see cref="NavRunner.ArrivalHeightMetres"/>), else NaN.</summary>
+    /// <summary>
+    /// The floor's height at <see cref="Arrive"/> when arrival asks for it too, within <see cref="NavRunner.ArrivalHeightMetres"/>: an indoor goal's, or the
+    /// height the line's end carries when the line ends before the goal. Else NaN.
+    /// </summary>
     public float ArriveHeight { get; init; } = float.NaN;
 
     /// <summary>Where the body should come to rest (a stopping run).</summary>
@@ -54,6 +64,12 @@ public sealed record PilotRequest
 
     /// <summary>The run stops at its goal: the plan ends with the body at rest inside the arrival radius, as near <see cref="Rest"/> as a coast brings it, and the runner ends the run after the plan's last step. False runs into the arrival radius and ends there.</summary>
     public required bool Stops { get; init; }
+
+    /// <summary>
+    /// How many physics steps the plan begins with that only hold the keys she holds (<see cref="Forward"/>, <see cref="Turn"/>, <see cref="RunKey"/>): the steps
+    /// she takes while the plan is made on another thread. The runner joins the plan at the step she has reached when it comes back.
+    /// </summary>
+    public int LeadSteps { get; init; }
 
     /// <summary>The host's frame, in seconds: the ghost is ticked at these steps of time (with <see cref="SteadyStep"/>, the steady physics step).</summary>
     public required double FrameSeconds { get; init; }
@@ -63,6 +79,16 @@ public sealed record PilotRequest
 
     /// <summary>How far off the line a straight run may be, in metres: past it a turn is due.</summary>
     public float Band { get; init; } = NavRunner.PredictBandMetres;
+
+    /// <summary>
+    /// The plan is made by the strict rules of a turn in place (the stop with the most room, a run she can stop, the wide search): for a whole plan, which
+    /// is made again by the plainer rules when it does not end clean (<see cref="GhostPilot.BeginAgainLoose"/>). False: the plainer rules from the start (a plan
+    /// played while it is still being made).
+    /// </summary>
+    public bool Strict { get; init; } = true;
+
+    /// <summary>The doors that stood open as the plan was asked for, by guid: their leaves are passed through, not met (null: none).</summary>
+    public IReadOnlySet<uint>? OpenDoors { get; init; }
 
     /// <summary>Forward held as the plan begins (the runner's own word: a key it has sent may not have reached the live controller yet).</summary>
     public bool Forward { get; init; }
@@ -161,6 +187,9 @@ public sealed class GhostPilot
     private readonly GhostBody _check;
     private readonly GhostBody _keep;
     private readonly GhostBody _spare;
+    private readonly GhostBody _stand;
+    private readonly GhostBody _origin;
+    private bool _strict = true;
     private readonly GhostBody _walker;
     private readonly List<PilotFrame> _walkFrames = [];
     private readonly List<PilotFrame> _frames = [];
@@ -203,6 +232,8 @@ public sealed class GhostPilot
         _check = make();
         _keep = make();
         _spare = make();
+        _stand = make();
+        _origin = make();
         _walker = make();
     }
 
@@ -249,11 +280,42 @@ public sealed class GhostPilot
     public void Begin(PilotRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        _givenUp = false;
+        _origin.CopyFrom(Trunk);
+        _strict = request.Strict;
+        Loose = false;
+        GhostSteps = 0;
+        Start(request);
+    }
+
+    /// <summary>
+    /// The plan made again from where <see cref="Begin"/> found the body, by the rules before the strict ones (<see cref="PilotRequest.Strict"/>): for a whole
+    /// plan that did not end clean, before any of its frames is played. A walk the plainer rules pilot is then never lost to the stricter ones.
+    /// </summary>
+    public bool BeginAgainLoose()
+    {
+        if (_request is not { } request || !_strict)
+        {
+            return false;
+        }
+
+        Trace?.Invoke("  the strict plan did not end clean (" + End + (Why.Length > 0 ? ": " + Why : string.Empty) + "): planned again by the plainer rules");
+        Trunk.CopyFrom(_origin);
+        _strict = false;
+        Loose = true;
+        Start(request);
+        return true;
+    }
+
+    /// <summary>The plan is the second one, made by the plainer rules after the strict plan did not end clean (<see cref="BeginAgainLoose"/>).</summary>
+    public bool Loose { get; private set; }
+
+    private void Start(PilotRequest request)
+    {
         _request = request;
         _frames.Clear();
         End = request.Line.Count == 0 ? PilotEnd.Declined : PilotEnd.Planning;
         Why = request.Line.Count == 0 ? "no line" : string.Empty;
-        GhostSteps = 0;
         MetFrames = 0;
         ArrivalClean = false;
         Turns = 0;
@@ -262,6 +324,8 @@ public sealed class GhostPilot
         _shortStops = 0;
         _walking = false;
         WalkIns = 0;
+        WideTurns = 0;
+        OpeningCoastMet = 0;
         _stallArc = float.NegativeInfinity;
         HoldAsSent(request);
         _forward = request.Forward;
@@ -281,7 +345,35 @@ public sealed class GhostPilot
         BuildLine(GlobalOf(Trunk.Position), HeightOf(Trunk), request.Line);
         _segment = 0;
         _startZone = 3f; // a plan may begin off its line and off its bearing: its first metres are a bend's
+
+        // The lead: the keys she holds, held on. Nothing is decided in it, and the run key is left as it is.
+        LeadFrames = 0;
+        for (var i = 0; i < request.LeadSteps && End == PilotEnd.Planning; i++)
+        {
+            _scratchFrames.Clear();
+            _work.CopyFrom(Trunk);
+            TickUpdate(_work, _forward, _turn, _scratchFrames);
+            Commit(_work, _scratchFrames, 0, _scratchFrames.Count);
+            LeadFrames = _frames.Count;
+        }
     }
+
+    /// <summary>The frames of the plan's lead (<see cref="PilotRequest.LeadSteps"/>): the runner may join the plan at any of them, or at the first after them.</summary>
+    public int LeadFrames { get; private set; }
+
+    /// <summary>
+    /// A time (<see cref="Stopwatch.GetTimestamp"/>) after which <see cref="Extend"/> gives the plan up, or 0 for none: a plan made while she runs on her
+    /// lead is of no use once the lead is spent.
+    /// </summary>
+    public long Deadline { get; set; }
+
+    /// <summary>
+    /// The plan being made is of no use any more (the walk it was for was paused or cancelled): <see cref="Extend"/> ends it Declined at its next decision.
+    /// Any thread; the next <see cref="Begin"/> clears it.
+    /// </summary>
+    public void GiveUp() => _givenUp = true;
+
+    private volatile bool _givenUp;
 
     /// <summary>
     /// Plans on until <see cref="Frames"/> holds <paramref name="frames"/> frames, the plan ends, or <paramref name="maxGhostSteps"/> more
@@ -302,6 +394,20 @@ public sealed class GhostPilot
             if (++guard > 10_000)
             {
                 Decline("the plan did not end (10,000 decisions)");
+                break;
+            }
+
+            if (Deadline != 0 && Stopwatch.GetTimestamp() > Deadline)
+            {
+                End = PilotEnd.Declined;
+                Why = "the plan was not made within its lead";
+                break;
+            }
+
+            if (_givenUp)
+            {
+                End = PilotEnd.Declined;
+                Why = "the walk it was made for was paused or cancelled";
                 break;
             }
 
@@ -488,14 +594,33 @@ public sealed class GhostPilot
         {
             // Something stands in the straight run's way inside the window and no turn on the run gets past it: the run goes on to the last update from which
             // the coast, run on the ghost, meets nothing and comes to rest StopShortMetres short of it (room to turn), and she turns in place there.
-            var from = Math.Min(Math.Min(clean, window), Math.Max(good, 1)); // and no further than the run is good: past that it only leaves its line
+            var last = Math.Min(Math.Min(clean, window), Math.Max(good, 1)); // and no further than the run is good: past that it only leaves its line
             var block = _probe[clean].At;
-            while (from > 0 && !(CoastsClean(from, out var rest) && Vector2.Distance(rest, block) >= StopShortMetres))
+            var from = last;
+            var roomiest = -1;
+            var room = float.NegativeInfinity;
+            for (; from >= 0; from--)
             {
-                from--;
+                if (!CoastsClean(from, out var rest))
+                {
+                    continue;
+                }
+
+                var left = Vector2.Distance(rest, block);
+                if (left >= StopShortMetres)
+                {
+                    break;
+                }
+
+                if (left > room)
+                {
+                    (roomiest, room) = (from, left);
+                }
             }
 
-            CommitProbe(from);
+            // No stop leaves that much room: the clean stop that leaves the most (the turn in place then looks wide for its run). With no clean stop at all
+            // the plan is not clean, and the run ends where it stands.
+            CommitProbe(from >= 0 ? from : _strict ? Math.Max(roomiest, 0) : 0);
             StandAndTurn(coast: true);
             return;
         }
@@ -812,9 +937,12 @@ public sealed class GhostPilot
         {
             arc = float.NegativeInfinity; // the run after the turn meets something at once: no turn
         }
-        else if ((met || after * _update < StopRoomSeconds) && !StopsClean(_check, turnHeld: true))
+        else if (met || after * _update < StopRoomSeconds)
         {
-            arc = float.NegativeInfinity; // something stands so near the turn's end that she could not stop short of it: no turn
+            if (!StopsClean(_check, turnHeld: true, out _))
+            {
+                arc = float.NegativeInfinity; // something stands so near the turn's end that she could not stop short of it: no turn
+            }
         }
 
         Trace?.Invoke(FormattableString.Invariant($"  ran k={candidate.K} s={candidate.Side} n={candidate.N}: line +{candidate.Reach - _probe[0].Arc:F1} run +{arc - _probe[0].Arc:F1} ({after} updates after the turn)"));
@@ -825,16 +953,17 @@ public sealed class GhostPilot
     /// Whether forward let go from <paramref name="state"/> (the turn key too, with <paramref name="turnHeld"/>) brings the body to rest having met nothing. The
     /// state is not changed: the stop is run on <see cref="_keep"/>.
     /// </summary>
-    private bool StopsClean(GhostBody state, bool turnHeld)
+    private bool StopsClean(GhostBody state, bool turnHeld, out Vector2 rest)
     {
         _keep.CopyFrom(state);
+        rest = GlobalOf(_keep.Position);
         var (f, t) = (true, turnHeld ? Math.Sign(TurnOf(state)) : 0);
         if (turnHeld && !AdvanceUpdate(_keep, ref f, ref t, true, 0, null))
         {
             return false; // the update on which the turn key goes up runs on: the earliest she can let forward go is after it
         }
 
-        var last = GlobalOf(_keep.Position);
+        rest = GlobalOf(_keep.Position);
         for (var u = 0; u < 60; u++)
         {
             if (!AdvanceUpdate(_keep, ref f, ref t, false, 0, null))
@@ -843,12 +972,12 @@ public sealed class GhostPilot
             }
 
             var point = GlobalOf(_keep.Position);
-            if (Vector2.Distance(point, last) < 1e-4f)
+            if (Vector2.Distance(point, rest) < 1e-4f)
             {
                 return true;
             }
 
-            last = point;
+            rest = point;
         }
 
         return true;
@@ -1257,6 +1386,20 @@ public sealed class GhostPilot
         }
 
         _coastFrames = _scratchFrames.Count;
+        if (coast && _frames.Count == LeadFrames)
+        {
+            // The plan's opening coast is hers already: she was moving when the plan was asked for, along a wall the last walk ended against it may be. What
+            // that coast meets is not the plan's doing and does not count against it (the plan presses no key in it; the body is the ghost's own all the same).
+            for (var i = 0; i < _scratchFrames.Count; i++)
+            {
+                if (_scratchFrames[i].Met)
+                {
+                    _scratchFrames[i] = _scratchFrames[i] with { Met = false };
+                    OpeningCoastMet++;
+                }
+            }
+        }
+
         var at = GlobalOf(_work.Position);
         var segment = _segment;
         var arc = ArcOf(_work, ref segment);
@@ -1275,62 +1418,119 @@ public sealed class GhostPilot
         var bestReach = float.NegativeInfinity;
         var bestError = double.MaxValue;
         var bestMark = -1;
+        var bestUpdates = 0;
+        var bestSide = side;
         var unturned = float.NegativeInfinity;
         var (bf, bt) = (f, t);
         var toRest = _request!.Rest - at;
         var walkIn = _request.Stops && toRest.Length() <= (_shortStops > 0 ? WalkInMetres : WalkInNearMetres) && SpeedOf(_work) < StandingSpeed;
         var restBearing = Math.Atan2(toRest.X, toRest.Y) * (180.0 / Math.PI);
-        for (var u = 0; u < 200; u++)
+        _stand.CopyFrom(_work);
+        (_sweepTried, _sweepMet, _sweepAir, _sweepLeft, _sweepNoStop, _sweepMetWhat) = (0, 0, 0, 0, 0, null);
+        var standFrames = _scratchFrames.Count;
+        var (sf, st) = (f, t);
+        var searched = side;
+
+        // One sweep of the turn key to a side from where she stands: false when the plan ended in it (a walk in).
+        bool Sweep(int to, double limit, bool wide)
         {
-            if (walkIn && Math.Abs(Normalize(restBearing - HeadingOf(_work))) <= WalkInAimDegrees)
+            _work.CopyFrom(_stand);
+            _scratchFrames.RemoveRange(standFrames, _scratchFrames.Count - standFrames);
+            (f, t) = (sf, st);
+            searched = to;
+            for (var u = 0; u < 200; u++)
             {
-                // Standing this near the spot and facing it: the last metres at a walk, to rest on it.
-                _walkFrames.Clear();
-                if (WalkIn(_work, f, t, _walkFrames, out var walked))
+                if (!wide && walkIn && Math.Abs(Normalize(restBearing - HeadingOf(_work))) <= WalkInAimDegrees)
                 {
-                    Commit(_work, _scratchFrames, 0, _scratchFrames.Count);
-                    Commit(_walker, _walkFrames, 0, _walkFrames.Count);
-                    (_forward, _turn) = (false, 0);
-                    WalkIns++;
-                    Arrive(FormattableString.Invariant($"walked in and came to rest {walked:F2} m from the spot"));
-                    return;
+                    // Standing this near the spot and facing it: the last metres at a walk, to rest on it.
+                    _walkFrames.Clear();
+                    if (WalkIn(_work, f, t, _walkFrames, out var walked))
+                    {
+                        Commit(_work, _scratchFrames, 0, _scratchFrames.Count);
+                        Commit(_walker, _walkFrames, 0, _walkFrames.Count);
+                        (_forward, _turn) = (false, 0);
+                        WalkIns++;
+                        Arrive(FormattableString.Invariant($"walked in and came to rest {walked:F2} m from the spot"));
+                        return false;
+                    }
+
+                    walkIn = false;
                 }
 
-                walkIn = false;
-            }
-
-            error = Normalize(bearing - HeadingOf(_work));
-            if (Math.Abs(error) <= TurnSearchDegrees)
-            {
-                var reach = StandReach(f, t, reachAfter, segment);
-                Trace?.Invoke(FormattableString.Invariant($"    heading {HeadingOf(_work):F1} (aim {bearing:F1}): run +{reach - arc:F1}"));
-                if (u == 0)
+                error = Normalize(bearing - HeadingOf(_work));
+                if (Math.Abs(error) <= limit)
                 {
-                    unturned = reach;
+                    if (!(wide && to == side && Math.Abs(error) <= TurnSearchDegrees)) // the wide sweep does not try again what the first one tried
+                    {
+                        var reach = StandReach(f, t, reachAfter, segment);
+                        Trace?.Invoke(FormattableString.Invariant($"    heading {HeadingOf(_work):F1} (aim {bearing:F1}): run +{reach - arc:F1}"));
+                        if (u == 0 && !wide)
+                        {
+                            unturned = reach;
+                        }
+
+                        // Of headings whose runs get as far (each reaches the goal), the one nearest the aim: a run-in that grazes the arrival radius coasts out of it.
+                        if (reach > bestReach || (reach == bestReach && Math.Abs(error) < bestError))
+                        {
+                            bestReach = reach;
+                            bestError = Math.Abs(error);
+                            bestMark = _scratchFrames.Count;
+                            bestUpdates = u;
+                            bestSide = to;
+                            _keep.CopyFrom(_work);
+                            (bf, bt) = (f, t);
+                        }
+                    }
+                }
+                else if (error * to < 0.0)
+                {
+                    break; // past the aim by more than the search: no further heading is tried
                 }
 
-                // Of headings whose runs get as far (each reaches the goal), the one nearest the aim: a run-in that grazes the arrival radius coasts out of it.
-                if (reach > bestReach || (reach == bestReach && Math.Abs(error) < bestError))
-                {
-                    bestReach = reach;
-                    bestError = Math.Abs(error);
-                    bestMark = _scratchFrames.Count;
-                    _keep.CopyFrom(_work);
-                    (bf, bt) = (f, t);
-                }
-            }
-            else if (error * side < 0.0)
-            {
-                break; // past the aim by more than the search: no further heading is tried
+                AdvanceUpdate(_work, ref f, ref t, false, to, _scratchFrames, allowContact: true);
             }
 
-            AdvanceUpdate(_work, ref f, ref t, false, side, _scratchFrames, allowContact: true);
+            return true;
+        }
+
+        if (!Sweep(side, TurnSearchDegrees, wide: false))
+        {
+            return;
+        }
+
+        if (_strict && (bestMark < 0 || float.IsNegativeInfinity(bestReach) || bestReach - arc < 0.05f) && toRest.Length() > ShortOfSpotMetres)
+        {
+            // Nothing near her line runs clean (she stands against what she stopped short of, facing it): any heading within WideTurnSearchDegrees of the line,
+            // to either side, whose run gains ground. The run's first metres take her clear, and the turns on the run bring her back to the line. Not this
+            // near the spot: there the plan ends StoppedShort, and a run away from the spot and back costs more than the last step it saves.
+            (bestReach, bestError, bestMark) = (float.NegativeInfinity, double.MaxValue, -1);
+            if (!Sweep(side, WideTurnSearchDegrees, wide: true) || !Sweep(-side, WideTurnSearchDegrees, wide: true))
+            {
+                return;
+            }
+
+            if (bestMark >= 0)
+            {
+                WideTurns++;
+            }
         }
 
         if (bestMark < 0 || float.IsNegativeInfinity(bestReach) || bestReach - arc < 0.05f)
         {
-            Decline("no heading within reach of a turn in place has a clean run"); // a run that gains nothing is no run
+            Decline("no heading within reach of a turn in place has a clean run: " + SweepWhy()); // a run that gains nothing is no run
             return;
+        }
+
+        if (searched != bestSide)
+        {
+            // The frames kept are the last sweep's: the best heading's own turn is run again.
+            _work.CopyFrom(_stand);
+            _scratchFrames.RemoveRange(standFrames, _scratchFrames.Count - standFrames);
+            (f, t) = (sf, st);
+            for (var u = 0; u < bestUpdates; u++)
+            {
+                AdvanceUpdate(_work, ref f, ref t, false, bestSide, _scratchFrames, allowContact: true);
+            }
         }
 
         var turned = bestMark > (coast ? CoastFrames() : 0);
@@ -1361,9 +1561,40 @@ public sealed class GhostPilot
     }
 
     private int _coastFrames;
+    private int _sweepTried;
+    private int _sweepMet;
+    private int _sweepAir;
+    private int _sweepLeft;
+    private int _sweepNoStop;
+    private string? _sweepMetWhat;
+
+    /// <summary>What the headings a turn in place tried came to, for the reason of a plan that found none: how many, and how each kind ended at its first step.</summary>
+    private string SweepWhy() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{_sweepTried} headings tried: {_sweepMet} met something at the first step{(_sweepMetWhat is { } what ? " (" + what + ")" : string.Empty)}, {_sweepAir} left the ground, {_sweepLeft} left the line, {_sweepNoStop} could not stop short of what they met");
+
+    private static string Describe(in TransitionObstacle obstacle) => obstacle.Kind switch
+    {
+        TransitionObstacleKind.Object => string.Create(CultureInfo.InvariantCulture, $"object 0x{obstacle.Object?.Id ?? 0:X8}"),
+        TransitionObstacleKind.Environment => string.Create(CultureInfo.InvariantCulture, $"a wall or static in 0x{obstacle.CellId:X8}, normal {obstacle.Normal.X:F2} {obstacle.Normal.Y:F2} {obstacle.Normal.Z:F2}"),
+        TransitionObstacleKind.Step => string.Create(CultureInfo.InvariantCulture, $"a step or an edge in 0x{obstacle.CellId:X8}"),
+        _ => "nothing recorded",
+    };
 
     /// <summary>How far either side of its aim a turn in place looks for the heading to run on, in degrees.</summary>
     public const double TurnSearchDegrees = 40.0;
+
+    /// <summary>
+    /// How far either side of its aim a turn in place looks when no heading within <see cref="TurnSearchDegrees"/> has a clean run, in degrees: past a right
+    /// angle to the line, so a body standing against a wall across its line finds the run along it.
+    /// </summary>
+    public const double WideTurnSearchDegrees = 100.0;
+
+    /// <summary>Steps of the plan's opening coast that met something (a body still moving along a wall when the plan was asked for): not counted in <see cref="MetFrames"/>.</summary>
+    public int OpeningCoastMet { get; private set; }
+
+    /// <summary>Turns in place whose heading the wide search found (<see cref="WideTurnSearchDegrees"/>).</summary>
+    public int WideTurns { get; private set; }
 
     /// <summary>
     /// How far along the line the run gets from <see cref="_work"/>'s standing state with forward pressed, on a fork: followed for <paramref name="updates"/> updates
@@ -1372,11 +1603,13 @@ public sealed class GhostPilot
     private float StandReach(bool forward, int turn, int updates, int segment)
     {
         var request = _request!;
+        _sweepTried++;
         _check.CopyFrom(_work);
         var (f, t) = (forward, turn);
         var arc = float.NegativeInfinity;
         var was = Project(_check, ref segment, out _);
         var saved = _startZone;
+        var met = false;
         _startZone = float.MaxValue; // from a standstill the run finds its line: only what it meets ends it, and leaving the line by OffLineMetres
         try
         {
@@ -1384,12 +1617,27 @@ public sealed class GhostPilot
             {
                 if (!AdvanceUpdate(_check, ref f, ref t, true, 0, null) || !_check.Controller.OnGround)
                 {
+                    met = true;
+                    if (u == 0)
+                    {
+                        if (_check.Controller.OnGround)
+                        {
+                            _sweepMet++;
+                            _sweepMetWhat ??= Describe(_check.Controller.Player.LastTransitionObstacle);
+                        }
+                        else
+                        {
+                            _sweepAir++;
+                        }
+                    }
+
                     break;
                 }
 
                 var distance = Project(_check, ref segment, out var next);
                 if (Leaves(distance, was, next))
                 {
+                    _sweepLeft += u == 0 ? 1 : 0;
                     break;
                 }
 
@@ -1405,6 +1653,19 @@ public sealed class GhostPilot
         finally
         {
             _startZone = saved;
+        }
+
+        if (_strict && met && !float.IsNegativeInfinity(arc))
+        {
+            // The run meets something within the look ahead. Its first update is the one kept, so a stop from there must meet nothing: else she is
+            // started towards what she can no longer stop short of.
+            _check.CopyFrom(_work);
+            (f, t) = (forward, turn);
+            if (!AdvanceUpdate(_check, ref f, ref t, true, 0, null) || !RestsClean(_check))
+            {
+                _sweepNoStop++;
+                return float.NegativeInfinity;
+            }
         }
 
         return arc;
@@ -1443,6 +1704,12 @@ public sealed class GhostPilot
             turn = wantTurn;
         }
 
+        return TickUpdate(ghost, forward, turn, frames) || allowContact;
+    }
+
+    /// <summary>The ghost ticked until physics runs, its keys as they are; the step's frame goes to <paramref name="frames"/>. False when the step met a wall, an object or an edge.</summary>
+    private bool TickUpdate(GhostBody ghost, bool forward, int turn, List<PilotFrame>? frames)
+    {
         // A steady step's controller floors the time to its step: half a step past the next one lands on it whatever the sum's last bit says.
         var before = ghost.Physics.OwnTransitions;
         var dt = _request!.SteadyStep ? _request.FrameSeconds * 1.5 : _request.FrameSeconds;
@@ -1453,15 +1720,22 @@ public sealed class GhostPilot
             if (ran)
             {
                 // Nothing is met by a step that did not move the origin; one that did says what it met.
-                var met = ghost.Physics.OwnTransitions != before && ghost.Physics.LastTransitionObstacle.Kind != TransitionObstacleKind.None;
+                var met = ghost.Physics.OwnTransitions != before && ghost.Physics.LastTransitionObstacle.Kind != TransitionObstacleKind.None && !ThroughOpenDoor(ghost.Physics.LastTransitionObstacle);
                 frames?.Add(new PilotFrame(forward, (sbyte)turn, ghost.Controller.HoldRun, ghost.Position, true, met));
                 GhostSteps++;
-                return allowContact || !met;
+                return !met;
             }
         }
 
         return true;
     }
+
+    /// <summary>
+    /// Whether what a step recorded is only the leaf of a door that stood open as the plan began (<see cref="PilotRequest.OpenDoors"/>): the physics names an
+    /// ethereal object the body passes through, and the walk is not stopped by it. Any other object counts, a portal above all.
+    /// </summary>
+    private bool ThroughOpenDoor(in TransitionObstacle obstacle) =>
+        obstacle is { Kind: TransitionObstacleKind.Object, Object: { } leaf } && (leaf.State & PhysicsState.Ethereal) != 0 && _request!.OpenDoors?.Contains(leaf.Id) == true;
 
     /// <summary>The first <paramref name="updates"/> updates of the probe's straight run are kept: their frames, and the trunk at their end.</summary>
     private void CommitProbe(int updates)
@@ -1481,6 +1755,11 @@ public sealed class GhostPilot
         {
             _frames.Add(frames[i]);
             MetFrames += frames[i].Met ? 1 : 0;
+            if (frames[i].Met)
+            {
+                var met = GlobalOf(frames[i].After);
+                Trace?.Invoke(FormattableString.Invariant($"  frame {_frames.Count - 1} met something: the body at ({met.X:F2},{met.Y:F2}) after it"));
+            }
         }
 
         if (!ReferenceEquals(state, Trunk))
@@ -1710,7 +1989,8 @@ public sealed class GhostPilot
     /// <summary>
     /// How far a point is from the line, searched forward from <paramref name="segment"/> (a track follows the line a leg at a time). <paramref name="z"/> is the
     /// height of the point, and comes back as the height of the line there: a leg more than <see cref="NavRunner.ArrivalHeightMetres"/> above or below the point is
-    /// far (a ramp that turns back under itself has two legs at one place seen from above).
+    /// far (a ramp that turns back under itself has two legs at one place seen from above). A leg with an end that carries no height (NaN: a vertex on the
+    /// land) is measured seen from above only, and leaves <paramref name="z"/> as it is.
     /// </summary>
     private float Project(Vector2 point, ref float z, ref int segment, out float arc)
     {
@@ -1732,7 +2012,7 @@ public sealed class GhostPilot
                 bestFlat = flat;
                 bestIndex = i;
                 bestT = t;
-                bestZ = lineZ;
+                bestZ = float.IsNaN(lineZ) ? z : lineZ;
             }
         }
 

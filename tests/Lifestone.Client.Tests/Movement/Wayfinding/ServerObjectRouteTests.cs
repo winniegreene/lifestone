@@ -274,8 +274,17 @@ internal sealed class HostDoors(ServerObjectPhysicsHost host, float radius, IRea
     /// <summary>Seconds from a Use to the door's Ethereal state.</summary>
     public double OpenDelaySeconds { get; set; } = 0.6;
 
+    /// <summary>The use radius each door's CreateObject is taken to have sent (<see cref="NavDoor.UseRadius"/>), or null for none.</summary>
+    public float? UseRadius { get; set; }
+
     /// <summary>The doors Used, in order.</summary>
     public List<uint> Used { get; } = [];
+
+    /// <summary>What the server does to the player as it takes a Use (its turn to the door), or null.</summary>
+    public Action<uint>? OnUse { get; set; }
+
+    /// <summary>While this answers true for a Used door, <see cref="OpenDelaySeconds"/> has not begun to run (the server opens after the turn it estimates), or null.</summary>
+    public Func<uint, bool>? Holds { get; set; }
 
     /// <inheritdoc/>
     public void Fill(List<NavDoor> into)
@@ -294,7 +303,11 @@ internal sealed class HostDoors(ServerObjectPhysicsHost host, float radius, IRea
     public bool TryGet(uint guid, out NavDoor door)
     {
         door = default;
-        if (_opensAt.TryGetValue(guid, out var at) && Now >= at)
+        if (_opensAt.TryGetValue(guid, out var at) && Holds?.Invoke(guid) == true)
+        {
+            _opensAt[guid] = Now + OpenDelaySeconds;
+        }
+        else if (_opensAt.TryGetValue(guid, out at) && Now >= at)
         {
             host.SetState(guid, (uint)(PhysicsState.ReportCollisions | PhysicsState.Ethereal));
             _opensAt.Remove(guid);
@@ -305,7 +318,7 @@ internal sealed class HostDoors(ServerObjectPhysicsHost host, float radius, IRea
             return false;
         }
 
-        door = new NavDoor(guid, obj.Position, radius, (obj.State & PhysicsState.Ethereal) != 0, Locked: false);
+        door = new NavDoor(guid, obj.Position, radius, (obj.State & PhysicsState.Ethereal) != 0, Locked: false, UseRadius: UseRadius);
         return true;
     }
 
@@ -313,7 +326,11 @@ internal sealed class HostDoors(ServerObjectPhysicsHost host, float radius, IRea
     public ActionHandle? Use(uint guid)
     {
         Used.Add(guid);
-        _opensAt.TryAdd(guid, Now + OpenDelaySeconds);
+        if (_opensAt.TryAdd(guid, Now + OpenDelaySeconds))
+        {
+            OnUse?.Invoke(guid);
+        }
+
         return null;
     }
 }

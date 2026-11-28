@@ -18,7 +18,7 @@ namespace Lifestone.Client.Session.Mage;
 /// over the power (0.9530); 42 over is 0.9498.</para>
 /// <para><b>The projection.</b> A level's base War Magic for the climber: War Magic specialised at creation (<see cref="MageTemplate.PlanClimberCreation"/> pays it first: ACE's <c>InitLevel</c> 10, <c>Player.SpecializeSkill</c>,
 /// <c>Player_Skills.cs:236</c>), the attribute formula <c>round((Focus + Self) / 4)</c> over the creation values (100 and 100) plus the planner's ranks, and the planner's War Magic ranks
-/// (<see cref="MageSpendingPlanner.Compute"/> at the level's total experience, <see cref="MageBuild.Traditional"/>, the shares the spender uses at that level, <see cref="MageTemplate.SharesAt"/>, after the climber's health floor, <see cref="ClimberHealthRule.ProjectedBuy"/>). The plan is conservative (D41): no
+/// (<see cref="MageSpendingPlanner.Compute"/> at the level's total experience, <see cref="MageBuild.Traditional"/>, the shares the spender uses at that level, <see cref="MageTemplate.SharesAt"/>, after the climber's health floor, <see cref="ClimberHealthRule.ProjectedBuy"/>, with a ladder errand's wield path bought before the shares, <see cref="WieldSpend"/>; what a level bought stands at the levels after it). The plan is conservative (D41): no
 /// buff, and every later magic skill is counted trained (none left out), so War Magic's part of the magic share is the smallest the planner gives; the run reads the current skill.</para>
 /// </remarks>
 public static class SpellPlan
@@ -94,6 +94,14 @@ public static class SpellPlan
             }
         }
 
+        if (WieldGoalOf(table, ladder) is { } goal)
+        {
+            for (var held = goal.FromLevel; held < level; held++)
+            {
+                skill = Math.Max(skill, PlannedWarBase(table, ladder, held)); // the wield path's buy rounds over the path by a point at some levels: what she bought at a level stands
+            }
+        }
+
         return skill;
     }
 
@@ -115,16 +123,53 @@ public static class SpellPlan
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<XpTableData, System.Collections.Concurrent.ConcurrentDictionary<int, uint>> PlanWarCache = [];
 
-    /// <summary>The plan's base War Magic at <paramref name="level"/>, after the health floor (<see cref="ClimberHealthRule.ProjectedBuy"/>).</summary>
-    private static uint PlannedWarBase(XpTableData table, Ladder ladder, int level)
+    /// <summary>
+    /// The plan's base War Magic at <paramref name="level"/> with no wield target (<see cref="WieldSpend"/>): the shares alone, after the health floor (<see cref="ClimberHealthRule.ProjectedBuy"/>). The wield path starts from it.
+    /// </summary>
+    /// <param name="table">The XpTable.</param>
+    /// <param name="level">The character level.</param>
+    public static uint SharesWarBase(XpTableData table, int level)
     {
-        var plan = MageSpendingPlanner.Compute(table, table.XpForLevel(level), [], MageTemplate.SharesFor(level, ladder.StatCap is not null), MageBuild.Traditional, healthFloor: ClimberHealthRule.ProjectedBuy(table, ladder, level), cap: ladder.StatCap); // M6 item 14: the split the spender uses for her (MageShares.Climber)
-        uint Ranks(MageStatKind kind, uint id) => (uint)(plan.Targets.FirstOrDefault(t => t.Kind == kind && t.Id == id)?.Ranks ?? 0);
-        var focus = MageTemplate.CreationValue(MageTemplate.Focus) + Ranks(MageStatKind.Attribute, MageTemplate.Focus);
-        var self = MageTemplate.CreationValue(MageTemplate.Self) + Ranks(MageStatKind.Attribute, MageTemplate.Self);
-        var formula = (uint)Math.Round((focus + self) / (double)MageTemplate.MagicSkillDivisor, MidpointRounding.AwayFromZero);
-        return formula + SpecializedInitLevel + Ranks(MageStatKind.Skill, MageTemplate.WarMagic);
+        ArgumentNullException.ThrowIfNull(table);
+        var ladder = LadderLoader.WarMage;
+        return BaseOf(PlanAt(table, ladder, level, []));
     }
+
+    /// <summary>The plan's base War Magic at <paramref name="level"/>, after the health floor (<see cref="ClimberHealthRule.ProjectedBuy"/>), with the wield path's War Magic bought before the shares (<see cref="WieldSpend"/>).</summary>
+    private static uint PlannedWarBase(XpTableData table, Ladder ladder, int level) =>
+        Planned.GetValue(table, static _ => new System.Collections.Concurrent.ConcurrentDictionary<int, uint>()).GetOrAdd(level, l =>
+        {
+            var plan = PlanAt(table, ladder, l, []);
+            if (WieldGoalOf(table, ladder) is { } goal)
+            {
+                plan = WieldSpend.Decide(goal, l, table, ladder.StatCap, table.XpForLevel(l), first => PlanAt(table, ladder, l, first), SheetOf).Plan;
+            }
+
+            return BaseOf(plan);
+        });
+
+    private static WieldSpendFacts? WieldGoalOf(XpTableData table, Ladder ladder) => WieldGoals.GetValue(table, t => new Lazy<WieldSpendFacts?>(() => WieldSpend.Goal(t, ladder))).Value;
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<XpTableData, Lazy<WieldSpendFacts?>> WieldGoals = [];
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<XpTableData, System.Collections.Concurrent.ConcurrentDictionary<int, uint>> Planned = [];
+
+    private static SpendingPlan PlanAt(XpTableData table, Ladder ladder, int level, IReadOnlyList<StatTarget> first) =>
+        MageSpendingPlanner.Compute(table, table.XpForLevel(level), [], MageTemplate.SharesFor(level, ladder.StatCap is not null), MageBuild.Traditional, healthFloor: ClimberHealthRule.ProjectedBuy(table, ladder, level), cap: ladder.StatCap, beforeShares: first.Count > 0 ? first : null); // M6 item 14: the split the spender uses for her (MageShares.Climber)
+
+    /// <summary>The base War Magic of a plan for the climber (<see cref="SheetOf"/>).</summary>
+    private static uint BaseOf(SpendingPlan plan) => SheetOf(plan).Base;
+
+    /// <summary>The climber's Focus, Self and War Magic at a plan's ranks: the creation values, War Magic specialised at creation (InitLevel 10).</summary>
+    /// <param name="plan">The plan.</param>
+    public static WieldSheet SheetOf(SpendingPlan plan) => new(
+        MageTemplate.CreationValue(MageTemplate.Focus),
+        WieldSpend.Planned(plan, MageStatKind.Attribute, MageTemplate.Focus),
+        MageTemplate.CreationValue(MageTemplate.Self),
+        WieldSpend.Planned(plan, MageStatKind.Attribute, MageTemplate.Self),
+        SpecializedInitLevel,
+        WieldSpend.Planned(plan, MageStatKind.Skill, MageTemplate.WarMagic),
+        WarSpecialized: true);
 
     /// <summary>
     /// A rung's plan (D4, D41): the level at <paramref name="chance"/> on the projected base War Magic at the band's first level (min) and at its last (max). What <c>Grounds/ladder/war-mage.json</c> carries per rung, pinned by

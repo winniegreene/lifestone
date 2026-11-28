@@ -73,7 +73,7 @@ as the stop file is. Each file has one writer.
 | `events.ndjson` | client | Append-only event stream |
 | `overlay.json` | client | The standing rules. The harness changes it only through orders |
 | `sheets\<section>.json` | client | Every section, each with its own `at_utc`: a probe's answer, and a saved copy for a reader while the game is not running (below) |
-| `shots\<name>.png` | client | Answers to `capture` |
+| `shots\<name>.png` | client | Answers to `capture`, and `shots\doll-<stance>.png` to `doll_render` |
 | `queue.json` | client | The queue's read-only mirror (the `queue` sheet's body), rewritten when the queue moves (M7 S3) |
 | `mcp-writer.lock` | MCP server | The writer lock: the one server that may write act orders to this folder (M7 S1, S3) |
 
@@ -244,15 +244,24 @@ over the effective arguments, keeping `Job`, `Task` and `Buff`, or the fight and
 
 ## 6. The orders
 
-Thirty-three kinds: the 28 below, `command`, and M7 S3's `instruct`, `queue_edit`, `policy` (built for pins and keeps in S7) and `exit` (`docs/instructions.md` sections 3, 4 and 16; `docs/commands.md`). The MCP server exposes them through one `order` tool, so the tool list stays short.
+Thirty-four kinds: the 29 below, `command`, and M7 S3's `instruct`, `queue_edit`, `policy` (built for pins and keeps in S7) and `exit` (`docs/instructions.md` sections 3, 4 and 16; `docs/commands.md`). The MCP server exposes them through one `order` tool, so the tool list stays short.
 
 ### Probe: no effect on the game, answered in a frame
 
 | Kind | Args | Answer | Slice |
 |---|---|---|---|
 | `ping` | none | Report with the desk's state. Measures latency | 1 |
-| `sheet` | `section`: skills, attributes, spells, buffs, inventory, equipped, quests, queue, gear, spellbar, nearby, chat, actions, house, vendor, recent; optional `since` (a running total: chat and actions give the entries from it on) and `limit` (rows, from 1). Each answers with `section` alone; a second `nearby` within a second is `too-soon` | `sheets\<section>.json` | 1 (M7 S2: queue to vendor, since, limit) |
+| `sheet` | `section`: skills, attributes, spells, buffs, inventory, equipped, quests, queue, gear, spellbar, nearby, chat, actions, house, vendor, armour, doll, recent (`SteerPicture.Sections`: each answers with `section` alone), and examine, which needs `guid` (`SteerPicture.AllSections`); optional `since` (a running total: chat and actions give the entries from it on) and `limit` (rows, from 1); a second `nearby` within a second is `too-soon`. `armour` is what her armour does to her: each part of the body against each damage type, each worn piece and each carried armour, clothing or jewellery piece (the shape: [instructions.md](instructions.md) section 16, "2026-11-26, the armour sheet") | `sheets\<section>.json` . `doll` and `examine`: below, "The doll and examine sheets" | 1 (M7 S2: queue to vendor, since, limit; 2026-11-26: armour; gear page: doll, examine) |
 | `capture` | `name` (a token) | `shots\<name>.png`, and its main-thread cost in the report | 2 |
+| `doll_render` | none, or `stance`: `combat` (the default) or `rest` | `shots\doll-<stance>.png`, her figure alone (below, "The doll picture"); refusals `bad-args`, `no-doll`, `busy`, `too-soon` (one every `OrderDesk.MinDollSeconds`, 10 s), `no-stance`, `no-figure` | gear page |
+
+**The doll picture.** `doll_render` draws her figure for the gear page as the paperdoll draws it (`PaperDollFigure`: the same Setup, ObjDesc, camera, light and heading), drawn by a second `CharGenViewportBinder` into a 400x600 view that is never shown and clears to transparent. `rest` holds the paperdoll's rest pose. `combat` holds frame 1 of the ready pose of her combat stance: the stance is `CombatStances.Of` (ACE's `GetCombatStance` for what she wields), and the pose is that style's default substate and its cycle's first animation in her motion table (`DollStance`); a table without them is refused `no-stance`. One frame draws it; the game thread reads it back and frees the view, and the spool's thread writes the PNG with the engine's encoder. The report's evidence is `{"file","stance","width","height","utc","gear","main_thread_ms","setup_ms","pose_ms","readback_ms","frame_ms","style","style_assumed","transparent"}`. The game thread's parts are measured each: `setup_ms` makes the figure and its view, `pose_ms` is the binder's poses (the parts' meshes built), `readback_ms` reads the picture back and frees the view, and `main_thread_ms` is their sum; `frame_ms` is the whole frame that drew it. `gear` is `SteerGearHash.Of`, the hash the doll sheet carries too, taken when the render starts. `transparent` is the read-back's corner pixel. A render whose pose is not drawn within 30 frames fails `not-drawn`; one still under way `OrderDesk.MaxDollSeconds` (10 s) after it started has lost the spool's thread (it saves on every 100 ms turn) and fails `not-saved`, freeing the slot.
+
+**The doll and examine sheets.** Both read the game's own windows through `ISteerDollUi` (a state contract, `Session/Contracts/SteerDollUi.cs`; `SteerDollWindows` over the gameplay screen gives it); a host with no in-game screen gives none, and their layout fields are null. Every `backgrounds` is the layout images the element shows, back to front (`GamePaperDoll.Layers`: a shown element's image, then its shown children, the higher z level first), each `{"image","x","y","w","h"}` in the panel's or window's pixels; `background` is the first of them, or null.
+
+- `doll`: `{"panel":{"w","h","background","backgrounds"},"figure":{"x","y","w","h"},"gear","slots":[{"slot","shown","x","y","w","h","background","backgrounds","guid","name","icon"}]}`. Every box is the built element's from the dat layout, in the paper doll's (0x100001CD) pixels, origin top-left; `figure` is the viewport 0x100001D5. The paper doll has no image of its own: the panel's first image is the inventory page's art it sits on (the nearest ancestor with an image, 0x100005FF in the dats, so at a negative offset), then its own shown images outside the slots. A slot's images are its item cell's (the empty-slot art), there once the inventory page has shown. `shown` is whether retail's figure view shows the slot (`GamePaperDoll.FigureViewShows`: the nine armour slots are hidden while the figure shows, and a sigil slot shows only with its Aetheria bit). `slots` follow `GamePaperDoll.SlotTable`; a slot names the piece the doll shows in it (`GamePaperDoll.ShownIn`: the last worn piece covering one of the slot's bits), or `guid`, `name` and `icon` null. `gear` is `SteerGearHash.Of`, the `doll_render` report's.
+- `examine` takes `guid` (`0x8xxxxxxx`, required: none is `no-guid`) and `appraise` (true or false); these two are the examine section's only (on another section they are `bad-args`). Refusals: `unknown-item` (the client holds no such object), `not-held` (neither worn nor carried), `no-window` (no examination window), `busy` (an appraisal is still awaited). The answer: `{"guid","name","appraised","appraised_utc","icon","window":{"w","h","background","title"},"lines":[{"text","color"}]}`. `lines` are `GameExaminePanel.ItemPageOf`'s, the window's own builder, each in the `#rrggbb` its colour index has in the item text's font colours (null when the list has none); `title` is what the window's title shows, the name. The window has no image of its own: `backgrounds` are its frame, title bar, close button and the item page with its dividers, the item page counted as shown and the creature and spell pages left out. An item with no appraisal answers `appraised:false` and no lines. With `appraise:true` the desk sends the client's Identify and reports `running:appraising`; the answer writes the sheet and ends `done`. No answer within the Identify's own timeout (`ActionPolicy.IdentifySeconds`, 5 s) ends `failed:appraise-timeout`; a refused Identify `failed:appraise-refused`; the server's not-found `failed:unknown-item`. `examine` is never in the timed or the closing save. An appraisal still awaited when the desk faults is ended `failed:desk-fault` by the reopened desk.
+- `icon`, in both: `{"id":"0x06xxxxxx","u","o","t","e"}`, the item lists' composition (`GameInventoryPage.IconOf`): the gear page's `/icon/<id>?u=&o=&t=&e=`.
 
 ### Control: acts this frame
 
@@ -409,6 +418,64 @@ thread's data on a timer.
 `state`, `stop`, `level`, `death`, `retreat`, `trip`, `spend`, `learn`, `ladder`, `cycle`, `notice`, `gate`, `seat`, `reconnect`, `order`, `fault`.
 
 `cycle` carries the dial's cycle and done lines, and `notice` its chat lines. Slice 1 emits all of these except `gate` (no seam yet) and `seat` (slice 3). M7 S2 adds `place` (entering or leaving a travel place) and stamps every line with `boot`; `item` comes in S3. The `lease` kind the design planned for S6 is not built: a hunt's moves reach a model through its item's report (the name `lease-armed`, `lease-on` or `lease-ending` and its detail), and its progress is the status's `queue.lease` (docs/instructions.md section 16, S6 items 12 and 15).
+
+### The stats record
+
+`--autopilot-stats-dir=DIR` (default `stats` beside the run folder, so `cache/avatar/stats`) holds one folder per
+character, named by her guid in 8 upper-case hex digits (`50000A12/`). It covers one life of a character: it adds up
+across game runs and a new guid starts a new folder. No desk, no record. One `StatsRecord` a process, beside the run
+tally, handed to a reopened desk; it hears the session's bus, not a scenario.
+
+`summary.json`, replaced in one step (a `.tmp` file flushed to the disk, then a move over it; the file work is the
+play host's, `StatsFiles` in `AutopilotHost.Steer.cs`, as Lifestone.Client does no file I/O) every 60 s while she is in the world, at a
+level-up, at the frame after a death and at every desk close, and read back at the next start:
+
+```json
+{ "version": 1, "guid": "0x50000A12", "name": "Qwinnie", "since_utc": "...", "updated_utc": "...",
+  "seconds_in_world": 10800, "xp_first": 1234567, "level_first": 41,
+  "kills": { "total": 812, "by_creature": { "Armored Tusker": { "n": 400, "last_utc": "..." },
+                                            "<a whole text no form reads>": { "n": 1, "last_utc": "...", "unparsed": true } } },
+  "deaths": { "n": 3, "by": { "Tusker Guard": 2, "unknown": 1 } },
+  "hits": { "n": 2400, "crits": 130, "damage": 512000,
+            "top": [ { "amount": 412, "spell": "Ilservian's Flame", "target": "Tusker Guard", "crit": true, "utc": "..." } ],
+            "one_hit_kills": [ { "creature": "Armored Tusker", "health": 312, "health_source": "appraisal", "n": 140,
+                                 "spell": "Ilservian's Flame", "last_utc": "..." } ] },
+  "casts": { "Ilservian's Flame": { "id": 2170, "sent": 2600, "fizzled": 40 } },
+  "levels": [ { "level": 42, "utc": "..." } ] }
+```
+
+`samples.ndjson` gets `{"utc":"...","level":41,"xp":1240000}` (total experience) every 60 s while she is in the world
+and at each level-up. Where each number comes from:
+
+- **kills**: GameEvent 0x01AD; the name is read back by ACE's killer forms (`DeathMessageText`, ported from
+  `Entity/Strings.cs`). A text no form reads is kept whole with `unparsed` and logs `TODO(stats-kill-name)` once.
+- **deaths**: `PlayerDied`; the killer from ACE's victim form (0x01AC) or broadcast form (0x019E), else `unknown`.
+- **hits**: her own lines with an amount: `FightTally.TryOwnHit` (the dealt form, `SpellProjectile.cs` `DamageTarget`,
+  and a landed Harm Other, `WorldObject_Magic.cs` 548) and `FightTally.TryPeriodicHit` (the damage-over-time ticks of
+  `Monster_Combat.cs` `TakeDamageOverTime_NotifySource`, in `top` with the spell `periodic nether damage`,
+  `periodic health damage` or `Surge of Affliction`). ACE sends those ticks only with `show_dot_messages` on, which is off
+  on this server (`SELECT value FROM ace_shard.config_properties_boolean WHERE key='show_dot_messages'`: 0). ACE writes
+  no line for a killing blow, so `damage` leaves the killing blows out. Melee and missile hits are not counted.
+- **one_hit_kills**: a kill of a creature that took no damage line of hers before the notice. The notice names only a
+  name; it is tied to a guid by the creature's death motion (forward command Dead, which `Creature_Death.cs` `Die`
+  broadcasts in the same step), within 5 s either way (`DeathPairing.PairWindowSeconds`); an untied kill is counted and
+  not judged (`TODO(stats-one-hit-untied)`). Her damage lines name a creature by name, so a line marks every creature of
+  that name in the world: the hits above, a health drain's transfer line (`WorldObject_Magic.cs` 853), a melee or missile
+  hit (0x01B1), and a damage-over-time cast at it (ACE's `Spell.IsDamageOverTime`, its ticks being silent). `health` is
+  its health before the blow: from its appraisal (`appraisal`) or the last 0x01C0 share times the appraised maximum
+  (`health_update`), whichever came last; null when neither is known (`TODO(stats-one-hit-health)`, once per name).
+  `spell` is the last spell she aimed at it, null for none (a ring's kill).
+- **casts**: `SpellCastSent`, published where the Magic lane sends 0x0048 or 0x004A; `fizzled`: `SpellFizzled`, the
+  0x028A 0x0402 (or FailCast's UseDone 0x0402 alone) that settles the cast in flight. Keyed by the spell table's name;
+  a spell it does not name is `#<id>`.
+- **seconds_in_world**: the sum of the intervals between frames in the world, none over 5 minutes.
+
+A summary of another version or guid, or one that cannot be read, is never overwritten: the record stops for that
+character for the run, logged as an error.
+
+`status.json` carries `"stats_record": {"root": "<the stats root, absolute>", "folder": "50000A12"}` while a character's
+record is open, and null otherwise (no record, no character yet, or the record stopped), so a reader finds a root that
+`--autopilot-stats-dir` set.
 
 ## 9. The overlay
 

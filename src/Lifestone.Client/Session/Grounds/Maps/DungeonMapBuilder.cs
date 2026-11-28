@@ -29,7 +29,9 @@ public static class DungeonMapBuilder
     /// <exception cref="ArgumentException">The arrival is not a cell of the landblock.</exception>
     /// <param name="cells">The cells of the part (the split's reach, ways merged), or null to reach them from <paramref name="arrival"/>.</param>
     /// <param name="drops">A cell's drops (the host's <c>DatSpotWorld.DropsOf</c>: <see cref="RoomDrops"/>), or null for none.</param>
-    public static DungeonLayout Layout(RoomGraph graph, uint arrival, Func<uint, CellFrame, Vector3?>? stand = null, IReadOnlySet<uint>? cells = null, Func<uint, IReadOnlyList<MapWay>>? drops = null)
+    /// <param name="walks">How a body fares on a way of the graph (the host's <c>DatSpotWorld.WalksOf</c>: <see cref="RoomWayCheck"/>), or null to walk none. A way the collision blocks, whose way back it blocks too or the
+    /// graph does not have, is left out of the ways and listed as closed with the cause <see cref="RoomWayCheck.Cause"/>; the rooms past it stay in the map, and no walk reaches them by it.</param>
+    public static DungeonLayout Layout(RoomGraph graph, uint arrival, Func<uint, CellFrame, Vector3?>? stand = null, IReadOnlySet<uint>? cells = null, Func<uint, IReadOnlyList<MapWay>>? drops = null, Func<RoomEdge, RoomWayAnswer>? walks = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         var all = graph.Cells;
@@ -65,12 +67,23 @@ public static class DungeonMapBuilder
         }
 
         // The ways run between every reached cell, rooms or not: a floorless cell a way passes through (a static run's start, a ramp's cell) is a node of the map's ways, so what lies past it stays joined.
+        var edges = reached.Order().ToDictionary(c => c, c => graph.Edges(c).Where(e => reached.Contains(e.ToCell)).ToArray());
+
+        // The ways a body is stopped on. A wall across an opening stops it from both sides, so a way stopped in one direction only, whose way back walks, is left as the room graph has it.
+        var stopped = walks is null ? [] : edges.Values.SelectMany(e => e).Where(e => walks(e) == RoomWayAnswer.Blocked).Select(e => (e.FromCell, e.ToCell)).ToHashSet();
+        var joined = edges.Values.SelectMany(e => e).Select(e => (e.FromCell, e.ToCell)).ToHashSet();
+        bool Walled(RoomEdge e) => stopped.Contains((e.FromCell, e.ToCell)) && (stopped.Contains((e.ToCell, e.FromCell)) || !joined.Contains((e.ToCell, e.FromCell)));
         var ways = new List<MapWay>();
+        var blocked = new List<MapClosed>();
         foreach (var cellId in reached.Order())
         {
-            foreach (var edge in graph.Edges(cellId))
+            foreach (var edge in edges[cellId])
             {
-                if (reached.Contains(edge.ToCell))
+                if (Walled(edge))
+                {
+                    blocked.Add(new MapClosed(edge.FromCell, edge.ToCell, RoomWayCheck.Cause, edge.Approach?.Origin ?? edge.Push.Origin));
+                }
+                else
                 {
                     ways.Add(new MapWay(KindName(edge.Kind), edge.FromCell, edge.ToCell, edge.Approach?.Origin, edge.Push.Origin, [.. edge.Climb.Select(c => c.Origin)], edge.Length, edge.Width, edge.NeedMetres));
                 }
@@ -92,6 +105,7 @@ public static class DungeonMapBuilder
             }
         }
 
+        closed.AddRange(blocked);
         return new DungeonLayout([.. storeys.Select(s => new MapStorey(GroundDraft.StoreyName(s.Key), s.Key, s.Value))], rooms, ways, closed);
     }
 
@@ -109,7 +123,8 @@ public static class DungeonMapBuilder
     /// <param name="bodyCellOf">A landblock's body cells (the host's <c>DatSpotWorld.BodyCellOf</c>: where a body placed at a point stands), or null to place none (<see cref="MapSlot.StandsIn"/>).</param>
     /// <param name="platesOf">The walls of a part's pressure plates among its objects (the host's <c>DatSpotWorld.PlatesOf</c>), or null for none. The part's ways are the plan's with those walls (<see cref="RoomGraph.PlateList"/> at
     /// <see cref="PlateBodyRunSkill"/>'s stop), its standing jumps over them are ways, and its legs in rooms across them are the plan's: see <see cref="WithWalls"/>.</param>
-    public static DungeonMap Build(DungeonPlan plan, Func<ushort, RoomGraph> graphOf, Func<ushort, uint, DraftWorld>? draftOf, string? worldSql, Func<ushort, Func<uint, CellFrame, Vector3?>?>? standOf = null, Func<ushort, IReadOnlySet<uint>, IReadOnlyList<MapObject>>? objectsOf = null, Func<ushort, Func<uint, IReadOnlyList<MapWay>>>? dropsOf = null, Func<ushort, Func<uint, Vector3, uint?>>? bodyCellOf = null, Func<IReadOnlyList<MapObject>, IReadOnlyList<KeptPlate>>? platesOf = null)
+    /// <param name="walksOf">A landblock's body check of the graph's ways (the host's <c>DatSpotWorld.WalksOf</c>), or null to walk none (<see cref="Layout"/>). The ways it closes are named in the map's notes.</param>
+    public static DungeonMap Build(DungeonPlan plan, Func<ushort, RoomGraph> graphOf, Func<ushort, uint, DraftWorld>? draftOf, string? worldSql, Func<ushort, Func<uint, CellFrame, Vector3?>?>? standOf = null, Func<ushort, IReadOnlySet<uint>, IReadOnlyList<MapObject>>? objectsOf = null, Func<ushort, Func<uint, IReadOnlyList<MapWay>>>? dropsOf = null, Func<ushort, Func<uint, Vector3, uint?>>? bodyCellOf = null, Func<IReadOnlyList<MapObject>, IReadOnlyList<KeptPlate>>? platesOf = null, Func<ushort, Func<RoomEdge, RoomWayAnswer>>? walksOf = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(graphOf);
@@ -135,9 +150,15 @@ public static class DungeonMapBuilder
             var plates = platesOf?.Invoke(partObjects) ?? [];
             var inner = plan.Inner.Select((p, k) => (p, k)).Where(x => part.Cells.Contains(x.p.Destination)).Select(x => (Index: -2 - x.k, Cell: x.p.Destination, Point: x.p.DestinationPoint));
             var entries = (part == plan.Parts[0] ? [(-1, part.Arrival, plan.Parts[0].Into.FirstOrDefault(p => p.Destination == part.Arrival)?.DestinationPoint ?? Vector3.Zero)] : Array.Empty<(int, uint, Vector3)>()).Concat(inner).ToArray();
+            var walks = walksOf?.Invoke(part.Landblock);
             var layout = plates.Count == 0
-                ? Layout(graph, part.Arrival, standOf?.Invoke(part.Landblock), part.Cells, dropsOf?.Invoke(part.Landblock))
-                : WithWalls(graph, plates, part.Cells, ways.Count, entries, notes, legs, () => Layout(graph, part.Arrival, standOf?.Invoke(part.Landblock), part.Cells, dropsOf?.Invoke(part.Landblock)));
+                ? Layout(graph, part.Arrival, standOf?.Invoke(part.Landblock), part.Cells, dropsOf?.Invoke(part.Landblock), walks)
+                : WithWalls(graph, plates, part.Cells, ways.Count, entries, notes, legs, () => Layout(graph, part.Arrival, standOf?.Invoke(part.Landblock), part.Cells, dropsOf?.Invoke(part.Landblock), walks));
+            if (layout.Closed.Where(c => c.Cause == RoomWayCheck.Cause).ToArray() is { Length: > 0 } walled)
+            {
+                notes.Add($"ways: {walled.Length} the room graph joins are closed by the collision (a body does not walk them, RoomWayCheck): {string.Join(", ", walled.Select(c => $"0x{c.From:X8} to 0x{c.To:X8}"))}");
+            }
+
             var label = shared ? $"{part.Landblock:X4}.{++index}" : $"{part.Landblock:X4}";
             string Named(string storey) => multi ? $"{label} {storey}" : storey;
             parts.Add(new MapPart(part.Landblock, part.Arrival, layout.Rooms.Count));

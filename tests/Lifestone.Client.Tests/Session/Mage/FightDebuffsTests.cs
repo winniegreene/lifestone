@@ -187,7 +187,7 @@ public sealed class FightDebuffsTests(ITestOutputHelper output)
     {
         var six = Spell(DebuffKind.FireVulnerability);
         var seven = Spell(DebuffKind.FireVulnerability, 7);
-        var on = Slave() with { FireVulnerabilityMultiplier = 2.5 };
+        var on = Slave() with { VulnerabilityMultiplier = 2.5 };
         var again = FightDebuffs.Evaluate(six, on, Mage());
         Assert.False(again.HasValue);
         Assert.Contains("already", again.Why, StringComparison.Ordinal);
@@ -345,7 +345,7 @@ public sealed class FightDebuffsTests(ITestOutputHelper output)
         Assert.Equal(304u, rows.Find(DebuffKind.LightWeaponsIneptitude, 1)!.Value.Id); // the plain one, not the quest copy 352
         Assert.Null(rows.Find(DebuffKind.Weakness, 2)); // a Life spell of the Creature line's name is not the line's
         Assert.Contains("Weakness Other II: not in the SpellTable", missing);
-        Assert.Equal((16 * 5) - 6, missing.Count); // FV I-V and LWI I are held
+        Assert.Equal((22 * 5) - 6, missing.Count); // 22 lines with a VI row (the six other element vulnerabilities among them); FV I-V and LWI I are held
         Assert.Equal(FightDebuffs.Find(DebuffKind.Weakness, 6), rows.Find(DebuffKind.Weakness, 6)); // VI and VII unchanged
         Assert.Equal(FightDebuffs.Find(DebuffKind.FireVulnerability, 7), rows.Find(DebuffKind.FireVulnerability, 7));
         Assert.Equal(fire3, rows.Named("Fire Vulnerability Other III"));

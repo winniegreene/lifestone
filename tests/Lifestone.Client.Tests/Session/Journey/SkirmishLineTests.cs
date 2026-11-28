@@ -117,20 +117,42 @@ public sealed class SkirmishLineTests
     }
 
     /// <summary>
-    /// Blocked and no spot round her has a line (the line test blocks every one): no step and no bolt; the bolt is given up at once for Life Magic, where before three bolts were paid into the hill first.
+    /// Blocked and no spot round her has a line (the line test blocks every one): she walks toward it for a line; the walk ends with none, so no bolt is paid for and the bolt is given up for Life Magic, where before three bolts
+    /// were paid into the hill first.
     /// </summary>
     [Fact]
-    public void Blocked_with_no_spot_she_pays_for_no_bolt()
+    public void Blocked_with_no_spot_she_walks_toward_it_and_with_no_line_found_pays_for_no_bolt()
     {
         var rig = Rig();
         rig.R.Api.UseShots(new ScriptedShots(clearFromASpot: false, Blocked));
 
         rig.Run(GoRun(rig));
 
-        Assert.Equal(0, Steps(rig));
+        Assert.Equal(1, Steps(rig));
         Assert.Equal(0, BoltsAtTheReaver(rig));
-        Assert.Single(rig.Lines($"fight-back: no clear line to '{ReaverName}' 0x{Reaver:X8} (a hill) and no spot round her has one: none of the 24 point(s)"));
+        Assert.Single(rig.Lines($"fight-back: no clear line to '{ReaverName}' 0x{Reaver:X8} (a hill) and no spot round her has one (none of the 24 point(s)"));
+        Assert.Single(rig.Lines("and the walk toward it found no line in"));
         Assert.Single(rig.Lines("the bolt is given up before it is paid for, and Life Magic takes this cast"));
+    }
+
+    /// <summary>
+    /// The smoldering stone's cave (r2, 2026-11-26 13:06:53 UTC): no spot within 10 m has a line, so she walks toward it, round the wall, and the walk stops where her bolt has one; she bolts from there and no Life Magic is cast.
+    /// </summary>
+    [Fact]
+    public void Blocked_with_no_spot_she_walks_toward_it_until_the_line_clears_and_bolts()
+    {
+        var rig = Rig();
+        var walk = rig.Travel.RunningSteps;
+        rig.Travel.RunningSteps = r => r.Destination.Name == "a spot with a line" ? 5 : walk!(r);
+        rig.R.Api.UseShots(new ScriptedShots(clearFromASpot: false, Blocked, Blocked, Clear));
+
+        var (_, status) = rig.Run(GoRun(rig));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(1, Steps(rig));
+        Assert.Single(rig.Lines($"fight-back: the walk toward '{ReaverName}' 0x{Reaver:X8} found a clear line in"));
+        Assert.Equal(1, BoltsAtTheReaver(rig));
+        Assert.Empty(rig.Lines("the bolt is given up before it is paid for"));
     }
 
     /// <summary>Blocked from the spot too: the step is taken once, and no bolt is paid for.</summary>

@@ -303,6 +303,7 @@ public sealed partial class AutopilotScenario
             LockpickNotes = merchantTakes == false ? 0 : notes,
             LockpickNotesSay = PurseView.CounterSays(notes, "the Merchant", NoteMasks.Of(LockpickFacts.Merchant.Wcid)),
             ChestFetch = StorageRule.FetchDue(OwnedVilla(state), VillaChestMemory.For(state), VillaQuestMaterials(), lookUnread: false) is { May: true } fetch ? fetch.Why : null,
+            SetFetch = [.. ArmourSetMemory.For(state).Plan.At(ArmourPlace.Villa).Select(p => p.Guid)],
         };
     }
 
@@ -317,6 +318,8 @@ public sealed partial class AutopilotScenario
         var pins = Wardrobe.For(state);
         var keeps = OrderKeeps.For(state);
         var materials = VillaQuestMaterials();
+        var set = ArmourSetMemory.For(state).Plan;
+        var robe = ArmourSetRule.Robe(SelfEquipJudge.Worn(state)) is not null;
         var rows = new List<(uint, bool, bool, bool, string?)>();
         foreach (var guid in held)
         {
@@ -329,8 +332,15 @@ public sealed partial class AutopilotScenario
             var quest = materials.QuestOf(o.Weenie.WeenieClassId);
             var heldBack = pins.IsPinned(guid) ? string.Create(CultureInfo.InvariantCulture, $"pin 0x{guid:X8}") : keeps.ReasonOf(o.Weenie.WeenieClassId) ?? (quest is null ? null : $"the quest {quest} uses it");
             var worn = state.Self.Inventory.TryGetEquipped(guid, out _);
+            if (set.Holds(guid))
+            {
+                continue; // a piece of the armour set she is putting on stays with her
+            }
+
             var great = CantripRoom.IsGreatPiece(state, guid, _context.Spells);
-            var keptAside = SaleMemory.Shared.KeptAside.Contains(guid);
+
+            // docs/autopilot-rules.md, "Gear and supplies": while she wears a robe the cantrip armour she keeps is saved, in the bot's bank first; what the bank did not take this trip goes into the chests
+            var keptAside = SaleMemory.Shared.KeptAside.Contains(guid) || (robe && ArmourStore.IsCantripArmour(SelfEquipJudge.CandidateOf(state, o), id => _context.Spells.TryGetValue(id, out var spell) ? spell.Name : null));
             if (heldBack is not null && !worn && (great || keptAside) && _villaStoreHeldNoted.Add(string.Create(CultureInfo.InvariantCulture, $"{guid:X8}|{heldBack}")))
             {
                 _log.Info(LogCategory, quest is not null && !pins.IsPinned(guid) && keeps.ReasonOf(o.Weenie.WeenieClassId) is null
@@ -497,7 +507,7 @@ public sealed partial class AutopilotScenario
         }
 
         var storage = call.Step == VillaStep.Storage;
-        var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, storage ? VillaStoreList(session.State) : null, _options.VillaOpensAt, storage ? VillaQuestMaterials() : null, storage && input.ChestFetch is not null);
+        var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, storage ? VillaStoreList(session.State) : null, _options.VillaOpensAt, storage ? VillaQuestMaterials() : null, storage && input.ChestFetch is not null, storage && input.SetFetch.Count > 0 ? input.SetFetch : null);
         _log.Info(LogCategory, $"villa: {why}: step {VillaSchedule.Name(call.Step)} ({call.Token}): the {spec.Name} station: {call.Why}");
         _villaActive = true;
         _villaStep = call.Step;
@@ -509,28 +519,6 @@ public sealed partial class AutopilotScenario
         }
 
         return started;
-    }
-
-    /// <summary>
-    /// M6 sprint (<c>m6-trip-owes-home</c>, <c>JourneyFacts.HomeErrandDue</c>, docs/session.md section 149): read by the logistics trip at home, after its buys and the buff bot, before the way back. The errand the trip's end starts
-    /// from home (<see cref="TripEnded"/>: the quest errand that waited for the sale from home, else the villa schedule's step of the new boundary, the same read <see cref="VillaErrand"/> makes with the boundary opened), or null.
-    /// Named, the trip makes no way back, so the errand starts where she stands. Run 8 (2026-11-20 18:57:57 and 19:17:13 UTC): the way back ran into the Quarters (79.9 s, 76.9 s) and the villa step recalled her home at once
-    /// (14.3 s, 11.4 s). Only the order is this rule's; the step's own checks are the villa schedule's.
-    /// </summary>
-    private string? HomeErrandAtTripEnd(IGameSessionView session)
-    {
-        if (_errandRoomPending is { } room && string.Equals(room.From, JourneyPlans.FromHome, StringComparison.Ordinal))
-        {
-            return $"the quest errand {room.Key} that waited for the sale starts from home";
-        }
-
-        if (!VillaOn || _villaActive || _questTripActive || StopDue() is not null)
-        {
-            return null;
-        }
-
-        var call = VillaSchedule.Decide(VillaRead(session, newBoundary: true));
-        return call.Token == "status-unread" || !call.Runs ? null : $"the villa step {VillaSchedule.Name(call.Step)} ({call.Token}) starts from home after the trip";
     }
 
     /// <summary>A villa station ended (the Trip state with <c>_villaActive</c>): check after by its line; well, the schedule is asked again; failed, the step is set aside for one buff cycle and she goes home by the recovery's way.</summary>

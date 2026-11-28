@@ -95,6 +95,7 @@ public sealed class FightDebuffsDatTests(DatSetFixture fixture) : IClassFixture<
         Assert.Equal(ArenaProfile.ExtraNamed("Fire Vulnerability Other")!.Spells.Take(5).Select(s => s.Id), Enumerable.Range(1, 5).Select(l => rows.Find(DebuffKind.FireVulnerability, l)!.Value.Id));
         Assert.Equal(ArenaProfile.ExtraNamed("Drain Health Other")!.Spells.Take(5).Select(s => s.Id), Enumerable.Range(1, 5).Select(l => rows.Find(DebuffKind.DrainHealthOther, l)!.Value.Id));
         Assert.Equal(ArenaProfile.ExtraNamed("Drain Stamina Other")!.Spells.Take(5).Select(s => s.Id), Enumerable.Range(1, 5).Select(l => rows.Find(DebuffKind.DrainStaminaOther, l)!.Value.Id));
+        Assert.Equal([1084u, 1085u, 1086u, 1087u, 1088u, 1089u, 2172u], Enumerable.Range(1, 7).Select(l => rows.Find(DebuffKind.LightningVulnerability, l)!.Value.Id)); // SELECT id FROM spell WHERE stat_Mod_Type = 20488 AND stat_Mod_Key = 70
         Assert.Equal(304u, rows.Find(DebuffKind.LightWeaponsIneptitude, 1)!.Value.Id); // the plain line, the world SQL's first
         Assert.Equal(25u, rows.Find(DebuffKind.Imperil, 1)!.Value.Id);
         foreach (var row in rows.All.Where(r => r.Level <= 5))

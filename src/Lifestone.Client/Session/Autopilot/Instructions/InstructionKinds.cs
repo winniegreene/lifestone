@@ -16,7 +16,7 @@ namespace Lifestone.Client.Session.Autopilot.Instructions;
 public static partial class InstructionKinds
 {
     /// <summary>The registry's version: the live picture writes it (<c>registry.version</c>). Raised by hand when a row's name, arguments or binding change.</summary>
-    public const int Version = 6;
+    public const int Version = 7;
 
     /// <summary>
     /// The refusals every job item may meet beside its own: the kill switch, a person's stop, the envelope's guard, the queue's cap, the same intent queued, a stub; and from M7 slice S4 the game's restart since the picture the
@@ -129,9 +129,9 @@ public static partial class InstructionKinds
             Errand(
                 "equip",
                 "gear",
-                [new("guid", ArgType.Guid, false, "a held item's guid; one of guid or wcid"), new("wcid", ArgType.Wcid, false, "a held item's weenie class id; one of guid or wcid"), new("pin", ArgType.Choice, false, "yes: pins the piece by its guid; a wcid with a pin is not built", ["yes", "no"])],
+                [new("guid", ArgType.Guid, false, "a held item's guid; one of guid or wcid"), new("wcid", ArgType.Wcid, false, "a held item's weenie class id; one of guid or wcid"), new("pin", ArgType.Choice, false, "yes: pins the piece by its guid; a wcid with a pin is not built", ["yes", "no"]), new("until_level", ArgType.Integer, false, "with pin=yes: the pin ends once she reaches this level (above hers when the pin is made); absent with until_hours: forever"), new("until_hours", ArgType.Number, false, "with pin=yes: the pin ends after these hours of real time, from when it is made (above 0); not with until_level")],
                 "Wears one held item by the one wear judge.",
-                ["not-held", "not-wearable", "cant-wield:<req>", "pack-full", "slot-pinned"],
+                ["not-held", "not-wearable", "cant-wield:<req>", "pack-full", "slot-pinned", "bad-until"],
                 ResumeKind.Goal,
                 Kinds.Equip.Instance,
                 Kinds.Equip.Bind,
@@ -201,8 +201,8 @@ public static partial class InstructionKinds
                 "discard",
                 "villa",
                 [StorageItems],
-                "Takes the named pieces out of her villa's chests at home and holds them on the discard list; her next town trip drops them at home to decay. A quest material is never discarded; the buff bot's pieces go by his own drop order.",
-                [.. JobRefusals, .. OrderRefusals, .. StorageRefusals, StorageOrderRule.KojiHolds, StorageOrderRule.QuestMaterial],
+                "Drops each named piece she carries (main pack, side pack or worn; a worn one is taken off first) where she stands at her next safe point, never mid-fight; takes each piece in her villa's chests out at home and holds it on the discard list, and her next town trip drops it at home to decay. A pinned piece she carries is refused until its unpin, and a quest material is never discarded; the buff bot's pieces go by his own drop order.",
+                [.. JobRefusals, .. OrderRefusals, .. StorageRefusals, StorageOrderRule.KojiHolds, StorageOrderRule.QuestMaterial, .. CarriedRefusals],
                 ResumeKind.Goal,
                 "discard",
                 Kinds.Storage.Discard) with { Roles = InstructionRoles.Owner, LineRefusal = Kinds.Storage.LineRefusal },
@@ -211,6 +211,10 @@ public static partial class InstructionKinds
 
     /// <summary>The retrieve and discard rows' one argument.</summary>
     private static readonly ArgSpec StorageItems = new("items", ArgType.Text, true, "the pieces: hex guids joined by commas (0x80001234,0x80005678), 1 to 26 (a chest's slots), none twice");
+
+    /// <summary>A discard's refusals and failures of a piece she carries: pinned, in neither her packs nor a villa, and the drop's own ends.</summary>
+    private static readonly string[] CarriedRefusals =
+        [StorageOrderRule.Pinned, StorageOrderRule.NotHeld, StorageOrderRule.Kept, StorageOrderRule.Attuned, StorageOrderRule.Unappraised, StorageOrderRule.TakeOffRefused, StorageOrderRule.DropRefused];
 
     /// <summary>The refusals and failures retrieve and discard share: a model's from another role than the owner's, the house, the walk, a piece no chest lists, and the take's own ends.</summary>
     private static readonly string[] StorageRefusals =
@@ -308,6 +312,7 @@ public static partial class InstructionKinds
     {
         ArgType.Text => value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString()) ? null : "a non-empty string",
         ArgType.Integer => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _) ? null : "a whole number",
+        ArgType.Number => value.ValueKind == JsonValueKind.Number ? null : "a number",
         ArgType.Key => value.ValueKind == JsonValueKind.String && KeyPattern().IsMatch(value.GetString()!) ? null : "a catalog key (1 to 64 letters, digits, '_', '.' or '-')",
         ArgType.Wcid => value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var wcid) && wcid > 0 ? null : "a weenie class id (a whole number from 1)",
         ArgType.Guid => value.ValueKind == JsonValueKind.String && IsGuid(value.GetString()!) ? null : "a guid, 0x50000A12",

@@ -338,6 +338,21 @@ public sealed class CheckpointSupplyUse
     }
 }
 
+/// <summary>One ground's corpse rate as the checkpoint keeps it (<see cref="AutopilotCheckpoint.CorpseRates"/>).</summary>
+public sealed class CheckpointCorpseRate
+{
+    /// <summary>The ground's key.</summary>
+    public string Ground { get; init; } = string.Empty;
+
+    /// <summary>The corpses she looted there an hour, as the last cycle that read it measured (<c>CycleLoad.Rates</c>).</summary>
+    public double PerHour { get; init; }
+
+    /// <summary>The rates of <paramref name="rates"/> (corpses a second), by ground, or null when there are none.</summary>
+    /// <param name="rates">The rates by ground.</param>
+    public static List<CheckpointCorpseRate>? From(IReadOnlyDictionary<string, double>? rates) =>
+        rates is not { Count: > 0 } ? null : [.. rates.OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => new CheckpointCorpseRate { Ground = r.Key, PerHour = r.Value * 3600 })];
+}
+
 /// <summary>One item of a villa chest in <see cref="CheckpointChest"/>.</summary>
 public sealed class CheckpointChestThing
 {
@@ -508,6 +523,12 @@ public sealed class AutopilotCheckpoint
     /// start as an earlier session's views (docs/session.md section 117).
     /// </summary>
     public List<CheckpointChest>? Chests { get; init; }
+
+    /// <summary>
+    /// The corpse rate last read on each ground (<c>CycleLoad.Rates</c>), or null when none was read and in a file written before it. The character's, not the run's: read back by <see cref="ReadCorpseRates"/> at each start, so a
+    /// session's first cycle prices its opening with them (docs/loot-table.md, "The rule").
+    /// </summary>
+    public List<CheckpointCorpseRate>? CorpseRates { get; init; }
 
     /// <summary>
     /// True when the run ended by its own stop rule or by a request (<c>ok=yes</c>): a finished run, over which a new run starts fresh. A run that stopped by a failure (<c>ok=no</c>: a watchdog, a failed reconnect, a station)
@@ -836,6 +857,73 @@ public sealed class AutopilotCheckpoint
 
         why = string.Create(CultureInfo.InvariantCulture, $"the checkpoint of character 0x{characterGuid:X8} (written in the {file.State} state{(file.Stop is null ? string.Empty : ", stop=" + file.Stop)})");
         return bind.ToProof();
+    }
+
+    /// <summary>
+    /// The corpse rates in the store's checkpoint of <paramref name="character"/> (<see cref="CorpseRates"/>), read as <see cref="ReadSupplyUse"/> reads her use: whatever <see cref="Load"/> decides of the run, and only when the file
+    /// names the character and both guids are known and equal (a character re-created under the same name has looted nothing). A rate that names no ground or is not finite and positive is skipped. Null when nothing is carried;
+    /// <paramref name="why"/> always says what was read. Never throws for a bad file.
+    /// </summary>
+    /// <param name="store">The store.</param>
+    /// <param name="character">The character this run plays.</param>
+    /// <param name="characterGuid">The character's guid now.</param>
+    /// <param name="why">One log phrase.</param>
+    public static Dictionary<string, double>? ReadCorpseRates(IAutopilotCheckpointStore store, string character, uint characterGuid, out string why)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        AutopilotCheckpoint? file;
+        try
+        {
+            if (store.ReadForTies() is not { } text)
+            {
+                why = "no checkpoint file is there (a first start, or a character never run)";
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("schema", out var schema) || !schema.TryGetInt32(out var version) || version < 1 || version > CurrentSchema)
+            {
+                why = "the checkpoint has no readable schema";
+                return null;
+            }
+
+            file = document.RootElement.Deserialize<AutopilotCheckpoint>(Options);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            why = "the checkpoint is unreadable (" + e.Message.Split('\n')[0].Trim() + ")";
+            return null;
+        }
+
+        if (file?.CorpseRates is not { Count: > 0 } rates)
+        {
+            why = "the checkpoint holds no corpse rate (no cycle read one before it was written, or an older build wrote it)";
+            return null;
+        }
+
+        if (!string.Equals(file.Character, character, StringComparison.OrdinalIgnoreCase) || file.CharacterGuid == 0 || characterGuid == 0 || file.CharacterGuid != characterGuid)
+        {
+            why = string.Create(CultureInfo.InvariantCulture, $"the checkpoint's corpse rates are another character's (the file's {file.Character} 0x{file.CharacterGuid:X8}, now 0x{characterGuid:X8}: a character re-created under the same name has looted nothing)");
+            return null;
+        }
+
+        var read = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var rate in rates)
+        {
+            if (rate is not null && !string.IsNullOrWhiteSpace(rate.Ground) && double.IsFinite(rate.PerHour) && rate.PerHour > 0)
+            {
+                read[rate.Ground] = rate.PerHour / 3600;
+            }
+        }
+
+        if (read.Count == 0)
+        {
+            why = "the checkpoint's corpse rates name no ground or no positive rate";
+            return null;
+        }
+
+        why = string.Create(CultureInfo.InvariantCulture, $"the checkpoint of character 0x{characterGuid:X8} (written in the {file.State} state{(file.Stop is null ? string.Empty : ", stop=" + file.Stop)})");
+        return read;
     }
 
     /// <summary>

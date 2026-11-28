@@ -502,7 +502,8 @@ internal abstract partial class TravelLeg
             return (Vitals.FightLines.GeneralFallbackPercent, string.Create(c, $"{Vitals.FightLines.GeneralFallbackPercent}% (the general fallback: no attack watch is running)"));
         }
 
-        HostileReach.Present(S, FightBackReachMetres, watch.HeardWithin(FightBackHeardSeconds), _present, WhereSheStands().At);
+        HostileReach.Present(S, FightBackReachMetres, watch.HeardWithin(FightBackHeardSeconds), _inReach, WhereSheStands().At);
+        HostileReach.TurnedOnHer(S, _inReach, _turnedOnHer, _present); // a sleeping creature of an attacker's name is not one (try 5 r2, 14:12:30 UTC: three asleep Worshippers priced beside the one awake)
         var (perSecond, biggest) = watch.Measured(now);
         _fightLine.Times = Context.AttackTimes ?? Vitals.CreatureAttackTimes.For(Context.Dats); // M6 14 attack timing: each attacker's own timing from the dats
         var line = _fightLine.ReadAttackers(S.State, _present, now, perSecond, biggest, measure: name => watch.Measure(name, now)); // M6 14 the walk's line: a kind heard over the whole window is priced by its measured hits
@@ -521,6 +522,10 @@ internal abstract partial class TravelLeg
     private readonly Vitals.LiveFightLine _fightLine = new();
 
     private readonly List<Vitals.PresentAttacker> _present = [];
+
+    private readonly List<Vitals.PresentAttacker> _inReach = [];
+
+    private readonly HashSet<uint> _turnedOnHer = [];
 
     private int _fightLineLogged = -1;
 

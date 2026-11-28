@@ -18,7 +18,10 @@ namespace Lifestone.Client.Session.Autopilot.Steer;
 /// <param name="Since">A cursor: the <c>chat</c> and <c>actions</c> sections give the entries from this running total on; null: the newest page.</param>
 /// <param name="Limit">The most rows; null: <see cref="SteerLimits.SheetRows"/>.</param>
 /// <param name="Run">The run's picture, for the <c>quests</c> and <c>house</c> sections; null: those fields say there is no run.</param>
-public readonly record struct SteerSheetArgs(CommandRunner? Orders = null, long? Since = null, int? Limit = null, SteerRun? Run = null);
+/// <param name="Log">The desk's log, for a section's named TODO (<c>armour</c>); null: not logged.</param>
+/// <param name="Ui">The game's paper doll and examination window, for the <c>doll</c> and <c>examine</c> sections; null: their layout fields are null and the lines empty.</param>
+/// <param name="Guid">The item the <c>examine</c> section is about; null: none (the desk refuses that order <c>no-guid</c>).</param>
+public readonly record struct SteerSheetArgs(CommandRunner? Orders = null, long? Since = null, int? Limit = null, SteerRun? Run = null, Lifestone.Client.Diagnostics.ILogSink? Log = null, ISteerDollUi? Ui = null, uint? Guid = null);
 
 /// <summary>
 /// The sections M7 slice S2 adds (docs/instructions.md section 6). Read-only over the session's read model, on the game thread; nothing here sends anything. Every section gives a full body with no
@@ -181,11 +184,44 @@ public static partial class SteerPicture
 
             w.WriteEndArray();
             w.WriteNumber("priority", worn.Priority);
-            w.WriteBoolean("pinned", policy?.Pins.Any(p => p.Guid == worn.Guid) == true);
+            var pin = policy?.Pins.FirstOrDefault(p => p.Guid == worn.Guid);
+            w.WriteBoolean("pinned", pin is not null);
+            if (pin is null)
+            {
+                w.WriteNull("until");
+            }
+            else
+            {
+                WritePinUntilOnly(w, pin);
+            }
             w.WriteEndObject();
         }
 
         w.WriteEndArray();
+    }
+
+    /// <summary>A worn pin's <c>until</c> alone, as <see cref="WritePinUntil"/> writes it: null for forever.</summary>
+    private static void WritePinUntilOnly(Utf8JsonWriter w, PolicyPin pin)
+    {
+        var (level, at) = pin.Lifetime();
+        if (level is null && at is null)
+        {
+            w.WriteNull("until");
+            return;
+        }
+
+        w.WriteStartObject("until");
+        if (level is { } l)
+        {
+            w.WriteNumber("level", l);
+        }
+
+        if (at is { } t)
+        {
+            w.WriteString("utc", SteerJson.Utc(t));
+        }
+
+        w.WriteEndObject();
     }
 
     private static string[] BuildEquipSlotNames()

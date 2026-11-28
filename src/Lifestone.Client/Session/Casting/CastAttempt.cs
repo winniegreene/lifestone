@@ -473,6 +473,10 @@ public sealed class CastAttempt
         _pending = _request.Target == 0 ? _actions.Cast(spell, _request.Source) : _actions.Cast(spell, _request.Target, _request.Source);
         _phase = Phase.InFlight;
         _sendAt = now;
+        if (_tries == 1)
+        {
+            CastCycleMeter.For(_state).Sent(spell, now); // the cast cycle's start (docs/session.md section 56, "The cast cycle")
+        }
         if (_log.IsEnabled(LogSeverity.Info))
         {
             _log.Info(
@@ -789,6 +793,11 @@ public sealed class CastAttempt
         }
 
         var spell = _request.Levels[_level];
+        if (_tries > 0)
+        {
+            CastCycleMeter.For(_state).Ended(spell, end == CastEnd.Landed && _tries == 1 && _airRefusals == 0, now);
+        }
+
         var severity = end.Succeeded() ? LogSeverity.Info : LogSeverity.Warning;
         if (_log.IsEnabled(severity))
         {

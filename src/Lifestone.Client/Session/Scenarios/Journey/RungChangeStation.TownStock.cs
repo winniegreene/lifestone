@@ -64,11 +64,17 @@ public sealed partial class RungChangeStation
 
                 here = now;
                 var room = PackRoomMemory.For(S.State);
+                var scarabs = ScarabStock.Of(S.State.Self.Spellbook, Context.Spells);
                 for (var i = 0; i < lines.Count; i++)
                 {
                     if (ditch && DrinkDitch.IsDrink(lines[i].Wcid))
                     {
                         continue; // m6-drinks-ditched: the line is not bought at all (TownStock.NeedOf), so no keep is bought to
+                    }
+
+                    if (scarabs.Covers(lines[i].Wcid))
+                    {
+                        continue; // the scarab stock: the budget never cuts a scarab her book burns, and TownStock.Plan tops it up to its stock keep
                     }
 
                     // M6 14 pack room (m6-pack-room): the last visit's burden budget cut this line's keep; the stop buys to it (never under the line's trip line), said once a run for each cut

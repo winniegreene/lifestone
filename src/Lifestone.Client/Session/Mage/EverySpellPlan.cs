@@ -257,7 +257,7 @@ public sealed record EverySpellResult(IReadOnlyList<EverySpellPick> Picks, long 
 /// rest of her buffs); then the rest, the cheapest scroll first. M6 14 own buffs (the owner, 2026-11-17: she relies on her self-buffs, she does not need the bot): a line the buff bot casts for her keeps its own place; the bot stays a
 /// convenience whose stronger casts still stand over hers.</item>
 /// <item><b>What she pays.</b> The purse (her coin and the faces of her trade notes: a scrivener takes a note at its face, <c>TownTripPurse</c>) above the reserve (<see cref="ReserveOf"/>); in the order, each scroll while the purse
-/// above the reserve still pays it, else it waits; the price is the vendor's (<see cref="Scrivener.PriceOf"/>: the scroll's Value times his sell rate, ACE <c>Vendor.GetSellCost</c>). Nothing of her kit is sold to pay.</item>
+/// above the reserve still pays it, else it waits; a combat line's reserve leaves the villa's part out (<see cref="IsCombatLine"/>); the price is the vendor's (<see cref="Scrivener.PriceOf"/>: the scroll's Value times his sell rate, ACE <c>Vendor.GetSellCost</c>). Nothing of her kit is sold to pay.</item>
 /// <item><b>The pack.</b> At home and on the Town Network's town each, the scrolls bought stay within the room (free slots above the loot's floor) and under the burden line: the rest waits for the next trip. A gate's armour line
 /// (<see cref="EverySpellTier.Gate"/>) is held by the room alone: its scroll is read on the trip, so its burden leaves with the read (live 2026-11-17, ladder52: Armor Self VI waited on a burden room of 0 at every trip).</item>
 /// <item><b>Never twice.</b> A held scroll is read, not bought; a read refused earlier this session is not tried again, and its scroll is kept (the sale's keep reason).</item>
@@ -506,6 +506,9 @@ public static class EverySpellPlan
         return new EverySpellReserve(home + town, bot, villa, planned, why);
     }
 
+    /// <summary>True for a spell she casts in combat: a damage line (<see cref="DamageLines"/>) or a debuff the fight's picker scores (<see cref="CastDebuffLines"/>). Its scroll is paid from the purse above the reserve less the villa's part.</summary>
+    internal static bool IsCombatLine(EverySpellPick pick) => pick.Tier == EverySpellTier.Damage || CastDebuffLines.Contains(pick.Line);
+
     /// <summary>The rule's answer (see the class). Allocates: once a trip.</summary>
     /// <param name="input">The inputs.</param>
     public static EverySpellResult Plan(EverySpellInput input)
@@ -530,6 +533,7 @@ public static class EverySpellPlan
 
         var ordered = evals.OrderBy(e => e.Pick.Tier).ThenBy(e => e.Order).ThenBy(e => e.Pick.Tier == EverySpellTier.Rest ? e.Pick.Price : 0).ThenBy(e => e.Pick.Line, StringComparer.Ordinal).ToList();
         var spendable = Math.Max(0, input.Purse - input.Reserve.Total);
+        var combatSpendable = Math.Max(0, input.Purse - (input.Reserve.Total - input.Reserve.Villa)); // a spell she casts in combat is not held back for the villa (docs/autopilot-rules.md, "Combat scrolls before the villa")
         long spent = 0;
         int homeCount = 0, townCount = 0;
         long homeBurden = 0, townBurden = 0;
@@ -543,9 +547,12 @@ public static class EverySpellPlan
                 continue;
             }
 
-            if (spent + pick.Price > spendable)
+            var combat = IsCombatLine(pick);
+            var limit = combat ? combatSpendable : spendable;
+            if (spent + pick.Price > limit)
             {
-                picks.Add(pick with { Verdict = EverySpellVerdict.Purse, Why = pick.Why + string.Create(c, $"; waits: {pick.Price} is over the {spendable - spent} the purse {input.Purse} holds above the reserve {input.Reserve.Total} after this trip's {spent}") });
+                var reserve = combat ? input.Reserve.Total - input.Reserve.Villa : input.Reserve.Total;
+                picks.Add(pick with { Verdict = EverySpellVerdict.Purse, Why = pick.Why + string.Create(c, $"; waits: {pick.Price} is over the {Math.Max(0, limit - spent)} the purse {input.Purse} holds above the reserve {reserve}{(combat ? " (a combat line: the villa's part left out)" : string.Empty)} after this trip's {spent}") });
                 continue;
             }
 

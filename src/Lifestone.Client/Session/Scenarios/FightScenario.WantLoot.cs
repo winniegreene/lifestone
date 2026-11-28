@@ -57,6 +57,11 @@ public sealed partial class FightScenario
             return;
         }
 
+        if (want is not null)
+        {
+            HuntStockMemory.For(session.State).Looted(want.Creature, GearInventory.CountOf(session.State, _untilScratch, FociComponents.PrismaticTaperWcid));
+        }
+
         var c = CultureInfo.InvariantCulture;
         var held = UntilUnits(session.State, until); // M6 14 combine2: the until's own count, its item's equivalents along the chain (live 13:30:46 read 0 of 16 with 12 motes' worth combined)
         var itemName = want?.ItemName ?? _options.WantCarriers.FirstOrDefault(x => x.Item == until.ItemWcid)?.ItemName ?? "item";
@@ -65,6 +70,18 @@ public sealed partial class FightScenario
         var rate = string.Create(c, $"this fight: {_tally.Kills} kill(s) in {minutes:0.#} min ({perMinute:0.##} a minute)");
         var expected = want is null || perMinute <= 0 ? string.Empty : string.Create(c, $", {perMinute * 60 * want.Shade:0.##} {itemName} an hour at that rate if every {name} corpse is looted");
         _log.Info(LogCategory, string.Create(c, $"hunt-until: {held} of {until.Count} {itemName} ({until.ItemWcid}){(until.Chain.Count > 1 ? " equivalents" : string.Empty)} held after the corpse 0x{corpse:X8} of '{name}'{(want is null ? string.Empty : " (" + WantWhy(want) + ")")}; {rate}{expected}"));
+    }
+
+    /// <summary>
+    /// A hunt for a dropped item that knows its carriers begins: her Prismatic Tapers are counted, so each looted carrier corpse adds to her measured burn on this ground (<see cref="HuntStockMemory"/>), which sizes the
+    /// stock of the next hunt here.
+    /// </summary>
+    private void BeginHuntUse(GameState state)
+    {
+        if (_options.Until is { Chat: null, ItemWcid: not 0 } && _options.WantCarriers.Count > 0)
+        {
+            HuntStockMemory.For(state).Begin(_ground.Key, FociComponents.PrismaticTaperWcid, GearInventory.CountOf(state, _untilScratch, FociComponents.PrismaticTaperWcid));
+        }
     }
 
     private sealed partial class LootStep

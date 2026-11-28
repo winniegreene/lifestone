@@ -103,6 +103,13 @@ public sealed partial class AutopilotScenario
     private RecipeSpendFacts? LadderRecipeFacts() =>
         JobRoll() is { } roll && _session is { } session && SkillAtRoll(session, roll.Skill) is { } current ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) : null;
 
+    /// <summary>
+    /// The owner's ruling of 2026-11-25: the level-up spend's read of the wield rule of a ladder errand her run takes (<see cref="WieldSpend.Goal"/>: ladder errands on, the quest allowed, not done yet), or null. The path starts below the
+    /// errand's band, so the errand's band is not asked.
+    /// </summary>
+    private WieldSpendFacts? LadderWieldFacts(Lifestone.Data.CharacterCreation.XpTableData table) =>
+        _options.LadderQuests ? WieldSpend.Goal(table, LadderLoader.WarMage, q => _options.Quests.Allows(q.Key) && !LadderQuestDone(q.Key)) : null;
+
     private readonly HashSet<string> _rollWaitNoted = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -140,6 +147,57 @@ public sealed partial class AutopilotScenario
         return chance >= RecipeChance.RollFloor
             ? null
             : (skill, string.Create(CultureInfo.InvariantCulture, $"{MageTemplate.SkillName(skill)} {(current is { } c ? c.ToString(CultureInfo.InvariantCulture) + MasteryWords(session, skill) : "untrained")} against {difficulty} is a chance of {chance:0.000}, under {RecipeChance.RollFloor:0.00} (skill {RecipeChance.SkillFor(difficulty, RecipeChance.RollFloor)})"));
+    }
+
+    private readonly HashSet<string> _wieldWaitNoted = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A ladder errand whose file names a wield rule waits while her base skill is under it (docs/autopilot-rules.md, "The Atlan wand waits for its wield"): the item it makes is not made before she can hold it. The
+    /// level-up spend buys toward the rule (<see cref="WieldSpend"/>); said once a level.
+    /// </summary>
+    private bool ErrandWaitsForWield(string key)
+    {
+        if (ErrandWield(key) is not { } wait || _session is not { } session)
+        {
+            return false;
+        }
+
+        var level = session.State.Self.Qualities.Level;
+        if (_wieldWaitNoted.Add(key + ":" + level.ToString(CultureInfo.InvariantCulture)))
+        {
+            _log.Info(LogCategory, $"autopilot quest: key={key}: the errand waits for its wield rule (m6-wand-waits-wield): {wait}; the level-up spend buys toward it");
+        }
+
+        return true;
+    }
+
+    /// <summary>The wield rule the ladder errand <paramref name="key"/> waits for (<see cref="ErrandWaitsForWield"/>), in words with its numbers; null when its file names none or her base skill meets it. It logs nothing: the finish rule reads it too.</summary>
+    private string? ErrandWield(string key)
+    {
+        if (_session is not { } session || (TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => q.Key == key)?.Ladder?.Wield is not { } wield)
+        {
+            return null;
+        }
+
+        var held = BaseSkill(session, wield.Skill);
+        return held >= wield.Base
+            ? null
+            : string.Create(CultureInfo.InvariantCulture, $"base {MageTemplate.SkillName(wield.Skill)} {(held is { } b ? b.ToString(CultureInfo.InvariantCulture) : "unread")} is under the {wield.Base} the item it makes ({wield.Wcid}) asks to be wielded");
+    }
+
+    /// <summary>
+    /// Her base value of <paramref name="skill"/> (her own attributes and ranks, no buffs: what ACE's RawSkill wield rule reads), or null when unread. The formula is the session's SkillTable's; with no table stated, the
+    /// four magic schools' own (<see cref="Scenarios.GearCasts.TryBaseSkill"/>).
+    /// </summary>
+    private static uint? BaseSkill(IGameSessionView session, uint skill)
+    {
+        var q = session.State.Self.Qualities;
+        if (session.SkillTable is { } table && table.TryGetSkill(skill, out var entry))
+        {
+            return SkillRules.TryBase(q, skill, entry!.Formula, entry.MinLevel, out var value) ? value : null;
+        }
+
+        return skill is MageTemplate.WarMagic or MageTemplate.LifeMagic or MageTemplate.CreatureEnchantment or MageTemplate.ItemEnchantment && Scenarios.GearCasts.TryBaseSkill(q, skill, out var magic) ? magic : null;
     }
 
     /// <summary>The Mastery Self counted in <see cref="SkillAtRoll"/>, for a log line; empty when none is.</summary>

@@ -407,11 +407,27 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
     /// </summary>
     internal Task? HandsLoading => _handsLoad;
 
+    private Func<Lifestone.Data.Animation.AnimSequence?>? _handsBody;
+
+    /// <inheritdoc/>
+    public void UseHands(Func<Lifestone.Data.Animation.AnimSequence?> body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        _handsBody = body;
+    }
+
     /// <summary>
-    /// Seconds of gesture, return to Ready or stance change her own sequence still has to play before it is back on its cyclic animation (<see cref="Avatars.SelfMotionMirror.LinksLeftSeconds"/>), at this tick.
-    /// 0 when she is at rest, and when the motion data or her motion table is not known (<see cref="MotionTableLookup"/>).
+    /// Seconds of gesture, return to Ready or stance change her sequence still has to play before it is back on its cyclic animation, at this tick: her drawn
+    /// body's (<see cref="UseHands"/>) when the host has one, else the mirror's (<see cref="Avatars.SelfMotionMirror.LinksLeftSeconds"/>). 0 when she is at rest,
+    /// and when the motion data or her motion table is not known (<see cref="MotionTableLookup"/>).
     /// </summary>
-    internal double HandsBusySeconds()
+    internal double HandsBusySeconds() => HandsBodySeconds() ?? HandsMirrorSeconds();
+
+    /// <summary>Her drawn body's links left (<see cref="UseHands"/>), or null without a body.</summary>
+    internal double? HandsBodySeconds() => _handsBody?.Invoke() is { } sequence ? Avatars.SelfMotionMirror.LinksLeft(sequence) : null;
+
+    /// <summary>The mirror's links left (<see cref="Avatars.SelfMotionMirror.LinksLeftSeconds"/>), stepped to now; 0 without a mirror.</summary>
+    internal double HandsMirrorSeconds()
     {
         if (_hands is not { } hands)
         {
@@ -427,6 +443,12 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
         hands.AdvanceTo(Clock.Now);
         return hands.LinksLeftSeconds;
     }
+
+    /// <summary>
+    /// True while the server has not yet ended her last cast with Ready (<see cref="Avatars.SelfMotionMirror.AwaitsReady"/>): a cast the client ended early,
+    /// at a fizzle's WeenieError, before ACE's Ready for it came. False without a mirror.
+    /// </summary>
+    internal bool HandsAwaitReady() => _hands?.AwaitsReady == true;
 
     // Keeps her mirrored sequence on her current motion table: when the table is first known or changes, it is decoded on a worker with every animation it plays
     // (HandsLoading), and the mirror is made, settled in her last known motion, at the first tick after; it is stepped to now each tick. Until then no cast waits.
@@ -1786,6 +1808,12 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
 
     /// <summary>M6 15: publishes <see cref="SpellBarCast"/>: the automation's cast went out from this bar and position (the spellcasting panel shows the tab and selects the spell).</summary>
     internal void PublishSpellBarCast(uint spellId, int bar, int index) => _bus.Publish(new SpellBarCast(spellId, bar, index));
+
+    /// <summary>Publishes <see cref="SpellCastSent"/>: a cast went out.</summary>
+    internal void PublishCastSent(uint spellId, uint target, ActionSource source) => _bus.Publish(new SpellCastSent(spellId, target, source));
+
+    /// <summary>Publishes <see cref="SpellFizzled"/>: the cast in flight fizzled.</summary>
+    internal void PublishFizzled(uint spellId) => _bus.Publish(new SpellFizzled(spellId));
 
     /// <summary>The bound controller's jump bar began or ended (<see cref="JumpBarChanged"/>; <see cref="MoveIntents"/>).</summary>
     internal void PublishJumpBar(bool charging, bool rebound) => _bus.Publish(new JumpBarChanged(charging, rebound, FrameTime));

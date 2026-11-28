@@ -1,5 +1,8 @@
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Autopilot.Commands;
 using Lifestone.Client.Session.Autopilot.Instructions;
@@ -13,7 +16,7 @@ namespace Lifestone.Client.Session.Autopilot.Steer;
 /// The steer desk's game-thread side (the steer contract): answers the probes and the Control orders, writes the live picture and the event stream, and refuses every kind not built yet by name, <c>not-built</c>. Ticked once a frame by the play host between
 /// the stop file and the dial, only when <c>--autopilot-steer-dir</c> was given. A person wins: the kill switch and a person's stop refuse every order that would move the character.
 /// </summary>
-public sealed class OrderDesk
+public sealed partial class OrderDesk
 {
     /// <summary>The log category.</summary>
     public const string LogCategory = "autopilot steer";
@@ -29,6 +32,15 @@ public sealed class OrderDesk
 
     /// <summary>The fewest seconds between two screenshots: one asked for sooner is refused by name (<c>too-soon</c>) and nothing is read back.</summary>
     public const double MinCaptureSeconds = 10;
+
+    /// <summary>The fewest seconds between two doll renders (docs/autopilot-steer-contract.md, "The doll picture"): one asked for sooner is refused by name (<c>too-soon</c>) and nothing is drawn.</summary>
+    public const double MinDollSeconds = 10;
+
+    /// <summary>
+    /// The longest a doll render may stay under way before its order fails by name and frees the slot, in seconds of the session's clock. The host bounds the drawing at 30 frames, and the spool's thread saves a waiting
+    /// picture on every 100 ms turn, so a render still open after this has lost its thread (a stopped or faulted spool); it equals <see cref="MinDollSeconds"/>, so a lost render blocks no more than one interval.
+    /// </summary>
+    public const double MaxDollSeconds = 10;
 
     /// <summary>What a <c>start</c> presses the dial as: the run stays unattended, with the soak's tested ends.</summary>
     public const string StartedBy = "steer";
@@ -77,7 +89,14 @@ public sealed class OrderDesk
     private readonly bool _observeOnly;
     private readonly ISteerCamera? _camera;
     private (SteerOrder Order, SteerShot Shot)? _shot;
+    private readonly ISteerDollUi? _dollUi;
+
+    /// <summary>The <c>examine</c> order waiting for its appraisal: the item, the Identify sent, the appraisal count before it and when the wait ends (session seconds).</summary>
+    private (SteerOrder Order, uint Guid, IdentifyHandle Handle, long Before, double Until)? _appraising;
     private double _lastCapture = double.NegativeInfinity;
+    private readonly ISteerDoll? _doll;
+    private (SteerOrder Order, SteerDollRender Render, string Gear, double Started)? _dollRender;
+    private double _lastDoll = double.NegativeInfinity;
     private readonly List<SteerOrder> _running = [];
     private readonly HashSet<string> _answered = new(StringComparer.Ordinal);
 
@@ -110,6 +129,7 @@ public sealed class OrderDesk
     private bool _timersRead;
     private double _lastNearby = double.NegativeInfinity;
     private SteerRunTally? _runTally;
+    private readonly StatsRecord? _stats;
 
     // The timed save: when the next pass starts (NaN until the first frame), the next section of the pass under way (-1: none), and when a probe last wrote each section.
     private double _nextSave = double.NaN;
@@ -150,8 +170,12 @@ public sealed class OrderDesk
     /// <see cref="Handover"/>. The desk follows its orders as its own (their ids answered, their item ids guarded), posts each one's current report once on its first frame, and numbers its events and pictures on from the
     /// handover's sequences.
     /// </param>
-    public OrderDesk(SteerSpool spool, string run, string build, double rebuffMarginSeconds, Func<QuestTimers?> timers, ILogSink log, Action<string> press, string? overlayText = null, Action? withdrawPress = null, bool observeOnly = false, ISteerCamera? camera = null, CommandRunner? orders = null, bool ordersOn = false, long boot = 0, DeskHandover? handover = null)
+    /// <param name="stats">The process's stats record (<c>--autopilot-stats-dir</c>, docs/autopilot-steer-contract.md "The stats record"), or null for none; a reopened desk takes its predecessor's from the handover.</param>
+    /// <param name="doll">The host's off-screen figure for <c>doll_render</c>; null: refused by name (<c>no-doll</c>).</param>
+    /// <param name="dollUi">The game's paper doll and examination window, for the <c>doll</c> and <c>examine</c> sheets; null: the doll sheet has no layout and an <c>examine</c> order is refused <c>no-window</c>.</param>
+    public OrderDesk(SteerSpool spool, string run, string build, double rebuffMarginSeconds, Func<QuestTimers?> timers, ILogSink log, Action<string> press, string? overlayText = null, Action? withdrawPress = null, bool observeOnly = false, ISteerCamera? camera = null, CommandRunner? orders = null, bool ordersOn = false, long boot = 0, DeskHandover? handover = null, StatsRecord? stats = null, ISteerDoll? doll = null, ISteerDollUi? dollUi = null)
     {
+        _dollUi = dollUi;
         _boot = boot;
         _handover = handover ?? DeskHandover.Empty;
         foreach (var (order, entry) in _handover.Commands)
@@ -176,6 +200,7 @@ public sealed class OrderDesk
         _handedPending = _handover.Count > 0;
         _standing.UnionWith(_handover.Standing);
         _runTally = _handover.Run; // one run tally a process: a reopened desk counts on in its predecessor's
+        _stats = _handover.Stats ?? stats; // the same for the stats record
         if (_handover.Sec is { } sec)
         {
             // M7 slice S4 (the review, desk-spool#5): a reopened desk's counters go on from its predecessor's under the same boot, never back to 0 (a counter only rises), one step above for what no desk heard meanwhile
@@ -188,6 +213,7 @@ public sealed class OrderDesk
         _ordersOn = ordersOn;
         _observeOnly = observeOnly;
         _camera = camera;
+        _doll = doll;
         _withdrawPress = withdrawPress;
         _press = press ?? throw new ArgumentNullException(nameof(press));
         _overlayText = overlayText;
@@ -237,7 +263,7 @@ public sealed class OrderDesk
             [.. _commands.Select(static c => (c.Order, c.Entry))],
             [.. _instructs.Where(static g => !g.Ended).Select(static g => new DeskHandover.HandedGroup(g.Order, [.. g.Rows.Select(static r => new DeskHandover.HandedRow(r.Id, r.Kind, r.Entry))]))],
             [.. _running],
-            _shot is { } shot ? [shot.Order] : [],
+            [.. (_shot is { } shot ? [shot.Order] : Array.Empty<SteerOrder>()), .. (_dollRender is { } doll ? [doll.Order] : Array.Empty<SteerOrder>()), .. (_appraising is { } appraising ? [appraising.Order] : Array.Empty<SteerOrder>())], // an awaited appraisal's Identify is this desk's: the reopened one ends it desk-fault
             new HashSet<string>(_answered, StringComparer.Ordinal),
             new Dictionary<string, string>(_itemIds, StringComparer.Ordinal),
             _events.Sequence,
@@ -246,7 +272,8 @@ public sealed class OrderDesk
             _events.LinesSeen,
             new SteerSec(_secInv, _secEq, _secSpells, _secBars, _secBuffs, _secSkills, _secQuests),
             new HashSet<string>(_standing, StringComparer.Ordinal),
-            _runTally);
+            _runTally,
+            _stats);
     }
 
     /// <summary>How many orders the desk has answered, for the checks.</summary>
@@ -306,6 +333,8 @@ public sealed class OrderDesk
         }
 
         TickCapture(session, logic, utc);
+        TickDoll(session, logic, utc);
+        TickAppraise(session, logic, utc);
         _history.Tick(session, logic, utc);
         _events.Tick(session, logic, utc);
         ObserveRun(session, logic, utc);
@@ -364,14 +393,42 @@ public sealed class OrderDesk
             ObserveRun(session, logic, utc);
             PostStatus(session, logic, utc);
         }
+
+        CloseStats(session, fault);
     }
 
-    /// <summary>The run tally's feed, once a frame; the first desk of the process starts it.</summary>
+    /// <summary>The stats record is written at every close (its folder is not the run folder, so a fault's does not stop it); the game's close also stops its hearing the bus.</summary>
+    private void CloseStats(IGameSessionView? session, bool fault)
+    {
+        if (_stats is not { } stats)
+        {
+            return;
+        }
+
+        stats.Save(session, session?.Clock.Time.GetUtcNow());
+        if (!fault)
+        {
+            try
+            {
+                stats.Dispose();
+            }
+            catch (InvalidOperationException)
+            {
+                // not the game thread: the subscriptions go with the session
+            }
+        }
+    }
+
+    /// <summary>The run tally's and the stats record's feed, once a frame; the first desk of the process starts the tally.</summary>
     private void ObserveRun(IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc)
     {
         _runTally ??= new SteerRunTally(utc);
         _runTally.Observe(session, logic, utc);
+        _stats?.Observe(session, utc);
     }
+
+    /// <summary>The stats record this desk feeds, or null for none (the checks read it).</summary>
+    internal StatsRecord? Stats => _stats;
 
     private void Attach(AutopilotHostLogic logic)
     {
@@ -976,6 +1033,9 @@ public sealed class OrderDesk
         /// <summary>A screenshot.</summary>
         Capture,
 
+        /// <summary>The doll picture.</summary>
+        DollRender,
+
         /// <summary>A sheet or a ping.</summary>
         Probe,
     }
@@ -990,6 +1050,7 @@ public sealed class OrderDesk
         SteerKinds.Exit => DeskBranch.Exit,
         SteerKinds.Trip or SteerKinds.RunQuest or SteerKinds.Command => DeskBranch.Command,
         SteerKinds.Capture => DeskBranch.Capture,
+        SteerKinds.DollRender => DeskBranch.DollRender,
         SteerKinds.Sheet or SteerKinds.Ping => DeskBranch.Probe,
         _ when SteerKinds.All.TryGetValue(kind, out var c) && c == SteerClass.Control => DeskBranch.Control,
         _ => DeskBranch.None,
@@ -1014,6 +1075,8 @@ public sealed class OrderDesk
                 return Command(order, session, logic, utc);
             case DeskBranch.Capture:
                 return Capture(order, session, logic, utc);
+            case DeskBranch.DollRender:
+                return DollRender(order, session, logic, utc);
             case DeskBranch.Probe:
                 return Probe(order, session, logic, utc);
             default:
@@ -1031,9 +1094,9 @@ public sealed class OrderDesk
         if (order.Kind == SteerKinds.Sheet)
         {
             section = order.ArgText("section");
-            if (section is null || !SteerPicture.Sections.Contains(section, StringComparer.Ordinal))
+            if (section is null || !SteerPicture.AllSections.Contains(section, StringComparer.Ordinal))
             {
-                return Make(order, SteerState.Refused, "unknown-section", $"'{section}' is not one of {string.Join(", ", SteerPicture.Sections)}", session, logic, utc);
+                return Make(order, SteerState.Refused, "unknown-section", $"'{section}' is not one of {string.Join(", ", SteerPicture.AllSections)}", session, logic, utc);
             }
 
             if (!order.ArgLong("since", out since) || since < 0 || !order.ArgLong("limit", out limit) || limit < 1)
@@ -1049,6 +1112,11 @@ public sealed class OrderDesk
             if (section == "nearby" && session.Clock.Now - _lastNearby is var gap && gap < SteerLimits.NearbyMinSeconds)
             {
                 return Make(order, SteerState.Refused, "too-soon", string.Create(CultureInfo.InvariantCulture, $"the last nearby sheet was {gap:0.##} s ago; at most one every {SteerLimits.NearbyMinSeconds:0.##} s (TODO(m7-nearby-s))"), session, logic, utc);
+            }
+
+            if (ExamineRefusal(order, section, session) is { } refused)
+            {
+                return Make(order, SteerState.Refused, refused.Name, refused.Detail, session, logic, utc);
             }
         }
 
@@ -1069,8 +1137,13 @@ public sealed class OrderDesk
             _lastNearby = session.Clock.Now;
         }
 
+        if (section == SteerPicture.ExamineSection && order.ArgBool("appraise", out var appraise) && appraise == true)
+        {
+            return Appraise(order, session, logic, utc);
+        }
+
         _probedAt[section] = session.Clock.Now;
-        var sheet = BuildSheet(section, session, logic, utc, since, limit is { } l ? (int)Math.Min(l, int.MaxValue) : null);
+        var sheet = BuildSheet(section, session, logic, utc, since, limit is { } l ? (int)Math.Min(l, int.MaxValue) : null, ExamineGuid(order));
         _spool.Post(new SteerWrite(SteerWriteKind.Replace, path, sheet));
         return Make(order, SteerState.Done, "sheet:" + section, path, session, logic, utc, string.Create(CultureInfo.InvariantCulture, $"{{\"chars\":{sheet.Length}}}"));
     }
@@ -1083,9 +1156,9 @@ public sealed class OrderDesk
     /// <summary>Offers the live picture, and while she is in the world its in-world copy (<see cref="SteerSpool.InWorldStatusFile"/>).</summary>
     private void PostStatus(IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc) => _spool.PostStatus(BuildStatus(session, logic, utc), InWorld(session));
 
-    /// <summary>One section's sheet, built fresh: a probe's with its <c>since</c> and <c>limit</c>, a save's with neither (the newest rows of <c>chat</c> and <c>actions</c>).</summary>
-    private string BuildSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc, long? since = null, int? limit = null) =>
-        section == SteerPicture.RecentSection ? _history.Json(utc) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic)));
+    /// <summary>One section's sheet, built fresh: a probe's with its <c>since</c>, <c>limit</c> and <c>guid</c>, a save's with none (the newest rows of <c>chat</c> and <c>actions</c>).</summary>
+    private string BuildSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc, long? since = null, int? limit = null, uint? guid = null) =>
+        section == SteerPicture.RecentSection ? _history.Json(utc) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid));
 
     private void SaveSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc) =>
         _spool.Post(new SteerWrite(SteerWriteKind.Replace, SheetPath(section), BuildSheet(section, session, logic, utc)));
@@ -1704,13 +1777,23 @@ public sealed class OrderDesk
             return Make(order, SteerState.Refused, "no-orders", "the run has no command runner (no orders are taken), so no pin or keep can be stored; nothing was stored", session, logic, utc);
         }
 
-        var answer = runner.Policy(read.Set, read.Value, read.Have, order.Id, person: false, order.DryRun);
+        var answer = runner.Policy(read.Set, read.Value, read.Have, order.Id, person: false, order.DryRun, read.Until);
         var stored = SteerJson.Text(w =>
         {
             w.WriteStartObject();
             w.WriteString("set", read.Set);
             w.WriteString("value", read.Value);
             w.WriteNumber("have", read.Have);
+            if (read.Until.Level is { } level)
+            {
+                w.WriteNumber("until_level", level);
+            }
+
+            if (read.Until.Hours is { } hours)
+            {
+                w.WriteNumber("until_hours", hours);
+            }
+
             w.WriteNumber("revision", answer.Revision);
             w.WriteEndObject();
         });
@@ -1826,6 +1909,146 @@ public sealed class OrderDesk
         _events.Add("order", $"{order.Id} {order.Kind}: {report.State}:{report.Name}");
     }
 
+    /// <summary>The doll picture's run-folder path for <paramref name="stance"/> (combat or rest).</summary>
+    public static string DollPath(string stance) => $"shots/doll-{stance}.png";
+
+    private SteerReport DollRender(SteerOrder order, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc)
+    {
+        var stance = DollStance.Combat;
+        if (order.Args.ValueKind == JsonValueKind.Object && order.Args.TryGetProperty("stance", out var asked))
+        {
+            if (asked.ValueKind != JsonValueKind.String || asked.GetString() is not { } text || !DollStance.IsKnown(text))
+            {
+                return Make(order, SteerState.Refused, "bad-args", "doll_render's stance is combat or rest", session, logic, utc);
+            }
+
+            stance = text;
+        }
+
+        if (_doll is null)
+        {
+            return Make(order, SteerState.Refused, "no-doll", "this host cannot draw her figure", session, logic, utc);
+        }
+
+        if (_dollRender is not null)
+        {
+            return Make(order, SteerState.Refused, "busy", "the last doll picture is still being drawn or saved", session, logic, utc);
+        }
+
+        var since = session.Clock.Now - _lastDoll;
+        if (since < MinDollSeconds)
+        {
+            return Make(order, SteerState.Refused, "too-soon", string.Create(CultureInfo.InvariantCulture, $"the last doll picture was {since:0.#} s ago; at most one every {MinDollSeconds:0} s"), session, logic, utc);
+        }
+
+        if (order.DryRun)
+        {
+            return Make(order, SteerState.Checked, "dry-run", "every check passed; nothing was drawn", session, logic, utc);
+        }
+
+        var file = DollPath(stance);
+        if (_doll.Render(stance, file, out var refusal) is not { } render)
+        {
+            var (name, detail) = refusal ?? ("no-figure", "the figure could not be drawn");
+            return Make(order, SteerState.Refused, name, detail, session, logic, utc);
+        }
+
+        _lastDoll = session.Clock.Now;
+        _dollRender = (order, render, SteerGearHash.Of(session.State), session.Clock.Now); // the gear as drawn, not as it is when the report is written
+        return Make(order, SteerState.Running, "drawing", file, session, logic, utc);
+    }
+
+    /// <summary>A doll render's report waits for its read-back's cost and its file, or for its failure.</summary>
+    private void TickDoll(IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc)
+    {
+        if (_dollRender is not { } drawing)
+        {
+            return;
+        }
+
+        var (order, render, gear, started) = drawing;
+        string? lost = null;
+        if (render.Failure is null && (!render.Saved || render.MainThreadMilliseconds is null))
+        {
+            var waited = session.Clock.Now - started;
+            if (waited < MaxDollSeconds)
+            {
+                return;
+            }
+
+            lost = render.MainThreadMilliseconds is null
+                ? string.Create(CultureInfo.InvariantCulture, $"the picture was not read back within {MaxDollSeconds:0} s")
+                : string.Create(CultureInfo.InvariantCulture, $"the picture was read back but not saved within {MaxDollSeconds:0} s (the spool's thread is not saving)");
+            _log.Warn(LogCategory, $"autopilot steer: doll_render {order.Id}: {lost}");
+        }
+
+        _dollRender = null;
+        var file = DollPath(render.Stance);
+        var evidence = DollEvidence(file, render, gear, utc);
+        var report = lost is not null
+            ? Make(order, SteerState.Failed, "not-saved", lost, session, logic, utc, evidence)
+            : render.Failure is { } why
+            ? Make(order, SteerState.Failed, "not-drawn", why, session, logic, utc, evidence)
+            : Make(order, SteerState.Done, "doll:" + render.Stance, file, session, logic, utc, evidence);
+        _spool.Post(new SteerWrite(SteerWriteKind.Replace, $"outbox/{order.Id}.json", report.ToJson()));
+        _events.Add("order", $"{order.Id} {order.Kind}: {report.State}:{report.Name}");
+    }
+
+    /// <summary>The <c>doll_render</c> report's evidence (docs/autopilot-steer-contract.md, "The doll picture"). Internal for the tests.</summary>
+    internal static string DollEvidence(string file, SteerDollRender render, string gear, DateTimeOffset utc)
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            json.WriteStartObject();
+            json.WriteString("file", file);
+            json.WriteString("stance", render.Stance);
+            json.WriteNumber("width", render.Width);
+            json.WriteNumber("height", render.Height);
+            json.WriteString("utc", utc.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture));
+            json.WriteString("gear", gear);
+            Milliseconds(json, "main_thread_ms", render.MainThreadMilliseconds);
+            Milliseconds(json, "setup_ms", render.SetupMilliseconds);
+            Milliseconds(json, "pose_ms", render.PoseMilliseconds);
+            Milliseconds(json, "readback_ms", render.ReadbackMilliseconds);
+            Milliseconds(json, "frame_ms", render.FrameMilliseconds);
+            if (render.Style == 0)
+            {
+                json.WriteNull("style");
+            }
+            else
+            {
+                json.WriteString("style", CombatStances.Name(render.Style));
+            }
+
+            json.WriteBoolean("style_assumed", render.StyleAssumed);
+            if (render.Transparent is { } clear)
+            {
+                json.WriteBoolean("transparent", clear);
+            }
+            else
+            {
+                json.WriteNull("transparent");
+            }
+
+            json.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
+
+        static void Milliseconds(Utf8JsonWriter json, string name, double? value)
+        {
+            if (value is { } ms)
+            {
+                json.WriteNumber(name, Math.Round(ms, 3));
+            }
+            else
+            {
+                json.WriteNull(name);
+            }
+        }
+    }
+
     /// <summary>
     /// The envelope's guard, in order: the boot (M7 slice S4, E13: an order written onto another process's picture is refused first, whatever else it names; a desk whose boot is 0, as in the rigs, never refuses it), the
     /// character, the level, the ground.
@@ -1917,7 +2140,7 @@ public sealed class OrderDesk
             }
         }
 
-        var desk = new SteerDeskPicture(_boot, _orders, new SteerSec(_secInv, _secEq, _secSpells, _secBars, _secBuffs, _secSkills, _secQuests), _waiting, _events.Sequence, _built, _runTally);
+        var desk = new SteerDeskPicture(_boot, _orders, new SteerSec(_secInv, _secEq, _secSpells, _secBars, _secBuffs, _secSkills, _secQuests), _waiting, _events.Sequence, _built, _runTally, _stats);
         return SteerPicture.Status(new SteerStatusInput(session, logic, utc, ++_sequence, _run, _build, Open, _rebuffMarginSeconds, _overlay?.Version ?? 0, _seatedOverlay, _running.Count > 0 ? _running[0].Id : null, _observeOnly, desk, _ordersOn, _timers()));
     }
 }

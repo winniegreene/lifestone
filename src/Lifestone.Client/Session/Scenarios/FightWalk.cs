@@ -709,7 +709,7 @@ public sealed class RunnerLegs
 
         if (clock - _legStart > _ground.Walk.LegSeconds && !runner.JumpCommitted) // M6 14 airborne: the leg's clock waits for the jump's landing check (the runner bounds the run and the flight itself, NavRunner.JumpRunSeconds and JumpAirSeconds)
         {
-            runner.Pause();
+            runner.Cancel("the leg did not finish within its time");
             return LegFailed(string.Create(CultureInfo.InvariantCulture, $"the leg did not finish within {_ground.Walk.LegSeconds:0.#} s"), position, now, clock);
         }
 
@@ -729,7 +729,7 @@ public sealed class RunnerLegs
 
         _active = false;
         _pacing.Stop();
-        _runner?.Pause();
+        _runner?.Cancel("the leg was cancelled"); // the runner's own end line, so a cancelled leg's walking is on record
     }
 
     private FightWalkStatus LegFailed(string reason, in CellFrame position, double now, double clock)

@@ -42,7 +42,8 @@ public sealed class GhostPilotLiveDatTests(DatSetFixture fixture, ITestOutputHel
         Assert.Equal(0, walk.Differences); // the ghost was leashed as she was: each echo constrained her on the step the ghost took it to
         Assert.True(walk.WallTouches <= walk.HandOvers, $"no wall touched on the plan ({walk.WallTouches} touch(es), {walk.HandOvers} hand-over(s))");
         Assert.True(walk.EchoesHeld > 3 && walk.EchoesLate == 0, $"the echoes were held to their steps: {walk.EchoesHeld} held, {walk.EchoesLate} late");
-        Assert.True(walk.RestMetres <= NavGoal.DefaultStopTolerance, $"she came to rest {walk.RestMetres:F2} m from the spot");
+        // The spot stands 0.45 m from a wall: a plan that stops short of it ends the run where it rests (NavRunner.PilotShortArriveMetres), not pressed into the wall.
+        Assert.True(walk.RestMetres <= NavGoal.DefaultStopTolerance + NavRunner.PilotShortArriveMetres, $"she came to rest {walk.RestMetres:F2} m from the spot");
     }
 
     [RequiresDatsTheory]
@@ -73,6 +74,58 @@ public sealed class GhostPilotLiveDatTests(DatSetFixture fixture, ITestOutputHel
         Assert.Equal(0, walk.Differences);
     }
 
+    [RequiresDatsTheory]
+    [InlineData(15)]
+    public void A_plan_made_while_her_last_turn_is_still_ending_is_played_from_the_state_she_is_in(int runSkill)
+    {
+        // Sprint 20 (2026-11-24): 17 of the 22 times the body was off its plan were the first steps of a turn in place, the heading 1.07 to 2.69 degrees off and
+        // the place exact. The plan was made from her body as it stood when the plan was asked for, with a motion still ending; by the time the plan came back,
+        // 8 or 9 physics steps on, that motion was over. Here she has just let a turn key go when the route begins, and the plan comes back seven frames later.
+        var walk = Walk(runSkill, echoFramesLeast: 1, echoFramesMost: 4, thinkFrames: 7, turnFirstFrames: 20);
+        output.WriteLine(walk.Summary);
+        Assert.Equal(NavRunState.Arrived, walk.State);
+        Assert.True(walk.Confirmed >= 1 && (walk.HandOvers == 0 || walk.Left.StartsWith("StoppedShort", StringComparison.Ordinal)), "the ghost walked the route clean and the pilot played it: " + walk.Left);
+        Assert.Equal(0, walk.Differences);
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(134)]
+    [InlineData(260)]
+    [InlineData(340)]
+    public void A_body_knocked_off_its_plan_in_mid_run_is_planned_again_as_it_runs_and_piloted_on(int stallAtFrame)
+    {
+        // One stall of 0.6 s in mid-walk (more than the catch-up takes a step at a time): the body is off its plan once. The plan made again begins with a lead: the
+        // keys she holds, held for the steps its making takes (the ghost runs them first), so she runs on and is piloted to the end. In the game a plan made again in
+        // the step never caught up with her (sprint 20, journey-cell-85: three plans in a row off at their first step).
+        // TODO(pilot-stall-finish): of 14 stall times tried on this walk (frames 110 to 340, 2026-11-25) ten end clean. At 150, 158 and 174 the plan made again
+        // runs past the walk's last bend, rests against a wall 1.6 m from the spot, and stops short there; the other steerings, finishing the walk, touch a
+        // wall once or twice. At 200 the keys she holds meet something inside the plan's lead and the route is theirs from there (one touch). The rows are
+        // three of the ten.
+        var walk = Walk(60, echoFramesLeast: 1, echoFramesMost: 4, thinkFrames: 4, stallAtFrame: stallAtFrame);
+        output.WriteLine($"stall at frame {stallAtFrame}: " + walk.Summary);
+        Assert.Equal(NavRunState.Arrived, walk.State);
+        Assert.Equal(1, walk.Differences);
+        Assert.Equal(2, walk.Confirmed); // the route's plan, and the one made again on the run
+        Assert.True(walk.HandOvers == 0 || walk.Left.StartsWith("StoppedShort", StringComparison.Ordinal), "piloted on after the plan was made again: " + walk.Left);
+        Assert.Equal(0, walk.WallTouches);
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(15)]
+    [InlineData(100)]
+    public void A_slow_and_a_quick_runner_are_piloted_round_the_drops_first_corner(int runSkill)
+    {
+        // The Town Network's drop to the room 0x00070126 (the walk bench's leg 00070143-0126). At Run 15 the plan started her towards the wall past the
+        // first corner from where no stop was clean, and at Run 100 a turn on the run left her at rest against that wall, facing it, with no heading within
+        // 40 degrees clean: both plans ended, and the other steerings walked the leg with two and three wall touches.
+        var walk = Walk(runSkill, echoFramesLeast: 1, echoFramesMost: 4, room: 0x00070126, to: new Vector3(53.33f, -100f, 0f));
+        output.WriteLine(walk.Summary);
+        Assert.Equal(NavRunState.Arrived, walk.State);
+        Assert.Equal(0, walk.HandOvers);
+        Assert.Equal(0, walk.WallTouches);
+        Assert.Equal(0, walk.Differences);
+    }
+
     [RequiresDatsFact]
     public void Echoes_that_come_late_take_her_off_the_plan_and_the_walk_still_arrives()
     {
@@ -82,6 +135,52 @@ public sealed class GhostPilotLiveDatTests(DatSetFixture fixture, ITestOutputHel
         output.WriteLine(walk.Summary);
         Assert.Equal(NavRunState.Arrived, walk.State);
         Assert.True(walk.EchoesLate > 0, "echoes came after their steps");
+    }
+
+    [RequiresDatsFact]
+    public void A_report_long_unanswered_is_forgotten_and_a_message_from_its_place_counts_as_unmatched()
+    {
+        // Standing in a fight the server sends her own position again and again. Before, each matched the report she made on stopping there, however old, and was
+        // counted as that report's late echo (sprint 20: echo_steps_max=156 on a walk that held every echo).
+        var start = new CellFrame(0x00070143, new AcFrame(new Vector3(70f, -60f, 0.005f), new Quaternion(0f, 0f, -1f, 0f)));
+        var dats = fixture.Dats;
+        var geometry = new PhysicsGeometryLibrary(dats);
+        var world = new PhysicsWorld();
+        world.Attach(new LandblockCollisionBuilder(dats, geometry, new CellStructureLibrary(dats)).Build(TownNetwork));
+        var reports = new Reports(new NullMovementSink());
+        var walker = OfflineWalker.Create(dats, world, NullLogSink.Instance, new OfflinePlayerWeenie(60), geometry, new DatAnimationSource(dats), sink: reports, options: new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep, EchoDelaySteps = MovementOptions.EchoDelay });
+        world.UseTime(0.0);
+        Assert.True(walker.Place(start));
+        var now = 0.0;
+        void Frames(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                now += MovementOptions.SteadyStep;
+                walker.Controller.Tick(now);
+            }
+        }
+
+        walker.Controller.HandleCommand(MotionCommands.WalkForward, start: true);
+        Frames(10);
+        walker.Controller.HandleCommand(MotionCommands.WalkForward, start: false);
+        Frames(20);
+        Assert.NotEmpty(reports.Positions);
+        var last = reports.Positions[^1];
+        var stats = walker.Controller.Stats;
+
+        // Within the expiry (6 holds of 5 steps): the message is that report's echo, late.
+        walker.Controller.Apply(new ObjectMoved(walker.Physics.Id, last, PositionVerdict.SelfEcho, false, true, null, null), now);
+        Assert.Equal((1L, 0L), (stats.EchoesLate, stats.EchoesUnmatched));
+
+        // A new report from where she stands, left unanswered past the expiry: a message from there is no report's echo.
+        walker.Controller.HandleCommand(MotionCommands.TurnRight, start: true);
+        Frames(2);
+        walker.Controller.HandleCommand(MotionCommands.TurnRight, start: false);
+        Frames(120); // her last report is the one a second after the turn (retail's position event: the frame differs from the last sent); 90 steps pass after it
+        walker.Controller.Apply(new ObjectMoved(walker.Physics.Id, reports.Positions[^1], PositionVerdict.SelfEcho, false, true, null, null), now);
+        Assert.Equal((1L, 1L), (stats.EchoesLate, stats.EchoesUnmatched));
+        Assert.True(stats.EchoStepsMax <= 30, $"no echo is counted {stats.EchoStepsMax} steps after its report");
     }
 
     private sealed record Result(NavRunState State, int Confirmed, int Differences, int HandOvers, int WallTouches, float RestMetres, long EchoesHeld, long EchoesLate, string Left, string Summary);
@@ -110,11 +209,10 @@ public sealed class GhostPilotLiveDatTests(DatSetFixture fixture, ITestOutputHel
     /// Where the Network's portal dropped Qwinnie and how she faced (the live log, 2026-11-23 14:44:46 UTC: 0x00070143 [70 -60 0.005], facing south), to the room
     /// she walked to (0x00070110), which the pilot left to the other steerings there: the ghost was constrained to the drop and no echo ever moved its leash.
     /// </summary>
-    private Result Walk(int runSkill, int echoFramesLeast, int echoFramesMost, int thinkFrames = 0, int longFrameEvery = 0)
+    private Result Walk(int runSkill, int echoFramesLeast, int echoFramesMost, int thinkFrames = 0, int longFrameEvery = 0, int turnFirstFrames = 0, int stallAtFrame = -1, uint room = 0x00070110, Vector3? to = null)
     {
         var start = new CellFrame(0x00070143, new AcFrame(new Vector3(70f, -60f, 0.005f), new Quaternion(0f, 0f, -1f, 0f)));
-        const uint Room = 0x00070110;
-        var goal = new Vector3(12.96f, -84.97f, -0.06f);
+        var goal = to ?? new Vector3(12.96f, -84.97f, -0.06f);
         var dats = fixture.Dats;
         var geometry = new PhysicsGeometryLibrary(dats);
         var structures = new CellStructureLibrary(dats);
@@ -145,17 +243,36 @@ public sealed class GhostPilotLiveDatTests(DatSetFixture fixture, ITestOutputHel
             new RoomPathSource(graph),
             check,
             audit,
-            new NavRunnerOptions { Name = "pilot", ScarClock = time, PredictiveSteering = true, Pilot = host, FrameSeconds = Frame, Thinking = thread },
+            new NavRunnerOptions { Name = "pilot", ScarClock = time, PredictiveSteering = true, Pilot = host, FrameSeconds = Frame, Thinking = thread, PilotLeadDeadline = false },
             NullLogSink.Instance);
         var spot = new NavPoint(start.CellId & 0xFFFF0000u, goal);
-        runner.Start(NavGoal.ToPoint(spot, Room), now);
+        // A turn key held, then let go on the frame the route begins: the turn's ending is still playing when the plan is asked for.
+        for (var i = 0; i < turnFirstFrames; i++)
+        {
+            if (i == 0)
+            {
+                walker.Controller.HandleCommand(MotionCommands.TurnRight, start: true);
+            }
+
+            now += 1.0 / 60.0;
+            time.Advance(1.0 / 60.0);
+            walker.Controller.Tick(now);
+            session.Tick(now);
+        }
+
+        if (turnFirstFrames > 0)
+        {
+            walker.Controller.HandleCommand(MotionCommands.TurnRight, start: false);
+        }
+
+        runner.Start(NavGoal.ToPoint(spot, room), now);
         var random = new Random(20261123);
         var echoes = new Queue<(int Frame, CellFrame Position)>();
         var echoed = 0;
         var thinking = 0;
         for (var frame = 0; !runner.IsDone && now < 120; frame++)
         {
-            var seconds = longFrameEvery > 0 && frame % longFrameEvery == longFrameEvery - 1 ? 0.080 : 0.012 + (random.NextDouble() * 0.010);
+            var seconds = frame == stallAtFrame ? 0.6 : longFrameEvery > 0 && frame % longFrameEvery == longFrameEvery - 1 ? 0.080 : 0.012 + (random.NextDouble() * 0.010);
             now += seconds;
             time.Advance(seconds);
 

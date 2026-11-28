@@ -9,7 +9,8 @@ namespace Lifestone.Client.Session.Autopilot.Commands;
 /// <param name="Pin">True for a pin (<see cref="Value"/> a guid), false for a keep (a weenie class id).</param>
 /// <param name="Value">The guid or the weenie class id.</param>
 /// <param name="Have">A keep's count, for the report; 1 for a pin.</param>
-internal readonly record struct PolicyClaim(bool Pin, uint Value, int Have);
+/// <param name="Until">A pin's asked lifetime; forever for a keep.</param>
+internal readonly record struct PolicyClaim(bool Pin, uint Value, int Have, PinAsk Until = default);
 
 /// <summary>
 /// The runner's pins and keeps (docs/instructions.md section 4, "Pins and keeps"): the one writer of the process's <see cref="OrderPolicy"/>. A policy order is never an entry: it is stored at once, saved in the order book at once,
@@ -25,7 +26,7 @@ public sealed partial class CommandRunner
 
     /// <summary>
     /// A pin, unpin, keep or unkeep, by the checks in order: the set and its value (<c>unknown-value</c>, <c>bad-args</c>); a policy holder (<c>no-policy-holder</c>); an order book bound to her (<c>no-book</c>, <c>book-unbound</c>);
-    /// for a pin, that she holds the piece (<c>not-held</c>); room (<c>policy-full</c>). Then it is stored (the book saved at once) or <c>already</c> as asked; a dry run stores nothing. The roles are the desk's: a person's
+    /// for a pin, its lifetime (<c>bad-until</c>: <see cref="PinAsk.At"/>) and that she holds the piece (<c>not-held</c>); room (<c>policy-full</c>). Then it is stored (the book saved at once) or <c>already</c> as asked; a dry run stores nothing. The roles are the desk's: a person's
     /// chat line always passes.
     /// </summary>
     /// <param name="set"><c>pin</c>, <c>unpin</c>, <c>keep</c> or <c>unkeep</c>.</param>
@@ -34,11 +35,12 @@ public sealed partial class CommandRunner
     /// <param name="by">Who asks: an order's id or a chat id.</param>
     /// <param name="person">True for a person's chat line.</param>
     /// <param name="dryRun">True to check only.</param>
-    public PolicyAnswer Policy(string set, string? value, int have, string by, bool person, bool dryRun)
+    /// <param name="until">A pin's asked lifetime; forever by default. Hours become a UTC time here, when it is stored.</param>
+    public PolicyAnswer Policy(string set, string? value, int have, string by, bool person, bool dryRun, PinAsk until = default)
     {
         ArgumentNullException.ThrowIfNull(set);
         ArgumentException.ThrowIfNullOrEmpty(by);
-        var said = $"{by} {set} {value ?? "(none)"} ({(person ? "a person's" : "a model's")}{(dryRun ? ", a dry run" : string.Empty)})";
+        var said = $"{by} {set} {value ?? "(none)"}{(until.Forever ? string.Empty : " " + until.Words)} ({(person ? "a person's" : "a model's")}{(dryRun ? ", a dry run" : string.Empty)})";
         var pin = set is "pin" or "unpin";
         if (set is not ("pin" or "unpin" or "keep" or "unkeep"))
         {
@@ -53,6 +55,17 @@ public sealed partial class CommandRunner
         if ((pin ? InstructionKinds.GuidArg(value) : InstructionKinds.WcidArg(value)) is not { } target)
         {
             return PolicyRefused(said, "bad-args", pin ? $"{set} takes a held piece's guid (0x80001234); '{value}' is not one; nothing was stored" : $"{set} takes a weenie class id (a whole number from 1); '{value}' is not one; nothing was stored");
+        }
+
+        if (set != "pin" && !until.Forever)
+        {
+            return PolicyRefused(said, "bad-args", $"a lifetime ({until.Words}) is a pin's alone; {set} takes none; nothing was stored");
+        }
+
+        var (pinUntil, untilFault) = set == "pin" ? until.At(_dial.Level, _dial.Utc) : (PinUntil.Forever, null);
+        if (untilFault is not null)
+        {
+            return PolicyRefused(said, PinAsk.BadUntil, untilFault + "; nothing was stored");
         }
 
         if (set == "keep" && have < 1)
@@ -96,7 +109,7 @@ public sealed partial class CommandRunner
         var name = held is { } h ? h.Name : null;
         var (change, detail) = set switch
         {
-            "pin" => PinNow(policy, target, name!, held!.Value.Worn, by, _dial.Utc),
+            "pin" => PinNow(policy, target, name!, held!.Value.Worn, by, _dial.Utc, pinUntil),
             "unpin" => UnpinNow(policy, target),
             "keep" => KeepNow(policy, target, have, by, _dial.Utc),
             _ => UnkeepNow(policy, target),
@@ -181,17 +194,19 @@ public sealed partial class CommandRunner
             : null;
     }
 
-    private static (PolicyChange, string) PinNow(OrderPolicy policy, uint guid, string name, bool worn, string by, DateTimeOffset utc)
+    private static (PolicyChange, string) PinNow(OrderPolicy policy, uint guid, string name, bool worn, string by, DateTimeOffset utc, PinUntil until)
     {
         var standing = policy.Pins.FirstOrDefault(p => p.Guid == guid);
-        var change = policy.Pin(guid, by, utc);
+        var change = policy.Pin(guid, by, utc, until);
         if (standing is not null)
         {
-            var joined = change == PolicyChange.Joined ? $"; {by} joins its claimants, so it stands until an unpin or until none of them claims it" : string.Empty;
-            return (change, string.Create(CultureInfo.InvariantCulture, $"pin 0x{guid:X8} '{name}': already pinned (by {string.Join(", ", standing.By)}){joined}"));
+            var lifetime = until.Kind == PinUntilKind.Forever ? string.Empty : " " + until.Words;
+            var joined = change == PolicyChange.Joined ? $"; {by} joins its claimants{lifetime}, so it stands until an unpin or until none of them claims it" : string.Empty;
+            return (change, string.Create(CultureInfo.InvariantCulture, $"pin 0x{guid:X8} '{name}': already pinned (by {standing.ByWords}){joined}"));
         }
 
-        return (change, string.Create(CultureInfo.InvariantCulture, $"pin 0x{guid:X8} '{name}': pinned ({(worn ? "worn" : "not worn yet: in force once worn")}); in force at her next safe point"));
+        var timed = until.Kind == PinUntilKind.Forever ? string.Empty : " " + until.Words;
+        return (change, string.Create(CultureInfo.InvariantCulture, $"pin 0x{guid:X8} '{name}': pinned{timed} ({(worn ? "worn" : "not worn yet: in force once worn")}); in force at her next safe point"));
     }
 
     private static (PolicyChange, string) UnpinNow(OrderPolicy policy, uint guid)
@@ -239,7 +254,7 @@ public sealed partial class CommandRunner
             case "buy" or "get" when args.Count >= 2 && InstructionKinds.WcidArg(args[0]) is { } ware && InstructionKinds.HaveArg(args[1]) is { } have:
                 return [new PolicyClaim(false, ware, have)];
             case "equip" when Equip.PinOf(args) is { } guid:
-                return [new PolicyClaim(true, guid, 1)];
+                return [new PolicyClaim(true, guid, 1, Equip.PinUntilOf(args))];
             case "hunt" when HuntUntilOf(args) is { Kind: HuntUntilKind.Item, Wcid: { } wcid } until:
                 return [new PolicyClaim(false, wcid, until.N)];
             default:
@@ -341,10 +356,23 @@ public sealed partial class CommandRunner
             return (PolicyFullToken, full.Detail);
         }
 
-        var stored = 0;
-        foreach (var (entry, claim) in claims)
+        var untils = new PinUntil[claims.Count];
+        for (var i = 0; i < claims.Count; i++)
         {
-            var change = claim.Pin ? policy.Pin(claim.Value, entry.Id, _dial.Utc) : policy.Keep(claim.Value, claim.Have, entry.Id, _dial.Utc);
+            var (until, fault) = claims[i].Claim.Pin ? claims[i].Claim.Until.At(_dial.Level, _dial.Utc) : (PinUntil.Forever, null); // hours become a time now, when the pin is stored
+            if (fault is not null)
+            {
+                return (PinAsk.BadUntil, string.Create(CultureInfo.InvariantCulture, $"its pin of 0x{claims[i].Claim.Value:X8} {claims[i].Claim.Until.Words}: {fault}; nothing was stored"));
+            }
+
+            untils[i] = until;
+        }
+
+        var stored = 0;
+        for (var i = 0; i < claims.Count; i++)
+        {
+            var (entry, claim) = claims[i];
+            var change = claim.Pin ? policy.Pin(claim.Value, entry.Id, _dial.Utc, untils[i]) : policy.Keep(claim.Value, claim.Have, entry.Id, _dial.Utc);
             stored += change is PolicyChange.Stored or PolicyChange.Joined ? 1 : 0;
         }
 
@@ -354,7 +382,7 @@ public sealed partial class CommandRunner
         }
 
         QueueVersion++; // the book saves the claims, and that they were made
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot policy: claimed at the ask of {unit[0].Id}: {string.Join(", ", claims.Select(c => (c.Claim.Pin ? $"pin 0x{c.Claim.Value:X8}" : $"keep {c.Claim.Value} ({c.Claim.Have})") + " by " + c.Entry.Id))}; {stored} stored, revision {policy.Revision}"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot policy: claimed at the ask of {unit[0].Id}: {string.Join(", ", claims.Select((c, i) => (c.Claim.Pin ? $"pin 0x{c.Claim.Value:X8} {untils[i].Words}" : $"keep {c.Claim.Value} ({c.Claim.Have})") + " by " + c.Entry.Id))}; {stored} stored, revision {policy.Revision}"));
         return null;
     }
 
@@ -479,6 +507,20 @@ public sealed partial class CommandRunner
         }
     }
 
+    /// <summary>
+    /// Each tick: when the run ended claims by their lifetime at her safe point (<see cref="AutopilotScenario.TakePinsExpired"/>), the book is saved at once, so a restart never brings back a pin that ended.
+    /// </summary>
+    private void SaveExpiredPins()
+    {
+        if (_dial.Scenario?.TakePinsExpired() != true)
+        {
+            return;
+        }
+
+        QueueVersion++;
+        SaveNow();
+    }
+
     /// <summary>The order was taken at its safe point: it and its fused items keep their claims whatever their end.</summary>
     private static void MarkTaken(CommandEntry lead)
     {
@@ -491,7 +533,7 @@ public sealed partial class CommandRunner
     // ---------------------------------------------------------------------------------------------- the chat lines
 
     /// <summary>
-    /// A pin, unpin, keep or unkeep line (<c>/pin 0x80001234</c>, <c>/keep 2434 5</c>), answered at once and never queued. <c>/pin</c> and <c>/keep</c> alone list what stands. A person's line always passes the roles; a model's
+    /// A pin, unpin, keep or unkeep line (<c>/pin 0x80001234</c>, <c>/pin 0x80001234 until level 60</c>, <c>/pin 0x80001234 for 6 h</c>, <c>/keep 2434 5</c>), answered at once and never queued. <c>/pin</c> and <c>/keep</c> alone list what stands. A person's line always passes the roles; a model's
     /// line through the desk's command kind is the owner's alone (<c>owner-only</c>), as the desk's policy order is.
     /// </summary>
     private CommandEntry PolicyLine(CommandEntry entry, bool dryRun)
@@ -509,7 +551,13 @@ public sealed partial class CommandRunner
         }
 
         var have = name == "keep" && args.Count == 2 ? InstructionKinds.HaveArg(args[1]) ?? 0 : 1;
-        var answer = Policy(name, args[0], have, entry.Id, entry.Person, dryRun);
+        var (until, fault) = name == "pin" ? PinAsk.Read([.. args.Skip(1)]) : (default, null);
+        if (fault is not null)
+        {
+            return Refuse(entry, PinAsk.BadUntil, fault + "; nothing was stored");
+        }
+
+        var answer = Policy(name, args[0], have, entry.Id, entry.Person, dryRun, until);
         if (answer.Name == "dry-run")
         {
             return End(entry, CommandEntryState.Checked, answer.Name, answer.Detail);
@@ -524,7 +572,7 @@ public sealed partial class CommandRunner
         return Refuse(entry, answer.Name, answer.Detail);
     }
 
-    /// <summary>The pins, each with its name, guid, whether worn and by whom.</summary>
+    /// <summary>The pins, each with its name, guid, whether worn, its lifetime and its claimants with theirs.</summary>
     private string PinsLine()
     {
         var pins = _dial.Policy?.Pins ?? [];
@@ -533,9 +581,35 @@ public sealed partial class CommandRunner
             return "pins: none.";
         }
 
-        return string.Create(CultureInfo.InvariantCulture, $"pins ({pins.Count}): ") + string.Join("; ", pins.Select(p => _dial.Held(p.Guid) is { } held
-            ? string.Create(CultureInfo.InvariantCulture, $"'{held.Name}' 0x{p.Guid:X8} {(held.Worn ? "worn" : "not worn")} (by {string.Join(", ", p.By)})")
-            : string.Create(CultureInfo.InvariantCulture, $"0x{p.Guid:X8} not held (by {string.Join(", ", p.By)})"))) + ".";
+        var (level, now) = (_dial.Level, _dial.Utc);
+        return string.Create(CultureInfo.InvariantCulture, $"pins ({pins.Count}): ") + string.Join("; ", pins.Select(p => (_dial.Held(p.Guid) is { } held
+            ? string.Create(CultureInfo.InvariantCulture, $"'{held.Name}' 0x{p.Guid:X8} {(held.Worn ? "worn" : "not worn")}")
+            : string.Create(CultureInfo.InvariantCulture, $"0x{p.Guid:X8} not held")) + $", {LifetimeWords(p, level, now)} (by {p.ByWords})")) + ".";
+    }
+
+    /// <summary>A pin's lifetime in words: <c>forever</c>, <c>until level 60 (5 levels to go)</c>, <c>until 2026-11-26T18:00:00Z (2.5 h left)</c>, or both joined by <c>and</c>.</summary>
+    internal static string LifetimeWords(PolicyPin pin, int level, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(pin);
+        var (atLevel, atUtc) = pin.Lifetime();
+        if (atLevel is null && atUtc is null)
+        {
+            return "forever";
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        var parts = new List<string>();
+        if (atLevel is { } l)
+        {
+            parts.Add(level > 0 ? string.Create(c, $"until level {l} ({Math.Max(0, l - level)} levels to go)") : string.Create(c, $"until level {l} (her level not read)"));
+        }
+
+        if (atUtc is { } t)
+        {
+            parts.Add(string.Create(c, $"until {t.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ} ({Math.Max(0, (t - now).TotalHours):0.##} h left)"));
+        }
+
+        return string.Join(" and ", parts);
     }
 
     /// <summary>The keeps, each with its weenie, its count, what she holds and its claimants.</summary>

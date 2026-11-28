@@ -20,7 +20,7 @@ public sealed partial class FightScenario
 
     private readonly WarTarget[] _warTargets = new WarTarget[WarTargetCap];
     private WarPicks? _warPicks;
-    private (int Level, uint Skill, int Cap, uint ManaConversion, ulong Floors, int Dropped, ulong Town) _warBuiltFor = (-1, 0, 0, 0, 0, 0, 0);
+    private (int Level, uint Skill, int Cap, uint ManaConversion, ulong Floors, int Dropped, ulong Town, (int Foci, int Turns) Pack) _warBuiltFor = (-1, 0, 0, 0, 0, 0, 0, (0, 0));
     private bool _warActive;
     private RingCasts? _ringCasts;
     private RingCasts? _volleyCasts;
@@ -49,6 +49,12 @@ public sealed partial class FightScenario
     private ulong _townHeld; // M6 item 14 (m6-goldscarab): what the pack holds of each town stock line that is a spell component, four bits a line, capped at TownCastWorth
     private double _townReadAt = double.NegativeInfinity;
     private bool _townKnown; // true once the pack was read for the town stock: until then no count is claimed
+
+    private int _fociHeld; // the foci the pack held at the last read (AccountFormula.FociHeld's bits)
+    private bool _fociKnown; // true once the pack was read for the foci: until then the plan's foci (HoldsFocusNow)
+    private double _fociReadAt = double.NegativeInfinity;
+    private readonly List<(uint Wcid, int Count, bool Held)> _packComponents = []; // the account formula's components the options were judged on by the pack's count, and whether it held a cast's worth then
+    private int _packTurns; // counts each time one of them crossed its cast's worth: in the options' key
 
     /// <summary>A creature the ring will hit, for the choice of its anchor (<see cref="ChooseRingAnchor"/>).</summary>
     /// <param name="Guid">The creature.</param>
@@ -90,7 +96,7 @@ public sealed partial class FightScenario
             return;
         }
 
-        _floorOnlyLines = ComponentFloor.FloorOnly(_ground, _spells, accountName, _holdsFocusAtStart ??= HoldsFocusAtStart); // M6 16 E5d: the counters that read them are the session's (ReadFloors)
+        _floorOnlyLines = ComponentFloor.FloorOnly(_ground, _spells, accountName, _holdsFocus ??= HoldsFocusNow); // M6 16 E5d: the counters that read them are the session's (ReadFloors)
     }
 
     /// <summary>
@@ -204,30 +210,91 @@ public sealed partial class FightScenario
         return false;
     }
 
-    private Func<DatReaderWriter.Enums.MagicSchool, bool>? _holdsFocusAtStart; // made once: the floor check runs per pick
+    private Func<DatReaderWriter.Enums.MagicSchool, bool>? _holdsFocus; // made once: the floor check runs per pick
 
     /// <summary>
-    /// M6 item 1 h1: whether the character holds the focus of <paramref name="school"/>, as far as the ground's plan can tell before the pack is read (the floors are planned once): the kit brings the foci it lists (BSD Mage's four), and War and
-    /// Life are held whatever the kit (the starter foci of the climber, whose bare kit lists none; the autopilot's audit stops the run when one is missing, <c>m6-foci-missing</c>). Creature and Item Enchantment are held only when the kit lists them.
+    /// Whether the character holds the focus of <paramref name="school"/>: the pack's foci as last read (<see cref="ReadFoci"/>), or before the pack is read what the plan brings: the kit's foci (BSD Mage's four), and War and Life whatever the
+    /// kit (the climber's starter foci; her bare kit lists none).
     /// </summary>
     /// <param name="school">The spell's school.</param>
-    private bool HoldsFocusAtStart(DatReaderWriter.Enums.MagicSchool school) =>
-        school is DatReaderWriter.Enums.MagicSchool.WarMagic or DatReaderWriter.Enums.MagicSchool.LifeMagic || _kit.ItemOf(LevelFloor.FocusOf(school)) is not null;
+    private bool HoldsFocusNow(DatReaderWriter.Enums.MagicSchool school) =>
+        _fociKnown ? AccountFormula.MaskHolds(_fociHeld, school) : AccountFormula.MaskHolds(AccountFormula.StarterFoci, school) || _kit.ItemOf(LevelFloor.FocusOf(school)) is not null;
+
+    /// <summary>
+    /// Every <see cref="FloorCheckSeconds"/>, the foci the climber's pack holds (<see cref="AccountFormula.FociHeld"/>): ACE casts a school without its focus on the account's full formula, so a focus lost (a death's drop, a sale) or bought plans the
+    /// floor-only lines again and builds the war options again on the formula ACE now uses, said once each way. The account formula's components an option was judged on by the pack's count are read too, and one crossing its cast's
+    /// worth builds the options again. A pack not read keeps the last answer.
+    /// </summary>
+    private void ReadFoci(GameState state, double clock)
+    {
+        if (_options.ArenaHere || clock - _fociReadAt < FloorCheckSeconds || !CharacterPolicy.For(state.Self.Name).StarterFoci)
+        {
+            return; // any other character keeps its kit's foci, which its own kit audit names when one is missing
+        }
+
+        _fociReadAt = clock;
+        if (AccountFormula.FociHeld(state, _townScratch) is not { } held)
+        {
+            return;
+        }
+
+        foreach (var (wcid, count, was) in _packComponents)
+        {
+            if (GearInventory.CountOf(state, _townScratch, wcid) >= count != was)
+            {
+                _packTurns++;
+                break;
+            }
+        }
+
+        var before = _fociKnown ? _fociHeld : HeldAtStart();
+        (_fociHeld, _fociKnown) = (held, true);
+        if (held == before)
+        {
+            return;
+        }
+
+        AccountFormula.Changed(before, held, out var lost, out var gained);
+        _log.Info(LogCategory, $"war pick: the pack's foci changed ({(lost.Count > 0 ? "not held: " + string.Join(", ", lost) : string.Empty)}{(lost.Count > 0 && gained.Count > 0 ? "; " : string.Empty)}{(gained.Count > 0 ? "held: " + string.Join(", ", gained) : string.Empty)}): a school without its focus casts the account's full formula (Player.HasFoci, Player_Spells.cs:458-488 @95ef426d), so the floors and the war options are planned again on it");
+        InitFloors(_buffOptions.AccountName);
+        (_floorCounters, _floorMask, _floorReadAt) = (null, 0, double.NegativeInfinity);
+    }
+
+    /// <summary>The foci <see cref="HoldsFocusNow"/> takes as held before the pack is read, as <see cref="AccountFormula.FociHeld"/>'s bits.</summary>
+    private int HeldAtStart()
+    {
+        var mask = 0;
+        foreach (var school in AccountFormula.FociSchools)
+        {
+            mask |= AccountFormula.MaskHolds(AccountFormula.StarterFoci, school) || _kit.ItemOf(LevelFloor.FocusOf(school)) is not null ? AccountFormula.Bit(school) : 0;
+        }
+
+        return mask;
+    }
 
     /// <summary>M5 7 P7s (D148): true (with the line's name) when a component of <paramref name="info"/>'s foci formula is a floor-only line at its floor.</summary>
     private bool WarAtFloor(SpellInfo info, out string line)
     {
         line = string.Empty;
-        return _floorCounters is { } counters && _floorMask != 0 && ComponentFloor.NeedsLineAtFloor(info, counters, out line, _buffOptions.AccountName, _holdsFocusAtStart ??= HoldsFocusAtStart);
+        return _floorCounters is { } counters && _floorMask != 0 && ComponentFloor.NeedsLineAtFloor(info, counters, out line, _buffOptions.AccountName, _holdsFocus ??= HoldsFocusNow);
     }
 
     /// <summary>
-    /// The kit carries the foci formula's components of <paramref name="info"/> (a stock line of the ground each, holding at least one cast's worth); the name of the first it lacks otherwise. M6 item 14 (m6-goldscarab): a component the ground
-    /// buys in another town (a line of the profile's <c>town_stock</c>: no stock line, no stop line) passes while the pack holds a cast's worth of it (<see cref="ReadTownStock"/>), and is named with the count held when it does not.
+    /// The kit carries the components of <paramref name="info"/> on the formula ACE casts it with (the foci formula while the pack holds the school's focus, else the account's full formula: <see cref="AccountFormula"/>, <see cref="HoldsFocusNow"/>):
+    /// a stock line of the ground each, holding at least one cast's worth; the name of the first it lacks otherwise. M6 item 14 (m6-goldscarab): a component the ground buys in another town (a line of the profile's <c>town_stock</c>: no stock
+    /// line, no stop line) passes while the pack holds a cast's worth of it (<see cref="ReadTownStock"/>), and is named with the count held when it does not. On the account's formula a component that is no stock line (the herbs, powders and
+    /// potions a ground planned on the foci does not stock) passes while the pack holds a cast's worth of it, read again by <see cref="ReadFoci"/>.
     /// </summary>
-    private bool WarKitCarries(SpellInfo info, out string missing)
+    private bool WarKitCarries(SpellInfo info, GameState state, out string missing)
     {
-        foreach (var (component, n) in GearKit.FociFormulaCounts(info.Formula))
+        var focus = HoldsFocusNow(info.School);
+        if (!focus && string.IsNullOrEmpty(_buffOptions.AccountName))
+        {
+            missing = $"no {info.School} focus is held, so ACE casts the account's full formula, and no account name was given to name it (TODO(j4-kit-account))";
+            return false;
+        }
+
+        foreach (var (component, n) in AccountFormula.Counts(info, focus, _buffOptions.AccountName))
         {
             if (!ComponentWeenies.TryGetByComponent(component, out var weenie))
             {
@@ -240,6 +307,19 @@ public sealed partial class FightScenario
                 if (held < n)
                 {
                     missing = string.Create(CultureInfo.InvariantCulture, $"{weenie.Name} (wcid {weenie.Wcid}) x{n} a cast is bought at {town.Vendor.Name} in {town.Town} (the town stock of {_ground.Name}) and {(_townKnown ? $"the pack holds {held}" : "the pack is not read yet")}");
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (!focus && _ground.Supplies.StockOf(weenie.Wcid) is null)
+            {
+                var holds = GearInventory.CountOf(state, _townScratch, weenie.Wcid) >= n;
+                _packComponents.Add((weenie.Wcid, n, holds));
+                if (!holds)
+                {
+                    missing = $"{weenie.Name} (wcid {weenie.Wcid}) x{n} a cast on the account's full formula (no {info.School} focus is held) is no stock line of {_ground.Name} and the pack holds fewer";
                     return false;
                 }
 
@@ -269,16 +349,18 @@ public sealed partial class FightScenario
     /// <summary>Builds the options (option 0 the bolt in hand) when the level, the War Magic skill, the cap or Mana Conversion changed since they were built. Allocates only then.</summary>
     private void WarBuildOptions(PlayerQualities q, Spellbook? book, uint warSkill, GameState state, double clock)
     {
+        ReadFoci(state, clock); // first: a focus lost or bought plans the floors again
         ReadFloors(state, clock); // M5 7 P7s (D148)
         ReadTownStock(state, clock); // M6 item 14 (m6-goldscarab)
         var cap = _options.ArenaHere ? Math.Clamp(_options.MaxLevel, 1, Levels) : LevelCapFor(q);
-        var key = (_level, warSkill, cap, _manaConversion, _floorMask, _droppedSpells.Count, _townHeld); // M6 7 K: a spell dropped for the fight builds the options again; M6 item 14: so does a town stock component's cast's worth coming or going
+        var key = (_level, warSkill, cap, _manaConversion, _floorMask, _droppedSpells.Count, _townHeld, (_fociHeld, _packTurns)); // M6 7 K: a spell dropped for the fight builds the options again; M6 item 14: so does a town stock component's cast's worth coming or going; and the pack's foci or an account formula component's cast's worth
         if (_warPicks is not null && key == _warBuiltFor)
         {
             return;
         }
 
         _warBuiltFor = key;
+        _packComponents.Clear();
         _warPicks ??= new WarPicks(new WarSpellPicker(new WarPickSettings { RingMinTargets = _ground.FightRingMinTargets ?? WarPickSettings.DefaultRingMinTargets }), _log, LogCategory); // M5 7 F22: the ground's ring floor
         _ringCasts ??= new RingCasts(_warPicks.Picker.RingFactor, _log, LogCategory);
         _volleyCasts ??= new RingCasts(_warPicks.Picker.VolleyFactor, _log, LogCategory, "volley"); // M5 7 F24: the volley hits are measured as the ring ones are
@@ -333,7 +415,7 @@ public sealed partial class FightScenario
                 continue;
             }
 
-            if (!_options.ArenaHere && !WarKitCarries(best, out var missing))
+            if (!_options.ArenaHere && !WarKitCarries(best, state, out var missing))
             {
                 _warPicks.NoteOnce($"{short_}: left out, the kit does not carry its components: {missing}");
                 continue;

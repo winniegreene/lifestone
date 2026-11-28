@@ -305,13 +305,14 @@ public sealed class StartupAudit
                 continue; // M6 14 pack rules: the account formula's line while every focus is held: no stop, no trip
             }
 
-            if (held < line.StopUnder)
+            var (stop, trip) = (counters.StopUnderOf(i), counters.TripUnderOf(i)); // the counters' own lines: a Mana Potion the stamina dance ditched stands at the way out's kept count (m6-drinks-ditched)
+            if (held < stop)
             {
-                (counters.IsFloorOnly(i) ? atFloor : counters.IsCarried(i) ? carriedShort : shortLines).Add(string.Create(CultureInfo.InvariantCulture, $"{line.Name} {held}<{line.StopUnder}"));
+                (counters.IsFloorOnly(i) ? atFloor : counters.IsCarried(i) ? carriedShort : shortLines).Add(string.Create(CultureInfo.InvariantCulture, $"{line.Name} {held}<{stop}"));
             }
-            else if (!counters.IsCarried(i) && held < line.TripUnder)
+            else if (!counters.IsCarried(i) && held < trip)
             {
-                lowLines.Add(string.Create(CultureInfo.InvariantCulture, $"{line.Name} {held}<{line.TripUnder}"));
+                lowLines.Add(string.Create(CultureInfo.InvariantCulture, $"{line.Name} {held}<{trip}"));
             }
         }
 
@@ -355,8 +356,8 @@ public sealed class StartupAudit
             }
         }
 
-        // M6 item 0 F2 (belt's finding): a ground with no worn kit (Winnie's) still casts on the foci formula while the starter foci are in the pack (ACE Player.HasFoci, Player_Spells.cs 458-488 @95ef426d); the pack losing one (a death's drop, a sale)
-        // changes the formula under the stock lines, so the foci the character's casts assume are audited here and a missing one is a stop by name (TODO(m6-account-formula-plan): planning with the account's full formula instead).
+        // A ground with no worn kit (the climber's) casts on the foci formula while the starter foci are in the pack (ACE Player.HasFoci, Player_Spells.cs 458-488 @95ef426d); without one ACE casts that school on the account's full
+        // formula. The plans read the formula from the pack as held (AccountFormula), so a missing one is named here and the run goes on.
         var fociMissing = new List<string>();
         if (ground.Supplies.Kit.Count == 0)
         {
@@ -365,8 +366,7 @@ public sealed class StartupAudit
                 if (CountHeld(state, focus) == 0)
                 {
                     fociMissing.Add(GearKit.FociName(focus));
-                    missing.Add(string.Create(CultureInfo.InvariantCulture, $"focus {focus} 0/1"));
-                    kitRest.Add(missing[^1]);
+                    missing.Add(string.Create(CultureInfo.InvariantCulture, $"focus {focus} 0/1")); // not KitRest: a trip buys a lost starter focus back (FociPlan)
                 }
             }
         }
@@ -525,8 +525,8 @@ public sealed class StartupAudit
     public static long FloorPurse(GameState state) => Quartermaster.PurseView.EverythingHeldUnreadAsZero(state);
 
     /// <summary>
-    /// The foci a character's casts assume although its ground has no worn kit: the climber's (War and Life, the schools its starter pack holds the foci of, <c>starterGear.json</c> = ACE's PlayerFactory.cs 225-300 @95ef426d). Any other character: none
-    /// (BSD Mage's foci are audited with its kit; the fighters cast no foci formula).
+    /// The foci a character starts with although its ground has no worn kit: the climber's (War and Life, the schools its starter pack holds the foci of, <c>starterGear.json</c> = ACE's PlayerFactory.cs 225-300 @95ef426d). Any other character: none
+    /// (BSD Mage's foci are audited with its kit; the fighters cast no foci formula). A missing one is named, never a stop: the plans read the pack's foci as held.
     /// </summary>
     /// <param name="state">The session's state (the character's name).</param>
     internal static IReadOnlyList<uint> AssumedFoci(GameState state) =>
@@ -574,7 +574,7 @@ public sealed class StartupAudit
 /// <param name="AtFloor">M5 7 P7s (D148): the floor-only carried lines under their stop line (<see cref="LogisticsCounters.IsFloorOnly"/>): no stop, the spells that need them are dropped; null: none.</param>
 public sealed record KitReading(LogisticsVerdict Verdict, bool Unread, IReadOnlyList<string> Short, IReadOnlyList<string> Low, IReadOnlyList<string> CarriedShort, IReadOnlyList<string> Missing, IReadOnlyList<string>? AtFloor = null)
 {
-    /// <summary>M6 item 0 F2: the foci the character's casts assume (<see cref="StartupAudit.AssumedFoci"/>) that the pack lacks, by name; a ground with a worn kit audits its foci through <see cref="Missing"/> and leaves this empty.</summary>
+    /// <summary>The starter foci (<see cref="StartupAudit.AssumedFoci"/>) the pack lacks, by name: named, and the run goes on; a ground with a worn kit audits its foci through <see cref="Missing"/> and leaves this empty.</summary>
     public IReadOnlyList<string> FociMissing { get; init; } = [];
 
     /// <summary>True when a trip should run first: a restockable line under its stop or trip line, or the counters' own trip (the burden, the free slots).</summary>

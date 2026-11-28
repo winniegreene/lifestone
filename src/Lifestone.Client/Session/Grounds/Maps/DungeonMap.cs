@@ -138,7 +138,16 @@ public sealed record MapClosed(uint From, uint To, string Cause, Vector3? Centre
 /// <param name="Quest">The quest flag it needs, or null for none.</param>
 /// <param name="Wakes">For a portal within the dungeon, the slots whose creatures notice her where it puts her (its destination point), or null when not read (<c>SpotFacts</c>).</param>
 /// <param name="Reaches">Of those and the friends they alert, the slots whose creature reaches her there, or null when not read.</param>
-public sealed record MapPortal(uint Guid, uint Wcid, string Name, uint Cell, Vector3 Point, uint Destination, Vector3 DestinationPoint, int? MinLevel, int? MaxLevel, string? Quest, IReadOnlyList<int>? Wakes = null, IReadOnlyList<int>? Reaches = null);
+public sealed record MapPortal(uint Guid, uint Wcid, string Name, uint Cell, Vector3 Point, uint Destination, Vector3 DestinationPoint, int? MinLevel, int? MaxLevel, string? Quest, IReadOnlyList<int>? Wakes = null, IReadOnlyList<int>? Reaches = null)
+{
+    /// <summary>The placed row's facing (angles_W, X, Y, Z), or null when not read. Not written to a map's file: a travel edge reads it from the world SQL.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Quaternion? Facing { get; init; }
+
+    /// <summary>The weenie's PortalBitmask (PropertyInt 111), or null when it has none (ACE reads Unrestricted, Portal_Properties.cs:10 @95ef426d) or it was not read. Not written to a map's file.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? Bitmask { get; init; }
+}
 
 /// <summary>A generator placed in the dungeon.</summary>
 /// <param name="Guid">The landblock_instance guid.</param>

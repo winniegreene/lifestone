@@ -411,7 +411,7 @@ public sealed partial class AutopilotHostTests
         Assert.Equal("Lifestone: pin 0x80000101 'Test Ring': pinned (not worn yet: in force once worn); in force at her next safe point", Assert.Single(pin.Lines));
         Assert.Contains(pin.Lines[0], lines);
         Assert.Equal(pin.Id, dial.Policy.Pins.Single().By.Single());
-        Assert.Equal($"Lifestone: pins (1): 'Test Ring' 0x80000101 not worn (by {pin.Id}).", runner.Submit("pin", "chat", person: true).Lines.Single());
+        Assert.Equal($"Lifestone: pins (1): 'Test Ring' 0x80000101 not worn, forever (by {pin.Id}).", runner.Submit("pin", "chat", person: true).Lines.Single());
 
         var keep = runner.Submit("keep 2434 5", "chat", person: true);
         Assert.Equal(("stored", KeptWare, 5), (keep.Name, dial.Policy.Keeps.Single().Wcid, dial.Policy.Keeps.Single().Have));
@@ -455,7 +455,7 @@ public sealed partial class AutopilotHostTests
         dial.HeldItems[PinnedRing] = ("Test Ring", true); // the compiled wear put it on
         ErrandEnd(runner, wear, taken: true, ok: true, "done");
         Assert.Equal(CommandEntryState.Done, wear.State);
-        Assert.Equal($"Lifestone: pins (1): 'Test Ring' 0x80000101 worn (by {wear.Id}).", runner.Submit("pin", "chat", person: true).Lines.Single());
+        Assert.Equal($"Lifestone: pins (1): 'Test Ring' 0x80000101 worn, forever (by {wear.Id}).", runner.Submit("pin", "chat", person: true).Lines.Single());
 
         dial.HeldItems[NewRing] = ("New Ring", false);
         var over = runner.Submit($"/equip 0x{NewRing:X8}", "chat", person: true);
@@ -472,9 +472,9 @@ public sealed partial class AutopilotHostTests
         Assert.Equal(CommandEntryState.Done, over.State);
         Assert.Contains(warning, over.Detail, StringComparison.Ordinal); // the report names it
         Assert.Equal(PinnedRing, Assert.Single(dial.Policy.Pins).Guid); // the pin stays on the piece, now not worn
-        Assert.Equal($"Lifestone: pins (1): 'Test Ring' 0x80000101 not worn (by {wear.Id}).", runner.Submit("pin", "chat", person: true).Lines.Single());
+        Assert.Equal($"Lifestone: pins (1): 'Test Ring' 0x80000101 not worn, forever (by {wear.Id}).", runner.Submit("pin", "chat", person: true).Lines.Single());
         var three = runner.Submit($"/equip 0x{NewRing:X8} pin now", "chat", person: true);
-        Assert.Equal((CommandEntryState.Refused, "bad-args"), (three.State, three.Name)); // one to two words
+        Assert.Equal((CommandEntryState.Refused, "bad-until"), (three.State, three.Name)); // after pin, only a lifetime
     }
 
     // ------------------------------------------------------------------------------------------------ the claims across a restart, a person's word and the roles

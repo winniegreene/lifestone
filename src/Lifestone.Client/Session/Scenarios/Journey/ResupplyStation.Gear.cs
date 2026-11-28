@@ -62,6 +62,7 @@ public sealed partial class ResupplyRun
 
     /// <summary>
     /// M5 7 D121: moves each item not in a pack its job allows to its pack, one move at a time, each logged (<see cref="PackMove"/>); the items whose pack is full are named and stay. The layout and the free slots per pack are logged before.
+    /// Then the side column is put in its order (<see cref="OrderColumn"/>).
     /// </summary>
     internal IEnumerable<ActionHandle?> SortPacks(HuntingGround ground, string why)
     {
@@ -95,6 +96,7 @@ public sealed partial class ResupplyRun
         }
 
         Log(Text($"packs: sorted ({why}): {moves.Count} move(s), {stays.Count} left for a full pack; {Layout(ground).SlotsLine()}"));
+        foreach (var h in OrderColumn(ground, why)) { yield return h; } // a bought pack lands at the column's top (TryAddToInventory's placement 0, Player_Inventory.cs 92 and Container.cs 499 @95ef426d)
     }
 
     /// <summary>
@@ -1035,6 +1037,8 @@ public sealed partial class ResupplyRun
         {
             Log(GearFloor.HandsCoveredBy(SelfEquipJudge.Worn(S.State)) ? "equip pass: check after: the hands are covered" : "equip pass: check after: the hands are still bare although the floor bought gauntlets (named: gauntlets-not-worn)");
         }
+
+        foreach (var h in ArmourSetPass(judge)) { yield return h; } // the whole-set search over everything she owns, and the swap when the set is in her packs (ResupplyStation.ArmourSet.cs)
 
         if (!HeldCaster.Held(S.State) && _noCaster is null)
         {

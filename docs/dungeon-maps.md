@@ -108,7 +108,7 @@ The dats file rooms by landblock, but a landblock is not a dungeon:
 | `header` | key, name, version, arrival cell and point, doorway lean, world SQL, who the spots were ranked for | the split, the ranking |
 | `best_spots` | up to ten, one a room, best first: cell, point, the slots she hits, the slots that notice her, whether she survives, XP an hour, a reason, her walk in (its rooms and metres) | `SpotRanking` |
 | `parts`, `storeys`, `rooms` | each room's floors, area, middle, standing place, visible cells, ledge | `DungeonMapBuilder.Layout`, `RoomStanding` |
-| `ways`, `closed` | every way between the reached cells, rooms or the floorless cells a way passes through (doorway, floor crossing, stair, paired door, static run, jump, drop, standing jump over a plate), with its points, length, opening width and the slots that notice her where it puts her; every portal the graph does not walk, with the cause (a plate's among them) | `RoomGraph.Edges`, `RoomGraph.ClosedCause`, `CellRoutePlanner.OpeningWidth`, `SpotFacts` |
+| `ways`, `closed` | every way between the reached cells, rooms or the floorless cells a way passes through (doorway, floor crossing, stair, paired door, static run, jump, drop, standing jump over a plate), with its points, length, opening width and the slots that notice her where it puts her; every portal the graph does not walk, with the cause (a plate's among them), and every way a body does not walk (cause `collision`) | `RoomGraph.Edges`, `RoomGraph.ClosedCause`, `RoomWayCheck`, `CellRoutePlanner.OpeningWidth`, `SpotFacts` |
 | `entries`, `exits`, `inner` | the portals in (with level gate and quest), out, and between parts (with the slots that notice her where an inner one puts her); `arrival_wakes`, those where the arrival puts her | `MapWorld`, `SpotFacts` |
 | `generators`, `slots` | each generator's delay, tick and cap (MaxGeneratedObjects); each slot's kind, level, point, own delay, Probability, and the slots it alerts | `GroundDraft.World` (with points), `SpotFacts` |
 | `candidates` | the places a fight could be stood at, with their facts, the longest jump on the walk in and the packs that walk meets | `SpotFacts` |
@@ -133,6 +133,14 @@ Each rule is ACE @95ef426d's, cited by file under `Source/ACE.Server`, or the cl
   On the Abode the shortest landing is 9.78 m both ways, between the hand runner's miss at 9.70 m (Jump 120) and its landing at 10.06 m (Jump 130), so the need is 10.47 m. Its lower level's 4-doorway shaft is jumped straight across (9.78 m and 10.06 m) and walked corner to corner, round its rim.
 - **Where a creature stands.** A creature's row can name the cell that holds its floor's polygons while a body on that floor is in the cell above, or a pit's cell whose lip it stands on. Such a slot keeps its cell, and records the reached cell it stands in (`stands_in`): where the client's physics places a body at its point, at its height, else the room whose lip it stands on. Examples are the Holtburg Redoubt's walkway Skulker (in 0x01630178, standing in 0x0163019A) and the Tusker Holding's Rampager on the pit's east lip (standing in 0x5B4802B9).
 - **Drops.** A body stepped past a doorway the graph does not walk falls under the client's own gravity (`RoomDrops`); where it rests, lower by more than a step, is a way one way only. Landings farther out count when a body walking off at walk speed (3.12 m/s) carries that far during the fall. On the Abode the east brink drops 18 m to the shaft's floor and 12 m to the bridge level that holds the exit.
+- **A way is confirmed by a body.** The room graph joins two rooms from their portal's shape and their floors, so it can hold a doorway the collision walls off. Every doorway, floor crossing, stair, paired door and static run of the graph is walked when the map is built (`RoomWayCheck`, `DatSpotWorld.WalksOf`). A jump and a drop were found by a body already.
+  - **The stepped body.** A body is placed at the way's first point, stepped back 0.8 m over the ground it finds, and stepped along the way in 0.25 m steps by the walking body's own transition. It must come within 0.35 m of the way's far point, on the ground. A second try starts at the first point itself. A doorway is tried at its middle and at four more places across its opening.
+  - **The sweep.** Where every try is stopped, a sphere as wide as the body is swept along the same lines 1.18 m over them.
+  - **Closed.** A way is closed when both checks stop the body and its way back is stopped too, or the graph has no way back. It leaves the map's `ways` and is listed in `closed` with the cause `collision`, and the map's `notes` name it. The rooms past it stay in the map; no walk reaches them by it.
+  - **Left open.** A way stopped in one direction only, a way where the sweep passes, and a way no body could be placed before stay as the room graph has them. A wall across an opening stops a body from both sides; a level doorway stopped one way only is the check's doubt, not a wall.
+  - The distances are the check's own settings, not game facts.
+
+  The whole world on 2026-11-27 (the maps verb's own line): 570,626 ways walked; 138 closed in 29 dungeons (69 doorways); 90 stopped one way only, 101 where the sweep passes and 2,563 with no body placed, all left open. The run lists the closed ways in `ways-closed.tsv` and every stopped one in `ways-stopped.tsv`. It took 3.2 minutes before the check and 3.1 with it.
 - **Kept clear.** A spot keeps clear of a portal by the walks' own clearance (`PortalKeepOff.ClearanceMetres`, 3.14 m), and of a pressure plate or a hot spot by its Setup's footprint and her body's radius (`PlateKeepOff`).
 - **Pressure plates.** A plate fires its trap on the server's sweep of her body (`PressurePlate.OnCollideObject`, PressurePlate.cs:52-94), so the ways are the runner's plan's with each plate a wall (`RoomGraph.PlateList`, `PlateKeepOff`: its Setup's footprint, her radius and her stop at her run).
   - A doorway takes the plan's first crossing no wall meets, or the first beside it. A doorway whose every crossing meets one is closed (cause `wall`), and so is such a paired door.
@@ -192,7 +200,8 @@ Each rule is ACE @95ef426d's, cited by file under `Source/ACE.Server`, or the cl
     - the pack that notices her where it puts her, with the friends they alert, is one she survives (the rule above; a pack with a kind she cannot attack that fights anyway never is);
 
     The arrival's own pack must be one she survives too. A spot that walk does not reach scores nothing, and says what stops the shortest walk in. A spot reached by a longer walk round a pack says how much longer. Each ranked spot keeps its walk's rooms (`route`) for the runner.
-- **Best.** A spot's score is the experience an hour of the safe hits. Each kill costs her its casting and the rest to get its mana and health back (the simulator's recovery); when her hour is full, the kills that pay most a second of her time go first. Ties go to:
+  - **Every shot in line.** The fight shoots whatever target is in a clear line. A place where a bolt at one target in line brings a pack she is not judged to survive therefore scores nothing ("unsafe to fight from"). A target is a kind she wins against alone within the bar (`SpotRanking.IsTarget`); the fight leaves any other kind in line alone, as a ground's avoid role does.
+- **Best.** A spot's score is the experience an hour of the safe hits. Each kill costs her its casting, the rest to get its mana and health back (the simulator's recovery), and her seconds between kills where she stands ([dungeon-fit.md](dungeon-fit.md), "Between kills"). When her hour is full, the kills that pay most a second of her time go first. The dungeon's walked round is worked out beside its best spot ([dungeon-fit.md](dungeon-fit.md), "The tour"). Ties go to:
   1. fewer noticing her;
   2. the narrowest way into the room;
   3. the shorter walk in.
@@ -215,6 +224,63 @@ Each rule is ACE @95ef426d's, cited by file under `Source/ACE.Server`, or the cl
 
 Spot 1's lines and rings are always drawn. Any spot's show on hover, and every mark names itself on hover. A label with no free place is numbered into the panel's legend.
 
+## The walk on the picture
+
+`DungeonMapPicture.Svg(map, walk)` draws a ground's walk (`MapWalk`, built by `GroundWalkPicture.Of` from the profile and its room
+graphs) over its dungeon's picture:
+
+- the tour in purple: the profile's tour list in order from the arrival, each leg the route the runner is given
+  (`RoomGraph.Plan`), with an arrowhead and a numbered ring where it ends; the last stop back to the first is dotted;
+- the walk from the arrival to each hold spot in teal (`H`), and to the exit in red (`X`), both dashed;
+- a stop with no walk to it as a filled ring, and named under the title;
+- the no-go cells hatched, and the avoid boxes in the panel of the storey they lie in.
+
+The line under the title gives the tour's stops, the metres in from the arrival (the first leg, which no later round walks), the
+metres of a round (the other legs and the last stop back to the first), each hold spot or `no hold spot`, the walk out, and the
+counts of no-go cells and avoid boxes.
+
+A leg is the planned route, not a body's track, and its order is the list's: in the game the fight's own tour rests a stop whose
+slots are dead. A leg that changes storey is drawn to the middle of that step in both panels.
+
+**A generated ground** (docs/session.md section 217) is drawn the same way from its profile as the walk proof left it, with what
+its pack rule cut (`MapWalk.Cuts`):
+
+- a tour cell the rule cut is barred in grey over its floors, one mark a cell, and its hover gives the generator's reason. A cut
+  cell is one she does not stop in; a no-go cell is one no leg enters, and stays hatched in red. A cut cell a tour leg still
+  walks through says so in its hover, and the line under the title counts them;
+- the ranked hold spot the rule dropped is a struck `H` where it stood, with its reason, and the line says `no hold spot (the
+  ranked one was cut: the struck H)`;
+- a cut cell that is no room of the map is named under the title.
+
+The cuts are data, not read from the notes: `AutoGround.Generate` returns them (`AutoGroundResult.Cuts`), the generator writes
+them to `<ground key>.cuts.json` beside the profile (`GeneratedGrounds.CutsJson`), and the picture reads that file. When a cut
+cell is still a tour stop or a hold spot of the profile, the file is another profile's: no cut is drawn and the picture says so.
+`tools\auto-ground.ps1` draws `<ground key>.svg` beside the profile as its last step, on the map its dungeon-fit run ranked.
+
+The `tours` verb of the world walk draws every dungeon ground of the catalogue, one `<ground key>.svg` each:
+
+```
+dotnet Lifestone.WorldWalk.dll tours --out=<a maps run's folder> --tours-out=cache\dungeon-tours --kills=<her fight-sim kills file>
+```
+
+With `--tours-ground=PATH` it draws generated grounds in place of the catalogue's: a profile file, one ground's folder, or a
+folder of them (the layout `--autopilot-grounds-dir` reads). Each picture goes beside its profile, or to `--tours-out` when that
+is given, and the run says for each ground whether its proof stands. A profile the catalogue's loader refuses is named and not
+drawn.
+
+```
+dotnet Lifestone.WorldWalk.dll tours --out=<the maps run's folder> --tours-ground=cache\auto-ground\<character>\<cache key> --kills=<her fight-sim kills file>
+```
+
+It reads the maps run and writes nothing there. `--kills` gives her Run and Jump skills, which decide the jumps that are a way;
+without it every pit's jump is taken as made and no jump over a plate is, and the picture says so. Drawn for Qwinnie at level 68
+(Run 334, Jump 301, her dungeon-fit run's `kills.json`): 17 of the 18 grounds have every tour stop reached. The Tusker Abode has no
+walk from the arrival to its exit (past the 12 m drop, as "Checks" says). In the Tusker Holding 78 of 83 stops have no walk, nor has
+the exit: 4 jumps over its plates are a way at her skills, where 11 are at Run 103 and Jump 178 (`DungeonMapProfileTests`' body), with
+which 4 stops are not reached. Both counts are the tours run's own lines. A faster body with a longer flight loses plate jumps by
+`PlateJumps.Over`'s rules (the arc under the ceilings, the floor past the landing for her stop); which rule drops each of the 7 is
+not known yet, and a jump from a walk or at a lower bar is not built.
+
 ## Checks
 
 | Check | Result |
@@ -228,8 +294,9 @@ Spot 1's lines and rings are always drawn. Any spot's show on hover, and every m
 | The walk in, by the spawns (`SpotRankingRulesTests`) | a walk goes round a pack she does not survive, through one she does; an arrival pack she does not survive keeps every spot out; a leg in a room across a wall is walked round or not at all |
 | The Abode's pit (`PitsAndDropsDatTests`) | found with the hand's 10 m gap; the runner's jump lands between the hand's samples both ways; need 10.47 m |
 | The Burrow (`SpotFactsBurrowTests`, Exhaustive) | beside the hand-chosen stand, the converter finds unnoticed places with a clear line to the tusk carrier |
-| Ranking arithmetic | `SpotRankingTests` |
-| The picture | `DungeonMapPictureTests` |
+| A way walked by a body (`RoomWayCheckDatTests`) | the Colossus Foundry's doorway between 0x54570197 and 0x54570198 is closed both ways and no other way of its landblock is; no way is closed in the nine landblocks of the dungeons the bot hunts (the den, the Redoubt, Crater Caves and the six tusker dungeons); a layout leaves the closed way out and lists it |
+| Ranking arithmetic | `SpotRankingTests`: the return times, the packs, the caps, a place with an unsafe shot in line, her seconds between kills, and the round over two rooms |
+| The picture, a ground's walk on it and a generated ground's cuts | `DungeonMapPictureTests`; the walk of a profile and the cuts that contradict it, `GroundWalkPictureDatTests` |
 
 
 ## Open
@@ -242,6 +309,11 @@ Spot 1's lines and rings are always drawn. Any spot's show on hover, and every m
   - GroundDraft writing the layout (tour, no-go, hold spots) from the file.
 - **The jump's arc.** Each pit is measured with Run 103 and the Jump skill raised. A body whose Run and Jump make the same level-ground flight with a higher, slower arc could meet a ceiling the measured arc clears. The need is stated as a level-ground flight, as `JumpReach` gives hers.
 - **The plate shape, corrected (closes `TODO(maps-plate-setup)`).** Commit N said the Tusker's Friend plate fires on a 2.25 m ball. That was wrong: its Setup 0x02000450 has a physics BSP, and ACE tests a body against the BSP, a flat box 2.26 m square and 7 cm high, never against the Setup's sphere (`PhysicsObj.FindObjCollisions`, PhysicsObj.cs:412-447). The Setup itself was right: the hand profile's Setup 0x02000550 belongs to the SQL's short frost swords alone. The live fix (branch `m6/plate-setup`, cherry-picked here) reads the shape with `PlateKeepOff.ShapeOf`, and the maps read it the same way. With the box, the Holding's map holds 13 standing jumps over its plates.
+- **`TODO(maps-way-physics)`:** the maps close a way only when a body is stopped on it both ways ("A way is confirmed by a body"). What that leaves:
+  - the 90 ways stopped one way only and the 101 where the sweep passes are not settled. A body run at each, as the Foundry's doorway was first proved (docs/session.md section 217.7), would settle them;
+  - the 2,563 ways no body could be placed before are not walked;
+  - the split into dungeons still reaches over a closed way, so the rooms past it stay in the map as rooms no walk reaches;
+  - a generated ground's walk proof still closes what it finds (docs/session.md section 217.4).
 - **`TODO(maps-portal-walls)`:** no walk the map measures keeps clear of the dungeon's portals. The runner keeps 3.14 m off every portal (`PortalKeepOff`: a portal takes a body on touch), except the one it walks to, and a body beside a portal may walk away from it. That depends on the walk's goal, which a way or a leg shared by every walk cannot carry. Tried and set aside: the portals as walls of the ways and the legs cut walks to the exits and out of the arrival rooms (the route check: 7 dungeons). The walks that pass a portal's room checked so far (the Abode's and the Holding's best spots by their exit) pass 7.5 m from it.
 - **`TODO(maps-plate-links)`:** the maps read no plate's links (all 862 have none in the map's objects), so a plate that opens a door is a wall like a trap.
 - **`TODO(maps-hotspot-ways)`:** a hot spot (2,272 in the maps: acid, fumes, hot and chilly air, magma) is no wall of the walk. It hurts while she stands in it, so its cost is the damage she takes crossing it, which no rule prices yet.

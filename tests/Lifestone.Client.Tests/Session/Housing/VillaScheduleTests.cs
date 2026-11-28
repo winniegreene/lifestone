@@ -323,6 +323,14 @@ public sealed class VillaScheduleTests
         Assert.Equal((VillaStep.Storage, "review-full"), Pick(VillaSchedule.Decide(Input(Opens.AddDays(1), HouseOwnership.Owned, held: held, rentDue: house, store: 3, reviewFree: 0))));
         Assert.Equal((VillaStep.Storage, "town-trip"), Pick(VillaSchedule.Decide(Input(Opens.AddDays(1), HouseOwnership.Owned, held: held, rentDue: house, store: 1, reviewFree: 9))));
 
+        // the chest pieces of the armour set the wardrobe wants: the trip runs for them with nothing to store, and waits by name while the portal walk is missing
+        var set = VillaSchedule.Decide(Input(Opens.AddDays(1), HouseOwnership.Owned, held: held, rentDue: house, store: 0) with { SetFetch = [0x80001234u, 0x8000ABCDu] });
+        Assert.Equal((VillaStep.Storage, "set-fetch"), Pick(set));
+        Assert.Contains(set.Lines, l => l.Contains("2 piece(s) of the armour set she puts on are in its chests", StringComparison.Ordinal));
+        Assert.Equal(VillaStep.None, VillaSchedule.Decide(Input(Opens.AddDays(1), HouseOwnership.Owned, held: held, rentDue: house, walk: false) with { SetFetch = [0x80001234u] }).Step);
+        var take = Assert.IsType<StorageTripStation>(VillaStations.Create(VillaStations.Spec(VillaStep.Storage, items: [], take: set.Step == VillaStep.Storage ? [0x80001234u, 0x8000ABCDu] : null)));
+        Assert.Equal([0x80001234u, 0x8000ABCDu], take.Take);
+
         var nothing = VillaSchedule.Decide(Input(Opens.AddDays(1), HouseOwnership.Owned, held: held, rentDue: house, store: 0));
         Assert.Equal(VillaStep.None, nothing.Step);
         Assert.Contains(nothing.Lines, l => l.StartsWith("villa: weigh villa-storage: nothing-to-store:", StringComparison.Ordinal));

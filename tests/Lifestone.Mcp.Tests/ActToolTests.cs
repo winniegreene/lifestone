@@ -59,9 +59,9 @@ public sealed partial class ActToolTests : IDisposable
     [Fact]
     public async Task Each_role_lists_only_its_own_tools_and_an_observer_calling_instruct_meets_an_unknown_tool()
     {
-        string[] read = ["digest", "status", "sheet", "events", "log", "catalog", "stats", "storage", "queue", "wait", "help"];
+        string[] read = ["digest", "status", "sheet", "events", "log", "catalog", "stats", "career", "storage", "queue", "wait", "help"];
         string[] act = ["instruct", "queue_edit", "policy"];
-        string[] owners = ["exit", "storage_order"]; // the owner's way out (the owner's ruling of 2026-11-22): listed for the owner alone
+        string[] owners = ["exit", "storage_order", "doll_render"]; // the owner's way out (the owner's ruling of 2026-11-22), discards and the doll's picture: listed for the owner alone
         foreach (var role in new[] { McpRole.Observer, McpRole.Director, McpRole.Owner })
         {
             var tools = Tools(role);
@@ -293,6 +293,18 @@ public sealed partial class ActToolTests : IDisposable
         WriteReport(order.Id, InboxWriter.Policy, "refused", "owner-only"); // the desk is the role's authority
         var kept = (JsonObject)(await keep).Body!;
         Assert.Equal(("refused", "owner-only"), (kept["state"]!.GetValue<string>(), kept["name"]!.GetValue<string>()));
+        await DeskFiles.DeleteAsync(file, cancel.Token);
+
+        // a pin's lifetime (docs/instructions.md section 16, "2026-11-26, pin lifetimes"): until_level and until_hours reach the desk by these names; both, or a bad one, are refused here and nothing is written
+        Assert.StartsWith("bad-until: name until_level or until_hours, not both", (await Call(tools, "policy", Json("""{"set":"pin","value":"0x80000101","until_level":40,"until_hours":2,"why":"keep the robe"}"""))).Refusal, StringComparison.Ordinal);
+        Assert.StartsWith("bad-until: until_hours must be a number above 0", (await Call(tools, "policy", Json("""{"set":"pin","value":"0x80000101","until_hours":0,"why":"keep the robe"}"""))).Refusal, StringComparison.Ordinal);
+        var timed = Call(tools, "policy", Json("""{"set":"pin","value":"0x80000101","until_hours":6,"why":"keep the robe for the evening"}"""), cancel.Token);
+        file = await WaitForInboxFile(cancel.Token);
+        order = ParseOrder(await DeskFiles.ReadAsync(file, cancel.Token), InboxWriter.Policy);
+        var timedRead = PolicyBody.Read(order.Args);
+        Assert.Equal(((string?)null, "pin", (int?)null, (double?)6), (timedRead.Refusal, timedRead.Set, timedRead.Until.Level, timedRead.Until.Hours));
+        WriteReport(order.Id, InboxWriter.Policy, "done", "stored");
+        Assert.Equal("done", (await timed).Body!["state"]!.GetValue<string>());
     }
 
     [Fact]

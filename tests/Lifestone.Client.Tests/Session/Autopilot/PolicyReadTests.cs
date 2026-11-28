@@ -68,6 +68,55 @@ public sealed class PolicyReadTests(ITestOutputHelper output)
         Assert.Equal([$"autopilot policy: read at the known state: 0 pin(s), 0 keep(s), revision {policy.Revision}: pins none; keeps none; discards discard 0x80003001 'Rusted Sword' by o5.1"], PolicyLines(w));
     }
 
+    /// <summary>
+    /// Pin lifetimes (docs/instructions.md section 16, "2026-11-26, pin lifetimes"): at her safe point a pin whose claims have all ended by her live level or the session's clock ends, named in the log and on the HUD in a
+    /// player's words, and is not stated; a pin whose claim stands is; the runner is told to save the book once.
+    /// </summary>
+    [Fact]
+    public void A_pin_whose_lifetime_is_over_ends_at_her_safe_point_by_name_and_one_that_stands_is_stated()
+    {
+        var w = new ApWorld(Den, output) { Prime = c => Proven(c, Den) };
+        var state = w.Trip.Vendor.State;
+        w.Level(30);
+        var worn = state.Self.Inventory.Pack.First(e => state.Objects.TryGet(e.Guid, out var o) && !string.IsNullOrEmpty(o.Name)).Guid; // a piece in her pack
+        Assert.True(state.Objects.TryGet(worn, out var piece));
+        var now = w.Trip.View.Clock.Time.GetUtcNow();
+        const uint Timed = 0x80000F02, Standing = 0x80000F03;
+        var policy = new OrderPolicy();
+        policy.Restore(
+            new OrderPolicyData(
+                [
+                    new PolicyPin(worn, [new PinClaimant("o1", PinUntil.AtLevel(30))], now.AddHours(-2)), // she is level 30: over
+                    new PolicyPin(Timed, [new PinClaimant("chat-2", PinUntil.At(now.AddSeconds(-1)))], now.AddHours(-6)), // its time ran out a second ago
+                    new PolicyPin(Standing, [new PinClaimant("o3", PinUntil.AtLevel(31)), new PinClaimant("o4", PinUntil.At(now.AddSeconds(-1)))], now.AddHours(-1)), // one claim over, one standing
+                ],
+                []),
+            state.Self.Guid);
+        var autopilot = w.Autopilot(new AutopilotOptions { Policy = policy });
+
+        w.Run(autopilot, a => a.State == AutopilotState.Fight);
+
+        Assert.Equal([Standing], policy.Pins.Select(p => p.Guid));
+        Assert.Equal("o3 (until level 31)", policy.Pins[0].ClaimsWords); // the ended claim left the pin that stands
+        Assert.Equal([Standing], Wardrobe.For(state).Pins);
+        Assert.Equal(policy.Revision, autopilot.PolicyRead);
+        Assert.True(autopilot.TakePinsExpired()); // the runner saves the book
+        Assert.False(autopilot.TakePinsExpired()); // once
+        Assert.Contains($"pin-ended 0x{worn:X8} '{piece.Name}': o1: she reached level 30 (30 now); revision {policy.Revision}", w.Lines);
+        Assert.Contains(w.Lines, l => l.StartsWith($"pin-ended 0x{Timed:X8} '?': chat-2: its time ran out at ", StringComparison.Ordinal));
+        var story = Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text).ToList();
+        var said = $"Stopped holding on to {piece.Name}: she reached level 30.";
+        Assert.Contains(said, story);
+        Assert.Contains("Stopped holding on to a piece she no longer carries: the time you set is up.", story);
+        Assert.All(story.Where(t => t.StartsWith("Stopped ", StringComparison.Ordinal)), t => Assert.Null(AutopilotPlain.Jargon(t)));
+        foreach (var words in new[] { AutopilotPlain.PinEnded("Amuli Robe", worn: true, PinUntil.AtLevel(60)), AutopilotPlain.PinEnded("Amuli Robe", worn: true, PinUntil.At(now)) })
+        {
+            Assert.Null(AutopilotPlain.Jargon(words));
+        }
+
+        Assert.Equal("Stopped keeping Amuli Robe on: she reached level 60.", AutopilotPlain.PinEnded("Amuli Robe", worn: true, PinUntil.AtLevel(60))); // a worn piece
+    }
+
     [Fact]
     public void With_no_pin_and_no_keep_nothing_is_stated_and_no_line_is_written()
     {

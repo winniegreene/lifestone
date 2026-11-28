@@ -36,7 +36,7 @@ public sealed partial class ResupplyRun
             KeepAside = keepAside,
             SpellName = SpellNameOf,
             CasterNeed = guid => GearKeepsNow().Casters(guid) ?? (S.State.Objects.TryGet(guid, out var caster) ? OrderSaleHolds.For(S.State).ReasonOf(caster.Weenie.WeenieClassId) : null), // a caster a waiting errand order wears
-            QuestItems = OrderSaleHolds.For(S.State).Over(QuestItemWcids), // the waiting errand orders' items (their give, use or wear items, the wares they buy) are never offered
+            QuestItems = OrderSaleHolds.For(S.State).Over(QuestUseHolds.For(S.State).Over(QuestItemWcids)), // the waiting errand orders' items (their give, use or wear items, the wares they buy) are never offered
             StoneKept = StoneKeptElseShed, // the one part that writes: a stone beyond the keep is noted and named where the sale's filter did it
             FloorCaster = floorCasters.Contains,
             ScrollKeep = ScrollKeepReason,
@@ -56,7 +56,7 @@ public sealed partial class ResupplyRun
         SaleContext.For(S.State, ground, Context.Character, Context.Spells, _memory) with
         {
             Appraisal = guid => S.TryGetAppraisal(guid, out var appraisal) ? appraisal : null,
-            QuestItems = OrderSaleHolds.For(S.State).Over(QuestItemWcids), // a waiting errand order's items are never dropped either
+            QuestItems = OrderSaleHolds.For(S.State).Over(QuestUseHolds.For(S.State).Over(QuestItemWcids)), // a waiting errand order's items are never dropped either
             ScrollKeep = ScrollKeepReason,
             LeatherKeeps = LeatherKeeps,
             DrinkSurplus = _drinkSales.Contains,
