@@ -178,7 +178,7 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $pwshExe = (Get-Process -Id $PID).Path
-Import-Module (Join-Path $PSScriptRoot 'lib\Climb.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/Climb.psm1') -Force -DisableNameChecking
 $timeoutMinutes = if ($Minutes -gt 0) { $Minutes } else { 10080 }   # no time rule: the game's timeout is --autopilot-minutes' maximum, a week
 $playTimeout = $timeoutMinutes * 60 + 900   # the stop rule fires at a safe point; the rest is the walk home and the log off
 $minutesText = if ($Minutes -gt 0) { "$Minutes" } else { 'none' }
@@ -256,7 +256,7 @@ if ($Finish -ne 'none') {
     Write-Host "[climb] finish: $Finish (-Finish: the level stop waits while a named goal is open and can still move)"
 }
 
-if (-not $OutDir) { $OutDir = Join-Path $repoRoot ('cache\m6\climb\' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')) }
+if (-not $OutDir) { $OutDir = Join-Path $repoRoot ('cache/m6/climb/' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')) }
 if ($Record) {
     # The recording (-Record): step 3 only, where the window exists. The marker is one white frame and a log line, for lining the take up with the log.
     $recordFolder = if ($RecordDir) { [IO.Path]::GetFullPath($RecordDir) } else { Join-Path $OutDir 'record' }
@@ -312,12 +312,12 @@ if ($PlanOnly) {
 # --- the toolchain, as the gate sets it ---
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'; $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-Import-Module (Join-Path $PSScriptRoot 'lib\Toolchain.psm1') -Force -DisableNameChecking
-Import-Module (Join-Path $PSScriptRoot 'lib\GateHost.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/GateHost.psm1') -Force -DisableNameChecking
 $env:DOTNET_ROOT = Find-LifestoneDotnetRoot -DotnetRoot ''
-$env:PATH = "$($env:DOTNET_ROOT);$env:PATH"
+$env:PATH = "$($env:DOTNET_ROOT)$([IO.Path]::PathSeparator)$env:PATH"
 $env:LIFESTONE_DOTNET_ROOT = $env:DOTNET_ROOT
-$dotnetExe = Join-Path $env:DOTNET_ROOT 'dotnet.exe'
+$dotnetExe = Join-Path $env:DOTNET_ROOT (Get-LifestoneExe)
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $climbLog = Join-Path $OutDir 'climb.log'
@@ -326,6 +326,12 @@ function Write-Climb([string] $Line) { Write-Host $Line; Add-Content -LiteralPat
 function Stop-Climb([string] $Message, [int] $Code = 1) {
     Write-Climb "[climb] REFUSED: $Message"
     exit $Code
+}
+
+function Get-ClimbIsolatedLogsFolder {
+    # -IsolateUserData points Windows at cache/godot/roaming (APPDATA) and macOS/Linux at cache/godot/home (HOME, under Library/Application Support) — the same rule as tools/play.ps1.
+    if ($IsWindows) { return Join-Path $repoRoot 'cache/godot/roaming/Godot/app_userdata/Lifestone/logs' }
+    return Join-Path $repoRoot 'cache/godot/home/Library/Application Support/Godot/app_userdata/Lifestone/logs'
 }
 
 if ($Record) {
@@ -337,13 +343,13 @@ if ($Record) {
 
 # --- the backend is the lead's: read its state (read-only), never start or stop it ---
 $runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot
-Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib\LifestoneServer.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib/LifestoneServer.psm1') -Force -DisableNameChecking
 $state = Get-LsBackendState (Get-LsConfig)
 if (-not ([bool]$state.Ace -and [bool]$state.ModReady)) { Stop-Climb 'the backend is not up with the Lifestone mod ready; the lead starts it (this script never starts or stops it)' }
 Write-Climb "[climb] start out=$OutDir minutes=$minutesText target_level=$TargetLevel skip_create=$([bool]$SkipCreate) one_window=$([bool]$OneWindow) quests=$(if ($NoQuests) { 'off' } elseif ($Quests) { $Quests } else { 'on' }) buff_bot=$(if ($NoBuffBot) { 'off' } else { 'on' })"
 if ($SteerRun) {
     # The clean way to end a watched run early: the game looks for this file every 5 s. One left from an earlier run would end this one at once.
-    $stopFile = Join-Path $repoRoot "cache\avatar\$SteerRun\stop"
+    $stopFile = Join-Path $repoRoot "cache/avatar/$SteerRun/stop"
     if (Test-Path -LiteralPath $stopFile) { Stop-Climb "a stop file is already there and would end the run at once: $stopFile" }
     Write-Climb "[climb] stop file: $stopFile"
 }
@@ -351,9 +357,13 @@ if ($SteerRun) {
 # Which code this is, so a fault of the merge can be told from a fault of the climb.
 Write-Climb "[climb] build commit=$((& git -C $repoRoot rev-parse HEAD).Trim()) parents=$((& git -C $repoRoot log -1 --format=%P).Trim()) dirty_files=$(@(& git -C $repoRoot status --porcelain).Count)"
 foreach ($branch in @('m6/8', 'm6/avatar')) {
+    # A clone without the branch (a shallow or single-branch one) has nothing to read: name it absent, never stop the climb over this diagnostic.
+    $branchHead = ''
+    & git -C $repoRoot rev-parse --verify -q $branch 2>$null | ForEach-Object { $branchHead = "$_".Trim() }
+    if (-not $branchHead) { Write-Climb "[climb] source $branch=absent in_build=n/a"; continue }
     & git -C $repoRoot merge-base --is-ancestor $branch HEAD
     $inBuild = if ($LASTEXITCODE -eq 0) { 'yes' } else { 'no' }
-    Write-Climb "[climb] source $branch=$((& git -C $repoRoot rev-parse $branch).Trim()) in_build=$inBuild"
+    Write-Climb "[climb] source $branch=$branchHead in_build=$inBuild"
 }
 
 function Invoke-ClimbProcess {
@@ -403,7 +413,7 @@ function Read-ClimbLog {
     param([string] $LogFile, [datetime] $Since, [string[]] $Needed, [string] $Patterns)
     $text = Get-Content -LiteralPath $LogFile -Raw
     if (@($Needed | Where-Object { $text -notmatch [regex]::Escape($_) }).Count -gt 0) {
-        $logs = Join-Path $repoRoot 'cache\godot\roaming\Godot\app_userdata\Lifestone\logs'
+        $logs = Get-ClimbIsolatedLogsFolder
         if (Test-Path -LiteralPath $logs) {
             $files = @(Get-ChildItem -LiteralPath $logs -File -Filter 'lifestone*.log' | Where-Object { $_.LastWriteTime -ge $Since.AddSeconds(-5) } | Sort-Object LastWriteTime)
             if ($files.Count -gt 0) { $text += "`n" + ((Select-String -LiteralPath $files.FullName -Pattern $Patterns | ForEach-Object { $_.Line }) -join "`n") }
@@ -495,7 +505,7 @@ try {
         $text = Get-Content -LiteralPath (Join-Path $OutDir 'step3-levelup.log') -Raw
         if ($text -notmatch 'autopilot done ok=') {
             # --log-copies keeps Info lines off the console: the isolated user data's own log has them (the lines read are only the climb's).
-            $logs = Join-Path $repoRoot 'cache\godot\roaming\Godot\app_userdata\Lifestone\logs'
+            $logs = Get-ClimbIsolatedLogsFolder
             if (Test-Path -LiteralPath $logs) {
                 $files = @(Get-ChildItem -LiteralPath $logs -File -Filter 'lifestone*.log' | Where-Object { $_.LastWriteTime -ge $stepStart.AddSeconds(-5) } | Sort-Object LastWriteTime)
                 if ($files.Count -gt 0) { $text += "`n" + ((Select-String -LiteralPath $files.FullName -Pattern '\[ladder\] at=|autopilot done ok=|autopilot cycle n=' | ForEach-Object { $_.Line }) -join "`n") }

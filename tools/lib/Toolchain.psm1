@@ -190,4 +190,4 @@ function Split-LifestoneArguments {
     return $arguments
 }
 
-Export-ModuleMember -Function Split-LifestoneArguments, Find-LifestoneDotnetRoot, Find-LifestoneGodot, Find-LifestoneServerRuntime, Get-LifestoneCheckouts
+Export-ModuleMember -Function Split-LifestoneArguments, Find-LifestoneDotnetRoot, Find-LifestoneGodot, Find-LifestoneServerRuntime, Get-LifestoneCheckouts, Get-LifestoneExe
