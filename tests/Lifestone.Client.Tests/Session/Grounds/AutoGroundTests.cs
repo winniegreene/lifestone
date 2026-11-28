@@ -84,17 +84,73 @@ public sealed class AutoGroundRuleTests
         // That walk refused too: the chain through the portal on the start's point, whose walk to the entry is another walk by its name.
         Assert.Equal([12u, 10u], WayIn((11, 10), (0, 10)).Hops.Select(h => h.Portal.Guid));
 
-        // A shorter way through a dungeon that is no place of the travel file is the long chain's only with no travel file to say so: 84.5 m, 10 m inside the dungeon and 433.7 m, against the 660.5 m above.
-        MapPortal[] through = [.. FarWorld, Portal(13, 0xA9B40003, new(14, 55, 78), 0x01500101, new(10, -10, 0)), Portal(14, 0x01500102, new(20, -10, 0), 0xA9B90001, new(84, 150, 94))];
-        Assert.Equal([13u, 14u, 10u], AutoGround.WayIn(through, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>()).Hops.Select(h => h.Portal.Guid));
-        var travel = TravelRoutes.Parse(TravelRoutes.FileName, TravelRoutes.ResourceText()!);
-        Assert.Null(travel.PlaceAt(0x0150));
-        Assert.Equal([11u, 10u], AutoGround.WayIn(through, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), known: travel).Hops.Select(h => h.Portal.Guid));
-
         // Every walk to the entry refused: no way in, and the refusal counts them.
         var none = WayIn((11, 10), (0, 10), (12, 10));
         Assert.Empty(none.Hops);
         Assert.Contains("outside the 3 walk(s) the walk proof refused", none.Refusal, StringComparison.Ordinal);
+    }
+
+    /// <summary><see cref="FarWorld"/> with a short cut through a dungeon, landblock 0x0150, that is no place of the travel file: 84.5 m, 10 m inside it and 433.7 m, against the 660.5 m of the surface way.</summary>
+    private static readonly MapPortal[] ThroughWorld = [.. FarWorld, Portal(13, 0xA9B40003, new(14, 55, 78), 0x01500101, new(10, -10, 0)), Portal(14, 0x01500102, new(20, -10, 0), 0xA9B90001, new(84, 150, 94))];
+
+    [Fact]
+    public void A_way_in_may_walk_through_another_dungeon_and_says_so()
+    {
+        var travel = TravelRoutes.Parse(TravelRoutes.FileName, TravelRoutes.ResourceText()!);
+        Assert.Null(travel.PlaceAt(0x0150));
+        var route = AutoGround.WayIn(ThroughWorld, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), known: travel);
+        Assert.Equal([13u, 14u, 10u], route.Hops.Select(h => h.Portal.Guid));
+        var crossed = Assert.Single(route.Crossings);
+        Assert.Equal((0x0150, 10.0, false, (string?)null), (crossed.Landblock, crossed.Metres, crossed.Judged, crossed.Refused));
+        Assert.Same(crossed, route.Hops[1].Crossing);
+
+        // With no judge, the walk is allowed and its note names the dungeon, the metres and why it is unjudged.
+        var notes = AutoGround.WayInNotes(route);
+        Assert.Contains(notes, n => n.StartsWith("TODO(auto-ground-approach-dungeon): way in, walk 2: 10 m (straight) through another dungeon, landblock 0x0150, to 'portal 14' 0x0000000E: not judged: no map and no fight numbers", StringComparison.Ordinal));
+        Assert.Contains(notes, n => n.StartsWith("the way in is reached through 1 other dungeon(s) (0x0150)", StringComparison.Ordinal));
+
+        // A judge that finds the walk safe marks it judged, and the note drops the TODO.
+        var safe = AutoGround.WayIn(ThroughWorld, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), known: travel, crossing: h => h.Crossing! with { Dungeon = "a-dungeon-0150", Judged = true, Why = "the map's walk is 12 m" });
+        Assert.True(Assert.Single(safe.Crossings).Judged);
+        Assert.Contains(AutoGround.WayInNotes(safe), n => n.StartsWith("way in, walk 2: 10 m (straight) through another dungeon, landblock 0x0150 (map a-dungeon-0150), to 'portal 14' 0x0000000E: judged", StringComparison.Ordinal));
+
+        // A walk through the dungeon's own rooms, entered by another of its portals, is judged the same and is no other dungeon the ground is reached through.
+        Assert.Null(travel.PlaceAt((ushort)(Arrival >> 16)));
+        var own = AutoGround.WayIn([Portal(15, 0xA9B40003, new(14, 55, 78), 0x54570200, new(10, -10, 0)), Portal(16, 0x54570201, new(20, -10, 0), Arrival, new(160, -90, 0))], Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), known: travel);
+        Assert.Equal((true, true), (own.Hops[1].Crossing!.Own, own.Hops[1].InDungeon));
+        Assert.Empty(own.Crossings);
+        Assert.Contains(AutoGround.WayInNotes(own), n => n.Contains("through the dungeon's own rooms, entered by another of its portals, landblock 0x5457", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_crossing_she_is_not_judged_to_survive_is_refused_by_name_and_the_way_goes_round_it()
+    {
+        var travel = TravelRoutes.Parse(TravelRoutes.FileName, TravelRoutes.ResourceText()!);
+        AutoCrossing Deadly(AutoHop h) => h.Crossing! with { Dungeon = "a-dungeon-0150", Why = "a Brute", Refused = "the shortest walk meets a Brute" };
+        var round = AutoGround.WayIn(ThroughWorld, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), known: travel, crossing: Deadly);
+        Assert.Equal([11u, 10u], round.Hops.Select(h => h.Portal.Guid));
+        Assert.Empty(round.Crossings);
+        Assert.StartsWith("TODO(auto-ground-crossing-pack): the walk of 10 m (straight) through the dungeon 0x0150 (a-dungeon-0150) from 0x01500101 to 'portal 14' 0x0000000E: the shortest walk meets a Brute", Assert.Single(round.CrossingsRefused), StringComparison.Ordinal);
+        Assert.Contains(AutoGround.WayInNotes(round), n => n.StartsWith("TODO(auto-ground-crossing-pack)", StringComparison.Ordinal) && n.EndsWith("the way in goes round it", StringComparison.Ordinal));
+
+        // With no way round, there is no way in, and the refusal names the crossing.
+        var none = AutoGround.WayIn(ThroughWorld, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), known: travel, refusedWalks: new HashSet<(uint, uint)> { (11, 10), (0, 10), (12, 10) }, crossing: Deadly);
+        Assert.Empty(none.Hops);
+        Assert.Contains("and the 1 walk(s) through other dungeons she is not judged to survive (TODO(auto-ground-crossing-pack)", none.Refusal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_ground_reached_through_another_dungeon_carries_reached_through_and_the_loader_reads_it()
+    {
+        const string Section = """{"dungeons":[{"landblock":"0x5D49","map":"olthoi-arcade-central-5b44","metres":41.2,"judged":true},{"landblock":"0x574D","metres":12,"judged":false}],"source":"s"}""";
+        var hand = JsonNode.Parse(GroundCatalog.ResourceText("tusker-armory.json")!)!.AsObject();
+        hand["reached_through"] = JsonNode.Parse(Section);
+        var ground = GroundCatalog.Parse("tusker-armory.json", hand.ToJsonString());
+        Assert.Equal([new GroundCrossedDungeon(0x5D49, "olthoi-arcade-central-5b44", 41.2, true), new GroundCrossedDungeon(0x574D, null, 12, false)], ground.ReachedThrough!.Dungeons);
+        Assert.Null(GroundCatalog.All.Single(g => g.Key == "tusker-armory").ReachedThrough);
+
+        hand["reached_through"] = JsonNode.Parse("""{"dungeons":[],"source":"s"}""");
+        Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse("tusker-armory.json", hand.ToJsonString()));
     }
 
     [Fact]
@@ -105,6 +161,19 @@ public sealed class AutoGroundRuleTests
         Assert.NotNull(AutoGround.WayIn(world, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>()).Refusal);
         var found = AutoGround.WayIn(world, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), surface: landblock => landblock == 0xA9B5);
         Assert.Equal((20u, 192.0, false, false), (found.Hops.Single().Portal.Guid, found.Hops[0].WalkMetres, found.Hops[0].InDungeon, found.Long));
+    }
+
+    [Fact]
+    public void A_dungeon_s_own_room_in_a_surface_landblock_is_no_surface_walk()
+    {
+        // The entry stands in 0xA9B50103 on a landblock with a building, and an outdoor portal there makes it surface. A cell whose rooms reach no portal outside is a dungeon's own: no walk from the land reaches it, so no chain does
+        // (the batch's 0x23840100, 'Ancient Lighthouse Portal', four cells and no way out, was walked to on the surface and refused at the walk proof's first plan).
+        MapPortal[] world = [Portal(20, 0xA9B50103, new(84, 7.7f, 94), Arrival, new(160, -90, 0)), Portal(21, 0xA9B50020, new(100, 100, 94), 0x01010101, new(1, 1, 1))];
+        var building = AutoGround.WayIn(world, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), reachesOutside: _ => true);
+        Assert.Equal((20u, false), (building.Hops.Single().Portal.Guid, building.Hops[0].InDungeon));
+        var dungeon = AutoGround.WayIn(world, Home, new(84, 7.7f, 94), Arrival, 68, new HashSet<string>(), reachesOutside: cell => cell != 0xA9B50103);
+        Assert.NotNull(dungeon.Refusal);
+        Assert.Empty(dungeon.Hops);
     }
 
     [Fact]
@@ -430,6 +499,50 @@ internal sealed class AutoGroundHost(DatSetFixture dats, MapWorld world)
         return has;
     }
 
+    private readonly Dictionary<uint, LandblockCellSet> _cellSets = [];
+
+    /// <summary>The cells of <paramref name="cell"/>'s landblock, loaded once.</summary>
+    public LandblockCellSet CellsOf(uint cell)
+    {
+        if (!_cellSets.TryGetValue(cell >> 16, out var cells))
+        {
+            _cellSets[cell >> 16] = cells = LandblockCellSet.Load(new CellStructureLibrary(dats.Dats), LandblockCoord.FromId(cell));
+        }
+
+        return cells;
+    }
+
+    private readonly Dictionary<uint, HashSet<uint>> _outside = [];
+
+    /// <summary>
+    /// True when the indoor cell's rooms, joined by their portals (any portal, walkable or not), reach a way out a standing human fits through (<see cref="RoomGraph.ExitsToOutside"/>, at the buildings' lean): a building's or a cave mouth's, not a
+    /// dungeon's own: 0x23840100's rooms have a portal that leads outside, but no human fits through it. Not a dungeon's own
+    /// (<see cref="AutoGround.WayIn"/>'s <c>reachesOutside</c>). Worked out once a landblock.
+    /// </summary>
+    public bool ReachesOutside(uint cell)
+    {
+        if (!_outside.TryGetValue(cell >> 16, out var reach))
+        {
+            var cells = LandblockCellSet.Load(new CellStructureLibrary(dats.Dats), LandblockCoord.FromId(cell));
+            var open = new Queue<uint>(new RoomGraph(cells, RoomGraph.BuildingDoorwayLean).ExitsToOutside.Select(e => e.CellId).Distinct());
+            reach = [.. open];
+            while (open.Count > 0)
+            {
+                foreach (var p in cells.GetCell(open.Dequeue())!.Portals.Where(p => !p.LeadsOutside && cells.GetCell(p.OtherCellId) is not null))
+                {
+                    if (reach.Add(p.OtherCellId))
+                    {
+                        open.Enqueue(p.OtherCellId);
+                    }
+                }
+            }
+
+            _outside[cell >> 16] = reach;
+        }
+
+        return reach.Contains(cell);
+    }
+
     /// <summary>The walks the way-in walk proof refused so far, from the file <see cref="RefusedWalksVariable"/> names; none without it.</summary>
     public static IReadOnlyList<(uint From, uint To, string Why)> RefusedWalks() =>
         Environment.GetEnvironmentVariable(RefusedWalksVariable) is { Length: > 0 } path && File.Exists(path)
@@ -636,6 +749,82 @@ internal sealed class AutoGroundHost(DatSetFixture dats, MapWorld world)
         return DungeonMapJson.Read(stream);
     }
 
+    /// <summary>
+    /// The judge of a way in's walk through another dungeon (<see cref="AutoGround.WayIn"/>): the run's own map that holds both ends of the walk, read by the ranking's rules with her numbers (<see cref="SpotRanking.Crossing"/>).
+    /// With no run, no numbers or no such map, the walk is allowed and said to be unjudged.
+    /// </summary>
+    /// <param name="fitFolder">The dungeon-fit run's <c>level-N</c> folder, or null.</param>
+    /// <param name="her">Her numbers, or null.</param>
+    /// <param name="ownMap">The key of the dungeon's own map: a walk judged on it is through the dungeon's own rooms (<see cref="AutoCrossing.Own"/>).</param>
+    public static Func<AutoHop, AutoCrossing> CrossingJudge(string? fitFolder, SpotHer? her, string ownMap)
+    {
+        var maps = new Dictionary<ushort, IReadOnlyList<DungeonMap>>();
+        Dictionary<ushort, List<string>>? parted = null;
+        string? folder = null;
+        if (fitFolder is not null)
+        {
+            using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(fitFolder, "manifest.json")));
+            folder = manifest.RootElement.GetProperty("maps").GetString();
+        }
+
+        static DungeonMap Read(string path)
+        {
+            using var stream = File.OpenRead(path);
+            return DungeonMapJson.Read(stream);
+        }
+
+        // The maps holding a landblock: the ones whose arrival is in it, then the ones of several parts with a part in it (a dungeon reached through another's inner portal).
+        IReadOnlyList<DungeonMap> MapsOf(ushort landblock)
+        {
+            if (maps.TryGetValue(landblock, out var known))
+            {
+                return known;
+            }
+
+            using var index = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder!, "index.json")));
+            var keys = index.RootElement.EnumerateArray().Where(e => Convert.ToUInt16(e.GetProperty("landblock").GetString(), 16) == landblock).Select(e => e.GetProperty("id").GetString()!).ToList();
+            if (parted is null)
+            {
+                parted = [];
+                foreach (var e in index.RootElement.EnumerateArray().Where(e => e.GetProperty("parts").GetInt32() > 1))
+                {
+                    var key = e.GetProperty("id").GetString()!;
+                    using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder!, key + ".json")));
+                    foreach (var part in doc.RootElement.GetProperty("parts").EnumerateArray().Skip(1))
+                    {
+                        var lb = (ushort)part.GetProperty("landblock").GetInt32();
+                        (parted.TryGetValue(lb, out var list) ? list : parted[lb] = []).Add(key);
+                    }
+                }
+            }
+
+            keys.AddRange(parted.TryGetValue(landblock, out var more) ? more : []);
+            return maps[landblock] = [.. keys.Distinct().Select(k => Path.Combine(folder!, k + ".json")).Where(File.Exists).Select(Read)];
+        }
+
+        return hop =>
+        {
+            var landblock = (ushort)(hop.From >> 16);
+            var plain = hop.Crossing ?? new AutoCrossing(landblock, null, hop.WalkMetres, false, string.Empty);
+            if (folder is null || her is null)
+            {
+                return plain with { Why = "no dungeon-fit run was read, so there is no map and no fight numbers" };
+            }
+
+            var map = MapsOf(landblock).FirstOrDefault(m => m.Rooms.Any(r => r.Cell == hop.From) && m.Rooms.Any(r => r.Cell == hop.Portal.Cell));
+            if (map is null)
+            {
+                return plain with { Why = $"no map of the run's maps folder holds both 0x{hop.From:X8} and the portal's room 0x{hop.Portal.Cell:X8}" };
+            }
+
+            var c = SpotRanking.Crossing(map, her, hop.From, hop.FromPoint, hop.Portal.Cell, hop.Portal.Point);
+            var on = plain with { Dungeon = map.Header.Key, Own = plain.Own || map.Header.Key == ownMap };
+            return c.Refused is { } why ? on with { Why = why, Refused = $"{why} (SpotRanking.Crossing on the map {map.Header.Key}, her kills.json and packs.json)" }
+                : c.Metres >= 0 ? on with { Judged = c.Unread is null, Why = string.Create(CultureInfo.InvariantCulture, $"the map's walk is {c.Metres:0.#} m, and every pack where a way puts her on it is one she survives{(c.Unread is { } u ? $"; {u}" : string.Empty)}") }
+                : on with { Why = c.Unread ?? "the map does not judge it" };
+        };
+    }
+
     /// <summary>The file that names the folder of the last ground generated for a landblock, so the walk proof finds it.</summary>
     public static string Pointer(ushort landblock) => Path.Combine(OutDir(), string.Create(CultureInfo.InvariantCulture, $"last-{landblock:x4}.txt"));
 
@@ -786,13 +975,17 @@ public sealed class AutoGroundRunTests(DatSetFixture dats, MapWorldFixture sql, 
             ?? throw new InvalidOperationException($"no lifestone in the home landblock 0x{home:X4}, or no placed portal leads to 0x{map.Header.Arrival:X8}");
         var travel = TravelRoutes.Default;
         var refusedWalks = AutoGroundHost.RefusedWalks();
-        var route = AutoGround.WayIn(world.Portals, lifestone.Cell, lifestone.Point, map.Header.Arrival, level, quests, travel.Edges.Select(e => e.Guid).ToHashSet(), travel, host.HasBuildings, refusedWalks.Select(w => (w.From, w.To)).ToHashSet());
+        var her = fit is null ? null : AutoGroundHost.HerOf(fit, level);
+        var route = AutoGround.WayIn(world.Portals, lifestone.Cell, lifestone.Point, map.Header.Arrival, level, quests, travel.Edges.Select(e => e.Guid).ToHashSet(), travel, host.HasBuildings, refusedWalks.Select(w => (w.From, w.To)).ToHashSet(),
+            AutoGroundHost.CrossingJudge(fit, her, map.Header.Key), host.ReachesOutside);
         var inputs = host.Inputs(key, map, home, route.Entry?.Guid, arrival) with
         {
+            CellsOf = host.CellsOf,
             Kinds = kinds,
             Spot = fit is null ? null : AutoGroundHost.SpotOf(fit, map.Header.Key),
-            Her = fit is null ? null : AutoGroundHost.HerOf(fit, level),
+            Her = her,
             KitHer = fit is null ? null : host.KitHerOf(fit),
+            ReachedThrough = route.Crossings,
         };
         if (fit is not null && AutoGroundHost.RankedMapOf(fit, map.Header.Key) is { } ranked)
         {
@@ -841,7 +1034,7 @@ public sealed class AutoGroundRunTests(DatSetFixture dats, MapWorldFixture sql, 
         text.Append("way in from the home lifestone:\n");
         foreach (var h in route.Hops)
         {
-            text.Append(CultureInfo.InvariantCulture, $"  from 0x{h.From:X8} walk {h.WalkMetres:0.#} m (straight) to 0x{h.Portal.Guid:X8} '{h.Portal.Name}' (wcid {h.Portal.Wcid}) in 0x{h.Portal.Cell:X8} at ({h.Portal.Point.X:0.###}, {h.Portal.Point.Y:0.###}, {h.Portal.Point.Z:0.###}); level {h.Portal.MinLevel?.ToString(CultureInfo.InvariantCulture) ?? "-"} to {h.Portal.MaxLevel?.ToString(CultureInfo.InvariantCulture) ?? "-"}, quest {h.Portal.Quest ?? "none"}; it puts her in 0x{h.Portal.Destination:X8} at ({h.Portal.DestinationPoint.X:0.###}, {h.Portal.DestinationPoint.Y:0.###}, {h.Portal.DestinationPoint.Z:0.###})\n");
+            text.Append(CultureInfo.InvariantCulture, $"  from 0x{h.From:X8} walk {h.WalkMetres:0.#} m (straight) to 0x{h.Portal.Guid:X8} '{h.Portal.Name}' (wcid {h.Portal.Wcid}) in 0x{h.Portal.Cell:X8} at ({h.Portal.Point.X:0.###}, {h.Portal.Point.Y:0.###}, {h.Portal.Point.Z:0.###}); level {h.Portal.MinLevel?.ToString(CultureInfo.InvariantCulture) ?? "-"} to {h.Portal.MaxLevel?.ToString(CultureInfo.InvariantCulture) ?? "-"}, quest {h.Portal.Quest ?? "none"}; it puts her in 0x{h.Portal.Destination:X8} at ({h.Portal.DestinationPoint.X:0.###}, {h.Portal.DestinationPoint.Y:0.###}, {h.Portal.DestinationPoint.Z:0.###}){(h.Crossing is { } c ? $"; the walk crosses {(c.Own ? "the dungeon's own rooms, entered by another of its portals" : "another dungeon")}, landblock 0x{c.Landblock:X4}, {(c.Judged ? "judged" : "not judged")}: {c.Why}" : string.Empty)}\n");
         }
 
         foreach (var r in route.Taken)
@@ -995,9 +1188,9 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
                 continue;
             }
 
-            // A leg: its goal, where it puts her (null: where the body stops), and the file's own way for a walk the planner has none for (null: the planner's).
-            var goals = new List<(string Name, uint Cell, Vector3 Point, CellFrame? Lands, IReadOnlyList<CellFrame>? Way, uint Portal)>();
-            void Points(string what, IReadOnlyList<TravelVia> points) => goals.AddRange(points.Select((p, i) => ($"{what} {i + 1}", p.Cell, p.Origin, (CellFrame?)null, (IReadOnlyList<CellFrame>?)null, 0u)));
+            // A leg: its goal, where it puts her (null: where the body stops), the file's own way for a walk the planner has none for (null: the planner's), and the portal a hop walks to and seeks (null: a walk to a point).
+            var goals = new List<(string Name, uint Cell, Vector3 Point, CellFrame? Lands, IReadOnlyList<CellFrame>? Way, RungPortal? Hop)>();
+            void Points(string what, IReadOnlyList<TravelVia> points) => goals.AddRange(points.Select((p, i) => ($"{what} {i + 1}", p.Cell, p.Origin, (CellFrame?)null, (IReadOnlyList<CellFrame>?)null, (RungPortal?)null)));
             CellFrame at;
             if (route.Start == travel.StartPlace)
             {
@@ -1015,16 +1208,16 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
                 continue;
             }
 
-            // An edge's walk in and walk out are the hop's own (PortalHopLeg): the door's front by the planner, the rest of the walk in as the file's way, then the portal; after the drop, each point of the walk out in turn.
+            // An edge's walk in and walk out are the hop's own (PortalHopLeg): the door's front by the planner, the rest of the walk in as the file's way, then the hop; after the drop, each point of the walk out in turn.
             foreach (var edge in route.Steps.Select(s => s.Edge))
             {
                 if (edge.WalkIn is { Count: > 0 } walkIn)
                 {
-                    goals.Add(($"'{edge.Key}' walk-in front", walkIn[0].Cell, walkIn[0].Origin, null, null, 0u));
-                    goals.Add(($"'{edge.Key}' walk-in way", walkIn[^1].Cell, walkIn[^1].Origin, null, [.. walkIn.Skip(1).Select(p => new CellFrame(p.Cell, new AcFrame(p.Origin, Quaternion.Identity)))], 0u));
+                    goals.Add(($"'{edge.Key}' walk-in front", walkIn[0].Cell, walkIn[0].Origin, null, null, null));
+                    goals.Add(($"'{edge.Key}' walk-in way", walkIn[^1].Cell, walkIn[^1].Origin, null, [.. walkIn.Skip(1).Select(p => new CellFrame(p.Cell, new AcFrame(p.Origin, Quaternion.Identity)))], null));
                 }
 
-                goals.Add((edge.Name, edge.Cell, edge.Origin, new CellFrame(edge.DestCell, new AcFrame(edge.DestOrigin, Quaternion.Identity)), null, edge.Guid));
+                goals.Add((edge.Name, edge.Cell, edge.Origin, new CellFrame(edge.DestCell, new AcFrame(edge.DestOrigin, Quaternion.Identity)), null, RungPortal.Of(edge, travel)));
                 Points($"'{edge.Key}' walk-out point", edge.WalkOut ?? []);
             }
 
@@ -1033,36 +1226,80 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
                 Points("via point", via.Points);
             }
 
-            goals.Add((run.EntryName, run.EntryCell, run.EntryOrigin, null, null, run.EntryGuid));
+            // The rung change's last legs (RungRoute.Out): the run to the profile's entry front, then the entry's hop (RungRoute.EntryPortal), which starts within reach of it.
+            if (ground.Entry is { } entry && entry.Guid == run.EntryGuid)
+            {
+                goals.Add(($"'{run.EntryName}' entry front", entry.FrontCell, entry.Front, null, null, null));
+            }
+
+            var entryPortal = new RungPortal("entry:" + key, run.EntryName, run.EntryWcid, run.EntryGuid, run.EntryCell, run.EntryOrigin, 0, null, null, [], run.EntryFacing?.Forward);
+            goals.Add((run.EntryName, run.EntryCell, run.EntryOrigin, null, null, entryPortal));
+            var entryFrontName = $"'{run.EntryName}' entry front";
             var arrivedAll = true;
+            var (taken, touchedLast) = (false, false);
             var lastPortal = 0u; // the portal whose drop the walk starts at; 0: the route's start
             var (legs, wallSeconds) = (0, 0.0);
             foreach (var goal in goals)
             {
                 legs++;
-                var (from, to) = (at, goal);
-                var walk = rig.Walk(new OfflineWalkRequest("way-in", from, NavGoal.ToPoint(new NavPoint(to.Cell & 0xFFFF0000u, to.Point), to.Cell), 900)
+                string? failed = null;
+                var from = at;
+                void Leg(string name, uint cell, Vector3 point, NavGoal navGoal, IReadOnlyList<CellFrame>? way, PortalKeepOff? keep, NavPoint? touch)
                 {
-                    RunSkill = RunSkill,
-                    PathSource = to.Way is { } way ? _ => new AuthoredWaySource(way) : map => new JourneyLegPlanner(dats.Dats).SourceFor(from.CellId, to.Cell, map),
-                });
-                var arrived = walk.State == NavRunState.Arrived;
-                arrivedAll &= arrived;
-                lines.Add(string.Create(CultureInfo.InvariantCulture, $"way in: route '{route.Key}': 0x{from.CellId:X8} ({from.Frame.Origin.X:0.#}, {from.Frame.Origin.Y:0.#}, {from.Frame.Origin.Z:0.#}) -> '{to.Name}' in 0x{to.Cell:X8} ({to.Point.X:0.#}, {to.Point.Y:0.#}, {to.Point.Z:0.#}): {(arrived ? "Arrived" : walk.State?.ToString() ?? "not started")} in {walk.SimSeconds:0.0} s, walked {walk.WalkedMetres:0.0} m, route {walk.RouteMetres:0.0} m, {walk.LeftMetres:0.0} m left, rungs {walk.Rungs}, refusals {walk.ConfirmFailures}, body in 0x{walk.EndCellId:X8}{(walk.Reason is { } reason ? " -- " + reason : string.Empty)}{(walk.RefusedWhy.Count > 0 ? " -- " + walk.RefusedWhy[0] : string.Empty)}"));
-                wallSeconds += walk.WallMilliseconds / 1000;
-                if (!arrived)
+                    var start = from;
+                    var walk = rig.Walk(new OfflineWalkRequest("way-in", start, navGoal, 900)
+                    {
+                        RunSkill = RunSkill,
+                        PathSource = way is { } w ? _ => new AuthoredWaySource(w) : map => new JourneyLegPlanner(dats.Dats).SourceFor(start.CellId, JourneyLegPlanner.GoalCellOf(navGoal), map),
+                        JourneyKeepOff = true,
+                        KeepOff = keep,
+                        TouchAt = touch,
+                    });
+                    var arrived = walk.Touched || walk.State == NavRunState.Arrived || (walk.State == NavRunState.ArrivedWithoutSight && !navGoal.NeedSight);
+                    lines.Add(string.Create(CultureInfo.InvariantCulture, $"way in: route '{route.Key}': 0x{start.CellId:X8} ({start.Frame.Origin.X:0.#}, {start.Frame.Origin.Y:0.#}, {start.Frame.Origin.Z:0.#}) -> '{name}' in 0x{cell:X8} ({point.X:0.#}, {point.Y:0.#}, {point.Z:0.#}): {(walk.Touched ? "Touched the portal" : arrived ? "Arrived" : walk.State?.ToString() ?? "not started")} in {walk.SimSeconds:0.0} s, walked {walk.WalkedMetres:0.0} m, route {walk.RouteMetres:0.0} m, {walk.LeftMetres:0.0} m left, rungs {walk.Rungs}, refusals {walk.ConfirmFailures}, body in 0x{walk.EndCellId:X8}{(walk.Reason is { } reason ? " -- " + reason : string.Empty)}{(walk.RefusedWhy.Count > 0 ? " -- " + walk.RefusedWhy[0] : string.Empty)}"));
+                    wallSeconds += walk.WallMilliseconds / 1000;
+                    failed = arrived ? null : walk.Reason ?? walk.State?.ToString() ?? "not started";
+                    touchedLast = walk.Touched;
+                    if (arrived)
+                    {
+                        from = walk.End; // the next leg starts where the body stands, as the journey's next leg does
+                    }
+                }
+
+                if (goal.Hop is not { } portal)
+                {
+                    // The run to the entry's front keeps off the other portals, and the entry takes her on touch on the way (RungChangeStation's run leg: taken=touch).
+                    var toFront = goal.Name == entryFrontName;
+                    Leg(goal.Name, goal.Cell, goal.Point, NavGoal.ToPoint(new NavPoint(goal.Cell & 0xFFFF0000u, goal.Point), goal.Cell), goal.Way,
+                        toFront ? entryPortal.KeepOffTheOthers() : null, toFront ? new NavPoint(entryPortal.Cell & 0xFFFF0000u, entryPortal.Origin) : null);
+                    taken = toFront && touchedLast;
+                }
+                else
+                {
+                    HopWalks(portal, goal.Name, () => from, Leg, () => failed is null);
+                }
+
+                if (taken)
+                {
+                    lines.Add($"way in: route '{route.Key}': the entry took the body on touch on the run to its front, as the run leg's taken=touch: the entry's hop is not walked");
+                    break;
+                }
+
+                arrivedAll &= failed is null;
+                if (failed is not null)
                 {
                     // The legs after a leg that did not arrive would start where the body never came, so they are not walked. A generated chain's refused walk between two portals is handed to the generator for its next-best chain.
-                    if (route.Key == GeneratedRouteKey && goal.Portal != 0 && route.Start == travel.StartPlace && AutoGroundHost.AddRefusedWalk(lastPortal, goal.Portal, walk.Reason ?? walk.State?.ToString() ?? "not started"))
+                    var guid = goal.Hop?.Guid ?? (goal.Name == entryFrontName ? entryPortal.Guid : 0u); // the run to the entry's front is the walk to the entry
+                    if (route.Key == GeneratedRouteKey && guid != 0 && route.Start == travel.StartPlace && AutoGroundHost.AddRefusedWalk(lastPortal, guid, failed))
                     {
-                        lines.Add($"way in: the walk from 0x{lastPortal:X8} to 0x{goal.Portal:X8} is refused: the generator's next run takes a chain without it");
+                        lines.Add($"way in: the walk from 0x{lastPortal:X8} to 0x{guid:X8} is refused: the generator's next run takes a chain without it");
                     }
 
                     break;
                 }
 
-                at = goal.Lands ?? new CellFrame(walk.EndCellId, new AcFrame(to.Point, Quaternion.Identity));
-                lastPortal = goal.Lands is null ? lastPortal : goal.Portal;
+                at = goal.Lands ?? from;
+                lastPortal = goal.Lands is null ? lastPortal : goal.Hop?.Guid ?? lastPortal;
             }
 
             walked++;
@@ -1083,6 +1320,71 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
         }
 
         return ok && walked > 0;
+    }
+
+    /// <summary>
+    /// One portal as the live hop walks it (<c>TravelLeg.HopThrough</c>, PortalHopLeg.cs). From beyond <c>HopNearMetres</c> (8 m, or another landblock), a walk to the portal's front point (<see cref="TravelLeg.HopFront"/>; an indoor point
+    /// moved into the room that holds it, <see cref="TravelLeg.FrontRoomIn"/>) keeping off every portal, this one as its own (<see cref="TravelLeg.FrontWalkKeep"/>), with the hop's one recovery to the other side when that walk fails
+    /// (<c>front-wall</c> from the facing side, <c>front-own-portal</c> from the approach side taken for <c>facing-past-portal</c>). Then the seek: the portal as an object goal within its use range (<see cref="DenTravelStation.PortalRangeMetres"/>),
+    /// keeping off the others (<see cref="RungPortal.KeepOffTheOthers"/>), and ended by the portal's touch as ACE takes her on it. No leg of the live hop goes to the portal's own origin, so a portal whose node the tile blocks (a building, a static) is reached by its range. The server's walk-to-use
+    /// (the hop's hand-over) is not in the rig: her own steering walks to the range.
+    /// </summary>
+    /// <param name="portal">The hop's portal.</param>
+    /// <param name="name">Its name, for the lines.</param>
+    /// <param name="here">Where the body stands now.</param>
+    /// <param name="leg">Walks one leg: its name, cell, point, goal, authored way, kept portals and the portal whose touch takes her.</param>
+    /// <param name="arrived">Whether the last leg arrived.</param>
+    private void HopWalks(RungPortal portal, string name, Func<CellFrame> here, Action<string, uint, Vector3, NavGoal, IReadOnlyList<CellFrame>?, PortalKeepOff?, NavPoint?> leg, Func<bool> arrived)
+    {
+        var portalCell = TravelLeg.CellAt(portal.Cell, portal.Origin);
+        var from = here();
+        var near = from.CellId >> 16 == portalCell >> 16 && Vector2.Distance(new Vector2(from.Origin.X, from.Origin.Y), new Vector2(portal.Origin.X, portal.Origin.Y)) <= TravelLeg.HopNearMetres;
+        if (!near)
+        {
+            var others = portal.KeepOffTheOthers();
+            var own = portal.KeepOffForFront();
+            void Front(uint c, Vector3 f, string b, string w) =>
+                leg($"'{name}' front ({b}{w})", c, f, NavGoal.ToPoint(new NavPoint(c & 0xFFFF0000u, f), LandDefs.IsEnvCell(c) ? c : null), null, TravelLeg.FrontWalkKeep(b, others, own), null);
+
+            var (cell, front, basis, why) = TravelLeg.HopFront(portal, portalCell, from, own, FrontStands);
+            (cell, front) = FrontRoom(cell, front, portal.Origin);
+            Front(cell, front, basis, why);
+            if (!arrived() && (basis == TravelLeg.FrontBasisFacing || (basis == TravelLeg.FrontBasisApproach && why.Length > 0)))
+            {
+                // The hop's one recovery: the other side of the portal, from where the body stands now.
+                var side = basis == TravelLeg.FrontBasisFacing ? portal with { Facing = null } : portal;
+                var (c2, f2, b2) = TravelLeg.FrontOf(side, portalCell, here());
+                (c2, f2) = FrontRoom(c2, f2, portal.Origin);
+                Front(c2, f2, b2, basis == TravelLeg.FrontBasisFacing ? " recovery=front-wall" : " recovery=front-own-portal");
+            }
+
+            if (!arrived())
+            {
+                return;
+            }
+        }
+
+        leg(string.Create(CultureInfo.InvariantCulture, $"'{name}' seek within {DenTravelStation.PortalRangeMetres:0.#} m"), portalCell, portal.Origin,
+            NavGoal.ToObject(portal.Guid, new NavPoint(portalCell & 0xFFFF0000u, portal.Origin), (float)DenTravelStation.PortalRangeMetres, needSight: false, LandDefs.IsEnvCell(portalCell) ? portalCell : null), null, portal.KeepOffTheOthers(), new NavPoint(portalCell & 0xFFFF0000u, portal.Origin));
+    }
+
+    /// <summary>The hop's own test of a turned front (<c>TravelLeg.FrontStands</c>): any point outdoors; indoors, a room holds it unmoved.</summary>
+    private bool FrontStands(uint cell, Vector3 at) => LandDefs.IsOutdoorCell(cell) || TravelLeg.FrontRoomIn(CellsOf(cell), cell, at) is { Moved: 0f };
+
+    /// <summary>The hop's own move of an indoor front into the room that holds it (<c>TravelLeg.FrontRoom</c>); a point no room holds is kept, as the hop keeps it.</summary>
+    private (uint Cell, Vector3 At) FrontRoom(uint cell, Vector3 at, Vector3 portal) =>
+        LandDefs.IsOutdoorCell(cell) || TravelLeg.FrontRoomIn(CellsOf(cell), cell, at, portal) is not { } room ? (cell, at) : (room.Cell, room.At);
+
+    private readonly Dictionary<uint, LandblockCellSet> _frontCells = [];
+
+    private LandblockCellSet CellsOf(uint cell)
+    {
+        if (!_frontCells.TryGetValue(cell >> 16, out var cells))
+        {
+            _frontCells[cell >> 16] = cells = LandblockCellSet.Load(new CellStructureLibrary(dats.Dats), LandblockCoord.FromId(cell));
+        }
+
+        return cells;
     }
 
     private static uint OutdoorCellOf(uint cell, Vector3 point) => GroundDraft.OutdoorCell(cell, point);

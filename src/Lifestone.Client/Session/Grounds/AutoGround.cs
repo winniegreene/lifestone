@@ -41,6 +41,22 @@ public sealed record AutoHop(uint From, MapPortal Portal, double WalkMetres)
 
     /// <summary>True when the walk is inside a dungeon's landblock, not on the surface.</summary>
     public bool InDungeon { get; init; }
+
+    /// <summary>The walk through another dungeon's rooms, with its judgement, or null: a surface walk, or one in a landblock the travel file has a place in (the town network, the hubs).</summary>
+    public AutoCrossing? Crossing { get; init; }
+}
+
+/// <summary>A walk of a way in through another dungeon's rooms, and how it was judged (<see cref="AutoGround.WayIn"/>).</summary>
+/// <param name="Landblock">The dungeon's landblock.</param>
+/// <param name="Dungeon">The map the walk was judged on (its key), or null when no map holds both ends.</param>
+/// <param name="Metres">The straight line, in metres: the search's cost.</param>
+/// <param name="Judged">True when the map and her numbers judged the walk one she survives; false when nothing could judge it.</param>
+/// <param name="Why">The judgement in a line: the map's walk and what it could not read, or why the walk is not judged.</param>
+/// <param name="Refused">Why she is not judged to survive the walk, or null: a refused walk is no hop of a chain.</param>
+public sealed record AutoCrossing(ushort Landblock, string? Dungeon, double Metres, bool Judged, string Why, string? Refused = null)
+{
+    /// <summary>True when the rooms are the dungeon's own (its arrival's landblock, or a part of its map) entered by another of its portals: judged as any crossing, and no other dungeon the ground is reached through.</summary>
+    public bool Own { get; init; }
 }
 
 /// <summary>A way from a start to a dungeon's arrival: a chain of portals the search found, or the travel file's own routes to the entry portal, or the reason there is neither.</summary>
@@ -58,11 +74,17 @@ public sealed record AutoRoute(IReadOnlyList<AutoHop> Hops, string? Refusal, IRe
     /// <summary>The entry portal the runs of <see cref="Taken"/> end at, or null.</summary>
     public MapPortal? TakenEntry { get; init; }
 
-    /// <summary>True when the chain was found by the long search: a walk of it is over <see cref="AutoGround.WayInWalkCapMetres"/>, or leads through another dungeon.</summary>
+    /// <summary>True when the chain was found by the long search: no chain has every walk within <see cref="AutoGround.WayInWalkCapMetres"/>.</summary>
     public bool Long { get; init; }
 
     /// <summary>The entry portal the way in ends at, or null when there is no way in.</summary>
     public MapPortal? Entry => Hops.Count > 0 ? Hops[^1].Portal : TakenEntry;
+
+    /// <summary>The chain's walks through other dungeons, in order (<see cref="AutoCrossing.Own"/> left out): a ground reached by any is for questing, not one to pick for levelling by default.</summary>
+    public IReadOnlyList<AutoCrossing> Crossings => [.. Hops.Select(h => h.Crossing).OfType<AutoCrossing>().Where(c => !c.Own)];
+
+    /// <summary>The walks through other dungeons the search judged she does not survive, each a line naming the walk and why; the chain goes round them.</summary>
+    public IReadOnlyList<string> CrossingsRefused { get; init; } = [];
 }
 
 /// <summary>What a generated ground is built from.</summary>
@@ -75,6 +97,9 @@ public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCel
     /// <summary>The dungeon's map, or null when none was built: the hazards and the hold spot's check read it.</summary>
     public DungeonMap? Map { get; init; }
 
+    /// <summary>The cells of a landblock by a cell of it, for an entry portal that stands indoors (<see cref="AutoGround.StandingEntryFront"/>), or null: the draft's front is kept.</summary>
+    public Func<uint, LandblockCellSet>? CellsOf { get; init; }
+
     /// <summary>The pits a running jump crosses (<c>PitFinder</c>, each with a flight it needs), empty for none.</summary>
     public IReadOnlyList<PitJump> Jumps { get; init; } = [];
 
@@ -83,6 +108,9 @@ public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCel
 
     /// <summary>The ranked best spot for the character, or null when no ranking was read.</summary>
     public AutoSpot? Spot { get; init; }
+
+    /// <summary>The way in's walks through other dungeons (<see cref="AutoRoute.Crossings"/>): with any, the profile's <c>reached_through</c> names them.</summary>
+    public IReadOnlyList<AutoCrossing> ReachedThrough { get; init; } = [];
 
     /// <summary>Her numbers by kind, or null when no kills file was read (the roles are then the draft's).</summary>
     public IReadOnlyDictionary<uint, AutoKind>? Kinds { get; init; }
@@ -213,6 +241,10 @@ public static class AutoGround
         {
             refusals.Add("TODO(auto-ground-entry): the entry portal has no placed instance in the draft's town half (GroundDraft.World with the home landblock)");
         }
+        else if (root["entry"] is JsonObject entrySection && inputs.CellsOf is { } cellsOf)
+        {
+            StandingEntryFront(entrySection, cellsOf, notes);
+        }
 
         if (root["portal"] is JsonValue portalMarker && portalMarker.GetValueKind() == JsonValueKind.String)
         {
@@ -289,6 +321,27 @@ public static class AutoGround
                     owner![field] = text.Replace(GroundDraft.HandSet, "not derived", StringComparison.Ordinal);
                 }
             }
+        }
+
+        if (inputs.ReachedThrough.Count > 0)
+        {
+            // A dungeon reached through others is generated for questing; a picker leaves it out of levelling by default (docs/session.md section 217.1).
+            root["reached_through"] = new JsonObject
+            {
+                ["dungeons"] = new JsonArray([.. inputs.ReachedThrough.Select(c =>
+                {
+                    var dungeon = new JsonObject { ["landblock"] = $"0x{c.Landblock:X4}" };
+                    if (c.Dungeon is { } mapKey)
+                    {
+                        dungeon["map"] = mapKey;
+                    }
+
+                    dungeon["metres"] = Math.Round(c.Metres, 1);
+                    dungeon["judged"] = c.Judged;
+                    return (JsonNode)dungeon;
+                })]),
+                ["source"] = "the way in's walks through other dungeons (AutoGround.WayIn, AutoRoute.Crossings): straight metres, and whether the map and her numbers judged each one she survives (SpotRanking.Crossing). For questing, not picked for levelling by default",
+            };
         }
 
         var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
@@ -1004,6 +1057,65 @@ public static class AutoGround
     private static bool Outdoor(uint cell) => !DungeonSplit.IsRoom(cell);
 
     /// <summary>
+    /// The entry's front where a body stands, for an entry portal indoors. The draft's front is 3 m along the portal's facing (<see cref="GroundDraft.FrontOf"/>), the hand profiles' tie point; in the dungeon-entrance caves the
+    /// portal faces its room's back wall, so that point lies at or past the wall (Desert Mine 0xA0790102: the front at y 150.6, the room's floor ending at y 149.0), and the rung change's run to it (<c>RungRoute.Out</c>'s
+    /// <c>entry-front</c>) is refused by the route check before a step. The front stays when a body stands there: a room holds it unmoved (the hop's own <c>TravelLeg.FrontRoomIn</c>, which keeps it off the portal's touch) and a floor
+    /// lies within the step-up under it and under each point the body's radius (<see cref="Lifestone.Client.Movement.Wayfinding.PortalKeepOff.BodyRadiusMetres"/>) to its four sides. Else it is the same point on the portal's other side, when a
+    /// body stands there; else the draft's stays, named (<c>TODO(auto-ground-entry-front)</c>). Not retail: Lifestone's own.
+    /// </summary>
+    internal static void StandingEntryFront(JsonObject entry, Func<uint, LandblockCellSet> cellsOf, List<string> notes)
+    {
+        var cell = Convert.ToUInt32(entry["front_cell"]!.GetValue<string>(), 16);
+        if (Outdoor(cell))
+        {
+            return;
+        }
+
+        static Vector3 P(JsonNode n) => new((float)n["x"]!.GetValue<double>(), (float)n["y"]!.GetValue<double>(), (float)n["z"]!.GetValue<double>());
+        var front = P(entry["front_point"]!);
+        var origin = P(entry["origin"]!);
+        var cells = cellsOf(cell);
+        var planner = new CellRoutePlanner(cells);
+        bool Stands(Vector3 p, out uint holds)
+        {
+            holds = 0;
+            if (Lifestone.Client.Session.Scenarios.Journey.TravelLeg.FrontRoomIn(cells, cell, p, origin) is not { Moved: 0f } room)
+            {
+                return false;
+            }
+
+            holds = room.Cell;
+            var r = Lifestone.Client.Movement.Wayfinding.PortalKeepOff.BodyRadiusMetres;
+            var lift = new Vector3(0f, 0f, 0.5f);
+            foreach (var side in new[] { Vector3.Zero, new Vector3(r, 0f, 0f), new Vector3(-r, 0f, 0f), new Vector3(0f, r, 0f), new Vector3(0f, -r, 0f) })
+            {
+                if (cells.FindCell(p + side + lift, room.Cell) is not { } c || planner.RoomFloorUnder(c.Id, p + side + lift) is not { } z || MathF.Abs(z - p.Z) > CellRoutePlanner.StepUpMetres)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        if (Stands(front, out _))
+        {
+            return;
+        }
+
+        var other = new Vector3((2f * origin.X) - front.X, (2f * origin.Y) - front.Y, front.Z);
+        if (Stands(other, out var otherCell))
+        {
+            entry["front_cell"] = Hex(otherCell);
+            entry["front_point"] = new JsonObject { ["x"] = Math.Round(other.X, 3), ["y"] = Math.Round(other.Y, 3), ["z"] = Math.Round(other.Z, 3) };
+            entry["source"] = entry["source"]!.GetValue<string>() + string.Create(CultureInfo.InvariantCulture, $"; the front is the portal's other side, ({other.X:0.###}, {other.Y:0.###}, {other.Z:0.###}) in {Hex(otherCell)}: a body stands nowhere at the facing side's ({front.X:0.###}, {front.Y:0.###}) in {Hex(cell)} (AutoGround.StandingEntryFront)");
+            return;
+        }
+
+        notes.Add(string.Create(CultureInfo.InvariantCulture, $"TODO(auto-ground-entry-front): a body stands at neither side of the entry portal: ({front.X:0.###}, {front.Y:0.###}) in {Hex(cell)} and ({other.X:0.###}, {other.Y:0.###}); the draft's front is kept"));
+    }
+
+    /// <summary>
     /// The way in: a chain of placed portals from a start to a portal whose destination is the dungeon's arrival. A walk between two hops is taken on the surface (a building's indoor cell on a surface landblock counts), and within one
     /// landblock when an end is in a dungeon. A portal her level or her quests do not pass is not taken. Three ways are looked for, in this order, and the first found is the way in:
     /// <list type="number">
@@ -1011,9 +1123,10 @@ public static class AutoGround
     /// <item>The travel file's own: when a ground of <paramref name="known"/> has a route whose run ends at an entry portal she passes (the same guid, weenie, landblock and point), that ground's routes
     /// (<see cref="AutoRoute.Taken"/>): each route with such a run that her level passes, and a route with no leg when the entry can be tied.</item>
     /// <item>The long chain (<see cref="AutoRoute.Long"/>): every surface walk at most <see cref="WayInRunCapMetres"/>; the fewest metres walked first, then the fewest portals, then the fewest that are not edges of the travel file.
-    /// Every metre between two hops is counted: each is ground the walk proof must cross and creatures stand on, and a portal costs her nothing. A walk inside a dungeon is taken only in a landblock that is a place of
-    /// <paramref name="known"/> (the town network, the hubs): another dungeon's creatures are not judged (<c>TODO(auto-ground-approach-dungeon)</c>).</item>
+    /// Every metre between two hops is counted, a walk inside a dungeon's too: each is ground the walk proof must cross and creatures stand on, and a portal costs her nothing.</item>
     /// </list>
+    /// A walk inside a dungeon in a landblock that is no place of <paramref name="known"/> crosses another dungeon (<see cref="AutoHop.Crossing"/>). Either chain may take one; <paramref name="crossing"/> judges each a chain takes, and one
+    /// she is not judged to survive is taken out and the chain searched again (<c>TODO(auto-ground-crossing-pack)</c>), so the way goes round it.
     /// A found chain is a hint: the walk proof judges it, and a walk it refuses is handed back in <paramref name="refusedWalks"/> for the next-best chain.
     /// </summary>
     /// <param name="portals">Every placed portal with its gates (<c>MapWorld.Portals</c>).</param>
@@ -1023,11 +1136,14 @@ public static class AutoGround
     /// <param name="level">Her level.</param>
     /// <param name="quests">The quest flags she holds.</param>
     /// <param name="proven">The portals that are already edges of the travel file (their guids). Null: none.</param>
-    /// <param name="known">The travel file, whose routes to the entry portal are taken when the short search finds no chain. Null: none is looked for.</param>
+    /// <param name="known">The travel file, whose routes to the entry portal are taken when the short search finds no chain, and whose places tell a hub from another dungeon. Null: no route is looked for, and no walk is a crossing.</param>
     /// <param name="surface">True for a landblock whose dat record holds a building (<c>LandblockStatics.Buildings</c>): its indoor cells are a building's, in the surface's frame, though no portal stands outdoors there. Null: only a landblock with a portal or a portal's destination outdoors is surface.</param>
     /// <param name="refusedWalks">The walks the walk proof refused, each from a portal's drop (its guid; 0 for the start) to a portal (its guid): no chain takes one. Null: none.</param>
+    /// <param name="crossing">Judges a walk through another dungeon (the hop, its <see cref="AutoHop.Crossing"/> with the landblock and metres): the map's walk by the ranking's rules, or why it is not judged. Null: every crossing is unjudged.</param>
+    /// <param name="reachesOutside">True for an indoor cell whose rooms, joined by their portals, reach a way out a standing human fits through: a building's, or a cave mouth's. An indoor cell for which it is false is a dungeon's own room, though it stand in a
+    /// surface landblock (0x23840100, 'Ancient Lighthouse Portal': four cells, and no human fits through their one portal outside), so a walk to it is no surface walk. Null: every indoor cell of a surface landblock is a building's.</param>
     public static AutoRoute WayIn(IReadOnlyList<MapPortal> portals, uint startCell, Vector3 startPoint, uint arrival, int level, IReadOnlySet<string> quests, IReadOnlySet<uint>? proven = null, TravelRoutes? known = null, Func<uint, bool>? surface = null,
-        IReadOnlySet<(uint From, uint To)>? refusedWalks = null)
+        IReadOnlySet<(uint From, uint To)>? refusedWalks = null, Func<AutoHop, AutoCrossing>? crossing = null, Func<uint, bool>? reachesOutside = null)
     {
         ArgumentNullException.ThrowIfNull(portals);
         ArgumentNullException.ThrowIfNull(quests);
@@ -1044,7 +1160,17 @@ public static class AutoGround
         var built = new Dictionary<uint, bool>();
         bool OnSurface(uint cell)
         {
-            if (Outdoor(cell) || outdoors.Contains(cell >> 16))
+            if (Outdoor(cell))
+            {
+                return true;
+            }
+
+            if (reachesOutside is not null && !reachesOutside(cell))
+            {
+                return false; // a dungeon's own room in a surface landblock: reached through the dungeon, never on foot from the land
+            }
+
+            if (outdoors.Contains(cell >> 16))
             {
                 return true;
             }
@@ -1062,17 +1188,23 @@ public static class AutoGround
             return has;
         }
 
-        // A long chain walks inside a dungeon only where the travel file has a place (the town network, the hubs): any other dungeon's rooms hold creatures nobody judged, and the walk proof meets none.
-        (double Metres, bool InDungeon)? Walk(uint fromCell, Vector3 from, MapPortal to, double cap, bool placesOnly)
+        // A walk inside a dungeon stays in one landblock. In a landblock the travel file has no place in (the town network and the hubs are places), it crosses another dungeon's rooms: a crossing, judged by
+        // crossing once a chain takes it. Its straight line counts in the metres as a surface walk's does: creatures stand there too, and a walk the proof must cross is no cheaper underground.
+        (double Metres, bool InDungeon, bool Crossing)? Walk(uint fromCell, Vector3 from, MapPortal to, double cap)
         {
             if (OnSurface(fromCell) && OnSurface(to.Cell))
             {
                 var metres = Vector2.Distance(Global(fromCell, from), Global(to.Cell, to.Point));
-                return metres <= cap ? (metres, false) : null;
+                return metres <= cap ? (metres, false, false) : null;
             }
 
-            return fromCell >> 16 == to.Cell >> 16 && (!placesOnly || known is null || known.PlaceAt((ushort)(fromCell >> 16)) is not null) ? (Vector3.Distance(from, to.Point), true) : null;
+            return fromCell >> 16 == to.Cell >> 16 ? (Vector3.Distance(from, to.Point), true, known is not null && known.PlaceAt((ushort)(fromCell >> 16)) is null) : null;
         }
+
+        // The crossings judged so far, by the walk's two guids, and the ones she is not judged to survive: no chain takes those.
+        var judged = new Dictionary<(uint From, uint To), AutoCrossing>();
+        var unsafeWalks = new HashSet<(uint From, uint To)>();
+        var refusedLines = new List<string>();
 
         // Dijkstra over where a hop puts her. The cost is (portals taken, portals new to the travel file, metres walked), compared in that order for the short chain and metres first for the long one.
         var open = portals.Where(Passes).ToArray();
@@ -1081,7 +1213,7 @@ public static class AutoGround
         {
             (double, double, double) Key((int Hops, int New, double Metres) c) => metresFirst ? (c.Metres, c.Hops, c.New) : (c.Hops, c.New, c.Metres);
             var best = new Dictionary<uint, (int Hops, int New, double Metres)>(); // by the portal's guid: the cheapest way to have taken it
-            var came = new Dictionary<uint, (uint? Prev, uint From, Vector3 FromPoint, double Walk, bool InDungeon)>();
+            var came = new Dictionary<uint, (uint? Prev, uint From, Vector3 FromPoint, double Walk, bool InDungeon, bool Crossing)>();
             var queue = new PriorityQueue<MapPortal?, (double, double, double, uint)>();
             queue.Enqueue(null, (0, 0, 0, 0));
             var done = new HashSet<uint>();
@@ -1103,7 +1235,7 @@ public static class AutoGround
                 var cost = at is null ? (Hops: 0, New: 0, Metres: 0.0) : best[at.Guid];
                 foreach (var next in open)
                 {
-                    if (done.Contains(next.Guid) || Walk(cell, point, next, cap, placesOnly: metresFirst) is not { } walk || (refusedWalks is not null && refusedWalks.Contains((at?.Guid ?? 0, next.Guid))))
+                    if (done.Contains(next.Guid) || Walk(cell, point, next, cap) is not { } walk || (refusedWalks is not null && refusedWalks.Contains((at?.Guid ?? 0, next.Guid))) || unsafeWalks.Contains((at?.Guid ?? 0, next.Guid)))
                     {
                         continue;
                     }
@@ -1113,7 +1245,7 @@ public static class AutoGround
                     if (!best.TryGetValue(next.Guid, out var had) || Key(to).CompareTo(Key(had)) < 0)
                     {
                         best[next.Guid] = to;
-                        came[next.Guid] = (at?.Guid, cell, point, walk.Metres, walk.InDungeon);
+                        came[next.Guid] = (at?.Guid, cell, point, walk.Metres, walk.InDungeon, walk.Crossing);
                         var key = Key(to);
                         queue.Enqueue(next, (key.Item1, key.Item2, key.Item3, next.Guid));
                     }
@@ -1129,13 +1261,58 @@ public static class AutoGround
             for (uint? g = goal.Guid; g is { } guid; g = came[guid].Prev)
             {
                 hops.Add(new AutoHop(came[guid].From, byGuid[guid], Math.Round(came[guid].Walk, 1)) { FromPoint = came[guid].FromPoint, FromPortal = came[guid].Prev ?? 0, InDungeon = came[guid].InDungeon });
+                if (came[guid].Crossing)
+                {
+                    hops[^1] = hops[^1] with { Crossing = new AutoCrossing((ushort)(came[guid].From >> 16), null, hops[^1].WalkMetres, false, string.Empty) { Own = came[guid].From >> 16 == arrival >> 16 } };
+                }
             }
 
             hops.Reverse();
             return new AutoRoute(hops, null, shut) { Long = metresFirst };
         }
 
-        if (Chain(WayInWalkCapMetres, metresFirst: false) is { } near)
+        // A chain's crossings are judged once it takes them; a crossing she is not judged to survive is taken out and the search runs again, so the chain goes round it. Each pass takes out one walk more, so it ends.
+        AutoRoute? Judged(double cap, bool metresFirst)
+        {
+            while (Chain(cap, metresFirst) is { } found)
+            {
+                var hops = found.Hops.ToList();
+                var refused = false;
+                for (var i = 0; i < hops.Count && !refused; i++)
+                {
+                    if (hops[i].Crossing is null)
+                    {
+                        continue;
+                    }
+
+                    var walk = (hops[i].FromPortal, hops[i].Portal.Guid);
+                    if (!judged.TryGetValue(walk, out var verdict))
+                    {
+                        judged[walk] = verdict = crossing?.Invoke(hops[i]) ?? hops[i].Crossing! with { Why = "no map and no fight numbers were given to judge it" };
+                    }
+
+                    if (verdict.Refused is { } why)
+                    {
+                        unsafeWalks.Add(walk);
+                        refusedLines.Add($"TODO(auto-ground-crossing-pack): the walk of {N(hops[i].WalkMetres)} m (straight) through the dungeon 0x{verdict.Landblock:X4}{(verdict.Dungeon is { } k ? $" ({k})" : string.Empty)} from {Hex(hops[i].From)} to '{hops[i].Portal.Name}' {Hex(hops[i].Portal.Guid)}: {why}");
+                        refused = true;
+                    }
+                    else
+                    {
+                        hops[i] = hops[i] with { Crossing = verdict };
+                    }
+                }
+
+                if (!refused)
+                {
+                    return found with { Hops = hops, CrossingsRefused = [.. refusedLines] };
+                }
+            }
+
+            return null;
+        }
+
+        if (Judged(WayInWalkCapMetres, metresFirst: false) is { } near)
         {
             return near;
         }
@@ -1167,12 +1344,12 @@ public static class AutoGround
             tried = passed.Length == 0 ? "none" : string.Join(", ", passed.Select(p => Hex(p.Guid)));
         }
 
-        if (Chain(WayInRunCapMetres, metresFirst: true) is { } far)
+        if (Judged(WayInRunCapMetres, metresFirst: true) is { } far)
         {
             return far;
         }
 
-        refusal += $", and none with walks of at most {N(WayInRunCapMetres)} m and no walk through a dungeon that is no place of {TravelRoutes.FileName} (TODO(auto-ground-approach-dungeon): its creatures are not judged){(refusedWalks is { Count: > 0 } ? $" outside the {refusedWalks.Count} walk(s) the walk proof refused" : string.Empty)}";
+        refusal += $", and none with walks of at most {N(WayInRunCapMetres)} m{(refusedWalks is { Count: > 0 } ? $" outside the {refusedWalks.Count} walk(s) the walk proof refused" : string.Empty)}{(refusedLines.Count > 0 ? $" and the {refusedLines.Count} walk(s) through other dungeons she is not judged to survive ({string.Join("; ", refusedLines)})" : string.Empty)}";
         return new AutoRoute([], known is null
             ? refusal
             : $"{refusal}; and no route of {TravelRoutes.FileName} that her level passes runs to an entry portal she passes ({tried}). TODO(auto-ground-way-in-tie): a route of the file with no leg, the recall to a tie she holds, names no portal, so it is matched to no dungeon, and no walk proves that the tie can be made", shut);
@@ -1200,7 +1377,9 @@ public static class AutoGround
                     dungeons.Add(hop.From >> 16);
                 }
 
-                notes.Add($"way in, walk {n}: {N(hop.WalkMetres)} m (straight) inside the dungeon landblock 0x{hop.From >> 16:X4} to '{hop.Portal.Name}' {Hex(hop.Portal.Guid)}");
+                notes.Add(hop.Crossing is { } c
+                    ? $"{(c.Judged ? string.Empty : "TODO(auto-ground-approach-dungeon): ")}way in, walk {n}: {N(hop.WalkMetres)} m (straight) through {(c.Own ? "the dungeon's own rooms, entered by another of its portals" : "another dungeon")}, landblock 0x{c.Landblock:X4}{(c.Dungeon is { } k ? $" (map {k})" : string.Empty)}, to '{hop.Portal.Name}' {Hex(hop.Portal.Guid)}: {(c.Judged ? "judged by the ranking's rules (SpotRanking.Crossing)" : "not judged")}: {c.Why}"
+                    : $"way in, walk {n}: {N(hop.WalkMetres)} m (straight) inside the dungeon landblock 0x{hop.From >> 16:X4} to '{hop.Portal.Name}' {Hex(hop.Portal.Guid)}");
                 continue;
             }
 
@@ -1221,6 +1400,12 @@ public static class AutoGround
             run += hop.WalkMetres;
             crossed.AddRange(over.Where(l => !crossed.Contains(l)));
             notes.Add($"way in, walk {n}: {N(hop.WalkMetres)} m (straight) on the surface to '{hop.Portal.Name}' {Hex(hop.Portal.Guid)}, over the landblock(s) {string.Join(", ", over.Select(l => $"0x{l:X4}"))}");
+        }
+
+        notes.AddRange(route.CrossingsRefused.Select(r => $"{r}; the way in goes round it"));
+        if (route.Crossings.Count > 0)
+        {
+            notes.Add($"the way in is reached through {route.Crossings.Select(c => c.Landblock).Distinct().Count()} other dungeon(s) ({string.Join(", ", route.Crossings.Select(c => $"0x{c.Landblock:X4}").Distinct())}): the profile's reached_through says so: a ground for questing, not one to pick for levelling by default. Nothing reads the field yet");
         }
 
         foreach (var taken in route.Taken.Where(r => r.Run is not null))

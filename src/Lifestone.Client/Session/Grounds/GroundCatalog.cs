@@ -552,6 +552,32 @@ public static class GroundCatalog
             var exit = top.Has("exit") ? Exit(top.Object("exit")!, kind) : null; // M6 3 a1: the exit's kind (optional)
             var jumps = top.Has("jumps") ? top.List("jumps", Jump) : []; // M6 14 pits: the pits a running jump crosses (optional)
             var plates = top.Has("plates") ? Plates(top.Object("plates")!) : null; // M6 14 holding plates: the pressure plates the walks keep off (optional)
+            GroundReachedThrough? reachedThrough = null;
+            if (top.Has("reached_through"))
+            {
+                // The other dungeons a generated ground's way in walks through (optional; docs/session.md section 217.1)
+                var through = top.Object("reached_through")!;
+                var crossed = through.List("dungeons", (e, p) =>
+                {
+                    var d = Object(e, p, nullable: false)!;
+                    var landblock = d.Hex("landblock");
+                    if (landblock > 0xFFFF)
+                    {
+                        throw Fail($"{p}.landblock", $"0x{landblock:X} is not a landblock (a high word, at most 0xFFFF)");
+                    }
+
+                    var one = new GroundCrossedDungeon((ushort)landblock, d.OptionalText("map"), d.Number("metres", 0, 100_000), d.Bool("judged"));
+                    d.End();
+                    return one;
+                });
+                if (crossed.Count == 0)
+                {
+                    throw Fail("$.reached_through.dungeons", "is empty (a ground reached through no other dungeon has no reached_through)");
+                }
+
+                reachedThrough = new GroundReachedThrough(crossed, through.Text("source"));
+                through.End();
+            }
             GroundGalleries? galleries = null;
             if (top.Has("galleries"))
             {
@@ -1185,6 +1211,7 @@ public static class GroundCatalog
                 Jumps = jumps,
                 Galleries = galleries,
                 Plates = plates,
+                ReachedThrough = reachedThrough,
                 Scriveners = [.. ScrivenerCatalog.Default.VendorsIn(home.Town).Where(c => !vendors.Any(v => v.Wcid == c.Wcid))], // M6 1 c (D40): the home town's catalog scriveners join the vendor view (additive; a profile's own wins)
             };
             for (var i = 0; i < jumps.Count; i++)

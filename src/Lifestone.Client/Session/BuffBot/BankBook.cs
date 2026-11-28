@@ -244,7 +244,7 @@ public sealed class BankBook
             {
                 // docs/autopilot-rules.md, "Gear and supplies": while she wears a robe, the cantrip armour she keeps waits for a full set in the bank, not in her pack
                 var piece = SelfEquipJudge.CandidateOf(state, o);
-                if (robe && a is not null && KeepAsideRule.DefenceSkillNeeded(a) is null && Quartermaster.ArmourStore.IsCantripArmour(piece, spellName))
+                if (robe && a is not null && KeepAsideRule.DefenceSkillNeeded(a) is null && Quartermaster.ArmourStore.IsCantripArmour(piece, spellName, CantripJudge.Of(state)))
                 {
                     if (heldBack is not null)
                     {

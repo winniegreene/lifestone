@@ -111,7 +111,7 @@ public sealed class CommandRegistryTests
 
         var hunt = CommandRegistry.Default.Find("hunt")!;
         Assert.Equal((true, CommandAction.Hunt, "hunting", 1, 4), (hunt.Built, hunt.Action, hunt.Group, hunt.MinArgs, hunt.MaxArgs)); // a ground alone reaches the row's line check, which answers until-required
-        Assert.Equal("/hunt <ground> <minutes|kills|level|item> <n> [wcid]", hunt.Usage);
+        Assert.Equal("/hunt <ground> <minutes|kills|level|item> <n> [wcid] | <ground> tapers", hunt.Usage);
         Assert.Equal([hunt], all.Where(s => s.Action == CommandAction.Hunt));
         var villa = CommandRegistry.Default.Find("villa")!;
         Assert.Equal((true, CommandAction.Villa, "villa", 0, 1, "/villa [step|owned]"), (villa.Built, villa.Action, villa.Group, villa.MinArgs, villa.MaxArgs, villa.Usage)); // alone it means step

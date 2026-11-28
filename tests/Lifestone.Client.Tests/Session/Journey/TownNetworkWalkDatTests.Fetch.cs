@@ -83,8 +83,9 @@ public sealed partial class TownNetworkWalkDatTests
     }
 
     /// <summary>
-    /// <c>TODO(m6-fetch-hive-drop)</c> and the Hive's portal, pinned: the Four Stones are off the ladder because the file does not walk. From the arrival Compassion plans and the three stones below it are in rooms the plan cannot join (the Hive's levels are one-way drops the room graph refuses as pit edges); the chest does reach the bottom Surface portal. From the street, the Hive portal's building is a stair round a floorless shaft
-    /// (0xD8560104, the stair 0xD8560103 of 12 floor polygons, the shaft 0xD8560102, then 0xD8560101 and the portal's cell), so a go step plans nothing; a go step has no authored way (the hop's <c>walk_in</c> does). A pin fails when the walk reaches, so a fix removes it and puts the quest back.
+    /// <c>TODO(m6-fetch-hive-drop)</c>, pinned: the Four Stones are off the ladder because the file does not walk. From the arrival Compassion plans and the three stones below it are in rooms the plan cannot join (the Hive's levels are one-way drops the room graph refuses as pit edges); the chest does reach the bottom Surface portal.
+    /// A pin fails when the walk reaches, so a fix removes it and puts the quest back. From the street the Hive portal's building is walked: its stair round the floorless shaft (0xD8560104, the stair 0xD8560103, the shaft 0xD8560102, then 0xD8560101 and the portal's cell) is a stair since the stair search's
+    /// ground probe tries again from other heights (docs/wayfinding.md, "The other entrance caves"); a body on the offline rig walks it, 29.3 m, no rung and no refusal.
     /// </summary>
     [RequiresDatsFact]
     public void The_four_stones_are_pinned_off_the_ladder_by_the_hives_drops_and_its_portal_stair()
@@ -105,7 +106,11 @@ public sealed partial class TownNetworkWalkDatTests
         var below = new CellFrame(0x01530109, new AcFrame(new Vector3(28.022f, -133.253f, -65.961f), Quaternion.Identity));
         var exit = Walk(rig, below, rig.PointGoal(0x0153010C, new Vector3(30.13f, -153.715f, -66f)));
         Assert.True(exit.Ok, exit.Why);
-        AssertStairPinned(new CellFrame(0xD8560010, new AcFrame(new Vector3(35.6f, 189.2f, 30f), Quaternion.Identity)), 0xD8560100, new Vector3(36.382f, 161.18f, 24.805f), "the Hive portal");
+        var street = new CellFrame(0xD8560010, new AcFrame(new Vector3(35.6f, 189.2f, 30f), Quaternion.Identity));
+        using var streetRig = Rig(street);
+        var portal = Walk(streetRig, street, streetRig.PointGoal(0xD8560100, new Vector3(36.382f, 161.18f, 24.805f)));
+        output.WriteLine($"quest-walk name=stair-the-Hive-portal pass={(portal.Ok ? "yes" : "no")} {portal.Why}");
+        Assert.True(portal.Ok, portal.Why);
     }
 
     /// <summary>
@@ -214,15 +219,6 @@ public sealed partial class TownNetworkWalkDatTests
         }
 
         return new WalkResult(true, Length(path), path.Waypoints[^1].At, null);
-    }
-
-    private void AssertStairPinned(CellFrame from, uint cell, Vector3 at, string name)
-    {
-        using var rig = Rig(from);
-        var walk = Walk(rig, from, rig.PointGoal(cell, at));
-        output.WriteLine($"quest-walk name=stair-{name} pass={(walk.Ok ? "yes" : "no")} {walk.Why}");
-        Assert.False(walk.Ok, $"{name} reached from {from}, so TODO(m6-fetch-tower-stairs) is stale");
-        Assert.Contains("no-doorway-lane-reaches-the-goal", walk.Why, StringComparison.Ordinal);
     }
 
     private static bool SameTravelPlace(uint a, uint b)

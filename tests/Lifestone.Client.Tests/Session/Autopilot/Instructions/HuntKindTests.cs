@@ -25,6 +25,7 @@ public sealed class HuntKindTests
             ($$"""{"do":"hunt","ground":"{{g}}","until":"minutes","n":45}""", $"hunt {g} minutes 45"),
             ($$"""{"do":"hunt","ground":"{{g}}","until":"level","n":30}""", $"hunt {g} level 30"),
             ($$"""{"do":"hunt","ground":"{{g}}","until":"item","n":1,"wcid":1234}""", $"hunt {g} item 1 1234"),
+            ($$"""{"do":"hunt","ground":"{{g}}","until":"tapers"}""", $"hunt {g} tapers"),
         })
         {
             var bound = Kinds.Hunt.Bind(Json(item));
@@ -39,7 +40,9 @@ public sealed class HuntKindTests
     [InlineData("""{"do":"hunt","ground":"G","until":"kills","n":5,"wcid":1234}""", "bad-args")] // a wcid with a kind that is not item
     [InlineData("""{"do":"hunt","ground":"G","until":"item","n":5}""", "bad-args")] // item with no wcid
     [InlineData("""{"do":"hunt","ground":"no-such-ground","until":"kills","n":5}""", "unknown")]
-    [InlineData("""{"do":"hunt","ground":"G","until":"kills"}""", "bad-args")] // the binder needs n (the row's own check refuses it first)
+    [InlineData("""{"do":"hunt","ground":"G","until":"kills"}""", "bad-args")] // every end but tapers needs n
+    [InlineData("""{"do":"hunt","ground":"G","until":"tapers","n":5}""", "bad-args")] // tapers takes none
+    [InlineData("""{"do":"hunt","ground":"G","until":"tapers","wcid":1234}""", "bad-args")]
     public void The_binder_refuses_by_name(string item, string refusal)
     {
         var bound = Kinds.Hunt.Bind(Json(item.Replace("\"G\"", "\"" + Fightable + "\"", StringComparison.Ordinal)));
@@ -61,6 +64,8 @@ public sealed class HuntKindTests
         Assert.Equal(("unknown", "no-such-ground has no ground profile (catalog kind=grounds lists them)"), (unknown.Refusal, unknown.Detail));
         Assert.Null(Kinds.Hunt.LineRefusal([g, "level", "30"]));
         Assert.Null(Kinds.Hunt.LineRefusal([g, "item", "1", "1234"]));
+        Assert.Null(Kinds.Hunt.LineRefusal([g, "tapers"]));
+        Assert.Equal("bad-args", Kinds.Hunt.LineRefusal([g, "tapers", "5"])!.Refusal);
     }
 
     [Fact]

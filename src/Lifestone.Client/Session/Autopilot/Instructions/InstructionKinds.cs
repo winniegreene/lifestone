@@ -16,7 +16,7 @@ namespace Lifestone.Client.Session.Autopilot.Instructions;
 public static partial class InstructionKinds
 {
     /// <summary>The registry's version: the live picture writes it (<c>registry.version</c>). Raised by hand when a row's name, arguments or binding change.</summary>
-    public const int Version = 7;
+    public const int Version = 8;
 
     /// <summary>
     /// The refusals every job item may meet beside its own: the kill switch, a person's stop, the envelope's guard, the queue's cap, the same intent queued, a stub; and from M7 slice S4 the game's restart since the picture the
@@ -164,8 +164,8 @@ public static partial class InstructionKinds
                 "hunting",
                 [
                     new("ground", ArgType.Key, true, "the ground's key (catalog kind=grounds)"),
-                    new("until", ArgType.Choice, true, "what ends it: minutes of fight there from the first kill, kills there, her level, or a held count of an item", ["minutes", "kills", "level", "item"]),
-                    new("n", ArgType.Integer, true, "the minutes, the kills, the level, or the count of the item (1 or more)"),
+                    new("until", ArgType.Choice, true, "what ends it: minutes of fight there from the first kill, kills there, her level, a held count of an item, or tapers: she sets off with the full keep of Prismatic Tapers and it ends once she holds under 25 there", ["minutes", "kills", "level", "item", "tapers"]),
+                    new("n", ArgType.Integer, false, "the minutes, the kills, the level, or the count of the item (1 or more); required with every until but tapers, which takes none"),
                     new("wcid", ArgType.Wcid, false, "with until=item, and only then: the item's weenie class id"),
                 ],
                 "Hunts a named ground until its end is met, then back to the ladder by her own rung; a cancel ends it at the next lull.",

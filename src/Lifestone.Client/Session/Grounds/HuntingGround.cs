@@ -238,6 +238,12 @@ public sealed record HuntingGround(
     public GroundPlates? Plates { get; init; }
 
     /// <summary>
+    /// The other dungeons the ground's way in walks through (the profile's optional <c>reached_through</c>, written by the generator: docs/session.md section 217.1), or null when it walks through none. Such a ground is for
+    /// questing, not one to pick for levelling by default; no rule reads it yet.
+    /// </summary>
+    public GroundReachedThrough? ReachedThrough { get; init; }
+
+    /// <summary>
     /// M6 14 holding plates: <see cref="Plates"/> as the room graph's walls (empty without plates), each plate's shape read from its Setup in <paramref name="dats"/> (<see cref="Lifestone.Client.Movement.Wayfinding.PlateKeepOff.ShapeOf(DatSet, uint)"/>).
     /// </summary>
     /// <param name="dats">The dats; null only for a ground without plates.</param>
@@ -1294,3 +1300,15 @@ public sealed record GroundPlate(uint Guid, uint Cell, Vector3 Point)
     /// <summary>The plate's name for the logs: its guid and cell.</summary>
     public string Name => $"the plate 0x{Guid:X8} in 0x{Cell:X8}";
 }
+
+/// <summary>The other dungeons a generated ground's way in walks through (the profile's <c>reached_through</c>): the ground is for questing, not one to pick for levelling by default.</summary>
+/// <param name="Dungeons">Each walk through another dungeon, in the way in's order.</param>
+/// <param name="Source">Where the section comes from.</param>
+public sealed record GroundReachedThrough(IReadOnlyList<GroundCrossedDungeon> Dungeons, string Source);
+
+/// <summary>One walk of a way in through another dungeon.</summary>
+/// <param name="Landblock">The dungeon's landblock.</param>
+/// <param name="Map">The dungeon map the walk was judged on, or null when none holds both its ends.</param>
+/// <param name="Metres">The walk's straight line.</param>
+/// <param name="Judged">True when the map and her fight numbers judged it a walk she survives; false when nothing could judge it.</param>
+public sealed record GroundCrossedDungeon(ushort Landblock, string? Map, double Metres, bool Judged);

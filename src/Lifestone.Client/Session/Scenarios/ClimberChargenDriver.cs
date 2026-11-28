@@ -184,6 +184,11 @@ public static class ClimberChargenDriver
                 yield break;
             }
 
+            foreach (var step in SetLook(chargen))
+            {
+                yield return step;
+            }
+
             // The appearance page zooms its camera in over a moment; Next works once the zoom is over (as the throwaway's driver waits).
             yield return Wait(() => chargen.Appearance is { IsZooming: false }, "the appearance page's zoom to end");
             foreach (var step in Next(op, chargen, CharGenPageId.Town, "the start town page"))
@@ -431,6 +436,29 @@ public static class ClimberChargenDriver
         }
 
         // ------------------------------------------------------------------------------------------------ the appearance and town pages
+
+        // The plan's face (ClimberLooks), set through the page's own controls and read back from the state. Cosmetic: a part that does not take is a WARN line and
+        // the creation goes on with the face it has, never a stop.
+        private IEnumerable<object?> SetLook(CharGenMainScreen chargen)
+        {
+            if (plan.Look is not { } look || chargen.Appearance is not { } page)
+            {
+                yield break;
+            }
+
+            var why = look.ApplyTo(page);
+            foreach (var step in PageHold())
+            {
+                yield return step;
+            }
+
+            var state = chargen.State;
+            var read = string.Create(CultureInfo.InvariantCulture, $"hair {state.HairStyle} colour {state.HairColor}, eyes {state.EyesStrip} colour {state.EyeColor}, nose {state.NoseStrip}, mouth {state.MouthStrip}");
+            var took = why is null && state.HairStyle == look.Hair && state.EyesStrip == look.Eyes && state.NoseStrip == look.Nose && state.MouthStrip == look.Mouth && state.HairColor == look.HairColor && state.EyeColor == look.EyeColor;
+            log(took
+                ? $"chargen: her look: {look.Words} (read back: {read})"
+                : $"WARN chargen: her look did not all take ({why ?? "a part read back otherwise"}): asked {look.Words}, read {read}; the creation goes on with this face");
+        }
 
         private IEnumerable<object?> SetGender(ScreenFrameOp op, CharGenMainScreen chargen)
         {

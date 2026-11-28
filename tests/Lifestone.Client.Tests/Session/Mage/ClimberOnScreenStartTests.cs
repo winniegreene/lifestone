@@ -39,7 +39,7 @@ public sealed class ClimberOnScreenStartTests
 
         Assert.Equal(climber, plan.Name);
         Assert.Equal(HeadlessCharacter.Heritage, plan.Heritage); // Aluvian
-        Assert.Equal(HeadlessCharacter.Gender, plan.Gender); // male
+        Assert.Equal(ClimberLooks.Of(climber)?.Gender ?? HeadlessCharacter.Gender, plan.Gender); // her look's (Qwinnie: a woman, the owner's 2026-11-28), else the intent's (male)
         Assert.Equal(0, plan.StartArea); // Holtburg's Training Academy
         Assert.Equal([intent.Strength, intent.Endurance, intent.Quickness, intent.Coordination, intent.Focus, intent.Self], plan.Attributes.Select(a => (uint)a));
         foreach (var id in ClimberChargenPlan.AttributeIds)
@@ -53,7 +53,7 @@ public sealed class ClimberOnScreenStartTests
         Assert.Equal(MageTemplate.WarMagic, plan.RaiseOrder[0].Skill);
         Assert.Equal(HeadlessCharacter.SpecializedSkill, plan.RaiseOrder[0].Class);
         Assert.Equal(MageTemplate.ClimberOrder(buffBot).Where(s => credits.ClassOf(s) is not null), plan.RaiseOrder.Skip(1).Select(p => p.Skill));
-        Assert.Empty(plan.Mismatches(intent));
+        Assert.Empty(plan.Mismatches(intent with { Gender = plan.Gender })); // the gender is her look's; everything else the intent's
         Assert.Contains("skills in order: War Magic specialised", plan.Describe(), StringComparison.Ordinal);
     }
 
@@ -62,14 +62,15 @@ public sealed class ClimberOnScreenStartTests
     {
         var classes = HeadlessCharacterTests.StandInClasses();
         var plan = ClimberChargenPlan.From(Climber, classes, Plan());
-        var intent = MageTemplate.ClimberCreationIntent(Climber, classes, Plan());
+        var intent = MageTemplate.ClimberCreationIntent(Climber, classes, Plan()) with { Gender = plan.Gender }; // the plan's gender is her look's (ClimberLooks)
 
         Assert.Empty(plan.Mismatches(intent with { TemplateOption = 4, ClassId = 9, Name = "x", Appearance = intent.Appearance with { HairStyle = 3 } })); // the screens' own
         var skills = intent.SkillAdvancementClasses.ToArray();
         skills[MageTemplate.MeleeDefense] = HeadlessCharacter.TrainedSkill;
-        var wrong = plan.Mismatches(intent with { Gender = 2, StartArea = 1, Focus = 50, SkillAdvancementClasses = skills });
+        var other = plan.Gender == 1 ? 2u : 1u;
+        var wrong = plan.Mismatches(intent with { Gender = other, StartArea = 1, Focus = 50, SkillAdvancementClasses = skills });
         Assert.Equal(4, wrong.Count);
-        Assert.Contains("gender 2, the template 1", wrong);
+        Assert.Contains($"gender {other}, the template {plan.Gender}", wrong);
         Assert.Contains("start area 1, the template 0", wrong);
         Assert.Contains("Focus 50, the template 100", wrong);
         Assert.Contains(wrong, w => w.StartsWith(MageTemplate.SkillName(MageTemplate.MeleeDefense) + " trained, the template untrained", StringComparison.Ordinal));

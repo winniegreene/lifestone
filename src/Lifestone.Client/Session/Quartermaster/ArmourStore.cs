@@ -45,18 +45,20 @@ public sealed record OwnedArmour(GearCandidate Piece, ArmourPlace Place, int Ban
 public static class ArmourStore
 {
     /// <summary>
-    /// True for a piece of body armour (armour or clothing that covers an outer part of the body, not a caster or jewellery) whose appraisal lists at least one cantrip of any tier (<see cref="WearScore.IsCantrip"/>).
+    /// True for a piece of body armour (armour or clothing that covers an outer part of the body, not a caster or jewellery) that the keep judge keeps for its cantrips: a useful (or unread) cantrip of Major or
+    /// better (<see cref="CantripGrade.KeptOf"/>). A piece whose cantrips are all Minor is not kept for them (the owner, 2026-11-28: no Minor cantrip is kept).
     /// </summary>
     /// <param name="piece">The piece.</param>
     /// <param name="spellName">A spell's name by id.</param>
-    public static bool IsCantripArmour(GearCandidate piece, Func<uint, string?> spellName)
+    /// <param name="judge">The judge of her cantrips (<see cref="CantripJudge.Of"/>: her skills live); null: <see cref="CantripJudge.Stateless"/>.</param>
+    public static bool IsCantripArmour(GearCandidate piece, Func<uint, string?> spellName, CantripJudge? judge = null)
     {
         ArgumentNullException.ThrowIfNull(piece);
         ArgumentNullException.ThrowIfNull(spellName);
         return piece.Appraisal is { IsNotFound: false } a
             && GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) == GearSlot.Armour
             && (piece.Coverage & GearCoverage.Body) != 0
-            && a.Spells.Any(id => WearScore.IsCantrip(spellName(id)));
+            && CantripGrade.KeptOf((judge ?? CantripJudge.Stateless).AllOf(a, spellName)).Any;
     }
 
     /// <summary>
@@ -74,6 +76,7 @@ public static class ArmourStore
         ArgumentNullException.ThrowIfNull(bank);
         ArgumentNullException.ThrowIfNull(villa);
         ArgumentNullException.ThrowIfNull(spellName);
+        var judge = CantripJudge.Of(state);
         unread = 0;
         var view = new List<OwnedArmour>();
         var guids = new List<uint>();
@@ -97,7 +100,7 @@ public static class ArmourStore
                 continue;
             }
 
-            if (IsCantripArmour(candidate, spellName))
+            if (IsCantripArmour(candidate, spellName, judge))
             {
                 view.Add(new OwnedArmour(candidate, ArmourPlace.Pack));
             }
@@ -106,7 +109,7 @@ public static class ArmourStore
         foreach (var p in bank)
         {
             var candidate = p.Candidate();
-            if (IsCantripArmour(candidate, spellName))
+            if (IsCantripArmour(candidate, spellName, judge))
             {
                 view.Add(new OwnedArmour(candidate, ArmourPlace.Koji, BankNumber: p.Number));
             }
@@ -114,7 +117,7 @@ public static class ArmourStore
 
         foreach (var (chest, piece) in villa.Pieces(VillaChestMemory.For(state)))
         {
-            if (IsCantripArmour(piece, spellName))
+            if (IsCantripArmour(piece, spellName, judge))
             {
                 view.Add(new OwnedArmour(piece, ArmourPlace.Villa, Chest: chest));
             }

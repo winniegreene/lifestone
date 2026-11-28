@@ -113,6 +113,22 @@ public sealed class BuffBotCover
         return true;
     }
 
+    /// <summary>True while a hunt until her tapers run low wants her to set off with the full keep: the counters' taper line calls a trip under its keep (<see cref="LogisticsCounters.FillsTapers"/>).</summary>
+    public bool FillTapers { get; private set; }
+
+    /// <summary>Sets <see cref="FillTapers"/>; true when it changed.</summary>
+    /// <param name="on">Whether the taper line calls a trip under its keep.</param>
+    public bool SetFillTapers(bool on)
+    {
+        if (FillTapers == on)
+        {
+            return false;
+        }
+
+        FillTapers = on;
+        return true;
+    }
+
     /// <summary>True once the autopilot has set the cover (<see cref="Set"/>).</summary>
     public bool IsSet => _set;
 

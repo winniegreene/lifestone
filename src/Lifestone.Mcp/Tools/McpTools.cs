@@ -439,7 +439,7 @@ public sealed partial class McpTools
     private static string Entry(JsonObject? queue, string name) => queue is null ? "null" : queue[name] is JsonObject e ? $"{S(e["kind"])}:{S(e["name"])}" : "none";
 
     // A lease's end as the chat line says it: <kind> <n>, and the weenie after an item's count.
-    private static string Until(JsonNode? until) => F(until, "wcid") is JsonValue w ? $"{S(F(until, "kind"))} {S(F(until, "n"))} {S(w)}" : $"{S(F(until, "kind"))} {S(F(until, "n"))}";
+    private static string Until(JsonNode? until) => F(until, "n") is not JsonValue n ? S(F(until, "kind")) : F(until, "wcid") is JsonValue w ? $"{S(F(until, "kind"))} {S(n)} {S(w)}" : $"{S(F(until, "kind"))} {S(n)}"; // tapers has no n
 
     // The trophy job a lease displaced: rung.displaced when it is a job (job:<quest>), else the lease's own due, else none.
     private static string Due(JsonObject status, JsonObject lease)

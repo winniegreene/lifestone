@@ -15,7 +15,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// </summary>
 public sealed class ArmourSetRuleTests(ITestOutputHelper output)
 {
-    private const uint MajorCoordination = 2572, MajorQuickness = 2575, MajorEndurance = 2573, MajorFocus = 2574, MinorFocus = 2581, MinorWillpower = 2584, MinorEndurance = 2580, MinorStrength = 2583;
+    private const uint MajorCoordination = 2572, MajorQuickness = 2575, MajorEndurance = 2573, MajorFocus = 2574, MinorFocus = 2581, MinorWillpower = 2584, MinorEndurance = 2580, MinorStrength = 2583, MajorStrength = 2576, MajorWillpower = 2577;
     private const uint ArmourType = 0x2;
     private const uint Legs = 0x300, Chest = 0x400, Abdomen = 0x800, Arms = 0x3000, Head = 0x4000, Hands = 0x8000, Feet = 0x10000;
     private const uint RobeMask = 0x17F00; // the Pathwarden Robe's ClothingPriority (the sprint's log: "ClothingPriority 0x17F00")
@@ -26,6 +26,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
         [MajorQuickness] = "Major Quickness",
         [MajorEndurance] = "Major Endurance",
         [MajorFocus] = "Major Focus",
+        [MajorStrength] = "Major Strength",
+        [MajorWillpower] = "Major Willpower",
         [MinorFocus] = "Minor Focus",
         [MinorWillpower] = "Minor Willpower",
         [MinorEndurance] = "Minor Endurance",
@@ -114,8 +116,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
             // a robe against a five-piece suit: the cantrip gloves she wears stay, four pieces join them, the robe comes off
             new Shape(
                 "robe against a five-piece suit",
-                [Robe(), Worn("Cantrip Gloves", Hands, 60, MinorFocus)],
-                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, spells: MinorWillpower)],
+                [Robe(), Worn("Cantrip Gloves", Hands, 60, MajorFocus)],
+                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, spells: MajorWillpower)],
                 ArmourSetKind.Wear,
                 ["Coat", "Leggings", "Helm", "Boots", "Cantrip Gloves"],
                 ["Pathwarden Robe"]),
@@ -123,7 +125,7 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
             // the same suit missing its boots: the robe stays, the feet named
             new Shape(
                 "a suit missing one part",
-                [Robe(), Worn("Cantrip Gloves", Hands, 60, MinorFocus)],
+                [Robe(), Worn("Cantrip Gloves", Hands, 60, MajorFocus)],
                 [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance)],
                 ArmourSetKind.Incomplete,
                 [],
@@ -143,8 +145,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
                 "overlapping multi-slot pieces",
                 [Robe()],
                 [
-                    Owned("Hauberk", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Breastplate", Chest | Abdomen, 150, spells: MinorFocus), Owned("Sleeves", Arms, 150, spells: MinorWillpower),
-                    Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Gloves", Hands, 120, spells: MinorEndurance), Owned("Boots", Feet, 120, spells: MinorStrength),
+                    Owned("Hauberk", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Breastplate", Chest | Abdomen, 150, spells: MajorQuickness), Owned("Sleeves", Arms, 150, spells: MajorStrength),
+                    Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Gloves", Hands, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, spells: MajorStrength),
                 ],
                 ArmourSetKind.Wear,
                 ["Hauberk", "Leggings", "Helm", "Gloves", "Boots"],
@@ -154,8 +156,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
             // a set whose helm is with the bot and boots in the villa: fetched first
             new Shape(
                 "a set partly stored",
-                [Robe(), Worn("Cantrip Gloves", Hands, 60, MinorFocus)],
-                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, ArmourPlace.Koji, spells: MajorEndurance), Owned("Boots", Feet, 120, ArmourPlace.Villa, spells: MinorWillpower)],
+                [Robe(), Worn("Cantrip Gloves", Hands, 60, MajorFocus)],
+                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, ArmourPlace.Koji, spells: MajorEndurance), Owned("Boots", Feet, 120, ArmourPlace.Villa, spells: MajorWillpower)],
                 ArmourSetKind.Fetch,
                 ["Coat", "Leggings", "Helm", "Boots"],
                 ["Pathwarden Robe"]),
@@ -163,8 +165,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
             // a full set only with boots her Arcane Lore 209 cannot light (ItemDifficulty 300): the robe stays, the boots named
             new Shape(
                 "a set with a dark piece",
-                [Robe(), Worn("Cantrip Gloves", Hands, 60, MinorFocus)],
-                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, difficulty: 300, spells: MinorWillpower)],
+                [Robe(), Worn("Cantrip Gloves", Hands, 60, MajorFocus)],
+                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, difficulty: 300, spells: MajorWillpower)],
                 ArmourSetKind.Dark,
                 [],
                 []),
@@ -209,8 +211,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
     public void A_great_cantrip_piece_is_never_pruned_from_the_search_and_wins_its_part()
     {
         var robe = Worn("Pathwarden Robe", RobeMask, 50);
-        var gloves = Worn("Cantrip Gloves", Hands, 60, MinorFocus);
-        var rest = new[] { Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, spells: MinorWillpower) };
+        var gloves = Worn("Cantrip Gloves", Hands, 60, MajorStrength); // not Focus: the great coat's Major Focus is what decides
+        var rest = new[] { Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, spells: MajorWillpower) };
 
         // five coats of one shape: four with two minor cantrips and more armour rank above the one with Major Focus by every term but the great cantrip
         var coats = Enumerable.Range(1, 4).Select(i => Owned("Plain Coat " + i, Chest | Abdomen | Arms, 300, spells: [MinorStrength, MinorEndurance])).ToList();
@@ -260,8 +262,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
     }
     /// <summary>The suit of the robe shapes with its boots dark at <paramref name="difficulty"/> (her Arcane Lore reads 209).</summary>
     private static (WornPiece[] Worn, OwnedArmour[] Owned) DarkBootsSuit(int difficulty) =>
-        ([Worn("Pathwarden Robe", RobeMask, 50), Worn("Cantrip Gloves", Hands, 60, MinorFocus)],
-         [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, difficulty: difficulty, spells: MinorWillpower)]);
+        ([Worn("Pathwarden Robe", RobeMask, 50), Worn("Cantrip Gloves", Hands, 60, MajorFocus)],
+         [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, difficulty: difficulty, spells: MajorWillpower)]);
 
     [Theory]
     [InlineData(400, ArmourSetKind.Wear, "wear (1 dark, lore wanted 300)")] // in reach: worn dark, judged as if lit
@@ -317,8 +319,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
     [Fact]
     public void A_dark_set_piece_she_wears_is_a_worn_lore_want_and_lights_by_the_re_wield_once_her_lore_meets_it()
     {
-        var boots = new WornPiece(++_next, "Boots", ArmourType, Feet, Feet, Appraised(_next, 120, 300, MinorWillpower));
-        var set = new[] { Worn("Coat", Chest | Abdomen | Arms, 120, MajorCoordination), Worn("Leggings", Legs, 120, MajorQuickness), Worn("Helm", Head, 120, MajorEndurance), Worn("Gloves", Hands, 60, MinorFocus), boots };
+        var boots = new WornPiece(++_next, "Boots", ArmourType, Feet, Feet, Appraised(_next, 120, 300, MajorWillpower));
+        var set = new[] { Worn("Coat", Chest | Abdomen | Arms, 120, MajorCoordination), Worn("Leggings", Legs, 120, MajorQuickness), Worn("Helm", Head, 120, MajorEndurance), Worn("Gloves", Hands, 60, MajorFocus), boots };
         var judge = new SelfEquipJudge([], 0x10, id => Names.GetValueOrDefault(id), [0x4]).WithWear(Terms());
         var want = Assert.Single(LoreSpend.WornWants(judge, set, new Qwinnie()));
         Assert.Equal((boots.Guid, 300, true), (want.Guid, want.Difficulty, want.Worn));
@@ -330,8 +332,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
     [Fact]
     public void A_better_piece_in_storage_or_the_pack_replaces_one_of_the_set_she_wears()
     {
-        var helm = Worn("Helm", Head, 120, MinorEndurance);
-        var set = new[] { Worn("Coat", Chest | Abdomen | Arms, 120, MajorCoordination), Worn("Leggings", Legs, 120, MajorQuickness), helm, Worn("Gloves", Hands, 60, MinorFocus), Worn("Boots", Feet, 120, MinorWillpower) };
+        var helm = Worn("Helm", Head, 120, MajorEndurance);
+        var set = new[] { Worn("Coat", Chest | Abdomen | Arms, 120, MajorCoordination), Worn("Leggings", Legs, 120, MajorQuickness), helm, Worn("Gloves", Hands, 60, MajorStrength), Worn("Boots", Feet, 120, MajorWillpower) }; // not Focus: the great helm's Major Focus is what decides
         var better = Owned("Great Helm", Head, 120, ArmourPlace.Koji, spells: MajorFocus);
         var plan = ArmourSetRule.Plan([better], set, Context(), Terms(), 400);
         output.WriteLine(plan.ToString());
@@ -343,6 +345,18 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
         var pick = WearScore.Judge(better.Piece, set, Context(), Terms());
         Assert.True(pick.Kind == SelfEquipKind.Replace, pick.Why);
         Assert.Equal([helm.Guid], pick.Displaced.Select(d => d.Guid));
+    }
+
+    [Fact]
+    public void Body_armour_is_cantrip_armour_only_for_a_kept_major_and_a_minor_alone_keeps_nothing()
+    {
+        string? Name(uint id) => Names.GetValueOrDefault(id);
+        var minorOnly = new GearCandidate(++_next, "Minor Gloves", ArmourType, Hands, Hands, 60, Appraised(_next, 120, 150, MinorFocus, MinorEndurance));
+        var major = new GearCandidate(++_next, "Major Gloves", ArmourType, Hands, Hands, 60, Appraised(_next, 120, 150, MinorFocus, MajorFocus));
+        var plain = new GearCandidate(++_next, "Plain Gloves", ArmourType, Hands, Hands, 60, Appraised(_next, 120, 150));
+        Assert.False(ArmourStore.IsCantripArmour(minorOnly, Name)); // the owner, 2026-11-28: no Minor cantrip is kept
+        Assert.True(ArmourStore.IsCantripArmour(major, Name)); // Major Focus: an attribute, useful to every mage
+        Assert.False(ArmourStore.IsCantripArmour(plain, Name));
     }
 
     [Fact]

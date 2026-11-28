@@ -78,6 +78,7 @@ public sealed class InstructionRegistryRepositoryTests
         yield return ("hunt", $$"""{"do":"hunt","ground":"{{ground}}","until":"kills","n":200}""");
         yield return ("hunt", $$"""{"do":"hunt","ground":"{{ground}}","until":"level","n":30}""");
         yield return ("hunt", $$"""{"do":"hunt","ground":"{{ground}}","until":"item","n":1,"wcid":{{ware}}}""");
+        yield return ("hunt", $$"""{"do":"hunt","ground":"{{ground}}","until":"tapers"}""");
     }
 
     private static JsonElement Json(string text)

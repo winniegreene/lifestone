@@ -155,8 +155,17 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
     internal static PortalKeepOff? LegKeepOff(IGameSessionView session, TravelRequest request, Vector2 from, Vector2 goal)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var kept = new List<KeptPortal>(request.KeepOff?.Near(from, goal, KeepOffReachMetres).Portals ?? []);
-        var live = LivePortals(session, goal)?.Portals ?? [];
+        return LegKeepOffOf(request.KeepOff, LivePortals(session, goal)?.Portals ?? [], from, goal);
+    }
+
+    /// <summary><see cref="LegKeepOff(IGameSessionView, TravelRequest, Vector2, Vector2)"/>'s rule over the request's own list <paramref name="own"/> and the portal objects held, <paramref name="live"/> (none on the offline walk rig).</summary>
+    /// <param name="own">The request's list, or null.</param>
+    /// <param name="live">The portal objects the client holds.</param>
+    /// <param name="from">The walk's start, global metres.</param>
+    /// <param name="goal">The walk's end, global metres.</param>
+    internal static PortalKeepOff? LegKeepOffOf(PortalKeepOff? own, IReadOnlyList<KeptPortal> live, Vector2 from, Vector2 goal)
+    {
+        var kept = new List<KeptPortal>(own?.Near(from, goal, KeepOffReachMetres).Portals ?? []);
         foreach (var p in RungPortal.AllKnown.Concat(live))
         {
             if (SegmentMetres(p.Global, from, goal) > KeepOffReachMetres || Vector2.Distance(p.Global, goal) <= PortalKeepOff.ClearanceMetres || kept.Exists(q => Vector2.Distance(q.Global, p.Global) <= SamePortalMetres))
@@ -168,7 +177,7 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
         }
 
         return kept.Count == 0 ? null
-            : request.KeepOff is { } own ? new PortalKeepOff(kept, own.Clearance, own.OwnClearance)
+            : own is not null ? new PortalKeepOff(kept, own.Clearance, own.OwnClearance)
             : new PortalKeepOff(kept);
     }
 

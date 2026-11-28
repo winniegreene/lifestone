@@ -40,6 +40,21 @@ public sealed record OfflineWalkRequest(string Name, CellFrame Start, NavGoal Go
     /// <summary>The world's land as a whole, for far goals (null: the walk knows only the attached tiles).</summary>
     public WorldRoutes? Routes { get; init; }
 
+    /// <summary>
+    /// True to keep clear of portals as a journey's leg does (<c>JourneyRunLeg.LegKeepOffOf</c>): <see cref="KeepOff"/> and every portal the travel data and the world know near the walk's line, but those within the clearance of its end;
+    /// the rig holds no portal object. False: no portal is kept off.
+    /// </summary>
+    public bool JourneyKeepOff { get; init; }
+
+    /// <summary>The leg's own list of portals to keep clear of (a hop's: its own and the others), with <see cref="JourneyKeepOff"/>; null for none.</summary>
+    public PortalKeepOff? KeepOff { get; init; }
+
+    /// <summary>
+    /// A portal the walk ends at as ACE's portal takes a body on touch: the walk stops, <see cref="OfflineWalkResult.Touched"/>, once the body comes within <see cref="PortalKeepOff.TouchMetres"/> of it across and
+    /// <see cref="PortalKeepOff.StoreyMetres"/> in height (null: none). The rig's world holds no portal object, so the touch is judged by this distance.
+    /// </summary>
+    public NavPoint? TouchAt { get; init; }
+
     /// <summary>Walks with no route check, to see whether a refusal was right: the body is the judge. Only for the world walk's repeat of a refused walk.</summary>
     public bool NoRouteCheck { get; init; }
 }
@@ -93,6 +108,12 @@ public sealed record OfflineWalkResult
 
     /// <summary>The cell the body ended in (0 when it never started): an arrival's point says where it stands, this says which cell the physics holds it in.</summary>
     public uint EndCellId { get; init; }
+
+    /// <summary>True when the walk ended by touching <see cref="OfflineWalkRequest.TouchAt"/>: the portal took the body.</summary>
+    public bool Touched { get; init; }
+
+    /// <summary>Where the body stood at the end (default when it never started): the next leg of a journey starts there.</summary>
+    public CellFrame End { get; init; }
 
     /// <summary>True when the walk arrived with no recovery rung and no route refusal: the only outcome that counts as OK.</summary>
     public bool Clean => State == NavRunState.Arrived && Rungs == 0 && ConfirmFailures == 0 && TileFailures == 0;
@@ -192,6 +213,11 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
         }
 
         using var runner = new NavRunner(session.Actions.Move, new ControllerNavBody(walker.Controller), source, request.NoRouteCheck ? null : confirmer, audit, new NavRunnerOptions { Name = request.Name, ScarClock = time }, log);
+        if (request.JourneyKeepOff && Session.Scenarios.Journey.JourneyRunLeg.LegKeepOffOf(request.KeepOff, [], NavMap.FromCellFrame(request.Start).Global, request.Goal.Point.Global) is { } keep)
+        {
+            runner.KeepOff = keep.Near(NavMap.FromCellFrame(request.Start).Global, request.Goal.Point.Global, Session.Scenarios.Journey.JourneyRunLeg.KeepOffReachMetres); // as JourneyRunLeg sets it
+        }
+
         runner.Start(request.Goal, now);
 
         var rungsAt = new List<string>();
@@ -202,7 +228,8 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
         var last = NavMap.FromCellFrame(walker.Position).Global;
         var nextFollow = 0.0;
         var stalled = false;
-        while (!runner.IsDone && now < request.SimSecondsLimit && !stalled)
+        var touched = false;
+        while (!runner.IsDone && now < request.SimSecondsLimit && !stalled && !touched)
         {
             now += 1.0 / Fps;
             time.Advance(1.0 / Fps);
@@ -227,6 +254,8 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
             var here = NavMap.FromCellFrame(walker.Position).Global;
             walked += System.Numerics.Vector2.Distance(here, last);
             last = here;
+            touched = request.TouchAt is { } touch && System.Numerics.Vector2.Distance(here, touch.Global) <= PortalKeepOff.TouchMetres
+                && MathF.Abs(NavMap.FromCellFrame(walker.Position).Local.Z - touch.Local.Z) <= PortalKeepOff.StoreyMetres;
             if (runner.Rungs != rungs)
             {
                 rungs = runner.Rungs;
@@ -237,7 +266,7 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
 
         var done = runner.IsDone;
         var left = System.Numerics.Vector2.Distance(NavMap.FromCellFrame(walker.Position).Global, request.Goal.Point.Global);
-        var reason = stalled ? StreamerStalled : !done ? OverTime : runner.State == NavRunState.Arrived ? null : runner.FailureReason ?? runner.State.ToString();
+        var reason = touched ? null : stalled ? StreamerStalled : !done ? OverTime : runner.State == NavRunState.Arrived ? null : runner.FailureReason ?? runner.State.ToString();
         return new OfflineWalkResult
         {
             Name = request.Name,
@@ -255,6 +284,8 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
             RefusedWhy = refusedWhy,
             WallMilliseconds = wall.Elapsed.TotalMilliseconds,
             EndCellId = walker.Position.CellId,
+            End = walker.Position,
+            Touched = touched,
         };
     }
 

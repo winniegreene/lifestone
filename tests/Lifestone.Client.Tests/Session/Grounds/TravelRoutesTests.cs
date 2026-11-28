@@ -375,6 +375,24 @@ public sealed class TravelRoutesTests
     }
 
     [Fact]
+    public void A_bitmask_takes_every_flag_of_ACEs_PortalBitmask_and_nothing_past_them()
+    {
+        // 829 (0x33D: NoVitae 0x100 and NoNewAccounts 0x200 among them) is a world row's PortalBitmask that the travel overlay
+        // of a-ruin-0187 writes; 0x3FF is every flag of ACE.Entity/Enum/PortalBitmask.cs @95ef426d.
+        var text = TravelRoutes.ResourceText()!;
+        var first = text.IndexOf("\"bitmask\": 129,", StringComparison.Ordinal);
+        Assert.True(first >= 0);
+
+        string With(int bits) => text.Remove(first, "\"bitmask\": 129,".Length).Insert(first, $"\"bitmask\": {bits},");
+
+        Assert.Equal(829, TravelRoutes.Parse(TravelRoutes.FileName, With(829)).Edges[0].Bitmask);
+        Assert.Equal(TravelEdge.BitmaskAllFlags, TravelRoutes.Parse(TravelRoutes.FileName, With(0x3FF)).Edges[0].Bitmask);
+        var past = Assert.Throws<TravelRoutesException>(() => TravelRoutes.Parse(TravelRoutes.FileName, With(0x400)));
+        Assert.Equal("$.edges[0].bitmask", past.JsonPath);
+        Assert.Contains("1024 is outside 0..1023", past.Message);
+    }
+
+    [Fact]
     public void A_climber_through_a_step_that_does_not_follow_its_place_fails_at_load()
     {
         var text = TravelRoutes.ResourceText()!;

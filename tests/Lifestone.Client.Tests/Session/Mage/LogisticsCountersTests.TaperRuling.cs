@@ -39,6 +39,37 @@ public sealed partial class LogisticsCountersTests
         Assert.Equal(allFoci && rule != TaperRule.Ground ? keep : 0, counters.RuledKeepOf(i));
     }
 
+    [Theory]
+    [InlineData(TaperRule.SelfBuffs, true, 300, 1500, true)]
+    [InlineData(TaperRule.SelfBuffs, false, 300, 25, false)]
+    [InlineData(TaperRule.SelfBuffs, true, 1500, 1500, false)]
+    [InlineData(TaperRule.Ground, true, 300, 850, true)]
+    [InlineData(TaperRule.Ground, false, 300, 300, false)]
+    public void A_hunt_until_tapers_sets_off_with_the_full_keep_past_the_never_trip_line(TaperRule rule, bool fill, int held, int tripUnder, bool trip)
+    {
+        var ground = Ground(Armory);
+        var pack = ArmoryPack(held);
+        var cover = BuffBotCover.For(pack.State);
+        cover.SetTapers(rule);
+        cover.SetFillTapers(fill);
+        var counters = new LogisticsCounters(ground);
+
+        var verdict = counters.Check(pack.State);
+
+        var i = counters.TaperIndex;
+        var own = rule == TaperRule.Ground ? 300 : 25; // the line's own trip line: the fill is read at the trip line, the line itself is unchanged
+        Assert.Equal((fill, tripUnder, own), (counters.FillsTapers, counters.TripUnderOf(i), counters.LineAt(i).TripUnder));
+        Assert.Equal(trip, verdict.Cause == LogisticsCause.StockLow && verdict.Line?.Wcid == PrismaticTaper);
+        if (trip)
+        {
+            Assert.Equal(tripUnder, verdict.Threshold);
+        }
+
+        cover.SetFillTapers(false); // on its ground: the ruled line again
+        counters.Check(pack.State);
+        Assert.Equal((false, own), (counters.FillsTapers, counters.TripUnderOf(i)));
+    }
+
     [Fact]
     public void The_ruled_keep_is_never_cut_and_the_purse_reads_it_and_the_ground_line_comes_back()
     {

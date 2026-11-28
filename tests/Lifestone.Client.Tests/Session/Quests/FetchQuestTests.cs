@@ -120,13 +120,12 @@ public sealed class FetchQuestTests
     }
 
     [Theory]
-    [InlineData("four-stones-of-jojii", "TODO(m6-fetch-tower-stairs)", "TODO(m6-fetch-hive-drop)")]
-    public void A_fetch_that_does_not_walk_is_off_the_ladder_with_its_named_todos(string key, string first, string second)
+    [InlineData("four-stones-of-jojii", "TODO(m6-fetch-hive-drop)")]
+    public void A_fetch_that_does_not_walk_is_off_the_ladder_with_its_named_todos(string key, string todo)
     {
         var q = QuestCatalog.Get(key);
         Assert.Null(q.Ladder);
-        Assert.Contains(q.Todos, t => t.StartsWith(first, StringComparison.Ordinal));
-        Assert.Contains(q.Todos, t => t.StartsWith(second, StringComparison.Ordinal));
+        Assert.Contains(q.Todos, t => t.StartsWith(todo, StringComparison.Ordinal));
     }
 
     /// <summary>M6 8 B2b: the Minor Smoldering Stone: nobody starts it, the go carries the frost TODO, the 1-hour pick-up timer, a go directly before the pick-up.</summary>

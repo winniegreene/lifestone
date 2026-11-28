@@ -295,6 +295,7 @@ public sealed class LogisticsCounters
     private int _cyclesAtTrip;
     private readonly int _taperIndex;
     private TaperRule _taperRule;
+    private bool _fillTapers;
     private readonly HuntingGround _ground;
     private readonly Ladder? _ladder;
     private object? _learnBook;
@@ -803,10 +804,11 @@ public sealed class LogisticsCounters
 
     /// <summary>
     /// The trip line of the stock line <paramref name="index"/> as the counters judge it: the way out's kept count for its Mana Potion under the stamina dance's ditch (<see cref="IsKeptPotionLine"/>), else the line's own. Every
-    /// reader of a line's short (the start audit, the cut keep, the trip desk) reads it here, so none calls a trip or buys for the drinks the ditch dropped (<c>m6-drinks-ditched</c>).
+    /// reader of a line's short (the start audit, the cut keep, the trip desk) reads it here, so none calls a trip or buys for the drinks the ditch dropped (<c>m6-drinks-ditched</c>). The Prismatic Taper line's is its keep while
+    /// <see cref="FillsTapers"/>.
     /// </summary>
     /// <param name="index">The line's index.</param>
-    public int TripUnderOf(int index) => IsKeptPotionLine(index) ? _keptPotions : _lines[index].TripUnder;
+    public int TripUnderOf(int index) => IsKeptPotionLine(index) ? _keptPotions : index == _taperIndex && _fillTapers ? _lines[index].Keep : _lines[index].TripUnder;
 
     /// <summary>The stop line of the stock line <paramref name="index"/> as the counters judge it: as <see cref="TripUnderOf"/>, never over the line's own.</summary>
     /// <param name="index">The line's index.</param>
@@ -1003,6 +1005,12 @@ public sealed class LogisticsCounters
 
     /// <summary>The index of the Prismatic Taper line, or -1 when the ground stocks none.</summary>
     public int TaperIndex => _taperIndex;
+
+    /// <summary>
+    /// True while the taper line calls a trip under its keep, as the last counted <see cref="Check"/> read <see cref="BuffBotCover.FillTapers"/>: a hunt until her tapers run low sets off with the full keep. Its trip line
+    /// (<see cref="TripUnderOf"/>) is then the line's keep, past <see cref="TaperRuling.NeverTripOver"/>; the line itself, ruled or the ground's, is unchanged.
+    /// </summary>
+    public bool FillsTapers => _taperIndex >= 0 && _fillTapers;
 
     /// <summary>States the taper rule (see <see cref="TaperRuling"/>): the ruled line over the profile's, or the profile's line back with the buff plan's raise read again.</summary>
     private void RuleTapers(TaperRule rule)
@@ -1215,7 +1223,9 @@ public sealed class LogisticsCounters
         }
 
         _accountOff = FociComponents.AllFociHeld(_holdsFocus); // M6 14 pack rules: every focus held, the account formula's lines are suspended
-        RuleTapers(_accountOff ? BuffBotCover.For(state).Tapers : TaperRule.Ground); // the ruling is for the climber with all four foci held, whose spells burn tapers and scarabs only
+        var cover = BuffBotCover.For(state);
+        RuleTapers(_accountOff ? cover.Tapers : TaperRule.Ground); // the ruling is for the climber with all four foci held, whose spells burn tapers and scarabs only
+        _fillTapers = cover.FillTapers;
         _drinksOff = DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
         _keptPotions = Vitals.ManaWayOut.KeptManaPotions(state);
 
@@ -1283,7 +1293,7 @@ public sealed class LogisticsCounters
 
         if (due >= 0)
         {
-            return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], _lines[due].TripUnder, 0, 0);
+            return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], due == _taperIndex ? TripUnderOf(due) : _lines[due].TripUnder, 0, 0);
         }
 
         FreeSlots = PackView.MainPackFree(state);

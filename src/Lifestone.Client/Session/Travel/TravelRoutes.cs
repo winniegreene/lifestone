@@ -120,6 +120,12 @@ public sealed record TravelEdge(
     IReadOnlyList<TravelVia>? WalkOut = null,
     IReadOnlyList<TravelVia>? WalkIn = null)
 {
+    /// <summary>
+    /// Every flag of ACE's PortalBitmask, Unrestricted 0x01 to NoNewAccounts 0x200 (ACE.Entity/Enum/PortalBitmask.cs:6-21 @95ef426d).
+    /// The world's rows reach it: BIT_OR of weenie_properties_int type 111 is 1023, its largest value 893.
+    /// </summary>
+    public const int BitmaskAllFlags = 0x3FF;
+
     /// <summary>True when a character of <paramref name="level"/> may use the portal (ACE's MinLevel and MaxLevel).</summary>
     /// <param name="level">The character's level.</param>
     public bool Admits(int level) => (MinLevel is not { } min || level >= min) && (MaxLevel is not { } max || level <= max);
@@ -704,7 +710,7 @@ public sealed class TravelRoutes
             var destOrigin = o.Vector("dest_origin");
             var min = o.IntOrNull("min_level", 1, 275);
             var max = o.IntOrNull("max_level", 1, 275);
-            var bitmask = o.Int("bitmask", 0, 255);
+            var bitmask = o.Int("bitmask", 0, TravelEdge.BitmaskAllFlags);
             var source = o.Text("source");
             var note = o.OptionalText("note");
             var walkOut = o.OptionalList("walk_out", ReadVia);

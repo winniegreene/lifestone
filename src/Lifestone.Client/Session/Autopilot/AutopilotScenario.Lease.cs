@@ -22,6 +22,8 @@ public sealed partial class AutopilotScenario
     private string? _leaseDueLogged; // the displaced trophy job last logged
     private bool _leaseStop; // the lull's order stop was a hunt's: the fight's end ends the cycle so its check moves her
     private (string Id, string Ground)? _leaseOver; // the lease this run ended: a move from its ground is its rung change back
+    private string? _tapersFillFor; // the log prefix of the lease the taper fill was set for
+    private int _tapersFillTrips = -1; // TripsMade when this run first saw the taper fill wanted, or -1
 
     /// <summary>The fight's stop when a hunt lease ends in a lull: the cycle ends at once and its check takes her own rung by a normal rung change.</summary>
     public static FightStopReason LeaseOver { get; } = new("lease-over");
@@ -120,6 +122,11 @@ public sealed partial class AutopilotScenario
             warnings.Add(string.Create(CultureInfo.InvariantCulture, $"until-past-portal:{entry.Wcid}: the entry admits levels to {max}; until level {until}"));
         }
 
+        if (ask.Until.Kind == HuntUntilKind.Tapers && (_counters.TaperIndex >= 0 ? _counters.TaperRuleNow : BuffBotCover.For(session.State).Tapers) == TaperRule.Ground)
+        {
+            warnings.Add(string.Create(CultureInfo.InvariantCulture, $"taper-line:ground: the Prismatic Taper line is the ground's own (the cut-over is off, or a focus is not held): she goes to town under its trip line, which may stand over {TaperRuling.TripUnder}, so the hunt may end only by its life"));
+        }
+
         OrderTake(order, where);
         foreach (var warning in warnings)
         {
@@ -129,6 +136,7 @@ public sealed partial class AutopilotScenario
         }
 
         _options.Leases.Arm(lease);
+        TaperFillSync(session);
         OrderEnd(order, ok: true, "lease-armed:" + ask.Ground, string.Create(CultureInfo.InvariantCulture, $"check before at the {where}: the lease is armed: she hunts {ask.Ground} until {ask.Until.Words} (kills={lease.Kills}, fight_s={lease.FightSeconds:0})"));
         return true;
     }
@@ -224,6 +232,7 @@ public sealed partial class AutopilotScenario
         }
 
         lease.Reached(_log);
+        TaperFillSync(session); // on its ground: the ruled taper line again
         lease.Kill(kills - _leaseFightKills, session.Clock.Time.GetUtcNow(), _log);
         _leaseFightKills = Math.Max(_leaseFightKills, kills);
         if (!double.IsNaN(_leaseFightClock))
@@ -232,6 +241,56 @@ public sealed partial class AutopilotScenario
         }
 
         _leaseFightClock = _clock;
+    }
+
+    /// <summary>
+    /// A hunt until her tapers run low sets off with the full keep (<see cref="HuntLease.WantsFullTapers"/>): while it wants it, the counters' taper line calls a trip under its keep (<see cref="BuffBotCover.FillTapers"/>). The fill is
+    /// served once she holds the keep, or once a trip of this run ended since the fill was wanted, so a purse that cannot pay the keep calls no second trip; then, or once she is on its ground, the line is the ruled one again. Each
+    /// set and clear is logged once. Read every frame in the world, and at the take and the lease's turn on.
+    /// </summary>
+    private void TaperFillSync(IGameSessionView session)
+    {
+        var lease = _options.Leases.Current;
+        var want = lease is { WantsFullTapers: true } && _options.Job == AutopilotJob.LevelUp && _options.Task.Kind == AutopilotTaskKind.Job;
+        string? served = null;
+        if (want)
+        {
+            _tapersFillFor = $"autopilot order: {lease!.Id} hunt {lease.Ground}: ";
+            _tapersFillTrips = _tapersFillTrips < 0 ? TripsMade : _tapersFillTrips;
+            if (_counters.TaperIndex is var i and >= 0)
+            {
+                var held = HeldCountOf(FociComponents.PrismaticTaperWcid);
+                var keep = _counters.LineAt(i).Keep;
+                served = held >= keep
+                    ? string.Create(CultureInfo.InvariantCulture, $"she holds {held} Prismatic Tapers, the line's keep {keep}")
+                    : TripsMade > _tapersFillTrips ? string.Create(CultureInfo.InvariantCulture, $"a trip ended since the fill was asked, and she holds {held} of the line's keep {keep}: no second trip for it") : null;
+            }
+
+            if (served is not null)
+            {
+                lease!.TapersFilled();
+                want = false;
+            }
+        }
+        else
+        {
+            _tapersFillTrips = -1;
+        }
+
+        if (!BuffBotCover.For(session.State).SetFillTapers(want))
+        {
+            return;
+        }
+
+        if (want)
+        {
+            _log.Info(LogCategory, $"{_tapersFillFor}the full kit: her Prismatic Taper line calls a trip under its keep until she holds it, so she sets off with it (until tapers)");
+            return;
+        }
+
+        var why = served ?? (lease is { Steers: true, Until.Kind: HuntUntilKind.Tapers, FoughtThere: true } ? "she is on its ground" : "no hunt until tapers wants it");
+        _log.Info(LogCategory, $"{_tapersFillFor ?? "autopilot order: "}the full kit is done ({why}): her Prismatic Taper line is the ruled one again");
+        _tapersFillFor = null;
     }
 
     /// <summary>The lease's end when it is due: its end met, else the end asked of it (<c>cancelled:at-lull</c>, <c>expired</c>); null when none is.</summary>

@@ -860,6 +860,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         ArmourWatch(session);
         FinishWatch(session);
         BuffBotCoverSync(session); // M6 item 14 S3: the plans read what the bot covers
+        TaperFillSync(session); // a hunt until her tapers run low sets off with the full keep
         if (BodyApartStep(session) is { } apart)
         {
             return apart; // M6 7 AJ: the body and the server parted ways: the one re-login or the stop (AutopilotScenario.BodyApart.cs)

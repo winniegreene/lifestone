@@ -201,7 +201,7 @@ public sealed class InstructionKindsTests
             Assert.Equal(["items"], storage.Args.Select(a => a.Name));
         }
 
-        Assert.Equal(7, InstructionKinds.Version); // raised with the equip row's pin binding (4), the villa built (5), retrieve and discard (6), then the pin's lifetime (7)
+        Assert.Equal(8, InstructionKinds.Version); // raised with the equip row's pin binding (4), the villa built (5), retrieve and discard (6), the pin's lifetime (7), then the hunt until tapers (8)
     }
 
     [Fact]

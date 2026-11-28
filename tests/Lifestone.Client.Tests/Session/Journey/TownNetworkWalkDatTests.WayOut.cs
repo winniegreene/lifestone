@@ -142,7 +142,11 @@ public sealed partial class TownNetworkWalkDatTests
         Assert.True(nearest >= 2.0, string.Create(CultureInfo.InvariantCulture, $"the plan passes {nearest:0.00} m from the portal"));
     }
 
-    /// <summary>The way out serves the rooms it names, and a room the file does not name keeps today's failure, which now says the file has no way out of it.</summary>
+    /// <summary>
+    /// The way out serves the rooms it names, and a room the file does not name keeps the room graph's own answer. The cathedral portal's room 0xD8540102 is left by the room graph alone since the stair search's ground probe tries again from
+    /// other heights (docs/wayfinding.md, "The other entrance caves"; a body on the offline rig walks it, 24.9 m, no rung and no refusal); a room it cannot leave, Renald's back room 0xA9B40141 (docs/wayfinding.md, "Renald's back room is not
+    /// walkable"), keeps the failure, which says the file has no way out of it.
+    /// </summary>
     [RequiresDatsFact]
     public void A_room_with_no_named_way_out_says_so_and_a_named_room_plans_its_way_first()
     {
@@ -155,9 +159,16 @@ public sealed partial class TownNetworkWalkDatTests
         Assert.Contains(plan.Waypoints, w => w.At.CellId == 0xD8540103); // up in the door hall before the door
 
         var without = new IndoorOutdoorPathSource(new PathPlanner(rig.Map), rig.Planner.CellsOf(portalRoom.CellId));
-        var failed = without.Plan(portalRoom, outside, new NavScars());
+        var own = without.Plan(portalRoom, outside, new NavScars());
+        Assert.Equal(NavPathStatus.Found, own.Status);
+        Assert.Contains(own.Waypoints, w => w.At.CellId == 0xD8540103);
+
+        var backRoom = new CellFrame(0xA9B40141, new AcFrame(new Vector3(139.234f, 18.3293f, 94.005f), Quaternion.Identity)); // Renald's own place (the world SQL row, HuntScriptRig.Shops)
+        using var holtburg = Rig(backRoom);
+        var street = holtburg.PointGoal(0xA9B40019, new Vector3(84f, 7.7f, 94f));
+        var failed = new IndoorOutdoorPathSource(new PathPlanner(holtburg.Map), holtburg.Planner.CellsOf(backRoom.CellId)).Plan(backRoom, street, new NavScars());
         Assert.Equal(NavPathStatus.Failed, failed.Status);
-        Assert.StartsWith("indoor-start-unreachable:0xD8540102: ", failed.Reason, StringComparison.Ordinal);
+        Assert.StartsWith("indoor-start-unreachable:0xA9B40141: ", failed.Reason, StringComparison.Ordinal);
         Assert.Contains("TODO(m6-room-way-out)", failed.Reason, StringComparison.Ordinal);
     }
 

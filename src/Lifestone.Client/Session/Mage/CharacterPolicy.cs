@@ -1,4 +1,5 @@
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -9,9 +10,10 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public sealed class CharacterPolicy
 {
-    private CharacterPolicy(bool climber, bool enduranceForCoordination = false)
+    private CharacterPolicy(bool climber, bool enduranceForCoordination = false, ClimberLooks.ClimberLook? look = null)
     {
         EnduranceForCoordination = enduranceForCoordination;
+        Look = look;
         // Every policy below is the climber's alone today; each is named for the decision it answers so a later character can differ in one without the others.
         ManaBySum = climber;
         WarLadder = climber;
@@ -27,7 +29,7 @@ public sealed class CharacterPolicy
     public static CharacterPolicy Climber { get; } = new(true);
 
     /// <summary>The model's climber (<see cref="MageTemplate.ModelClimberName"/>): the climber's policies, created with Endurance 100 and Coordination 10 (<see cref="EnduranceForCoordination"/>).</summary>
-    public static CharacterPolicy ModelClimber { get; } = new(true, enduranceForCoordination: true);
+    public static CharacterPolicy ModelClimber { get; } = new(true, enduranceForCoordination: true, look: ClimberLooks.Qwinnie);
 
     /// <summary>Any other character (BSD Mage, the fighters, a name not known yet): every policy off.</summary>
     public static CharacterPolicy Other { get; } = new(false);
@@ -41,6 +43,9 @@ public sealed class CharacterPolicy
     /// Endurance 100 and Coordination 10 (<see cref="MageTemplate.ClimberCreationValue"/>). The model's climber only; Winnie and every other mage keep the template.
     /// </summary>
     public bool EnduranceForCoordination { get; }
+
+    /// <summary>Her gender and face at creation (<see cref="ClimberLooks"/>), the owner's choice of 2026-11-28; null: the intent's gender and the face character creation rolls.</summary>
+    public ClimberLooks.ClimberLook? Look { get; }
 
     /// <summary>
     /// Every press picks its level by the net (<see cref="Vitals.ManaOrder.PressLevelOf"/>) and the mana choices follow the sum of what a press nets, at any Mana Conversion (the owner's ruling, 2026-11-08: pick by the sum); the others keep

@@ -22,13 +22,12 @@ public sealed partial class TownNetworkWalkDatTests
 {
     /// <summary>
     /// The villa walks no plan reaches on this base, each with its TODO (the cause is in the test's output). <c>minor-shivering-stone</c>: the climb from the Holtburg Wilderness Settlement drop reaches the igloo's
-    /// outside (<see cref="Approach"/>), but no doorway lane leads into the igloo's room 0xBDB40102. <c>minor-stinging-stone</c>: the run from the Blackmire Temple drop reaches the swamp cave's mouth, but no doorway lane leads
-    /// into the cave's rooms (the stone's room 0xBA600100 lies 6 m under the mouth's 0xBA600103). A house's walk to its portal is pinned in its own facts (<see cref="VillaHouse.PortalWalkTodo"/>).
+    /// outside (<see cref="Approach"/>), but no doorway lane leads into the igloo's room 0xBDB40102. The Stinging cave's rooms (the stone's room 0xBA600100 lies 6 m under the mouth's 0xBA600103) are reached since the stair search's ground
+    /// probe tries again from other heights (docs/wayfinding.md, "The other entrance caves"). A house's walk to its portal is pinned in its own facts (<see cref="VillaHouse.PortalWalkTodo"/>).
     /// </summary>
     private static readonly Dictionary<string, string> VillaKnown = new(StringComparer.Ordinal)
     {
         ["minor-shivering-stone"] = "TODO(villa-shivering-igloo-walk)",
-        ["minor-stinging-stone"] = "TODO(villa-stinging-cave-walk)",
     };
 
     /// <summary>The outdoor approach of a cave whose last steps no plan reaches: a point outside its mouth (the guards' outdoor spots, writ-caves.md), which the run must reach, so the pin names only the way in.</summary>

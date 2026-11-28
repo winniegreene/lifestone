@@ -26,12 +26,12 @@ namespace Lifestone.Client.Tests.Session.BuffBot;
 /// </summary>
 public sealed class ArmourStoreTests
 {
-    private const uint MinorFocus = 2581; // ACE's id: the cantrip extract's row (CantripRows)
+    private const uint MajorFocus = 2574, MinorFocus = 2581; // ACE's ids: the cantrip extract's rows (CantripRows); a kept piece needs a Major or better (the owner, 2026-11-28)
     private const uint Robe = 0x8C0F0001, Breastplate = 0x8C0F0002, Plain = 0x8C0F0003, Unread = 0x8C0F0004, Leggings = 0x8C0F0005;
     private const uint Chest = 0x400, Legs = 0x300;
     private const uint Chest1 = 0x70389000, Chest2 = 0x70389001;
 
-    private static string? Name(uint id) => id == MinorFocus ? "Minor Focus" : null;
+    private static string? Name(uint id) => id == MajorFocus ? "Major Focus" : id == MinorFocus ? "Minor Focus" : null;
 
     /// <summary>A rig with the Pathwarden Robe worn (or not) and armour pieces in her pack, each with its coverage, appraised with the spells given (null: not appraised).</summary>
     private static WorldActionRig Rig(bool robe, params (uint Guid, string Name, uint Coverage, uint[]? Spells)[] pack)
@@ -63,20 +63,20 @@ public sealed class ArmourStoreTests
     }
 
     private static BankedPiece Banked(int number, string name, uint coverage, BankedKind kind = BankedKind.Armour) =>
-        new(number, name, 9200, kind, 0x2, coverage, coverage, 400, ImmutableDictionary<uint, int>.Empty, ImmutableDictionary<uint, uint>.Empty, [MinorFocus]);
+        new(number, name, 9200, kind, 0x2, coverage, coverage, 400, ImmutableDictionary<uint, int>.Empty, ImmutableDictionary<uint, uint>.Empty, [MajorFocus]);
 
     [Fact]
     public void One_view_merges_her_pack_the_bots_bank_and_the_villas_chests()
     {
-        var r = Rig(true, (Breastplate, "Breastplate", Chest, [MinorFocus]), (Plain, "Plain Leggings", Legs, []), (Unread, "Unread Girth", 0x800, null));
+        var r = Rig(true, (Breastplate, "Breastplate", Chest, [MajorFocus]), (Plain, "Plain Leggings", Legs, []), (Unread, "Unread Girth", 0x800, null));
         var state = r.H.State;
         var bank = new[] { Banked(3, "Banked Leggings", Legs), Banked(4, "Banked Necklace", 0, BankedKind.Great) };
         var villa = new VillaArmourBook();
         var chests = VillaChestMemory.For(state);
         chests.Saw(Chest1, [new ChestThing(0x8C0F0101, 9200, "Villa Helm", 1)]);
         chests.Saw(Chest2, []);
-        villa.Stored(Chest1, new GearCandidate(0x8C0F0101, "Villa Helm", 0x2, 0x4000, 0x4000, 400, KeepAsideRuleTests.Appraised(0x8C0F0101, null, MinorFocus)));
-        villa.Stored(Chest2, new GearCandidate(0x8C0F0102, "Gone Boots", 0x2, 0x10000, 0x10000, 400, KeepAsideRuleTests.Appraised(0x8C0F0102, null, MinorFocus))); // no longer listed in its chest: left out
+        villa.Stored(Chest1, new GearCandidate(0x8C0F0101, "Villa Helm", 0x2, 0x4000, 0x4000, 400, KeepAsideRuleTests.Appraised(0x8C0F0101, null, MajorFocus)));
+        villa.Stored(Chest2, new GearCandidate(0x8C0F0102, "Gone Boots", 0x2, 0x10000, 0x10000, 400, KeepAsideRuleTests.Appraised(0x8C0F0102, null, MajorFocus))); // no longer listed in its chest: left out
 
         var view = ArmourStore.View(state, bank, villa, Name, out var unread);
 
@@ -90,23 +90,18 @@ public sealed class ArmourStoreTests
     }
 
     [Fact]
-    public void While_she_wears_a_robe_the_bank_takes_the_cantrip_armour_she_keeps_but_never_a_piece_of_the_set_she_is_putting_on()
+    public void While_she_wears_a_robe_a_minor_cantrip_piece_is_no_set_armour_for_the_bank_and_a_piece_of_the_set_she_is_putting_on_is_never_banked()
     {
+        // the owner, 2026-11-28: no Minor cantrip is kept, so a Minor-only piece is no cantrip armour saved for a set (the sale's, not the bank's)
         var r = Rig(true, (Breastplate, "Breastplate", Chest, [MinorFocus]), (Leggings, "Leggings", Legs, [MinorFocus]), (Plain, "Plain Girth", 0x800, []));
         var state = r.H.State;
         var lines = new List<string>();
-        var deposits = BankBook.Deposits(state, Name, lines.Add);
-        Assert.Equal([(Breastplate, BankedKind.Armour), (Leggings, BankedKind.Armour)], deposits.Select(d => (d.Guid, d.Kind)).OrderBy(d => d.Guid));
-        Assert.All(deposits, d => Assert.Contains("cantrip armour she keeps for a full set while she wears a robe", d.Why, StringComparison.Ordinal));
+        Assert.Empty(BankBook.Deposits(state, Name, lines.Add));
 
         var memory = ArmourSetMemory.For(state);
         memory.Plan = new ArmourSetPlan(ArmourSetKind.Fetch, [new OwnedArmour(new GearCandidate(Leggings, "Leggings", 0x2, Legs, Legs, 400, null), ArmourPlace.Pack)], [], 1, "a test's set");
-        deposits = BankBook.Deposits(state, Name, lines.Add);
-        Assert.Equal([Breastplate], deposits.Select(d => d.Guid));
+        Assert.Empty(BankBook.Deposits(state, Name, lines.Add));
         Assert.Contains(lines, l => l.Contains("'Leggings'", StringComparison.Ordinal) && l.Contains("a piece of the armour set she is putting on: not banked", StringComparison.Ordinal));
-
-        // no robe: the rule is not hers, and a cantrip piece with no great cantrip stays with her for the wear pick as before
-        Assert.Empty(BankBook.Deposits(Rig(false, (Breastplate, "Breastplate", Chest, [MinorFocus])).H.State, Name));
     }
 
     [Fact]
@@ -165,7 +160,7 @@ public sealed class ArmourStoreTests
         var before = Rig(robe: true);
         Assert.Equal([piece], ArmourSetSwap.AwayFromBot(before.H.State, [piece]));
 
-        var after = Rig(robe: true, (Breastplate, "Breastplate", Chest, [MinorFocus]));
+        var after = Rig(robe: true, (Breastplate, "Breastplate", Chest, [MajorFocus]));
         Assert.Empty(ArmourSetSwap.AwayFromBot(after.H.State, [piece]));
         Assert.Equal(Breastplate, ArmourSetSwap.FetchedGuid(after.H.State, piece));
     }

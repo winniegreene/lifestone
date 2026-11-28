@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 
@@ -10,7 +11,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// area, the six attributes and the 55 skill classes are the intent's, and the order the up arrows are pressed in is the plan's (<see cref="MageTemplate.ClimberCreationPlan.Paid"/>: War Magic specialised first, then the skill order of the buff bot's option).
 /// </summary>
 /// <remarks>
-/// <para><b>What the screens decide themselves</b> (retail's, kept and named, never compared): the appearance (character creation rolls it when it opens; the headless intent takes the first entry of each list), the profession template
+/// <para><b>What the screens decide themselves</b> (retail's, kept and named, never compared): the appearance (character creation rolls it when it opens, save the face and gender a climber's look sets, <see cref="ClimberLooks"/>; the headless intent takes the first entry of each list), the profession template
 /// (<c>CharGenState::FitTemplateToCharacter</c>, 11.6096 0x005C7110, picks the one the attributes and skills resemble; the headless intent sends 0) and the class id. ACE reads the template for the character's title and Template string only
 /// (ACE <c>PlayerFactory.Create</c>, PlayerFactory.cs:135-138) and ignores the class id (PlayerFactory.cs, "data we don't care about"); the starter gear follows the trained skills, which are the template's.</para>
 /// </remarks>
@@ -21,13 +22,14 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <param name="Attributes">The six attributes' creation values, by <see cref="AttributeIds"/>'s order (Strength, Endurance, Quickness, Coordination, Focus, Self).</param>
 /// <param name="Skills">The skill advancement classes, one per skill slot (<see cref="CharacterCreateIntent.RequiredSkillCount"/>), by skill id.</param>
 /// <param name="RaiseOrder">The skills the credits buy, in the order they are bought, each with the class it ends in.</param>
-public sealed record ClimberChargenPlan(string Name, uint Heritage, uint Gender, int StartArea, IReadOnlyList<int> Attributes, IReadOnlyList<uint> Skills, IReadOnlyList<MageTemplate.ClimberPick> RaiseOrder)
+/// <param name="Look">The face the appearance page is set to (<see cref="ClimberLooks"/>), or null for the one character creation rolls.</param>
+public sealed record ClimberChargenPlan(string Name, uint Heritage, uint Gender, int StartArea, IReadOnlyList<int> Attributes, IReadOnlyList<uint> Skills, IReadOnlyList<MageTemplate.ClimberPick> RaiseOrder, CharGenFace? Look = null)
 {
     /// <summary>The attribute ids in the order of <see cref="Attributes"/> (<c>CharGenState::GetAttribute</c>: 1 Strength, 2 Endurance, 3 Quickness, 4 Coordination, 5 Focus, 6 Self).</summary>
     public static IReadOnlyList<uint> AttributeIds { get; } = [1, 2, 3, 4, 5, 6];
 
     /// <summary>The words that say what the screens choose themselves (logged with the plan, never compared).</summary>
-    public const string ScreensOwn = "the appearance (rolled by character creation), the profession template (retail's fit to the attributes and skills) and the class id are the screens' own: ACE reads the template for the title only and ignores the class id";
+    public const string ScreensOwn = "the appearance (rolled by character creation, save the face a climber's look sets: ClimberLooks), the profession template (retail's fit to the attributes and skills) and the class id are the screens' own: ACE reads the template for the title only and ignores the class id";
 
     /// <summary>The plan for <paramref name="name"/>: the climber's creation intent over the dats' retail classes and the credits' plan.</summary>
     /// <param name="name">The climber's name (<see cref="MageTemplate.ClimberName"/> or <see cref="MageTemplate.ModelClimberName"/>).</param>
@@ -37,14 +39,16 @@ public sealed record ClimberChargenPlan(string Name, uint Heritage, uint Gender,
     {
         ArgumentNullException.ThrowIfNull(plan);
         var intent = MageTemplate.ClimberCreationIntent(name, retailClasses, plan);
+        var look = ClimberLooks.Of(intent.Name);
         return new ClimberChargenPlan(
             intent.Name,
             intent.Heritage,
-            intent.Gender,
+            look?.Gender ?? intent.Gender,
             unchecked((int)intent.StartArea),
             [.. AttributeIds.Select(id => (int)AttributeOf(intent, id))],
             [.. intent.SkillAdvancementClasses],
-            [.. plan.Paid]);
+            [.. plan.Paid],
+            look?.Look);
     }
 
     /// <summary>The value of attribute <paramref name="id"/> in <paramref name="intent"/> (<see cref="AttributeIds"/>), or 0 for another id.</summary>

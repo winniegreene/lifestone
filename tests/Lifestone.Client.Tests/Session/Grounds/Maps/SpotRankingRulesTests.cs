@@ -113,6 +113,31 @@ public sealed class SpotRankingRulesTests
     }
 
     [Fact]
+    public void A_walk_through_the_dungeon_to_one_of_its_portals_is_judged_as_her_walk_in()
+    {
+        // The only way to the portal's room puts her by a Brute (one is a 0.5 death chance): refused, naming the pack. With a way round that meets nothing, she walks it: 20 m, judged.
+        var at = new Vector3(5, 0, 0);
+        var brute = Map([Slot(0), Slot(1, Brute, Far)], Candidate([0]), ways: [Way(Arrival, Spot) with { Wakes = [1] }]) with { ArrivalWakes = [] };
+        var refused = SpotRanking.Crossing(brute, Her(), Arrival, Vector3.Zero, Spot, at);
+        Assert.StartsWith("the shortest walk meets 1 Brute at once are more than she survives entering 0x57480142", refused.Refused, StringComparison.Ordinal);
+        Assert.Equal(-1f, refused.Metres);
+
+        var round = brute with { Ways = [.. brute.Ways, Way(Arrival, Far), Way(Far, Spot)] };
+        Assert.Equal(new MapCrossing(25f, null, null), SpotRanking.Crossing(round, Her(), Arrival, Vector3.Zero, Spot, at));
+
+        // Where she lands is judged when the map read its pack: a Brute at the arrival refuses the walk at once. A landing the map read nothing at is said, and the ways are still judged.
+        Assert.StartsWith("where she lands in 0x57480210: 1 Brute", SpotRanking.Crossing(round with { ArrivalWakes = [1] }, Her(), Arrival, Vector3.Zero, Spot, at).Refused, StringComparison.Ordinal);
+        var elsewhere = SpotRanking.Crossing(round, Her(), Far, Vector3.Zero, Spot, at);
+        Assert.Equal((15f, (string?)null), (elsewhere.Metres, elsewhere.Refused));
+        Assert.Contains("0x57480106 is not its arrival", elsewhere.Unread, StringComparison.Ordinal);
+
+        // Rooms the map's ways do not join: nothing is judged.
+        var apart = SpotRanking.Crossing(round, Her(), Arrival, Vector3.Zero, 0x57480300, at);
+        Assert.Equal((-1f, (string?)null), (apart.Metres, apart.Refused));
+        Assert.Contains("do not join", apart.Unread, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Her_walk_in_goes_round_a_pack_she_does_not_survive()
     {
         // The owner, 2026-11-20: the walk is routed by the spawns she fights. The short way in (10 m) puts her by a Brute; the long one (10 m to Far, 10 m on) meets nothing: she walks the long one, and the spot says so.

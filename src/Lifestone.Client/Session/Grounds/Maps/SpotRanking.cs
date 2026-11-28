@@ -6,6 +6,12 @@ using Lifestone.Client.Movement.Routes;
 
 namespace Lifestone.Client.Session.Grounds.Maps;
 
+/// <summary>A walk through a dungeon's rooms on the way to another, as <c>SpotRanking.Crossing</c> judged it.</summary>
+/// <param name="Metres">The map's walk to the portal, or -1 when no walk she survives was found or the map does not join the two rooms.</param>
+/// <param name="Refused">Why she is not judged to survive the walk, or null.</param>
+/// <param name="Unread">What the map could not judge, or null: with no walk and no refusal, nothing was judged.</param>
+public sealed record MapCrossing(float Metres, string? Refused, string? Unread);
+
 /// <summary>Her numbers against one creature kind, from the fight simulator (<c>fight-sim kills</c>: ACE's combat code offline on her as last saved).</summary>
 /// <param name="Wcid">The kind.</param>
 /// <param name="Name">Its name.</param>
@@ -261,6 +267,24 @@ public static partial class SpotRanking
     /// <summary>The same score, with the slots in a clear line whose shot is left out because a pack it brings is one she is not judged to survive, or has more mixes than are judged (<c>TODO(maps-burst-mixes)</c>), added to <paramref name="unsafeShots"/>.</summary>
     internal static MapSpot Score(DungeonMap map, SpotHer her, MapCandidate candidate, ICollection<int> unsafeShots) => new Context(map, her, null).Score(candidate, unsafeShots);
 
+    /// <summary>
+    /// A walk through <paramref name="map"/>'s rooms on the way to another dungeon, judged as her walk in is (the ways she can take, a jump her flight clears, a drop that does not kill her, every pack where a way puts her):
+    /// from where a portal put her (<paramref name="fromCell"/>) to the room of the portal she takes on (<paramref name="toCell"/>). The pack where she lands is judged when the map read one there: its arrival's, or an inner portal's
+    /// destination's.
+    /// </summary>
+    /// <param name="map">A map with its ways' packs.</param>
+    /// <param name="her">Her numbers.</param>
+    /// <param name="fromCell">Where she lands.</param>
+    /// <param name="fromPoint">Its point.</param>
+    /// <param name="toCell">The room of the portal she takes on.</param>
+    /// <param name="toPoint">The portal's point.</param>
+    internal static MapCrossing Crossing(DungeonMap map, SpotHer her, uint fromCell, Vector3 fromPoint, uint toCell, Vector3 toPoint)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(her);
+        return new Context(map, her, null).Cross(fromCell, fromPoint, toCell, toPoint);
+    }
+
     /// <summary>The most of each kind she survives at once: the largest count from one to six whose death chance is at or under the bar, 0 when even one is not.</summary>
     /// <param name="kill">Her numbers against the kind.</param>
     /// <param name="bar">The bar.</param>
@@ -443,6 +467,68 @@ public static partial class SpotRanking
             }
 
             return safe;
+        }
+
+        /// <summary>The walk of <see cref="SpotRanking.Crossing"/>.</summary>
+        public MapCrossing Cross(uint fromCell, Vector3 fromPoint, uint toCell, Vector3 toPoint)
+        {
+            // A landing within a metre of a point the map read the pack at: the arrival, or an inner portal's destination.
+            const float Landed = 1f;
+            string? unread = null;
+            IReadOnlyList<int>? wakes = null, reaches = null;
+            if (fromCell == map.Header.Arrival && Vector3.Distance(fromPoint, map.Header.ArrivalPoint) <= Landed)
+            {
+                (wakes, reaches) = (map.ArrivalWakes, map.ArrivalReaches);
+                unread = map.ArrivalWakes is null ? "the map read no pack at its arrival" : null;
+            }
+            else if (map.Inner.FirstOrDefault(p => p.Destination == fromCell && Vector3.Distance(p.DestinationPoint, fromPoint) <= Landed && p.Wakes is not null) is { } inner)
+            {
+                (wakes, reaches) = (inner.Wakes, inner.Reaches);
+            }
+            else
+            {
+                unread = $"the map read no pack where she lands (0x{fromCell:X8} is not its arrival)";
+            }
+
+            if (wakes is { Count: > 0 } && PackOf(wakes, fromCell, reaches) is { Count: > 0 } met && Judge(met.Select(s => _slots[s].Wcid), her) is { } landWhy)
+            {
+                return new MapCrossing(-1f, $"where she lands in 0x{fromCell:X8}: {landWhy}", unread);
+            }
+
+            var start = new[] { (fromCell, fromPoint) };
+            var safe = SpotFacts.Distances(map, start, reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.Reaches));
+            if (safe.ContainsKey(toCell))
+            {
+                return new MapCrossing(SpotFacts.Walked(safe, toCell, toPoint), null, unread);
+            }
+
+            var any = SpotFacts.Distances(map, start, reverse: false);
+            if (!any.ContainsKey(toCell))
+            {
+                return new MapCrossing(-1f, null, $"the map's ways do not join 0x{fromCell:X8} to 0x{toCell:X8}, so the walk between them is not judged");
+            }
+
+            // The shortest walk with every way open: the first way on it she does not take says why, and no way round is safe either.
+            var rooms = new List<uint>();
+            for (uint? at = toCell; at is { } here && rooms.Count <= any.Count; at = any[here].From)
+            {
+                rooms.Add(here);
+            }
+
+            rooms.Reverse();
+            for (var i = 1; i < rooms.Count; i++)
+            {
+                if (map.Ways.Where(w => w.From == rooms[i - 1] && w.To == rooms[i]).ToArray() is { Length: > 0 } ways && !ways.Any(Opens))
+                {
+                    var way = ways[0];
+                    var why = way.NeedMetres is { } need and > 0f && (her.JumpFlightMetres is not { } flight || flight < need) ? string.Create(CultureInfo.InvariantCulture, $"a jump needing {need:0.##} m")
+                        : way.DropMetres is { } fall && FallDamage(fall) > 0 && (her.MaxHealth is not { } health || FallDamage(fall) >= health) ? string.Create(CultureInfo.InvariantCulture, $"a drop of {fall:0.#} m")
+                        : way.Wakes is { Count: > 0 } ? Judge(PackOf(way.Wakes, way.To, way.Reaches).Select(s => _slots[s].Wcid), her) ?? "a pack she is not judged to survive" : "a way she does not take";
+                    return new MapCrossing(-1f, $"the shortest walk meets {why} entering 0x{rooms[i]:X8}, and every way round meets one too", unread);
+                }
+            }
+
+            return new MapCrossing(-1f, "every walk to the portal's room meets a pack she is not judged to survive, a jump her flight does not clear or a drop that kills her", unread);
         }
 
         /// <summary>The rooms of her walk to <paramref name="cell"/>, the arrival's first.</summary>

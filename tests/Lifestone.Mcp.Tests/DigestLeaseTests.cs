@@ -91,10 +91,13 @@ public sealed class DigestLeaseTests : IDisposable
     }
 
     [Fact]
-    public async Task An_item_end_names_its_weenie()
+    public async Task An_item_end_names_its_weenie_and_a_tapers_end_has_no_count()
     {
         Write(Status(Lease.Replace("\"kind\":\"kills\",\"n\":200,\"wcid\":null", "\"kind\":\"item\",\"n\":5,\"wcid\":1234", StringComparison.Ordinal)));
         Assert.Contains(" until=\"item 5 1234\" ", await Digest(), StringComparison.Ordinal);
+
+        Write(Status(Lease.Replace("\"kind\":\"kills\",\"n\":200,\"wcid\":null", "\"kind\":\"tapers\",\"n\":null,\"wcid\":null", StringComparison.Ordinal)));
+        Assert.Contains(" until=tapers ", await Digest(), StringComparison.Ordinal); // tapers takes no n
     }
 
     [Fact]

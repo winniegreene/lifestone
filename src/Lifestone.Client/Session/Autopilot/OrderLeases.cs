@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot.Instructions;
+using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -18,18 +19,21 @@ public enum HuntUntilKind
 
     /// <summary>A held count of one weenie.</summary>
     Item,
+
+    /// <summary>Her Prismatic Tapers run low: she sets off with the full keep and the hunt ends once she holds under <see cref="TaperRuling.TripUnder"/> on its ground.</summary>
+    Tapers,
 }
 
-/// <summary>What ends a hunt: minutes of fight time on its ground from the first kill there, kills there, her level, or a held count of a weenie.</summary>
+/// <summary>What ends a hunt: minutes of fight time on its ground from the first kill there, kills there, her level, a held count of a weenie, or her Prismatic Tapers run low.</summary>
 /// <param name="Kind">Which end.</param>
-/// <param name="N">The minutes, the kills, the level or the count; a whole number from 1.</param>
+/// <param name="N">The minutes, the kills, the level or the count; a whole number from 1; 0 with <see cref="HuntUntilKind.Tapers"/>, which takes none.</param>
 /// <param name="Wcid">The weenie class id with <see cref="HuntUntilKind.Item"/>, else null.</param>
 public sealed record HuntUntil(HuntUntilKind Kind, int N, uint? Wcid = null)
 {
     /// <summary>The chat words of each kind, in the enum's order.</summary>
-    private static readonly string[] KindWords = ["minutes", "kills", "level", "item"];
+    private static readonly string[] KindWords = ["minutes", "kills", "level", "item", "tapers"];
 
-    /// <summary>The chat words (<c>&lt;kind&gt; &lt;n&gt; [wcid]</c>) read back, or null with the refusal by name (<c>until-required: ...</c>, <c>bad-args: ...</c>).</summary>
+    /// <summary>The chat words (<c>&lt;kind&gt; &lt;n&gt; [wcid]</c>, or <c>tapers</c> alone) read back, or null with the refusal by name (<c>until-required: ...</c>, <c>bad-args: ...</c>).</summary>
     /// <param name="words">The words after the ground.</param>
     /// <param name="refusal">The refusal, <c>&lt;token&gt;: &lt;why&gt;</c>, or null.</param>
     public static HuntUntil? Parse(IReadOnlyList<string> words, out string? refusal)
@@ -37,18 +41,24 @@ public sealed record HuntUntil(HuntUntilKind Kind, int N, uint? Wcid = null)
         ArgumentNullException.ThrowIfNull(words);
         if (words.Count == 0)
         {
-            refusal = "until-required: a hunt names its end: minutes <n>, kills <n>, level <n> or item <n> <wcid>";
+            refusal = "until-required: a hunt names its end: minutes <n>, kills <n>, level <n>, item <n> <wcid> or tapers";
             return null;
         }
 
         var at = Array.FindIndex(KindWords, w => string.Equals(w, words[0], StringComparison.OrdinalIgnoreCase));
         if (at < 0)
         {
-            refusal = $"bad-args: '{words[0]}' is no end of a hunt (minutes, kills, level or item)";
+            refusal = $"bad-args: '{words[0]}' is no end of a hunt (minutes, kills, level, item or tapers)";
             return null;
         }
 
         var kind = (HuntUntilKind)at;
+        if (kind == HuntUntilKind.Tapers)
+        {
+            refusal = words.Count == 1 ? null : "bad-args: tapers takes nothing more";
+            return refusal is null ? new HuntUntil(kind, 0) : null;
+        }
+
         var most = kind == HuntUntilKind.Item ? 3 : 2;
         if (words.Count < 2 || words.Count > most)
         {
@@ -77,11 +87,14 @@ public sealed record HuntUntil(HuntUntilKind Kind, int N, uint? Wcid = null)
         return new HuntUntil(kind, n, wcid);
     }
 
-    /// <summary>The chat line's tail: <c>kills 200</c>, <c>item 5 1234</c>.</summary>
-    public string Words => Wcid is { } w ? string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]} {N} {w}") : string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]} {N}");
+    /// <summary>The kind's word: <c>kills</c>, <c>tapers</c>.</summary>
+    public string KindWord => KindWords[(int)Kind];
 
-    /// <summary>The dedupe key's tail: <c>kills|200|</c>, <c>item|5|1234</c>.</summary>
-    public string Key => string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]}|{N}|{Wcid}");
+    /// <summary>The chat line's tail: <c>kills 200</c>, <c>item 5 1234</c>, <c>tapers</c>.</summary>
+    public string Words => Kind == HuntUntilKind.Tapers ? KindWord : Wcid is { } w ? string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]} {N} {w}") : string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]} {N}");
+
+    /// <summary>The dedupe key's tail: <c>kills|200|</c>, <c>item|5|1234</c>, <c>tapers||</c>.</summary>
+    public string Key => Kind == HuntUntilKind.Tapers ? KindWord + "||" : string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]}|{N}|{Wcid}");
 }
 
 /// <summary>Where a hunt lease stands.</summary>
@@ -112,6 +125,9 @@ public sealed record LeaseProgress(int Kills, long FightSeconds, DateTimeOffset?
 public sealed class HuntLease
 {
     private readonly List<string> _warnings = [];
+    // The count read under the taper end on its ground: once read, the end stays met, so a trip home that refills her before the end is made cannot undo it. TODO(m6-hunt-tapers-restart): it is not saved in LeaseProgress, so a
+    // restart after that refill and before the end reads her pack again and the hunt goes on.
+    private int? _tapersLow;
 
     /// <summary>A lease armed at <paramref name="armedUtc"/>, or carried on from <paramref name="saved"/> after a restart.</summary>
     /// <param name="id">The order's id.</param>
@@ -179,6 +195,21 @@ public sealed class HuntLease
 
     /// <summary>True while it steers: armed or on.</summary>
     public bool Steers => Phase != LeasePhase.Ended;
+
+    /// <summary>True once she has fought on its ground: it is on, or the saved progress holds a kill there.</summary>
+    public bool FoughtThere => Phase == LeasePhase.On || FirstKillUtc is not null;
+
+    /// <summary>True once the full kit of Prismatic Tapers was served (<see cref="TapersFilled"/>): the visit bought it, or a trip ended since it was asked.</summary>
+    public bool TapersServed { get; private set; }
+
+    /// <summary>
+    /// True while a <see cref="HuntUntilKind.Tapers"/> hunt wants her to set off with the full keep of Prismatic Tapers: it steers, she has not fought on its ground, and the fill was not served yet (docs/instructions.md section 16,
+    /// "2026-11-28, a hunt until her tapers run low").
+    /// </summary>
+    public bool WantsFullTapers => Steers && Until.Kind == HuntUntilKind.Tapers && !FoughtThere && !TapersServed;
+
+    /// <summary>The fill of Prismatic Tapers is served: from now on her taper line is the ruled one again.</summary>
+    public void TapersFilled() => TapersServed = true;
 
     /// <summary>What the order book saves.</summary>
     public LeaseProgress Progress => new(Kills, (long)Math.Floor(FightSeconds), FirstKillUtc, ArmedUtc, EndAsked);
@@ -261,6 +292,19 @@ public sealed class HuntLease
                 var count = held(wcid);
                 evidence = string.Create(c, $"held {count} of {Until.N} of {wcid}");
                 return count >= Until.N;
+            case HuntUntilKind.Tapers:
+                var tapers = held(FociComponents.PrismaticTaperWcid);
+                if (_tapersLow is null && FoughtThere && tapers < TaperRuling.TripUnder)
+                {
+                    _tapersLow = tapers;
+                }
+
+                evidence = _tapersLow is not { } low
+                    ? string.Create(c, $"held {tapers} Prismatic Tapers (the end: under {TaperRuling.TripUnder} once she has fought there)")
+                    : low == tapers
+                        ? string.Create(c, $"held {tapers} Prismatic Tapers, under {TaperRuling.TripUnder}")
+                        : string.Create(c, $"held {low} Prismatic Tapers on its ground, under {TaperRuling.TripUnder} (now {tapers})");
+                return _tapersLow is not null;
             default:
                 evidence = $"TODO(m7-s6-hunt-until): the end {Until.Kind} has no read";
                 return false;

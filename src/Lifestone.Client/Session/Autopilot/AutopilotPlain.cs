@@ -714,7 +714,7 @@ public static partial class AutopilotPlain
         _ => "a stone for the villa's writs",
     };
 
-    /// <summary>An ordered hunt's end in a player's words: <c>200 kills</c>, <c>30 minutes of hunting</c>, <c>level 12</c>, <c>5 Prismatic Tapers</c>.</summary>
+    /// <summary>An ordered hunt's end in a player's words: <c>200 kills</c>, <c>30 minutes of hunting</c>, <c>level 12</c>, <c>5 Prismatic Tapers</c>, <c>her Prismatic Tapers run low</c>.</summary>
     /// <param name="until">The end.</param>
     /// <param name="item">The item's name with <see cref="HuntUntilKind.Item"/>, read from her pack or the catalogs; null when neither names it.</param>
     public static string HuntUntilWords(HuntUntil until, string? item = null)
@@ -726,6 +726,7 @@ public static partial class AutopilotPlain
             HuntUntilKind.Kills => string.Create(c, $"{until.N:N0} {(until.N == 1 ? "kill" : "kills")}"),
             HuntUntilKind.Minutes => string.Create(c, $"{until.N:N0} {(until.N == 1 ? "minute" : "minutes")} of hunting"),
             HuntUntilKind.Level => string.Create(c, $"level {until.N}"),
+            HuntUntilKind.Tapers => "her Prismatic Tapers run low",
             HuntUntilKind.Item when item is not null => string.Create(c, $"{until.N:N0} {(until.N == 1 ? item : Plural(item))}"),
             _ => string.Create(c, $"she holds {until.N:N0} of what she was sent for"),
         };
@@ -751,6 +752,7 @@ public static partial class AutopilotPlain
                 HuntUntilKind.Kills => $"she made {HuntUntilWords(until)}.",
                 HuntUntilKind.Minutes => string.Create(c, $"she hunted there for {until.N:N0} {(until.N == 1 ? "minute" : "minutes")}."),
                 HuntUntilKind.Level => string.Create(c, $"she reached level {until.N}."),
+                HuntUntilKind.Tapers => "she was down to her last Prismatic Tapers.",
                 _ when item is not null => $"she holds {HuntUntilWords(until, item)}.",
                 _ => "she holds what she was sent for.",
             };

@@ -58,6 +58,7 @@ public sealed class AutopilotPlainHuntTests
             ("done:hunt:g:level", new HuntUntil(HuntUntilKind.Level, 12), null, "she reached level 12."),
             ("done:hunt:g:item", new HuntUntil(HuntUntilKind.Item, 5, 1234), "Prismatic Taper", "she holds 5 Prismatic Tapers."),
             ("done:hunt:g:item", new HuntUntil(HuntUntilKind.Item, 5, 1234), null, "she holds what she was sent for."),
+            ("done:hunt:g:tapers", new HuntUntil(HuntUntilKind.Tapers, 0), null, "she was down to her last Prismatic Tapers."),
             ("cancelled:at-lull", kills, null, "the order was cancelled."),
             ("expired", kills, null, "the order ran out of time."),
             ("cancelled:person-stopped", kills, null, "she was stopped."),
@@ -88,6 +89,10 @@ public sealed class AutopilotPlainHuntTests
         Assert.Equal("1 minute of hunting", AutopilotPlain.HuntUntilWords(new HuntUntil(HuntUntilKind.Minutes, 1)));
         Assert.Equal("45 minutes of hunting", AutopilotPlain.HuntUntilWords(new HuntUntil(HuntUntilKind.Minutes, 45)));
         Assert.Equal("level 30", AutopilotPlain.HuntUntilWords(new HuntUntil(HuntUntilKind.Level, 30)));
+        var tapers = new PlainHunt(Ordered, AutopilotPlain.HuntUntilWords(new HuntUntil(HuntUntilKind.Tapers, 0)), null, false);
+        var way = AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.DenTravel, tapers));
+        Assert.Equal(new PlainNow("Travelling to Tusker Quarters.", "Ordered to hunt there until her Prismatic Tapers run low.", "Ordered to hunt in Tusker Quarters until her Prismatic Tapers run low."), way);
+        AssertPlain(way);
         Assert.Equal("1 Scarab of Lead", AutopilotPlain.HuntUntilWords(new HuntUntil(HuntUntilKind.Item, 1, 1234), "Scarab of Lead"));
         Assert.Equal("3 Scarabs of Lead", AutopilotPlain.HuntUntilWords(new HuntUntil(HuntUntilKind.Item, 3, 1234), "Scarab of Lead"));
         var unnamed = AutopilotPlain.HuntUntilWords(new HuntUntil(HuntUntilKind.Item, 3, 1234));

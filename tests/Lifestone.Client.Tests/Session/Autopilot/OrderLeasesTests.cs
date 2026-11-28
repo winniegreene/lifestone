@@ -2,6 +2,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Autopilot.Steer;
+using Lifestone.Client.Session.Mage;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
@@ -23,6 +24,7 @@ public sealed class OrderLeasesTests
     [InlineData("level 30", HuntUntilKind.Level, 30, null, "level 30", "level|30|")]
     [InlineData("item 5 1234", HuntUntilKind.Item, 5, 1234u, "item 5 1234", "item|5|1234")]
     [InlineData("KILLS 3", HuntUntilKind.Kills, 3, null, "kills 3", "kills|3|")]
+    [InlineData("tapers", HuntUntilKind.Tapers, 0, null, "tapers", "tapers||")]
     public void An_end_parses_from_its_words_and_reads_back(string words, HuntUntilKind kind, int n, uint? wcid, string back, string key)
     {
         var until = HuntUntil.Parse(words.Split(' '), out var refusal);
@@ -32,6 +34,7 @@ public sealed class OrderLeasesTests
         Assert.Equal(new HuntUntil(kind, n, wcid), until);
         Assert.Equal(back, until.Words);
         Assert.Equal(key, until.Key);
+        Assert.Equal(until, HuntUntil.Parse(until.Words.Split(' '), out _)); // the book saves the line's words and reads them back
     }
 
     [Theory]
@@ -45,6 +48,7 @@ public sealed class OrderLeasesTests
     [InlineData("item 3", "bad-args")]
     [InlineData("item 3 0", "bad-args")]
     [InlineData("item 3 1234 9", "bad-args")]
+    [InlineData("tapers 5", "bad-args")]
     public void An_end_that_cannot_be_read_is_refused_by_name(string words, string token)
     {
         var until = HuntUntil.Parse(words.Length == 0 ? [] : words.Split(' '), out var refusal);
@@ -168,6 +172,39 @@ public sealed class OrderLeasesTests
 
         Assert.Equal(met, lease.Met(read, w => w == 1234u ? read : 0, out var said));
         Assert.Equal(evidence, said);
+    }
+
+    [Fact]
+    public void A_tapers_hunt_wants_the_full_kit_until_she_fights_there_and_its_end_once_read_stays_met()
+    {
+        var log = new MemoryLog();
+        var held = 10;
+        var lease = Lease(new HuntUntil(HuntUntilKind.Tapers, 0));
+        int Tapers(uint wcid) => wcid == FociComponents.PrismaticTaperWcid ? held : 0;
+
+        Assert.True(lease.WantsFullTapers);
+        Assert.False(lease.Met(1, Tapers, out var said)); // armed: she has not fought there, so a low count calls the fill, not the end
+        Assert.Equal("held 10 Prismatic Tapers (the end: under 25 once she has fought there)", said);
+        lease.TapersFilled();
+        Assert.False(lease.WantsFullTapers);
+
+        lease.Reached(log);
+        held = 600;
+        Assert.False(lease.Met(1, Tapers, out _));
+        held = 24;
+        Assert.True(lease.Met(1, Tapers, out said));
+        Assert.Equal("held 24 Prismatic Tapers, under 25", said);
+        held = 1500; // a trip home refilled her before the end was made
+        Assert.True(lease.Met(1, Tapers, out said));
+        Assert.Equal("held 24 Prismatic Tapers on its ground, under 25 (now 1500)", said);
+
+        var on = Lease(new HuntUntil(HuntUntilKind.Tapers, 0));
+        on.Reached(log);
+        Assert.False(on.WantsFullTapers); // on its ground: the ruled line, though the fill was never served
+        var restored = Lease(new HuntUntil(HuntUntilKind.Tapers, 0), new LeaseProgress(3, 60, T0, T0, null));
+        Assert.Equal((LeasePhase.Armed, false), (restored.Phase, restored.WantsFullTapers)); // a restart after a kill there: she has fought there, so no second fill
+        held = 10;
+        Assert.True(restored.Met(1, Tapers, out _));
     }
 
     [Fact]

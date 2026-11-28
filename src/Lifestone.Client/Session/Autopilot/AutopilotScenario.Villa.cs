@@ -340,7 +340,7 @@ public sealed partial class AutopilotScenario
             var great = CantripRoom.IsGreatPiece(state, guid, _context.Spells);
 
             // docs/autopilot-rules.md, "Gear and supplies": while she wears a robe the cantrip armour she keeps is saved, in the bot's bank first; what the bank did not take this trip goes into the chests
-            var keptAside = SaleMemory.Shared.KeptAside.Contains(guid) || (robe && ArmourStore.IsCantripArmour(SelfEquipJudge.CandidateOf(state, o), id => _context.Spells.TryGetValue(id, out var spell) ? spell.Name : null));
+            var keptAside = SaleMemory.Shared.KeptAside.Contains(guid) || (robe && ArmourStore.IsCantripArmour(SelfEquipJudge.CandidateOf(state, o), id => _context.Spells.TryGetValue(id, out var spell) ? spell.Name : null, CantripJudge.Of(state)));
             if (heldBack is not null && !worn && (great || keptAside) && _villaStoreHeldNoted.Add(string.Create(CultureInfo.InvariantCulture, $"{guid:X8}|{heldBack}")))
             {
                 _log.Info(LogCategory, quest is not null && !pins.IsPinned(guid) && keeps.ReasonOf(o.Weenie.WeenieClassId) is null

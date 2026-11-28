@@ -4,7 +4,8 @@ using Lifestone.Client.Session.Grounds;
 namespace Lifestone.Client.Session.Autopilot.Instructions.Kinds;
 
 /// <summary>
-/// The hunt row's binder: <c>{"do":"hunt","ground":"&lt;key&gt;","until":"&lt;kind&gt;","n":&lt;n&gt;,"wcid":&lt;wcid&gt;}</c> to <c>hunt &lt;ground&gt; &lt;kind&gt; &lt;n&gt; [wcid]</c>, and its catalog check over the chat line. The live
+/// The hunt row's binder: <c>{"do":"hunt","ground":"&lt;key&gt;","until":"&lt;kind&gt;","n":&lt;n&gt;,"wcid":&lt;wcid&gt;}</c> to <c>hunt &lt;ground&gt; &lt;kind&gt; &lt;n&gt; [wcid]</c> (<c>until:"tapers"</c>, which takes no n, to
+/// <c>hunt &lt;ground&gt; tapers</c>), and its catalog check over the chat line. The live
 /// half is the scenario's take (<see cref="AutopilotScenario.HuntTake"/>); a hunt is no errand, so it never fuses (docs/instructions.md section 3, the hunt row).
 /// </summary>
 internal static class Hunt
@@ -15,25 +16,40 @@ internal static class Hunt
     {
         var ground = InstructionKinds.Text(item, "ground");
         var until = InstructionKinds.Text(item, "until");
-        if (ground is null || until is null || !item.TryGetProperty("n", out var n) || n.ValueKind != JsonValueKind.Number)
+        var hasN = item.TryGetProperty("n", out var n) && n.ValueKind != JsonValueKind.Null;
+        if (ground is null || until is null)
         {
-            return InstructionKinds.Bad("hunt names its ground, its until and its n");
+            return InstructionKinds.Bad("hunt names its ground and its until");
         }
 
-        string[] args = item.TryGetProperty("wcid", out var wcid) && wcid.ValueKind != JsonValueKind.Null
-            ? [ground, until, n.GetRawText(), wcid.GetRawText()]
-            : [ground, until, n.GetRawText()];
+        var tapers = until == "tapers";
+        if (tapers ? hasN : !hasN || n.ValueKind != JsonValueKind.Number)
+        {
+            return InstructionKinds.Bad(tapers ? "until tapers takes no n" : "hunt names its ground, its until and its n");
+        }
+
+        var args = new List<string> { ground, until };
+        if (!tapers)
+        {
+            args.Add(n.GetRawText());
+        }
+
+        if (item.TryGetProperty("wcid", out var wcid) && wcid.ValueKind != JsonValueKind.Null)
+        {
+            args.Add(wcid.GetRawText()); // the line's check refuses a wcid with any end but item
+        }
+
         return LineRefusal(args) ?? InstructionKinds.Line("hunt " + string.Join(' ', args));
     }
 
-    /// <summary>The catalog check over a chat line's arguments (<c>&lt;ground&gt; &lt;kind&gt; &lt;n&gt; [wcid]</c>), in order: <c>until-required</c>, <c>bad-args</c>, <c>unknown</c>, <c>unfightable</c>; or null.</summary>
+    /// <summary>The catalog check over a chat line's arguments (<c>&lt;ground&gt; &lt;kind&gt; &lt;n&gt; [wcid]</c>, or <c>&lt;ground&gt; tapers</c>), in order: <c>until-required</c>, <c>bad-args</c>, <c>unknown</c>, <c>unfightable</c>; or null.</summary>
     /// <param name="args">The words after the command.</param>
     public static InstructionBind? LineRefusal(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
         if (args.Count == 0)
         {
-            return InstructionKinds.Bad("hunt takes <ground> <minutes|kills|level|item> <n> [wcid]");
+            return InstructionKinds.Bad("hunt takes <ground> <minutes|kills|level|item> <n> [wcid], or <ground> tapers");
         }
 
         if (HuntUntil.Parse([.. args.Skip(1)], out var refusal) is null)

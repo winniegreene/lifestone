@@ -50,7 +50,14 @@ public sealed class ClimberChargenDriverTests(DatSetFixture fixture) : IClassFix
         // the intent the headless climber-create sends, field by field: one source of truth
         var intent = MageTemplate.ClimberCreationIntent(climber, Lifestone.Client.Session.Scenarios.HeadlessCharacter.RetailSkillClasses(fixture.Dats), ClimberCreateScenario.PlanFromDats(fixture.Dats, buffBot));
         Assert.Equal(intent.Heritage, built.Heritage);
-        Assert.Equal(intent.Gender, built.Gender);
+        var look = ClimberLooks.Of(climber);
+        Assert.Equal(look?.Gender ?? intent.Gender, built.Gender); // the owner, 2026-11-28: Qwinnie is a woman; her face is her look's (ClimberLooks)
+        if (look is not null)
+        {
+            Assert.Equal(((uint)look.Look.Hair, (uint)look.Look.Eyes, (uint)look.Look.Nose, (uint)look.Look.Mouth, (uint)look.Look.HairColor, (uint)look.Look.EyeColor), (built.Appearance.HairStyle, built.Appearance.Eyes, built.Appearance.Nose, built.Appearance.Mouth, built.Appearance.HairColor, built.Appearance.EyeColor));
+            Assert.Contains(lines, l => l.StartsWith("chargen: her look: ", StringComparison.Ordinal));
+        }
+
         Assert.Equal(intent.StartArea, built.StartArea);
         Assert.Equal((intent.Strength, intent.Endurance, intent.Quickness, intent.Coordination, intent.Focus, intent.Self), (built.Strength, built.Endurance, built.Quickness, built.Coordination, built.Focus, built.Self));
         Assert.Equal(intent.SkillAdvancementClasses, built.SkillAdvancementClasses);

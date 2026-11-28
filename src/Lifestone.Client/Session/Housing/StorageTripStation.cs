@@ -155,7 +155,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                     piece = SelfEquipJudge.CandidateOf(S.State, o);
                 }
 
-                if (ArmourStore.IsCantripArmour(piece, SpellName))
+                if (ArmourStore.IsCantripArmour(piece, SpellName, CantripJudge.Of(S.State)))
                 {
                     Armour.Stored(chest.Guid, piece);
                     Log($"storage: armour: '{o.Name}' 0x{entry.Guid:X8} in the chest 0x{chest.Guid:X8} is cantrip armour: recorded for the wardrobe");
@@ -407,7 +407,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
 
                 _moved++;
                 Memory.Stored(chest.Guid, thing, S.Clock.Now);
-                if (record is not null && ArmourStore.IsCantripArmour(record, SpellName))
+                if (record is not null && ArmourStore.IsCantripArmour(record, SpellName, CantripJudge.Of(S.State)))
                 {
                     Armour.Stored(chest.Guid, record);
                     _armourStored++;

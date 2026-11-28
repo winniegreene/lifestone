@@ -310,6 +310,8 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   - **The cut-over** is when she can cast on herself, at level VII, three quarters of the lines the bot casts on her.
     The lines she cannot cast at VII she casts at VI.
   - **After the cut-over** she buffs herself, keeps 1,500 and stays out until the tapers are nearly gone, under 25.
+  - **A hunt until her tapers run low** (2026-11-28): she leaves town with the full keep and the hunt ends when she
+    holds under 25.
     As the tapers burn, the burden they free fills with loot worth selling.
   - **Later** the two keeps and the trip line become a setting of the player's (`TODO(taper-line-player-setting)`).
   - **Every ground** (2026-11-28): the run plays this line on every ground, the hand dungeons and the generated ones,
@@ -380,6 +382,10 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   owns: her packs, the bank and the villa's chests. Once a full set beats the robe she fetches its pieces, puts the whole
   set on, checks that it is worn, and the robe leaves her (back to its giver). (Amended 2026-11-25: it was "a mage wears
   leather armour, not the robe and not plate", 2026-11-12; plate stays out.)
+- **Cantrip armour means a kept Major** (2026-11-28; session.md section 65). A piece is cantrip armour, saved for a set,
+  only for a cantrip of Major or better that the keep rules keep: one for an attribute, or for a skill she has trained,
+  specialized or will train. No piece is kept for a Minor cantrip. A piece that needs Melee, Missile or Magic Defense to
+  wield or to light its magic is never kept.
 - **A set she will light is a set** (2026-11-25; session.md section 65, "The cantrip set"). A full set may go on while
   some of its pieces are still dark, so long as every dark piece needs only Arcane Lore she can reach by experience
   (her skill's rank cap, read from the experience table). A piece no reachable lore lights does not count. Such a set is

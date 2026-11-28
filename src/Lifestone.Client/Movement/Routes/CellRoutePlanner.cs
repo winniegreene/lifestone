@@ -1672,7 +1672,7 @@ public sealed class CellRoutePlanner
         {
             for (var y = min.Y + (StairSampleMetres * 0.5f); y < max.Y; y += StairSampleMetres)
             {
-                if (InPolygon2D(corners, x, y) && Ground(world, new Vector3(x, y, plane), lower.Id) is { } top && MathF.Abs(top.Point.Z - plane) <= StepUpMetres * 0.5f)
+                if (InPolygon2D(corners, x, y) && Ground(world, new Vector3(x, y, plane), lower.Id, retry: ramp is not null) is { } top && MathF.Abs(top.Point.Z - plane) <= StepUpMetres * 0.5f)
                 {
                     tops.Add(top);
                 }
@@ -1690,8 +1690,14 @@ public sealed class CellRoutePlanner
             : tops.OrderBy(t => MathF.Abs(t.Point.Z - plane));
         foreach (var top in ordered.Take(StairTops))
         {
-            var down = Follow(world, top, below.Concat(above).ToHashSet(), descend: true, (p, c) => below.Contains(c) && FootRestOn(_cells.GetCell(c)!, p + new Vector3(0f, 0f, 0.05f)) is { } f && p.Z <= f + 0.05f);
-            var up = Follow(world, top, below.Concat(above).ToHashSet(), descend: false, (p, c) => above.Contains(c) && p.Z >= plane - 0.05f);
+            // Over a ramp, a foot need not rest on the cell's own floor polygon: in the entrance caves of environment 0x0D0003DF the physics' ramp lies over the floor polygon
+            // of 0x...0101 (0xC5800101: 0.80 m over it at (36.32, 107.98), 0.23 m at (40.82, 107.98) by the doorway into the portal room 0x...0102), so no sample rested on it. There the foot is the first sample in the
+            // cell below that lies the step-up under the hole's plane: the body has gone down through the hole and stands on the walkable ground the physics gives.
+            var stack = below.Concat(above).ToHashSet();
+            var overRamp = ramp is not null;
+            var down = Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && FootRestOn(_cells.GetCell(c)!, p + new Vector3(0f, 0f, 0.05f)) is { } f && p.Z <= f + 0.05f, retry: overRamp)
+                ?? (overRamp ? Follow(world, top, stack, descend: true, (p, c) => below.Contains(c) && p.Z <= plane - StepUpMetres, retry: true) : null);
+            var up = Follow(world, top, stack, descend: false, (p, c) => above.Contains(c) && p.Z >= plane - 0.05f, retry: overRamp);
             if (down is { } foot && up is { } landing && (best is not { } known || foot.Run + landing.Run < known.Length))
             {
                 var chain = foot.Samples.AsEnumerable().Reverse().Concat(landing.Samples.Skip(1)).ToList();
@@ -1709,7 +1715,7 @@ public sealed class CellRoutePlanner
     /// cells <paramref name="stack"/> (null: from each cell into itself or a cell its portals join), to a sample <paramref name="done"/> accepts; with the point a further step on in the same direction (in an accepted
     /// cell, no step back down or up), or the sample itself when there is none. At most <paramref name="maxRun"/> metres.
     /// </summary>
-    private (Vector3 Point, uint Cell, CellFrame Beyond, float Run, List<(Vector3 Point, uint Cell)> Samples)? Follow(PhysicsWorld world, (Vector3 Point, uint Cell) top, HashSet<uint>? stack, bool descend, Func<Vector3, uint, bool> done, float maxRun = StairMaxRunMetres)
+    private (Vector3 Point, uint Cell, CellFrame Beyond, float Run, List<(Vector3 Point, uint Cell)> Samples)? Follow(PhysicsWorld world, (Vector3 Point, uint Cell) top, HashSet<uint>? stack, bool descend, Func<Vector3, uint, bool> done, float maxRun = StairMaxRunMetres, bool retry = false)
     {
         (Vector3, uint, CellFrame, float Run, List<(Vector3 Point, uint Cell)>)? best = null;
         for (var k = 0; k < StairDirections; k++)
@@ -1724,7 +1730,7 @@ public sealed class CellRoutePlanner
                 {
                     var beyondDistance = descend ? ApproachMetres : PushIntoCellMetres;
                     var beyond = new CellFrame(cellId, new AcFrame(at, Quaternion.Identity));
-                    if (Ground(world, at + (step * (beyondDistance / StairSampleMetres)), cellId) is { } next && (descend ? next.Point.Z <= at.Z + 0.05f : next.Point.Z >= at.Z - 0.05f) && done(next.Point, next.Cell))
+                    if (Ground(world, at + (step * (beyondDistance / StairSampleMetres)), cellId, retry) is { } next && (descend ? next.Point.Z <= at.Z + 0.05f : next.Point.Z >= at.Z - 0.05f) && done(next.Point, next.Cell))
                     {
                         beyond = new CellFrame(next.Cell, new AcFrame(next.Point, Quaternion.Identity));
                     }
@@ -1733,7 +1739,7 @@ public sealed class CellRoutePlanner
                     break;
                 }
 
-                if (Ground(world, at + step, cellId) is not { } ahead || !(stack?.Contains(ahead.Cell) ?? Joined(cellId, ahead.Cell))
+                if (Ground(world, at + step, cellId, retry) is not { } ahead || !(stack?.Contains(ahead.Cell) ?? Joined(cellId, ahead.Cell))
                     || (descend ? ahead.Point.Z > at.Z + 0.05f : ahead.Point.Z < at.Z - 0.05f))
                 {
                     break;
@@ -1778,17 +1784,39 @@ public sealed class CellRoutePlanner
     }
 
     /// <summary>The fixed world's walkable ground within the step-up of <paramref name="at"/> (its height as found, the cell a body standing on it is in), or null.</summary>
-    private (Vector3 Point, uint Cell)? Ground(PhysicsWorld world, Vector3 at, uint hint)
+    private (Vector3 Point, uint Cell)? Ground(PhysicsWorld world, Vector3 at, uint hint, bool retry = false)
     {
         var probe = _cells.FindCell(at + new Vector3(0f, 0f, 0.5f), hint)?.Id ?? hint;
-        if (!world.TryFixedGroundZ(new CellFrame(probe, new AcFrame(at, Quaternion.Identity)), StairFoot, out var z, out _))
+        float? found = null;
+        foreach (var lift in retry ? GroundRetryLifts : GroundFirstLift)
+        {
+            if (world.TryFixedGroundZ(new CellFrame(probe, new AcFrame(at + new Vector3(0f, 0f, lift), Quaternion.Identity)), StairFoot, out var z, out _) && (lift == 0f || MathF.Abs(z - at.Z) <= StepUpMetres))
+            {
+                found = z;
+                break;
+            }
+        }
+
+        if (found is not { } ground)
         {
             return null;
         }
 
-        var point = at with { Z = z };
+        var point = at with { Z = ground };
         return _cells.FindCell(point + new Vector3(0f, 0f, 0.5f), probe) is { } stands ? (point, stands.Id) : null;
     }
+
+    /// <summary>
+    /// The heights over <see cref="Ground"/>'s point its probe starts from, in turn, in metres: the first is the probe's own window; a later one counts only ground within the step-up of the point. A probe whose start sphere
+    /// overlaps a hole's lip finds nothing (<see cref="PhysicsWorld.TryFixedGroundZ"/>'s step down starts in contact), so the samples down a ramp through a hole depended on their
+    /// phase: the dungeon-entrance caves of environment 0x0D0003F2 (0xB59D0100 to 0xB59D0104, the Cave of Alabree's layout facing east) were no stair, for from (84.575, 131.885)
+    /// a probe starting at z 55.05 to 55.70 found nothing and one from 55.75 to 56.05 the ramp at 55.479. Not retail: Lifestone's own.
+    /// </summary>
+    /// <remarks>Only the search over a ramp floor (<see cref="RampUnder"/>) retries: over a static stair the retries found climbs a body walks badly (Holtburg's cellar stair 0xA9B40147 to 0x0146, hugging its wall at x 141.1: the world walk's
+    /// place walk from the cellar to Scribe Renald the Younger arrived after 10 recovery moves, where it had walked clean round by the street).</remarks>
+    private static readonly float[] GroundRetryLifts = [0f, StepUpMetres * 0.5f, -StepUpMetres];
+
+    private static readonly float[] GroundFirstLift = [0f];
 
     /// <summary>
     /// The landblock's fixed world for the stair and crossing probes, built once from the dats (no scenery) for the planners of one structure library, as the world never changes and a graph is rebuilt for every cell a run leaves out

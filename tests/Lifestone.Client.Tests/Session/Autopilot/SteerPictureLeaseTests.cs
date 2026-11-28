@@ -97,6 +97,11 @@ public sealed class SteerPictureLeaseTests(ITestOutputHelper output)
         var until = rig.Status().GetProperty("queue").GetProperty("lease").GetProperty("until");
 
         Assert.Equal(("kills", 200, JsonValueKind.Null), (until.GetProperty("kind").GetString(), until.GetProperty("n").GetInt32(), until.GetProperty("wcid").ValueKind));
+
+        var tapers = new Rig(output);
+        tapers.Climb.Logic.Options.Leases.Arm(new HuntLease("g7.3", Quarters, new HuntUntil(HuntUntilKind.Tapers, 0), DateTimeOffset.UnixEpoch));
+        until = tapers.Status().GetProperty("queue").GetProperty("lease").GetProperty("until");
+        Assert.Equal(("tapers", JsonValueKind.Null, JsonValueKind.Null), (until.GetProperty("kind").GetString(), until.GetProperty("n").ValueKind, until.GetProperty("wcid").ValueKind)); // tapers takes no n
     }
 
     [Fact]

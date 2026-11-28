@@ -151,7 +151,7 @@ Every Job kind also carries these refusals: `kill-switch`, `person-stopped`, `gu
 | `get` (job) | `item{wcid}`, `have`, `from?{vendor\|quest\|ground}` | `unknown-item`, `no-source:<wcid> TODO(m7-item-source)`, `pack-full` (`PackView.MainPackFree`, `PackView.cs:22`), plus the chosen source's refusals; a world chest or floor item is `TODO(m7-instr-get-world-object)` | Held ≥ `have` | `ItemSources` picks, in order: a vendor that sells it (then as `buy`), a catalog quest step that yields it (copied with its `Source`), or `hunt-until` on a ground whose carriers are known | Held count ≥ `have` | `ItemSources` index |
 | `buy` (job) | `wcid`, `have`, `vendor?` | `no-vendor:<wcid>` (no `GroundVendor.Sells` or scrivener stock lists it), plus `CheckedBuy.Judge` at the counter: `vendor-closed`, `not-sold`, `stock-short`, `purse-unread`, `purse-short`, `pack-full` (`QuestStation.cs:174-185`) | Held ≥ `have` (the target is made absolute at accept) | Compiled `[go vendor StopCell/StopPoint, buy]` (`HuntingGround.cs:758`), then `VendorCounter.Buy` | Held count rose and coin fell (`QuestStation.cs:1018-1040`) | Vendor resolver. No trip "order wants" (one path) |
 | `equip` (job+policy) | `guid` or `wcid`, `pin?` | `not-held`, `cant-wield:<req>` (`SelfEquipJudge.ActivationUnmet`), `keeps-great-cantrip`, `slot-pinned`. *As built:* section 16, slice S5, items 6 and 8: `keeps-great-cantrip` is a warning, and `cant-wield:<req>` refuses only a requirement read unmet (`SelfEquipJudge.WieldUnmetNamed`); slice S7, item 4: `slot-pinned` refuses a model's order and warns a person's own wear, and `pin=yes` binds `equip 0x<guid> pin` | `EquippedAt(mask)` holds the guid (`S/Contracts/PlayerInventory.cs:183-194`) | Compiled `[wear]`, then `Wardrobe.PutOn` | The worn set after the wield | Pins (section 4) |
-| `hunt` (job) | `ground`, `until{minutes\|kills\|level\|item:{wcid,n}}` (required) | `until-required`, `trial-steers`, and `RungOwner.KillTaskRefusal`'s rules **reused as they stand**: `level`, `unknown`, `portal`, `unfightable`, `gate` (`RungOwner.cs:572-603`). That method has no not-later rule and no `rung.Alternates` read, so A's and C's "TrialRefusal minus not-later" (`:1130-1139`) is not needed. At each way out the run also reads `gate-held`, `approach-held` and `vitae-held`. *As built:* section 16, slice S6, items 5 and 6: facts refuse, risks warn | `until` met (progress kept in the book); level ≥ `until.level` | `HuntLease` in `OrderLeases`, read as `RungAsk.Ordered`, then `RungOwner`'s ordered choice (`KillTask`'s choice shape, `:519-561`, refactored to serve both), then `rung-moved`, then `MoveOnRestart`; at the end, `rung-moved` back | Kills and fight seconds on that ground key, from the first kill (the trial's clock); level PropertyInt 25; held count | `RungAsk.Ordered`, threaded at the three sites |
+| `hunt` (job) | `ground` (a hand profile's key, or a generated ground's `auto-` key: see "Hunting a generated dungeon" below), `until{minutes\|kills\|level\|item:{wcid,n}\|tapers}` (required; `tapers` takes no `n`: she sets off with the full keep of Prismatic Tapers, and the hunt ends once she holds under 25 on its ground; section 16, "2026-11-28, a hunt until her tapers run low") | `until-required`, `trial-steers`, `generated: <key> is a generated ground that may not be hunted yet: <reasons>` (`RungOwner.OrderedHuntRefusal`), and `RungOwner.KillTaskRefusal`'s rules **reused as they stand**: `level`, `unknown`, `portal`, `unfightable`, `gate` (`RungOwner.cs:572-603`). That method has no not-later rule and no `rung.Alternates` read, so A's and C's "TrialRefusal minus not-later" (`:1130-1139`) is not needed. At each way out the run also reads `gate-held`, `approach-held` and `vitae-held`. *As built:* section 16, slice S6, items 5 and 6: facts refuse, risks warn | `until` met (progress kept in the book); level ≥ `until.level` | `HuntLease` in `OrderLeases`, read as `RungAsk.Ordered`, then `RungOwner`'s ordered choice (`KillTask`'s choice shape, `:519-561`, refactored to serve both), then `rung-moved`, then `MoveOnRestart`; at the end, `rung-moved` back | Kills and fight seconds on that ground key, from the first kill (the trial's clock); level PropertyInt 25; held count | `RungAsk.Ordered`, threaded at the three sites |
 | `villa` (job) | `until: step\|owned` | `villa-off` (`Villa.cs:69`), `status-unread` (it waits), and the schedule's own tokens: `too-early`, `owns-house`, `level`, `price-short`, `block-owned`. Storage waits by name (`walk-missing`) for a house whose walk to its portal is not established (1425's `TODO(villa-house-portal-walk)`). *As built:* section 16, slice S8, items 1 to 5 and 11: `villa-off` and `not-level-up` refuse, a model's order at the purchase is refused `not-built`, and the schedule's tokens are named in the detail of a `villa-pace` hold, never refusals; already true for `until:owned` only; the take reads the boundary as it stands, and the hold is read again at every change | `HouseStatus==Owned` | `ScenarioOrderKind.Villa` at a home Known state: `VillaErrand(boundary:true)` when `VillaSchedule.Decide(...).Runs` (`Villa.cs:162-200`), else `held:villa-pace:<token>`, read again at each trip's end (`AutopilotScenario.cs:3164`). No new pace input | Congratulations line, then `HouseStatus==Owned` (`VillaPurchaseStation.cs:151-174`) | Entry with no trip |
 | `retrieve` (job; the owner role's alone, 2026-11-24) | `items`: 1 to 26 hex guids joined by commas (`0x80001234,0x80005678`), none twice; chat `/retrieve <guids>` | `bad-args` (the line), `owner-only` (a model of another role, at submit), `status-unread` (it waits: `held:villa-pace:status-unread`), `no-villa`, `walk-missing`, `not-in-storage` (a guid no chest's last view lists, this session's or an earlier session's), and a piece the buff bot holds: `not-built` with `TODO(m7-retrieve-koji)` | She holds every piece (a resumed item only) | `ScenarioOrderKind.Retrieve` at a home Known state: the storage trip (`VillaStations.Spec(Storage, take:)`) takes the pieces out of the chests whose view lists them, or every chest unseen this session for one no view lists; it stores nothing | Each piece in her packs (`Inventory.Contains`); then each is pinned by the item's id. `done:retrieved:<n>`; a piece left ends the item `failed:not-in-chest`, `failed:no-room` or `failed:take-refused`, the rest still taken and pinned | `StorageOrderRule`, the take list |
 | `discard` (job; the owner role's alone, 2026-11-24) | `items`, as `retrieve`; chat `/discard <guids>` | As `retrieve`, and `koji-holds` (a piece the buff bot holds: his own `drop` order discards it) and `quest-material` (the owner's ruling of 2026-11-23: quest materials stay with her). A piece she carries: section 16, "2026-11-26, carried discards" | She holds every piece and each is on the discard list (a resumed item only) | `ScenarioOrderKind.Discard`, the same storage trip | Each piece in her packs; then each goes on the discard list (section 4, "The discard list"). `done:held-to-discard`; the failures as `retrieve` | The discard list; `ResupplyRun.DropDiscards` |
@@ -352,6 +352,22 @@ queued -> held:<why>* -> waiting -> running --done--> done:<proof> | done:alread
 - Answers come as a summary first, then pages.
 
 **Redaction** keeps the watcher's rules and adds URLs, IPv6 and dotted host names. Hidden names come from a gitignored file.
+
+**Hunting a generated dungeon** (docs/session.md section 217). The dungeon solver (`tools\auto-ground.ps1`) works out a hunting
+ground for a dungeon nobody mapped by hand: the way in, the walk and its proof on the dats, the packs it must not wake, the
+kit's element and Prismatic Taper line, and home by Lifestone Recall. Each one is a folder under
+`cache/auto-ground/<character>/<cache key>/`, keyed `auto-<map key>` (`auto-colossus-foundry-portal-5457`).
+
+- **Loaded only when asked.** The game reads them only when started with `--autopilot-grounds-dir=<the cache key's folder>`
+  (`tools\climb.ps1 -GroundsDir`); it logs how many it read, took and refused. Without it no `auto-` key exists: `catalog`
+  kind `grounds` does not list them and a `hunt` for one is refused `unknown`. The headless host refuses the option.
+- **Taken only with a proof.** A ground whose walk proof does not stand is not in `catalog`'s grounds, and a `hunt` for it is
+  refused with its reasons (`generated: ...`). A hand profile under the same name always wins.
+- **Reached only by an order.** No rung of the ladder names a generated ground (the owner's ruling of 2026-11-27): she hunts
+  one only under a `hunt` order, and goes back to her own rung when it ends, as after any `hunt`.
+- **The kit is mostly the hand ground's.** The solver works out the plan's element and the taper line; the home, vendors
+  and the rest are copied from the ground it was built from (section 217.2, `TODO(auto-ground-kit)`). The run's own taper
+  line (the cut-over's, on by default) replaces the file's.
 
 ## 7. The MCP server
 
@@ -882,6 +898,48 @@ The `sheet` section `armour` (the gear page's slice S3) says what her armour doe
 5. **What wearing a carried piece changes.** `takes_off` is `PathwardenWear.Plan`'s take-off list plus the pinned pieces in the way, which a person's own wear takes off. The swap's registry drops the taken-off pieces' enchantments and adds the piece's spells as equip enchantments, from the stat values the client holds (`GearScore.StatOf`: the buff table and the armour cantrips, with the SpellTable's category and power). A spell on a stat the sheet reads whose value no table holds (a cantrip of `AceCantripStatMods`, which has no value) is listed in `effects_unread` and named once a process, `TODO(gear-page-carried-effects)`, in a Warn line of the desk's log. Its spells count only when `activates.ok` is true: the activation requirements are met and it has mana.
 6. **Unexamined pieces.** An item with no examination writes `examined` false and `al`, `protections`, `protections_base`, `spells` and `spell_ids` as null. A part a covering piece leaves unread writes `now` and `factor` null, and `part_share` is empty. A carried one writes `wearable` `{ok: false, why: "unexamined"}`, `activates` null and `if_worn` null.
 7. **The registry.** `armour` is in `SteerPicture.Sections`, so the timed save, the MCP's `sheet` enum and its catalog list it too. The MCP's help names it. It has no `sec` counter: `eq` and `buffs` cover what it reads.
+
+### 2026-11-28, a hunt until her tapers run low
+
+The owner's ruling of 2026-11-28 ([autopilot-rules.md](autopilot-rules.md), "Tapers"): a hunt may end when she runs low
+on Prismatic Tapers.
+
+1. **The line.** Chat `/hunt <ground> tapers`; the item `{"do":"hunt","ground":"<key>","until":"tapers"}`, with no `n`.
+   `HuntUntilKind.Tapers` is the enum's last value; its `N` is 0, its words `tapers` and its dedupe key `tapers||`. An `n`
+   or a `wcid` with it is `bad-args`, and so is any word after it on the chat line. The row's `n` is no longer required
+   by its declaration; the binder refuses its absence for every other end. `InstructionKinds.Version` is 8. The order
+   claims no keep (`CommandRunner.ClaimsOf`): only `until item` does.
+2. **The full kit.** While the lease wants it (`HuntLease.WantsFullTapers`: it steers, she has not fought on its ground,
+   that is it is armed and the saved progress holds no kill there, and the fill is not served), the scenario sets
+   `BuffBotCover.FillTapers` (`AutopilotScenario.TaperFillSync`, each frame in the world, at the take and at the turn on).
+   The counters then judge the taper line's trip line at its keep (`LogisticsCounters.TripUnderOf`,
+   `FillsTapers`), past `TaperRuling.NeverTripOver`: 1,500 once she buffs herself, 750 with the bot, or the ground's own
+   keep with the ground's line. The line itself is unchanged, so the buff plan's raise and the pack budget read it as
+   before; the budget cuts no keep under that trip line. The fill is served (`HuntLease.TapersFilled`) once she holds the
+   keep, or once a trip of the run ended since the fill was wanted, so a purse that cannot pay the keep calls no second
+   trip. Each set and clear is an Info line, `autopilot order: <id> hunt <ground>: the full kit: ...` and `... the full kit
+   is done (<why>): her Prismatic Taper line is the ruled one again`.
+3. **The end.** `Met` reads her held Prismatic Tapers (`FociComponents.PrismaticTaperWcid`) and is true once she has fought
+   on its ground (`HuntLease.FoughtThere`) and holds under `TaperRuling.TripUnder` (25). The ruled line's trip is the same
+   25, so the end and the trip are read at one count. The end, once read, stays met inside the lease, so a trip home that
+   refills her before the end is made cannot undo it; its evidence then names the low count and the count now. The end's
+   name is `done:hunt:<ground>:tapers`. A take whose saved progress holds a kill there and finds her under 25 ends
+   `already`.
+4. **The take's warning.** `taper-line:ground` when her taper line is the ground's (the cut-over off, or a focus not
+   held): that line's trip may stand over 25, so she would go home before the end can be read.
+5. **The picture and the digest.** `queue.lease.until` is `{kind: "tapers", n: null, wcid: null}`; the digest writes
+   `until=tapers`.
+6. **The HUD.** The end reads "her Prismatic Tapers run low", and its over sentence "she was down to her last Prismatic
+   Tapers." ([session.md](session.md) section 212).
+
+**Not built or not proven.**
+- No live run.
+- The end read and the fill served are not saved in the order book: a restart after the end was read and a trip refilled
+  her, before the end was made, reads her pack again and the hunt goes on (`TODO(m6-hunt-tapers-restart)`); a restart
+  before her first kill there asks the fill again, one trip at most.
+- With the ground's taper line, the end may never be read, since she goes home at its own trip line: the take warns, and
+  the hunt then ends by its life.
+- An order taken in a lull on its own ground turns on at once, so she fights on with what she holds, with no fill.
 
 ### 2026-11-26, carried discards
 

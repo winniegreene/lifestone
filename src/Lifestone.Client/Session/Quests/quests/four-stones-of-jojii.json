@@ -35,7 +35,7 @@
         "item": null
       },
       "source": "the pinned world SQL v0.9.296 (cache/m6/4/world.sqlite, read offline; cache/m6/8/facts-fetch2.md section 3): SELECT obj_Cell_Id, origin_X, origin_Y, origin_Z, angles_W, angles_Z FROM landblock_instance WHERE guid = 0x7D856000: weenie 4965, cell 0xD8560100, (36.1507, 164.084, 24.805); the point is the hop's front side of it (PortalHopLeg.FrontOf), walked in the dat tests (FetchQuestWalkDatTests): the go stops short of the portal so the touch is the use step's",
-      "todo": "TODO(m6-fetch-tower-stairs): the Hive portal stands in the building cell 0xD8560100, reached on foot from the street door by 0xD8560104, the stair 0xD8560103 (12 floor polygons), the floorless shaft 0xD8560102 and 0xD8560101: the room graph has no walkable portal through the shaft, so a go step plans nothing (no-doorway-lane-reaches-the-goal); a go step has no authored way (the hop's walk_in does)"
+      "todo": null
     },
     {
       "kind": "use",
@@ -432,7 +432,6 @@
     "ladder: the band 10 to 17 is the owner's D118 (cache/m6/8/brief-b2a.md); she must have it done before level 21",
     "the order of the walk: Compassion above the arrival first, then down Humility and Discipline to the chest cell beside the second Surface portal (section 3)",
     "not on the ladder (ladder removed; D118, cache/m6/8/brief-b2a.md: a quest that cannot walk does not go on it); the file stays for the offline checks",
-    "TODO(m6-fetch-hive-drop): the Hive's levels are one-way drops the room graph refuses: from the arrival only Compassion and the arrival's own Surface portal plan; Humility, Discipline and the chest with the bottom Surface portal are each a component of their own (indoor-start-unreachable, TownNetworkWalkDatTests.Fetch)",
-    "TODO(m6-fetch-tower-stairs): the Hive portal stands in the building cell 0xD8560100, reached on foot from the street door by 0xD8560104, the stair 0xD8560103 (12 floor polygons), the floorless shaft 0xD8560102 and 0xD8560101: the room graph has no walkable portal through the shaft, so a go step plans nothing (no-doorway-lane-reaches-the-goal); a go step has no authored way (the hop's walk_in does)"
+    "TODO(m6-fetch-hive-drop): the Hive's levels are one-way drops the room graph refuses: from the arrival only Compassion and the arrival's own Surface portal plan; Humility, Discipline and the chest with the bottom Surface portal are each a component of their own (indoor-start-unreachable, TownNetworkWalkDatTests.Fetch)"
   ]
 }

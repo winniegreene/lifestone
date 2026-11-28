@@ -18,7 +18,7 @@ public sealed partial class ResupplyStationTests
 {
     private const uint MinorFocusSpell = 2581, MinorWillpowerSpell = 2584, MinorEnduranceSpell = 2580, MinorStrengthSpell = 2583, MinorQuicknessSpell = 2582;
 
-    /// <summary>The suit: each piece's EquipMask and ClothingPriority (ACE's), and one Minor cantrip each (the cantrip extract's ids).</summary>
+    /// <summary>The suit: each piece's EquipMask and ClothingPriority (ACE's), and one cantrip each, named Major (a kept piece needs a Major or better, the owner's ruling of 2026-11-28; the ids are the cantrip extract's Minor rows).</summary>
     private static List<uint> OwnSuit(FloorHome f)
     {
         var suit = new (string Name, uint Valid, uint Coverage, uint Spell)[]
@@ -44,7 +44,7 @@ public sealed partial class ResupplyStationTests
     }
 
     /// <summary>The spell table's rows the suit's cantrips are named by (the world database's names for the extract's ids).</summary>
-    private static Dictionary<uint, SpellInfo> SuitSpells() => new[] { (MinorFocusSpell, "Minor Focus"), (MinorWillpowerSpell, "Minor Willpower"), (MinorEnduranceSpell, "Minor Endurance"), (MinorStrengthSpell, "Minor Strength"), (MinorQuicknessSpell, "Minor Quickness") }
+    private static Dictionary<uint, SpellInfo> SuitSpells() => new[] { (MinorFocusSpell, "Major Focus"), (MinorWillpowerSpell, "Major Willpower"), (MinorEnduranceSpell, "Major Endurance"), (MinorStrengthSpell, "Major Strength"), (MinorQuicknessSpell, "Major Quickness") }
         .ToDictionary(s => s.Item1, s => WorldActionRig.Spell(s.Item1, SpellType.Enchantment) with { Name = s.Item2 });
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed partial class ResupplyStationTests
 
         var all = string.Join("\n", f.Home.Lines.Where(l => l.Contains("armour set", StringComparison.Ordinal) || l.Contains("Helm", StringComparison.Ordinal) || l.Contains("Boots", StringComparison.Ordinal)));
         Assert.True(run.ArmourSet == "worn", all);
-        Assert.True(f.Home.Logged("kept for a whole set: 'Pathwarden Robe' comes off only for a full set of cantrip armour"), all); // the single-piece judge never takes it off alone
+        Assert.True(f.Home.Logged("but it would leave her body unarmoured where it covers"), all); // the single-piece judge never takes it off alone: a Major piece's great-cantrips branch holds it
         Assert.True(f.Home.Logged("armour set: wear: "), all);
         Assert.True(f.Home.Logged("armour set: swap done: check after: every one of the 5 pieces is worn and no part of the body is bare"), all);
         Assert.All(suit, g => Assert.Equal(InventoryPlaceKind.Equipped, f.Inventory.Find(g).Kind));
