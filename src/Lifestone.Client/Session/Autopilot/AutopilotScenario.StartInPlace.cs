@@ -1,6 +1,7 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -45,6 +46,7 @@ public sealed partial class AutopilotScenario
                 }
 
                 _startInPlaceTaken = verdict.Ground!.Key;
+                _options.Leases.Current?.TookInPlace(); // the next run, on this ground, holds the session's top-up (TopUpHeldInPlace)
                 _ladderCycle = -1; // the next frame's cycle check reads the lease's steer and moves the run to its ground
                 _log.Info(LogCategory, $"autopilot start in place: check after: the lease of {waiting!.Id} is armed on {verdict.Ground.Key}; no recall home, the cycle's check moves the run there");
                 Notice($"Autopilot: it stands in {verdict.Ground.Name}, where it was told to hunt: it stays and hunts here.");
@@ -55,5 +57,19 @@ public sealed partial class AutopilotScenario
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// True when the session's top-up makes no trip because this run began on the ground of a hunt order taken where she stands (<see cref="StartInPlaceRule.HoldsTopUp"/>). Said once: the fight begins where she stands.
+    /// </summary>
+    private bool TopUpHeldInPlace(string what)
+    {
+        if (_session?.State.Self.Position is not { } at || StartInPlaceRule.HoldsTopUp(_options.Leases.Current, _ground, at.CellId) is not { } why)
+        {
+            return false;
+        }
+
+        _log.Info(LogCategory, $"autopilot start in place: the run starts on {_ground.Key}: {why}: the fight begins where she stands; the session's top-up ({what}) makes no trip to {_ground.Home.Town}: every line is over its trip line, and the counters call the trip there ({SupplyTopUp.Tag})");
+        return true;
     }
 }

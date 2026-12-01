@@ -217,6 +217,12 @@ public sealed class HuntLease
     /// <summary>The fill of Prismatic Tapers is served: from now on her taper line is the ruled one again.</summary>
     public void TapersFilled() => TapersServed = true;
 
+    /// <summary>True when the order was taken on its own ground, where she stood (<see cref="StartInPlaceRule"/>). It is not saved: a restart on the ground takes the order there again.</summary>
+    public bool TakenInPlace { get; private set; }
+
+    /// <summary>The order was taken where she stands, on its ground.</summary>
+    public void TookInPlace() => TakenInPlace = true;
+
     /// <summary>What the order book saves.</summary>
     public LeaseProgress Progress => new(Kills, (long)Math.Floor(FightSeconds), FirstKillUtc, ArmedUtc, EndAsked);
 

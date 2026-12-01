@@ -90,6 +90,11 @@ public sealed partial class AutopilotScenario
         }
 
         var what = string.Join(',', reading.Short.Select(s => string.Create(CultureInfo.InvariantCulture, $"{s.Line.Name} {s.Held}<{s.Target}")));
+        if (TopUpHeldInPlace(what))
+        {
+            return null;
+        }
+
         if (audit.Attacker is not null)
         {
             _log.Info(LogCategory, StartupAudit.Line("supplies", $"the session's top-up is due ({what})", "deferred: a hostile is on it: the fight fights back first (D88); the counters call the trip at the trip line as before (" + SupplyTopUp.Tag + ")"));

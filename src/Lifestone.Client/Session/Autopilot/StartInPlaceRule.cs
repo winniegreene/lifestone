@@ -34,6 +34,21 @@ public static class StartInPlaceRule
     /// </summary>
     public const double OrderWaitSeconds = 20;
 
+    /// <summary>
+    /// Why the session's top-up makes no trip home (docs/session.md section 191.3), or null when it makes one as before. It holds on the run a hunt order taken in place started: the lease steers, was taken where she
+    /// stood, names the run's ground, and she still stands in that ground's landblocks. The top-up is asked only with every line over its trip line, so the counters call the next trip.
+    /// </summary>
+    /// <param name="lease">The hunt lease, or null.</param>
+    /// <param name="runGround">The ground the run was built on.</param>
+    /// <param name="cell">The cell she stands in.</param>
+    public static string? HoldsTopUp(HuntLease? lease, HuntingGround runGround, uint cell)
+    {
+        ArgumentNullException.ThrowIfNull(runGround);
+        return lease is { Steers: true, TakenInPlace: true } && string.Equals(lease.Ground, runGround.Key, StringComparison.Ordinal) && runGround.InLandblocks(cell)
+            ? string.Create(CultureInfo.InvariantCulture, $"the hunt order {lease.Id} was taken on {runGround.Key} where she stood, and she stands in its landblock 0x{cell >> 16:X4}")
+            : null;
+    }
+
     /// <summary>The verdict for a body on neither the run's ground nor at home.</summary>
     /// <param name="cell">The cell she stands in.</param>
     /// <param name="runGround">The key of the ground the run was built on.</param>
