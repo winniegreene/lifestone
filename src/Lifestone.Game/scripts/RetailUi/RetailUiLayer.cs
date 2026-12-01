@@ -313,7 +313,7 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
             LoginAccount = host?.Session is not null ? LoginAccountOf(host) : null,
         };
         uiServices.MouseTurningText = uiServices.ExeText is { } exeText ? new Lifestone.Client.RetailUi.Options.ExeMouseTurningText(exeText) : null; // the Config tab's lines, from the same read
-        var scale = UiScalePolicy.Choose(Math.Max(1, windowSize.X), Math.Max(1, windowSize.Y), options.ScaleOverride);
+        var scale = UiScalePolicy.Choose(Math.Max(1, windowSize.X), Math.Max(1, windowSize.Y), options.ScaleOverride, DisplayServer.ScreenGetScale());
         layer._uiServices = uiServices;
         layer.Manager = new UiElementManager(uiServices, scale);
         // Retail's bindings with Lifestone's F7 and Scroll Lock keys added here, at start-up: LifestoneHotkeys.Attach adds them when they are missing, and that rebuilds the whole table (1 ms),
@@ -794,11 +794,11 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
             return;
         }
 
-        var scale = UiScalePolicy.Choose(window.X, window.Y, _options.ScaleOverride);
+        var scale = UiScalePolicy.Choose(window.X, window.Y, _options.ScaleOverride, DisplayServer.ScreenGetScale());
         Manager.SetScale(scale);
         Tiles.SetScale(scale.Scale);
         Viewports.SetScale(scale.Scale);
-        Log.Info("retailui", "window resized", ("scale", scale.ToString()));
+        Log.Info("retailui", "window resized", ("scale", scale.ToString()), ("screen_scale", DisplayServer.ScreenGetScale()));
     }
 
     private void CopyTiles()

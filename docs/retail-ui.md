@@ -208,7 +208,10 @@ until the screens land (no screen logic fills or ghosts anything yet).
 - **Scale** (`UiScalePolicy.Choose`): the largest integer `s` with at least 800×600 UI pixels left,
   `s = max(1, min(W / 800, H / 600))`, drawn nearest-neighbour by the host; an explicit override (the host's
   `--ui-scale`) is honoured as given, and `--ui-scale=1` restores retail's pixel-for-pixel UI. A window below 800×600
-  gets scale 1 with a placeholder warning.
+  gets scale 1 with a placeholder warning. A screen that reports its own scale of 2 or more (Godot's
+  `DisplayServer.ScreenGetScale`: a Retina Mac's 2; Windows reports none) caps `s` at it (m6-plan.md D147), so the UI
+  is the size the system draws every other window at: a full-screen 2940×1846 Retina window gets 2 (1470×923 UI
+  pixels) where the 800×600 rule alone gives 3 (980×615).
 - **Forced display** (`ForceDisplayResolution`, `Device::ForceDisplayResolution`): retail switched the screen to
   800×600 for the login screens. Lifestone keeps the window and centres an 800×600 display in it (`DisplayOrigin`), so
   those screens stay pixel-exact at any window size.
@@ -959,7 +962,7 @@ no UI logic. Retail layouts, fonts, strings, cursors and art only, with no Godot
 on `WorldVisibility` under the owner `retail-ui` and shows a black backdrop) and `RegisterViewportSource(id, IUiViewportSource)`.
 `SetSelectionProjector(ISelectionProjector?)` is built (G5 W7, G4 slice g0, docs/avatars.md §18): play mode gives the layer the world's picking, and `SelectionProjector` reads it back; rectangles are in `LogicalSize` pixels.
 
-**Scale.** `UiScalePolicy.Choose` on the layer's viewport size, or `--ui-scale`; a resize picks it again
+**Scale.** `UiScalePolicy.Choose` on the layer's viewport size and the screen's own scale, or `--ui-scale`; a resize picks it again
 (`UiElementManager.SetScale`, then the tiles, the viewport host and the cursor). 1920x1080 gives 1 (the 800x600 login screens
 centred on black), 2560x1440 gives 2.
 

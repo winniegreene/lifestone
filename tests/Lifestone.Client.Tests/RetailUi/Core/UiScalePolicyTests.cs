@@ -3,7 +3,7 @@ using Lifestone.Client.Tests.RetailUi.TestSupport;
 
 namespace Lifestone.Client.Tests.RetailUi.Core;
 
-/// <summary>The integer UI scale (D37; m2-log-in.md §5.4): the largest scale leaving at least 800×600 UI pixels.</summary>
+/// <summary>The integer UI scale (D37; m2-log-in.md §5.4; m6-plan.md D147): the largest scale leaving at least 800×600 UI pixels, capped by the screen's own scale.</summary>
 public sealed class UiScalePolicyTests
 {
     [Theory]
@@ -20,6 +20,25 @@ public sealed class UiScalePolicyTests
         Assert.Equal(logicalWidth, chosen.LogicalWidth);
         Assert.Equal(logicalHeight, chosen.LogicalHeight);
         Assert.False(chosen.BelowMinimum);
+    }
+
+    /// <summary>
+    /// D147: a screen that reports its own scale caps the rule's. The Retina Mac's full-screen 2940x1846 window (live, the owner's photo of 2026-12-01: "scale 3 (window 2940x1846, ui
+    /// 980x615)") gets 2; a scale under 2 (none, or a fractional one) changes nothing; a cap the 800x600 rule already meets changes nothing; a window too small for the cap keeps the rule's.
+    /// </summary>
+    [Theory]
+    [InlineData(2940, 1846, 2.0, 2, 1470, 923)]
+    [InlineData(2940, 1846, 1.0, 3, 980, 615)]
+    [InlineData(2940, 1846, 1.5, 3, 980, 615)]
+    [InlineData(3840, 2160, 3.0, 3, 1280, 720)]
+    [InlineData(1920, 1080, 2.0, 1, 1920, 1080)]
+    [InlineData(5120, 2880, 2.0, 2, 2560, 1440)]
+    public void A_screen_that_reports_its_own_scale_caps_the_rule(int width, int height, double screen, int scale, int logicalWidth, int logicalHeight)
+    {
+        var chosen = UiScalePolicy.Choose(width, height, screenScale: screen);
+
+        Assert.Equal((scale, logicalWidth, logicalHeight), (chosen.Scale, chosen.LogicalWidth, chosen.LogicalHeight));
+        Assert.Equal(4, UiScalePolicy.Choose(width, height, 4, screen).Scale); // --ui-scale still wins
     }
 
     [Fact]

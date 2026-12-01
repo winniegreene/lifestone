@@ -26,13 +26,17 @@ public readonly record struct UiScale(int Scale, int WindowWidth, int WindowHeig
 }
 
 /// <summary>
-/// Lifestone's UI scale rule (m2-log-in.md §5.4, decision D37): the largest integer scale that still leaves at least
-/// 800×600 UI pixels, drawn nearest-neighbour. Retail drew the UI pixel for pixel (scale 1), which <c>--ui-scale=1</c>
-/// restores; any other override is honoured as given.
+/// Lifestone's UI scale rule (m2-log-in.md §5.4, decision D37, amended by m6-plan.md D147): the largest integer scale that
+/// still leaves at least 800×600 UI pixels, drawn nearest-neighbour, and no more than the screen's own scale where the
+/// system reports one. Retail drew the UI pixel for pixel (scale 1), which <c>--ui-scale=1</c> restores; any other
+/// override is honoured as given.
 /// </summary>
 /// <remarks>
 /// 800×600, 1280×720 and 1920×1080 give 1; 1600×1200 and 2560×1440 give 2 (1280×720 UI pixels); 3840×2160 gives 3. A
-/// window below 800×600 gets scale 1 and <see cref="UiScale.BelowMinimum"/>.
+/// window below 800×600 gets scale 1 and <see cref="UiScale.BelowMinimum"/>. A HiDPI screen (Godot's
+/// <c>DisplayServer.ScreenGetScale</c>: 2 on a Retina Mac; 1 on Windows, where Godot does not report one) caps it: a
+/// full-screen 2940×1846 Retina window gives 2 (1470×923 UI pixels, the size the system draws every other window at),
+/// where the 800×600 rule alone gives 3 (980×615).
 /// </remarks>
 public static class UiScalePolicy
 {
@@ -46,7 +50,8 @@ public static class UiScalePolicy
     /// <param name="windowWidth">The window's width in pixels (1 or more).</param>
     /// <param name="windowHeight">The window's height in pixels (1 or more).</param>
     /// <param name="overrideScale">The <c>--ui-scale</c> value, or null for the rule.</param>
-    public static UiScale Choose(int windowWidth, int windowHeight, int? overrideScale = null)
+    /// <param name="screenScale">The screen's own scale, window pixels per system point (1 where the system reports none).</param>
+    public static UiScale Choose(int windowWidth, int windowHeight, int? overrideScale = null, double screenScale = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(windowWidth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(windowHeight);
@@ -57,6 +62,11 @@ public static class UiScalePolicy
         }
 
         var scale = Math.Max(1, Math.Min(windowWidth / MinimumWidth, windowHeight / MinimumHeight));
+        if (screenScale >= 2)
+        {
+            scale = Math.Min(scale, (int)Math.Floor(screenScale));
+        }
+
         return new UiScale(scale, windowWidth, windowHeight);
     }
 }
