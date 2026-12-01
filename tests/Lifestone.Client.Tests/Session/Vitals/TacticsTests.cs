@@ -21,7 +21,7 @@ public sealed class TacticsTests
     /// <summary>Drain Health Other I (1237) as the world database has it: proportion 0.25, loss -1 (she gets twice the take), cap 60.</summary>
     private static readonly TransferRow DrainOne = new(1237, 2, 2, 0.25f, -1f, 60);
 
-    private static double DrainChance => GearCasts.Chance(Life, DrainOnePower) * DrainPicker.PassChance(Life, WispMagicDefence);
+    private static double DrainChance => GearCasts.Chance(Life, DrainOnePower) * ResistRoll.LandChance(Life, WispMagicDefence);
 
     private static HealCandidate DrainOn(uint targetHealth, uint missing, double seconds)
     {

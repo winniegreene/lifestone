@@ -42,6 +42,12 @@ internal static class Program
                                                          the proof: the sheet written, her built from it and written again (identical text), and the pack fought by both hers from one seed (identical report)
           grow     --build FILE [--build-level N] [--her NAME]
                                                          a build (its six starting attributes) grown to a level by the climber's own rules on the base character, stat by stat beside the base as saved
+          rate-check --run-dir DIR [--ace-kinds N] [--noise-kinds N] [--kinds A,B] [--no-grounds] [--grounds-parts] [--rank-level N] [--maps DIR] [--threads N] [--live-run DIR --live-sheet FILE] [--report FILE]
+                                                         the client's closed-form rating beside ACE's functions, a dungeon-fit run's kills, packs and fit, and a live run's log (docs/rating.md, "Accuracy"); writes one report
+          trivial-history [--climb-logs FILE,FILE] [--sheets DIR,FILE] [--report FILE]
+                                                         every walk's fight of the climbs' logs, what it cost her and what the trivial judge says of it on the sheet nearest her level, and the table of cutoffs (docs/rating.md, "The trivial cutoff's history")
+          climb-check [--climb-logs FILE,FILE] [--sheets DIR,FILE] [--report FILE]
+                                                         L4: the climbs' hunting-ground kills by kind and ground beside the rating and the simulator's kills.json on the sheet nearest her level (docs/rating.md, "Accuracy")
 
           --build FILE        every command: fight as the build of FILE grown to --build-level (default: the base's level) on the base character, in memory (docs/dungeon-fit.md, "A build at any level")
           --build-buffs self|base
@@ -140,6 +146,9 @@ internal static class Program
             "packs" => Packs.Run(options),
             "sheet" => Sheet.Run(options),
             "grow" => Build.Run(options),
+            "rate-check" => RateCheck.Run(options),
+            "trivial-history" => RateCheckClimb.History(options),
+            "climb-check" => RateCheckClimb.Climb(options),
             _ => throw new ArgumentException($"unknown command '{options.Command}'\n{Usage}"),
         };
     }
@@ -168,6 +177,9 @@ internal sealed record Options
 
     /// <summary>bestiary: compare the written tables with the tracked ones.</summary>
     public bool Check { get; init; }
+
+    /// <summary>bestiary: build every creature of the arms table this many times with ACE and compare what each holds with the table's chances (<see cref="BestiaryWorld.ArmsCheck"/>).</summary>
+    public int? ArmsCheck { get; init; }
 
     /// <summary>bestiary: list the columns and write nothing.</summary>
     public bool Columns { get; init; }
@@ -247,6 +259,48 @@ internal sealed record Options
     /// <summary>matchup: a mixed pack, "WCID x N" entries separated by commas (<see cref="Commands.ParsePack"/>).</summary>
     public string? Pack { get; init; }
 
+    /// <summary>rate-check: the dungeon-fit run's folder whose sheet, kills, packs and fit the rating is set beside.</summary>
+    public string? RunDir { get; init; }
+
+    /// <summary>rate-check: the report to write (default: cache/rating/check-UTC.md of the main checkout).</summary>
+    public string? Report { get; init; }
+
+    /// <summary>rate-check: how many kinds are sampled through ACE (null: <see cref="RateCheck.DefaultAceKinds"/>).</summary>
+    public int? AceKinds { get; init; }
+
+    /// <summary>rate-check: how many of those are sampled again from the next seed (null: <see cref="RateCheck.DefaultNoiseKinds"/>).</summary>
+    public int? NoiseKinds { get; init; }
+
+    /// <summary>rate-check: weenie classes to sample through ACE beside the spread ones.</summary>
+    public IReadOnlyList<uint>? Kinds { get; init; }
+
+    /// <summary>rate-check: leave the grounds (L3) out.</summary>
+    public bool NoGrounds { get; init; }
+
+    /// <summary>rate-check: rank the grounds again with one of the simulator's numbers at a time in the rating's place, and write every dungeon's two sides beside the report.</summary>
+    public bool GroundsParts { get; init; }
+
+    /// <summary>rate-check: the level folder of the run to set the grounds beside (null: its newest).</summary>
+    public int? RankLevel { get; init; }
+
+    /// <summary>rate-check: the dungeon maps' folder (null: the one the run's manifest names).</summary>
+    public string? Maps { get; init; }
+
+    /// <summary>rate-check: the threads the grounds are ranked on.</summary>
+    public int? Threads { get; init; }
+
+    /// <summary>rate-check: a live run's folder (its game-logs\lifestone.log), for L5.</summary>
+    public string? LiveRun { get; init; }
+
+    /// <summary>rate-check: the sheet file of the character of <see cref="LiveRun"/>.</summary>
+    public string? LiveSheet { get; init; }
+
+    /// <summary>trivial-history, climb-check: the climbs' game logs, separated by commas; a * in a folder or file name is allowed (null: the sprint runs' and Dora's under the main checkout's cache).</summary>
+    public string? ClimbLogs { get; init; }
+
+    /// <summary>trivial-history, climb-check: sheet files, or folders searched for sheet.json and *.sheet.json, separated by commas (null: the dungeon-fit runs' and cache/rating's).</summary>
+    public string? Sheets { get; init; }
+
     public static Options Parse(string[] args)
     {
         var o = new Options { Command = args[0] };
@@ -271,6 +325,7 @@ internal sealed record Options
                 "--explain" => o with { Explain = true },
                 "--check" => o with { Check = true },
                 "--columns" => o with { Columns = true },
+                "--arms-check" => o with { ArmsCheck = Int() },
                 "--weenie" => o with { Weenie = Next() },
                 "--with" => o with { With = Next() },
                 "--wield" => o with { Wield = Next() },
@@ -290,6 +345,20 @@ internal sealed record Options
                 "--at-once" => o with { AtOnce = Int() },
                 "--healed-fights" => o with { HealedFights = Int() },
                 "--pack" => o with { Pack = Next() },
+                "--run-dir" => o with { RunDir = Path.GetFullPath(Next()) },
+                "--report" => o with { Report = Path.GetFullPath(Next()) },
+                "--ace-kinds" => o with { AceKinds = Int() },
+                "--noise-kinds" => o with { NoiseKinds = Int() },
+                "--kinds" => o with { Kinds = [.. Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(k => uint.Parse(k, CultureInfo.InvariantCulture))] },
+                "--no-grounds" => o with { NoGrounds = true },
+                "--grounds-parts" => o with { GroundsParts = true },
+                "--rank-level" => o with { RankLevel = Int() },
+                "--maps" => o with { Maps = Path.GetFullPath(Next()) },
+                "--threads" => o with { Threads = Int() },
+                "--live-run" => o with { LiveRun = Path.GetFullPath(Next()) },
+                "--live-sheet" => o with { LiveSheet = Path.GetFullPath(Next()) },
+                "--climb-logs" => o with { ClimbLogs = Next() },
+                "--sheets" => o with { Sheets = Next() },
                 "--trace" => o with { Trace = true },
                 "--wcid-list" => o with { WcidList = Path.GetFullPath(Next()) },
                 "--kills-file" => o with { KillsFile = Path.GetFullPath(Next()) },

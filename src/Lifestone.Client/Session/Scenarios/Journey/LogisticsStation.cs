@@ -318,6 +318,8 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
         {
             if (Context.Facts.BuffBotOn?.Invoke() != true)
             {
+                foreach (var h in BankOnlyStop()) { yield return h; }
+
                 yield break;
             }
 
@@ -366,6 +368,31 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
 
                 yield break;
             }
+        }
+
+        /// <summary>
+        /// Past the self-buff cut-over: when the bot's bank serves the run (<see cref="JourneyFacts.BuffBotBankOn"/>) and the armour set she plans waits on a piece in his bank, the trip stops at him for the bank alone
+        /// (<see cref="BuffBotStation"/> bank-only: no word, no credit), so the piece comes back and the set's swap after the bank runs. Check after: the station's verdict and the pieces still away.
+        /// </summary>
+        private IEnumerable<ActionHandle?> BankOnlyStop()
+        {
+            var away = ArmourSetMemory.For(S.State).Plan.At(ArmourPlace.Koji).ToList();
+            if (Context.Facts.BuffBotBankOn?.Invoke() != true || away.Count == 0)
+            {
+                yield break;
+            }
+
+            Log(string.Create(CultureInfo.InvariantCulture, $"logistics: the buff bot's bank before the way back: she buffs herself, but the armour set waits on {away.Count} piece(s) he holds ({string.Join(", ", away)}): a stop for the bank alone"));
+            var stop = new BuffBotStation(buyBack: false, bankOnly: true).Start(Context);
+            var status = stop.Step(S, S.Clock.Now);
+            while (status == ScenarioStatus.Running)
+            {
+                yield return null;
+                status = stop.Step(S, S.Clock.Now);
+            }
+
+            var still = ArmourSetMemory.For(S.State).Plan.At(ArmourPlace.Koji).Count();
+            Log(string.Create(CultureInfo.InvariantCulture, $"logistics: the bank-only stop ended {status}: {stop.VerdictFields()}; the set's pieces still with the bot: {still}"));
         }
 
         /// <summary>

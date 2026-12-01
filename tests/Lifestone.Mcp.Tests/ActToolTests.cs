@@ -59,7 +59,7 @@ public sealed partial class ActToolTests : IDisposable
     [Fact]
     public async Task Each_role_lists_only_its_own_tools_and_an_observer_calling_instruct_meets_an_unknown_tool()
     {
-        string[] read = ["digest", "status", "sheet", "events", "log", "catalog", "stats", "career", "storage", "queue", "wait", "help"];
+        string[] read = ["digest", "status", "sheet", "events", "log", "catalog", "stats", "career", "storage", "rate", "simulate", "queue", "wait", "help"];
         string[] act = ["instruct", "queue_edit", "policy"];
         string[] owners = ["exit", "storage_order", "doll_render"]; // the owner's way out (the owner's ruling of 2026-11-22), discards and the doll's picture: listed for the owner alone
         foreach (var role in new[] { McpRole.Observer, McpRole.Director, McpRole.Owner })

@@ -38,6 +38,13 @@ public sealed class CastCycleMeterTests
         Assert.True(m.TryMean(Bolt, out var mean, out var count));
         Assert.Equal(4, count);
         Assert.Equal(3.4, mean, 6);
+
+        // the same cycles with their squares, for a mean with its error; a spell never measured has none
+        Assert.True(m.TryMoments(Bolt, out var n, out var sum, out var squares));
+        Assert.Equal(4, n);
+        Assert.Equal(4 * 3.4, sum, 6);
+        Assert.Equal(4 * 3.4 * 3.4, squares, 6);
+        Assert.False(m.TryMoments(Vuln, out _, out _, out _));
     }
 
     [Fact]

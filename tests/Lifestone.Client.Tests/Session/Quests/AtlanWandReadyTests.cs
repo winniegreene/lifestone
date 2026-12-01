@@ -163,4 +163,92 @@ public sealed class AtlanWandReadyTests
         Assert.DoesNotContain(rig.Events, e => e.StartsWith("pick-up:", StringComparison.Ordinal));
         Assert.NotEqual(ScenarioStatus.Running, status);
     }
+
+    /// <summary>
+    /// Live 2026-11-29 22:32:26 UTC (cache/m6/sprint/run-fresh-m6/one-window.log): a take resumed at the give (the Superb Infused Pyreal Ingot held) while she stood at Holtburg's lifestone 0xA9B40019, and the give found no golem in view.
+    /// The give needs her where the go steps 10 to 17 lead (the street, the door, the spiral, the roof by Silencia), so from Holtburg they are walked first; on the roof by the last go's point they are not.
+    /// </summary>
+    [Fact]
+    public void A_resume_at_the_give_walks_the_tower_first_unless_she_stands_on_the_roof()
+    {
+        var roof = File.Steps[17].Place!;
+        var away = QuestResume.From(File, Held((Infused, 1)), 0xA9B4, _ => false);
+        Assert.Equal((20, (10, 17)), (away.Step, away.WalkFirst));
+        Assert.Contains("they are walked first", away.Why, StringComparison.Ordinal);
+        Assert.Equal((10, 17), QuestResume.From(File, Held((Infused, 1))).WalkFirst); // where she stands unknown: walked
+        var there = QuestResume.From(File, Held((Infused, 1)), 0x90D0, p => p == roof);
+        Assert.Equal((20, ((int, int)?)null), (there.Step, there.WalkFirst));
+        Assert.Null(QuestResume.From(File, Held((Wand, 1), (Stone, 1)), 0xA9B4, _ => false).WalkFirst); // the apply on the wand needs no place
+    }
+
+    /// <summary>
+    /// The station's side of <see cref="A_resume_at_the_give_walks_the_tower_first_unless_she_stands_on_the_roof"/>: a go, an apply and a give with the apply's product held and her 26 m from the go's point; the run walks the go, passes the
+    /// apply (made by an earlier run) and gives.
+    /// </summary>
+    [Fact]
+    public void A_resumed_give_with_her_elsewhere_walks_its_go_step_first_then_gives()
+    {
+        const uint Golem = 0x800043B9, GolemWcid = 6356, IngotGuid = 0x80000901, Made = 0x80000902;
+        var golem = new QuestThing(GolemWcid, "Silencia's Magma Golem");
+        var roof = new QuestPlace(QuestRig.HomeCell, new System.Numerics.Vector3(110, 10, 94), "the roof");
+        var quest = QuestRig.Quest(
+            "test-resume-walk",
+            new QuestDone(null, null, new QuestThing(Wand, "Atlan Wand")),
+            null,
+            QuestRig.Step(0, QuestStepKind.Go, "to the roof", place: roof),
+            QuestRig.Step(1, QuestStepKind.Apply, "the glyph on the ingot", target: new QuestThing(QualityIngot, "Quality Pyreal Ingot"), item: new QuestThing(Glyph, "Magic Glyph"), expect: new QuestExpect(null, null, new QuestThing(Infused, "Superb Infused Pyreal Ingot"))),
+            QuestRig.Step(2, QuestStepKind.Give, "the ingot to the golem", target: golem, item: new QuestThing(Infused, "Superb Infused Pyreal Ingot"), expect: new QuestExpect(null, null, new QuestThing(Wand, "Atlan Wand"))));
+        var rig = new QuestRig();
+        rig.PackItem(IngotGuid, Infused, "Superb Infused Pyreal Ingot");
+        rig.Npc(Golem, golem.Name, GolemWcid, QuestRig.HomeCell, new System.Numerics.Vector3(110.5f, 10, 94));
+        rig.OnGive[Golem] = item =>
+        {
+            rig.Taken(item, Golem, golem.Name, "Superb Infused Pyreal Ingot");
+            rig.PackItem(Made, Wand, "Atlan Wand");
+        };
+
+        var (_, status) = rig.Run(new QuestRun(rig.Context(), quest, JourneyPlans.FromHome, null));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.Lines("quest")));
+        Assert.Contains("step 2 (give) needs her where the go steps 0-0 lead (the roof (0xA9B40019)), and she is not there: they are walked first", Assert.Single(rig.Lines("quest: resume: the run starts at step 2 of 0-2")), StringComparison.Ordinal);
+        Assert.Equal(roof.Point, rig.Travel.Requests[0].Destination.Location.Position.Local); // the go's walk comes first
+        Assert.Contains(rig.Lines("quest_step: n=0 kind=go"), l => l.Contains("ok=yes", StringComparison.Ordinal));
+        Assert.Empty(rig.Lines("quest_step: n=1 "));
+        Assert.Contains("give:" + IngotGuid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) + "@" + Golem.ToString("X8", System.Globalization.CultureInfo.InvariantCulture), rig.Events);
+    }
+
+    /// <summary>
+    /// Live 2026-11-29 14:19:32 UTC (cache/m6/sprint/run-fresh-m6/one-window.log): on the roof by Silencia (the go step 17 arrived at (58.15, 110.87) in 0x90D00015) the golem stood 5.1 m off, and the client's walk to it was planned on the
+    /// outdoor tile, which has no layer at the roof (every node within 1.5 m of the golem is the tower's shell at z 282): <c>no-open-node-in-range</c>. Standing where the go step arrived, the give is sent with no client walk and ACE's move-to
+    /// closes the gap (<c>Player.HandleActionGiveObjectRequest</c>'s <c>CreateMoveToChain</c>). With no go step before it in the run (a range that starts at the give), the client still walks.
+    /// </summary>
+    /// <param name="range">The steps run, or null for the whole file.</param>
+    /// <param name="walks">Whether the client walks to the golem.</param>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("1-1", true)]
+    public void On_the_roof_where_the_go_arrived_the_give_lets_the_server_walk_and_elsewhere_the_client_walks(string? range, bool walks)
+    {
+        const uint Golem = 0x800043B9, GolemWcid = 6356, IngotGuid = 0x80000901, Made = 0x80000902, RoofCell = 0x90D00015;
+        var golem = new QuestThing(GolemWcid, "Silencia's Magma Golem");
+        var roof = File.Steps[17] with { Index = 0 };
+        var give = File.Steps[20] with { Index = 1 };
+        var quest = QuestRig.Quest("test-roof-give", new QuestDone(null, null, new QuestThing(Wand, "Atlan Wand")), null, roof, give);
+        var rig = new QuestRig();
+        rig.Put(RoofCell, new System.Numerics.Vector3(58.15f, 110.87f, 297.2f));
+        rig.PackItem(IngotGuid, Infused, "Superb Infused Pyreal Ingot");
+        rig.Npc(Golem, golem.Name, GolemWcid, RoofCell, new System.Numerics.Vector3(62.20f, 107.70f, 297.21f));
+        rig.OnGive[Golem] = item =>
+        {
+            rig.Taken(item, Golem, golem.Name, "Superb Infused Pyreal Ingot");
+            rig.PackItem(Made, Wand, "Atlan Wand");
+        };
+
+        var (_, status) = rig.Run(new QuestRun(rig.Context(), quest, JourneyPlans.FromHome, null, range));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.Lines("quest")));
+        Assert.Equal(walks, rig.Travel.Requests.Any(r => r.ObjectGuid == Golem));
+        Assert.Equal(walks ? 0 : 1, rig.Lines("reach=server: Silencia's Magma Golem (0x800043B9) is 5.1 m away").Count);
+        Assert.Contains("give:" + IngotGuid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) + "@" + Golem.ToString("X8", System.Globalization.CultureInfo.InvariantCulture), rig.Events);
+    }
 }

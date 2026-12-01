@@ -39,7 +39,7 @@ public sealed partial class ResupplyRun
         var skills = new QualitiesSkills(S.State.Self.Qualities);
         var worn = SelfEquipJudge.Worn(S.State);
         var context = judge.Context(skills, worn);
-        var view = ArmourStore.View(S.State, context.SpellName, out var unread);
+        var view = ArmourStore.View(S.State, context.SpellName, out var unread, fillers: true);
         var q = S.State.Self.Qualities;
         var ceiling = ArmourSetRule.LoreCeiling(q, S.XpTable, StandingLore.OwnOf(q, S.State.Self.Spellbook.Knows, out _), out var ceilingWhy);
         var plan = ArmourSetRule.Plan(view, worn, context, judge.Wear ?? WearTerms.Default, ceiling);

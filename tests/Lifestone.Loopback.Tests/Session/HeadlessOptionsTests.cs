@@ -58,7 +58,7 @@ public sealed class HeadlessOptionsTests
     }
 
     [Theory]
-    [InlineData("--scenario=walk", "--scenario: 'walk' is not one of login, holtburg-laps, academy-exit, mage-build, fighter-build, gear, buff, fight, death-and-regear, hunt, wayfind, journey, autopilot, climber-create, bot-create, bot-run, villa-proof")]
+    [InlineData("--scenario=walk", "--scenario: 'walk' is not one of login, holtburg-laps, academy-exit, mage-build, fighter-build, gear, buff, fight, death-and-regear, hunt, wayfind, journey, autopilot, climber-create, bot-create, bot-run, villa-proof, dora-build")]
     [InlineData("--laps=0", "--laps: '0' is not 1 to 1000")]
     [InlineData("--laps=many", "--laps: 'many' is not an integer")]
     [InlineData("--quit-after=-5", "--quit-after: '-5' is not a positive number of seconds")]
@@ -85,6 +85,29 @@ public sealed class HeadlessOptionsTests
         Assert.Contains(HeadlessOptions.Parse(["--scenario=bot-create"]).Errors, e => e.StartsWith("--account: --scenario=bot-create runs on the buff bot's account", StringComparison.Ordinal));
         Assert.Contains(HeadlessOptions.Parse(["--scenario=bot-create", "--account=test"]).Errors, e => e.StartsWith("--account: --scenario=bot-create", StringComparison.Ordinal));
         Assert.Contains(HeadlessOptions.Parse(["--scenario=bot-create", "--account=buffbot", "--character=Qwinnie"]).Errors, e => e.StartsWith("--character and --create-character: --scenario=bot-create", StringComparison.Ordinal));
+    }
+
+    /// <summary>Dora's build (docs/session.md section 219) runs on her own account only, needs a level of the ladder, and its options are no other scenario's.</summary>
+    [Fact]
+    public void Dora_build_runs_on_the_account_dora_only_with_a_level_and_may_be_fresh()
+    {
+        var ok = HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=40", "--dora-hop=tusker-barracks", "--fresh-character"]);
+        Assert.Empty(ok.Errors);
+        Assert.Equal((HeadlessScenario.DoraBuild, 40, "tusker-barracks", true, "cache/dora/sheet"), (ok.Scenario, ok.DoraLevel, ok.DoraHop, ok.FreshCharacter, ok.DoraSheetDir));
+
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--dora-level=40"]).Errors, e => e.StartsWith("--account: --scenario=dora-build runs on the live test character's account", StringComparison.Ordinal));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--account=qwinnie", "--dora-level=40"]).Errors, e => e.StartsWith("--account: --scenario=dora-build", StringComparison.Ordinal));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=40", "--character=Qwinnie"]).Errors, e => e.StartsWith("--character and --create-character: --scenario=dora-build", StringComparison.Ordinal));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora"]).Errors, e => e.StartsWith("--dora-level: --scenario=dora-build needs a level", StringComparison.Ordinal));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=40", "--dora-hop=nowhere"]).Errors, e => e.StartsWith("--dora-hop: 'nowhere' is not a hunting ground's key", StringComparison.Ordinal));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=bot-create", "--account=buffbot", "--dora-level=40"]).Errors, e => e.StartsWith("--dora-level: only --scenario=dora-build takes it", StringComparison.Ordinal));
+
+        // With a grounds folder the hop's key may be a generated ground's: the host reads it from the folder, so the options take any key's letters and nothing that could leave the folder.
+        var generated = HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=89", "--dora-hop=auto-some-dungeon-0abc", "--dora-grounds-dir=cache/auto-ground/x"]);
+        Assert.Empty(generated.Errors);
+        Assert.Equal(("auto-some-dungeon-0abc", "cache/auto-ground/x"), (generated.DoraHop, generated.DoraGroundsDir));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=89", "--dora-hop=../x", "--dora-grounds-dir=cache/auto-ground/x"]).Errors, e => e.StartsWith("--dora-hop: '../x' is not a hunting ground's key", StringComparison.Ordinal));
+        Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=89", "--dora-grounds-dir=cache/auto-ground/x"]).Errors, e => e.StartsWith("--dora-grounds-dir: it names the folder --dora-hop's ground is read from", StringComparison.Ordinal));
     }
 
     /// <summary>M6 item 17 R3c: bot-run, the real bot's day, has bot-create's account and name rules.</summary>

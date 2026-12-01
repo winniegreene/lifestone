@@ -8,6 +8,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
@@ -185,6 +186,55 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.True(due >= 0 && due < starts && starts < after && after < own && own < pass, $"{due} {starts} {after} {own} {pass}");
         Assert.Contains(lines, l => l.Contains("the buff bot first, then her own pass and the way to ", StringComparison.Ordinal)); // the chat's summary of the start names it
         Assert.DoesNotContain(w.Trip.Vendor.H.Log.Entries, e => e.Severity >= LogSeverity.Warning && e.Message.Contains("buff bot", StringComparison.Ordinal));
+    }
+
+    private sealed class Said(List<string> lines) : ILogSink
+    {
+        public bool IsEnabled(LogSeverity severity) => true;
+
+        public void Write(LogSeverity severity, string category, string message, ReadOnlySpan<LogField> fields) => lines.Add(message);
+    }
+
+    /// <summary>
+    /// The rating's start pick (docs/rating.md, "In play"): after her pass at home the run's first departure waits in the known state, past that state's own 90 s watchdog, until the pick is made or the wait's
+    /// bound is reached, and then goes on to the ground.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Her_first_departure_from_town_waits_for_the_ratings_start_pick_or_its_bound_and_then_goes_on(bool picked)
+    {
+        var w = AtHome(output);
+        var home = new Home(w);
+        var (asked, said, gate) = (0, new List<string>(), new FirstPickGate());
+        gate.Arm(new Said(said), () => asked++);
+        var run = w.Autopilot(LevelUp with { FirstPick = gate });
+
+        Assert.Equal(ScenarioStatus.Running, w.Run(run, _ => asked > 0, 6000, _ => AnswerWieldsAndModes(w)));
+        var since = w.Now;
+        Assert.Equal(["buff-bot", "buff"], home.Order); // her pass is cast: the departure is what waits
+        Assert.Contains(w.Lines, l => l.Contains("-> known-state", StringComparison.Ordinal) && l.Contains("her first departure waits for the rating's start pick (149.2 s at most)", StringComparison.Ordinal));
+
+        var waited = AutopilotWatchdogs.BaseSeconds(AutopilotState.KnownState) + 10;
+        Assert.Equal(ScenarioStatus.Running, w.Run(run, _ => w.Now - since >= waited, 6000, _ => AnswerWieldsAndModes(w)));
+        Assert.True(w.Now - since >= waited);
+        Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.DenFight);
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("watchdog", StringComparison.Ordinal));
+        Assert.Equal(["buff-bot", "buff"], home.Order); // and no second pass while she waits
+
+        if (picked)
+        {
+            gate.Picked(GroundPickRule.Decide(RatingPlayMode.On, w.Ground.Key, [], settingOff: true, toldToSwitch: false));
+        }
+
+        Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
+        Assert.Contains(w.Factory.Made, m => m.Kind == StationKinds.DenFight);
+        Assert.Equal(["buff-bot", "buff"], home.Order);
+        Assert.Equal(1, asked);
+        Assert.Equal(picked, w.Now - since < FirstPickGate.BoundSeconds);
+        Assert.Equal(picked ? 0 : 1, said.Count(l => l.StartsWith("rating-pick: first-departure: bound: no start pick within 149.2 s", StringComparison.Ordinal) && l.Contains("she sets off for today's ground " + w.Ground.Key, StringComparison.Ordinal)));
+        Assert.Equal(picked ? 1 : 0, said.Count(l => l.StartsWith("rating-pick: first-departure: picked:", StringComparison.Ordinal)));
+        Assert.Single(said, l => l.StartsWith("rating-pick: first-departure: waits:", StringComparison.Ordinal));
     }
 
     [Fact]

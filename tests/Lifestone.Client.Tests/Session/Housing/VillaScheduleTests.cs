@@ -64,7 +64,7 @@ public sealed class VillaScheduleTests
 
         var pace = VillaSchedule.Pace(input);
         Assert.Equal(("open", true, 14), (pace.Token, pace.Due, pace.StonesToFetch));
-        Assert.Equal(7.0, pace.FastestHours, 3); // two walkable caves, one stone an hour each (the stone files' timer_seconds 3600): ceil(14 / 2) x 1 h
+        Assert.Equal(5.0, pace.FastestHours, 3); // three walkable caves, one stone an hour each (the stone files' timer_seconds 3600): ceil(14 / 3) x 1 h
         Assert.Contains("the purchase is open now", pace.Why, StringComparison.Ordinal);
 
         timers.Complete(QuestCatalog.Get("minor-smoldering-stone"), Monday.AddMinutes(-5), QuestTimers.HowItem);
@@ -78,25 +78,29 @@ public sealed class VillaScheduleTests
         var timers = new QuestTimers("villa-open-two");
         var open = VillaFacts.ClimberAccountOpensVillas;
         var first = VillaSchedule.Decide(Input(Monday, timers: timers, opens: open));
-        Assert.Equal((VillaStep.WritFetch, "open", "minor-smoldering-stone"), (first.Step, first.Token, first.Cave!.QuestKey));
+        Assert.Equal((VillaStep.WritFetch, "open", "minor-stinging-stone"), (first.Step, first.Token, first.Cave!.QuestKey));
 
-        timers.Complete(QuestCatalog.Get("minor-smoldering-stone"), Monday, QuestTimers.HowItem); // the fetch picked it up
+        timers.Complete(QuestCatalog.Get("minor-stinging-stone"), Monday, QuestTimers.HowItem); // the fetch picked it up
         var second = VillaSchedule.Decide(Input(Monday.AddMinutes(20), stones: 1, timers: timers, opens: open, done: new HashSet<VillaStep> { VillaStep.WritFetch }, boundaryFetches: 1));
-        Assert.Equal((VillaStep.WritFetch, "minor-sparking-stone"), (second.Step, second.Cave!.QuestKey)); // the other cave at the same town trip
+        Assert.Equal((VillaStep.WritFetch, "minor-smoldering-stone"), (second.Step, second.Cave!.QuestKey)); // the next cave at the same town trip
 
-        timers.Complete(QuestCatalog.Get("minor-sparking-stone"), Monday.AddMinutes(40), QuestTimers.HowItem);
+        timers.Complete(QuestCatalog.Get("minor-smoldering-stone"), Monday.AddMinutes(40), QuestTimers.HowItem);
         var handIn = VillaSchedule.Decide(Input(Monday.AddMinutes(40), stones: 2, timers: timers, opens: open, done: new HashSet<VillaStep> { VillaStep.WritFetch }, boundaryFetches: 2));
         Assert.Equal(VillaStep.WritHandIn, handIn.Step); // the pair to the Agent
 
-        var spent = VillaSchedule.Decide(Input(Monday.AddMinutes(45), timers: timers, opens: open, done: new HashSet<VillaStep> { VillaStep.WritFetch, VillaStep.WritHandIn }, boundaryFetches: 2));
+        var third = VillaSchedule.Decide(Input(Monday.AddMinutes(45), timers: timers, opens: open, done: new HashSet<VillaStep> { VillaStep.WritFetch, VillaStep.WritHandIn }, boundaryFetches: 2));
+        Assert.Equal((VillaStep.WritFetch, "minor-sparking-stone"), (third.Step, third.Cave!.QuestKey)); // the third cave at the same town trip
+
+        timers.Complete(QuestCatalog.Get("minor-sparking-stone"), Monday.AddMinutes(48), QuestTimers.HowItem);
+        var spent = VillaSchedule.Decide(Input(Monday.AddMinutes(48), stones: 1, timers: timers, opens: open, done: new HashSet<VillaStep> { VillaStep.WritFetch, VillaStep.WritHandIn }, boundaryFetches: 3));
         Assert.Equal(VillaStep.None, spent.Step); // one fetch a walkable cave a town trip
         Assert.Contains(spent.Lines, l => l.StartsWith("villa: weigh writ-fetch: done-this-boundary:", StringComparison.Ordinal));
 
         var hour = VillaSchedule.Decide(Input(Monday.AddMinutes(65), timers: timers, opens: open));
-        Assert.Equal(("minor-smoldering-stone", "open"), (hour.Cave!.QuestKey, hour.Token)); // the next town trip after the hour: its timer passed
+        Assert.Equal(("minor-stinging-stone", "open"), (hour.Cave!.QuestKey, hour.Token)); // the next town trip after the hour: its timer passed
 
         var held = VillaSchedule.Decide(Input(Monday.AddMinutes(50), timers: timers, opens: open));
-        Assert.Equal(VillaStep.None, held.Step); // both caves on their hour
+        Assert.Equal(VillaStep.None, held.Step); // the three caves on their hour
         Assert.Contains(held.Lines, l => l.StartsWith("villa: weigh writ-fetch: no-cave-due:", StringComparison.Ordinal));
     }
 
@@ -148,7 +152,7 @@ public sealed class VillaScheduleTests
         var first = VillaSchedule.Pace(Input(Monday, timers: timers));
         Assert.Equal(("first", true, 14), (first.Token, first.Due, first.StonesToFetch)); // no fetch recorded yet
         Assert.Equal(172.86, first.WindowHours, 2); // 11-16 18:00 to 11-24 22:51:38 less the day's margin
-        Assert.Equal(7.0, first.FastestHours, 3); // two walkable caves, one stone an hour each: ceil(14 / 2) x 1 h
+        Assert.Equal(5.0, first.FastestHours, 3); // three walkable caves, one stone an hour each: ceil(14 / 3) x 1 h
         Assert.Equal(172.86 / 14, first.IntervalHours, 2); // about 12.3 h between fetches
 
         timers.Complete(QuestCatalog.Get("minor-smoldering-stone"), Monday, QuestTimers.HowItem);
@@ -166,11 +170,11 @@ public sealed class VillaScheduleTests
         var timers = new QuestTimers("villa-behind");
         timers.Complete(QuestCatalog.Get("minor-sparking-stone"), Opens.AddHours(-31), QuestTimers.HowItem);
         var room = VillaSchedule.Pace(Input(Opens.AddHours(-29.5), held: new PriceHeld(11_000_000, 0, 3, 1), timers: timers));
-        Assert.Equal(("on-pace", true, 8), (room.Token, room.Due, room.StonesToFetch)); // 4 writs short: 8 stones; 5.5 h of window over the fastest 4 h; the spacing 0.69 h, 1.5 h since the last
-        Assert.Equal(4.0, room.FastestHours, 3);
+        Assert.Equal(("on-pace", true, 8), (room.Token, room.Due, room.StonesToFetch)); // 4 writs short: 8 stones; 5.5 h of window over the fastest 3 h; the spacing 0.69 h, 1.5 h since the last
+        Assert.Equal(3.0, room.FastestHours, 3); // ceil(8 / 3) x 1 h
 
         var pace = VillaSchedule.Pace(Input(Opens.AddHours(-27), held: new PriceHeld(11_000_000, 0, 3, 1), timers: timers));
-        Assert.Equal(("behind", true), (pace.Token, pace.Due)); // 3 h of window, no more than the fastest 4 h
+        Assert.Equal(("behind", true), (pace.Token, pace.Due)); // 3 h of window, no more than the fastest 3 h
         Assert.Equal(3.0, pace.WindowHours, 3);
 
         var after = VillaSchedule.Pace(Input(Opens.AddHours(1), held: new PriceHeld(11_000_000, 0, 6, 1), timers: timers));
@@ -195,7 +199,7 @@ public sealed class VillaScheduleTests
         var timers = new QuestTimers("villa-fetch");
         var call = VillaSchedule.Decide(Input(Monday, timers: timers));
         Assert.Equal(VillaStep.WritFetch, call.Step);
-        Assert.Equal("minor-smoldering-stone", call.Cave!.QuestKey);
+        Assert.Equal("minor-stinging-stone", call.Cave!.QuestKey);
         Assert.Contains(call.Lines, l => l.StartsWith("villa: weigh villa-purchase: too-early:", StringComparison.Ordinal));
         Assert.Contains(call.Lines, l => l.StartsWith("villa: weigh lockpick-buy: held:", StringComparison.Ordinal));
         Assert.Contains(call.Lines, l => l.StartsWith("villa: weigh writ-hand-in: no-stones:", StringComparison.Ordinal));
@@ -207,10 +211,11 @@ public sealed class VillaScheduleTests
         Assert.Contains(ahead.Lines, l => l.StartsWith("villa: weigh writ-fetch: ahead:", StringComparison.Ordinal));
 
         var late = new QuestTimers("villa-late");
+        late.Complete(QuestCatalog.Get("minor-stinging-stone"), Opens.AddMinutes(90), QuestTimers.HowItem);
         late.Complete(QuestCatalog.Get("minor-smoldering-stone"), Opens.AddMinutes(100), QuestTimers.HowItem);
         late.Complete(QuestCatalog.Get("minor-sparking-stone"), Opens.AddMinutes(110), QuestTimers.HowItem);
         var held = VillaSchedule.Decide(Input(Opens.AddHours(2), held: new PriceHeld(11_000_000, 0, 4, 1), timers: late));
-        Assert.Equal(VillaStep.None, held.Step); // behind, but both caves' timers hold them for the hour
+        Assert.Equal(VillaStep.None, held.Step); // behind, but the three caves' timers hold them for the hour
         Assert.Contains(held.Lines, l => l.StartsWith("villa: weigh writ-fetch: no-cave-due:", StringComparison.Ordinal) && l.Contains("minor-smoldering-stone due", StringComparison.Ordinal));
     }
 

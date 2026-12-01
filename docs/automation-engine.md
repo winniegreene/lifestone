@@ -73,6 +73,11 @@ can come under later.
   that still decide it outside an owner, and holds every file at its ceiling (`engine-ratchets.json` beside it). A new
   copy fails the default tests. A stage lowers the ceilings it earns. Only a merge of work written before the ratchet
   raises one, by name in its message.
+- **Readers.** A file that calls a counted line only to play the owner's rule offline, in a sum, is a reader of the
+  owner and not a copy of the decision: it decides nothing in play. The test's `Readers` list names each with its
+  reason, counts none of its lines and gives it no ceiling. A reader lives under `S/Rating/`, holds no session and
+  sends nothing, and the test holds it to that. Today: `S/Rating/HealedFight.cs`, the rating's fight with her heals,
+  which asks `HealPick.ChooseNow` for each cast of its chain ([rating.md](rating.md), "The fight with her heals").
 - **Numbers from the corpus.** A changed fight number has a `tools/fight-sim` note first.
 - **Beside a live climb.** New files and thin call-site edits in the two files live fixes land in (`AutopilotScenario.cs`,
   `FightScenario.cs`); block moves right after a merge; the log tokens `guard:`, `survival:`, `fight-back:` and
@@ -83,7 +88,7 @@ can come under later.
 | Concern | Lines counted | At writing | Owner to come | Stage |
 | --- | --- | --- | --- | --- |
 | ThreatDetectors | a read of a defence event; a new `AttackWatch` or `HostileWatch` | 23 in 15 files (24 in 16 since E2a: the board's own one read is counted) | the threat board | E2 |
-| HealDeciders | `HealPick.Choose*`, a new `FightEmergency` | 5 in 4 | the survival layer | E3 |
+| HealDeciders | `HealPick.Choose*`, a new `FightEmergency` | 5 in 4 (the rating's `HealedFight.cs` is a reader, not counted: section 3) | the survival layer | E3 |
 | ManaDeciders | `ManaOrder.Decide`, `ManaLoopRule`, `RechargeRule`, `VitalsPolicy.Plan` | 20 in 5 | the survival layer | E3 |
 | WayOutLine | `ManaWayOut.LineOf` | 3 in 3 | the survival layer | E3 |
 | BuffPasses | a new `BuffCycle` | 9 in 6 | one owner of a pass | E4 |
@@ -97,6 +102,7 @@ can come under later.
 | CreatureReaders | `CreatureTable`, `CreatureResists`, `CreatureSkills`, `CreatureAwareness`, and from E1d `CreatureBehaviour` | 25 in 15 | the bestiary | E1 |
 | NameAsMode | `IsClimber`, `ClimberName`, `PicksByNet` | 59 in 33 | the context object | E6 |
 | ContextSideChannels | the `JourneyFacts` channels, spec-argument reads | 66 in 13 | the context object, the brief | E6 |
+| KillModels | a war bolt's skill bonus worked out by hand (the mark of a mean hit), the logistic of a skill check | 8 in 7, written after the fold (13 before): the owners' own 4 lines are counted (`KindRating.cs` 2, `ManaConversionModel.cs` 1, `GearCasts.Chance` 1); the heal kit's, the stand-in's, the recipe's and the wear score's curves are still copies | the rating (docs/rating.md, "Her bolt on it") | R5 |
 
 The counts are the larger of each file's on m6/14, m6/15 and m6/long-run, so all three pass as they stand.
 

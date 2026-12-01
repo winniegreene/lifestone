@@ -115,6 +115,18 @@ public sealed record CreatureBehaviourRow(uint Wcid)
     /// <summary>Its AiUsesMana (PropertyBool 6): a cast spends its mana, and it does not cast without it (Monster_Magic.cs:150); true when the weenie has none (Monster_Magic.cs:23).</summary>
     public bool UsesMana { get; init; } = true;
 
+    /// <summary>Its Attackable (PropertyBool 19): false for a creature ACE lets nobody attack, an NPC; true when the weenie has none (WorldObject_Properties.cs:1777).</summary>
+    public bool Attackable { get; init; } = true;
+
+    /// <summary>
+    /// Its IgnoreMagicResist (PropertyBool 65): its attacks pass her protections, her natural resistance and her Armor Self (<c>Creature.GetResistanceMod</c>, Creature_Properties.cs:100-107; <c>Creature.GetArmorMod</c>,
+    /// Monster_Melee.cs:428-439); false when the weenie has none (DamageEvent.cs:115).
+    /// </summary>
+    public bool IgnoresMagicResist { get; init; }
+
+    /// <summary>Its IgnoreMagicArmor (PropertyBool 66): its attacks pass the Impenetrability and the banes on her armour (Monster_Melee.cs:501-516); false when the weenie has none (DamageEvent.cs:113).</summary>
+    public bool IgnoresMagicArmour { get; init; }
+
     /// <summary>Its ResistStaminaDrain (PropertyFloat 72): the share of a stamina drain's take it lets through; 1 when the weenie has none (Creature_Properties.cs:212).</summary>
     public double ResistStaminaDrain { get; init; } = 1.0;
 
@@ -191,7 +203,7 @@ public static class CreatureBehaviour
     internal static IReadOnlyList<string> Columns { get; } =
     [
         "wcid", "creature_type", "setup", "scale", "visual_awareness", "aural_awareness", "tolerance", "targeting_tactic", "friend_type", "foe_type", "stamina_start", "stamina_ranks", "mana_start", "mana_ranks",
-        "health_rate", "stamina_rate", "mana_rate", "heartbeat_interval", "uses_mana", "resist_stamina_drain", "resist_mana_drain", "run_start", "run_ranks", "run_sac", "xp",
+        "health_rate", "stamina_rate", "mana_rate", "heartbeat_interval", "uses_mana", "resist_stamina_drain", "resist_mana_drain", "run_start", "run_ranks", "run_sac", "xp", "attackable", "ignore_magic_resist", "ignore_magic_armor",
     ];
 
     private static readonly Lazy<FrozenDictionary<uint, CreatureBehaviourRow>> Rows = new(Load);
@@ -252,6 +264,9 @@ public static class CreatureBehaviour
                 RunRanks = r[22].GetInt32(),
                 RunSac = r[23].GetInt32(),
                 Xp = r[24].GetInt64(),
+                Attackable = r[25].GetInt32() != 0,
+                IgnoresMagicResist = r[26].GetInt32() != 0,
+                IgnoresMagicArmour = r[27].GetInt32() != 0,
             };
             if (row.StaminaStart < 0 || row.StaminaRanks < 0 || row.ManaStart < 0 || row.ManaRanks < 0 || row.RunStart < 0 || row.RunRanks < 0 || row.RunSac is < 0 or > 3 || row.Xp < 0
                 || !(row.Scale > 0) || row.VisualAwarenessMetres < 0 || row.ResistStaminaDrain < 0 || row.ResistManaDrain < 0 || double.IsNaN(row.HeartbeatSeconds))

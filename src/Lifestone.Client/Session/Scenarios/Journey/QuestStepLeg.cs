@@ -51,7 +51,10 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <summary>The seconds after which an attacker that has not attacked again is forgotten (Lifestone's own, the fight's default).</summary>
     public const double ForgetSeconds = 30;
 
-    /// <summary>M6 8 G: the fight-backs one walk makes at most before it ends by name (the run leg's bound, <c>TravelLeg.MaxFightBacks</c>).</summary>
+    /// <summary>
+    /// The fight-backs one walk makes at most before it ends by name, when her distance to the walk's goal is not read, and the hostiles in the lane one walk fights at most. With the distance read, a walk's stops are judged by
+    /// progress and by the fight (<see cref="Vitals.WalkStops"/>), as a travel leg's are.
+    /// </summary>
     public const int MaxWalkFightBacks = 8;
 
     /// <summary>The most kills for one looted item: the kill and one named recovery (<c>recovery=kill-another</c>) when the corpse does not hold it.</summary>
@@ -1001,8 +1004,16 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
     protected void ForgetAttacker(string name) => _attackers.Remove(name);
 
-    /// <summary>Finds the NPC or object of <paramref name="wcid"/> nearest the player in its landblock (the go step before brought it in view) and walks up to it when it is out of reach.</summary>
-    protected IEnumerable<ActionHandle?> Approach(uint wcid, string what, Action<uint> found)
+    /// <summary>
+    /// Finds the NPC or object of <paramref name="wcid"/> nearest the player in its landblock (the go step before brought it in view) and walks up to it when it is out of reach. When she still stands where the go step before
+    /// it arrived (<see cref="AtLastPlace"/>), no walk is planned: the act that follows is walked by the server's own move-to (ACE <c>Player.CreateMoveToChain</c>, Player_Move.cs:37, run by the give at Player_Inventory.cs:3238 and
+    /// by the use, a talk's too, at Player_Use.cs:205), so a gap the go step's point left is not the client planner's to close (a roof the outdoor tile has no layer for).
+    /// </summary>
+    /// <param name="wcid">The weenie class.</param>
+    /// <param name="what">Its name, for the log.</param>
+    /// <param name="found">Given the guid found.</param>
+    /// <param name="serverWalks">False for a go step's own walk to an object, which is the walk itself.</param>
+    protected IEnumerable<ActionHandle?> Approach(uint wcid, string what, Action<uint> found, bool serverWalks = true)
     {
         foreach (var h in Until(() => NearestOfWcid(wcid) != 0, NpcSeconds)) { yield return h; }
 
@@ -1010,15 +1021,38 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         Require(Verify(guid != 0, $"{what} ({wcid}) is not in the object table (the go step's room {LastPlace})"), $"{what} not in view");
         if (Distance(guid) > UseRange + 1)
         {
-            foreach (var h in WalkTo(guid, what, UseRange)) { yield return h; }
+            if (serverWalks && AtLastPlace() is { } off)
+            {
+                _usedReach++;
+                Log(string.Create(CultureInfo.InvariantCulture, $"reach=server: {what} (0x{guid:X8}) is {Distance(guid):0.0} m away and she stands {off:0.00} m from the point the go step to {LastPlace} arrived at: no walk; the act that follows lets the server's move-to walk the rest"));
+            }
+            else
+            {
+                foreach (var h in WalkTo(guid, what, UseRange)) { yield return h; }
+            }
         }
 
         found(guid);
     }
 
     /// <summary>
+    /// How far she stands from the point of the go step that ran before (<see cref="LastPlace"/>), in metres across the ground, when that is within the go's own stop tolerance (<see cref="Lifestone.Client.Movement.Wayfinding.NavGoal.DefaultStopTolerance"/>: the go walks
+    /// to a point goal with no range) in its landblock; null when no go step ran, its place has no point, or she has moved off it.
+    /// </summary>
+    protected double? AtLastPlace()
+    {
+        if (LastPlace is not { Point: { } point } place || S.State.Self.Position is not { } here || here.CellId >> 16 != place.Cell >> 16)
+        {
+            return null;
+        }
+
+        var off = Vector2.Distance(new Vector2(here.Origin.X, here.Origin.Y), new Vector2(point.X, point.Y));
+        return off <= Lifestone.Client.Movement.Wayfinding.NavGoal.DefaultStopTolerance ? off : null;
+    }
+
+    /// <summary>
     /// Finds <paramref name="thing"/> and walks up to it when it is out of reach: the placed object its <see cref="QuestThing.Guid"/> names (two levers of one class stand 1.24 m apart in Aerfalle Keep), checked to be of its
-    /// weenie class, or with no guid the nearest of its class (<see cref="Approach(uint, string, Action{uint})"/>). Not in view, or of another class, stops by name.
+    /// weenie class, or with no guid the nearest of its class (<see cref="Approach(uint, string, Action{uint}, bool)"/>). Not in view, or of another class, stops by name.
     /// </summary>
     protected IEnumerable<ActionHandle?> Approach(QuestThing thing, Action<uint> found)
     {
@@ -1127,7 +1161,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// place walked again, one line at each side and the check after. A walk cut this way is not a failed walk. A walk the walker refuses after the fight falls to the caller's recovery (<see cref="WalkWithRecovery"/>'s step-away, then its plan again, which fails by name).
     /// <para>
     /// The fight's own answer stands. <b>An attacker the bolts cannot hurt</b> (a fire-immune creature, a mage with only a fire bolt): <see cref="KillOne"/> casts at it to <see cref="KillSeconds"/> and ends the step by name (<c>kill: timeout</c>); she does not run past it. A step cannot rest forever: no mana is
-    /// <c>kill: no mana</c>, no bolt <c>kill: no war spell</c>. <see cref="MaxWalkFightBacks"/> stops an endless walk.
+    /// <c>kill: no mana</c>, no bolt <c>kill: no war spell</c>. A walk that stops gaining on its goal, or whose fight-backs kill nothing, ends by name (<see cref="Vitals.WalkStops"/>; <see cref="MaxWalkFightBacks"/> when the distance is not read).
     /// </para>
     /// <para>
     /// <b>Where it stands down</b>, by design: a kill (<c>_killing</c>: the kill's own order fights attackers first); a body not present or at health 0 (<see cref="AttackerStopsWalk"/>: a portal hop in flight, a teleport under way, a death not yet handled); a fight during which the server moved the body (a death's respawn,
@@ -1150,16 +1184,20 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         try
         {
             var fights = 0;
+            var lane = 0;
+            var stops = new List<Vitals.WalkStop>();
+            var goal = request.Destination.Location.Global;
             _laneFought.Clear();
             while (true)
             {
                 foreach (var h in TravelTo(request, what, optional: true, AttackerStopsWalk)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
 
-                if (TravelInterrupted is null && HostileInLane(LastTravelFailure) is var blocker and not 0 && fights < MaxWalkFightBacks)
+                if (TravelInterrupted is null && HostileInLane(LastTravelFailure) is var blocker and not 0 && lane < MaxWalkFightBacks)
                 {
                     foreach (var h in FightInLane(blocker, what, fights)) { yield return h; }
 
                     fights++;
+                    lane++;
                     continue;
                 }
 
@@ -1195,12 +1233,31 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     continue;
                 }
 
-                Require(Verify(fights < MaxWalkFightBacks, $"walk: fight-back-cap: the walk to {what} was stopped by attackers {fights + 1} times (at most {MaxWalkFightBacks}): {stopped}"), "walk: fight-back cap");
+                // a walk's stops by attackers and pulls are judged by progress and by the fight, not by their count (live 2026-11-30 00:13:23-00:16:25 UTC: the walk to the Minor Smoldering Stone ended at its 9th stop,
+                // 7 of them her own pulls, every one ended in kills, her health never under 246 of 263, the walk four landblocks on)
+                var metres = S.State.Self.Position is { } stopAt ? Planar(stopAt.ToGlobal(), goal) : (double?)null;
+                if (metres is { } m)
+                {
+                    var verdict = Vitals.WalkStops.Judge(stops, m);
+                    Log($"walk stops: the walk to {what}, stop {stops.Count + 1}: {verdict.Why} (progress and the fight, not a count; the safety lines stand)");
+                    Require(Verify(!verdict.Retreat, $"walk: fight-back-cap: the walk to {what} was stopped {stops.Count + 1} times: {verdict.Why}: {stopped}"), "walk: fight-back cap");
+                }
+                else
+                {
+                    Require(Verify(fights < MaxWalkFightBacks, $"walk: fight-back-cap: the walk to {what} was stopped by attackers {fights + 1} times (at most {MaxWalkFightBacks}; her distance to the goal is not read, so the count stands): {stopped}"), "walk: fight-back cap");
+                }
+
+                var (castsBefore, killsBefore) = (Casts, Kills);
                 WalkFightBacks++;
                 var teleportsBefore = Teleports;
                 Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: check before: the walk to {what} is stopped: {stopped}; health {(S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var hp, out var hpMax) ? $"{hp}/{hpMax}" : "?")}, mana {Mana()}, cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
                 var pulling = Wake.Pulling is not null; // a stop at a group's spot is a pull: the walk's fight is the pull's
                 foreach (var h in AsWalkFailure(pulling ? PullFight() : DefendIfAttacked())) { yield return h; } // M6 14 the quest kill: a fight-back that fails is a failed walk (go:walk-fight:...), the errand's walk rule
+
+                if (metres is { } stoppedAt)
+                {
+                    stops.Add(new Vitals.WalkStop(stoppedAt, Casts - castsBefore, Kills - killsBefore));
+                }
 
                 Require(Verify(Teleports == teleportsBefore, $"walk: moved-in-fight: the server moved the player during the fight-back on the walk to {what} (a death's respawn or a portal): the walk is not resumed from there"), "walk: moved in the fight");
                 Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: {(pulling ? "the pull is over" : "no attacker left")}; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
@@ -1212,6 +1269,8 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             _wake?.End();
         }
     }
+
+    private static double Planar(GlobalPosition a, GlobalPosition b) => Math.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));
 
     /// <summary>
     /// M6 8 G, what "attacked" means on a walk (the run leg's rule, <c>TravelLegSafety</c>; M5 7 P7u's reach): a creature heard attacking her (a damage or evasion notice, or a hostile spell line) within <see cref="HuntScenario.DefendHeardSeconds"/>, alive, a creature that may be attacked, within

@@ -38,6 +38,8 @@
     <EmbeddedResource Include="Session\Grounds\scriveners.json" LogicalName="Lifestone.Client.Session.Grounds.scriveners.json" />
     <!-- M6 14 (the every-spell rule): every scroll the catalog's scriveners sell, read by Session/Grounds/ScrivenerStock.cs. -->
     <EmbeddedResource Include="Session\Grounds\scrivener-stock.json" LogicalName="Lifestone.Client.Session.Grounds.scrivener-stock.json" />
+    <!-- The spells a scroll in the world teaches (a player spell), read by Session/Grounds/ScrollSpells.cs. -->
+    <EmbeddedResource Include="Session\Grounds\scroll-spells.json" LogicalName="Lifestone.Client.Session.Grounds.scroll-spells.json" />
     <EmbeddedResource Include="Session\Grounds\creatures.json" LogicalName="Lifestone.Client.Session.Grounds.creatures.json" />
     <!-- M6 14 the element line: every creature weenie's seven damage resistances, read by Session/Grounds/CreatureResists.cs. -->
     <EmbeddedResource Include="Session\Grounds\creature-resists.json" LogicalName="Lifestone.Client.Session.Grounds.creature-resists.json" />
@@ -45,6 +47,8 @@
     <EmbeddedResource Include="Session\Grounds\creature-skills.json" LogicalName="Lifestone.Client.Session.Grounds.creature-skills.json" />
     <!-- M6 16 E1d: every creature weenie's behaviour facts (senses, temper, stamina and mana, rates, Run, experience, body), read by Session/Grounds/CreatureBehaviour.cs. -->
     <EmbeddedResource Include="Session\Grounds\creature-behaviour.json" LogicalName="Lifestone.Client.Session.Grounds.creature-behaviour.json" />
+    <!-- What each creature weenie holds once ACE has built it, each outcome with its chance, read by Session/Bestiary/CreatureArms.cs. -->
+    <EmbeddedResource Include="Session\Grounds\creature-arms.json" LogicalName="Lifestone.Client.Session.Grounds.creature-arms.json" />
     <!-- M6 item 4 D50: the travel routes (portal edges, routes per ground, ways home), read by Session/Travel/TravelRoutes.cs. -->
     <EmbeddedResource Include="Session\Travel\travel-routes.json" LogicalName="Lifestone.Client.Session.Travel.travel-routes.json" />
     <!-- M6 14 (m6-14-plaza): every placed portal of the world (the pinned world SQL), read by Session/Travel/WorldPortals.cs: the portals every walk keeps off, and the portal a teleport came from. -->

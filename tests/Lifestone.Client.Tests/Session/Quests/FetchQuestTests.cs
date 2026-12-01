@@ -145,10 +145,10 @@ public sealed class FetchQuestTests
         Assert.Equal(q.Steps[0].Place, QuestCatalog.Get("atlan-wand").Steps.Single(s => s.Kind == QuestStepKind.Go && s.Target?.Wcid == 6320).Place); // one place, in the chain too
     }
 
-    /// <summary>M6 villa (writ-caves.md): the three other minor stones are two-step errands like the Smoldering one: nobody starts them, the hour's pick-up timer, off the ladder; the two runs no walk establishes name their TODO on the go.</summary>
+    /// <summary>M6 villa (writ-caves.md): the three other minor stones are two-step errands like the Smoldering one: nobody starts them, the hour's pick-up timer, off the ladder; the run no walk establishes (the Shivering igloo) names its TODO on the go.</summary>
     [Theory]
     [InlineData("minor-shivering-stone", 6321u, 0xBDB40102u, "TODO(villa-shivering-igloo-walk)")]
-    [InlineData("minor-stinging-stone", 6319u, 0xBA600100u, "TODO(villa-blackmire-portal-ground)")]
+    [InlineData("minor-stinging-stone", 6319u, 0xBA600100u, null)]
     [InlineData("minor-sparking-stone", 6318u, 0xDD340100u, null)]
     public void The_minor_stones_for_the_writs_are_two_step_errands_with_their_hour(string key, uint stone, uint cell, string? todo)
     {

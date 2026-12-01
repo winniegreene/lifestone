@@ -1,0 +1,1059 @@
+using System.Globalization;
+using System.Numerics;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Navigation;
+using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Autopilot.Steer;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Credentials;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.World;
+using Lifestone.Data.CharacterCreation;
+using Lifestone.Data.Magic;
+using Lifestone.Net.Session;
+using Lifestone.ServerTools;
+
+namespace Lifestone.Client.Session.Scenarios;
+
+/// <summary>
+/// Dora's build (<c>--scenario=dora-build</c>, docs/session.md section 219): finds or creates her, re-creates her when she is not the build asked for, grants the build one step at a time
+/// (<see cref="DoraBuildSteps.Next"/>: check, act, check), runs her own buff pass, optionally places her at a ground's arrival, hands her sheets to the host and logs off. Anything but a confirmed outcome fails the run
+/// by the step's name; a step the read model still asks for after <see cref="SettleSeconds"/> fails by name.
+/// </summary>
+public sealed class DoraBuildScenario : IScenario
+{
+    /// <summary>The scenario's token.</summary>
+    public const string ScenarioName = "dora-build";
+
+    /// <summary>How long a step's effect, the character list or a log off may take to show in the read model, in seconds on the session clock.</summary>
+    public const double SettleSeconds = 30;
+
+    /// <summary>The item requests one line may take (each a stack, at most the weenie's most).</summary>
+    public const int MaxSpawnsPerLine = 12;
+
+    /// <summary>How far a lifestone is looked for round her after the place beside it, in metres (the bind station's own reach, <c>TravelStations</c>).</summary>
+    public const float LifestoneMetres = 150f;
+
+    /// <summary>The limit on her buff pass, in seconds on the session clock: the ladder's own limit on one pass's mana wait (<c>LadderVitals.BuffPassWaitSeconds</c>'s default, 900 s).</summary>
+    public const double BuffSeconds = 900;
+
+    /// <summary>The sheets handed to the host at the end: what the rating and the simulator's checks read of her (<see cref="SteerPicture.Sheet"/>, the desk's own sections).</summary>
+    public static IReadOnlyList<string> SheetSections { get; } = ["skills", "attributes", "spells", "buffs", SteerPicture.ArmourSection, "equipped", "inventory"];
+
+    private readonly DoraBuildPlan _plan;
+    private readonly XpTableData _xp;
+    private readonly CharacterCreateIntent _intent;
+    private readonly IReadOnlyDictionary<uint, SpellInfo> _spells;
+    private readonly BuffOptions _buff;
+    private readonly HuntingGround _ground;
+    private readonly HuntingGround? _hop;
+    private readonly Action<string, string>? _sheet;
+    private readonly ILogSink _log;
+    private readonly double _arrivalSeconds;
+    private readonly ReasonTimer _wait = new(SettleSeconds);
+    private readonly Dictionary<uint, int> _spawns = [];
+    private readonly List<string> _sent = [];
+    private readonly FreshPurge _purge;
+    private ActionHandle? _pending;
+    private DoraStep? _last;
+    private RebuffHostLogic? _rebuff;
+    private string _buffPhase = "make";
+    private BuffResult? _buffs;
+    private IReadOnlyDictionary<uint, int>? _caps;
+    private readonly HashSet<uint> _outfitLeft = [];
+    private IEnumerator<ActionHandle?>? _wear;
+    private ActionHandle? _wearHandle;
+    private WieldResult? _wearResult;
+    private string _wearLabel = string.Empty;
+    private readonly DoraBuild.AcademyExit _exit = DoraBuild.AcademyExitFacts();
+    private bool _exitPlaced;
+    private uint _academyLandblock;
+    private bool _bindTransit;
+    private bool _bindAtStone;
+    private double? _bindTransitSince;
+    private long _xpAtGive;
+    private bool _tokenAsked;
+    private bool _tokenGiven;
+    private bool _bindPlaced;
+    private bool _hopTransit;
+    private bool _bound;
+    private long _bindMark = -1;
+    private static readonly uint[] TieLevels = [BindStation.LifestoneTieSpell];
+    private CastAttempt? _tie;
+    private CastEnd? _tieEnd;
+    private long _tieMark = -1;
+    private double? _tieRestSince;
+    private double _tieEndedAt;
+    private string _tied = "no";
+    private uint _boundCell;
+    private string? _tieLogged;
+    private bool _delete;
+    private bool _recreated;
+    private bool _createTried;
+    private uint _oldGuid;
+    private int _learns;
+    private double _stageStart;
+    private string _how = "found";
+
+    /// <summary>A build scenario.</summary>
+    /// <param name="plan">The build (<see cref="DoraBuild.Plan"/>).</param>
+    /// <param name="xp">The dat's XpTable.</param>
+    /// <param name="intent">Her creation intent (<see cref="DoraBuild.Intent"/>).</param>
+    /// <param name="spells">The SpellTable's spells.</param>
+    /// <param name="buff">The buff cycle's options, with her account's name for her formulas.</param>
+    /// <param name="ground">The ground of her kit (<see cref="DoraBuild.GroundFor"/>): its lines are her supplies, its home town her bind.</param>
+    /// <param name="log">Where it logs.</param>
+    /// <param name="fresh">True (<c>--fresh-character</c>): delete the live Dora whatever she is and build a new one.</param>
+    /// <param name="hop">A ground to place her at before the log off (the mod's <c>place</c>, the ground's arrival), or null: she stays where she is.</param>
+    /// <param name="sheet">Takes each sheet at the end, by section name and JSON text; null: none is written.</param>
+    /// <param name="arrivalSeconds">The limit on the arrival.</param>
+    public DoraBuildScenario(DoraBuildPlan plan, XpTableData xp, CharacterCreateIntent intent, IReadOnlyDictionary<uint, SpellInfo> spells, BuffOptions buff, HuntingGround ground, ILogSink log, bool fresh = false, HuntingGround? hop = null, Action<string, string>? sheet = null, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds)
+    {
+        _plan = plan ?? throw new ArgumentNullException(nameof(plan));
+        _xp = xp ?? throw new ArgumentNullException(nameof(xp));
+        _intent = intent ?? throw new ArgumentNullException(nameof(intent));
+        _spells = spells ?? throw new ArgumentNullException(nameof(spells));
+        _buff = buff ?? throw new ArgumentNullException(nameof(buff));
+        _ground = ground ?? throw new ArgumentNullException(nameof(ground));
+        _log = log ?? throw new ArgumentNullException(nameof(log));
+        _delete = fresh;
+        _hop = hop;
+        _sheet = sheet;
+        _arrivalSeconds = arrivalSeconds;
+        _purge = new FreshPurge(TestAccounts.DoraCharacter, log, DoraBuild.LogCategory);
+    }
+
+    /// <inheritdoc/>
+    public string Name => ScenarioName;
+
+    /// <inheritdoc/>
+    public string Stage { get; private set; } = "start";
+
+    /// <inheritdoc/>
+    public string? Failure { get; private set; }
+
+    /// <inheritdoc/>
+    public double? WhereMaxMetres => null;
+
+    /// <inheritdoc/>
+    public long Unmatched => 0;
+
+    /// <summary>The steps sent, in order.</summary>
+    public IReadOnlyList<string> Sent => _sent;
+
+    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, and her Lifestone Tie.</summary>
+    public string VerdictFields(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={_tied} hop={_hop?.Key ?? "none"}");
+    }
+
+    /// <inheritdoc/>
+    public ScenarioStatus Step(IGameSessionView session, double now)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (Failure is not null)
+        {
+            return ScenarioStatus.Failed;
+        }
+
+        var actions = session.Actions;
+        switch (Stage)
+        {
+            case "done":
+                return ScenarioStatus.Succeeded;
+
+            case "start":
+                _log.Info(DoraBuild.LogCategory, _plan.Describe());
+                _pending = actions.Login(ActionSource.Host);
+                return Go(session, "login");
+
+            case "login":
+                return Settled(out var login) ? (login.Kind == ActionOutcomeKind.Confirmed ? Go(session, "choosing") : Fail("login", login)) : ScenarioStatus.Running;
+
+            case "choosing":
+                return Choose(session);
+
+            case "deleting":
+                return Settled(out var deleted) ? (deleted.Kind == ActionOutcomeKind.Confirmed ? Go(session, "delete-verify") : Fail("deleting the old Dora through the retail character delete", deleted)) : ScenarioStatus.Running;
+
+            case "delete-verify":
+                if (session.State.Characters.Entries.Any(e => e.Guid == _oldGuid && e.PendingDeletion))
+                {
+                    _delete = false;
+                    _recreated = true;
+                    _how = "recreated";
+                    _log.Warn(DoraBuild.LogCategory, "the old Dora is listed as pending deletion; creating the build's");
+                    return Go(session, "choosing");
+                }
+
+                return Waiting(session, "the server has not listed the old Dora as pending deletion");
+
+            case "creating":
+                return Settled(out var created) ? (created.Kind == ActionOutcomeKind.Confirmed ? Go(session, "choosing") : Fail("creating the character", created)) : ScenarioStatus.Running;
+
+            case "entering":
+                return Settled(out var entered) ? (entered.Kind == ActionOutcomeKind.Confirmed ? Go(session, "arriving") : Fail("entering the world", entered)) : ScenarioStatus.Running;
+
+            case "arriving":
+                if (session.State.Self.Travel == SelfTravel.Present)
+                {
+                    return Go(session, _recreated ? "purging" : "kit");
+                }
+
+                return now - _stageStart > _arrivalSeconds
+                    ? Fail(string.Create(CultureInfo.InvariantCulture, $"arriving: the player was not unhidden within {_arrivalSeconds:0.#} s (travel {session.State.Self.Travel})"))
+                    : ScenarioStatus.Running;
+
+            case "purging":
+                return Purging(session);
+
+            case "kit":
+                return Kit(session);
+
+            case "academy":
+                return Academy(session);
+
+            case "wear":
+                return Wearing(session);
+
+            case "bind":
+                return Bind(session);
+
+            case "recreate-logoff":
+                if (!Settled(out var left))
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                if (left.Kind != ActionOutcomeKind.Confirmed)
+                {
+                    return Fail("logging off to re-create her", left);
+                }
+
+                return Go(session, "recreate-list");
+
+            case "recreate-list":
+                return session.State.Phase == SessionPhase.CharacterSelect ? Go(session, "choosing") : Waiting(session, "the character list has not come back after the log off (phase " + session.State.Phase + ")");
+
+            case "buffs":
+                return Buffs(session, now);
+
+            case "hop":
+                if (!Settled(out var placed))
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                if (placed.Kind != ActionOutcomeKind.Confirmed)
+                {
+                    return Fail("placing her at the arrival of '" + _hop!.Key + "'", placed);
+                }
+
+                return Go(session, "hop-arriving");
+
+            case "hop-arriving":
+                return HopArriving(session, now);
+
+            case "logging-off":
+                if (!Settled(out var off))
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                if (off.Kind != ActionOutcomeKind.Confirmed)
+                {
+                    return Fail("logging off", off);
+                }
+
+                _pending = actions.Quit(ActionSource.Host);
+                return Go(session, "quitting");
+
+            case "quitting":
+                if (!Settled(out var quit))
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                if (quit.Kind != ActionOutcomeKind.Sent)
+                {
+                    return Fail("quitting", quit);
+                }
+
+                Stage = "done";
+                return ScenarioStatus.Succeeded;
+
+            default:
+                return Fail($"TODO(dora-build-stage): unknown stage '{Stage}'");
+        }
+    }
+
+    private ScenarioStatus Choose(IGameSessionView session)
+    {
+        var characters = session.State.Characters;
+        foreach (var c in characters.Entries)
+        {
+            if (!string.Equals(c.Name, TestAccounts.DoraCharacter, StringComparison.OrdinalIgnoreCase) || c.PendingDeletion)
+            {
+                continue;
+            }
+
+            if (_delete)
+            {
+                // The live copy goes through the retail delete; the new copy purges it once it is in the world (section 42's order).
+                _oldGuid = c.Guid;
+                _log.Warn(DoraBuild.LogCategory, "deleting the live Dora through the retail character delete; the build's is created next");
+                _pending = session.Actions.DeleteCharacter(c.Guid, ActionSource.Host);
+                return Go(session, "deleting");
+            }
+
+            _pending = session.Actions.EnterWorld(c.Guid, ActionSource.Host);
+            return Go(session, "entering");
+        }
+
+        if (_createTried)
+        {
+            return Waiting(session, "the character the server confirmed is not in the character list");
+        }
+
+        if (characters.SlotCount > 0 && characters.Entries.Count >= characters.SlotCount)
+        {
+            return Fail(string.Create(CultureInfo.InvariantCulture, $"choosing: the account has no free character slot ({characters.Entries.Count} of {characters.SlotCount} used: old copies pending deletion count until ACE expires them or the mod purges them)"));
+        }
+
+        _createTried = true;
+        _delete = false;
+        if (!_recreated)
+        {
+            _how = "created";
+        }
+
+        _log.Info(DoraBuild.LogCategory, "creating Dora with the build's starting attributes: " + _plan.Build.StartLine);
+        _pending = session.Actions.CreateCharacter(_intent, ActionSource.Host);
+        return Go(session, "creating");
+    }
+
+    private ScenarioStatus Purging(IGameSessionView session)
+    {
+        switch (_purge.Poll(session, out var failure))
+        {
+            case FreshPurgeProgress.Asking:
+                return ScenarioStatus.Running;
+            case FreshPurgeProgress.Failed when _purge.RefusedAsOwnCharacter:
+                // The installed mod does not list her among the re-created names (CharPurgeRules.Recreated): the old copy stays pending until ACE expires it, and still takes a character slot until then.
+                _log.Warn(DoraBuild.LogCategory, "purge: the installed server mod answered own-character, so it does not list Dora as re-created: the old copy stays pending deletion (reinstall the mod, setup-server.ps1 -ModOnly, to purge it)");
+                return Go(session, "kit");
+            case FreshPurgeProgress.Failed:
+                return Fail(failure!);
+            default:
+                return Go(session, "kit");
+        }
+    }
+
+    private ScenarioStatus Kit(IGameSessionView session)
+    {
+        if (_pending is { } handle)
+        {
+            if (handle.Outcome is not { } outcome)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _pending = null;
+            if (outcome.Kind != ActionOutcomeKind.Confirmed)
+            {
+                return Fail(_last!.Label, outcome);
+            }
+
+            _log.Info(DoraBuild.LogCategory, _last!.Label + ": confirmed" + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")"));
+            _wait.Reset();
+        }
+
+        var self = session.State.Self;
+        if (!self.Qualities.IsKnown || !self.Inventory.IsKnown || !self.Spellbook.IsKnown)
+        {
+            return Waiting(session, "the player description, the inventory or the spell book has not arrived");
+        }
+
+        if (!string.Equals(self.Name, TestAccounts.DoraCharacter, StringComparison.OrdinalIgnoreCase))
+        {
+            return Fail("the entered character is not Dora: nothing is sent for it");
+        }
+
+        var next = DoraBuildSteps.Next(_plan, _xp, Read(session.State));
+        switch (next.Kind)
+        {
+            case DoraStepKind.Done:
+                _log.Info(DoraBuild.LogCategory, next.Label);
+                return Go(session, "buffs");
+            case DoraStepKind.Fault:
+                return Fail(next.Label);
+            case DoraStepKind.Budget:
+                return Budget(session);
+            case DoraStepKind.Wear:
+                return Wear(session, next);
+            case DoraStepKind.LeaveAcademy:
+                _log.Info(DoraBuild.LogCategory, next.Label);
+                _sent.Add(next.Label);
+                return Go(session, "academy");
+            case DoraStepKind.Bind:
+                _log.Info(DoraBuild.LogCategory, next.Label);
+                _sent.Add(next.Label);
+                return Go(session, "bind");
+            case DoraStepKind.Recreate when _recreated || _how == "created":
+                return Fail("the Dora this run created is still not the build: " + next.Label);
+            case DoraStepKind.Recreate:
+                _log.Warn(DoraBuild.LogCategory, "re-create: " + next.Label);
+                _delete = true;
+                _last = null;
+                _caps = null;
+                _outfitLeft.Clear();
+                (_exitPlaced, _tokenAsked, _tokenGiven, _bindPlaced, _bound, _bindMark) = (false, false, false, false, false, -1);
+                (_academyLandblock, _xpAtGive, _bindTransit, _bindTransitSince, _bindAtStone) = (0, 0, false, null, false);
+                (_tie, _tieEnd, _tieMark, _tieRestSince, _tied, _tieLogged) = (null, null, -1, null, "no", null);
+                _pending = session.Actions.LogOff(ActionSource.Host);
+                return Go(session, "recreate-logoff");
+        }
+
+        if (_last is { } before && string.Equals(before.Label, next.Label, StringComparison.Ordinal))
+        {
+            return Waiting(session, "the read model still asks: " + next.Label);
+        }
+
+        if (next.Kind == DoraStepKind.Spawn)
+        {
+            var n = _spawns[next.Id] = _spawns.GetValueOrDefault(next.Id) + 1;
+            if (n > MaxSpawnsPerLine)
+            {
+                return Fail(string.Create(CultureInfo.InvariantCulture, $"item {next.Id}: {MaxSpawnsPerLine} requests did not bring the line to its count ({next.Label})"));
+            }
+        }
+
+        // Each grant is a chunk of the table: one more than the chunks the whole table takes means a grant taught nothing.
+        var learnRounds = (_plan.Spells.Count / PlayerTools.MaxSpellIds) + 2;
+        if (next.Kind == DoraStepKind.Learn && ++_learns > learnRounds)
+        {
+            return Fail(string.Create(CultureInfo.InvariantCulture, $"spells: {learnRounds} grants and her book still lacks some of the table's {_plan.Spells.Count} ({next.Label})"));
+        }
+
+        var tools = session.Tools;
+        var actions = session.Actions;
+        _pending = next.Kind switch
+        {
+            DoraStepKind.Xp => tools.AddXp(next.Amount, ActionSource.Host),
+            DoraStepKind.Train => actions.TrainSkill(next.Id, checked((int)next.Amount), ActionSource.Host),
+            DoraStepKind.Raise => next.Raise!.Kind switch
+            {
+                MageStatKind.Attribute => actions.RaiseAttribute(next.Raise.Id, checked((uint)next.Amount), ActionSource.Host),
+                MageStatKind.Vital => actions.RaiseVital(next.Raise.Id, checked((uint)next.Amount), ActionSource.Host),
+                _ => actions.RaiseSkill(next.Raise.Id, checked((uint)next.Amount), ActionSource.Host),
+            },
+            DoraStepKind.Learn => tools.LearnSpells(next.Spells!, ActionSource.Host),
+            DoraStepKind.Spawn => tools.SpawnItem(next.Id, checked((int)Math.Min(next.Amount, int.MaxValue)), ActionSource.Host),
+            DoraStepKind.Unwield => actions.MoveToPack(next.Item, 0, 0, ActionSource.Host),
+            DoraStepKind.Wield => actions.Wield(next.Item, (EquipMask)next.Mask, ActionSource.Host),
+            _ => throw new InvalidOperationException("TODO(dora-build-step): no action for " + next.Kind),
+        };
+        _last = next;
+        _sent.Add(next.Label);
+        _wait.Reset();
+        _log.Info(DoraBuild.LogCategory, next.Label);
+        return ScenarioStatus.Running;
+    }
+
+    /// <summary>
+    /// One outfit piece, check, act, check: the climber's wear rule says what is in its way (<see cref="PathwardenWear.Plan"/>: her creation clothes come off, a piece of the set itself in the way leaves this one in the pack,
+    /// by name), then the one wear routine puts it on (<see cref="Wardrobe.PutOn"/>) and reads it worn.
+    /// </summary>
+    private ScenarioStatus Wear(IGameSessionView session, DoraStep step)
+    {
+        var state = session.State;
+        var set = _plan.Outfit.Select(p => p.Wcid).ToHashSet();
+        var plan = PathwardenWear.Plan(step.Item, PathwardenWear.WornOf(state), PathwardenWear.CoverageOf(state, step.Item), step.Mask, set, Wardrobe.For(state).IsPinned);
+        if (plan.Blocker is { } blocker)
+        {
+            _outfitLeft.Add(step.Id);
+            _log.Warn(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"{step.Label}: left in her pack: {blocker.Name} (0x{blocker.Guid:X8}, wcid {blocker.Wcid}) covers 0x{blocker.Coverage & plan.Coverage:X} of its parts 0x{plan.Coverage:X} and does not come off, as on a climber (ACE refuses the wield while it is worn, Creature_Equipment.cs:50-58, 93-101)"));
+            return ScenarioStatus.Running;
+        }
+
+        _wearResult = new WieldResult();
+        _wearLabel = step.Label;
+        _wearHandle = null;
+        _wear = Wardrobe.PutOn(
+            session,
+            new WieldRequest(step.Item) { Name = step.Label, Valid = step.Mask, Source = ActionSource.Host, TakeOff = [.. plan.TakeOff.Select(w => new WieldBlocker(w.Guid, w.Name))], WornSeconds = SettleSeconds },
+            _wearResult).GetEnumerator();
+        _sent.Add(step.Label);
+        _log.Info(DoraBuild.LogCategory, step.Label + (plan.TakeOff.Count > 0 ? "; first off: " + string.Join(", ", plan.TakeOff.Select(w => w.Name)) : string.Empty));
+        return Go(session, "wear");
+    }
+
+    private ScenarioStatus Wearing(IGameSessionView session)
+    {
+        if (_wearHandle is { Outcome: null })
+        {
+            return ScenarioStatus.Running;
+        }
+
+        if (_wear!.MoveNext())
+        {
+            _wearHandle = _wear.Current;
+            return ScenarioStatus.Running;
+        }
+
+        _wear.Dispose();
+        _wear = null;
+        var result = _wearResult!;
+        if (result.Refusal is { } refusal && refusal != Wardrobe.WornAlready)
+        {
+            return Fail(_wearLabel + ": " + refusal + ": " + result.Why);
+        }
+
+        _log.Info(DoraBuild.LogCategory, _wearLabel + ": worn" + (result.TakenOff.Count > 0 ? "; taken off first: " + string.Join(", ", result.TakenOff.Select(b => b.Name)) : string.Empty));
+        return Go(session, "kit");
+    }
+
+    /// <summary>True while ACE holds her as inside the Academy: its RecallsDisabled when her description carries it, else the Academy's own people in view.</summary>
+    private bool InAcademy(GameState state) =>
+        state.Self.Qualities.TryGetBool(DoraBuild.RecallsDisabledProperty, out var disabled) ? disabled : state.Objects.All.Any(o => o.Weenie.WeenieClassId == _exit.NpcWcid);
+
+    private static uint HeldGuidOf(GameState state, uint wcid)
+    {
+        var inv = state.Self.Inventory;
+        foreach (var e in inv.Pack.Concat(inv.SidePacks.SelectMany(p => inv.ItemsIn(p.Guid))))
+        {
+            if (state.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == wcid)
+            {
+                return e.Guid;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// The Academy's exit, check, act, check: a place into Jonathan's room (the mod's <c>place</c>; her cheats are allowed), a use of him until the Exit Token is in her pack, the token given back, and then the server's own
+    /// teleport: she is out once RecallsDisabled is off and she stands in the world again.
+    /// </summary>
+    private ScenarioStatus Academy(IGameSessionView session)
+    {
+        var state = session.State;
+        if (_pending is { } handle)
+        {
+            if (handle.Outcome is not { } outcome)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _pending = null;
+            if (outcome.Kind != ActionOutcomeKind.Confirmed)
+            {
+                return Fail("leaving the Academy", outcome);
+            }
+
+            _wait.Reset();
+        }
+
+        if (state.Self.Travel != SelfTravel.Present || state.Self.Position is not { } here)
+        {
+            return Waiting(session, "she is not standing in the world (travel " + state.Self.Travel + ")");
+        }
+
+        if (!InAcademy(state))
+        {
+            // Jonathan's exit (quests/academy-skip.json's source) clears RecallsDisabled first, then teleports her and awards the experience last: the
+            // build's experience step must read her total after that award, or the award lands on top of the level's total.
+            if (_tokenGiven && ((here.CellId >> 16) == _academyLandblock || state.Self.Qualities.TotalExperience <= _xpAtGive))
+            {
+                return Waiting(session, string.Create(CultureInfo.InvariantCulture, $"the exit's teleport and its experience award (she stands in 0x{here.CellId:X8}, experience {state.Self.Qualities.TotalExperience:N0}, {_xpAtGive:N0} at the give)"));
+            }
+
+            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"academy: she is out: RecallsDisabled is off, she stands in cell 0x{here.CellId:X8}, experience {state.Self.Qualities.TotalExperience:N0}"));
+            return Go(session, "kit");
+        }
+
+        if (!_exitPlaced)
+        {
+            _exitPlaced = true;
+            var cell = (here.CellId & 0xFFFF0000u) | (_exit.RoomCell & 0xFFFFu);
+            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"academy: place into Jonathan's room, cell 0x{cell:X8}"));
+            _pending = session.Tools.Place(new TeleportDestination("Jonathan's room", [], new WorldLocation("Jonathan's room", new CellPosition(cell, _exit.RoomPoint), true, 0), "quests/academy-skip.json, the walk to Jonathan"), ActionSource.Host);
+            return ScenarioStatus.Running;
+        }
+
+        var jonathan = state.Objects.All.FirstOrDefault(o => o.Weenie.WeenieClassId == _exit.NpcWcid);
+        if (jonathan is null)
+        {
+            return Waiting(session, "Jonathan is not in view after the place into his room");
+        }
+
+        var token = HeldGuidOf(state, _exit.TokenWcid);
+        if (token == 0)
+        {
+            if (_tokenAsked)
+            {
+                return Waiting(session, "the Exit Token has not come to her pack after Jonathan's use");
+            }
+
+            _tokenAsked = true;
+            _log.Info(DoraBuild.LogCategory, "academy: use Jonathan for the Exit Token");
+            _pending = session.Actions.Use(jonathan.Guid, ActionSource.Host);
+            return ScenarioStatus.Running;
+        }
+
+        if (_tokenGiven)
+        {
+            return Waiting(session, "the server has not taken her out of the Academy after the Exit Token's give");
+        }
+
+        _tokenGiven = true;
+        (_academyLandblock, _xpAtGive) = (here.CellId >> 16, state.Self.Qualities.TotalExperience);
+        _log.Info(DoraBuild.LogCategory, "academy: give the Exit Token back to Jonathan");
+        _pending = session.Actions.Give(jonathan.Guid, token, 1, ActionSource.Host);
+        return ScenarioStatus.Running;
+    }
+
+    /// <summary>The hop's check after the place: she stands in the landblock of the ground's arrival once the place's transit has ended (<see cref="DoraBuild.HopArrival"/>).</summary>
+    private ScenarioStatus HopArriving(IGameSessionView session, double now)
+    {
+        var self = session.State.Self;
+        var present = self.Travel == SelfTravel.Present && self.Position is not null;
+        var cell = self.Position?.CellId ?? 0;
+        _hopTransit |= self.Travel != SelfTravel.Present;
+        switch (DoraBuild.HopArrival(present, cell, _hop!.Arrival.Cell, _hopTransit, now - _stageStart, SettleSeconds))
+        {
+            case DoraBuild.HopVerdict.Arrived:
+                _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"hop: she stands in cell 0x{cell:X8} after the place's transit, the landblock of the arrival of '{_hop.Key}' (cell 0x{_hop.Arrival.Cell:X8})"));
+                return Finish(session);
+            case DoraBuild.HopVerdict.ArrivedUnseen:
+                _log.Warn(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"hop: the place showed no portal space within {SettleSeconds:0} s; she stands in cell 0x{cell:X8}, the landblock of the arrival of '{_hop.Key}'"));
+                return Finish(session);
+            case DoraBuild.HopVerdict.Elsewhere:
+                return Waiting(session, string.Create(CultureInfo.InvariantCulture, $"she stands in cell 0x{cell:X8} after the place, not in the landblock 0x{_hop.Arrival.Cell >> 16:X4} of the arrival of '{_hop.Key}' (transit {(_hopTransit ? "seen" : "not seen")})"));
+            default:
+                return present ? ScenarioStatus.Running : Waiting(session, "she is not standing in the world after the place at the arrival of '" + _hop.Key + "' (travel " + self.Travel + ")");
+        }
+    }
+
+    /// <summary>Her bind, check, act, check: a place at her home town's lifestone point (the ground's profile), the lifestone found by its flag, its use, and ACE's own line that the bind took.</summary>
+    private ScenarioStatus Bind(IGameSessionView session)
+    {
+        var state = session.State;
+        if (_pending is { } handle)
+        {
+            if (handle.Outcome is not { } outcome)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _pending = null;
+            if (outcome.Kind != ActionOutcomeKind.Confirmed)
+            {
+                return Fail("binding at " + _ground.Home.Town + "'s lifestone", outcome);
+            }
+
+            _wait.Reset();
+        }
+
+        if (!_bindPlaced)
+        {
+            _bindPlaced = true;
+            var home = _ground.Home;
+            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"bind: place at {home.Town}'s lifestone point, cell 0x{home.LifestoneCell:X8}"));
+            _pending = session.Tools.Place(new TeleportDestination(home.Town + "'s lifestone", [], new WorldLocation(home.Town + "'s lifestone", new CellPosition(home.LifestoneCell, home.LifestonePoint), true, 0), "the ground profile's home"), ActionSource.Host);
+            return ScenarioStatus.Running;
+        }
+
+        if (state.Self.Travel != SelfTravel.Present || state.Self.Position is not { } here)
+        {
+            _bindTransit = true;
+            return Waiting(session, "she is not standing in the world after the place (travel " + state.Self.Travel + ")");
+        }
+
+        // Live 2026-11-30 14:50:42 UTC: the place's confirmation comes before her portal space, and a use sent then was confirmed 15 s later but did
+        // nothing. The use waits for the place's own transit to end; a place that never leaves Present goes on after the build's settle bound, by name.
+        if (!_bindTransit && _bindMark < 0)
+        {
+            _bindTransitSince ??= session.Clock.Now;
+            if (session.Clock.Now - _bindTransitSince.Value < SettleSeconds)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _log.Warn(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"bind: the place showed no portal space within {SettleSeconds:0} s; the lifestone is used where she stands (cell 0x{here.CellId:X8})"));
+            _bindTransit = true;
+        }
+
+        if (_bindMark < 0)
+        {
+            if (!state.Objects.NearestWithFlags(WorldObjectTable.LifestoneFlag, in here, LifestoneMetres, out var lifestone))
+            {
+                return Waiting(session, string.Create(CultureInfo.InvariantCulture, $"no lifestone within {LifestoneMetres:0} m of her in cell 0x{here.CellId:X8}"));
+            }
+
+            // Live 2026-11-30 14:53:34 UTC: from the recall point the use went to the server's walk to the stone (confirmed after 15 s), which a
+            // headless body never takes, and ACE's Lifestone.ActOnUse sent nothing (it answers only inside the use radius). She is placed beside
+            // the stone itself first, 1 m off its origin toward where she stands, so the use is answered where she is.
+            if (!_bindAtStone && state.Objects.TryGet(lifestone, out var stone) && stone.Position is { } at)
+            {
+                _bindAtStone = true;
+                _bindTransit = false;
+                _bindTransitSince = null;
+                var away = here.CellId >> 16 == at.CellId >> 16 ? here.Origin - at.Origin : Vector3.UnitX;
+                away.Z = 0;
+                var spot = at.Origin + (away.LengthSquared() > 1e-4f ? Vector3.Normalize(away) : Vector3.UnitX);
+                _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"bind: place beside the lifestone 0x{lifestone:X8} (cell 0x{at.CellId:X8}, 1 m off its origin)"));
+                _pending = session.Tools.Place(new TeleportDestination("beside the lifestone", [], new WorldLocation("beside the lifestone", new CellPosition(at.CellId, spot), true, 0), "the lifestone's own position"), ActionSource.Host);
+                return ScenarioStatus.Running;
+            }
+
+            _bindMark = state.Chat.Total; // the chat keeps 500 lines: a count stops moving once her spells' learn lines fill it
+            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"bind: use the lifestone 0x{lifestone:X8}"));
+            _pending = session.Actions.Use(lifestone, ActionSource.Host);
+            return ScenarioStatus.Running;
+        }
+
+        if (SaidSince(state, _bindMark, DoraBuild.BoundLine))
+        {
+            _bound = true;
+            _boundCell = here.CellId;
+            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"bind: bound at {_ground.Home.Town}'s lifestone (cell 0x{here.CellId:X8})"));
+            return Go(session, "kit");
+        }
+
+        return Waiting(session, "the server has not said the bind took (\"" + DoraBuild.BoundLine + "\")");
+    }
+
+    /// <summary>True when a chat line since <paramref name="mark"/> (a <c>Chat.Total</c>) holds <paramref name="text"/>. The chat keeps 500 lines, so the mark is a total, not an index.</summary>
+    private static bool SaidSince(GameState state, long mark, string text)
+    {
+        for (var i = (int)Math.Max(0, state.Chat.Count - (state.Chat.Total - mark)); i < state.Chat.Count; i++)
+        {
+            if (state.Chat[i].Text.Contains(text, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Her Lifestone Tie, check, act, check (<see cref="DoraBuild.TieNext"/>): cast at the lifestone she bound at and still stands beside, in the magic mode her buff pass left, with ACE's own line that it linked.
+    /// Running while it goes on; null once it ended (<c>tied=yes|no|skipped</c> on the verdict); a tie that did not link fails a build that hops.
+    /// </summary>
+    private ScenarioStatus? Tie(IGameSessionView session, double now)
+    {
+        var state = session.State;
+        var book = state.Self.Spellbook;
+        uint lifestone = 0;
+        if (state.Self.Position is { } here)
+        {
+            _ = state.Objects.NearestWithFlags(WorldObjectTable.LifestoneFlag, in here, LifestoneMetres, out lifestone);
+        }
+
+        if (_tie is { } attempt && _tieEnd == CastEnd.Running && (_tieEnd = attempt.Step(now)) != CastEnd.Running)
+        {
+            _tieEndedAt = now;
+        }
+
+        uint? mana = state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var held, out _) ? held : null;
+        var need = _spells.TryGetValue(BindStation.LifestoneTieSpell, out var info) ? GearCasts.ManaCeiling(info, state.Self.Inventory.Equipped.Count) : 0;
+        var step = DoraBuild.TieNext(
+            book.Knows(BindStation.LifestoneTieSpell), book.Knows(RecallHome.LifestoneRecallSpell), lifestone, mana, need, _tieEnd,
+            _tieMark >= 0 && SaidSince(state, _tieMark, DoraBuild.TiedLine), _tieRestSince is { } since ? now - since : 0, now - _tieEndedAt);
+        if (_tieLogged != step.Why)
+        {
+            _tieLogged = step.Why;
+            _log.Info(DoraBuild.LogCategory, "tie: " + step.Why);
+        }
+
+        switch (step.Kind)
+        {
+            case DoraTieKind.Rest:
+                _tieRestSince ??= now;
+                return ScenarioStatus.Running;
+            case DoraTieKind.Cast:
+                _tieMark = state.Chat.Total;
+                _tie = new CastAttempt(session.Actions, state, _log, _spells);
+                _tieEnd = _tie.Start(new CastRequest { Levels = TieLevels, Rules = CastRules.Travel(RecallHome.MaxFizzles), Purpose = "tie", Target = lifestone }, now);
+                _tieEndedAt = now;
+                return ScenarioStatus.Running;
+            case DoraTieKind.Wait:
+                return ScenarioStatus.Running;
+            case DoraTieKind.Tied:
+                _tied = "yes";
+                return null;
+            default:
+                _tied = step.Kind == DoraTieKind.Skipped ? "skipped" : "no";
+                if (DoraBuild.TieFault(step, _hop?.Key) is { } fault)
+                {
+                    return Fail(fault);
+                }
+
+                _log.Warn(DoraBuild.LogCategory, $"tie: tied={_tied}: {step.Why}; she stands at home, where the autopilot's own bind ties her before its first recall");
+                return null;
+        }
+    }
+
+    /// <summary>Reads her pack budget once, before her supplies, and logs its numbers and every cap; the next read of her carries the caps.</summary>
+    private ScenarioStatus Budget(IGameSessionView session)
+    {
+        _caps = DoraBuild.SupplyCaps(session.State, _ground, out var budget);
+        if (_caps is null || budget is null)
+        {
+            _caps = null;
+            return Waiting(session, "her Strength or her burden is not read, so her pack budget cannot be planned");
+        }
+
+        _wait.Reset();
+        _log.Info(DoraBuild.LogCategory, string.Create(
+            CultureInfo.InvariantCulture,
+            $"pack budget ({budget.Verdict}): capacity {budget.Capacity}, the loot's load line {budget.LoadLinePercent}% = {budget.Line}, she holds {budget.Burden} ({budget.Fixed} of it no supply), so her supplies may weigh {budget.Budget}; at their keeps {budget.AtTop}, at their needs {budget.AtLow}, planned {budget.Planned}"));
+        foreach (var cut in budget.Cuts.Where(x => x.Target < x.Line.Keep))
+        {
+            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"pack budget: {cut.Line.Name} ({cut.Line.Wcid}) capped {cut.Line.Keep} -> {cut.Target} (held {cut.Line.Held}, its line {cut.Line.Floor}, burden {cut.Line.Unit} each): the budget's {budget.Verdict} verdict under the load line"));
+        }
+
+        return ScenarioStatus.Running;
+    }
+
+    /// <summary>
+    /// Her own buff pass: a start pass (<see cref="BuffCycle.Start"/>), which casts each line at the level her book and skill give unless that level or a higher one already stands with time to spare. A re-buff pass
+    /// (<see cref="BuffCycle.StartRebuff"/>, what the auto-buff's driver starts) reads only the time left, so the Pathwarden set's own level II lines, which never run out, kept her own higher levels from being cast
+    /// (the live build of 2026-11-30 15:19:07 UTC: "Focus Self stands at level II with Infinity s left ... not cast again"). The cycle is the play host's (<see cref="RebuffHostLogic"/> makes it, for her profile by her
+    /// name: the climber's, every line from her own book), with its driver stood down; the steps are the buff scenario's: the armour ledger's seed, the magic mode, the pass, the peace mode.
+    /// A pass that does not end within <see cref="BuffSeconds"/> fails by name.
+    /// </summary>
+    private ScenarioStatus Buffs(IGameSessionView session, double now)
+    {
+        if (_rebuff is null)
+        {
+            _rebuff = new RebuffHostLogic(_buff with { Auto = true, DriverUnattended = true }, _log) { StandDownWhile = static () => true };
+            _rebuff.SetSpells(_spells);
+            _buffPhase = "make";
+        }
+
+        if (now - _stageStart > BuffSeconds)
+        {
+            return Fail(string.Create(CultureInfo.InvariantCulture, $"buffs: no pass of her own ended within {BuffSeconds:0} s (phase {_buffPhase}, profile {(_rebuff.HasProfile ? "found" : "none")}, cycle {(_rebuff.Cycle is { } c ? c.Stage : "not made")})"));
+        }
+
+        if (_pending is { } handle)
+        {
+            if (handle.Outcome is not { } outcome)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _pending = null;
+            if (outcome.Kind != ActionOutcomeKind.Confirmed)
+            {
+                return Fail("buffs: the combat mode (phase " + _buffPhase + ")", outcome);
+            }
+        }
+
+        switch (_buffPhase)
+        {
+            case "make":
+                _rebuff.Tick(session); // binds her, finds her profile and makes the cycle; the driver stands down and starts nothing
+                if (_rebuff.Cycle is not { } made)
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                _buffPhase = made.SeedPending && made.StartSeed(now) ? "seed" : "magic";
+                return ScenarioStatus.Running;
+
+            case "seed":
+                if (_rebuff.Cycle!.StepSeed() == BuffStatus.Running)
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                _buffPhase = "magic";
+                return ScenarioStatus.Running;
+
+            case "magic":
+                _pending = session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Host);
+                _buffPhase = "start";
+                return ScenarioStatus.Running;
+
+            case "start":
+                if (!_rebuff.Cycle!.Start(now))
+                {
+                    return Fail("buffs: the cycle would not start a pass (one is running)");
+                }
+
+                _buffPhase = "pass";
+                return ScenarioStatus.Running;
+
+            case "pass":
+                if (_rebuff.Cycle!.Step(now) == BuffStatus.Running)
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                _buffPhase = "tie";
+                return ScenarioStatus.Running;
+
+            case "tie":
+                if (Tie(session, now) is { } tying)
+                {
+                    return tying; // still in the magic mode of her pass, beside the lifestone she bound at
+                }
+
+                _pending = session.Actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Host);
+                _buffPhase = "peace";
+                return ScenarioStatus.Running;
+        }
+
+        if (_rebuff.Cycle is { Status: not BuffStatus.Running, Result: { } result })
+        {
+            _rebuff.Dispose();
+            if (result.Failure is { } failure)
+            {
+                return Fail("buffs: " + failure);
+            }
+
+            _buffs = result;
+            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"buffs: her own pass ended: {result.Active}/{result.Wanted} lines active, levels {result.Levels}, misses {(result.Misses.Count > 0 ? string.Join(", ", result.MissDetails) : "none")}"));
+            if (_hop is not null)
+            {
+                _pending = session.Tools.Place(_hop.ArrivalDestination(), ActionSource.Host);
+                return Go(session, "hop");
+            }
+
+            return Finish(session);
+        }
+
+        return Fail("buffs: the pass ended with no result (cycle " + _rebuff.Cycle?.Stage + ")");
+    }
+
+    /// <summary>The sheets, the verdict and the log off.</summary>
+    private ScenarioStatus Finish(IGameSessionView session)
+    {
+        if (_sheet is not null)
+        {
+            foreach (var section in SheetSections)
+            {
+                _sheet(section, SteerPicture.Sheet(section, session, null, new SteerSheetArgs(Log: _log)));
+            }
+        }
+
+        _log.Info(DoraBuild.LogCategory, "verdict " + VerdictFields(session.State));
+        _pending = session.Actions.LogOff(ActionSource.Host);
+        return Go(session, "logging-off");
+    }
+
+    /// <summary>Dora as the read model holds her (<see cref="DoraSnapshot"/>).</summary>
+    /// <param name="state">The session's read model.</param>
+    public DoraSnapshot Read(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var q = state.Self.Qualities;
+        var start = new Dictionary<uint, uint>();
+        var stats = new Dictionary<(MageStatKind, uint), DoraStat>();
+        foreach (var (_, id) in CharacterBuild.AttributeNames)
+        {
+            if (q.TryGetAttribute(id, out var a))
+            {
+                start[id] = a.Start;
+                stats[(MageStatKind.Attribute, id)] = new DoraStat((int)a.Ranks, a.Experience, false);
+            }
+        }
+
+        foreach (var r in _plan.Raises)
+        {
+            if (r.Kind == MageStatKind.Vital && q.TryGetVital(r.Id, out var v))
+            {
+                stats[(r.Kind, r.Id)] = new DoraStat((int)v.Ranks, v.Experience, false);
+            }
+        }
+
+        foreach (var id in _plan.Raises.Where(r => r.Kind == MageStatKind.Skill).Select(r => r.Id).Concat(_plan.Train.Select(t => t.Skill)).Concat(_plan.Untrained).Distinct())
+        {
+            if (q.TryGetSkill(id, out var s))
+            {
+                stats[(MageStatKind.Skill, id)] = new DoraStat(s.Ranks, s.Experience, s.AdvancementClass < HeadlessCharacter.TrainedSkill);
+            }
+        }
+
+        var inv = state.Self.Inventory;
+        var held = new List<DoraHeld>();
+        void Add(uint guid, uint location)
+        {
+            if (state.Objects.TryGet(guid, out var o))
+            {
+                held.Add(new DoraHeld(guid, o.Weenie.WeenieClassId, o.Weenie.StackSize is { } st and > 0 ? st : 1, o.Weenie.ValidLocations ?? 0, location, o.Weenie.MaxStackSize ?? 0));
+            }
+        }
+
+        foreach (var e in inv.Pack)
+        {
+            Add(e.Guid, 0);
+        }
+
+        foreach (var pack in inv.SidePacks)
+        {
+            Add(pack.Guid, 0);
+            foreach (var e in inv.ItemsIn(pack.Guid))
+            {
+                Add(e.Guid, 0);
+            }
+        }
+
+        foreach (var e in inv.Equipped)
+        {
+            Add(e.Guid, e.Location);
+        }
+
+        var mine = _plan.Spells.ToHashSet();
+        var foreign = state.Self.Spellbook.Spells.Keys.Where(id => !mine.Contains(id)).ToArray();
+        return new DoraSnapshot(q.Level, q.TotalExperience, q.AvailableExperience, q.AvailableSkillCredits, start, stats, [.. _plan.Spells.Where(id => !state.Self.Spellbook.Knows(id))], state.Self.Spellbook.Count, held, _caps, InAcademy(state), _bound, _outfitLeft, foreign.Length, foreign.Length > 0 ? foreign.Min() : 0);
+    }
+
+    private bool Settled(out ActionOutcome outcome)
+    {
+        if (_pending?.Outcome is { } o)
+        {
+            _pending = null;
+            outcome = o;
+            return true;
+        }
+
+        outcome = default;
+        return false;
+    }
+
+    private ScenarioStatus Go(IGameSessionView session, string stage)
+    {
+        Stage = stage;
+        _stageStart = session.Clock.Now;
+        _wait.Reset();
+        return ScenarioStatus.Running;
+    }
+
+    private ScenarioStatus Waiting(IGameSessionView session, string reason) =>
+        _wait.Expired(session.Clock.Now, reason)
+            ? Fail(string.Create(CultureInfo.InvariantCulture, $"still waiting after {SettleSeconds:0.#} s: {reason}"))
+            : ScenarioStatus.Running;
+
+    private ScenarioStatus Fail(string step, in ActionOutcome outcome) =>
+        Fail(step + ": " + outcome.Kind + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")"));
+
+    private ScenarioStatus Fail(string why)
+    {
+        Failure = "dora build: " + why + " (stage " + Stage + ")";
+        _log.Error(DoraBuild.LogCategory, Failure);
+        Stage = "failed";
+        return ScenarioStatus.Failed;
+    }
+}

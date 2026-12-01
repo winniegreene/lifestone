@@ -102,6 +102,15 @@ public readonly record struct CreatureVitals(int? MaxHealth, string MaxHealthSou
 /// </param>
 public readonly record struct CreatureDefence(int? MagicDefence, IReadOnlyList<double>? Resists, double HealthDrainResist)
 {
+    /// <summary>Whether its attacks pass her life magic (<see cref="CreatureBehaviourRow.IgnoresMagicResist"/>); null for a kind the behaviour table does not hold.</summary>
+    public bool? IgnoresMagicResist { get; init; }
+
+    /// <summary>Whether its attacks pass her armour's magic (<see cref="CreatureBehaviourRow.IgnoresMagicArmour"/>); null for a kind the behaviour table does not hold.</summary>
+    public bool? IgnoresMagicArmour { get; init; }
+
+    /// <summary>Whether ACE lets it be attacked (<see cref="CreatureBehaviourRow.Attackable"/>: ACE's true where the weenie states nothing); null for a kind the behaviour table does not hold.</summary>
+    public bool? Attackable { get; init; }
+
     /// <summary>The share of a stamina drain's take it lets through (<see cref="CreatureBehaviourRow.ResistStaminaDrain"/>: ACE's 1 where the weenie states none); null for a kind the behaviour table does not hold.</summary>
     public double? StaminaDrainResist { get; init; }
 
@@ -127,7 +136,14 @@ public readonly record struct CreatureOffence(
     GroundRanged? Ranged,
     CreatureAttack? TableAttack,
     IReadOnlyList<CreatureSpell> Spells,
-    IReadOnlyList<CreatureSkillRow> Skills);
+    IReadOnlyList<CreatureSkillRow> Skills)
+{
+    /// <summary>Its attack with nothing in its hands, by the world database's table (<see cref="CreatureRow.BodyAttack"/>); null when no body part of it attacks or the table does not hold the kind.</summary>
+    public CreatureAttack? BodyAttack { get; init; }
+
+    /// <summary>The DamageType bits of its attacking body parts alone (<see cref="CreatureRow.BodyDamageTypes"/>).</summary>
+    public uint BodyDamageTypes { get; init; }
+}
 
 /// <summary>
 /// How a creature kind moves (<see cref="CreatureCapabilities"/>). The three positional values are a ground profile's approach pace only (<see cref="CreatureFact.RunSkill"/>), which is what the run-past rule reads

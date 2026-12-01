@@ -248,7 +248,19 @@ public static class GeneratedGrounds
     /// <param name="proofJson">The proof's text.</param>
     /// <param name="landTileVersion">The tile version of the run's land graph; null: none.</param>
     /// <param name="ground">The ground, when it may be used.</param>
-    internal static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, out HuntingGround? ground)
+    internal static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, out HuntingGround? ground) => Check(key, profileJson, proofJson, landTileVersion, walked: true, out ground);
+
+    /// <summary>
+    /// Why a ground's files may not be used to place a character at its arrival, or null: <see cref="Check(string, string, string?, int?, out HuntingGround?)"/> without the land graph's version, which only
+    /// a walk to the ground reads. A host that walks nothing (Dora's build, docs/session.md section 219) reads a ground through this.
+    /// </summary>
+    /// <param name="key">The ground's key.</param>
+    /// <param name="profileJson">The profile's text.</param>
+    /// <param name="proofJson">The proof's text.</param>
+    /// <param name="ground">The ground, when it may be used.</param>
+    public static string? CheckPlaced(string key, string profileJson, string? proofJson, out HuntingGround? ground) => Check(key, profileJson, proofJson, null, walked: false, out ground);
+
+    private static string? Check(string key, string profileJson, string? proofJson, int? landTileVersion, bool walked, out HuntingGround? ground)
     {
         ground = null;
         if (proofJson is null)
@@ -276,7 +288,7 @@ public static class GeneratedGrounds
             return string.Join("; ", refusals.Select(r => r!.GetValue<string>()));
         }
 
-        if (LandGraphRefusal(proof, landTileVersion) is { } land)
+        if (walked && LandGraphRefusal(proof, landTileVersion) is { } land)
         {
             return land;
         }

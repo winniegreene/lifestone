@@ -82,6 +82,12 @@ public interface INavBody
     /// <summary>The object of an <see cref="NavBodyContact.Object"/> contact (its id), 0 otherwise.</summary>
     uint ContactObject => 0;
 
+    /// <summary>
+    /// How many times a lost keyboard focus let every held key and the run key go behind the runner (<c>CommandInterpreter::LoseKeyboardFocus</c>, 11.6096 0x006B4130), or null for a body
+    /// that cannot tell. The runner presses its keys again when it moves.
+    /// </summary>
+    int? KeyboardFocusLosses => null;
+
     /// <summary>The contact's normal (the sliding normal, else the collision normal), zero when there is none: a wall's is level, a floor's or a ramp's points up.</summary>
     System.Numerics.Vector3 ContactNormal => default;
 }

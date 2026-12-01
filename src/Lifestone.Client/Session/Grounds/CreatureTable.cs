@@ -33,6 +33,12 @@ public sealed record CreatureRow(uint Wcid, string Name, int Level, int MaxHealt
     /// </summary>
     public CreatureAttack? Attack { get; init; }
 
+    /// <summary>Its attack with nothing in its hands: the body part that hits hardest (<see cref="Creatures.CreatureArms"/> reads it for a spawn that holds no weapon); null when no part attacks.</summary>
+    public CreatureAttack? BodyAttack { get; init; }
+
+    /// <summary>The OR of its attacking body parts' damage types alone (0: none attacks).</summary>
+    public uint BodyDamageTypes { get; init; }
+
     /// <summary>M6 14 attack timing: what ACE times its attacks by (<see cref="CreatureTimingFacts"/>, the <c>timing</c> SELECTs of the same file); the seconds themselves are read from the user's dats at run time (<see cref="Vitals.AttackTimings"/>).</summary>
     public CreatureTimingFacts? Timing { get; init; }
 }
@@ -70,6 +76,9 @@ public sealed record CreatureTimingFacts(
     uint WieldedTreasure,
     IReadOnlyList<CreatureSpell> Spells)
 {
+    /// <summary>The spells its items cast on this spawn (<see cref="Creatures.ArmsOutcome.Spells"/>); empty for the kind's own facts. Its attributes here already hold what they add.</summary>
+    public IReadOnlyList<int> WornSpells { get; init; } = [];
+
     /// <summary>It throws its wielded weapon (a thrown weapon, WeenieType Missile).</summary>
     public bool Thrown { get; init; }
 
@@ -164,6 +173,7 @@ public static class CreatureTable
 
         var spells = SpellsOf(doc.RootElement);
         var rows = new Dictionary<uint, CreatureRow>();
+        var worn = new Dictionary<uint, SpawnTerms>();
         foreach (var r in doc.RootElement.GetProperty("creatures").EnumerateArray())
         {
             var wcid = r[0].GetUInt32();
@@ -172,11 +182,53 @@ public static class CreatureTable
             var health = MaxHealthOf(start, ranks, endurance);
             var (defenceStart, defenceRanks, sac, focus, self) = (r[8].GetInt32(), r[9].GetInt32(), r[10].GetInt32(), r[11].GetInt32(), r[12].GetInt32());
             var defence = MagicDefenceOf(defenceStart, defenceRanks, sac, focus, self);
+            if (Creatures.CreatureArms.WornOf(wcid).Count > 0)
+            {
+                // the spells its items cast on it as ACE builds it (creature-arms.json, worn); the kind's number is the mean over its spawns
+                var terms = new SpawnTerms(start, ranks, endurance, defenceStart, defenceRanks, sac, focus, self);
+                health = (int)Math.Round(Creatures.CreatureArms.WornMean(wcid, spawn => terms.Health(spawn.Spells)));
+                defence = (int)Math.Round(Creatures.CreatureArms.WornMean(wcid, spawn => terms.MagicDefence(spawn)));
+                worn[wcid] = terms;
+            }
             var attack = AttackOf(wcid, name, r, out var attackTypes);
-            rows[wcid] = new CreatureRow(wcid, name, r[2].GetInt32(), health, r[6].GetDouble(), r[7].GetUInt32() | attackTypes, defence) { Attack = attack, Timing = TimingOf(r, spells), MaxHealthNote = MaxHealthNoteOf(start, ranks, endurance) };
+            rows[wcid] = new CreatureRow(wcid, name, r[2].GetInt32(), health, r[6].GetDouble(), r[7].GetUInt32() | attackTypes, defence)
+            {
+                Attack = attack,
+                BodyAttack = BodyAttackOf(wcid, name, r),
+                BodyDamageTypes = r[7].GetUInt32(),
+                Timing = TimingOf(r, spells),
+                MaxHealthNote = MaxHealthNoteOf(start, ranks, endurance),
+            };
         }
 
+        Worn = worn.ToFrozenDictionary();
         return rows.ToFrozenDictionary();
+    }
+
+    private static FrozenDictionary<uint, SpawnTerms> Worn = FrozenDictionary<uint, SpawnTerms>.Empty;
+
+    /// <summary>The rows of a kind its items cast spells on, from which one spawn's health and Magic Defense are worked out.</summary>
+    private readonly record struct SpawnTerms(int Start, int Ranks, int Endurance, int DefenceStart, int DefenceRanks, int Sac, int Focus, int Self)
+    {
+        // an attribute's rise is in the vital's and the skill's formula; a vital's and a skill's own are added after (CreatureVital.MaxValue and CreatureSkill.Current, Entity/CreatureVital.cs:126-174 and
+        // Entity/CreatureSkill.cs:154-163 @95ef426d)
+        private static int Up(int value, IReadOnlyList<int> spells, uint attribute) => (int)Math.Round(Math.Max(0, value) + Creatures.CreatureArms.WornAdd(spells, Creatures.SpellFact.Attribute, attribute));
+
+        public double Health(IReadOnlyList<int> spells) => Math.Max(1, MaxHealthOf(Start, Ranks, Up(Endurance, spells, 2)) + Creatures.CreatureArms.WornAdd(spells, Creatures.SpellFact.Vital, 1));
+
+        // Creature.GetEffectiveMagicDefense (Creature_Magic.cs:172-183): the skill, and one for each wielded item that wards magic; a creature's weapon modifier there is ACE's 1
+        public double MagicDefence(Creatures.ArmsOutcome spawn) =>
+            Math.Round(Math.Max(0, MagicDefenceOf(DefenceStart, DefenceRanks, Sac, Up(Focus, spawn.Spells, 5), Up(Self, spawn.Spells, 6)) + Creatures.CreatureArms.WornAdd(spawn.Spells, Creatures.SpellFact.Skill, 15))) + spawn.MagicWards;
+    }
+
+    /// <summary>
+    /// The maximum health and the Magic Defense of the spawn of <paramref name="wcid"/> that is <paramref name="spawn"/> (an outcome of <see cref="Creatures.CreatureArms.WornOf"/>); null for a kind no item
+    /// casts anything on, whose row holds both. A row's own numbers are the mean of these over its spawns.
+    /// </summary>
+    public static (int Health, int MagicDefence)? OnSpawn(uint wcid, Creatures.ArmsOutcome spawn)
+    {
+        _ = Rows.Value;
+        return Worn.TryGetValue(wcid, out var terms) ? ((int)Math.Round(terms.Health(spawn.Spells)), (int)Math.Round(terms.MagicDefence(spawn))) : null;
     }
 
     /// <summary>
@@ -300,11 +352,7 @@ public static class CreatureTable
     {
         types = 0;
         var (strength, coordination) = (Math.Max(0, r[13].GetInt32()), Math.Max(0, r[14].GetInt32()));
-        CreatureAttack? best = null;
-        if (r[15].GetInt32() is var partVal and > 0)
-        {
-            best = Keep(best, new CreatureAttack("its hardest body part", new LadderHitter(name, wcid, partVal, Math.Max(0, r[16].GetDouble()), strength), (uint)Math.Max(0, r[17].GetInt32())));
-        }
+        var best = BodyAttackOf(wcid, name, r);
 
         var (weaponWcid, weaponKind, weaponDamage) = (r[18].GetInt32(), r[19].GetInt32(), r[20].GetInt32());
         if (weaponWcid > 0 && weaponKind is MeleeWeapon or ThrownWeapon && weaponDamage > 0)
@@ -337,6 +385,11 @@ public static class CreatureTable
 
         return best;
     }
+
+    /// <summary>The row's body part that hits hardest, as an attack; null when no part of it attacks.</summary>
+    private static CreatureAttack? BodyAttackOf(uint wcid, string name, JsonElement r) => r[15].GetInt32() is var partVal and > 0
+        ? new CreatureAttack("its hardest body part", new LadderHitter(name, wcid, partVal, Math.Max(0, r[16].GetDouble()), Math.Max(0, r[13].GetInt32())), (uint)Math.Max(0, r[17].GetInt32()))
+        : null;
 
     private static CreatureAttack Keep(CreatureAttack? had, CreatureAttack next) =>
         had is null || Vitals.FightLines.MaxHit(next.Hitter) > Vitals.FightLines.MaxHit(had.Hitter) ? next : had;

@@ -307,6 +307,9 @@ public sealed partial class PlayerMovementController
         SetHoldRunCore(HoldRun);
     }
 
+    /// <summary>How many times <see cref="LoseKeyboardFocus"/> let every held key go: a driver that remembers its own keys reads it before and after a step to press them again.</summary>
+    public int KeyboardFocusLosses { get; private set; }
+
     /// <summary>
     /// Retail <c>CommandInterpreter::LoseKeyboardFocus</c> (11.4186 0x006B31F0, 11.6096 0x006B4130), when another window
     /// (the chat entry) takes the keyboard: the held keys are dropped, the run key and the sidestep modifier released, a
@@ -315,6 +318,7 @@ public sealed partial class PlayerMovementController
     /// </summary>
     public void LoseKeyboardFocus()
     {
+        KeyboardFocusLosses++;
         ClearAllCommands();
         SetHoldRunCore(false);
         HoldSidestep = false;

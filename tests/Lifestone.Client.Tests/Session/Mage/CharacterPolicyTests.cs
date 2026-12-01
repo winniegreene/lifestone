@@ -73,6 +73,6 @@ public sealed class CharacterPolicyTests
     [Fact]
     public void The_climber_names_are_the_ladders_and_the_models()
     {
-        Assert.Equal(["Winnie", "Qwinnie"], MageTemplate.ClimberNames);
+        Assert.Equal(["Winnie", "Qwinnie", "Dora"], MageTemplate.ClimberNames);
     }
 }

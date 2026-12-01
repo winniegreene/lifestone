@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Tests;
@@ -30,10 +31,10 @@ public sealed class DerivedIncomingTests(DatSetFixture fixture, ITestOutputHelpe
         Assert.Equal(CreatureSkills.MissileWeapons, CreatureSkills.AttackSkillId(Golem, 999_999_999, ranged: true)); // a ranged weapon with no row of its skill: Missile Weapons
 
         // ACE's GetSkillChance at 0.03: the golem's War Magic 125 against her 142 lands 0.375; its attack 183 against her 112 is evaded 0.106 (fight-sim: "evade chance 0.106")
-        Assert.Equal(0.375, CreatureSkills.Chance(125, 142), 3);
-        Assert.Equal(0.106, 1 - CreatureSkills.Chance(183, 112), 3);
-        Assert.Equal(0.869, CreatureSkills.Chance(205, 142), 3); // the wisp's War Magic 205: fight-sim's Frost Bolt IV 81 %, Lightning Bolt IV 85 %
-        Assert.Equal(0.012, 1 - CreatureSkills.Chance(260, 112), 3); // fight-sim: "attack skill 260 vs her defence 112: evade chance 0.012"
+        Assert.Equal(0.375, Bestiary.SkillChance(125, 142), 3);
+        Assert.Equal(0.106, 1 - Bestiary.SkillChance(183, 112), 3);
+        Assert.Equal(0.869, Bestiary.SkillChance(205, 142), 3); // the wisp's War Magic 205: fight-sim's Frost Bolt IV 81 %, Lightning Bolt IV 85 %
+        Assert.Equal(0.012, 1 - Bestiary.SkillChance(260, 112), 3); // fight-sim: "attack skill 260 vs her defence 112: evade chance 0.012"
     }
 
     [RequiresDatsFact]

@@ -2015,6 +2015,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     private ScenarioStatus BeginTarget(IGameSessionView session, double clock, in CellFrame here, uint guid, DefenceMove defence, bool leaving)
     {
         _boltTarget = guid; // M6 one target: the creature she attacks, which a drain's or a heal's own source pick does not move (FightScenario.OneTarget.cs)
+        NoteDefenceDropAnswered(); // the walk phase's drops are bounded by the targets begun between them (FightScenario.SelfDefence.cs)
 
         if (!double.IsNaN(_idleSince))
         {

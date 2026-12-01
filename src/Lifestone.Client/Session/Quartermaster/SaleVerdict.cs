@@ -108,8 +108,8 @@ public sealed record SaleContext
     /// <summary>The pack layout's memory: the rotation, the pieces kept for review, the stones beyond the keep.</summary>
     public required PackMemory Packs { get; init; }
 
-    /// <summary>True for a weenie class that is a piece of the leather set while the swap is still to come.</summary>
-    public required Func<uint, bool> LeatherKeeps { get; init; }
+    /// <summary>True for the carried item (by guid, then weenie class) the leather swap still to come keeps: one copy of each piece (<see cref="LeatherSwap.KeepsCopy"/>).</summary>
+    public required Func<uint, uint, bool> LeatherKeeps { get; init; }
 
     /// <summary>
     /// True for a drink stack (by guid) the pack budget cuts for sale: on a trip the stacks the trip put on its sale (a split piece too); outside one the whole stacks a trip's budget would cut as the pack stands
@@ -161,7 +161,7 @@ public sealed record SaleContext
         var burns = new Lazy<IReadOnlyDictionary<uint, int>>(() =>
             state.Self.Spellbook is { IsKnown: true, Count: > 0 } book ? FociComponents.BookBurns(book.Spells.Keys, spells, out _) : new Dictionary<uint, int>());
         var allFoci = new Lazy<bool>(() => FociComponents.AllFociHeld(w => HoldsFocus(state, w)));
-        var leather = new Lazy<bool>(() => LeatherSet.Default is { } set && LeatherSwap.Applies(set, WornWcids(state)));
+        var leather = new Lazy<(List<uint> Worn, List<(uint Guid, uint Wcid)> Carried)>(() => (WornWcids(state), LeatherSwap.Carried(state)));
         var scrolls = new Lazy<Func<WorldObject, string?>>(() =>
         {
             var rule = ScrollKeepRule.Hook(LadderLoader.WarMage, ground.Key, spells, () => state.Self.Spellbook, () => state.Self.Qualities, botCovers: () => BuffBotCover.For(state).Covering);
@@ -205,11 +205,11 @@ public sealed record SaleContext
             ScrollKeep = item => scrolls.Value(item),
             Memory = memory ?? SaleMemory.Shared,
             Packs = packs ?? PackMemory.Shared,
-            LeatherKeeps = wcid => LeatherSet.Default is { } set && set.PieceFilledBy(wcid) is not null && leather.Value,
+            LeatherKeeps = (guid, wcid) => LeatherSet.Default is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, leather.Value.Worn, leather.Value.Carried),
             DrinkSurplus = static _ => false,
             OrderKept = OrderKeeps.For(state).ReasonOf, // the keeps the run stated at its last safe point
             OrderPinned = Wardrobe.For(state).IsPinned, // and its pins
-            ArmourSetSaves = ArmourStore.Saves(state, id => spells.TryGetValue(id, out var info) ? info.Name : null),
+            ArmourSetSaves = ArmourStore.Saves(state, id => spells.TryGetValue(id, out var info) ? info.Name : null, FillerScorer(state, ground, character, spells)),
             Component = (_, o) =>
             {
                 var wcid = o.Weenie.WeenieClassId;
@@ -219,6 +219,27 @@ public sealed record SaleContext
             },
         };
         return plain with { DrinkSurplus = guid => surplus.Value.Contains(guid) };
+    }
+
+    /// <summary>
+    /// What ranks the fillers the sale keeps (<see cref="ArmourStore.Saves"/>, <see cref="ArmourStore.FillerKeeps"/>): the wear pick's terms of her now, the kept burden not read (it asks the sale). A piece worn alone takes
+    /// nothing off, so the terms ask the sale nothing.
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="ground">The ground.</param>
+    /// <param name="character">The character's name, or null.</param>
+    /// <param name="spells">The SpellTable's spells.</param>
+    public static Func<(GearContext Context, WearTerms Terms)> FillerScorer(GameState state, HuntingGround ground, string? character, IReadOnlyDictionary<uint, SpellInfo> spells)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(spells);
+        return () =>
+        {
+            var wardrobe = Wardrobe.For(state);
+            var judge = wardrobe.WithWearTerms(ground, wardrobe.JudgeOn(ground, spells), () => For(state, ground, character, spells), keptBurden: false, out var terms);
+            return (judge.Context(new QualitiesSkills(state.Self.Qualities), SelfEquipJudge.Worn(state)), terms);
+        };
     }
 
     /// <summary>True when she holds the focus weenie <paramref name="wcid"/>: beside the side packs (ACE lists a focus there as ContainerType 2, <c>WorldObject.cs</c> 453-462 @95ef426d) or as an item of the main pack.</summary>
@@ -473,7 +494,7 @@ public static class SaleVerdict
             return Row("gear-rotation", SaleStep.Rotation);
         }
 
-        if (book.LeatherKeeps(wcid))
+        if (book.LeatherKeeps(guid, wcid))
         {
             return Row("gear-leather-set", SaleStep.Leather);
         }

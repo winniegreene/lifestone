@@ -10,7 +10,7 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public sealed class CharacterPolicy
 {
-    private CharacterPolicy(bool climber, bool enduranceForCoordination = false, ClimberLooks.ClimberLook? look = null)
+    private CharacterPolicy(bool climber, bool enduranceForCoordination = false, ClimberLooks.ClimberLook? look = null, bool cheatFree = true)
     {
         EnduranceForCoordination = enduranceForCoordination;
         Look = look;
@@ -20,7 +20,7 @@ public sealed class CharacterPolicy
         StarterFoci = climber;
         BuffsByPlay = climber;
         SuppliesScrolls = climber;
-        CheatFree = climber;
+        CheatFree = climber && cheatFree;
         ScenarioMage = climber;
         KeepAsideDefault = climber ? KeepAsideRule.ClimberDefault : null;
     }
@@ -31,12 +31,20 @@ public sealed class CharacterPolicy
     /// <summary>The model's climber (<see cref="MageTemplate.ModelClimberName"/>): the climber's policies, created with Endurance 100 and Coordination 10 (<see cref="EnduranceForCoordination"/>).</summary>
     public static CharacterPolicy ModelClimber { get; } = new(true, enduranceForCoordination: true, look: ClimberLooks.Qwinnie);
 
+    /// <summary>
+    /// The live test character (<see cref="Credentials.TestAccounts.DoraCharacter"/>): the model climber's policies and creation, without the cheat-free guards, since her build scenario grants her level, spells and supplies
+    /// (docs/session.md section 219).
+    /// </summary>
+    public static CharacterPolicy TestClimber { get; } = new(true, enduranceForCoordination: true, cheatFree: false);
+
     /// <summary>Any other character (BSD Mage, the fighters, a name not known yet): every policy off.</summary>
     public static CharacterPolicy Other { get; } = new(false);
 
     /// <summary>The policy of the character named <paramref name="characterName"/>: the model climber's for hers, the climber's for every other name <see cref="MageTemplate.IsClimber"/> accepts, else <see cref="Other"/>.</summary>
     /// <param name="characterName">The character's name as the read model holds it, or null before it is known.</param>
-    public static CharacterPolicy For(string? characterName) => !MageTemplate.IsClimber(characterName) ? Other : string.Equals(characterName, MageTemplate.ModelClimberName, StringComparison.OrdinalIgnoreCase) ? ModelClimber : Climber;
+    public static CharacterPolicy For(string? characterName) => !MageTemplate.IsClimber(characterName) ? Other : string.Equals(characterName, MageTemplate.ModelClimberName, StringComparison.OrdinalIgnoreCase) ? ModelClimber : IsGranted(characterName) ? TestClimber : Climber;
+
+    private static bool IsGranted(string? characterName) => string.Equals(characterName, Credentials.TestAccounts.DoraCharacter, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The owner's ruling of 2026-11-18, for the sprint: the character is created with the traditional mage's Endurance and Coordination swapped,

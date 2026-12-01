@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
 
@@ -217,6 +218,62 @@ public static class LeatherSwap
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(wornWcids);
         return wornWcids.Any(set.InsteadOf.Contains);
+    }
+
+    /// <summary>
+    /// True when the sale keeps the carried item <paramref name="guid"/> for the swap: the swap is hers, the item fills a piece of the set, she wears nothing that fills that piece, and it is the one copy kept of it
+    /// (the lowest guid among the carried items that fill it). Every other copy is loot like any other piece.
+    /// </summary>
+    /// <param name="set">The set.</param>
+    /// <param name="guid">The item.</param>
+    /// <param name="wcid">Its weenie class.</param>
+    /// <param name="wornWcids">The weenie classes she wears.</param>
+    /// <param name="carried">What she carries in her packs, by guid and weenie class.</param>
+    public static bool KeepsCopy(LeatherSet set, uint guid, uint wcid, IReadOnlyCollection<uint> wornWcids, IEnumerable<(uint Guid, uint Wcid)> carried)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(wornWcids);
+        ArgumentNullException.ThrowIfNull(carried);
+        if (!Applies(set, wornWcids) || set.PieceFilledBy(wcid) is not { } piece || wornWcids.Any(piece.FilledBy))
+        {
+            return false;
+        }
+
+        var kept = guid;
+        foreach (var (other, otherWcid) in carried)
+        {
+            if (other < kept && piece.FilledBy(otherWcid))
+            {
+                kept = other;
+            }
+        }
+
+        return kept == guid;
+    }
+
+    /// <summary>What she carries in her main pack and side packs, by guid and weenie class (the worn pieces left out).</summary>
+    /// <param name="state">The live state.</param>
+    public static List<(uint Guid, uint Wcid)> Carried(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var guids = new List<uint>();
+        GearInventory.Collect(state, guids);
+        var worn = new HashSet<uint>();
+        foreach (var e in state.Self.Inventory.Equipped)
+        {
+            worn.Add(e.Guid);
+        }
+
+        var carried = new List<(uint, uint)>();
+        foreach (var guid in guids)
+        {
+            if (!worn.Contains(guid) && state.Objects.TryGet(guid, out var o))
+            {
+                carried.Add((guid, o.Weenie.WeenieClassId));
+            }
+        }
+
+        return carried;
     }
 
     /// <summary>

@@ -5,7 +5,8 @@ namespace Lifestone.Client.Session.Quests;
 /// <summary>Where a quest's run starts (<see cref="QuestResume.From"/>): the step index and why.</summary>
 /// <param name="Step">The first step to run (0: the file's start).</param>
 /// <param name="Why">The products held that let the run start there, or why it starts at 0.</param>
-public sealed record QuestResumePoint(int Step, string Why);
+/// <param name="WalkFirst">The go steps run before <paramref name="Step"/>, first and last, when the step needs her where they lead and she is not there (<see cref="QuestResume.NeedsItsPlace"/>); null otherwise.</param>
+public sealed record QuestResumePoint(int Step, string Why, (int First, int Last)? WalkFirst = null);
 
 /// <summary>
 /// M6 14 the Atlan wand (a chain of 26 steps whose first hunt is about 400 kills: a run cut after the combines must not hunt the motes again): where a quest's run starts from what she holds. Pure. A step's product is what it leaves in the
@@ -23,7 +24,9 @@ public static class QuestResume
     /// <param name="quest">The quest.</param>
     /// <param name="held">How many of a weenie class the pack and the worn slots hold.</param>
     /// <param name="landblock">The landblock she stands in (<c>0xLLLL</c>), or null when not known.</param>
-    public static QuestResumePoint From(Quest quest, Func<uint, int> held, uint? landblock = null)
+    /// <param name="atPlace">Whether she stands at a go step's place, or null when not known: a start at a step that needs her at the place the go steps before it lead to (<see cref="NeedsItsPlace"/>) walks those go steps
+    /// first (<see cref="QuestResumePoint.WalkFirst"/>) unless she is there. Unknown walks them.</param>
+    public static QuestResumePoint From(Quest quest, Func<uint, int> held, uint? landblock = null, Func<QuestPlace, bool>? atPlace = null)
     {
         ArgumentNullException.ThrowIfNull(quest);
         ArgumentNullException.ThrowIfNull(held);
@@ -61,12 +64,69 @@ public static class QuestResume
                 start++;
             }
 
+            var walk = start < steps.Count ? WalkBefore(steps, start) : null;
+            if (walk is { } w && atPlace is not null && atPlace(steps[w.Last].Place!))
+            {
+                passed.Add(string.Create(c, $"she stands at the place of step {w.Last} ({QuestStepKinds.Word(steps[w.Last].Kind)}: {steps[w.Last].What}) already: no walk first"));
+                walk = null;
+            }
+            else if (walk is { } first)
+            {
+                passed.Add(string.Create(c, $"step {start} ({QuestStepKinds.Word(steps[start].Kind)}) needs her where the go steps {first.First}-{first.Last} lead ({steps[first.Last].Place}), and she is not there: they are walked first"));
+            }
+
             var inputs = need.Count == 0 ? string.Empty : "; the later steps' inputs held: " + string.Join(", ", need.Select(n => string.Create(c, $"{n.Key} x{n.Value} ({held(n.Key)})")));
             var counted = made == held(product.Wcid) ? string.Create(c, $"{product.Wcid} x{product.Count} held") : string.Create(c, $"{product.Wcid} x{made} of {product.Count} held in its chain's equivalents");
-            return new QuestResumePoint(start, string.Create(c, $"step {k} ({QuestStepKinds.Word(steps[k].Kind)}: {steps[k].What}) is made: {counted}{inputs}{(passed.Count == 0 ? string.Empty : "; " + string.Join("; ", passed))}"));
+            return new QuestResumePoint(start, string.Create(c, $"step {k} ({QuestStepKinds.Word(steps[k].Kind)}: {steps[k].What}) is made: {counted}{inputs}{(passed.Count == 0 ? string.Empty : "; " + string.Join("; ", passed))}"), walk);
         }
 
         return new QuestResumePoint(0, "no step's product is held with the inputs the steps after it need: the file's start");
+    }
+
+    /// <summary>
+    /// Whether a step acts on something where the go step before it left her, with no place of its own: a talk, a use, a give, a pick-up, a buy or an unlock (the station finds its person or object near her, <c>Approach</c>).
+    /// </summary>
+    /// <param name="step">The step.</param>
+    public static bool NeedsItsPlace(QuestStep step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        return step.Place is null && step.Kind is QuestStepKind.Talk or QuestStepKind.Use or QuestStepKind.Give or QuestStepKind.PickUp or QuestStepKind.Buy or QuestStepKind.Unlock;
+    }
+
+    /// <summary>
+    /// The go steps a start at <paramref name="start"/> walks first: when the step needs its place (<see cref="NeedsItsPlace"/>), the run of go steps with a place that ends at the last go before it, every step between them and the start
+    /// having no place of its own (the Atlan wand's give: the go steps 10 to 17 up Silencia's tower, then a buy and an apply in place). Null when the step needs no place, or no such go is before it.
+    /// </summary>
+    private static (int First, int Last)? WalkBefore(IReadOnlyList<QuestStep> steps, int start)
+    {
+        if (!NeedsItsPlace(steps[start]))
+        {
+            return null;
+        }
+
+        var last = start - 1;
+        while (last >= 0 && steps[last].Kind != QuestStepKind.Go)
+        {
+            if (steps[last].Place is not null)
+            {
+                return null; // a step between with a place of its own (a recall) moved her: the go before it is not where the step acts
+            }
+
+            last--;
+        }
+
+        if (last < 0 || steps[last].Place is null)
+        {
+            return null;
+        }
+
+        var first = last;
+        while (first > 0 && steps[first - 1] is { Kind: QuestStepKind.Go, Place: not null })
+        {
+            first--;
+        }
+
+        return (first, last);
     }
 
     /// <summary>

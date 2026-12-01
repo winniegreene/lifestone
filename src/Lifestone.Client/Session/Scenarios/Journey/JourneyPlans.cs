@@ -483,9 +483,15 @@ public static class JourneyPlans
     /// <summary>The climber's plans (M6): not part of the gate's three, run by <c>--journey=climber</c>.</summary>
     public static JourneyPlan ModelClimber { get; } = Climber with { Name = "qwinnie", Character = MageTemplate.ModelClimberName, Account = TestAccounts.Qwinnie };
 
-    /// <summary>The journey plan of a climber (<see cref="Climber"/> or <see cref="ModelClimber"/>).</summary>
+    /// <summary>The live test character's plan (docs/session.md section 219): the climber's stations on her own account. Her grants are her build scenario's, in another process; the game's run of her grants nothing.</summary>
+    public static JourneyPlan TestClimber { get; } = Climber with { Name = "dora", Character = TestAccounts.DoraCharacter, Account = TestAccounts.Dora };
+
+    /// <summary>The journey plan of a climber (<see cref="Climber"/>, <see cref="ModelClimber"/> or <see cref="TestClimber"/>).</summary>
     /// <param name="climber">The climber's name.</param>
-    public static JourneyPlan ClimberFor(string climber) => string.Equals(climber, MageTemplate.ModelClimberName, StringComparison.OrdinalIgnoreCase) ? ModelClimber : Climber;
+    public static JourneyPlan ClimberFor(string climber) =>
+        string.Equals(climber, MageTemplate.ModelClimberName, StringComparison.OrdinalIgnoreCase) ? ModelClimber
+        : string.Equals(climber, TestAccounts.DoraCharacter, StringComparison.OrdinalIgnoreCase) ? TestClimber
+        : Climber;
 
     /// <summary>The climbers' journeys (<c>--journey=climber</c>, <c>--journey=qwinnie</c>).</summary>
     public static IReadOnlyList<JourneyPlan> Climbers { get; } = [Climber, ModelClimber];

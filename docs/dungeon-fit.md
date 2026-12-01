@@ -19,7 +19,13 @@ pwsh -File tools\dungeon-fit.ps1 -Her Qwinnie -Quests "BlackSpearTemple_Flag"
 pwsh -File tools\dungeon-fit.ps1 -Her Qwinnie -Wield "Minor Smoldering Atlan Wand" -With "Lightning Bolt VII"
 pwsh -File tools\dungeon-fit.ps1 -Her Qwinnie -BoltsOnly
 pwsh -File tools\dungeon-fit.ps1 -Her Qwinnie -Nearest -Level 80    # her latest numbers, ranked as if she were 80
+pwsh -File tools\dungeon-fit.ps1 -Her Qwinnie -Rating               # the rating in place of the simulator's fights
 ```
+
+`-Rating` is the fast path: her numbers come from the client's closed-form rating, the kills and packs steps are not
+run, and the ranking takes one round. It costs under a minute where a simulated run costs over an hour. How far it is
+from the simulator, and what it does not rate yet, is [rating.md](rating.md), "Accuracy" and "The ground rating". Its
+run folder is keyed by her sheet alone, its `run.json` and `manifest.json` say `rating`, and `-Nearest` never picks it.
 
 The report is `fit.md` in the run's `level-<N>` folder, and the command prints its path. `index.tsv` at the cache's
 root lists every run.
@@ -55,7 +61,8 @@ Like the fight simulator, it is safe to run anywhere:
    2026-11-22. The key is made of:
    - the world SQL's SHA-256;
    - each dat's name, size and time;
-   - a hash of the maps code: `src/Lifestone.WorldWalk` and `src/Lifestone.Client/Session/Grounds/Maps`, without the
+   - a hash of the maps code: `src/Lifestone.WorldWalk`, `src/Lifestone.Client/Session/Grounds/Maps`, and the draft
+     that places the maps' generators and slots (`Grounds/GroundDraft.cs`, `Grounds/WorldSqlDump.cs`), without the
      spots verb's own files (`Spot*`, `WorldWalkOptions`).
 3. **Her numbers.** `fight-sim kills` fights every creature kind the maps place: 2,580 on 2026-11-22. By default it
    also plays 200 fights with her heals at each size from one to six on her (`--healed`). The kinds are split over

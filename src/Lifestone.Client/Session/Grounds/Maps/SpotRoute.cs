@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.Casting;
 
 namespace Lifestone.Client.Session.Grounds.Maps;
 
@@ -32,10 +33,8 @@ public sealed record RouteDoor(uint Guid, uint Wcid, string Name, uint Cell, Vec
 /// <param name="Bar">The chance she may fail every try, at most.</param>
 public sealed record RouteLockpick(int? Skill, int PickBonus, int Tries, double Bar)
 {
-    /// <summary>ACE's chance one try opens a lock: <c>SkillCheck.GetSkillChance</c> (WorldObjects/SkillCheck.cs:7-12 @95ef426d), 1 - 1 / (1 + e^(0.03 (skill - difficulty))), clamped to 0 to 1.</summary>
-    /// <param name="skill">The effective Lockpick.</param>
-    /// <param name="difficulty">The door's ResistLockpick.</param>
-    public static double Chance(int skill, int difficulty) => Math.Clamp(1.0 - (1.0 / (1.0 + Math.Exp(0.03 * (skill - difficulty)))), 0, 1);
+    /// <summary>ACE's chance one try opens a lock: its skill check of the effective Lockpick against the door's ResistLockpick (<see cref="ManaConversionModel.SkillChance(int, int, float)"/>; Lock.cs:299 @95ef426d).</summary>
+    public static double Chance(int skill, int difficulty) => ManaConversionModel.SkillChance(skill, difficulty);
 
     /// <summary>The chance one try of hers opens a lock of <paramref name="difficulty"/>, or null when she is untrained.</summary>
     public double? TryChance(int difficulty) => Skill is { } s ? Chance(Math.Max(0, s + PickBonus), difficulty) : null;

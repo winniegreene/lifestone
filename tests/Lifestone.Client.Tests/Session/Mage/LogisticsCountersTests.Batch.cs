@@ -13,12 +13,12 @@ public sealed partial class LogisticsCountersTests
     private const uint BlueTaper = 1643;
     private const string Outskirts = "holtburg-outskirts";
 
-    private static ComponentNeeds TwoLinesShortOfBlueTaper()
+    private static ComponentNeeds TwoLinesShortOfSilverScarab()
     {
         var needs = new ComponentNeeds();
-        Assert.True(needs.Note(BlueTaper, "Blue Taper", "Willpower Self", 1));
-        Assert.True(needs.Note(BlueTaper, "Blue Taper", "Focus Self", 1));
-        Assert.False(needs.Note(BlueTaper, "Blue Taper", "Focus Self", 1)); // the same line again: no change, no log
+        Assert.True(needs.Note(SilverScarab, "Silver Scarab", "Willpower Self", 1));
+        Assert.True(needs.Note(SilverScarab, "Silver Scarab", "Focus Self", 1));
+        Assert.False(needs.Note(SilverScarab, "Silver Scarab", "Focus Self", 1)); // the same line again: no change, no log
         return needs;
     }
 
@@ -26,40 +26,40 @@ public sealed partial class LogisticsCountersTests
     public void A_pass_short_of_a_component_calls_one_trip_by_its_name_under_one_pass_at_a_keep_of_two_passes_above_it_and_the_stocked_line_calls_none()
     {
         var ground = Ground(Outskirts);
-        var needs = TwoLinesShortOfBlueTaper();
-        Assert.Equal(2 * ComponentNeeds.PassesKept, needs.WantOf(BlueTaper)); // two lines a pass, two passes
+        var needs = TwoLinesShortOfSilverScarab();
+        Assert.Equal(2 * ComponentNeeds.PassesKept, needs.WantOf(SilverScarab)); // two lines a pass, two passes
 
-        var quiet = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds()).Check(new Pack(With(ground, BlueTaper, 0), burden: 100).State);
-        Assert.Equal(LogisticsKind.None, quiet.Kind); // the profile's own line (trip at none): the live lapse
+        var quiet = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds()).Check(new Pack(With(ground, SilverScarab, 1), burden: 100).State);
+        Assert.Equal(LogisticsKind.None, quiet.Kind); // the profile's own line (trip under 1) calls none at one held, which a pass of the two lines cannot cast
 
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: needs);
-        var due = counters.Check(new Pack(With(ground, BlueTaper, 1), burden: 100).State);
+        var due = counters.Check(new Pack(With(ground, SilverScarab, 1), burden: 100).State);
 
-        Assert.Equal((LogisticsKind.Trip, LogisticsCause.StockLow, "stock:Blue Taper"), (due.Kind, due.Cause, due.Trigger));
-        Assert.Equal((6, 2), (counters.LineAt(IndexOf(counters, BlueTaper)).Keep, counters.LineAt(IndexOf(counters, BlueTaper)).TripUnder)); // M6 sprint: the trip line one pass (2), the keep two passes above it (2 + 4)
+        Assert.Equal((LogisticsKind.Trip, LogisticsCause.StockLow, "stock:Silver Scarab"), (due.Kind, due.Cause, due.Trigger));
+        Assert.Equal((6, 2), (counters.LineAt(IndexOf(counters, SilverScarab)).Keep, counters.LineAt(IndexOf(counters, SilverScarab)).TripUnder)); // M6 sprint: the trip line one pass (2), the keep two passes above it (2 + 4)
         Assert.Contains("1 held, under its trip line 2", due.Reason, StringComparison.Ordinal);
 
-        Assert.Equal(LogisticsKind.None, counters.Check(new Pack(With(ground, BlueTaper, 6), burden: 100).State).Kind); // bought to the keep: once
-        Assert.Equal(LogisticsKind.None, counters.Check(new Pack(With(ground, BlueTaper, 2), burden: 100).State).Kind); // M6 sprint (run 6): two passes burned from the keep call no trip; one pass is still castable
+        Assert.Equal(LogisticsKind.None, counters.Check(new Pack(With(ground, SilverScarab, 6), burden: 100).State).Kind); // bought to the keep: once
+        Assert.Equal(LogisticsKind.None, counters.Check(new Pack(With(ground, SilverScarab, 2), burden: 100).State).Kind); // M6 sprint (run 6): two passes burned from the keep call no trip; one pass is still castable
     }
 
     [Fact]
     public void A_component_trip_the_coin_cannot_pay_is_held_back_by_name_and_buys_in_the_plans_order_when_it_can()
     {
         var ground = Ground(Outskirts);
-        var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfBlueTaper());
-        var line = IndexOf(counters, BlueTaper);
-        var price = ground.PriceOf(BlueTaper);
+        var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfSilverScarab());
+        var line = IndexOf(counters, SilverScarab);
+        var price = ground.PriceOf(SilverScarab);
         Assert.NotNull(price);
 
-        var poor = new Pack(With(ground, BlueTaper, 0), burden: 100);
+        var poor = new Pack(With(ground, SilverScarab, 0), burden: 100);
         poor.R.PrivateInt(Lifestone.Client.Session.Contracts.PlayerQualities.CoinValueProperty, price!.Value - 1);
         Assert.Equal(LogisticsKind.None, counters.Check(poor.State).Kind);
         Assert.True(counters.IsHeldBack(line));
 
-        var paid = new Pack(With(ground, BlueTaper, 0), burden: 100);
-        paid.R.PrivateInt(Lifestone.Client.Session.Contracts.PlayerQualities.CoinValueProperty, PurseThatLifts(ground, counters.LineAt(line), held: 0)); // M6 14 T: the four tapers inside one trip's share of the purse
-        Assert.Equal("stock:Blue Taper", new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfBlueTaper()).Check(paid.State).Trigger);
+        var paid = new Pack(With(ground, SilverScarab, 0), burden: 100);
+        paid.R.PrivateInt(Lifestone.Client.Session.Contracts.PlayerQualities.CoinValueProperty, PurseThatLifts(ground, counters.LineAt(line), held: 0)); // M6 14 T: the four scarabs inside one trip's share of the purse
+        Assert.Equal("stock:Silver Scarab", new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfSilverScarab()).Check(paid.State).Trigger);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed partial class LogisticsCountersTests
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: needs);
 
         Assert.Equal([999_999u], counters.UnstockedNeeds().ToArray());
-        Assert.Empty(new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfBlueTaper()).UnstockedNeeds());
+        Assert.Empty(new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfSilverScarab()).UnstockedNeeds());
     }
 
     private const uint LootWcid = 910_001;
@@ -84,11 +84,11 @@ public sealed partial class LogisticsCountersTests
     {
         var ground = Ground(Outskirts);
         Assert.Equal(15_000, ground.Loot!.SaleTripValue); // the default, data
-        var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfBlueTaper());
-        var stacks = With(ground, BlueTaper, 0);
+        var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfSilverScarab());
+        var stacks = With(ground, SilverScarab, 0);
         stacks.Add((LootWcid, 1u));
         var pack = new Pack(stacks, burden: 100, values: new Dictionary<uint, uint> { [LootWcid] = value });
-        pack.R.PrivateInt(Lifestone.Client.Session.Contracts.PlayerQualities.CoinValueProperty, ground.PriceOf(BlueTaper)!.Value * 4 - 1); // a pyreal short of the four tapers (the live stretch held 761)
+        pack.R.PrivateInt(Lifestone.Client.Session.Contracts.PlayerQualities.CoinValueProperty, ground.PriceOf(SilverScarab)!.Value * 4 - 1); // a pyreal short of the four scarabs (the live stretch held 761)
 
         var verdict = counters.Check(pack.State);
 
@@ -110,11 +110,11 @@ public sealed partial class LogisticsCountersTests
         // stock line, focus, note, coin, caster or container): 20,000 against the line of 15,000 called a sale trip that would have sold nothing.
         var ground = Ground(Outskirts);
         var quest = Lifestone.Client.Session.Scenarios.Journey.ResupplyRun.QuestItemWcids.First();
-        var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfBlueTaper());
-        var stacks = With(ground, BlueTaper, 0);
+        var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfSilverScarab());
+        var stacks = With(ground, SilverScarab, 0);
         stacks.Add((quest, 1u));
         var pack = new Pack(stacks, burden: 100, values: new Dictionary<uint, uint> { [quest] = 20_000 });
-        pack.R.PrivateInt(Lifestone.Client.Session.Contracts.PlayerQualities.CoinValueProperty, ground.PriceOf(BlueTaper)!.Value * 4 - 1);
+        pack.R.PrivateInt(Lifestone.Client.Session.Contracts.PlayerQualities.CoinValueProperty, ground.PriceOf(SilverScarab)!.Value * 4 - 1);
 
         var verdict = counters.Check(pack.State);
 
@@ -127,7 +127,7 @@ public sealed partial class LogisticsCountersTests
     public void Loot_alone_calls_no_sale_trip_when_nothing_is_wanted_and_the_stock_trip_outranks_it_when_the_coin_pays()
     {
         var ground = Ground(Outskirts);
-        var stacks = With(ground, BlueTaper, 0);
+        var stacks = With(ground, SilverScarab, 1); // on the profile's trip line (under 1): nothing wanted without the needs
         stacks.Add((LootWcid, 1u));
         var values = new Dictionary<uint, uint> { [LootWcid] = 40_000 };
 
@@ -136,7 +136,7 @@ public sealed partial class LogisticsCountersTests
         Assert.Equal(LogisticsKind.None, new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds()).Check(nothingWanted.State).Kind);
 
         var rich = new Pack(stacks, burden: 100, values: values); // the rig's coin pays any trip
-        Assert.Equal(LogisticsCause.StockLow, new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfBlueTaper()).Check(rich.State).Cause);
+        Assert.Equal(LogisticsCause.StockLow, new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: TwoLinesShortOfSilverScarab()).Check(rich.State).Cause);
     }
 
     [Fact]

@@ -16,7 +16,8 @@ internal readonly record struct BodyPart(int Key, int DType, int DVal, float DVa
 /// <param name="Id">The row's id: a create list is read in id order.</param>
 /// <param name="Destination">ACE's DestinationType bits.</param>
 /// <param name="Wcid">The weenie class created.</param>
-internal readonly record struct Created(uint Id, int Destination, uint Wcid);
+/// <param name="Shade">The row's <c>shade</c>: its chance when the row is also treasure (<see cref="AceIds.TreasureDestination"/>).</param>
+internal readonly record struct Created(uint Id, int Destination, uint Wcid, float Shade = 0);
 
 /// <summary>A row of <c>weenie_properties_spell_book</c>.</summary>
 /// <param name="Id">The row's id: ACE iterates a spell book in id order.</param>
@@ -56,6 +57,41 @@ internal sealed class WorldFacts
     /// <summary>The spell table: by spell id, the columns a table names by their property in ACE's model; a column the database holds no value of is absent.</summary>
     public Dictionary<uint, Dictionary<string, Cell>> Spells { get; } = [];
 
+    /// <summary><c>treasure_wielded</c> by treasure type: what a creature's WieldedTreasureType rolls at its spawn.</summary>
+    public Dictionary<uint, List<TreasureRow>> Treasure { get; } = [];
+
+    /// <summary>The outcomes of each creature's arms, worked out once (<see cref="Arms.Of"/>).</summary>
+    public Dictionary<uint, IReadOnlyList<(Armed Arms, double Chance)>> ArmsCache { get; } = [];
+
+    /// <summary>The sets of arms each treasure table rolls, worked out once (<see cref="Arms.TreasureOf"/>).</summary>
+    public Dictionary<uint, IReadOnlyList<(uint[] Set, double Chance)>> TreasureCache { get; } = [];
+
+    /// <summary>Every weenie's spell book, the spell ids alone (<c>weenie_properties_spell_book</c>): an item's spells, which ACE casts on its wielder, and the book ACE's GetMaxSpellLevel reads.</summary>
+    public Dictionary<uint, List<int>> ItemSpells { get; } = [];
+
+    /// <summary>A spell's level as ACE reads it (SpellLevelCache.GetSpellLevel: the level of its formula in the dats), for the spells of <see cref="ItemSpells"/>.</summary>
+    public Dictionary<int, int> SpellLevels { get; } = [];
+
+    /// <summary>A spell's category and power in the dats (ACE's Spell.Category and Spell.Power): of two enchantments of one category on a creature the one of more power stands, for the spells of <see cref="ItemSpells"/>.</summary>
+    public Dictionary<int, (int Category, int Power)> SpellLayers { get; } = [];
+
+    /// <summary>
+    /// The spells of <see cref="ItemSpells"/> an item casts on its wielder: a creature or life enchantment, or an item enchantment of a category ACE turns to the wielder (Creature.CreateItemSpell,
+    /// Creature_Magic.cs:98-128 @95ef426d: Spell.HasItemCategory or a portal spell). Another item enchantment is cast on the item itself.
+    /// </summary>
+    public HashSet<int> SpellsOnWielder { get; } = [];
+
+    /// <summary>
+    /// What ACE's cast reads of a spell in the dats, for the spells of <see cref="ItemSpells"/>: whether it is cast on the caster (SpellFlags.SelfTargeted), its school (ACE's MagicSchool), its base mana, and whether its target's Magic Defense may resist it (SpellFlags.Resistable).
+    /// </summary>
+    public Dictionary<int, (bool Self, int School, int Mana, bool Resistable)> SpellCasts { get; } = [];
+
+    /// <summary>The outcomes of each creature's arms with the spells its items cast on it, worked out once (<see cref="Arms.Built"/>).</summary>
+    public Dictionary<uint, IReadOnlyList<(Armed Arms, int[] Spells, int Wards, double Chance)>> BuiltCache { get; } = [];
+
+    /// <summary>The sets a treasure table rolls with its clothing kept, worked out once (<see cref="Arms.TreasureOf"/>).</summary>
+    public Dictionary<uint, IReadOnlyList<(uint[] Set, double Chance)>> WornTreasureCache { get; } = [];
+
     /// <summary>The creature weenie classes, ascending: every weenie of a type the tables take (<see cref="AceIds.CreatureTypes"/>).</summary>
     public IEnumerable<uint> Creatures => WeenieTypes.Where(w => AceIds.IsCreature(w.Value)).Select(w => w.Key).Order();
 }
@@ -66,6 +102,12 @@ internal sealed class WorldFacts
 /// </summary>
 internal static class AceIds
 {
+    /// <summary>WeenieType.Clothing (Source/ACE.Entity/Enum/WeenieType.cs:7): armour and clothes alike.</summary>
+    public const int Clothing = 2;
+
+    /// <summary>PropertyInt.ClothingPriority (PropertyInt.cs:17), ACE's CoverageMask of a piece, and PropertyInt.ArmorLevel (PropertyInt.cs:50).</summary>
+    public const int ClothingPriority = 4, ArmorLevel = 28;
+
     /// <summary>WeenieType.MissileLauncher (Source/ACE.Entity/Enum/WeenieType.cs:8).</summary>
     public const int MissileLauncher = 3;
 
@@ -120,6 +162,12 @@ internal static class AceIds
     /// <summary>DestinationType.Wield (Source/ACE.Entity/Enum/DestinationType.cs:10).</summary>
     public const int Wield = 2;
 
+    /// <summary>DestinationType.Treasure (DestinationType.cs:12).</summary>
+    public const int TreasureDestination = 8;
+
+    /// <summary>PropertyBool.Attackable (Source/ACE.Entity/Enum/Properties/PropertyBool.cs) and PropertyInt.TargetingTactic (PropertyInt.cs).</summary>
+    public const int Attackable = 19, TargetingTactic = 68;
+
     /// <summary>CombatUse.Shield (Source/ACE.Entity/Enum/CombatUse.cs:9).</summary>
     public const int Shield = 4;
 
@@ -132,6 +180,36 @@ internal static class AceIds
     /// <summary>PropertyFloat.DamageMod (Source/ACE.Entity/Enum/Properties/PropertyFloat.cs:78).</summary>
     public const int DamageMod = 63;
 
+    /// <summary>WeenieType.Caster (WeenieType.cs:40).</summary>
+    public const int Caster = 35;
+
+    /// <summary>PropertyInt.ItemType (PropertyInt.cs:13) and ItemType.Armor (Source/ACE.Entity/Enum/ItemType.cs:10).</summary>
+    public const int ItemType = 1, ArmourItem = 2;
+
+    /// <summary>PropertyInt.ValidLocations (PropertyInt.cs:24).</summary>
+    public const int ValidLocations = 9;
+
+    /// <summary>PropertyInt.DefaultCombatStyle (PropertyInt.cs:76).</summary>
+    public const int DefaultCombatStyle = 46;
+
+    /// <summary>PropertyInt.WeaponSkill (PropertyInt.cs:79) and Skill.TwoHandedCombat (Source/ACE.Entity/Enum/Skill.cs:54).</summary>
+    public const int WeaponSkill = 48, TwoHandedCombat = 41;
+
+    /// <summary>PropertyInt.AmmoType (PropertyInt.cs:81).</summary>
+    public const int AmmoType = 50;
+
+    /// <summary>PropertyInt.AiAllowedCombatStyle (PropertyInt.cs:146).</summary>
+    public const int AiAllowedCombatStyle = 101;
+
+    /// <summary>PropertyBool.AutowieldLeft (Source/ACE.Entity/Enum/Properties/PropertyBool.cs:171).</summary>
+    public const int AutowieldLeft = 130;
+
+    /// <summary>PropertyDataId.WieldedTreasureType (Source/ACE.Entity/Enum/Properties/PropertyDataId.cs:50).</summary>
+    public const int WieldedTreasureType = 32;
+
+    /// <summary>PropertyInt.ImbuedEffect and ImbuedEffect2 to 5 (PropertyInt.cs:257, 451-457): ACE reads their OR (WorldObject.GetImbuedEffects, WorldObject_Weapon.cs).</summary>
+    public static readonly IReadOnlyList<int> ImbuedEffects = [179, 303, 304, 305, 306];
+
     /// <summary>Every number above with its enum and its name there, for the run's check.</summary>
     public static readonly IReadOnlyList<(string Enum, string Name, int Id)> Pinned =
     [
@@ -139,10 +217,21 @@ internal static class AceIds
         ("WeenieType", "Creature", Creature), ("WeenieType", "Vendor", Vendor), ("WeenieType", "Cow", Cow), ("WeenieType", "GamePiece", GamePiece), ("WeenieType", "Pet", Pet), ("WeenieType", "CombatPet", CombatPet),
         ("DestinationType", "Wield", Wield), ("CombatUse", "Shield", Shield), ("PropertyInt", "Damage", Damage), ("PropertyInt", "CombatUse", CombatUse),
         ("PropertyFloat", "DamageMod", DamageMod),
+        ("WeenieType", "Caster", Caster), ("PropertyInt", "ItemType", ItemType), ("ItemType", "Armor", ArmourItem), ("PropertyInt", "ValidLocations", ValidLocations),
+        ("PropertyInt", "DefaultCombatStyle", DefaultCombatStyle), ("PropertyInt", "WeaponSkill", WeaponSkill), ("Skill", "TwoHandedCombat", TwoHandedCombat), ("PropertyInt", "AmmoType", AmmoType),
+        ("PropertyInt", "AiAllowedCombatStyle", AiAllowedCombatStyle), ("PropertyBool", "AutowieldLeft", AutowieldLeft), ("PropertyDataId", "WieldedTreasureType", WieldedTreasureType),
+        ("PropertyInt", "ImbuedEffect", 179), ("PropertyInt", "ImbuedEffect2", 303), ("PropertyInt", "ImbuedEffect3", 304), ("PropertyInt", "ImbuedEffect4", 305), ("PropertyInt", "ImbuedEffect5", 306),
+        ("DestinationType", "Treasure", TreasureDestination), ("PropertyBool", "Attackable", Attackable), ("PropertyInt", "TargetingTactic", TargetingTactic),
+        ("WeenieType", "Clothing", Clothing), ("PropertyInt", "ClothingPriority", ClothingPriority), ("PropertyInt", "ArmorLevel", ArmorLevel),
     ];
 
     /// <summary>The properties the picks and rules read beside the columns' own, for the reader's list of what to load.</summary>
-    public static readonly IReadOnlyList<(Source Source, int Id)> Read = [(Source.Int, Damage), (Source.Int, CombatUse), (Source.Float, DamageMod)];
+    public static readonly IReadOnlyList<(Source Source, int Id)> Read =
+    [
+        (Source.Int, Damage), (Source.Int, CombatUse), (Source.Float, DamageMod), (Source.Int, ItemType), (Source.Int, ValidLocations), (Source.Int, DefaultCombatStyle), (Source.Int, WeaponSkill),
+        (Source.Int, AmmoType), (Source.Int, AiAllowedCombatStyle), (Source.Bool, AutowieldLeft), (Source.DataId, WieldedTreasureType), (Source.Bool, Attackable), (Source.Int, TargetingTactic),
+        (Source.Int, 179), (Source.Int, 303), (Source.Int, 304), (Source.Int, 305), (Source.Int, 306), (Source.Int, ClothingPriority), (Source.Int, ArmorLevel),
+    ];
 }
 
 /// <summary>One weenie of a table's rows, and the items its attack columns read.</summary>
@@ -294,7 +383,8 @@ internal static class Bestiary
         var weenies = set.Scope switch
         {
             Scope.Creatures => world.Creatures,
-            Scope.WieldedWeapons => world.Creatures.Select(c => new Entry(world, c)).SelectMany(e => new[] { e.Weapon, e.Launcher }).OfType<uint>().Distinct().Order(),
+            Scope.WieldedWeapons => world.Creatures.Select(c => new Entry(world, c)).SelectMany(e => new[] { e.Weapon, e.Launcher }).OfType<uint>().Concat(Arms.Weapons(world)).Distinct().Order(),
+            Scope.Arms => Arms.Weapons(world),
             _ => throw new ArgumentOutOfRangeException(nameof(set)),
         };
         foreach (var wcid in weenies)
@@ -335,7 +425,9 @@ internal static class Bestiary
     /// </summary>
     public static IEnumerable<Cell[]> RowsOf(WorldFacts world, SpellRows set)
     {
-        var used = world.Creatures.SelectMany(c => world.SpellBooks.TryGetValue(c, out var book) ? book : []).Where(s => s.Spell >= 0).Select(s => (uint)s.Spell).Distinct().Order();
+        var used = set.Worn
+            ? Arms.WornSpells(world)
+            : world.Creatures.SelectMany(c => world.SpellBooks.TryGetValue(c, out var book) ? book : []).Where(s => s.Spell >= 0).Select(s => (uint)s.Spell).Distinct().Order();
         foreach (var id in used)
         {
             if (world.Spells.TryGetValue(id, out var spell))
@@ -344,6 +436,7 @@ internal static class Bestiary
                 {
                     Source.Key => (Cell)(long)id,
                     Source.SpellTable => spell.TryGetValue(c.Property, out var value) ? Clean(value) : c.Default,
+                    Source.Rule => c.Rule!(new Entry(world, id)), // a rule of a spell row reads the spell's facts by the row's id
                     _ => throw new InvalidOperationException($"the spell column '{c.Name}' reads {c.Source}: a spell row reads its id and the spell table only"),
                 })];
             }

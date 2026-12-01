@@ -360,6 +360,15 @@ and threw every frame (the last gate's melee journey wrote 8,642 traces).
 returned no waypoints)`, a named failure, not an exception. `Steer` repeats the check and ends Blocked with `empty-path (Steer was given
 no waypoints)`; that is unreachable today.
 
+**Keys let go behind the runner.** The runner remembers the keys it pressed and sends only changes, but a lost window focus lets
+every held key and the run key go (`CommandInterpreter::LoseKeyboardFocus`, 11.6096 0x006B4130) without the runner knowing. The
+controller counts those losses (`KeyboardFocusLosses`, read through `INavBody`); each running step the runner reads the count, and when
+it has moved, every key it holds is pressed again, logged `the keyboard focus was lost and every key let go: the held ones pressed
+again` and counted (`KeysPressedAgain`). The ghost pilot then finds the body one step off its plan and plans once more from there.
+Before it, a body stood with forward believed held: the pilot planned four times, gave the route up, and the stuck ladder's first
+rung was what moved her (`HoltburgFrontWalkDatTests`). Only the loss itself is answered: a key the controller lets go for its own
+reasons is left alone, so the runner never fights the controller.
+
 **Indoors, measured.** The den's 12 tour legs (the explore-mode walker at the fighter's run rate, physics confirming; `IndoorSteeringDatTests`): P5a's pursuit makes 205 turns over 305.8 m (0.670 a metre, one every 1.5 m); the straight run makes 40 turns over 294.6 m (0.136 a metre, one every 7.4 m), every leg at most 0.25 a metre, with 0 rungs. A den leg on the runner over the dats (`GroundWalkRecoverTests.A_den_leg_of_the_walk_arrives_on_the_runner_with_its_turns_a_metre_logged`: the first six legs of the den's tour from the arrival, fighter run skill 230) arrives on every leg, with 0 rungs, 82 turns over 647.7 m (0.127 a metre; legs 0.100 to 0.140).
 
 ### Predictive steering

@@ -231,12 +231,13 @@ public static class WritFacts
 
     /// <summary>
     /// The four caves, the nearest run first from Holtburg's lifestone (the Shivering Stone's portal stands in Holtburg's place; the Stinging Stone's is the Facility Hub's; Smoldering and Sparking are two hops past the Network).
-    /// Two carry a <see cref="StoneCave.RouteTodo"/> (the dat walks, writ-caves.md section 6): <see cref="WritRule.NextFetch"/> passes them by name until the walk is established.
+    /// A cave carries a <see cref="StoneCave.RouteTodo"/> while the dat walks pin its route (<c>TownNetworkWalkDatTests</c>, which checks each pin against this list): <see cref="WritRule.NextFetch"/> passes it by name until the walk
+    /// is established. The Stinging route walks on the dats: the hub's Blackmire Temple portal (<c>FacilityHubWalkDatTests</c>, docs/session.md section 192.2) and the cave (<c>TownNetworkWalkDatTests.Villa</c>).
     /// </summary>
     public static IReadOnlyList<StoneCave> Caves { get; } =
     [
         new("minor-shivering-stone", 6321, "Minor Shivering Stone", "shiveringstoneminor", 0x7BDB4001, 0xBDB40102, new Vector3(128.824f, 164.167f, 310.017f), "holtburg-to-wilderness", "TODO(villa-shivering-igloo-walk): the climb from the drop reaches 24 m south of the igloo, but no doorway lane leads into its room 0xBDB40102"),
-        new("minor-stinging-stone", 6319, "Minor Stinging Stone", "stingingstoneminor", 0x7BA60011, 0xBA600100, new Vector3(132.208f, 176.637f, -0.328499f), "facility-hub-to-blackmire", "TODO(villa-blackmire-portal-ground): the Facility Hub's Blackmire Temple portal stands where the confirmer finds no walkable ground"),
+        new("minor-stinging-stone", 6319, "Minor Stinging Stone", "stingingstoneminor", 0x7BA60011, 0xBA600100, new Vector3(132.208f, 176.637f, -0.328499f), "facility-hub-to-blackmire"),
         new("minor-smoldering-stone", 6320, "Minor Smoldering Stone", "smolderingstoneminor", 0x7A66C000, 0xA66C0100, new Vector3(83.5479f, 141.65f, 16.8029f), "samsur-to-yinar"),
         new("minor-sparking-stone", 6318, "Minor Sparking Stone", "sparkingstoneminor", 0x7DD34002, 0xDD340100, new Vector3(156.236f, 102.922f, 134.816f), "mayoi-to-west-villas"),
     ];

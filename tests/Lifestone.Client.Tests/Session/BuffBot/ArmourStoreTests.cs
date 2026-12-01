@@ -26,12 +26,19 @@ namespace Lifestone.Client.Tests.Session.BuffBot;
 /// </summary>
 public sealed class ArmourStoreTests
 {
-    private const uint MajorFocus = 2574, MinorFocus = 2581; // ACE's ids: the cantrip extract's rows (CantripRows); a kept piece needs a Major or better (the owner, 2026-11-28)
+    private const uint MajorFocus = 2574, MinorFocus = 2581, MajorQuickness = 2575, MajorEndurance = 2573; // ACE's ids: the cantrip extract's rows (CantripRows); a kept piece needs a Major or better (the owner, 2026-11-28)
     private const uint Robe = 0x8C0F0001, Breastplate = 0x8C0F0002, Plain = 0x8C0F0003, Unread = 0x8C0F0004, Leggings = 0x8C0F0005;
     private const uint Chest = 0x400, Legs = 0x300;
     private const uint Chest1 = 0x70389000, Chest2 = 0x70389001;
 
-    private static string? Name(uint id) => id == MajorFocus ? "Major Focus" : id == MinorFocus ? "Minor Focus" : null;
+    private static string? Name(uint id) => id switch
+    {
+        MajorFocus => "Major Focus",
+        MinorFocus => "Minor Focus",
+        MajorQuickness => "Major Quickness",
+        MajorEndurance => "Major Endurance",
+        _ => null,
+    };
 
     /// <summary>A rig with the Pathwarden Robe worn (or not) and armour pieces in her pack, each with its coverage, appraised with the spells given (null: not appraised).</summary>
     private static WorldActionRig Rig(bool robe, params (uint Guid, string Name, uint Coverage, uint[]? Spells)[] pack)
@@ -104,6 +111,123 @@ public sealed class ArmourStoreTests
         Assert.Contains(lines, l => l.Contains("'Leggings'", StringComparison.Ordinal) && l.Contains("a piece of the armour set she is putting on: not banked", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The owner, 2026-11-29: out of the robe at three great lines. While she wears a robe and her cantrip armour lights three great cantrip lines (Focus, Quickness, Endurance), the sale keeps the best plain piece of each shape over
+    /// the parts that armour leaves open; out of the robe, or with two lines, a plain piece stays plain loot. A plain piece over a part a great piece covers is never kept as a filler.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 3, true)]
+    [InlineData(false, 3, false)]
+    [InlineData(true, 2, false)]
+    public void A_filler_is_kept_from_the_sale_only_under_the_robe_with_three_great_lines_owned(bool robe, int lines, bool kept)
+    {
+        const uint Hands = 0x8000, Head = 0x4000, PlainGloves = 0x8C0F0010, PlainChest = 0x8C0F0011, Helm = 0x8C0F0012;
+        var r = Rig(
+            robe,
+            (Breastplate, "Breastplate", Chest, [MajorFocus]),
+            (Leggings, "Leggings", Legs, [MajorQuickness]),
+            (Helm, "Helm", Head, lines >= 3 ? [MajorEndurance] : []),
+            (PlainGloves, "Plain Gloves", Hands, []),
+            (PlainChest, "Plain Shirt", Chest, []));
+        var state = r.H.State;
+        var saves = ArmourStore.Saves(state, Name, () => (new SelfEquipJudge([], 0x10, Name, [0x4]).Context(new QualitiesSkills(state.Self.Qualities)), WearTerms.Default));
+        Assert.Equal(kept, saves(PlainGloves) is not null);
+        Assert.Null(saves(PlainChest));
+        if (kept)
+        {
+            Assert.Contains("saved to fill a set out of the robe: her cantrip armour lights 3 great cantrip lines", saves(PlainGloves), StringComparison.Ordinal);
+        }
+    }
+
+    private static Func<(GearContext Context, WearTerms Terms)> Scorer(GameState state) => () => (new SelfEquipJudge([], 0x10, Name, [0x4]).Context(new QualitiesSkills(state.Self.Qualities)), WearTerms.Default);
+
+    private static BankedPiece BankedFiller(int number, string name, uint coverage) =>
+        new(number, name, 9200, BankedKind.Filler, 0x2, coverage, coverage, 400, ImmutableDictionary<uint, int>.Empty, ImmutableDictionary<uint, uint>.Empty, []);
+
+    /// <summary>
+    /// The owner, 2026-11-30: she need not carry fillers. A filler the sale keeps (under the robe, her cantrip armour lighting three great lines) goes to the bank as <see cref="BankedKind.Filler"/>; a filler the sale does not
+    /// keep (two lines, or out of the robe) stays plain loot. Her great pieces she does not wear are banked as before (spares, the rig's Majors being useful great pieces).
+    /// </summary>
+    [Theory]
+    [InlineData(true, 3, new[] { "Breastplate:Spare", "Helm:Spare", "Leggings:Spare", "Plain Gloves:Filler" })]
+    [InlineData(true, 2, new[] { "Breastplate:Spare", "Leggings:Spare" })]
+    [InlineData(false, 3, new[] { "Breastplate:Spare", "Helm:Spare", "Leggings:Spare" })]
+    public void A_filler_the_sale_keeps_is_banked_beside_her_cantrip_armour(bool robe, int lines, string[] banked)
+    {
+        const uint Hands = 0x8000, Head = 0x4000, PlainGloves = 0x8C0F0010, Helm = 0x8C0F0012;
+        var r = Rig(
+            robe,
+            (Breastplate, "Breastplate", Chest, [MajorFocus]),
+            (Leggings, "Leggings", Legs, [MajorQuickness]),
+            (Helm, "Helm", Head, lines >= 3 ? [MajorEndurance] : []),
+            (PlainGloves, "Plain Gloves", Hands, []));
+        var state = r.H.State;
+        var deposits = BankBook.Deposits(state, Name, _ => { }, ArmourStore.FillerKeeps(state, Name, Scorer(state), []));
+        var names = new Dictionary<uint, string> { [Breastplate] = "Breastplate", [Leggings] = "Leggings", [Helm] = "Helm", [PlainGloves] = "Plain Gloves" };
+        Assert.Equal(banked, deposits.Select(d => names[d.Guid] + ":" + d.Kind).Order(StringComparer.Ordinal));
+        Assert.All(deposits.Where(d => d.Kind == BankedKind.Filler), d => Assert.Contains("a filler she keeps for a set out of the robe (saved to fill a set out of the robe", d.Why, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The owner, 2026-11-30: she keeps nothing carelessly. A banked filler the sale's keep still holds stays with the bot; one it no longer holds (a better plain piece of its shape, a great piece now over its part, or she is
+    /// out of the robe) is asked back, and the sale takes it as plain loot.
+    /// </summary>
+    [Theory]
+    [InlineData("kept", null)]
+    [InlineData("better", "a filler no longer kept: not the best of its ClothingPriority")]
+    [InlineData("major", "a filler no longer kept: not the best of its ClothingPriority")]
+    [InlineData("robe-off", "a filler no longer kept: she is out of the robe")]
+    public void A_banked_filler_the_sale_no_longer_keeps_is_asked_back(string change, string? why)
+    {
+        const uint Hands = 0x8000, Head = 0x4000, Helm = 0x8C0F0012, Gloves = 0x8C0F0013;
+        var pack = new List<(uint, string, uint, uint[]?)> { (Breastplate, "Breastplate", Chest, [MajorFocus]), (Leggings, "Leggings", Legs, [MajorQuickness]), (Helm, "Helm", Head, [MajorEndurance]) };
+        if (change == "better")
+        {
+            pack.Add((Gloves, "Minor Gloves", Hands, [MinorFocus]));
+        }
+        else if (change == "major")
+        {
+            pack.Add((Gloves, "Major Gauntlets", Hands, [MajorFocus]));
+        }
+
+        var r = Rig(change != "robe-off", [.. pack]);
+        var state = r.H.State;
+        var book = new BankBook();
+        book.Add(BankedFiller(7, "Banked Gloves", Hands));
+        // "better": the keep's own ranking (ArmourSetRule.FillersFrom) with a worth that puts her pack's gloves over the banked ones, as the wear pick's score would for a better piece
+        var keep = change == "better"
+            ? ArmourSetRule.FillersFrom(ArmourStore.View(state, book.Pieces, new VillaArmourBook(), Name, out _, fillers: true), Name, CantripJudge.Of(state), p => p.Place == ArmourPlace.Pack ? 2 : 1).ToDictionary(x => x.Piece.Guid, x => x.Why).GetValueOrDefault
+            : ArmourStore.FillerKeeps(state, Name, Scorer(state), book.Pieces);
+        var back = book.AskBacks(state, keep);
+        if (why is null)
+        {
+            Assert.Empty(back);
+            return;
+        }
+
+        var asked = Assert.Single(back);
+        Assert.Equal(7, asked.Piece.Number);
+        Assert.StartsWith(why, asked.Why, StringComparison.Ordinal);
+    }
+
+    /// <summary>A banked filler joins the set search as a filler with the bot, and a set that names it fetches it back (the owner, 2026-11-30).</summary>
+    [Fact]
+    public void A_banked_filler_is_a_filler_of_the_set_search_and_a_set_fetches_it_back()
+    {
+        var r = Rig(true);
+        var state = r.H.State;
+        var book = new BankBook();
+        book.Add(BankedFiller(8, "Banked Gloves", 0x8000));
+        var owned = Assert.Single(ArmourStore.View(state, book.Pieces, new VillaArmourBook(), Name, out _, fillers: true));
+        Assert.True(owned.Filler);
+        Assert.Equal((ArmourPlace.Koji, 8), (owned.Place, owned.BankNumber));
+
+        ArmourSetMemory.For(state).Plan = new ArmourSetPlan(ArmourSetKind.Fetch, [owned], [], 1, "a test's set");
+        var back = Assert.Single(book.AskBacks(state));
+        Assert.Equal(8, back.Piece.Number);
+        Assert.Contains("full armour set", back.Why, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_sets_pieces_with_the_bot_are_asked_back()
     {
@@ -135,7 +259,7 @@ public sealed class ArmourStoreTests
         Assert.Equal("Her cantrip armour serves her better than the robe: put on the full set of 7 pieces.", AutopilotPlain.ArmourStory(new ArmourStoreEvent(ArmourStoreEventKind.SetWorn, 7)));
         var dark = AutopilotPlain.ArmourStory(new ArmourStoreEvent(ArmourStoreEventKind.SetWorn, 7, Dark: 2));
         Assert.Null(AutopilotPlain.Jargon(dark));
-        Assert.Equal("Her cantrip armour will serve her better than the robe once her Arcane Lore lights it: put on the full set of 7 pieces, 2 pieces still waiting on her lore.", dark);
+        Assert.Equal("Her cantrip armour serves her better than the robe: put on the full set of 7 pieces, 2 pieces of it waiting on her Arcane Lore to light.", dark);
     }
 
     [Fact]

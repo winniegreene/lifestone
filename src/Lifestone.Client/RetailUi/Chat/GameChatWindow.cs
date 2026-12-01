@@ -221,18 +221,27 @@ public sealed partial class GameChatWindow : IUiNoticeSink, IUiElementListener, 
     /// <summary>The prefix of every chat line Lifestone writes itself (the tools, the autopilot's notices, the quest reads).</summary>
     public const string LifestonePrefix = "Lifestone: ";
 
+    /// <summary>
+    /// True when <paramref name="text"/> is kept out of the chat window: <paramref name="hide"/> (<see cref="HideLifestoneLines"/>) holds and it is a line of Lifestone's own. An answer to what the person typed
+    /// (<paramref name="answer"/>: a command's reply, the progress of an order they typed) is always shown: they asked, so they see it.
+    /// </summary>
+    /// <param name="text">The line.</param>
+    /// <param name="answer">True for an answer to the person's typed line.</param>
+    /// <param name="hide">The hide in force.</param>
+    public static bool Hides(string text, bool answer, bool hide) => hide && !answer && text.StartsWith(LifestonePrefix, StringComparison.Ordinal);
+
     /// <summary>Shows <paramref name="text"/> as a line of <paramref name="textType"/> if the mask has it; the text is not parsed (a player's brackets stay). True when shown.</summary>
     public bool DisplayText(int textType, string text) => DisplayText(textType, text, null, 0, 0);
 
     /// <summary>
     /// Shows <paramref name="text"/> as a line of <paramref name="textType"/> (<c>RecvNotice_DisplayFinalStringInfo</c>): when <paramref name="destination"/> is this window's id, or 0 and the mask has
     /// the type. <paramref name="prefix"/> (the time stamp), when not empty, goes first in text type 12's colour; the line's tags are parsed in its first <paramref name="taggedLength"/> characters
-    /// (-1 all, 0 none) unless <see cref="UiRetailGlitches.ChatMessageTags"/> (then the whole line). True when shown.
+    /// (-1 all, 0 none) unless <see cref="UiRetailGlitches.ChatMessageTags"/> (then the whole line). An answer to the person's typed line is shown under <see cref="HideLifestoneLines"/> too (<see cref="Hides"/>). True when shown.
     /// </summary>
-    public bool DisplayText(int textType, string text, string? prefix, int taggedLength, uint destination)
+    public bool DisplayText(int textType, string text, string? prefix, int taggedLength, uint destination, bool answer = false)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (Log is null || !Accepts(textType, destination) || (HideLifestoneLines && text.StartsWith(LifestonePrefix, StringComparison.Ordinal)))
+        if (Log is null || !Accepts(textType, destination) || Hides(text, answer, HideLifestoneLines))
         {
             return false;
         }

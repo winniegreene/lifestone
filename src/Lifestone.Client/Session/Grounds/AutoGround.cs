@@ -115,8 +115,17 @@ public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCel
     /// <summary>Her numbers by kind, or null when no kills file was read (the roles are then the draft's).</summary>
     public IReadOnlyDictionary<uint, AutoKind>? Kinds { get; init; }
 
-    /// <summary>Her numbers as the ranking reads them (the run's kills and packs files), or null: with them and the map, a tour cell whose packs she is not judged to survive is cut.</summary>
+    /// <summary>
+    /// Her numbers as the ranking reads them, or null: with them and the map, a tour cell whose packs she is not judged to survive is cut. From the simulator they are the run's kills and packs files; with
+    /// <see cref="Rated"/> they are the rating's (<c>RatedSpotHer.Of</c>), whose pack verdicts are <c>GroupRating</c>'s: a fight it calls lost counts as certain death.
+    /// </summary>
     public SpotHer? Her { get; init; }
+
+    /// <summary>
+    /// True when <see cref="Her"/> is the rating's and no simulator file was read (<c>tools\auto-ground.ps1 -Rating</c>): the targets are then the kinds that do not lower her experience an hour
+    /// (<see cref="Rating.RatedTargets"/>), and <see cref="Kinds"/> is not read for the roles.
+    /// </summary>
+    public bool Rated { get; init; }
 
     /// <summary>The character's kit sections, as a profile writes them, or null: without them the ground is refused by name.</summary>
     public JsonObject? Kit { get; init; }
@@ -479,12 +488,17 @@ public static class AutoGround
         var world = inputs.World;
         var roles = new List<string>();
         var levels = new List<int>();
+        var rated = RatedRoles(inputs);
         foreach (var t in root["targets"]!.AsArray().Select(t => t!.AsObject()))
         {
             var wcid = t["wcid"]!.GetValue<uint>();
             var role = GroundDraft.ProposedRole(world, wcid) == GroundRole.Target ? "target" : "avoid";
             var why = role == "avoid" ? "an exit by emote" : "the draft's";
-            if (role == "target" && inputs.Kinds is { } kinds)
+            if (role == "target" && rated is not null)
+            {
+                (role, why) = rated.TryGetValue(wcid, out var r) ? (r.Target ? "target" : "avoid", r.Why) : ("avoid", "the rating has no numbers for it");
+            }
+            else if (role == "target" && inputs.Kinds is { } kinds)
             {
                 if (!kinds.TryGetValue(wcid, out var k) || k.DeathAlone is null)
                 {
@@ -545,8 +559,24 @@ public static class AutoGround
             sources["level_band"] = $"the targets' levels only (GroundDraft.LevelBandOf over the roles below): {levels.Min()} to {levels.Max()}";
         }
 
-        sources["targets"] = $"the pinned world SQL: every slot's weenie with its Name and Level; max_health, magic_defence, xp and resist_health_drain by reference to the bestiary's tables; the roles{(inputs.Kinds is null ? " are the draft's (no kills file was read)" : " are her numbers' (fight-sim kills)")}: {string.Join("; ", roles)}. Not derived: an opener, a kill-first role, d_val, d_var and swing_s (TODO(auto-ground-attack-facts))";
+        sources["targets"] = $"the pinned world SQL: every slot's weenie with its Name and Level; max_health, magic_defence, xp and resist_health_drain by reference to the bestiary's tables; the roles{(rated is not null ? " are the rating's (RatedTargets over RatedSpotHer: no simulator file)" : inputs.Kinds is null ? " are the draft's (no kills file was read)" : " are her numbers' (fight-sim kills)")}: {string.Join("; ", roles)}. Not derived: an opener, a kill-first role, d_val, d_var and swing_s (TODO(auto-ground-attack-facts))";
         notes.Add("TODO(auto-ground-attack-facts): no target carries d_val, d_var, an opener or a kill-first role; the fight line reads the bestiary's numbers alone");
+    }
+
+    /// <summary>The roles by the rating, or null without it: each kind's slots, her rated kill of it, and the slots' mean delay as the respawn cycle.</summary>
+    private static IReadOnlyDictionary<uint, (bool Target, string Why)>? RatedRoles(AutoGroundInputs inputs)
+    {
+        if (!inputs.Rated || inputs.Her is not { } her)
+        {
+            return null;
+        }
+
+        var world = inputs.World;
+        var delays = world.Slots.Select(s => world.Generators.FirstOrDefault(g => g.Guid == s.Generator)?.DelaySeconds).OfType<double>().ToArray();
+        var kinds = world.Slots.GroupBy(s => s.Wcid).Select(g => her.Kills.TryGetValue(g.Key, out var kill)
+            ? new Rating.RatedTargetKind(g.Key, g.Count(), kill.Xp, kill.Attackable ? kill.SecondsPerKill : null, kill.Death.Count > 0 ? kill.Death[0] : null)
+            : new Rating.RatedTargetKind(g.Key, g.Count(), 0, null, null)).ToArray();
+        return Rating.RatedTargets.Choose(kinds, delays.Length > 0 ? delays.Average() : 0, SpotPace.MeasuredLive.StandSecondsPerKill, her.DeathBar);
     }
 
     private static void Kit(AutoGroundInputs inputs, JsonObject root, JsonObject sources, List<string> refusals, List<string> notes)

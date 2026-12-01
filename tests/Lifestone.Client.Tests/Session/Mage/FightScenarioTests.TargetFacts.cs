@@ -204,13 +204,13 @@ public sealed partial class FightScenarioTests
     public void E1b_an_attacker_outside_the_grounds_list_is_finished_by_its_real_health_where_400_was_assumed()
     {
         // A Drudge Lurker in the den (no row of its list) attacks her; the server says it is at 90 %: 105 of its 117 (the bestiary's), where the emergency took 360 of an assumed 400 and the finishing bolt's own read had no
-        // maximum health at all. One bolt of the rig's (expected 170) finishes 105: the bolt goes, not the drain or the heal.
+        // maximum health at all. One bolt of the rig's (expected 162, no caster in her hands) finishes 105: the bolt goes, not the drain or the heal.
         var (first, r, scenario) = UnderTheLineAgainst(DrudgeLurker, Lurker, 0.90f);
 
         Assert.True(FightManaTests.Rig.IsBolt(first), $"the bolt, not spell {first}");
         Assert.Equal(1, scenario.EmergencyFinishes);
         Assert.Equal(0, scenario.EmergencyDrains);
-        Assert.Contains(r.Log.Lines, l => l.Contains("emergency: finishing bolt: ", StringComparison.Ordinal) && l.Contains($"on {Lurker} ", StringComparison.Ordinal) && l.Contains(": 105 left, expected 170 ", StringComparison.Ordinal) && l.Contains("the bolt kills the only attacker and the mage lives through the cast", StringComparison.Ordinal));
+        Assert.Contains(r.Log.Lines, l => l.Contains("emergency: finishing bolt: ", StringComparison.Ordinal) && l.Contains($"on {Lurker} ", StringComparison.Ordinal) && l.Contains(": 105 left, expected 162 ", StringComparison.Ordinal) && l.Contains("the bolt kills the only attacker and the mage lives through the cast", StringComparison.Ordinal));
         Assert.Single(r.Log.Lines, l => l.Contains($"target facts: {Lurker} (class 1608): maximum health 117 (the world database's creature table), Magic Defense 113, from the bestiary", StringComparison.Ordinal));
         Assert.Equal((117, 113), scenario.TargetFacts(DrudgeLurker));
 

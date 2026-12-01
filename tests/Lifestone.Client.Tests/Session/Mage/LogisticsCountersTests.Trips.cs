@@ -111,8 +111,8 @@ public sealed partial class LogisticsCountersTests
 
         Assert.True(counters.IsHeldBack(IndexOf(counters, ManaPotion))); // a want the coin cannot pay: the old rule's condition for a sale trip
         Assert.Equal(LogisticsKind.None, verdict.Kind); // the old count was 15,098 against the line of 15,000: a trip of 501 s that sold one item for 3,600
-        Assert.Equal(5_110, counters.CarriedSaleValue(pack.State)); // the two caps (9,988) are pieces of the leather set: the sale keeps them while she wears the robe
-        Assert.Equal(3_600 + 999, counters.CarriedSalePayout(pack.State)); // the shopkeeper pays 0.9 of the Value
+        Assert.Equal(5_110 + 4_994, counters.CarriedSaleValue(pack.State)); // the caps are a piece of the leather set: the sale keeps one copy while she wears the robe, and the other is loot
+        Assert.Equal(4_494 + 3_600 + 999, counters.CarriedSalePayout(pack.State)); // the shopkeeper pays 0.9 of the Value
         Assert.False(counters.SaleWaits); // under the sale line: nothing to say
     }
 
@@ -139,7 +139,7 @@ public sealed partial class LogisticsCountersTests
         var outskirts = Ground(Outskirts);
         var ground = outskirts with { Loot = outskirts.Loot! with { SaleTripValue = 5_000 } }; // a line the loot reaches while its payout is still short of the want
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
-        var pack = SprintPack(ground, robeWorn: true, coin: PurseAfterTheFirstVisit); // the sale would pay 4,599: 6,830 with the coin, under the 9,584 the potions want
+        var pack = SprintPack(ground, robeWorn: true, coin: 0); // the sale would pay 9,093, under the 9,584 the potions want
 
         var verdict = counters.Check(pack.State);
 
@@ -147,9 +147,9 @@ public sealed partial class LogisticsCountersTests
         Assert.True(counters.SaleWaits);
         var note = counters.SaleWaitNote(pack.State);
         Assert.NotNull(note);
-        Assert.Contains("sale held back: the loot the sale would offer is worth 5110 Value (the sale line 5000) and would pay about 4599; with the purse 2231 that is 6830, which does not pay Mana Potion (a purse of 9584)", note, StringComparison.Ordinal);
+        Assert.Contains("sale held back: the loot the sale would offer is worth 10104 Value (the sale line 5000) and would pay about 9093; with the purse 0 that is 9093, which does not pay Mana Potion (a purse of 9584)", note, StringComparison.Ordinal);
 
-        var richer = SprintPack(ground, robeWorn: true, coin: 9_584 - 4_599); // the coin that, with the sale, pays it
+        var richer = SprintPack(ground, robeWorn: true, coin: 9_584 - 9_093); // the coin that, with the sale, pays it
         var due = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
         Assert.Equal(LogisticsCause.Sale, due.Check(richer.State).Cause);
         Assert.False(due.SaleWaits);

@@ -191,6 +191,9 @@ public sealed record RungChoice(LadderDecision Decision, HuntingGround? Ground, 
     /// <summary>The reason a steer (a trial, a kill task, an ordered hunt) replaced (a due trophy job's <c>job:&lt;quest&gt;</c>, <c>band</c>), or null when no steer replaced one.</summary>
     public string? Displaced { get; init; }
 
+    /// <summary>The ground her own choice named when a steer replaced it (the ground she would otherwise set off for), or null.</summary>
+    public string? DisplacedGround { get; init; }
+
     /// <summary>
     /// M6 14 gate lapse: the rung of the first gate a check that is not a way out left unread because it guards the run's ground (<see cref="RungOwner.RunGuard"/>) while that ground is not the gate's own rung's (an alternate, a kill task's or a
     /// trial's ground, or a rung ahead of the band), or null. Its lines were read whole at the way out; mid-run they never hold her below the ground she runs on.
@@ -648,7 +651,7 @@ public static class RungOwner
             : new LadderDecision(LadderStepKind.Hunt, steerRung, ask.Level, null, true, $"{why} on {ground}");
         var built = decision.Kind == LadderStepKind.Hunt ? GroundCatalog.TryGet(ground) : null;
         IReadOnlyList<RungGateRead> gates = gateRead is null ? [.. own.Gates] : [.. own.Gates, gateRead];
-        return new RungChoice(decision, built, heldLevel, reason, decision.Why, gates) { RunGuardUnread = own.RunGuardUnread, Displaced = own.Reason };
+        return new RungChoice(decision, built, heldLevel, reason, decision.Why, gates) { RunGuardUnread = own.RunGuardUnread, Displaced = own.Reason, DisplacedGround = own.Decision.Rung?.GroundKey };
     }
 
     /// <summary>
@@ -770,6 +773,12 @@ public static class RungOwner
         return null;
     }
 
+    /// <summary>True for a risk an order runs past that holds her own switch (<see cref="OrderedHunt.Self"/>): a gate read shut (not under report-only holds), an approach she does not survive or a ground set aside, the vitae hold.</summary>
+    internal static bool SelfSwitchHeldBy(string warning, bool holdsReportOnly) =>
+        (!holdsReportOnly && warning.StartsWith(AutopilotScenario.GateShutToken, StringComparison.Ordinal))
+        || warning.StartsWith("approach-held:", StringComparison.Ordinal)
+        || warning.StartsWith("vitae-held:", StringComparison.Ordinal);
+
     /// <summary>The rung an ordered hunt fights by at <paramref name="level"/>: the rung the level's band plays (<see cref="AutopilotScenario.PlayedRung"/>), or the top rung past the ladder's top.</summary>
     private static LadderRung FightRungOf(Ladder ladder, int level, Func<string, bool>? questDone) =>
         level > ladder.TopLevel ? ladder.Rungs[^1] : AutopilotScenario.PlayedRung(ladder, ladder.RungFor(level), questDone);
@@ -823,6 +832,12 @@ public static class RungOwner
             {
                 warnings.Add($"vitae-held:{order.Ground}: {vitae}");
             }
+        }
+
+        // Her own switch is no order: what holds her own rung holds it (a shut gate unless the holds are report-only, the approach, the vitae burn), and her own choice stands with the hold as the refusal.
+        if (order.Self && warnings.FirstOrDefault(w => SelfSwitchHeldBy(w, ask.HoldsReportOnly)) is { } heldBy)
+        {
+            return own with { Ordered = new OrderedRead(order.Id, order.Ground, heldBy, warnings, gateRead, false) };
         }
 
         var stop = basis.Decision.Kind is LadderStepKind.Hunt or LadderStepKind.Moved ? string.Empty : $" (her own choice stops: {basis.Decision.Stop ?? basis.Decision.Kind.ToString()})";

@@ -57,7 +57,7 @@ public sealed partial class FightScenario
         GearCasts.TryCurrentSkill(session.State.Self.Qualities, MageTemplate.WarMagic, out var war, out _);
         var from = here.ToGlobal();
         var reach = option.Row.Kind == WarKind.Ring ? option.ReachMetres : session.State.Objects.TryGet(target, out var t) && StandsAt(session, t) is { } at ? at.ToGlobal().DistanceTo(from) : option.ReachMetres;
-        var slot = _flight.Enter(target, null, option, InFlightPicker.MeanHit(option, war), from, reach, clock, sentAt);
+        var slot = _flight.Enter(target, null, option, InFlightPicker.MeanHit(option, war, CasterWar.DamageRatingOf(session.State)), from, reach, clock, sentAt);
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"in flight: {option.Name} at 0x{target:X8}, mean hit {slot.MeanHit:0}, counted until {slot.Until - clock:0.0#} s from now ({option.Row.Kind.ToString().ToLowerInvariant()}, {reach:0.#} m at {option.Row.SpeedMetresPerSecond:0.#} m/s)"));
     }
 

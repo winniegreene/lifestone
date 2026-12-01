@@ -292,6 +292,16 @@ public sealed record CasterFold(uint WieldedCaster, double Defence, double ManaF
     /// <param name="state">The read model.</param>
     public static CasterFold Of(GameState state)
     {
+        var wielded = WieldedCasterOf(state);
+        var all = state.Self.Qualities.Enchantments;
+        return all.IsDefaultOrEmpty
+            ? None with { WieldedCaster = wielded }
+            : new CasterFold(wielded, Sum(all, DefenceKey), Product(all, ManaKey), Sum(all, ElementalKey));
+    }
+
+    /// <summary>The caster in her hands, 0 when none. Allocates nothing.</summary>
+    public static uint WieldedCasterOf(GameState state)
+    {
         ArgumentNullException.ThrowIfNull(state);
         uint wielded = 0;
         foreach (var e in state.Self.Inventory.Equipped)
@@ -302,10 +312,7 @@ public sealed record CasterFold(uint WieldedCaster, double Defence, double ManaF
             }
         }
 
-        var all = state.Self.Qualities.Enchantments;
-        return all.IsDefaultOrEmpty
-            ? None with { WieldedCaster = wielded }
-            : new CasterFold(wielded, Sum(all, DefenceKey), Product(all, ManaKey), Sum(all, ElementalKey));
+        return wielded;
     }
 
     private static IEnumerable<double> TopByCategory(System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc> all, uint key) =>

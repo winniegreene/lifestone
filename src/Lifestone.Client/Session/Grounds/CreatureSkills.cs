@@ -139,11 +139,6 @@ public static class CreatureSkills
         return weaponWcid > 0 && ranged ? MissileWeapons : skill == Sword ? HeavyWeapons : skill == Dagger ? FinesseWeapons : LightWeapons;
     }
 
-    /// <summary>ACE's <c>SkillCheck.GetSkillChance</c> at its regular 0.03: the chance <paramref name="skill"/> beats <paramref name="difficulty"/>.</summary>
-    /// <param name="skill">The attacker's skill.</param>
-    /// <param name="difficulty">The defender's skill.</param>
-    public static double Chance(double skill, double difficulty) => Math.Clamp(1.0 - (1.0 / (1.0 + Math.Exp(0.03 * (skill - difficulty)))), 0, 1);
-
     /// <summary>Parses the table's JSON (<c>skills</c> and <c>weapons</c> rows).</summary>
     /// <param name="json">The document.</param>
     internal static (FrozenDictionary<uint, CreatureSkillRow[]> Skills, FrozenDictionary<uint, uint> Weapons) Parse(string json)

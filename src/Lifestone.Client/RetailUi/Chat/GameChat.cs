@@ -437,7 +437,7 @@ public sealed partial class GameChat : IDisposable
     public void Deliver(int type, string text, int taggedLength = -1, uint destination = 0) => DeliverAt(type, text, taggedLength, destination, null);
 
     // Deliver with the time stamp's moment: null is now, a replayed line passes the time it arrived (AddTextToScroll stamps each line once, when it arrives).
-    private void DeliverAt(int type, string text, int taggedLength, uint destination, DateTime? at)
+    private void DeliverAt(int type, string text, int taggedLength, uint destination, DateTime? at, bool answer = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (LanguageFilter is { } filter)
@@ -458,7 +458,7 @@ public sealed partial class GameChat : IDisposable
 
         foreach (var window in _windows)
         {
-            window.DisplayText(type, text, prefix, taggedLength, destination);
+            window.DisplayText(type, text, prefix, taggedLength, destination, answer);
         }
     }
 
@@ -537,6 +537,9 @@ public sealed partial class GameChat : IDisposable
     /// <summary>A line of the shell's own, shown in the chat as system text (never sent).</summary>
     public void Local(string text) => Show(ChatTextTypes.System, text);
 
+    /// <summary>Shows <paramref name="text"/> as <see cref="Local"/> does, as an answer to what the person typed: shown under <c>--clean-hud</c> too (<see cref="GameChatWindow.Hides"/>).</summary>
+    public void Answer(string text) => DeliverAt(ChatTextTypes.System, text, 0, 0, null, answer: true);
+
     /// <summary>
     /// Sends what was typed in the main chat (<see cref="Submit(string, uint)"/> with window 1, one of the two main chat ids <c>OnChatCommand</c> tests).
     /// </summary>
@@ -591,7 +594,7 @@ public sealed partial class GameChat : IDisposable
 
         foreach (var line in result.Lines)
         {
-            Show(line.Type, line.Text);
+            DeliverAt(line.Type, line.Text, 0, 0, null, answer: true); // the reply to the person's typed command
         }
 
         if (result.Handle is { } handle)

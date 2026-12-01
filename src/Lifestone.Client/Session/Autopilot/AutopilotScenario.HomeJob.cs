@@ -67,6 +67,11 @@ public sealed partial class AutopilotScenario
             return new($"the errand {cut.Key} the order's trip cut runs again from home", QuestPlain(cut.Key)); // the known state at home: ResumeCutErrand
         }
 
+        if (Rating.RatedSwitch.HomeJob(_order, _options.Leases) is { } switching)
+        {
+            return new(switching, AutopilotPlain.SwitchJob); // the known state at home: OrderAtKnownState, LeaseEndAtKnownState
+        }
+
         if (_order is { State: ScenarioOrderState.Waiting } order && OrderStartsFromHome(order.Kind))
         {
             return new($"the order {order.Id} ({Describe(order)}) is taken at home", "the order you gave her"); // the known state at home: OrderAtKnownState

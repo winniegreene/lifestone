@@ -134,5 +134,14 @@
     "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.PackRoom.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/ShopStations.cs": 1
+  },
+  "KillModels": {
+    "src/Lifestone.Client/Session/Casting/ManaConversionModel.cs": 1,
+    "src/Lifestone.Client/Session/Fighter/RecoveryRules.cs": 1,
+    "src/Lifestone.Client/Session/Mage/WearScore.cs": 1,
+    "src/Lifestone.Client/Session/Quests/RecipeChance.cs": 1,
+    "src/Lifestone.Client/Session/Rating/KindRating.cs": 2,
+    "src/Lifestone.Client/Session/Scenarios/GearScenario.cs": 1,
+    "src/Lifestone.Client/Session/StandIn/StandInWorld.Heal.cs": 1
   }
 }

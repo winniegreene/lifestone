@@ -180,6 +180,9 @@ public sealed record AutopilotOptions
     /// </summary>
     public OrderLeases Leases { get; init; } = new();
 
+    /// <summary>The wait of the first departure from town for the rating's start pick (<see cref="Rating.FirstPickGate"/>). One object, as <see cref="Leases"/>; unarmed it holds nothing.</summary>
+    public Rating.FirstPickGate FirstPick { get; init; } = new();
+
     /// <summary>The pins and keeps of the process (<see cref="OrderPolicy"/>). One object, as <see cref="Leases"/>: every run's options are copies, so the policy outlives the runs and the host's restarts.</summary>
     public OrderPolicy Policy { get; init; } = new();
 

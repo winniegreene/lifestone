@@ -169,6 +169,9 @@ public sealed partial class AutopilotScenario
     /// <summary>True while the stop at the bot applies to this run, wherever it is asked (the Home arrow here, the logistics trip at home through <see cref="JourneyFacts.BuffBotOn"/>): the option on, the level up job, the home the bot's town. No rung is asked: the run's ground and its home are known from the first frame, and the start-up trip runs before the ladder's first decision.</summary>
     private bool BuffBotApplies() => _options.BuffBot && _options.Job == AutopilotJob.LevelUp && _ground.Home.LifestoneCell >> 16 == BuffBotWire.Landblock && !_selfBuffs; // the owner, 2026-11-23: not while she casts every spell the bot does (SelfBuffSync); no rung asked: live 2026-11-12 00:12 UTC the start-up trip ran before the ladder's first decision, the bot "did not apply", and the strength floor bought ranks the bot's line already gave
 
+    /// <summary>True while the bot's bank serves this run: <see cref="BuffBotApplies"/> without the self-buff cut-over (her pieces stay in his bank after she buffs herself).</summary>
+    private bool BuffBotBankApplies() => _options.BuffBot && _options.Job == AutopilotJob.LevelUp && _ground.Home.LifestoneCell >> 16 == BuffBotWire.Landblock;
+
     /// <summary>
     /// M6 item 14 S3 (the build that leans on the bot): keeps the session's <see cref="BuffBotCover"/> in step with the run, each frame in the world, and logs each change once. The cover is on while the stop applies to the run
     /// (<see cref="BuffBotApplies"/>'s option, job and home town), the host's catalog is not known to lack the station, and the bot has not failed without ever answering this run: a bot that never buffed her covers nothing, so her own scrolls are bought (check, act, check:

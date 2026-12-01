@@ -314,6 +314,9 @@ internal enum Scope
 
     /// <summary>Every weenie a creature wields as its weapon or its launcher (<see cref="Entry.Weapon"/>, <see cref="Entry.Launcher"/>), by weenie class.</summary>
     WieldedWeapons,
+
+    /// <summary>Every weapon and ammunition a creature holds in some outcome of its arms (<see cref="Arms.Weapons"/>), by weenie class.</summary>
+    Arms,
 }
 
 /// <summary>One row a weenie.</summary>
@@ -339,7 +342,8 @@ internal sealed record SkillRows(IReadOnlyList<Column> Columns) : RowSet(Columns
 
 /// <summary>One row a spell of any creature's spell book that the spell table holds, by spell id.</summary>
 /// <param name="Columns">The columns (<see cref="Col.Key"/> and <see cref="Col.Spell"/>).</param>
-internal sealed record SpellRows(IReadOnlyList<Column> Columns) : RowSet(Columns)
+/// <param name="Worn">The spells some item casts on a creature (<see cref="Arms.WornSpells"/>) in place of the spells of the creatures' books.</param>
+internal sealed record SpellRows(IReadOnlyList<Column> Columns, bool Worn = false) : RowSet(Columns)
 {
     /// <inheritdoc/>
     public override string KeyName => "spell";

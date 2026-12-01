@@ -65,6 +65,7 @@ The loopback tests and the live legs of `tools\smoke.ps1` play on the local back
 | `test-archer` | Holtburg Archer (level 55, Missile Weapons specialised, retail magic gear with the Serpent's Flight bow and Greater Frost Arrows, Creature, Item and Life Magic and Mana Conversion trained; hunts the low north forest) | the missile journey |
 | `qwinnie` | Qwinnie, a second climber, cheat-free like Winnie, in no gate's lane | the long climbs and M6's sprint |
 | `buffbot` | Koji the Enchanter, the real buff bot: a granted kit, its own windowless client, in no gate's lane | the buff bot at its post in Holtburg |
+| `dora` | Dora, the live test character: built to a level with grants and re-created when her build changes, in the Pathwarden set a climber starts in under her own buffs, her book holding every player spell, with no buff bot, in no gate's lane | the live proofs of M6 D146's changes, at 1920x1080, away from Qwinnie's ground and walk |
 | `test-tools` | Lifestone Throwaway (its tests create, use, delete and purge it) and Lifestone Tools (its purge caller; created once, never levelled or reset) | the throwaway and the mod-verb classes (headless) |
 
 - **Journeys.** A journey is one character's whole day as a list of stations (`--scenario=journey --journey=<mage|melee|archer>`

@@ -125,14 +125,6 @@ public static class DrainPicker
         return null;
     }
 
-    /// <summary>
-    /// The chance the target does not resist: ACE's resist roll, the 0.03 logistic of the caster's skill against the target's Magic Defense (<see cref="ResistRoll.LandChance"/>). M6 16 E1e: a Magic Defense of 0 is rolled as
-    /// ACE rolls it (the curve of the skill alone: 0.99987 at 298); before, 0 was read as unknown and gave an even 0.5, where the bolt's rate (<see cref="KillRate.LandChance"/>) gave 1 for the same creature.
-    /// </summary>
-    /// <param name="skill">The caster's skill.</param>
-    /// <param name="defence">The target's Magic Defense.</param>
-    public static double PassChance(uint skill, uint defence) => ResistRoll.LandChance(skill, defence);
-
     /// <summary>The health a landed cast of <paramref name="level"/> gives the caster in <paramref name="s"/> (ACE's arithmetic, cut to the health missing).</summary>
     /// <param name="level">The level.</param>
     /// <param name="s">The situation.</param>
@@ -243,7 +235,7 @@ public static class DrainPicker
 
     private static double Score(in DrainLevel level, in DrainSituation s, out double chance, out double expected)
     {
-        chance = GearCasts.Chance(s.LifeMagic, level.Info.Power) * PassChance(s.LifeMagic, s.TargetMagicDefence);
+        chance = GearCasts.Chance(s.LifeMagic, level.Info.Power) * ResistRoll.LandChance(s.LifeMagic, s.TargetMagicDefence);
         expected = chance * HealOf(in level, in s);
         return level.CastSeconds > 0 ? expected / level.CastSeconds : expected;
     }

@@ -293,7 +293,7 @@ public sealed class SelfEquipJudge
 
     /// <summary>M6 14 (<c>m6-caster</c>): this judge with other caster terms (the element, the useful cantrips, the damage types and the notes kept).</summary>
     /// <param name="caster">The terms.</param>
-    public SelfEquipJudge WithCaster(CasterTerms caster) => new(_useful, Element, _spellName, _damageTypes, _notes, caster) { Wear = Wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, Pinned = Pinned };
+    public SelfEquipJudge WithCaster(CasterTerms caster) => new(_useful, Element, _spellName, _damageTypes, _notes, caster) { Wear = Wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned };
 
     /// <summary>
     /// M6 14 (<c>m6-caster-spend</c>): the casters held back for the run (a swap whose wield did not land, <c>ResupplyStation.SwapBestCaster</c>): the pick (<see cref="BestCaster"/>), the rearm (<see cref="HeldCaster.Rearm"/>) and the spend
@@ -309,7 +309,7 @@ public sealed class SelfEquipJudge
 
     /// <summary>M6 14 (<c>m6-armour</c>): this judge with the wear pick's terms.</summary>
     /// <param name="wear">The terms.</param>
-    public SelfEquipJudge WithWear(WearTerms wear) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, Pinned = Pinned }; // M6 14 capacity: the lit pieces kept (the stored wear pick lost them before)
+    public SelfEquipJudge WithWear(WearTerms wear) => new(_useful, Element, _spellName, _damageTypes, _notes, Caster) { Wear = wear, HeldBack = HeldBack, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned }; // M6 14 capacity: the lit pieces kept (the stored wear pick lost them before)
 
     /// <summary>
     /// M6 3 a2 (narrows <c>TODO(m6-ground-damage-types)</c>): the damage types the armour score is read against for <paramref name="ground"/>: the single DamageType bits (slash 0x1 to lightning 0x40, the seven protections) of the union of
@@ -373,7 +373,7 @@ public sealed class SelfEquipJudge
 
     /// <summary>M6 2 a: the score context of this judge for <paramref name="skills"/>.</summary>
     /// <param name="skills">The character's numbers.</param>
-    public GearContext Context(IGearSkills skills) => new(skills, Element, _damageTypes, _useful, _spellName) { Notes = _notes, Caster = Caster, LitBy = LitBy, UsefulGreat = UsefulGreat, Pinned = Pinned, Load = Wear?.Load, Wear = Wear };
+    public GearContext Context(IGearSkills skills) => new(skills, Element, _damageTypes, _useful, _spellName) { Notes = _notes, Caster = Caster, LitBy = LitBy, UsefulGreat = UsefulGreat, GreatJudge = GreatJudge, Pinned = Pinned, Load = Wear?.Load, Wear = Wear };
 
     /// <summary>
     /// M6 14 capacity: the caster pick's context: <see cref="Context(IGearSkills)"/> with the strongest Strength cantrip lit on the pieces she wears other than a caster (<see cref="GearContext.WornStrength"/>), so a caster's Strength
@@ -416,6 +416,9 @@ public sealed class SelfEquipJudge
     /// judged on what it does give.</para>
     /// </summary>
     public Func<uint, bool>? UsefulGreat { get; init; }
+
+    /// <summary>The judge of her great cantrips, her skills read live (<see cref="CantripJudge.Of"/>), or null: not read (a judge of no session). See <see cref="GearContext.GreatJudge"/>.</summary>
+    public CantripJudge? GreatJudge { get; init; }
 
     /// <summary>
     /// True for a pinned piece (<see cref="Quartermaster.Wardrobe.IsPinned"/>; docs/instructions.md section 4, "Pins and keeps"), or null: not read (a judge of no session). Copied by <see cref="WithCaster"/>, <see cref="WithWear"/> and

@@ -68,8 +68,40 @@ internal static class World
             throw new ArgumentException($"weenie {wcid} is not a creature");
         }
 
+        if (WieldedSpells)
+        {
+            CastWieldedSpells(creature);
+        }
+
         creature.SetMaxVitals();
         return creature;
+    }
+
+    /// <summary>
+    /// Whether a built creature has the spells of the weapons, the ammunition and the shield it wields cast on it, as it has on the server a tenth of a second after its build. On by default (the owner,
+    /// 2026-11-30): with it the simulator's creature matches the server's; a run made before it was on is of a creature without them, so a stored run is made again once.
+    /// </summary>
+    public static bool WieldedSpells { get; set; } = true;
+
+    /// <summary>
+    /// Casts on <paramref name="creature"/> the spells of the weapons, the ammunition and the shield it wields, as ACE does a tenth of a second after it wields each (Creature.TryWieldObject and
+    /// TryActivateItemSpells, Creature_Equipment.cs:282-309 @95ef426d: on a creature that may be attacked). ACE queues them behind a delay and offline nothing runs the queue. A piece of clothing's spells are
+    /// cast in the build itself (TryWieldObjectWithBroadcasting, 339-348).
+    /// </summary>
+    public static void CastWieldedSpells(Creature creature)
+    {
+        if (!creature.Attackable)
+        {
+            return;
+        }
+
+        foreach (var item in creature.EquippedObjects.Values.Where(i => i.WeenieType != ACE.Entity.Enum.WeenieType.Clothing).ToList())
+        {
+            foreach (var spell in ACE.Entity.Models.BiotaExtensions.GetKnownSpellsIds(item.Biota, item.BiotaDatabaseLock))
+            {
+                creature.CreateItemSpell(item, (uint)spell);
+            }
+        }
     }
 
     /// <summary>The spells of the world database's spell table named in <paramref name="names"/> (exact names, separated by semicolons); a name the table does not hold is refused.</summary>

@@ -38,18 +38,20 @@ public sealed partial class LogisticsCountersTests
     public void M6_sprint_the_casting_components_reach_their_keeps_from_the_rest_of_the_purse_when_the_share_is_spent()
     {
         var probe = Ground(Redoubt);
-        Assert.Contains(probe.Supplies.Stock, Casting); // the Redoubt carries casting lines (Grey Taper: stop 2, keep 4)
-        var all = CostToKeeps(probe, _ => true);
+        Assert.Contains(probe.Supplies.Stock, l => Casting(l) && !FociComponents.IsAccountOnly(l.Wcid)); // the Redoubt carries casting lines she buys (Lead Scarab: stop 2, keep 10)
+        var all = CostToKeeps(probe, l => !FociComponents.IsAccountOnly(l.Wcid)); // she buys no account-only component (docs/autopilot-rules.md, "Components: Prismatic Tapers and scarabs only")
         var coin = all; // the whole purse pays every keep; its 60% share does not
         Assert.True(coin * probe.Supplies.Purse.TripSpendPercent / 100 < all);
         var (counters, ground) = EmptyRedoubt(coin);
 
         var list = ResupplyPlanner.BuyList(ground, counters, coin);
 
-        foreach (var line in ground.Supplies.Stock.Where(Casting).Where(l => ground.PriceOf(l.Wcid) is > 0))
+        foreach (var line in ground.Supplies.Stock.Where(Casting).Where(l => ground.PriceOf(l.Wcid) is > 0 && !FociComponents.IsAccountOnly(l.Wcid)))
         {
             Assert.True(list.SingleOrDefault(b => b.Line.Wcid == line.Wcid)?.Count >= line.Keep, $"{line.Name}: to its keep {line.Keep}");
         }
+
+        Assert.DoesNotContain(list, b => FociComponents.IsAccountOnly(b.Line.Wcid));
 
         var spent = list.Sum(b => (long)b.Count * (ground.PriceOf(b.Line.Wcid) ?? 0));
         Assert.True(spent <= coin, $"spent {spent} of {coin}");

@@ -60,6 +60,8 @@ public static partial class OptionCatalog
         Casting(), // the mana order's four options (M5 1 K5; OptionCatalog.Casting.cs)
         Wayfind(), // the wayfind scenario's three options (M4 P5a S6; OptionCatalog.Wayfind.cs)
         Autopilot(), // the autopilot's options (M5 4 a1, a2, h3; OptionCatalog.Autopilot.cs)
+        Rating(), // the rating's trivial cutoff (OptionCatalog.Rating.cs)
+        RatingPlay(), // the rating in play (OptionCatalog.RatingPlay.cs)
     ]);
 
     /// <summary>The first lines of <c>--help</c>.</summary>

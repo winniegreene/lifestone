@@ -429,6 +429,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private double _lastCounters = double.NegativeInfinity;
     private bool _testDeathDone;
     private bool _forcedTripDone;
+    private string? _firstPickLeaving; // the reason of the departure that waits for the rating's start pick (Rating.FirstPickGate)
     private int _buffStations; // M5 7 F29 (D96): upkeeps (the buff station run between fight segments) that ended well: each is a buff cycle
     private int _fightLinePasses; // the fights' buff line passes that cast, over the run
     private int _fightPassSeen; // the running fight's count already folded in
@@ -541,6 +542,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.NextRungGround = options.Job == AutopilotJob.LevelUp ? NextRungGroundAtTripEnd : null; // M6 sprint (m6-trip-next-rung): a trip that ends in a move-on buys the next rung's lines too
         _context.Facts.HomeErrandDue = HomeErrandAtTripEnd; // M6 sprint (m6-trip-owes-home): an errand that starts from home after the trip is made before any way back
         _context.Facts.BuffBotOn = BuffBotApplies; // M6 item 14: the trip's stop at the buff bot reads the same rule as the Home arrow's
+        _context.Facts.BuffBotBankOn = BuffBotBankApplies;
         _context.Facts.CasterSpend = options.Job == AutopilotJob.LevelUp ? LadderCasterFacts : null; // M6 14 (m6-caster-spend): the trip's spend reads the held casters as the level-up spend does
         _context.Facts.LoreSpend = options.Job == AutopilotJob.LevelUp ? LadderLoreFacts : null; // M6 14 (m6-lore-spend): and the pieces that wait on her Arcane Lore
         _context.Facts.RunSpend = options.Job == AutopilotJob.LevelUp ? LadderRunFacts : null; // and her walking, for the run-speed rule
@@ -1069,6 +1071,18 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return ordered; // the command registry: an order taken at the known state's safe point (AutopilotScenario.Orders.cs)
         }
 
+        if (_firstPickLeaving is { } leaving)
+        {
+            if (_options.FirstPick.Hold(_clock, _ground.Key) is not null)
+            {
+                _watchdogs.Hold(_state); // the wait has its own bound (FirstPickGate.BoundSeconds); an order her pick asks is taken above
+                return ScenarioStatus.Running;
+            }
+
+            _firstPickLeaving = null;
+            return BeginTravelOut(leaving);
+        }
+
         if (SeatAtKnownState(session))
         {
             return ScenarioStatus.Running; // the dial re-seats straight after this step (AutopilotScenario.Steer.cs)
@@ -1180,6 +1194,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             case AutopilotPlace.Dead:
                 return UnscriptedDeath();
             default:
+                if (place == AutopilotPlace.Elsewhere && StartInPlaceStep(session) is { } inPlace)
+                {
+                    return inPlace; // a run with no audit: the same rule before the recall home
+                }
+
                 if (_recalledHome)
                 {
                     return Stop("failed:known-state:elsewhere", ok: false, "the recall home did not bring the mage home or to the ground");
@@ -1227,6 +1246,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return instead; // M6 8: no way home works before the walk begins: the last resort, not the walk
         }
 
+        _firstPickLeaving = null; // a run that begins is no longer the departure that waited
         KeeperForget(); // M6 7 BD: a run that begins owes nothing to a fight-back before it
         if (state == AutopilotState.Buff)
         {
@@ -1845,9 +1865,14 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         audit.Place = place.ToString().ToLowerInvariant();
         if (place is not (AutopilotPlace.Home or AutopilotPlace.Ground))
         {
-            var fix = place == AutopilotPlace.Dead ? "the death path" : _recalledHome ? "none: the recall home already ran (the known state stops by name)" : "recall home first (the vitals pass before it dances for the mana when it is short): no route walks back from an unknown place, so it never guesses one";
+            if (place == AutopilotPlace.Elsewhere && StartInPlaceStep(session) is { } inPlace)
+            {
+                return new AuditDecision(inPlace); // a hunt order for the ground she stands on is taken or waited for here, before any recall home (AutopilotScenario.StartInPlace.cs)
+            }
+
+            var fix = place == AutopilotPlace.Dead ? "the death path" : _startInPlaceTaken is { } stays ? $"none: the hunt order taken where she stands moves the run to {stays}" : _recalledHome ? "none: the recall home already ran (the known state stops by name)" : "recall home first (the vitals pass before it dances for the mana when it is short): no route walks back from an unknown place, so it never guesses one";
             _log.Info(LogCategory, StartupAudit.Line("place", $"{audit.Place} ({Cell(session)})", fix));
-            if (!audit.PlaceNoticed)
+            if (!audit.PlaceNoticed && (place == AutopilotPlace.Dead || _startInPlaceTaken is null))
             {
                 audit.PlaceNoticed = true;
                 Notice(audit, place == AutopilotPlace.Dead
@@ -2286,6 +2311,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     /// <summary>The Travel state out of town: <c>den-travel</c>, the rung change, or the named gap (<see cref="AutopilotTravelRule.Out"/>).</summary>
     private ScenarioStatus BeginTravelOut(string why)
     {
+        if (_firstPickLeaving is null && _options.FirstPick.Hold(_clock, _ground.Key) is { } weighing)
+        {
+            _firstPickLeaving = why; // the run's first departure waits for the rating's start pick, in the known state (Rating.FirstPickGate)
+            _story.Add(_clock, AutopilotPlain.WeighsGrounds);
+            return EnterKnown(weighing);
+        }
+
         if (StartQuestNow($"{why}: before she leaves home") is { } startQuest)
         {
             return startQuest; // M6 14 the start quest: its errand from home at the run's start; the ladder after it (AutopilotScenario.StartQuest.cs)
@@ -2592,7 +2624,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
         else if (LeaseOverAtLull(session))
         {
-            reason = LeaseOver; // the ordered hunt's end, met or asked, in a lull: the cycle ends at once and its check takes her own rung
+            reason = LeaseOver; // the ordered hunt's end, met or asked, at the lull or its bound: the cycle ends at once and its check takes her own rung
         }
         else if (LadderKillTaskDone(session))
         {
@@ -3248,7 +3280,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (reason == LeaseOver)
         {
             EndCycle("lease"); // the cycle's check takes her own rung (rung-moved:<rung>), a normal rung change
-            return EnterKnown("the ordered hunt's lease ended in a lull");
+            return EnterKnown("the ordered hunt's lease ended at the lull or its bound");
         }
 
         if (reason == KillTaskDone)

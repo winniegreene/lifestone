@@ -43,11 +43,16 @@ public static class ManaConversionModel
     /// ACE's <c>SkillCheck.GetSkillChance(int, int, float)</c> (<c>SkillCheck.cs</c> 9-14): <c>1 - 1 / (1 + e^(factor * (skill - difficulty)))</c>, clamped to 0..1. The product of the float factor and the
     /// integer difference is a float, as ACE's is.
     /// </summary>
-    public static double SkillChance(int skill, int difficulty, float factor = DefaultFactor)
-    {
-        var chance = 1.0 - (1.0 / (1.0 + Math.Exp(factor * (skill - difficulty))));
-        return Math.Min(1.0, Math.Max(0.0, chance));
-    }
+    public static double SkillChance(int skill, int difficulty, float factor = DefaultFactor) => Curve(factor * (skill - difficulty));
+
+    /// <summary>
+    /// The same curve for a skill or a difficulty that is not whole (a creature's attack skill under a modifier, a skill scaled by a what-if), at ACE's regular factor. ACE rolls on whole skills; on whole numbers this is
+    /// <see cref="SkillChance(int, int, float)"/> to the last bit, the difference taken in single precision as ACE's product is.
+    /// </summary>
+    public static double SkillChance(double skill, double difficulty) => Curve(DefaultFactor * (float)(skill - difficulty));
+
+    /// <summary>The one copy of the curve, on its single-precision exponent <c>factor x (skill - difficulty)</c> (<c>SkillCheck.cs</c> 9-11).</summary>
+    private static double Curve(float exponent) => Math.Min(1.0, Math.Max(0.0, 1.0 - (1.0 / (1.0 + Math.Exp(exponent)))));
 
     /// <summary>ACE's <c>SkillCheck.GetSkillChance(uint, uint, float)</c> (lines 16-19): the unsigned arguments cast to int.</summary>
     public static double SkillChance(uint skill, uint difficulty, float factor = DefaultFactor) => SkillChance((int)skill, (int)difficulty, factor);

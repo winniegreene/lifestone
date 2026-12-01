@@ -215,7 +215,11 @@ public sealed class FacilityHubWalkDatTests(DatSetFixture fixture, ITestOutputHe
         private readonly OfflineWalker _walker;
         private double _now;
 
-        public Rig(DatSet dats, in CellFrame start, int runSkill = 230)
+        /// <param name="dats">The retail dats.</param>
+        /// <param name="start">Where the body is placed.</param>
+        /// <param name="runSkill">The body's Run skill.</param>
+        /// <param name="runByDefault">The character's ToggleRun option (<see cref="PlayerMovementController.SetRunByDefault"/>): true runs with the run key up, as a live character with retail's default does.</param>
+        public Rig(DatSet dats, in CellFrame start, int runSkill = 230, bool runByDefault = false)
         {
             Map = new NavMap();
             Planner = new JourneyLegPlanner(dats);
@@ -223,6 +227,7 @@ public sealed class FacilityHubWalkDatTests(DatSetFixture fixture, ITestOutputHe
             _streamer.EnsureNow(start.CellId);
             _audit = new MovementAudit(new RecordingMovementSink(), _h.R.Bus, () => _now, "hub");
             _walker = OfflineWalker.Create(dats, _world, NullLogSink.Instance, new OfflinePlayerWeenie(runSkill), sink: _audit);
+            _walker.Controller.SetRunByDefault(runByDefault);
             _h.Api.Move.Bind(_walker.Controller, _walker.Controller.Options.RunByDefault);
             _world.UseTime(0.0);
             Assert.True(_walker.Place(start), $"placed at {start}");
@@ -274,6 +279,9 @@ public sealed class FacilityHubWalkDatTests(DatSetFixture fixture, ITestOutputHe
 
         /// <summary>Where the body stands.</summary>
         public CellFrame Position => _walker.Position;
+
+        /// <summary>The walker's controller, for a test that lets its keys go as a lost window focus does (<see cref="PlayerMovementController.LoseKeyboardFocus"/>).</summary>
+        public PlayerMovementController Controller => _walker.Controller;
 
         /// <summary>Runs one walk to its end.</summary>
         /// <param name="goal">The goal.</param>

@@ -69,7 +69,7 @@ public sealed partial class AutopilotHost
             return;
         }
 
-        ShowChat(_ui, line);
+        ShowChat(_ui, line, answer: _orders?.LineAnswersPerson == true);
     }
 
     /// <summary>The chat's order: null when the name is no command (the line goes its usual way); else the runner takes it and its lines reach the chat through the runner.</summary>

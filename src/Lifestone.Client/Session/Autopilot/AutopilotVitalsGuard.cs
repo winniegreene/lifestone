@@ -342,7 +342,7 @@ internal sealed partial class AutopilotVitalsGuard
 
     /// <summary>
     /// M6 the race against the kills (docs/session.md section 140; live run 12 18:43:40.488 UTC: "the kill side not read (her bolts are not measured yet: 2 War Magic cast(s), 0 damage line(s)"): her expected damage a second on a creature
-    /// of weenie <paramref name="wcid"/> while her bolts are not measured, as the fight derives it (<c>FightScenario.SideOf</c>): the line of her book that hits the kind hardest (<see cref="CastElement.BestOn"/>: ACE's mean plain hit on her
+    /// of weenie <paramref name="wcid"/> while her bolts are not measured, as the fight derives it (<c>FightScenario.SideOf</c>): the line of her book that hits the kind hardest (<see cref="CastElement.BestOn"/>: ACE's mean hit on her
     /// War Magic, the kind's resistance from the bestiary, the caster in her hands; at the fight-back's chance floor, <see cref="Scenarios.Journey.WarBoltPick.DefaultMinChance"/>, under no cap), times the share of her bolts that land on
     /// the kind (<see cref="KillRate.LandShare"/>: ACE's resist roll, her measured landings and resists taking over), over one bolt's seconds (<see cref="BoltSecondsNow"/>). False when no line is castable or every one is resisted whole.
     /// </summary>
@@ -557,7 +557,7 @@ internal sealed partial class AutopilotVitalsGuard
             var from = here.ToGlobal();
             var name = state.Objects.TryGet(target, out var o) ? o.Name : null;
             var reach = option.Row.Kind == WarKind.Ring ? option.ReachMetres : o is not null && session.Live.At(o) is { } p ? p.ToGlobal().DistanceTo(from) : option.ReachMetres;
-            _flight.Enter(target, name, option, ProjectilesInFlight.DefaultModel.MeanHit(option, war), from, reach, e.CompletedAt, e.QueuedAt);
+            _flight.Enter(target, name, option, ProjectilesInFlight.DefaultModel.MeanHit(option, war, CasterWar.DamageRatingOf(state)), from, reach, e.CompletedAt, e.QueuedAt);
         }
 
         _flightActionsSeen = actions.Total;

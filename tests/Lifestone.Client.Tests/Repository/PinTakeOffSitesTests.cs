@@ -25,7 +25,7 @@ public sealed class PinTakeOffSitesTests
     private const string Reflex = "a reflex: it acts, with a warning naming the pin";
     private const string Person = "a person's own act: a pin never limits it";
     private const string PackMove = "moves no worn piece";
-    private const string OtherPath = "a path pins do not reach (the melee and archer paths, the gate characters' builds and drills, the buff bot)";
+    private const string OtherPath = "a path pins do not reach (the melee and archer paths, the gate characters' builds and drills, the buff bot, the live test character's build)";
     private const string ReadsBoth = "reads the pin and the keep by name before the drop";
     private const string Verdict = "drops only what the sale's verdict picks: its order-protected row holds a pinned piece and a kept weenie";
 
@@ -45,6 +45,7 @@ public sealed class PinTakeOffSitesTests
         ("BuffBot/BotBrainScenario.cs", "session.Actions.MoveToPack(guid, pack, 0, ActionSource.Host)", OtherPath),
         ("BuffBot/BotBrainScenario.cs", "_tidy = session.Actions.MoveToPack(", OtherPath),
         ("BuffBot/BotKitScenario.cs", "BotKitStepKind.Pack => actions.MoveToPack(", OtherPath),
+        ("Scenarios/DoraBuildScenario.cs", "DoraStepKind.Unwield => actions.MoveToPack(", OtherPath),
         ("Fighter/CasterSwap.cs", "_actions.Unwield(ammo,", OtherPath),
         ("Fighter/CasterSwap.cs", "_actions.Unwield(launcher.Guid,", OtherPath),
         ("Fighter/CasterSwap.cs", "_actions.Unwield(inHand,", OtherPath),

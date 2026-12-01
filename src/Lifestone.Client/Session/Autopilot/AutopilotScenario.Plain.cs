@@ -157,7 +157,7 @@ public sealed partial class AutopilotScenario
 
         var item = lease.Until is { Kind: HuntUntilKind.Item, Wcid: { } wcid } ? PlainItemName(wcid) : null;
         var name = GroundCatalog.TryGet(lease.Ground)?.Name ?? lease.Ground;
-        return new PlainHunt(name, AutopilotPlain.HuntUntilWords(lease.Until, item), lease.Steers ? null : AutopilotPlain.HuntOverWords(lease.Outcome, lease.Until, item), chosen);
+        return new PlainHunt(name, AutopilotPlain.HuntUntilWords(lease.Until, item), lease.Steers ? null : AutopilotPlain.HuntOverWords(lease.Outcome, lease.Until, item), chosen) { Self = lease.Until.Rated };
     }
 
     /// <summary>The villa step a move runs: the station's step while the Trip state runs a villa station, the stone fetch while its quest runs, else null.</summary>

@@ -1346,6 +1346,11 @@ public sealed partial class NavRunner : IDisposable
             return State;
         }
 
+        if (State == NavRunState.Running && !_body.ServerDriving)
+        {
+            PressLostKeysAgain(position);
+        }
+
         if (_body.ServerDriving)
         {
             if (State != NavRunState.Yielding)
@@ -4864,6 +4869,65 @@ public sealed partial class NavRunner : IDisposable
             Send(_move.HoldRun(down, ActionSource.Automation));
         }
     }
+
+    /// <summary>
+    /// The runner remembers the keys it pressed, but a lost window focus lets them all go behind its back (<c>CommandInterpreter::LoseKeyboardFocus</c>, 11.6096 0x006B4130), and a body that
+    /// stands with forward believed held is a stall the ladder climbs. When the body's count of them moves, every key the runner holds is pressed again (docs/wayfinding.md, "Keys let go behind the runner").
+    /// </summary>
+    private void PressLostKeysAgain(in CellFrame position)
+    {
+        var losses = _body.KeyboardFocusLosses;
+        if (losses == _focusLosses)
+        {
+            return;
+        }
+
+        var first = _focusLosses is null;
+        _focusLosses = losses;
+        if (first)
+        {
+            return; // the first read: nothing was held before it
+        }
+
+        if (_runKey)
+        {
+            Send(_move.HoldRun(true, ActionSource.Automation));
+        }
+
+        if (_forward)
+        {
+            Send(_move.Command(MotionCommands.WalkForward, true, ActionSource.Automation));
+        }
+
+        if (_back)
+        {
+            Send(_move.Command(MotionCommands.WalkBackwards, true, ActionSource.Automation));
+        }
+
+        if (_turn != 0)
+        {
+            Send(_move.Command(_turn > 0 ? MotionCommands.TurnRight : MotionCommands.TurnLeft, true, ActionSource.Automation));
+        }
+
+        if (_side != 0)
+        {
+            Send(_move.Command(_side > 0 ? MotionCommands.SideStepRight : MotionCommands.SideStepLeft, true, ActionSource.Automation));
+        }
+
+        KeysPressedAgain++;
+        _log.Info(
+            LogCategory,
+            "the keyboard focus was lost and every key let go: the held ones pressed again",
+            new LogField("name", Options.Name),
+            new LogField("keys", string.Create(CultureInfo.InvariantCulture, $"forward={_forward} back={_back} turn={_turn} side={_side} run_key={_runKey}")),
+            new LogField("times", KeysPressedAgain),
+            new LogField("at", position.ToString()));
+    }
+
+    private int? _focusLosses;
+
+    /// <summary>The times a lost keyboard focus had the runner press its held keys again (<see cref="PressLostKeysAgain"/>).</summary>
+    public int KeysPressedAgain { get; private set; }
 
     private void ReleaseAll()
     {

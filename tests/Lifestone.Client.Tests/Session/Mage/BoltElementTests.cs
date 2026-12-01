@@ -11,7 +11,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// M6 14 the element line (the owner, 2026-11-16, the Atlan wand; closes <c>TODO(m6-fight-element-line)</c>): the creature resistances are the world database's (<see cref="CreatureResists"/>), the line that hits a creature hardest is chosen
 /// from her book by ACE's damage rule (<see cref="BoltElement"/>), a ground's hunted slots choose the line a job buys (<see cref="JobBolt"/>), and the learn plan takes a job's bolt line as an order line. The numbers are the simulator's
 /// (<c>tools/fight-sim.ps1 matchup</c> on Qwinnie, level 78, War Magic 381, 2026-11-16): on the Nubilous Golem 23082 Lightning Bolt VI 143.7, Frost Bolt VI 122.5, Acid Stream VI 115.3 a plain hit, fire 0; on the Cursed Wisp 7126 Whirling Blade VI
-/// 143.8, frost 0; on the Gout 21164 Frost Bolt VI first, fire 0. The simulator's hits carry a common factor of about 1.05 over <see cref="BoltElement.MeanHit"/> (her ratings), the same for every line, so the order is the same.
+/// 143.8, frost 0; on the Gout 21164 Frost Bolt VI first, fire 0. The simulator's plain hits leave the critical out and carry her mastery bonus, where <see cref="BoltElement.MeanHit"/> holds the critical and no rating: both are the same for every line of one level, so the order is the same.
 /// </summary>
 public sealed class BoltElementTests
 {
@@ -59,11 +59,13 @@ public sealed class BoltElementTests
     }
 
     [Fact]
-    public void The_mean_hit_is_aces_mean_roll_and_skill_bonus()
+    public void The_mean_hit_is_aces_mean_roll_skill_bonus_and_critical()
     {
         Assert.True(WarSpellData.TryGet(Level("electric", 6), out var row));
-        Assert.Equal(84 + 42 + (84 * 131 / 1000.0), BoltElement.MeanHit(row, War, 250), 6); // SpellProjectile.cs:527-537: MinDamage x (skill - power) / 1000
-        Assert.Equal(84 + 42, BoltElement.MeanHit(row, 200, 250), 6); // no bonus under the power
+        const double critical = 0.05 * 0.5 * 168; // SpellProjectile.cs:493-521: half of MaxDamage, at ACE's 5 %
+        Assert.Equal(84 + 42 + (84 * 131 / 1000.0) + critical, BoltElement.MeanHit(row, War, 250), 6); // SpellProjectile.cs:527-537: MinDamage x (skill - power) / 1000
+        Assert.Equal(84 + 42 + critical, BoltElement.MeanHit(row, 200, 250), 6); // no bonus under the power
+        Assert.Equal(0.85 * BoltElement.MeanHit(row, War, 250), BoltElement.MeanHit(row, War, 250, 0.85), 9); // the factor multiplies the whole hit
     }
 
     [Fact]

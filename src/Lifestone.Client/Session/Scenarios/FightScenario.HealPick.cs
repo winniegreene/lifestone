@@ -155,7 +155,7 @@ internal static class FightHealPick
         formula = given;
         var heal = Math.Min(missing, heals.ExpectedFromRatio(level.Info.Name, given));
         var scale = given > 0 ? heal / given : 0;
-        var chance = GearCasts.Chance(s.LifeMagic, level.Info.Power) * DrainPicker.PassChance(s.LifeMagic, s.TargetMagicDefence);
+        var chance = GearCasts.Chance(s.LifeMagic, level.Info.Power) * ResistRoll.LandChance(s.LifeMagic, s.TargetMagicDefence);
         var seconds = heals.Seconds(level.Info.Name, MeasuredHeals.DrainSeed(FightScenario.DrainLevelOf(level.Info.Id)));
         return new HealCandidate(level.Info.Name, guid, heal, taken * scale, chance, GearCasts.ManaCeiling(level.Info, 0), seconds);
     }

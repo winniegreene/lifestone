@@ -41,6 +41,11 @@ internal static class BestiaryWorld
             return Weenies(asked);
         }
 
+        if (options.ArmsCheck is { } spawns)
+        {
+            return ArmsCheck(spawns);
+        }
+
         var checkout = Checkout.Innermost();
         var folder = Path.Combine(checkout, "cache", "fight-sim", "bestiary");
         Directory.CreateDirectory(folder);
@@ -82,6 +87,79 @@ internal static class BestiaryWorld
         }
 
         return different == 0 ? 0 : 1;
+    }
+
+    /// <summary>How many standard errors a held share may be from the table's chance before <see cref="ArmsCheck"/> names the creature: a share that far off by the draws alone comes once in 15,000 creatures.</summary>
+    private const double ArmsCheckErrors = 4.0;
+
+    /// <summary>The most builds a creature <see cref="ArmsCheck"/> takes.</summary>
+    private const int MostArmsCheckBuilds = 200;
+
+    /// <summary>
+    /// Proves the arms table against ACE: every creature with a row is built <paramref name="spawns"/> times by ACE's own factory (its create list wielded, its treasure rolled), and the share of the builds
+    /// holding each outcome is compared with the table's chance. Reads only; writes nothing.
+    /// </summary>
+    private static int ArmsCheck(int spawns)
+    {
+        // ACE keeps what it builds: 2,050 creatures built 100 times each hold about 4 GB, and 1,000 times each held 40 GB (2026-11-30)
+        if (spawns is < 1 or > MostArmsCheckBuilds)
+        {
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"--arms-check takes 1 to {MostArmsCheckBuilds} builds a creature: ACE keeps every object it builds in memory"));
+        }
+
+        var world = Read(BestiaryTables.Files);
+        var (checkedKinds, off, widest, compared) = (0, new List<string>(), 0, 0);
+        foreach (var table in world.Treasure.Keys)
+        {
+            widest = Math.Max(widest, Arms.TreasureOf(world, table).Count);
+        }
+
+        foreach (var wcid in world.Creatures.Where(c => Arms.Holds(world, c)))
+        {
+            var expected = Arms.Of(world, wcid);
+            var seen = new Dictionary<Armed, int>();
+            for (var s = 0; s < spawns; s++)
+            {
+                var creature = Lifestone.FightSim.World.BuildCreature(wcid, s);
+                try
+                {
+                    var missile = creature.GetEquippedMissileWeapon();
+                    var offHand = creature.EquippedObjects.Values.FirstOrDefault(e => e.CurrentWieldedLocation == ACE.Entity.Enum.EquipMask.Shield && !e.IsShield);
+                    var held = new Armed(
+                        creature.GetEquippedMeleeWeapon(true)?.WeenieClassId ?? 0,
+                        missile?.WeenieClassId ?? 0,
+                        creature.GetEquippedAmmo()?.WeenieClassId ?? 0,
+                        offHand?.WeenieClassId ?? 0,
+                        creature.GetEquippedShield()?.WeenieClassId ?? 0);
+                    seen[held] = seen.GetValueOrDefault(held) + 1;
+                }
+                finally
+                {
+                    creature.Destroy(false);
+                }
+            }
+
+            checkedKinds++;
+            foreach (var arms in expected.Select(e => e.Arms).Concat(seen.Keys).Distinct())
+            {
+                var chance = expected.Where(e => e.Arms == arms).Select(e => e.Chance).FirstOrDefault();
+                var share = seen.GetValueOrDefault(arms) / (double)spawns;
+                compared++;
+                var error = Math.Sqrt(Math.Max(chance * (1 - chance), 1.0 / spawns) / spawns);
+                if (Math.Abs(share - chance) > ArmsCheckErrors * error)
+                {
+                    off.Add(string.Create(CultureInfo.InvariantCulture, $"  weenie {wcid}: {arms}: the table's chance {chance:0.####}, ACE's share of {spawns} builds {share:0.####}"));
+                }
+            }
+        }
+
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"arms check: {checkedKinds} creatures built {spawns} times each by ACE; the widest treasure table rolls {widest} sets of arms; {off.Count} of {compared} outcomes over {ArmsCheckErrors:0} standard errors from the table"));
+        foreach (var line in off.Take(60))
+        {
+            Console.WriteLine(line);
+        }
+
+        return off.Count == 0 ? 0 : 1;
     }
 
     /// <summary>
@@ -264,10 +342,21 @@ internal static class BestiaryWorld
         var created = from c in world.WeeniePropertiesCreateList
                       join w in world.Weenie on c.ObjectId equals w.ClassId
                       where creatures.Contains(w.Type)
-                      select new { c.Id, c.ObjectId, c.DestinationType, c.WeenieClassId };
+                      select new { c.Id, c.ObjectId, c.DestinationType, c.WeenieClassId, c.Shade };
         foreach (var c in created)
         {
-            ListOf(facts.CreateLists, c.ObjectId).Add(new Created(c.Id, c.DestinationType, c.WeenieClassId));
+            ListOf(facts.CreateLists, c.ObjectId).Add(new Created(c.Id, c.DestinationType, c.WeenieClassId, c.Shade));
+        }
+
+        // ACE reads a table's rows with no ORDER BY (WorldDatabase.GetCachedWieldedTreasure: WHERE treasure_Type); the rows come by the primary key, id
+        foreach (var t in world.TreasureWielded.AsNoTracking().OrderBy(t => t.Id))
+        {
+            if (!facts.Treasure.TryGetValue(t.TreasureType, out var rows))
+            {
+                facts.Treasure[t.TreasureType] = rows = [];
+            }
+
+            rows.Add(new TreasureRow(t.Id, t.WeenieClassId, t.Probability, t.SetStart, t.HasSubSet, t.ContinuesPreviousSet));
         }
 
         var books = from s in world.WeeniePropertiesSpellBook
@@ -277,6 +366,34 @@ internal static class BestiaryWorld
         foreach (var s in books)
         {
             ListOf(facts.SpellBooks, s.ObjectId).Add(new BookSpell(s.Id, s.Spell, s.Probability));
+        }
+
+        foreach (var s in world.WeeniePropertiesSpellBook.AsNoTracking().OrderBy(s => s.Id).Select(s => new { s.ObjectId, s.Spell }))
+        {
+            if (!facts.ItemSpells.TryGetValue(s.ObjectId, out var spells))
+            {
+                facts.ItemSpells[s.ObjectId] = spells = [];
+            }
+
+            spells.Add(s.Spell);
+        }
+
+        // a spell's level is its formula's in the dats, as ACE's SpellLevelCache reads it; a spell the dats do not hold has no formula and reads 0
+        foreach (var spell in facts.ItemSpells.Values.SelectMany(s => s).Distinct())
+        {
+            var known = new ACE.Server.Entity.Spell(spell);
+            facts.SpellLevels[spell] = known.NotFound || known.Formula is null ? 0 : (int)known.Formula.Level;
+            if (!known.NotFound)
+            {
+                // where ACE casts an item's spell (Creature.CreateItemSpell, Creature_Magic.cs:98-128), and which of two of one category stands (the registry's top layer: the more power)
+                facts.SpellLayers[spell] = ((int)known.Category, (int)known.Power);
+                facts.SpellCasts[spell] = (known.Flags.HasFlag(ACE.Entity.Enum.SpellFlags.SelfTargeted), (int)known.School, (int)known.BaseMana, known.IsResistable);
+                if (known.School is ACE.Entity.Enum.MagicSchool.CreatureEnchantment or ACE.Entity.Enum.MagicSchool.LifeMagic
+                    || (known.School == ACE.Entity.Enum.MagicSchool.ItemEnchantment && (known.HasItemCategory || known.IsPortalSpell)))
+                {
+                    facts.SpellsOnWielder.Add(spell);
+                }
+            }
         }
 
         var spellColumns = Bestiary.SpellNeeds(files).Select(p => typeof(Spell).GetProperty(p)!).ToArray();

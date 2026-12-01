@@ -22,7 +22,7 @@ public sealed class CastCycleMeter
 
     private static readonly ConditionalWeakTable<GameState, CastCycleMeter> PerSession = new();
 
-    private readonly Dictionary<uint, (double Sum, int Count)> _cycles = new();
+    private readonly Dictionary<uint, (double Sum, double Squares, int Count)> _cycles = new();
     private uint _spell;
     private double _sent = double.NaN;
     private double _ended = double.NaN;
@@ -86,6 +86,13 @@ public sealed class CastCycleMeter
         return count >= MinCasts;
     }
 
+    /// <summary>The cycles of <paramref name="spell"/> measured so far, for a mean with its error (<see cref="Rating.Calibration.Cycle"/>): their count, their sum and their sum of squares. False with none.</summary>
+    public bool TryMoments(uint spell, out int count, out double sum, out double sumOfSquares)
+    {
+        (count, sum, sumOfSquares) = _cycles.TryGetValue(spell, out var c) ? (c.Count, c.Sum, c.Squares) : (0, 0, 0);
+        return count > 0;
+    }
+
     /// <summary>The meter for the log: each spell's mean and count.</summary>
     public override string ToString() => string.Join(", ", _cycles.Select(kv => string.Create(CultureInfo.InvariantCulture, $"{kv.Key} {kv.Value.Sum / kv.Value.Count:0.00} s x{kv.Value.Count}")));
 
@@ -96,7 +103,7 @@ public sealed class CastCycleMeter
             return; // not a cast's cycle: a pause or a clock jump
         }
 
-        var c = _cycles.TryGetValue(spell, out var v) ? v : (0, 0);
-        _cycles[spell] = (c.Sum + seconds, c.Count + 1);
+        var c = _cycles.TryGetValue(spell, out var v) ? v : (0, 0, 0);
+        _cycles[spell] = (c.Sum + seconds, c.Squares + (seconds * seconds), c.Count + 1);
     }
 }

@@ -34,6 +34,9 @@ public sealed partial class AutopilotScenario
     /// <summary>The reason that read's steer replaced (<see cref="RungChoice.Displaced"/>), or null.</summary>
     public string? RungDisplaced { get; private set; }
 
+    /// <summary>The ground that read's own choice named when a steer replaced it (<see cref="RungChoice.DisplacedGround"/>), or null.</summary>
+    public string? RungDisplacedGround { get; private set; }
+
     /// <summary>How many items of weenie <paramref name="wcid"/> she holds now, stacks summed; 0 with no session.</summary>
     /// <param name="wcid">The weenie class id.</param>
     public int HeldCountOf(uint wcid) => _session is { } session ? GearInventory.CountOf(session.State, _leaseScratch, wcid) : 0;
@@ -84,7 +87,7 @@ public sealed partial class AutopilotScenario
             OrderEnd(order, ok: true, Commands.CommandRunner.AlreadyName, $"check before at the {where}: its end is met already ({evidence}); nothing is armed");
             return false;
         }
-        else if (_options.Leases.Current is { Steers: true } live)
+        else if (_options.Leases.Current is { Steers: true } live && !_options.Leases.YieldsTo(ask.Until, _log))
         {
             refused = $"busy: the hunt {live.Id} on {live.Ground} still steers; one lease at a time";
         }
@@ -114,6 +117,13 @@ public sealed partial class AutopilotScenario
 
         if (gate is not null && TakeGateShut(session, gate) is { } shut)
         {
+            if (RungOwner.SelfSwitchHeldBy(shut, _options.RungHoldsReportOnly) && ask.Until.Kind == HuntUntilKind.Rating)
+            {
+                OrderTake(order, where);
+                OrderEnd(order, ok: false, "refused:" + TokenOf(shut), "her own switch is held where her own rung is: " + shut);
+                return false;
+            }
+
             warnings.Add(shut);
         }
 
@@ -157,6 +167,7 @@ public sealed partial class AutopilotScenario
     {
         RungReason = choice.Reason;
         RungDisplaced = choice.Displaced;
+        RungDisplacedGround = choice.DisplacedGround;
         if (choice.Ordered is not { } read || _options.Leases.Current is not { Steers: true } lease || lease.Id != read.Id)
         {
             return;
@@ -191,7 +202,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// A fact that refuses the lease now is its end, asked as a cancel is (<see cref="HuntLease.AskEnd"/>) and made where every end is (<see cref="LeaseEndDue"/>), so an end met already comes first and the fact is not asked: at a
-    /// check, at once; in a fight, at the next lull (<see cref="LeaseOverAtLull"/>), whose stop ends the fight on its ground so the cycle's check takes her own rung.
+    /// check, at once; in a fight, at the next lull or its bound (<see cref="LeaseOverAtLull"/>), whose stop ends the fight on its ground so the cycle's check takes her own rung.
     /// </summary>
     private void LeaseRefused(HuntLease lease, string outcome, string detail, bool fighting)
     {
@@ -305,7 +316,14 @@ public sealed partial class AutopilotScenario
         return lease.EndAsked is { } asked ? (asked, lease.EndAskedWhy ?? asked) : null;
     }
 
-    /// <summary>A trigger of the fight's lull, beside the trial's: the lease's end is due and no hostile is in reach (the wait logged once); it ends by name and the fight ends with <see cref="LeaseOver"/>.</summary>
+    private (double Since, bool Over) _leaseLull = (-1, false);
+    private string? _leaseLullFor;
+
+    /// <summary>
+    /// A trigger of the fight, beside the trial's: the lease's end is due, and the lull is waited for as a stop waits for it (<see cref="WaitsForLull"/>): no hostile in reach, or <see cref="StopLullSeconds"/> of waiting, since on a
+    /// busy ground a hostile is always in reach (live 2026-11-30 16:00 UTC: a 30 minute hunt of the Barracks, its end met, fought 17 min more and ended only by the stop file). It ends by name and the fight ends with
+    /// <see cref="LeaseOver"/> at the fight's own safe point.
+    /// </summary>
     private bool LeaseOverAtLull(IGameSessionView session)
     {
         if (_options.Leases.Current is not { Steers: true } lease || LeaseEndDue(lease, session) is not { } due)
@@ -313,14 +331,19 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        if (_hostiles is { } watch && watch.InReach(_clock, out var what))
+        if (_leaseLullFor != lease.Id)
         {
-            if (_leaseLullLogged != lease.Id)
-            {
-                _leaseLullLogged = lease.Id;
-                _log.Info(LogCategory, $"autopilot order: {lease.Id} hunt {lease.Ground}: {due.Outcome} is asked: the fight ends in the next lull ({what})");
-            }
+            (_leaseLullFor, _leaseLull) = (lease.Id, (-1, false));
+        }
 
+        if (_leaseLullLogged != lease.Id && _hostiles is { } watch && watch.InReach(_clock, out var what))
+        {
+            _leaseLullLogged = lease.Id;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot order: {lease.Id} hunt {lease.Ground}: {due.Outcome} is asked: the fight ends in the next lull ({what}), or {StopLullSeconds:0} s from now with no lull"));
+        }
+
+        if (WaitsForLull(ref _leaseLull, $"{LeaseOver.Name}: {lease.Id} {due.Outcome}"))
+        {
             return false;
         }
 

@@ -113,7 +113,8 @@ section of [session.md](session.md).
   another quest takes it by its own file.
 - **Held back while winning is not stuck** (2026-11-24; `WalkStops`). A walk that gains nothing over three stops of
   fights recalls her only when those fights kill nothing, or when it has also gained nothing over six stops. Fights she
-  wins may pull her back a few metres without ending the trip.
+  wins may pull her back a few metres without ending the trip. A quest walk's stops, her own pulls among them, are
+  judged the same way and not by their count.
 - **A trip that turns back picks another ground** (2026-11-24). When a trip out to a ground retreats and she is home
   alive, that ground is set aside for one buff cycle and the ladder picks another. It does not use up a recovery or end
   the run.
@@ -136,8 +137,8 @@ section of [session.md](session.md).
   only when something major has happened (a death's drop, a sale). The moment she finds one missing, at the start or
   in a fight, she goes home by Lifestone Recall (under fire, the urgent recall) and buys it back there; the trip's end
   checks that it is in the pack. If it cannot be replaced (no seller, too little coin after the trip's sale, or the
-  trip failed), the replacement is set aside for one buff cycle and she plays on, casting that school with the full
-  set of components; after the cycle she tries again.
+  trip failed), the replacement is set aside for one buff cycle and she plays on without that school's spells (she
+  buys no components for it: "Components: Prismatic Tapers and scarabs only"); after the cycle she tries again.
 - **A run never ends for doing badly** (2026-11-25; session.md section 213.4). Only the owner's stop, the time limit,
   the goal level, or the game being unable to go on (out of the world with every reconnect failed, a state the code
   has no way out of) ends it. Every other failure sets its objective aside for one buff cycle: a second retreat from
@@ -147,6 +148,11 @@ section of [session.md](session.md).
   named and she goes on with what she holds; a refused training at a level-up is tried again after the cycle. The
   third death stays the owner's stop. `AutopilotStopCatalogTests` lists every failure stop with
   its reason and fails on a new one.
+- **Survival is rated strict** (2026-11-30; M6 D146; docs/rating.md section 4). When she chooses a fight ahead
+  (a ground, a group on her way, a creature to run past) its survival is judged from the worst burst between two
+  heals. A case the rating still gets wrong is closed by reading more of the creature and of her, never by
+  loosening the burst. This is about choosing: once she is in a fight, "Retreat on real danger only" decides the
+  leave.
 - **Retreat on real danger only** (2026-11-22; session.md section 201). She leaves a fight when the next hit can kill
   her, no heal is payable, the emergency drain is set aside, or the race reads lost. A loss of health the race read
   says she holds is no reason to leave.
@@ -333,11 +339,12 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   - **Every ground** (2026-11-28): the run plays this line on every ground, the hand dungeons and the generated ones,
     by the cut-over option, on by default ("The cut-over from the buff bot", below). A generated ground's own file
     still writes the line with the bot (`TODO(auto-ground-kit-cut-over)`); the run's line replaces it.
-- **A school without its focus is supplied for the stretch** (2026-11-25; session.md section 194.1). A component the
-  full formula of such a school burns is kept for every cast of her buffs until the next planned trip, from her buff
-  plan on the session's first visit and from her measured use after. A component that only buffs she may skip burn
-  calls no trip of its own: when it runs out, those buffs wait for the next trip. A buff a gate reads, her
-  protections and regenerations, and the fight's own spells keep their trips.
+- **Components: Prismatic Tapers and scarabs only** (2026-11-30). She never buys coloured tapers, herbs, powders,
+  potions or talismans, the components only a spell cast without its school's focus burns. A school whose focus she
+  does not hold yet goes uncast until she buys the focus ("Foci first"); the buff bot covers its buffs meanwhile.
+  Scarabs (and chorizite) stay: this server requires components, and every spell cast with a focus still needs its
+  scarab in her pack (ACE `SpellFormula.GetFociFormula`). (Supersedes "A school without its focus is supplied for the
+  stretch", 2026-11-25.)
 - **Fifty of every scarab** (2026-11-24; session.md section 194; `ScarabStock`). Scarabs weigh little and burn slowly,
   so of every scarab her book burns she carries 50, as the purse allows. Every shop tops them back up to 50, at home and
   at the stop on the way out, whenever she is under it, so they never run short. A line that keeps more keeps more. Being
@@ -392,7 +399,7 @@ The mechanics are in [pack-rules.md](pack-rules.md).
   1423 stands nearest a dungeon she ranks well: 346.1 m from the Incunabula Vault's entrance.
 - **Armour: the robe until a full set of cantrip armour** (2026-11-25; session.md section 65, "The cantrip set"). She
   wears her robe until she owns a full set of cantrip armour, one piece on every part of the body, that beats it by the
-  wear pick's own score. No plain armour is bought to replace the robe, and no single piece takes it off. Until the set is
+  wear pick's own score, or until three lit great lines let other armour fill the rest (below). No plain armour is bought to replace the robe, and no single piece takes it off. Until the set is
   complete, the cantrip armour she saves for it goes into storage: first with the buff bot's bank, and into the villa's
   chests when the bank is not reached on a trip or will not take a piece. When she weighs a set she counts everything she
   owns: her packs, the bank and the villa's chests. Once a full set beats the robe she fetches its pieces, puts the whole
@@ -401,16 +408,52 @@ The mechanics are in [pack-rules.md](pack-rules.md).
 - **Cantrip armour means a kept Major** (2026-11-28; session.md section 65). A piece is cantrip armour, saved for a set,
   only for a cantrip of Major or better that the keep rules keep: one for an attribute, or for a skill she has trained,
   specialized or will train. No piece is kept for a Minor cantrip. A piece that needs Melee, Missile or Magic Defense to
-  wield or to light its magic is never kept.
+  wield or to light its magic is never kept. (Amended 2026-11-29: a set out of the robe is no longer built from Majors
+  alone; see "Out of the robe at three lit great lines".)
+- **No duplicate cantrips** (2026-11-29; session.md section 65). A cantrip line counts once. Two pieces that light the
+  same line, such as Major Life Magic Aptitude twice, are worth one at the highest tier lit, as the server stacks
+  them. Her picks prefer pieces that light different lines.
+- **One copy of each leather-set piece** (2026-11-30). While she still wears the robe the leather set replaces, her
+  sale keeps one carried copy of each piece of the set, and none for a part she already wears a piece of. Every other
+  copy is loot. She never carries armour carelessly.
+- **Armour: out of the robe at three great lines** (2026-11-29; session.md section 65). Once a set's cantrip armour
+  would light more than two useful great cantrip lines, each counted once, any other armour she owns may fill the
+  parts those pieces do not cover: from her packs, the bank or the villa, of any cantrip tier or none. The set must
+  still cover every outer part and beat the robe by the wear pick's own score. While she wears the robe and owns such
+  armour, the sale keeps the best plain or Minor piece of each shape over the parts it leaves open, burden counted;
+  otherwise plain and Minor pieces stay plain loot. (Superseded for the count by "Out of the robe at three lit great
+  lines", 2026-11-30; the sale's keep of fillers stands.)
+- **Armour: out of the robe at three lit great lines** (2026-11-30; session.md section 65). She leaves the robe as soon
+  as she can light at least three useful great cantrip lines (Major or better), each counted once, on pieces over the
+  robe's parts. A piece counts when she lights it now (her Arcane Lore meets its ItemDifficulty and every other wield
+  or activation requirement is met) or when the Arcane Lore she can reach by experience lights it. When the three need
+  lore she does not have yet, she buys that lore whenever her experience budget reaches it, whatever the same
+  experience would bring her magic skills, and she puts the set on at the next trip after. Of the sets that qualify, the
+  one that wants the least Arcane Lore comes first. Only a piece no lore she can reach would light is a placeholder:
+  it may fill a part as a plain piece would, and its cantrips count for nothing. The other parts may be filled by any
+  armour she owns. A piece she can light is always preferred over one she cannot. The robe still goes only for a set
+  that covers every outer part and beats it by the wear pick's own score, its pieces judged at the lore it wants.
+  (Amended 2026-11-30: a piece her reachable lore lights had counted for nothing, and no lore was ever bought for the
+  three.)
+- **The bank outlives the buffs** (2026-11-30). Once she buffs herself she no longer stops at the buff bot for
+  his buffs, but his bank still serves her: a trip whose armour set waits on a piece he holds stops at him for the
+  bank alone, with no word told and no credit paid, asks the piece back and puts the set on.
+- **Fillers go to the bank, and only the kept ones** (2026-11-30; session.md section 175). She need not carry the
+  fillers the sale keeps: they go to the buff bot's bank with her cantrip armour, and she may use all of his slots. She
+  does not keep things carelessly: she banks a filler only while the sale keeps it, one for each open shape. A filler
+  that is no longer kept (a better one of its shape, a great piece now over its part, or she is out of the robe) is
+  asked back and goes to the sale as plain loot. A full bank refuses a piece by name, and that piece stays with her.
 - **A set she will light is a set** (2026-11-25; session.md section 65, "The cantrip set"). A full set may go on while
   some of its pieces are still dark, so long as every dark piece needs only Arcane Lore she can reach by experience
   (her skill's rank cap, read from the experience table). A piece no reachable lore lights does not count. Such a set is
-  weighed as if its dark pieces were lit, for she will light them or replace them; its armour, burden and load count as
-  they are. Once it is on, each dark piece lights when her lore reaches it, and a better piece, found or stored, still
-  takes a piece's place by the same judgements.
+  weighed as it is: a dark piece's cantrips count for nothing until it lights. Once it is on, each dark piece lights
+  when her lore reaches it, and a better piece, found or stored, still takes a piece's place by the same judgements.
+  (Amended 2026-11-30 by "Out of the robe at three lit great lines": under the robe it no longer decides, for a dark
+  piece there is only a filler; and no set is weighed as if its dark pieces were lit.)
 - **Lore for the set** (2026-11-25; session.md section 65). Her experience spend raises Arcane Lore toward the highest
-  ItemDifficulty among the dark pieces of the set she plans to wear, weighed by the set's gain under the spend's usual
-  rules, as it already does for single pieces and jewellery.
+  ItemDifficulty among the dark pieces of the set she plans to wear, weighed by what lighting them adds to the set
+  under the spend's usual rules, as it already does for single pieces and jewellery. (Amended 2026-11-30: it was
+  weighed by the set's whole gain over what she wears, counted as if lit.)
 - **Jewellery is worn as soon as it lights** (2026-11-25). Rings, bracelets, necklaces and trinkets are no part of the
   robe-until-a-set rule: once she can light a piece's spells, the single-piece judge wears it whatever she wears on her
   body. One she cannot light yet waits for her lore, never for a set.
@@ -437,6 +480,31 @@ dungeons too. `off` is the play before it; `report` logs the judge and changes n
   figures later; for now they are fixed.
 - **Not yet:** as tapers burn, the freed burden fills with loot to sell, and she leaves town loaded after banking and
   selling. Not built; there is no 99% load.
+
+## Picking a dungeon
+
+The owner's rulings of 2026-11-27, amended 2026-11-30 (M6 D146). `GroundPickRule` holds them, and `RatedSwitch` acts
+on them with `--rating-in-play=on` ([rating.md](rating.md), "In play").
+
+- **The ladder is her known path, and she may leave it by herself** (2026-11-27, amended 2026-11-30 by M6 D146).
+  When she sets off from town she may switch, with no order, to any ground the rating rates for her, hand-written
+  or made by the solver. (It was: a ground the solver made is reached by a hunt order only.)
+- **She picks only when setting off from town, or when told to switch.**
+- **She switches only for 20% or more experience an hour** above the ground she would otherwise set off for
+  (`GroundPickRule.LeaveGain`), **and only to a ground the rating says she survives**, rated strict
+  ("Survival is rated strict").
+- **Her current ground is the one she would otherwise set off for** (the owner, 2026-11-30). While she is on a
+  ground she switched to, the margin is weighed against her own rung's ground, and against the new rung's ground
+  once her level opens one. She stays for as long as the ground is still the rating's pick by the margin, and goes
+  back to her own ground at a departure from town when it is not.
+- **The standing holds bind her own switch** (the owner, 2026-11-30): a ground whose ladder gate is shut (M6 D93), a
+  ground set aside for a buff cycle, and a ground the launch holds are never switched to. Where the gates are read
+  and reported only (`--autopilot-rung-holds=report`), they hold her switch no more than her own rung.
+- **An order outranks her own pick.** A `hunt` order takes the place of her switch, and still sends her whatever the
+  rating says ("An order may risk her").
+- **The pick's sums are made at her buff cycle,** on her live sheet, never on the render thread. The run's start in
+  town is such a moment (the owner, 2026-11-30): her first departure waits for that pick, for a bounded time
+  ([rating.md](rating.md), "The start pick").
 
 ## Moving
 

@@ -24,7 +24,7 @@ public enum ArmourPlace
     Villa,
 }
 
-/// <summary>One cantrip armour piece she owns and does not wear, wherever it is.</summary>
+/// <summary>One armour piece she owns and does not wear, wherever it is: cantrip armour, or a filler (<see cref="Filler"/>).</summary>
 /// <param name="Piece">The piece with its appraisal; a banked piece's guid is her book's (<see cref="BankedPiece.Guid"/>).</param>
 /// <param name="Place">Where it is.</param>
 /// <param name="BankNumber">The bot's number for it, 0 unless banked.</param>
@@ -34,8 +34,11 @@ public sealed record OwnedArmour(GearCandidate Piece, ArmourPlace Place, int Ban
     /// <summary>The guid her rules read it by.</summary>
     public uint Guid => Piece.Guid;
 
+    /// <summary>True for a piece that is no cantrip armour: a set out of the robe takes it only beside great pieces of more than two lines (<see cref="ArmourSetRule.MajorsForFillers"/>).</summary>
+    public bool Filler { get; init; }
+
     /// <summary>The piece and where it is, for the log.</summary>
-    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"'{Piece.Name}' {Place switch { ArmourPlace.Koji => $"with the bot #{BankNumber}", ArmourPlace.Villa => $"in the chest 0x{Chest:X8}", ArmourPlace.Worn => $"0x{Guid:X8} worn", _ => $"0x{Guid:X8} in her packs" }}");
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"'{Piece.Name}' {Place switch { ArmourPlace.Koji => $"with the bot #{BankNumber}", ArmourPlace.Villa => $"in the chest 0x{Chest:X8}", ArmourPlace.Worn => $"0x{Guid:X8} worn", _ => $"0x{Guid:X8} in her packs" }}{(Filler ? " (filler)" : string.Empty)}");
 }
 
 /// <summary>
@@ -70,7 +73,8 @@ public static class ArmourStore
     /// <param name="villa">The villa's armour book.</param>
     /// <param name="spellName">A spell's name by id.</param>
     /// <param name="unread">The unworn armour pieces in her packs with no appraisal read.</param>
-    public static List<OwnedArmour> View(GameState state, IEnumerable<BankedPiece> bank, VillaArmourBook villa, Func<uint, string?> spellName, out int unread)
+    /// <param name="fillers">True to list every other appraised body armour piece too, as a filler (<see cref="OwnedArmour.Filler"/>).</param>
+    public static List<OwnedArmour> View(GameState state, IEnumerable<BankedPiece> bank, VillaArmourBook villa, Func<uint, string?> spellName, out int unread, bool fillers = false)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(bank);
@@ -104,35 +108,47 @@ public static class ArmourStore
             {
                 view.Add(new OwnedArmour(candidate, ArmourPlace.Pack));
             }
+            else if (fillers)
+            {
+                view.Add(new OwnedArmour(candidate, ArmourPlace.Pack) { Filler = true });
+            }
         }
 
         foreach (var p in bank)
         {
             var candidate = p.Candidate();
-            if (IsCantripArmour(candidate, spellName, judge))
+            var cantrip = IsCantripArmour(candidate, spellName, judge);
+            if (cantrip || (fillers && IsBodyArmour(candidate)))
             {
-                view.Add(new OwnedArmour(candidate, ArmourPlace.Koji, BankNumber: p.Number));
+                view.Add(new OwnedArmour(candidate, ArmourPlace.Koji, BankNumber: p.Number) { Filler = !cantrip });
             }
         }
 
         foreach (var (chest, piece) in villa.Pieces(VillaChestMemory.For(state)))
         {
-            if (IsCantripArmour(piece, spellName, judge))
+            var cantrip = IsCantripArmour(piece, spellName, judge);
+            if (cantrip || (fillers && IsBodyArmour(piece)))
             {
-                view.Add(new OwnedArmour(piece, ArmourPlace.Villa, Chest: chest));
+                view.Add(new OwnedArmour(piece, ArmourPlace.Villa, Chest: chest) { Filler = !cantrip });
             }
         }
 
         return view;
     }
 
+    /// <summary>True for an appraised piece of body armour: armour or clothing over an outer part of the body.</summary>
+    private static bool IsBodyArmour(GearCandidate piece) =>
+        piece.Appraisal is { IsNotFound: false } && GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) == GearSlot.Armour && (piece.Coverage & GearCoverage.Body) != 0;
+
     /// <summary>
     /// Why the sale keeps a piece in her packs for a set, or null: while she wears a robe, a cantrip armour piece she could ever wear (no defence skill needed) that is among the best <see cref="ArmourSetRule.PerMask"/> of its
-    /// ClothingPriority over everything she owns (<see cref="ArmourSetRule.Prune"/>; its lore is not asked, for her lore grows). The rest of its shape is sold. Read once a call of the returned function's first ask.
+    /// ClothingPriority over everything she owns (<see cref="ArmourSetRule.Prune"/>; its lore is not asked, for her lore grows). The rest of its shape is sold. While her cantrip armour lights more than two great cantrip lines,
+    /// the best filler of each shape over the parts it leaves open is kept too (<see cref="ArmourSetRule.FillersFrom"/>). Read once a call of the returned function's first ask.
     /// </summary>
     /// <param name="state">The read model.</param>
     /// <param name="spellName">A spell's name by id.</param>
-    public static Func<uint, string?> Saves(GameState state, Func<uint, string?> spellName)
+    /// <param name="scorer">Her numbers and the wear pick's terms, which rank the fillers (<see cref="WearScore.Worth"/>), or null: no filler is kept.</param>
+    public static Func<uint, string?> Saves(GameState state, Func<uint, string?> spellName, Func<(GearContext Context, WearTerms Terms)>? scorer = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(spellName);
@@ -143,19 +159,64 @@ public static class ArmourStore
                 return [];
             }
 
-            var owned = View(state, spellName, out _).Where(p => KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal) is null);
-            return ArmourSetRule.Prune(owned, spellName, out _).Where(p => p.Place == ArmourPlace.Pack)
+            var owned = View(state, spellName, out _, fillers: scorer is not null).Where(p => KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal) is null).ToList();
+            var saved = ArmourSetRule.Prune(owned.Where(p => !p.Filler), spellName, out _).Where(p => p.Place == ArmourPlace.Pack)
                 .ToDictionary(p => p.Guid, p => string.Create(CultureInfo.InvariantCulture, $"saved for a full set of cantrip armour while she wears a robe: one of the best {ArmourSetRule.PerMask} pieces of its ClothingPriority 0x{p.Piece.Coverage:X} she owns"));
+            if (scorer is not null)
+            {
+                foreach (var (filler, why) in Fillers(state, owned, spellName, scorer))
+                {
+                    if (filler.Place == ArmourPlace.Pack)
+                    {
+                        saved.TryAdd(filler.Guid, why);
+                    }
+                }
+            }
+
+            return saved;
         });
         return guid => kept.Value.GetValueOrDefault(guid);
+    }
+
+    /// <summary>
+    /// Why the sale's filler keep holds a filler, wherever it is (in her packs, or with the bot by its book guid), or null: the fillers of <see cref="Saves"/> over every place she owns them. The bank takes a kept filler from her
+    /// packs (<see cref="BankBook.Deposits"/>) and asks back one no longer kept (<see cref="BankBook.AskBacks"/>). Read once, at the returned function's first ask: read it anew after the bank changes.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="spellName">A spell's name by id.</param>
+    /// <param name="scorer">Her numbers and the wear pick's terms, which rank the fillers (<see cref="WearScore.Worth"/>).</param>
+    /// <param name="bank">Her book's pieces; null: the session's (<see cref="BankBook.Shared"/>).</param>
+    public static Func<uint, string?> FillerKeeps(GameState state, Func<uint, string?> spellName, Func<(GearContext Context, WearTerms Terms)> scorer, IEnumerable<BankedPiece>? bank = null)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(spellName);
+        ArgumentNullException.ThrowIfNull(scorer);
+        var kept = new Lazy<Dictionary<uint, string>>(() =>
+        {
+            if (ArmourSetRule.Robe(SelfEquipJudge.Worn(state)) is null)
+            {
+                return [];
+            }
+
+            var owned = View(state, bank ?? BankBook.Shared.Pieces, VillaArmourBook.For(state), spellName, out _, fillers: true).Where(p => KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal) is null).ToList();
+            return Fillers(state, owned, spellName, scorer).ToDictionary(x => x.Piece.Guid, x => x.Why);
+        });
+        return guid => kept.Value.GetValueOrDefault(guid);
+    }
+
+    private static List<(OwnedArmour Piece, string Why)> Fillers(GameState state, IReadOnlyList<OwnedArmour> owned, Func<uint, string?> spellName, Func<(GearContext Context, WearTerms Terms)> scorer)
+    {
+        var (context, terms) = scorer();
+        return ArmourSetRule.FillersFrom(owned, spellName, CantripJudge.Of(state), p => WearScore.Worth(ArmourSetRule.AsWorn(p), context, terms));
     }
 
     /// <summary>The view of the session as it stands (<see cref="BankBook.Shared"/>, the session's <see cref="VillaArmourBook"/>).</summary>
     /// <param name="state">The read model.</param>
     /// <param name="spellName">A spell's name by id.</param>
     /// <param name="unread">The unworn armour pieces in her packs with no appraisal read.</param>
-    public static List<OwnedArmour> View(GameState state, Func<uint, string?> spellName, out int unread) =>
-        View(state, BankBook.Shared.Pieces, VillaArmourBook.For(state), spellName, out unread);
+    /// <param name="fillers">True to list the fillers too.</param>
+    public static List<OwnedArmour> View(GameState state, Func<uint, string?> spellName, out int unread, bool fillers = false) =>
+        View(state, BankBook.Shared.Pieces, VillaArmourBook.For(state), spellName, out unread, fillers);
 }
 
 /// <summary>The set rule's answer.</summary>
@@ -175,6 +236,9 @@ public enum ArmourSetKind
 
     /// <summary>The best full set beats what she wears, and some of it is with the bot or in the villa: fetch it.</summary>
     Fetch,
+
+    /// <summary>The best full set beats what she wears once the Arcane Lore it wants lights its dark pieces, and not before: the spend buys that lore, the pieces are kept, nothing is worn yet.</summary>
+    Lore,
 
     /// <summary>The best full set beats what she wears, and every piece is on her or in her packs: put it on.</summary>
     Wear,
@@ -197,6 +261,9 @@ public sealed record ArmourSetPlan(ArmourSetKind Kind, IReadOnlyList<OwnedArmour
     /// <summary>The highest ItemDifficulty among <see cref="Dark"/>, 0 with none: the Arcane Lore the set wants.</summary>
     public int LoreWanted { get; init; }
 
+    /// <summary>What lighting <see cref="Dark"/> at <see cref="LoreWanted"/> would add to the set worn, in percent of the hour; 0 with none.</summary>
+    public double LoreGain { get; init; }
+
     /// <summary>The answer as a token for the log: <c>wear (2 dark, lore wanted 265)</c> for a set worn before all its pieces light.</summary>
     public string Token => Kind switch
     {
@@ -205,6 +272,7 @@ public sealed record ArmourSetPlan(ArmourSetKind Kind, IReadOnlyList<OwnedArmour
         ArmourSetKind.Dark => "dark",
         ArmourSetKind.Keep => "keep",
         ArmourSetKind.Fetch => "fetch" + DarkToken,
+        ArmourSetKind.Lore => "lore" + DarkToken,
         _ => "wear" + DarkToken,
     };
 
@@ -213,9 +281,9 @@ public sealed record ArmourSetPlan(ArmourSetKind Kind, IReadOnlyList<OwnedArmour
     /// <summary>True when the set beats what she wears and is to be worn (fetched first or not).</summary>
     public bool Wanted => Kind is ArmourSetKind.Fetch or ArmourSetKind.Wear;
 
-    /// <summary>True when <paramref name="guid"/> is a piece of a wanted set: it is never banked or stored.</summary>
+    /// <summary>True when <paramref name="guid"/> is a piece of a wanted set, or of a set waiting on its lore: it is never banked or stored.</summary>
     /// <param name="guid">The item (a banked piece's book guid too).</param>
-    public bool Holds(uint guid) => Wanted && Pieces.Any(p => p.Guid == guid);
+    public bool Holds(uint guid) => (Wanted || Kind == ArmourSetKind.Lore) && Pieces.Any(p => p.Guid == guid);
 
     /// <summary>The wanted set's pieces at <paramref name="place"/>.</summary>
     /// <param name="place">Where.</param>
@@ -230,11 +298,12 @@ public sealed record ArmourSetPlan(ArmourSetKind Kind, IReadOnlyList<OwnedArmour
 /// overlaps, so a robe or another piece over many parts is beaten only by one piece; a suit of separate pieces never wins piece by piece. This rule searches combinations.
 /// <list type="bullet">
 /// <item><b>The pool:</b> the cantrip armour of the merged view (<see cref="ArmourStore"/>), and the armour she wears. While she wears a robe (<see cref="IsRobe"/>) the owner's rule holds: the robe stays until a full set of cantrip
-/// armour beats it, so the pool's worn pieces are only the cantrip pieces clear of the robe, and the set must cover every outer part of the body (<see cref="GearCoverage.Body"/>). Otherwise the set must cover every part her worn
-/// armour covers, so no part goes bare.</item>
-/// <item><b>Legal:</b> no two pieces share a ClothingPriority bit (ACE refuses a clothing piece over any worn one it overlaps: <c>Creature.GetEquippedClothingArmor</c>, Creature_Equipment.cs:86-89 @95ef426d), each wieldable,
-/// and each lit for her now or dark only for an Arcane Lore she can reach (<see cref="LoreCeiling"/>); a piece that needs a defence skill is out (the sale's). A set with dark pieces is judged as if they were lit (her lore
-/// at the set's highest ItemDifficulty: the cantrips count, the armour, burden and load terms are the same), for she will light them or replace them.</item>
+/// armour beats it, so the pool's worn pieces are only the pieces clear of the robe, and the set must cover every outer part of the body (<see cref="GearCoverage.Body"/>). Fillers (<see cref="OwnedArmour.Filler"/>) and
+/// cantrip armour she cannot light now join a set only while she wears a robe and only beside lit cantrip armour over the robe's parts of at least <see cref="MajorsForFillers"/> great cantrip lines. Otherwise the set must
+/// cover every part her worn armour covers, so no part goes bare.</item>
+/// <item><b>Legal:</b> no two pieces share a ClothingPriority bit (ACE refuses a clothing piece over any worn one it overlaps: <c>Creature.GetEquippedClothingArmor</c>, Creature_Equipment.cs:86-89 @95ef426d), each wieldable;
+/// a piece that needs a defence skill is out (the sale's). Out of the robe each piece is lit for her now or dark only for an Arcane Lore she can reach (<see cref="LoreCeiling"/>). Every set is judged as it is: a dark
+/// piece's cantrips count for nothing, and of sets that light the same great cantrips the one with fewer dark pieces wins.</item>
 /// <item><b>Bounded and deterministic:</b> the pool is pruned to the best <see cref="PerMask"/> pieces of each ClothingPriority (a piece with a great cantrip and a worn piece are never pruned), ranked by great cantrips, then
 /// cantrips, then armour level, then guid; the search then takes every exact cover, lowest open part first, up to <see cref="MaxSets"/>.</item>
 /// <item><b>Scored</b> by the wear pick's own set score (<see cref="WearScore.JudgeSet"/>: the damage factor over the ground's damage types, the top cantrip of each family, burden and load, the great cantrips first) against
@@ -325,18 +394,27 @@ public static class ArmourSetRule
         var robe = Robe(worn);
         var robeMask = robe is null ? 0u : GearCoverage.OfWorn(robe.Coverage, robe.Location);
         var wornArmour = worn.Where(w => (w.ItemType & SelfEquipJudge.CasterType) == 0 && (GearCoverage.OfWorn(w.Coverage, w.Location) & GearCoverage.Body) != 0).ToList();
+        // under the robe, a worn piece clear of it stays in the pool: cantrip armour, or a filler beside great pieces of more than two lines
         var wornPool = wornArmour
-            .Where(w => w != robe && (robe is null || ((GearCoverage.OfWorn(w.Coverage, w.Location) & robeMask) == 0 && IsCantripArmour(w, context.SpellName))))
-            .Select(w => new OwnedArmour(new GearCandidate(w.Guid, w.Name, w.ItemType, w.Location, GearCoverage.OfWorn(w.Coverage, w.Location), 0, w.Appraisal), ArmourPlace.Worn))
+            .Where(w => w != robe && (robe is null || (GearCoverage.OfWorn(w.Coverage, w.Location) & robeMask) == 0))
+            .Select(w => new OwnedArmour(new GearCandidate(w.Guid, w.Name, w.ItemType, w.Location, GearCoverage.OfWorn(w.Coverage, w.Location), 0, w.Appraisal), ArmourPlace.Worn) { Filler = robe is not null && !IsCantripArmour(w, context.SpellName) })
             .ToList();
         var wornCover = wornArmour.Aggregate(0u, (m, w) => m | (GearCoverage.OfWorn(w.Coverage, w.Location) & GearCoverage.Body));
         var needed = robe is not null || wornCover == 0 ? GearCoverage.Body : wornCover;
-        var why = robe is null ? string.Create(c, $"the parts her armour covers now ({GearFloor.PartNames(needed)})") : $"every outer part: she wears '{robe.Name}' until a full set of cantrip armour beats it";
+        var why = robe is null
+            ? string.Create(c, $"the parts her armour covers now ({GearFloor.PartNames(needed)})")
+            : string.Create(c, $"every outer part: she wears '{robe.Name}' until a full set of cantrip armour she lights beats it, or a set whose lit pieces over the robe's parts light more than {MajorsForFillers - 1} great cantrip lines with any armour on the other parts");
 
-        var lit = new List<OwnedArmour>(wornPool);
+        var lit = new List<OwnedArmour>();
         var dark = new List<(OwnedArmour Piece, string Why)>();
         var reachable = new Dictionary<uint, int>(); // a piece dark for her lore alone, by guid, with its ItemDifficulty, within the lore she can reach
-        foreach (var p in owned)
+        var placeholders = new Dictionary<uint, string>(); // under the robe, a wieldable piece she cannot light now, by guid, with why: a filler, its cantrips counted for nothing
+        foreach (var p in wornPool)
+        {
+            lit.Add(p);
+        }
+
+        foreach (var p in owned.Where(p => robe is not null || !p.Filler)) // a filler takes the robe's place only; out of it, the worn armour is the rule's own
         {
             var a = p.Piece.Appraisal!;
             if (KeepAsideRule.DefenceSkillNeeded(a) is { } defence)
@@ -350,10 +428,21 @@ public static class ArmourSetRule
             else if (SelfEquipJudge.ActivationUnmet(a, context.Skills) is { } unmet)
             {
                 // ACE reads the current Arcane Lore against the ItemDifficulty at the wield (CheckUseRequirements, WorldObject_Use.cs:203-210 @95ef426d): a piece short of lore alone is possible when the lore is in reach
-                if (SelfEquipJudge.LoreShort(a, context.Skills, out var lore, out var difficulty) is not null && SelfEquipJudge.ActivationUnmet(a, SelfEquipJudge.WithLore(context.Skills, lore, difficulty)) is null
-                    && loreCeiling is { } ceiling && difficulty <= ceiling)
+                var inReach = SelfEquipJudge.LoreShort(a, context.Skills, out var lore, out var difficulty) is not null && SelfEquipJudge.ActivationUnmet(a, SelfEquipJudge.WithLore(context.Skills, lore, difficulty)) is null
+                    && loreCeiling is { } ceiling && difficulty <= ceiling;
+                if (inReach)
                 {
                     reachable[p.Guid] = difficulty;
+                }
+
+                if (robe is not null && !p.Filler)
+                {
+                    // the owner's ruling of 2026-11-30: under the robe a dark piece is only a filler, whatever lore she can reach
+                    placeholders[p.Guid] = unmet;
+                    lit.Add(p);
+                }
+                else if (inReach)
+                {
                     lit.Add(p);
                 }
                 else
@@ -367,54 +456,152 @@ public static class ArmourSetRule
             }
         }
 
-        var pool = Prune(lit, context.SpellName, out var pruned);
-        var sets = new List<List<OwnedArmour>>();
-        Covers(pool, needed, 0, [], sets);
+        bool Fills(OwnedArmour p) => p.Filler || placeholders.ContainsKey(p.Guid);
+        bool Dark(OwnedArmour p) => placeholders.ContainsKey(p.Guid) || reachable.ContainsKey(p.Guid);
+
+        // the owner's ruling of 2026-11-30: only lit lines count, on pieces over the robe's parts; a piece the lore she can reach lights is lightable, and its lines count once that lore is bought
+        // (only a piece no reachable lore lights is a placeholder)
+        int LinesOf(IEnumerable<OwnedArmour> pieces, bool atReach) => WearScore.GreatLines(
+            pieces.Where(p => (!Fills(p) || (atReach && reachable.ContainsKey(p.Guid))) && (robe is null || (p.Piece.Coverage & robeMask) != 0)).Select(p => p.Piece.Appraisal), context.SpellName, context.GreatJudge).Count;
+        int Lines(IEnumerable<OwnedArmour> pieces) => LinesOf(pieces, atReach: true);
+        int LinesNow(IEnumerable<OwnedArmour> pieces) => LinesOf(pieces, atReach: false);
+        var greatLines = Lines(lit);
+        var held = new List<OwnedArmour>(); // the fillers and dark pieces no set of hers can take
+        if (greatLines < MajorsForFillers)
+        {
+            held.AddRange(lit.Where(Fills));
+            lit.RemoveAll(Fills); // the search is the one of lit cantrip armour alone
+        }
+
+        var pool = Prune(lit, context.SpellName, out var pruned, Dark);
+        var covers = new List<List<OwnedArmour>>();
+        Covers(pool, needed, 0, [], covers);
+        var sets = covers.Where(s => !s.Any(Fills) || Lines(s) >= MajorsForFillers).ToList();
+        if (sets.Count == 0 && covers.Count > 0)
+        {
+            return new ArmourSetPlan(ArmourSetKind.Incomplete, [], [], 0, string.Create(c, $"no full set for {why}: the {covers.Count} full set(s) with plain or dark pieces light at most {covers.Max(Lines)} great cantrip line(s), and a set with plain or dark pieces needs more than {MajorsForFillers - 1}"));
+        }
+
+        if (sets.Count == 0 && held.Count > 0)
+        {
+            var withHeld = new List<List<OwnedArmour>>();
+            Covers(Prune([.. lit, .. held], context.SpellName, out _, Dark), needed, 0, [], withHeld);
+            if (withHeld.Count > 0)
+            {
+                return new ArmourSetPlan(ArmourSetKind.Incomplete, [], [], 0, string.Create(c, $"no full set for {why}: her lit cantrip armour over the robe's parts lights {greatLines} great cantrip line(s), and a set with plain or dark pieces needs more than {MajorsForFillers - 1} ({held.Count(p => !p.Filler)} dark piece(s) and {held.Count(p => p.Filler)} filler(s) wait for it: {string.Join(", ", held.Where(p => !p.Filler))})"));
+            }
+        }
+
         if (sets.Count == 0)
         {
             var any = new List<List<OwnedArmour>>();
-            Covers(Prune([.. lit, .. dark.Select(d => d.Piece)], context.SpellName, out _), needed, 0, [], any);
+            Covers(Prune([.. lit, .. held.Where(p => !p.Filler), .. dark.Select(d => d.Piece)], context.SpellName, out _), needed, 0, [], any);
             if (any.Count > 0)
             {
                 var blocked = dark.Where(d => any[0].Contains(d.Piece)).Select(d => $"{d.Piece}: {d.Why}");
                 return new ArmourSetPlan(ArmourSetKind.Dark, [], [], 0, string.Create(c, $"a full set for {why} needs a piece she can never light or wear as she is ({string.Join("; ", blocked)})"));
             }
 
-            var union = lit.Concat(dark.Select(d => d.Piece)).Aggregate(0u, (m, p) => m | (p.Piece.Coverage & GearCoverage.Body));
+            var union = lit.Concat(held).Concat(dark.Select(d => d.Piece)).Aggregate(0u, (m, p) => m | (p.Piece.Coverage & GearCoverage.Body));
             var missing = needed & ~union;
             return new ArmourSetPlan(ArmourSetKind.Incomplete, [], [], 0, missing != 0
-                ? string.Create(c, $"no full set for {why}: {owned.Count} cantrip armour piece(s) owned ({Count(owned)}) leave {GearFloor.PartNames(missing)} uncovered")
-                : string.Create(c, $"no full set for {why}: {owned.Count} cantrip armour piece(s) owned ({Count(owned)}) cover every part, but no set of them fits together without two pieces on one part"));
+                ? string.Create(c, $"no full set for {why}: {owned.Count(p => !p.Filler)} cantrip armour piece(s) owned ({Count([.. owned.Where(p => !p.Filler)])}) leave {GearFloor.PartNames(missing)} uncovered")
+                : string.Create(c, $"no full set for {why}: {owned.Count(p => !p.Filler)} cantrip armour piece(s) owned ({Count([.. owned.Where(p => !p.Filler)])}) cover every part, but no set of them fits together without two pieces on one part"));
         }
 
         int LoreOf(List<OwnedArmour> set) => set.Select(p => reachable.GetValueOrDefault(p.Guid)).DefaultIfEmpty(0).Max();
-        GearContext AsIfLit(List<OwnedArmour> set) =>
-            LoreOf(set) is var want and > 0 ? context with { Skills = SelfEquipJudge.WithLore(context.Skills, context.Skills.Current(MageTemplate.ArcaneLore) ?? 0, want) } : context;
+
+        GearContext AtLore(int lore) => lore > 0 ? context with { Skills = SelfEquipJudge.WithLore(context.Skills, context.Skills.Current(MageTemplate.ArcaneLore) ?? 0, lore) } : context;
+
+        // each set judged at the lore it wants (its dark pieces lit there); of sets that beat what she wears, the one that wants the least Arcane Lore first, so the spend buys the lore within her means and she leaves
+        // the robe soonest; then the more great cantrips, then the fewer dark pieces (lightable pieces are preferred)
         var judged = sets
-            .Select(s => (Set: s, Pick: WearScore.JudgeSet([.. s.Select(p => p.Piece)], worn, AsIfLit(s), terms)))
-            .OrderByDescending(x => x.Pick, Comparer<ArmourSetPick>.Create((a, b) => a.CompareTo(b)))
-            .ThenBy(x => x.Set.Count(p => reachable.ContainsKey(p.Guid)))
+            .Select(s => (Set: s, Pick: WearScore.JudgeSet([.. s.Select(p => p.Piece)], worn, AtLore(LoreOf(s)), terms)))
+            .OrderByDescending(x => x.Pick.Better)
+            .ThenBy(x => LoreOf(x.Set))
+            .ThenByDescending(x => x.Pick.Great, Comparer<IReadOnlyList<int>>.Create(ArmourSetPick.CompareGreat))
+            .ThenBy(x => x.Set.Count(Dark))
+            .ThenByDescending(x => x.Pick, Comparer<ArmourSetPick>.Create((a, b) => a.CompareTo(b)))
             .ThenBy(x => string.Join(",", x.Set.Select(p => p.Guid.ToString("X8", c))), StringComparer.Ordinal)
             .ToList();
-        var (pieces, verdict) = judged[0];
+        var (pieces, atLore) = judged[0];
+        var verdict = WearScore.JudgeSet([.. pieces.Select(p => p.Piece)], worn, context, terms); // the set as it is now
         string Scored((List<OwnedArmour> Set, ArmourSetPick Pick) x) => string.Create(c, $"[{string.Join(", ", x.Set)}] great {string.Join("/", x.Pick.Great)} cantrips {x.Pick.Cantrips:0.###} gain {x.Pick.Gain:0.###}");
-        var searched = string.Create(c, $"{sets.Count} full set(s){(sets.Count >= MaxSets ? $" (the search stopped at {MaxSets})" : string.Empty)} for {why}; {pool.Count} piece(s) searched, {pruned} pruned at {PerMask} a ClothingPriority");
+        var searched = string.Create(c, $"{sets.Count} full set(s){(covers.Count >= MaxSets ? $" (the search stopped at {MaxSets})" : string.Empty)} for {why}; {pool.Count} piece(s) searched ({pool.Count(p => p.Filler)} filler(s), {pool.Count(p => placeholders.ContainsKey(p.Guid))} dark piece(s) as fillers, {greatLines} lit great cantrip line(s) among the rest), {pruned} pruned at {PerMask} a ClothingPriority");
         var runnerUp = judged.Count > 1 ? "; runner-up " + Scored(judged[1]) : "; no runner-up";
         var lead = string.Create(c, $"{searched}; chosen {Scored(judged[0])}{runnerUp}");
         var fresh = pieces.Count(p => p.Place != ArmourPlace.Worn);
+        var darkPieces = pieces.Where(p => reachable.ContainsKey(p.Guid)).ToList();
+        var loreWanted = LoreOf(pieces);
+        if (fresh > 0 && darkPieces.Count > 0 && atLore.Better && (!verdict.Better || LinesNow(pieces) < MajorsForFillers))
+        {
+            // it beats what she wears only once its dark pieces light: the spend buys the lore, and the set is worn at the trip after
+            return new ArmourSetPlan(ArmourSetKind.Lore, pieces, atLore.Displaced, atLore.Gain, string.Create(c,
+                $"{lead}: it beats what she wears once Arcane Lore {loreWanted} lights its {darkPieces.Count} dark piece(s) ({string.Join(", ", darkPieces)}), within the {loreCeiling} she can reach; {LinesNow(pieces)} great cantrip line(s) lit now, {Lines(pieces)} then: the spend buys the lore first: {atLore.Why}"))
+                with { Dark = darkPieces, LoreWanted = loreWanted, LoreGain = atLore.Gain };
+        }
+
         if (!verdict.Better || fresh == 0)
         {
             return new ArmourSetPlan(ArmourSetKind.Keep, pieces, [], verdict.Gain, lead + ": what she wears stays: " + verdict.Why);
         }
 
-        var darkPieces = pieces.Where(p => reachable.ContainsKey(p.Guid)).ToList();
-        var loreWanted = LoreOf(pieces);
-        var darkWhy = darkPieces.Count == 0 ? string.Empty : string.Create(c, $" (judged as if lit: {darkPieces.Count} piece(s) wait on Arcane Lore {loreWanted}, within the {loreCeiling} she can reach: {string.Join(", ", darkPieces)})");
+        var asFillers = pieces.Where(p => placeholders.ContainsKey(p.Guid)).ToList();
+
+        // what lighting the dark pieces in reach would add: the set judged with her lore at their highest ItemDifficulty, less the set as it is
+        var loreGain = loreWanted > 0
+            ? WearScore.JudgeSet([.. pieces.Select(p => p.Piece)], worn, context with { Skills = SelfEquipJudge.WithLore(context.Skills, context.Skills.Current(MageTemplate.ArcaneLore) ?? 0, loreWanted) }, terms).Gain - verdict.Gain
+            : 0;
+        var darkWhy = (asFillers.Count == 0 ? string.Empty : string.Create(c, $" ({asFillers.Count} dark piece(s) worn as fillers, their cantrips counted for nothing: {string.Join(", ", asFillers)})"))
+            + (darkPieces.Count == 0 ? string.Empty : string.Create(c, $" ({darkPieces.Count} piece(s) light at Arcane Lore {loreWanted}, within the {loreCeiling} she can reach, for {loreGain:0.###}% of the hour more)"));
         var away = pieces.Count(p => p.Place is ArmourPlace.Koji or ArmourPlace.Villa);
         return (away == 0
             ? new ArmourSetPlan(ArmourSetKind.Wear, pieces, verdict.Displaced, verdict.Gain, lead + ": it beats what she wears" + darkWhy + ", every piece on her or in her packs: " + verdict.Why)
             : new ArmourSetPlan(ArmourSetKind.Fetch, pieces, verdict.Displaced, verdict.Gain, string.Create(c, $"{lead}: it beats what she wears{darkWhy}; {away} piece(s) to fetch ({pieces.Count(p => p.Place == ArmourPlace.Koji)} from the bot, {pieces.Count(p => p.Place == ArmourPlace.Villa)} from the villa): {verdict.Why}")))
-            with { Dark = darkPieces, LoreWanted = loreWanted };
+            with { Dark = darkPieces, LoreWanted = loreWanted, LoreGain = loreGain };
+    }
+
+    /// <summary>
+    /// The great cantrip lines, each counted once (<see cref="WearScore.GreatLines"/>), that a set's cantrip armour over the robe's parts must light for her now before plain, Minor or dark pieces may fill its other parts out
+    /// of the robe: more than two (docs/autopilot-rules.md, "Armour: out of the robe at three lit great lines").
+    /// </summary>
+    public const int MajorsForFillers = 3;
+
+    /// <summary>
+    /// The fillers the sale keeps for a set out of the robe: when the cantrip armour of <paramref name="owned"/> lights at least <see cref="MajorsForFillers"/> great cantrip lines, the best filler by
+    /// <paramref name="worth"/> (then the lowest guid) of each ClothingPriority over a part that cantrip armour leaves open; none otherwise.
+    /// </summary>
+    /// <param name="owned">What she owns, fillers marked.</param>
+    /// <param name="spellName">A spell's name by id.</param>
+    /// <param name="judge">The judge of her cantrips (the lines counted are the ones it keeps).</param>
+    /// <param name="worth">A filler's worth worn alone (<see cref="WearScore.Worth"/>).</param>
+    public static List<(OwnedArmour Piece, string Why)> FillersFrom(IReadOnlyList<OwnedArmour> owned, Func<uint, string?> spellName, CantripJudge? judge, Func<OwnedArmour, double> worth)
+    {
+        ArgumentNullException.ThrowIfNull(owned);
+        ArgumentNullException.ThrowIfNull(spellName);
+        ArgumentNullException.ThrowIfNull(worth);
+        var great = owned.Where(p => !p.Filler).ToList();
+        var lines = WearScore.GreatLines(great.Select(p => p.Piece.Appraisal), spellName, judge);
+        if (lines.Count < MajorsForFillers)
+        {
+            return [];
+        }
+
+        var open = GearCoverage.Body & ~great.Aggregate(0u, (m, p) => m | p.Piece.Coverage);
+        return owned.Where(p => p.Filler && (p.Piece.Coverage & open) != 0)
+            .GroupBy(p => p.Piece.Coverage)
+            .OrderBy(g => g.Key)
+            .Select(g => g.Select(p => (Piece: p, Worth: worth(p))).OrderByDescending(x => x.Worth).ThenBy(x => x.Piece.Guid).First())
+            .Select(x => (x.Piece, string.Create(CultureInfo.InvariantCulture, $"saved to fill a set out of the robe: her cantrip armour lights {lines.Count} great cantrip lines ({string.Join(", ", lines.Order(StringComparer.Ordinal))}) and leaves {GearFloor.PartNames(open)} open; the best of its ClothingPriority 0x{x.Piece.Piece.Coverage:X} she owns, worth {x.Worth:0.###}% of the hour worn alone")))
+            .ToList();
+    }
+
+    /// <summary>A piece she owns as the wear pick reads one worn (at its valid locations).</summary>
+    /// <param name="p">The piece.</param>
+    public static WornPiece AsWorn(OwnedArmour p)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        return new WornPiece(p.Guid, p.Piece.Name, p.Piece.ItemType, p.Piece.ValidLocations, p.Piece.Coverage, p.Piece.Appraisal);
     }
 
     /// <summary>True for a worn piece that is cantrip armour (its appraisal read).</summary>
@@ -427,7 +614,11 @@ public static class ArmourSetRule
     /// The pool kept for the search, and the pieces the sale saves for a set (<see cref="ArmourStore.Saves"/>): per ClothingPriority, every worn piece and every piece with a great cantrip, then the best others up to <see cref="PerMask"/> by great cantrips, cantrips, armour level and guid; ordered by
     /// ClothingPriority and that rank, so the search is the same for the same pieces.
     /// </summary>
-    public static List<OwnedArmour> Prune(IEnumerable<OwnedArmour> pieces, Func<uint, string?> spellName, out int pruned)
+    /// <param name="pieces">The pieces.</param>
+    /// <param name="spellName">A spell's name by id.</param>
+    /// <param name="pruned">How many were left out.</param>
+    /// <param name="dark">True for a piece she cannot light now, or null: it ranks below the lit pieces of its ClothingPriority and takes none of their places.</param>
+    public static List<OwnedArmour> Prune(IEnumerable<OwnedArmour> pieces, Func<uint, string?> spellName, out int pruned, Func<OwnedArmour, bool>? dark = null)
     {
         ArgumentNullException.ThrowIfNull(pieces);
         ArgumentNullException.ThrowIfNull(spellName);
@@ -437,6 +628,7 @@ public static class ArmourSetRule
         {
             var ranked = group
                 .OrderByDescending(p => p.Place == ArmourPlace.Worn)
+                .ThenBy(p => dark?.Invoke(p) == true)
                 .ThenByDescending(p => Cantrips(p, spellName, great: true))
                 .ThenByDescending(p => Cantrips(p, spellName, great: false))
                 .ThenByDescending(p => ArmourBase.Level(p.Piece.Appraisal!))
@@ -448,7 +640,7 @@ public static class ArmourSetRule
                 if (p.Place == ArmourPlace.Worn || Cantrips(p, spellName, great: true) > 0 || n < PerMask)
                 {
                     kept.Add(p);
-                    n++;
+                    n += dark?.Invoke(p) == true ? 0 : 1;
                 }
             }
         }

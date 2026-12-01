@@ -56,8 +56,8 @@ public sealed class LifeThroughRuleTests(DatSetFixture fixture) : IClassFixture<
         Assert.Equal((110, 94), (crimsonback.MaxHealth, crimsonback.MagicDefence)); // weenie 1627: health 110; Magic Defense 94 as ACE computes it (the skill row's 88 plus (Focus 20 + Self 20) / 7)
 
         Assert.Equal((16, 33, 24.5), (HarmFour.MinHarm, HarmFour.MaxHarm, HarmFour.MeanHarm)); // a whole number from boost to boost + boost_Variance, both ends in; the Crimsonback's ResistHealthDrain is 1
-        Assert.Equal(0.9945, DrainPicker.PassChance(267, 94), 4); // the resist roll, the 0.03 factor
-        Assert.Equal(0.9954, DrainPicker.PassChance(267, 88), 4); // against the bare skill row
+        Assert.Equal(0.9945, ResistRoll.LandChance(267, 94), 4); // the resist roll, the 0.03 factor
+        Assert.Equal(0.9954, ResistRoll.LandChance(267, 88), 4); // against the bare skill row
         Assert.Equal(0.9984, GearCasts.Chance(267, 175), 4); // the cast itself, the 0.07 factor, at the SpellTable's power 175
         var land = LifeThroughRule.LandChance(267, 175, 94);
         Assert.Equal(0.9929, land, 4);

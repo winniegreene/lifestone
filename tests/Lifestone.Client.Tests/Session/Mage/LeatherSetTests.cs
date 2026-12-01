@@ -141,6 +141,27 @@ public sealed class LeatherSetTests
     }
 
     [Fact]
+    public void The_swap_keeps_one_carried_copy_of_each_piece_and_none_for_a_part_she_wears()
+    {
+        // Live 2026-11-30T03:01Z at level 74, robe still worn: 11 Studded Leather Boots and 9 Studded Leather Gauntlets carried, all kept, 142% load.
+        (uint Guid, uint Wcid)[] carried = [(0x8000A1AB, StuddedBoots), (0x8000A100, StuddedBoots), (0x8000A200, StuddedBoots), (0x80000010, Girth), (0x80000020, Girth), (0x80000030, Wand)];
+        uint[] worn = [Robe, LeatherGauntlets, Wand];
+
+        Assert.True(LeatherSwap.KeepsCopy(Set, 0x8000A100, StuddedBoots, worn, carried)); // the lowest guid of the boots
+        Assert.False(LeatherSwap.KeepsCopy(Set, 0x8000A1AB, StuddedBoots, worn, carried));
+        Assert.False(LeatherSwap.KeepsCopy(Set, 0x8000A200, StuddedBoots, worn, carried));
+        Assert.True(LeatherSwap.KeepsCopy(Set, 0x80000010, Girth, worn, carried));
+        Assert.False(LeatherSwap.KeepsCopy(Set, 0x80000020, Girth, worn, carried));
+        Assert.False(LeatherSwap.KeepsCopy(Set, 0x80000030, Wand, worn, carried)); // no piece of the set
+
+        // She wears Leather Gauntlets, which fill the hands: no carried gauntlets are kept for the swap.
+        Assert.False(LeatherSwap.KeepsCopy(Set, 0x80000040, StuddedGauntlets, worn, [(0x80000040, StuddedGauntlets)]));
+
+        // Out of the robe the swap is not hers: nothing is kept for it.
+        Assert.False(LeatherSwap.KeepsCopy(Set, 0x8000A100, StuddedBoots, [LeatherGauntlets, Wand], carried));
+    }
+
+    [Fact]
     public void A_part_another_worn_piece_covers_whole_needs_no_piece_of_the_set()
     {
         // Live 2026-11-12 02:10 UTC: a looted pair of Long Leather Gauntlets worn (no weenie class of the set), the Leather Gauntlets in the pack.

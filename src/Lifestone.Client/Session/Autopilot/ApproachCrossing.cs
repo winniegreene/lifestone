@@ -196,7 +196,7 @@ public static class ApproachCrossing
         var rungRate = ApproachCost.RungRate(rung, ground, out var rungWhy);
         var (casterDamage, casterWhy) = CasterDamage(state, element);
         why = string.Empty;
-        var input = new CrossingInput(war, manaConversion, manaMax, regen, reserve, speed, bolt, BuffOptions.OneBuffCycleSeconds, previousRate, rungRate, $"the previous rung: {previousWhy}; the rung: {rungWhy}") { CasterDamage = casterDamage };
+        var input = new CrossingInput(war, manaConversion, manaMax, regen, reserve, speed, bolt, BuffOptions.OneBuffCycleSeconds, previousRate, rungRate, $"the previous rung: {previousWhy}; the rung: {rungWhy}") { CasterDamage = casterDamage, DamageRating = CasterWar.DamageRatingOf(state) };
         input = RunPastInput(state, input, ladder, spells, manaConversion, reader, now, paces);
         input = DanceInput(state, spells, input, ladder);
         var book = state.Self.Spellbook;

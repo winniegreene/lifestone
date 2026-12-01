@@ -354,7 +354,8 @@ public sealed class FightPicker
     /// <param name="power">Its dat power.</param>
     /// <param name="warSkill">The current War Magic skill.</param>
     /// <param name="distance">The target's distance in metres.</param>
-    public static bool FillBolt(ref FightSnapshot s, WarSpellPicker picker, uint id, string name, uint baseMana, uint power, uint warSkill, double distance)
+    /// <param name="damageRating">ACE's damage rating factor with the caster she holds (<see cref="CasterWar.DamageRating"/>).</param>
+    public static bool FillBolt(ref FightSnapshot s, WarSpellPicker picker, uint id, string name, uint baseMana, uint power, uint warSkill, double distance, double damageRating)
     {
         ArgumentNullException.ThrowIfNull(picker);
         (s.BoltName, s.BoltBaseMana, s.BoltPower) = (name, baseMana, power);
@@ -366,7 +367,7 @@ public sealed class FightPicker
         }
 
         var option = new WarOption(name, name, row, power, baseMana, false, 0, WarSpellData.EffectSeconds(row.Kind));
-        s.BoltMeanDamage = picker.MeanHit(option, warSkill);
+        s.BoltMeanDamage = picker.MeanHit(option, warSkill, damageRating);
         s.BoltCastSeconds = option.EffectSeconds + picker.Settings.CastOverheadSeconds + (row.SpeedMetresPerSecond > 0 ? distance / row.SpeedMetresPerSecond : 0);
         s.BoltLevel = row.Level;
         return true;

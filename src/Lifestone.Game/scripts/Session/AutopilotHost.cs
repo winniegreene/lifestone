@@ -328,6 +328,7 @@ public sealed partial class AutopilotHost : Node
             TickSteer(session, delta);
             _handOff?.Tick(delta, _logic);
             _logic.Tick(session, PortalSpaceSetup.Now());
+            TickRating(session); // --rating-in-play: after the dial; it reads her sheet at a new buff cycle and hands every sum to other threads
             TellStartPending(); // M7 slice S4 (the review): what this frame left of an unattended start (pressed, waiting for the kit, run, refused or given up)
             _orders?.Tick(); // the command registry: after the dial, it reads what the dial did this frame (a safe point, a taken order, an end)
             if (_drill is { Finished: false } drill)
@@ -841,12 +842,23 @@ public sealed partial class AutopilotHost : Node
         Log.Info(LogCategory, "autopilot: /stop and /auto in the chat, the dial's chat lines, the tools panel's Autopilot and Jobs buttons, the automation menu" + (menu is null ? " (no job source)" : string.Empty) + " and the inspector are wired to the dial; Num Lock answers with a hint (D145)");
     }
 
-    /// <summary>M5 7 D145: shows <paramref name="line"/> in the current game screen's chat as a local system line (never sent) and logs it; a screen with no chat logs that it was not shown.</summary>
-    internal static void ShowChat(RetailUiLayer? ui, string line)
+    /// <summary>
+    /// Shows <paramref name="line"/> in the current game screen's chat as a local system line (never sent) and logs it; a screen with no chat logs that it was not shown. An <paramref name="answer"/> to what the
+    /// person typed is shown under <c>--clean-hud</c> too (<see cref="GameChat.Answer"/>).
+    /// </summary>
+    internal static void ShowChat(RetailUiLayer? ui, string line, bool answer = false)
     {
         if (ui?.Screens?.Flow.CurrentScreen is GamePlayScreen { Chat: { } chat })
         {
-            chat.Local(line);
+            if (answer)
+            {
+                chat.Answer(line);
+            }
+            else
+            {
+                chat.Local(line);
+            }
+
             Log.Info(LogCategory, "autopilot chat shown: " + line);
         }
         else

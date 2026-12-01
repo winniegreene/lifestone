@@ -99,7 +99,15 @@ public static class AutomatedAccountRule
             return false;
         }
 
-        model |= bot;
+        // Dora's account holds her alone: her build scenario makes and re-makes her (docs/session.md section 219).
+        var dora = string.Equals(account, TestAccounts.Dora, StringComparison.Ordinal);
+        if (dora && ((create is not null && !own.Contains(create, StringComparer.OrdinalIgnoreCase)) || (enter is not null && !own.Contains(enter, StringComparer.OrdinalIgnoreCase))))
+        {
+            refusal = "an automated run on the live test character's account enters and creates only Dora (TestAccounts.Characters)";
+            return false;
+        }
+
+        model |= bot || dora;
 
         if (!tools && !model && create is not null)
         {

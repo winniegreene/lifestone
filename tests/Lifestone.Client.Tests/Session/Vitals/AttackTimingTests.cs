@@ -309,7 +309,7 @@ public sealed class AttackTimingTests(DatSetFixture fixture, ITestOutputHelper o
 
         // and the roll she makes with it: ACE's SkillCheck.GetSkillChance (0.03) against the Reaper's 362 and the Infected Assailer's 302
         Assert.Equal(1 / (1 + Math.Exp(-0.03 * (340 - 362.0))), KillRate.LandChance(war, 362), 6);
-        Assert.Equal(1 / (1 + Math.Exp(-0.03 * (273 - 302.0))), DrainPicker.PassChance(life, 302), 6);
+        Assert.Equal(1 / (1 + Math.Exp(-0.03 * (273 - 302.0))), ResistRoll.LandChance(life, 302), 6);
 
         // with no vitae the same skill reads 303 x 1.1 + 40 = 373: the vitae is in the read
         q.Enchantments = [plus, times];

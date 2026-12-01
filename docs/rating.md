@@ -1,0 +1,1525 @@
+# The rating
+
+The rating answers, in closed form and from what a player's install holds, what the fight simulator answers by playing
+fights: what her bolts do to a creature, what it does to her, and how a fight against a group ends. It lives in
+`src/Lifestone.Client/Session/Rating/`. It has no engine in it, and rating a kind or a group allocates nothing, so the
+game, the walk and the fight can ask it many times a second and the dungeon ranking can run it over every kind.
+
+It reads three things only: her sheet, the bestiary (`Session/Bestiary`, the one reader of a creature's facts) and the
+dats (the attack animations and the cast gestures). It never runs the simulator and reads no table made for it
+(m6-plan.md D146, ruling 7). The simulator stays the measure: section 8 holds the accuracy table.
+
+Every formula below names the ACE function it re-expresses. ACE's source is `vendor-eval/ACE/Source/ACE.Server` at
+95ef426d.
+
+## 1. Her sheet
+
+`HerSheet` is her numbers, built once and then only read.
+
+- **`HerSheetLive.FromState`** builds it from the live session state.
+- **`HerSheetFile.FromJson`** builds it from a `sheet.json`, the file `tools\fight-sim.ps1 sheet --sheet-file` writes
+  and `--her-sheet` fights on ([fight-sim.md](fight-sim.md), "Her sheet as a file"). So the rating and the simulator
+  can be asked about exactly the same her.
+- **`HerTables`** gives both the dats' SpellTable, the vulnerabilities' rows by level and the server's seconds for a cast.
+
+| What | From | ACE |
+|---|---|---|
+| War, Life and Creature magic and Mana Conversion, buffs in | `QualitiesSkills.Current`, each by its own formula; the sheet's `skills` | `CreatureSkill.Current` |
+| Mana Conversion as a cost reads it | the skill times the caster's modifier, rounded | `Creature_Magic.CalculateManaUsage` (Creature_Magic.cs:48), `GetWeaponManaConversionModifier` (WorldObject_Weapon.cs:235-263) |
+| The three defences | `DefenceRead.Of`; an untrained one of a sheet from her save's skill row, `SkillRules.Compose` and `Modifiers` | `CreatureSkill.Current`, `GetAugBonus_Current` |
+| Her Melee Defense's modifier | the caster's WeaponDefense plus the enchantments on it and her aura | `GetWeaponMeleeDefenseModifier` (WorldObject_Weapon.cs:86-108) |
+| Her bolts | every War Magic spell of one projectile in her book (`WarProjectileRows`: the bolts, the streaks, the arcs and the named spells of their shapes), each with its damage row, its level, its cast chance (`GearCasts.Chance`), its mean mana (`ManaConversionModel.ExpectedCost`) and its cast seconds | `Spell.MinDamage`, `MaxDamage` (SpellProperties.cs:262-270); `SpellFormula.Level` (SpellFormula.cs:177-190) |
+| Her vulnerabilities | every level of each element in her book that she can cast (`DebuffRows.FromSpellTable`), less a level another outdoes in strength, cast chance and seconds together | |
+| Her cast seconds | `HerTables.ServerCastSeconds`: the windup gestures and the cast gesture at ACE's cast speed, then the motion table's link from that gesture back to Ready | `SpellFormula.GetCastTime` (SpellFormula.cs:319-338), `Player.FinishCast` (Player_Magic.cs:935-971) |
+| Her rest | `RestMana.Of`: her mana regeneration and her stamina dance (below) | |
+| Her upkeep | every enchantment she cast herself that still stands, on her and on the pieces she wears: its mean mana (`ManaConversionModel.ExpectedCost`) over its duration (below) | `EnchantmentManager` rows: `caster_Object_Id`, `duration` |
+| Her caster | `WarFactor` on each element: the elemental modifier, the cleaving, the mastery | `GetCasterElementalDamageModifier` (WorldObject_Weapon.cs:382-401), `GetWeaponResistanceModifier` (461-486), `heritageMod` (SpellProjectile.cs:735) |
+| Her armour, by damage type and body part | `ArmorReport.PartArmour` over every layer on the part, with `FightLines.BodyArmour` and the Impenetrability and bane on each piece | `Creature.GetArmorLayers` (Monster_Melee.cs:409), `BodyParts.GetCoverageMask` (BodyPart.cs:115-140), `SkillFormula.CalcArmorMod` |
+| Her resistance, by damage type | `FightLines.ResistanceMod` under her natural resistance | `Creature.GetResistanceMod` (Creature_Properties.cs:100-152), `Player.GetNaturalResistance` (Player_Combat.cs:935-960) |
+| Her vitals and regeneration | `VitalsPolicy.Regen` at the combat stance | Creature_Vitals.cs:102-236 |
+| Her heal | the highest Heal Self she casts at the fight's bar (`BuffOptions.DefaultCastChance`, as `VitalsMeans.Pick`): `MeasuredHeals.SelfSeed`, `HealPick.Sustained` | `HandleCastSpell_Boost` |
+| Her health drains | every Drain Health Other level of her book (`DrainPicker.Ids`, as `FightDrain.Fill` offers them), each with ACE's transfer row (`DrainPicker.Rows`), her cast chance and its cast seconds | `HandleCastSpell_Transfer` (WorldObject_Magic.cs:697-760) |
+| Her run speed | `CreaturePace.Her` | |
+| Her experience modifier | `HerSheetLive.XpModifier`: the strongest experience enchantment on her and her augmentations; the sheet's `xp_modifier` | `Player.GetXPAndLuminanceModifier` (Player_Xp.cs:497-509), `EnchantmentManager.GetXPBonus` (EnchantmentManager.cs:738-754) |
+
+Three of these rows are ACE's rules that the client's own reads leave out. The rating follows ACE:
+
+- **Underwear is armour.** ACE counts every layer over a part of her body. `ArmorReport.Read` leaves out a piece with
+  no outerwear part, so a shirt with Impenetrability on it was no armour to the client. On the level 81 fixture her
+  chest reads 0.0386 with the shirt and 0.0518 without; fight-sim's working says 0.0386.
+- **Natural resistance.** ACE takes the stronger of her protection and the resistance her base Strength and Endurance
+  give, then multiplies by a vulnerability. `FightLines.ResistanceMod` alone is 1 with no protection.
+- **The caster's modifiers** on her Mana Conversion and her Melee Defense (`DefenceRead.ModsTodo` names the second).
+
+**Her bolts' rows** are the world database's, in `WarProjectileRows` with their SELECT: the 422 spells that throw one projectile of a physical or elemental damage type, with the projectile weenie's speed. The dats say
+which of them are War Magic. A blast, a volley or a ring throws more than one and is not rated, as the simulator's kill does not cast them (`Strikes.BoltsOf`).
+
+**Her cast seconds.** The cast plan (`CastGesturePlanner`) ends a cast with a fixed second of recoil, ACE's older path. ACE ends it with the length of the link from the cast gesture to Ready, which differs by gesture:
+a bolt's is 1.00 s, a vulnerability VII's 0.57 s, Heal Self VII's 1.17 s. The rating reads the link.
+
+**Her rest** (`RestMana`). Between fights her mana comes back by her regeneration and by the stamina dance, played at its means from a full stamina bar by the client's own rules, with the levels the fight is offered: those she casts at `BuffOptions.DefaultCastChance` (section 8, "Dora at 30"):
+
+- Revitalize Self goes when the fight's refill would send it: the best level, once its top roll fits the stamina she is missing (`ManaOrder.RevitalizeLevelOf`). It restores its row's mean.
+- Else she presses the Stamina to Mana Self level that nets the most from the stamina she holds (`ManaOrder.BestNetLevel`, ACE's transfer in `BuffStatMods.Transfer`).
+- Each cast takes its server seconds, goes at its cast chance and costs its mean mana after her Mana Conversion, or a fizzle's 5.
+- Her stamina regenerates through every cast. With no Revitalize Self the presses are fed by that alone.
+
+The rate is the mana the casts net over their seconds once the stamina has settled. The pool is taken as having room for every give, as the simulator's dance takes it (`Economy.BestDance`). The level 82 sheet reads 35.9
+mana a second against the simulator's 38.0 (section 8): the simulator plays ACE's own rolls and keeps the best of nine stamina lines, where the rating plays the client's one rule at the means.
+
+**Her upkeep** (`HerSheet.UpkeepManaPerSecond`, `UpkeptSpell.Of`). Her own buffs run out and her fight casts each again as it comes due, so a session owes their mana every second. The sheet sums, over the
+enchantments she cast herself (the registry row's caster is her), a cast's mean mana after her Mana Conversion over the row's duration. A category's strongest layer counts once; another caster's
+enchantment (the buff bot's) and an item's own spell (no duration) are not hers to keep up. It is taken from her regeneration in a fight (`HerSheet.ManaNetRegen`, which may be under 0) and from her rest
+(`HerSheet.RestManaPerSecond`, never under 0). Dora at 30 with Mana Conversion untrained owes 1.43 mana a second against a regeneration of 0.34 and a rest of 2.75; Qwinnie at 87 owes 0.44 against 0.43 and
+36.2 (section 8, "The idle and the upkeep"). A cast that fizzles is not counted.
+
+What a sheet does not read is named in `HerSheet.Todos`:
+
+| TODO | What is missing |
+|---|---|
+| `rating-cast-seconds` | No dats at hand: the bolt's derived estimate (`KillRate.DerivedBoltSeconds`) stands in for the server's seconds. |
+| `rating-mana-drinks` | She holds no Stamina to Mana Self she can cast: her rest is her regeneration alone, and her mana drinks are not counted. |
+| `rating-loop-seconds` | The seconds her client's loop adds to a cast are 0 (live 0.2 s, fight-sim.md "How far to trust it"). The calibration fills it from her measured cast cycle when it is applied (section 10). |
+| `rating-drain-heals` | Her health drains are played only in the fight with her heals (section 4). The heals her mana pays, and a fight one hit can end, do not read them. |
+| `rating-natural-resist-split` | A protection weaker than her natural resistance under a vulnerability is read as their product. |
+| `rating-armour-unread` | A worn piece not appraised yet counts as no armour. |
+| `rating-sheet-no-save` | A sheet written before fight-sim kept the save: no armour, no caster, no untrained defence. |
+| `rating-server-xp-modifier` | A live sheet takes the server's `xp_modifier` as 1, its default (PropertyManager.cs:672): it is not on the wire. A saved sheet holds it. |
+| `rating-upkeep-items-live` | A live sheet's upkeep leaves out the banes and Impenetrability on her worn pieces: an appraisal names no caster and no duration. A saved sheet holds them. |
+| `rating-damage-rating`, `rating-caster-crit` | Her damage rating and her caster's own critical frequency are not read (0 and ACE's default 5 %). |
+
+## 2. Her bolt on it
+
+`KindRating.Of(her, kind)` rates every bolt she holds on a kind and chooses her line as the simulator's kill chooses her spell (`tools/fight-sim` Rank.cs, `Ranking.Bolts`):
+
+- of her spells, the two that do the most damage a second on the kind, with no opener;
+- of those two, the one that kills in the fewest seconds.
+
+The rating adds the opener, which the simulator's kill does not cast: each of the two is also rated behind every vulnerability of its element she holds, and the fastest of all stands (the less mana on a tie).
+`KindRating.AllLines` gives every line, the opened ones of every bolt too.
+
+The two-spell screen keeps a streak from being her line on a kind a bolt kills in two or three casts. A streak does less damage a second than a bolt but wastes less of its last hit: on the Tusker Guard the level 82
+sheet's Sizzling Fury kills in 4.6 s for 53.2 mana, Ilservian's Flame in 5.3 s for 13.9 (`fight-sim matchup 1629 --her-sheet` on the run of section 8 agrees: 4.6 s, 53.2 mana). Chosen by the seconds alone, her lines
+cost a median 2.9 times the simulator's mana a kill for 15.0 % fewer seconds (`rate-check`, 2026-11-30 18:03 UTC, `check-20261130T180331Z.md`), and the packs the rating refused that the simulator wins went from 1,240 to 5,080. A
+streak's flight is not read, and the live fight casts one only to finish (`WarPickSettings.StreakFinisherFraction`).
+
+**The hit** (`KindRating.Hit`; ACE `SpellProjectile.CalculateDamage`, SpellProjectile.cs:378-560):
+
+- the roll is a whole number drawn evenly from MinDamage to MaxDamage, both ends in (`ThreadSafeRandom.Next(int,
+  int)`): mean `(min + max) / 2`, variance `((max - min + 1)² - 1) / 12`;
+- the skill bonus `MinDamage x (War Magic - Power) / 1000`, when her skill is over the spell's power;
+- the critical, at ACE's 5 % (`GetWeaponMagicCritFrequency`), adds half of MaxDamage;
+- the sum is multiplied by the caster's elemental modifier, the target's resistance and her damage rating
+  (`DamageTarget`, SpellProjectile.cs:729-761).
+
+**The target's resistance** (`Creature.GetResistanceMod`): its own resistance to the element (the bestiary's) times
+the stronger of her vulnerability and her caster's cleaving, never their product.
+
+**The chances.** A cast is made at `GearCasts.Chance` (ACE's 0.07 curve on the spell's power). It lands at
+`ResistRoll.LandChance` (ACE's 0.03 curve on her War Magic against the kind's Magic Defense).
+
+**The casts a kill** (`KindRating.HitsToKill`): the mean number of hits is the sum over n of the chance that n hits
+have not yet taken the health. One hit's chance is exact (the roll's own spread, `OneHitUnder`); from two hits on the
+sum of the hits is taken as normal. The casts are the hits over the chance a cast is made and lands. What the kind
+regenerates while she casts (its heartbeat's rate) is health she must take too.
+
+**The seconds and the mana a kill:** the casts times the server's cast seconds plus the client's loop seconds, and
+times the mean mana. A line with the vulnerability adds the opener: that cast's seconds and mana, over the chance it
+is made and lands on her Life Magic.
+
+**The experience:** the bestiary's experience of the kill times her modifier, a kill and a second of killing.
+
+**One copy of each formula.** The fight asks the rating for these, so a rule applies once:
+
+| The fight's number | What it calls |
+|---|---|
+| `BoltElement.MeanHit`, `WarSpellPicker.MeanHit`, the vitals policy's bolt in hand | `KindRating.Hit`, on the spell's row (`BoltElement.LineOf`). The critical is in every one. |
+| her damage rating in the fight | `CasterWar.DamageRating`: the mastery bonus (`GearScore.MasteryBonus`) only with a caster she has mastered read in her hands, as `HerSheet.DamageRating`. No caster, one not appraised yet or one tough to master is 1. |
+| a line's hit on a kind (`BoltPick.Expected`) | the same mean on the kind's resistance and `CasterWar.Whole`, ACE's whole factor of the caster on the element. |
+| `ApproachCost.BoltKill` (the crossing's cost, a hunt's stock) | `KindRating.Hit`, `KindRating.OneHitUnder` and `KindRating.HitsToKill` over the chance a cast lands. The kind's regeneration is not counted there. |
+| a skill check (`Bestiary.SkillChance`, `RouteLockpick.Chance`, `ResistRoll.LandChance`) | `ManaConversionModel.SkillChance`, ACE's `SkillCheck.GetSkillChance` (SkillCheck.cs:7-17) with its single-precision factor. |
+
+`EngineRatchetTests`' `KillModels` concern counts the lines that still work a mean hit or a skill curve out by hand (docs/automation-engine.md section 4).
+
+Still apart from the rating:
+
+| Formula | Difference |
+|---|---|
+| `WarSpellPicker`'s hit in the fight | No resistance of its target and no element or cleaving of her caster (`WarPickSettings.ResistMod` stays 1): Ilservian's Flame through Qwinnie's wand is 167.2 to the picker and 394.6 to ACE on an Armored Tusker. The line's own pick (`BoltElement.Lines`) reads both. |
+| `VitalsPolicy.BoltsToKill` | The renewal form: health over the mean plus the mean overshoot. It is the limit of the sum for many hits and overstates a kill of one to three bolts (2.17 against the simulator's 2.05 for the fixture's two-bolt kill; the sum gives 2.08). The rating uses it past 64 hits a kill, and the fight's own plan still uses it. |
+| the fight's mana costs | Her Mana Conversion without the caster's modifier (her 274 is 283 with the level 81 fixture's wand). |
+
+**What the fold moved** (2026-11-30; the sheets `dora-after-barracks-40-b.sheet.json` and Qwinnie's of the dungeon-fit run `8541812c42f7`; the simulator beside is `toolsight-sim.ps1 matchup <kind> --her-sheet <the sheet>`, whose hit that lands is its plain mean and its critical mean at its critical share):
+
+| Her, the kind, her line | The line's hit | The picker's mean | `BoltKill` casts | The simulator |
+|---|---|---|---|---|
+| Dora (War Magic 287, a caster she has mastered), Tusker Guard 1629, Force Bolt VI | 129.1 to 140.0 | 140.0, as before | 4.63 to 4.61 | 140.1 a hit, 4.58 casts |
+| Dora, Nubilous Golem 23082, Lightning Bolt VI | 129.1 to 140.0 | 140.0, as before | 2.80 to 2.78 | 140.0 a hit, 2.80 casts |
+| Qwinnie (War Magic 391, a wand tough to master), Nubilous Golem 23082, Alset's Coil | 154.7 to 167.2 | 175.5 to 167.2 | 2.16 to 2.08 | 166.8 a hit, 2.05 casts |
+| Qwinnie, Armored Tusker 11540, Ilservian's Flame | 365.2 to 394.6 | 175.5 to 167.2 | 1.66 to 1.80 | 394.1 a hit, 1.81 casts |
+
+- **The line's hit** gained the critical, and the mastery bonus where she has it. Both are the same for every line of one level, and the order of her seven lines is the same before and after on all four rows and on the Tusker Guard at Qwinnie's sheet.
+- **The picker's mean** moved only where her caster earns no mastery bonus: the typed 1.05 is now 1 for a wand that is tough to master, for no caster in her hands and for one not appraised yet.
+- **Which shape the fight casts** (`WarSpellPicker.Choose`: bolt, streak, volley, blast or ring) is unchanged with a caster she has mastered. With Qwinnie's wand it changed in 29 of 630 situations swept at a level VII bolt (one to five targets of health 60 to 800 at 2, 5 and 15 m, the first at 5 % to 100 %), 12 at VI and 15 at V. Examples: one target of health 400 at 75 %, Infernae to Ilservian's Flame; three of health 275 at 2 m, the first at 75 %, Cassius' Ring of Fire to Flame Bolt VI; one of health 435 at 14 %, Flame Streak VI to Flame Volley VI.
+- **A skill check** moved by 1.4e-8 at most over skills and difficulties 0 to 600 (0.7841471892 to 0.7841471827 at 287 against 244; the simulator's 78.4 %): the copies multiplied by 0.03 in double precision, ACE by a single-precision 0.03.
+
+Not read: the target's own protections and the enchantments already on it (`rating-target-enchantments`), a bolt's
+flight, and the rounding of each hit to a whole number.
+
+## 3. Its damage on her
+
+`Incoming.Of(her, kind, timing, paces)` rates one creature of a kind on her.
+
+**The rates** are `AttackTiming`'s (`CreatureAttackTimes`, derived from the dats' motion and combat tables): its
+attacks a second, the share that are strikes and the share each spell takes.
+
+**Its arms.** `creature-arms.json` holds every outcome of what a creature holds once ACE has built it, each with its
+chance ([fight-sim.md](fight-sim.md), "The bestiary"): 2,050 creature weenies hold a weapon, ammunition or a shield in
+some outcome. `Incoming.Of` rates a kind over its outcomes, each at its chance, and the kind's numbers are their mean by
+chance:
+
+- with a launcher or a thrown weapon in its hands ACE attacks with it alone (`Monster_Combat.GetNextAttackType`): the
+  ammunition's damage times the launcher's DamageMod on Coordination, or the thrown weapon's own on Strength, rolled on
+  her Missile Defense;
+- with a melee weapon, the weapon's damage for every swing (`Creature.GetBaseDamage`, Monster_Melee.cs:385-404);
+- with nothing, the body part that hits hardest;
+- each outcome has its own damage type, attack skill (`Creature.GetCurrentWeaponSkill`) and attack times
+  (`CreatureAttackTimes.ArmedOf`, the outcome's stance in the dats' motion and combat tables).
+
+A retired weapon skill a creature still states (Sword, Unarmed Combat and eight more) has ACE's own formula
+(`SkillTable.AddRetiredSkills`, ACE.DatLoader): the dats hold none.
+
+**The spells of its items.** ACE casts an item's spells on the creature that wields it: a piece of clothing's as the
+creature puts it on (`Creature.TryWieldObjectWithBroadcasting`, Creature_Equipment.cs:339-348), a weapon's, its
+ammunition's and a shield's a tenth of a second after (`TryWieldObject`, 282-296), on a creature that may be attacked
+(`TryActivateItemSpells`, 301-309). `creature-arms.json` holds them (`worn`, `worn_spells`; [fight-sim.md](fight-sim.md),
+"The bestiary"): 781 creature weenies, each outcome of its arms with the spells that stand on it and how many of its
+pieces hold the Magic Defense imbue. The generator puts the clothing on as ACE does (`SelectWieldedClothing`,
+`SelectWieldedArmor`, Monster_Inventory.cs:36-139), counts a spell ACE turns to the wielder (a creature or life
+enchantment, or an item enchantment of a category `Spell.HasItemCategory` names: `Creature.CreateItemSpell`,
+Creature_Magic.cs:98-128), and keeps the one of more power of a category.
+
+- **On her bolts:** the kind's health, Magic Defense and resistances are the mean over its spawns
+  (`CreatureTable`, `CreatureResists.Of`). An attribute's rise is in the vital's and the skill's formula; ACE adds one
+  to Magic Defense for each wielded piece that wards (`Creature.GetEffectiveMagicDefense`, Creature_Magic.cs:172-183).
+  The six Acolytes read 250 health, the Master of Wind 215 Magic Defense, as ACE builds them.
+- **On its attack,** spawn by spawn (`CreatureArms.Armed`, `AttackTimings`): its attributes; its attack skill with a
+  melee weapon's WeaponOffense and the aura on its wielder (`Creature.GetEffectiveAttackSkill`, Creature_Combat.cs:464-475);
+  the weapon's damage with the wielder's aura (`BaseDamageMod`, 42-62), for a weapon that takes enchantments; its swing
+  at the weapon speed the aura leaves (`GetWeaponSpeed`, WorldObject_Weapon.cs:270-280); its magic skills.
+- 687 creature weenies get a damage aura and 717 a speed aura from a weapon in some outcome
+  (`creature-arms.json`, `worn`, 2026-11-30).
+- **A finding:** the simulator's own creature has none of the weapons' and shields' spells
+  offline nothing runs the queue ACE puts them on. `World.WieldedSpells` casts them, on by default since the owner's
+  word of 2026-11-30, so the simulator's creature is the server's. A `kills.json` and `packs.json` stored before then
+  are of creatures without them, and are made again once.
+- Not read: a spell ACE casts on the item itself (a bane, an Impenetrability, a Blood Drinker that is no aura), and a
+  wielder's aura on its elemental damage and its mana conversion.
+
+**Its strikes** (ACE `DamageEvent.DoCalculateDamage`):
+
+- a strike lands at `AttackTiming.StrikesLand` on her Melee Defense times her weapon's modifier, rounded to a whole
+  number as ACE rounds it (`DamageEvent.GetEvadeChance`, DamageEvent.cs:386-397; `Creature.GetEffectiveDefenseSkill`,
+  Creature_Combat.cs:495); a missile, thrown or shot, on her Missile Defense;
+- its size is the outcome's hitter (`FightLines.MaxHit`, `CriticalHit`): drawn evenly from `DVal x (1 - DVar)` to
+  `DVal`, times the attribute modifier; a critical, at the hitter's chance, is the maximum times its critical factor;
+- the creature's own ratings (`creature-arms.json`, `ratings`): every hit and spell times (100 + DamageRating) / 100,
+  a critical's rating with its CritDamageRating added, and a hundredth of its CritRating on its chance of a critical
+  (DamageEvent.cs:231-280, SpellProjectile.cs:738-748, WorldObject_Weapon.cs:307-308);
+- on each part of her body (`ArmorReport.HitShares`) it meets her armour on that part and her resistance, for the one
+  of its damage types that leaves most of it;
+- ACE rounds the hit to a whole number as it takes it from her health (`Player.TakeDamage`, Player_Combat.cs:422).
+  `Incoming.RoundedMean` is the mean after that rounding: a strike of 0.47 to 1.9 means 1.26, not 1.19.
+
+**What the weapon adds** (`creature-arms.json`, `weapons`; the weapon ACE reads is the melee weapon, the launcher or
+the thrown weapon: DamageEvent.cs:178):
+
+- an armour rending leaves `1 - (skill - 160) / 400` of her armour level, a missile's `1 - (skill - 144) / 360`
+  (`GetArmorRendingMod`, the skill to 400 and 360); an IgnoreArmor on the weapon or the creature leaves
+  `1 - (0.1 + 0.05 x the level of its spells)` (`GetArmorCleavingMod`); the lesser stands. IgnoreAllArmor leaves none;
+- its ResistanceModifier against its ResistanceModifierType, or the rending of its element at `skill / 160` from 1 to
+  2.5, multiplies her resistance (`GetWeaponResistanceModifier`);
+- its own IgnoreMagicResist and IgnoreMagicArmor, read beside its wielder's. The Lugians' weapons and rocks state both.
+- Not read: a critical-strike or crippling-blow imbue (1 weapon of the 869), and the spells of a weapon's own book,
+  which ACE casts on it as it is wielded.
+
+**Its spells:** each spell's share of its attacks, through ACE's resist roll on her Magic Defense and her resistance.
+
+- **One projectile of a cast strikes her** (`Incoming.OneProjectile`). ACE aims the first projectile at her and lays the
+  others out beside it (`WorldObject.CalculateProjectileOrigins`, WorldObject_Magic.cs:1569-1672): with a spread angle
+  each flies turned away by its own step of the angle (1796-1801); with none they fly side by side, the spell's padding
+  apart, which is 0.5 m or more in every such spell of a creature's book and wider than her body's 0.48 m. The
+  simulator counts one too. `AttackTiming`'s own mean still counts every projectile, for the live fight's lines.
+  `TODO(rating-volley-rows)`: 24 spells stack rows behind one another, counted as one.
+- Its size is the spell's range through her resistance; ACE's 5 % critical adds half the top.
+- A void spell is resisted against the creature's Void Magic (skill 43, `Creature_Skills.GetCreatureSkill`): it was
+  read as landing every time.
+
+**An attack that passes her magic** (IgnoreMagicResist and IgnoreMagicArmor, of the creature or of its weapon):
+
+- IgnoreMagicResist: no resistance of hers answers, protection or natural (`Creature.GetResistanceMod`,
+  Creature_Properties.cs:100-107), and her body armour is taken off (Monster_Melee.cs:428-439).
+- IgnoreMagicArmor: the Impenetrability and the banes on her pieces are taken off (Monster_Melee.cs:501-516).
+- Her sheet holds her armour level in four tables of damage type by body part (`HerSheet.ArmourLevels`): as she
+  stands, with no armour magic, with no body armour, with neither. Both readers fill them from her pieces' own level
+  and protection (`HerSheetFile`, `HerSheetLive`). A sheet with no levels read rates such a kind against no armour
+  (`TODO(rating-ignore-magic-armour)`).
+- Minion Leader (12681): 9.85 a second against no armour, 1.98 now, ACE 1.95. Tiatus Raider (8137): 0.79 a second
+  with her magic counted against its Lugian weapons, 10.29 now, ACE 11.38 (`fight-sim matchup 8137 --explain`,
+  2026-11-30).
+
+**A hit of no damage type** (ACE's DamageType.Undef): a weapon that states no DamageType, or a body part of d_Type 0.
+None of her pieces answers it: a piece's armour is its level times its protection against the type, and ACE reads 0
+for a type it does not name (`Creature.GetResistance`, Monster_Melee.cs:535-560). Her body armour alone stands, and no
+protection (`HerSheet.UntypedArmour`). `creature-arms.json` lists the 13 creature weenies with such a part
+(`untyped_parts`); ACE picks the part by the swing, and the rating reads the untyped part when it leaves more of its
+hit than the hardest typed one. Obsidian Chittick (22507), which throws a weapon of no type: 4.46 a second, ACE 4.72.
+
+**A damage type outside the seven** (nether): no protection answers it, and the weakest of her seven armours stands in
+(`TODO(rating-untyped-damage)`).
+
+**Its debuffs on her** (`Incoming.Laid`; the spell's facts are `creature-arms.json`'s `spell_facts`):
+
+- Read: a vulnerability to one of the seven damage types (her resistance times its value, unless the weapon's own cut
+  is larger), an imperil (its value off her body armour), and a debuff of the defence its strikes are rolled against
+  or of her Magic Defense.
+- Each stands for the share of the fight it has landed by: `1 - (1 - exp(-n r T)) / (n r T)`, where `r` is its casts
+  that land a second (its share of the attacks over the attack's seconds, times ACE's resist roll on her Magic
+  Defense), `n` how many of the kind cast and `T` the fight's seconds. `RatedSpotHer.ForFight` rates a pack's
+  debuffing kinds again over that pack's seconds.
+- Asked with no fight, a debuff stands from the first second at the chance one cast lands: the safe side.
+- Broodling (33515): 9.64 a second and a fight "won with heals"; the simulator loses 41.5 % of fights with one on her,
+  and plays 24.43 a second with its three debuffs on her. The rating now loses that fight.
+- Not read: a debuff of her attributes, her regeneration or her own magic; a debuff one kind lays on her on the hits
+  of the pack's other kinds.
+
+**Its life spells on her health:**
+
+- a harm takes a whole number from its Boost to its Boost plus BoostVariance (`HandleCastSpell_Boost`,
+  WorldObject_Magic.cs:485-491);
+- a health drain takes its Proportion of her health as it stands, to its TransferCap (`HandleCastSpell_Transfer`,
+  719-727): her full health is read, the most it takes;
+- both pass her health-drain resistance, which is her natural resistance for a player with no rating
+  (`Creature.GetResistanceMod`, Creature_Properties.cs:207-208). Harm Other IV on Qwinnie: 11 to 24 in the rating and
+  in ACE (`fight-sim matchup 27137`).
+- **A transfer is read by ACE's flags** (`HandleCastSpell_Transfer`, WorldObject_Magic.cs:697-747; `spell_facts`,
+  `transfer_flags`): the source is the target unless the flags name the caster, and a drain is a transfer from the
+  target to the caster. Her drain resistance answers a drain alone. A Health to Mana Other moves half her health into
+  her own mana: nothing answers it, and the dats do not mark it resistable, so it always lands
+  (`WorldObject.TryResistSpell`, 119-124; `spell_facts`, `resistable`). ACE takes no more than fills what the
+  destination lacks; her whole mana is read as lacking, the most a cast takes. A spell it casts on itself is no hit on
+  her.
+- Small Shadow Child (8423): 0.005 a second before, 0.527 now; ACE plays 0.46 with 136 from each Health to Mana
+  Other I (`fight-sim matchup 8423 --explain`, 2026-11-30). Eight of them are a fight the rating now refuses.
+- **A life projectile** (Martyr's Hecatomb; 50 creature weenies) carries its DrainPercentage of the caster's health
+  times its DamageRatio (WorldObject_Magic.cs:1822, SpellProjectile.cs:465-488), through her health-drain resistance;
+  the caster's full health is read, the most a cast carries, and ACE's critical adds half.
+- **A finding, not resolved:** ACE's own cast of a creature's health drain takes nothing from her offline
+  (`fight-sim matchup 38144`: Drain Health Other VI lands 0 %). The rating prices it by ACE's source.
+
+**Its own magic** (`TargetMagic.Of`, from the rates of `AttackTiming`). ACE casts a spell the dats mark SelfTargeted on
+the creature itself (`Creature.CastSpell`, Monster_Magic.cs:277-286), and nothing resists it there.
+
+- Its heals, and its transfers of its own stamina or mana to its health, are health a second she must take too, each
+  at its mean and as if it were never at full health (`KindRating.With`).
+- Her bolts meet its own protection, its raised Magic Defense and its Regeneration for the share of the kill they
+  stand: all of it when no fight is given, and over a fight's seconds the mean of 1 - exp(-r t), r its casts of them
+  a second (`TargetMagic.Standing`; `RatedSpotHer.ForFight`). The kill is the two kills, with and without, at those
+  shares.
+- **By the element of her bolt.** `r` counts the enchantments that bolt meets (`TargetMagic.BuffsPerSecondOn`): its
+  protection against the bolt's element, and its Regeneration, Magic Defense, Focus and Self, which every bolt meets.
+  Its protection against another element is nothing to that bolt. The Virindi Executor (9264) casts five protections
+  and Magic Resistance on itself, 2.2 casts a minute of them in all; her fire bolt meets two of the six
+  (`fight-sim matchup 9264`, 2026-12-01).
+- **The ranking's kill of one** is rated over that kill's own seconds (`RatedSpotHer.Kill`). It was rated with the
+  enchantments standing from the first second: 7.2 s for the Executor on Qwinnie's sheet at 87, where ACE's kill of a
+  fresh one is 3.5 s (`kills.json` of the run `00bf4bd23042`); it now reads 3.6 s.
+- Not read: its mana, which is rated as never running out (the safe side: its spells, its heals and its buffs at a
+  fight's opening rate; `TODO(m6-creature-mana)`); a buff of its own attack; what it gains from a drain of her.
+
+**The total** is the strikes that land a second at their mean, plus the spells.
+
+**The sizes.** Each side carries the mean, the mean square and the largest hit that lands. The **p95 hit** is the size
+95 hits in 100 that land stay at or under, strikes and spells together, from the mixture of every part's plain strike,
+every part's critical and every spell.
+
+**The spread of its hits is its cadence's** (`Incoming.Cadence`). ACE's monster swings on a cadence and each try lands
+or not by a chance: a strike by the evade roll, a spell by the resist roll.
+
+- **The cadence** is `AttackTiming`'s: an attack's animation, a delay drawn evenly from 0 to PowerupTime, then the next
+  monster tick (`Monster_Melee.MeleeAttack`, Monster_Melee.cs:151-156; `Monster_Tick`, Monster_Tick.cs:10-34;
+  Landblock.cs:454-462). `AttackTimings.TickMoments` gives the first three moments of those seconds;
+  `AttackTiming.PeriodSpread` is their variance over the square of their mean, and `PeriodSkew` their third central
+  moment over its cube.
+- **A second of its hits** then has the cumulants of a sum over a renewal count. With y what one try takes (nothing when
+  it does not land), l tries a second, c the spread and k the skew: the variance is `l (Var y + c E[y]^2)` and the third
+  cumulant `l (k3(y) + 3 c E[y] Var y + (3 c^2 - k) E[y]^3)`.
+- **Hits that came as they would** (a Poisson stream) are this at c = 1 and k = 2: the hits' rate times their mean
+  square. A timing that is not derived, and a read built with no timing, keep that wider spread.
+- **A strike of several hits** counts each hit as a try, on the attack's own spread.
+
+**Its swing at the first second** (`Incoming.OpeningLoss`). A creature in reach attacks at once (`Creature.MeleeReady`,
+Monster_Melee.cs:36-39), so over T seconds it makes `T / m + (1 + c) / 2` tries, m the mean seconds between two: the
+renewal count of a stream begun with an arrival. A fight's loss holds `(1 + c) / 2` tries at a try's mean for each
+creature beyond its damage a second times the fight's seconds. The simulator's fights begin the same way.
+
+**Its pace** is `CreaturePace.Speed` on its Run skill, its motion table's run and its scale. **Its wake reach** is its
+own range (`Bestiary.OwnAwarenessMetres`).
+
+**Which spawns a pack holds.** A spawn holds one outcome for the whole fight. `Incoming.SpawnVariance` is the variance
+of a spawn's damage a second over the outcomes (and `SpawnThird` its third central moment); the hits' own spread
+averages out over a fight's seconds and this one does not (section 4).
+
+Not read, each a cause the accuracy check names beside a case (section 8):
+
+- its mana running out, a buff of its own attack and what a drain of her gives it ("Its own magic");
+- a dual wield's off hand and ACE's 1.2 dual-wield speed (`m6-attack-timing-approximate`);
+- which body part a bare-handed swing uses (`Monster_Melee.GetAttackPart`): the rating reads the hardest;
+- her shield and her missile defence modifiers.
+
+## 4. A group
+
+`GroupRating.Of(her, members, start, deathBar, trivialShare)` rates a fight against a group from her health and mana
+at its start.
+
+- **The kill order** is `TargetSwitch`'s: the kinds go by damage a second on her over seconds to kill, the largest
+  first; one her bolts do nothing to goes last. The rating orders by `TargetSwitch.Decide`'s own inequality without
+  building its log lines, and `GroupRatingTests` proves the order is `TargetSwitch.KillOrder`'s, pick by pick.
+- **The health lost** is the weighted-completion sum: each creature hits her from the start until the second it dies,
+  so the loss is the sum of each one's damage a second times that second. The variance is the same sum over each one's
+  variance a second, and two spreads more:
+  - **her kill's seconds.** Each hit of a kill waits a geometric number of casts for one that is made and not
+    resisted, and the hits a kill takes spread with their sizes (`BoltRating.SecondsVariance`,
+    `KindRating.HitsAndSpread`); the opener waits the same way. Every creature still alive hits her through those
+    seconds: the variance of a kill's seconds times the square of their damage a second;
+  - **what each spawn rolled** (`Incoming.SpawnVariance`): the variance of its damage a second times the square of
+    the second it dies at.
+- **The death tail** is the chance the loss reaches her retreat line: the summed hits against her health above the
+  line plus her regeneration over the fight. The hits come on each creature's cadence (section 3), and the tail is a
+  gamma distribution fitted to the sum's mean, variance and third cumulant (`TailMath.SkewedTail`). A normal tail
+  leaves the skew of a few large hits out.
+- **Her mana over the fight** is the bar she starts with and her regeneration less her upkeep over its seconds (`HerSheet.ManaNetRegen`, section 1), less the kills'.
+- **Her presses inside the fight** (`SessionStart.PressSeconds`). The mana the kills and the heals take beyond the bar
+  she starts with she presses for in the fight, from the pool of her stamina bar (`RestMana.PoolMana`): the press that
+  nets the most from the stamina she holds (`ManaOrder.BestNetLevel`), again and again until none nets, each at its cast
+  chance and its mean cost after her own Mana Conversion. The fight sends no Revitalize Self (the simulator's fight
+  plays none), so the pool is one bar and no more. No kill comes nearer while she presses: every creature of the group
+  is taken as alive through those seconds (the safe side), and what they take in them is health her heals must give
+  back. A sheet with no press that nets, a pool too small, or a start with no stamina (`FightStart.StaminaShare`) does
+  not pay, and the fight is lost. Each press is one more cast begun at the emergency's line, and the played fight casts
+  them before its first kill.
+- **A kind ACE lets nobody attack** (the bestiary's `attackable`) is no kill. One ACE wakes by its TargetingTactic
+  fights her and the fight is lost; another never fights and is left out.
+- **The heals her mana pays.** A cast gives its mean heal and costs its seconds, in which every creature still hits
+  her and no kill comes nearer (the safe side). She heals whatever the fight takes beyond her health above the
+  emergency's safe line. Her mana must pay the heals of the loss only the bar's share of fights exceed, not of the
+  mean one.
+- **The burst between two heals.** The fight casts a bolt while her health is at or over the emergency's line
+  (`FightEmergency.Line` at the fight's own options: the larger of 60 % of her health and three heal casts of their
+  damage plus 10 %, cut to 85 %) and heals under it. So the least she holds as a bolt starts is the line, and she dies
+  when the hits of that bolt's seconds and of the heal after it reach the line. Every bolt of the fight is one such
+  chance, with the creatures alive at it; the sum is her chance of dying with heals. Taking every bolt as started at
+  the line is the worst case. A heal that is not cast adds its seconds again: the window is summed over the heals in
+  a row at the heal's cast chance, and what each spawn rolled lasts the whole window.
+- **The fight with her heals, played** (`HealedFight`). A fight the worst case refuses is played cast by cast from
+  her health at its start, and the smaller of the two chances stands. Her health is counted in 64 steps, and each
+  cast moves the chance of every step:
+  - **The rule is the fight's own,** in the fight's order (`FightScenario.Choose`, as the simulator's `InFightRules`
+    plays it): the emergency, then the vitals policy's health drains, then the bolt.
+  - **The emergency** (`FightEmergency.Wanted`): once her health has fallen under its line she heals until she is
+    back at the safe line (85 %). Each cast is the fight's own pick (`HealPick.ChooseNow`): Heal Self against each
+    Drain Health Other level at its source, by the health a landed cast gives her a second; a level after the first
+    is offered only when its cast fits the seconds her health lasts (`FightScenario.EmergencySecondsMargin`). Twelve
+    such casts in a row that do not bring her to the safe line are a fight not won.
+  - **The vitals policy** (`VitalsPolicy.Decide` on the ladder's lines, called and not copied): over the emergency's
+    line a health drain goes when the policy sends one, under its health floor or when its whole give fits. Its facts
+    are filled as the fight fills them. Three are read at their least: the biggest hit she has taken is 0 (it is not
+    one of the chain's states), her mana and stamina are full (the group's rating pays her casts), and the seconds a
+    kill are not measured. Thirty-two casts in a row before one bolt are a fight not won.
+  - **A drain's source** is the fullest creature a drain takes from (`FightEmergency.Fullest`, `DrainResist.Of`).
+    The creatures she has not turned to yet are equally full, so the source is the one of them a drain takes the
+    least from, and her target alone once it is the last. What her drains have taken is spread evenly over those
+    still waiting, as the fullest is each drain's source. A drain lands at its cast chance times the source's failing
+    its resist (`ResistRoll.LandChance` on her Life Magic and its Magic Defense, with what it casts on itself), and
+    gives ACE's transfer of the source's health (`BuffStatMods.Transfer`), cut to what she is missing.
+  - **What a drain takes from a creature shortens no kill** in the chain: the safe side.
+  - **The line is read as the fight reads it:** from the damage it has measured, a plain mean over its last ten
+    seconds (`RecentHits.AverageSeconds`). In a fight's first ten seconds that is the elapsed share of what the pack
+    does, so the line starts at its floor of 60 %. Her heals' seconds are not on that clock, the safe side. The
+    line's own cast seconds are read as her Heal Self's; the fight's are its seed of 1 s until an emergency cast
+    lands, then the mean of those that landed (`FightEmergency.CastSeconds`): `TODO(rating-emergency-cast-seconds)`,
+    section 8.
+  - **The hits of a cast's seconds** are the creatures' alive at it, by the same fitted distribution as the tail
+    (`TailMath.SkewedUpper`), rounded to the nearest step. A kill takes its mean casts.
+  - **Their debuffs stand from the first second** (`Incoming.LaidPerSecond`): the share of a fight a debuff stands for
+    is a mean, and her last casts at a kind meet all of it. Lorfne the Unhinged (38145) takes 6.8 a second from her
+    fresh and 20.4 with its imperil and vulnerabilities on her (`fight-sim matchup 38145`, `rate-check --weenie 38145`).
+  - **What each spawn rolled** lasts the fight: it is played at seven paces of the pack's damage a second, from the
+    mean to three standard deviations of the spawns' rolls over it. A harder pace never kills her less, so each
+    stretch between two paces is read at its harder end, and past the hardest she is taken as dead.
+  - **Not played when one hit can kill her from the line's floor:** a hit of theirs, with their debuffs on her, of
+    60 % of her health or more. Her death is then one hit and not a sum, at that hit's rate over the fight's real
+    seconds, which the chain's mean casts do not give (`TODO(rating-drain-heals)`). One Radiant
+    Blood Scout (38632) is 41 s of her casts in the rating and 114 s in the simulator, with 47 heals and drains
+    (`fight-sim matchup 38632`, 2026-12-01). The worst case stands for such a fight.
+  - **Not in it:** her presses and stamina drains (the simulator's fight casts them between bolts), the spread of a
+    kill's casts (a kill takes its mean casts), and the roll of a heal (a cast gives its mean).
+
+**The verdict:**
+
+| Verdict | When |
+|---|---|
+| lose | One of them cannot be killed; or her mana and her presses do not pay the kills; or she starts at or under her retreat line; or the fight is not clean and `LosingRace` reads its first moment as lost; or a heal gives less than they take in its seconds; or her mana does not pay the heals; or the chance of a burst between two heals is over the bar. |
+| trivial | The trivial judge says so over the fight's seconds (section 5). |
+| win clean | The tail is at or under the bar with no heal. |
+| win with heals | Her mana pays the heals, and the chance of a burst between two heals is at or under the bar. |
+
+`LosingRace` is asked with no trend, and only of a fight that is not won clean. It reads every creature's damage as
+lasting the whole fight, so of a fight the sum calls clean it would say nothing the sum does not.
+
+The bar is the caller's (`SpotHer.DeathBar` for the spot ranking). Not counted: her drinks, her drains outside the
+played fight, the stamina her presses find already spent, and creatures that join a fight under way. For 10 Olthoi Swarm Soldiers the
+loss is 640 health with a spread of 77, and her chance of dying 0.14 % (`rate-check --pack "23989x4,46279x6"`,
+2026-11-30 23:48 UTC); today's simulator on the same sheet loses none of 1,000 fights (section 8).
+
+**The train test** (ruling 5), `GroupRating.TrainStillWon`: the creatures following her are fought at the far end from
+what the run leaves of her. One she outruns hits her until she has opened its wake reach; one that keeps her pace, or
+whose pace is not known, hits her the whole way. She runs on while that fight is won.
+
+**The fight at a walk's goal**, `GroupRating.AtGoal`: the creatures still on her when she arrives, together with what
+is known to stand at the goal, from what the walk leaves of her health and mana. The trivial judge asks it (section 5).
+With nothing arriving with her there is no fight, and what stands at the goal alone is not this call's to rate.
+
+## 5. Trivial
+
+`Trivial` is the owner's test (ruling 1): a creature or a group is trivial when its damage on her, every hit that lands
+taken at the p95 size, stays under a cutoff share of her maximum health.
+
+- **The cutoff is 5 % of her maximum health**, the default of `--rating-trivial-share` (`Trivial.DefaultShare`). The
+  owner picked it on 2026-11-30 from the history table of section 9.
+- **In a fight** (`Trivial.Judge`) the damage is `hits that land a second x the p95 hit x the fight's seconds`.
+- **On a walk** (`Trivial.OnWalk`) each creature on her is counted until she has outrun it
+  (`Trivial.ExposureSeconds`): the seconds that open its wake reach at the difference of their speeds. One that keeps
+  her pace, or whose pace is not known, is on her the whole walk.
+- **A creature still on her when she arrives is judged as the fight she has there** (the owner, 2026-11-30). Its
+  exposure does not end at arrival. `GroupRating.AtGoal` rates those followers together, with what is known to stand
+  at the goal, from what the walk leaves of her. That fight's damage at the p95 hit over its seconds is added to the
+  walk's, and the sum is what the cutoff is compared with. A fight at the goal that is not won is never trivial.
+- A blocker or a hunted creature is never trivial.
+- A caller that gives no cutoff gets the share and no verdict (`Trivial.NotAsked`): the spot ranking and the history
+  table read it so.
+
+The fight at the goal counts every creature for all of its seconds, not until its own death, as the group verdict's
+trivial read does (section 4): the safe side.
+
+## 6. The ground rating
+
+`RatedSpotHer.Of` hands the spot ranking (`SpotRanking`, [dungeon-maps.md](dungeon-maps.md)) the record it already
+reads, `SpotHer`, filled by the rating in place of the simulator's `kills.json` and `packs.json`. `SpotRanking` is not
+changed.
+
+| The ranking reads | The rating gives |
+|---|---|
+| a kind's experience, seconds and mana a kill | `KindRating.With`'s best line over that kill's own seconds (section 3, "Its own magic") |
+| her reach and the bolt's speed | ACE's cast range of that bolt at her War Magic's start level plus ranks (`FightScenario.CastRange`), and the bolt's row (`WarProjectileRows`) |
+| her health lost a kill with one on her | `Incoming.PerSecond` times the seconds a kill |
+| her death chance with one to six of a kind on her | `GroupRating.Of` from the pull's lines ("A session on a ground", below) with no retreat line, at the ranking's bar: the chance with the heals her mana pays, and 1 for a fight the rating calls lost |
+| a mixed pack's death chance, or a pack of more than six | the same, rated when the ranking asks: `SpotHer.PackDeaths` answers every key whose kinds are rated, so no pack is left for a second round |
+| a pack's death chance at a pull a place left her idle seconds to wait for | `SpotHer.PackDeathAfterIdle`: the same fight from `SessionStart.AfterIdle` ("A session on a ground"). The simulator's files hold none |
+| her health back a second and its mana a point | her Heal Self (`HerSheet.Heal`) |
+| her mana back a second at rest | her regeneration and her stamina dance less her upkeep (`HerSheet.RestManaPerSecond`, section 1) |
+| a kind's death animation | the dats: its motion table's Ready to Dead (`RatedSpotHer.DeathAnimations`) |
+
+`RatedBody` is who she is beside her fight numbers: her name and level, her Run and Jump, her War Magic's start level
+plus ranks and her portal quests. `RatedBody.FromSheetJson` reads them from a `sheet.json`.
+
+What the rating cannot tell the ranking, the caller may (`RatedSpotOptions`):
+
+- **Her mana back a second at rest**, in place of the sheet's own.
+
+Which kinds ACE lets be attacked is the bestiary's own column (`attackable`, PropertyBool 19): such a kind has no
+fight numbers, and it fights her unharmed when it has a TargetingTactic.
+
+**A session on a ground** (`SessionStart`, `SpotRanking`). A ground is hunted pull after pull, so a ranked fight is not
+rated from full bars.
+
+- **A fight starts at the pull's lines.** Between two pulls her fight rests and heals her to the vitals policy's pull
+  lines and no further (`FightScenario.PolicyPullRule`: `VitalsPolicy.Lines`, with `ToFloors`): the mana floor and one
+  kill's short, and a health within one health drain of full, never under the emergency's line. Dora's log reads them
+  at 01:44:38 UTC on 2026-12-01: mana 128 of 288, health 119 of 169. `SessionStart.AtPullLines` fills the policy's
+  facts as the fight fills them at rest and calls the policy; a pack takes the least lines of the kinds she may shoot
+  first.
+- **With no stamina counted at the lines.** The pull's rule holds her to no stamina line (`StaminaPercent` 0; her log:
+  "stamina none"), so a session that keeps pulling ends with the bar pressed down: at 02:15:05 UTC she fought at mana 18
+  of 288 and stamina 13 of 263. A fight at the lines is paid from the pull's mana and her regeneration less her upkeep
+  alone (`FightStart.StaminaShare` 0). A fight asked from full bars presses from the whole bar (section 4).
+- **Her Mana Conversion is the sheet's.** A sheet with the skill untrained holds none, and every cast of the dance costs
+  its base: Dora at 30 rests at 2.75 mana a second untrained and 8.1 with the trained skill of her level 70 save
+  (`kills.json` of the spots verb on each sheet, `mana_per_s`).
+- **The slots that notice her come back whether she is ready or not** (`SpotRanking`, a stand's last test). She gets a
+  kill's mana back with a pack on her: with the hardest pack the place brings at once on her (where she stands, and
+  every mix a shot can bring), a second of her rest nets its mana less what healing that pack's damage takes. Her time
+  on the kills of the slots that notice her, each with that recovery, is summed at their return times. When it is more
+  than the hour holds they return faster than she kills them from such a pack: it only grows, and the place is not one
+  she survives. A round's stops are stands, so the test holds for them.
+- **The idle a place leaves her** (`SessionStart.AfterIdle`, `SpotRanking`'s `IdleSecondsAKill`). A place whose slots
+  come back slower than she kills them leaves her waiting, and what she regenerates meanwhile she holds at the next pull.
+  - *The seconds.* Her hour at a place less her time on every slot in a clear line she can kill (its casts, its rest and
+    what lies between two kills), over the kills of that hour. Every such slot is counted, one whose shot is then
+    refused too: fewer kills leave her more idle, so the figure is the least. A pull holds one kill at the least, so a
+    pull has had that long.
+  - *What they give.* Her rest goes to the pull's lines and no further (`GroundPullRest.ToFloors`, which `FightScenario.PolicyPullRule` sets), and with
+    nothing to shoot she casts nothing, so above the lines she has her regeneration alone, as the sheet holds it: her
+    health's, her mana's less her upkeep, and her stamina's from the empty bar a hard fight leaves. A pull starts at the
+    lines plus those, never over full bars and never under the lines. The stamina is what her presses inside the next
+    fight take their mana from (section 4).
+  - *Which packs.* The packs her shots bring at a place (every mix that can be on her at once) are judged after the
+    place's idle. The pack that notices her where she stands, and every pack of her walk in, are judged at the lines:
+    she arrives there from a walk, not from a wait.
+  - *A round* leaves her idle only while she walks: its walking seconds over its kills. A stop that was judged after
+    more idle than that is judged again after the round's (`StandAfter`), and the round is figured with the slots it
+    then holds.
+  - *One pack is rated once a whole second of idle,* cut to the seconds that fill her bars (`RatedPacks.AfterIdle`).
+- **Not read:** `TODO(rating-session-low-bar)`. Her dance is rated at the levels a full enough bar casts: live, Dora
+  pressed levels I and II from a bar that could not pay level V (section 8, "Where her mana went").
+  `TODO(rating-session-entry)`: the first pack of a walk in is rated at the lines, and she enters above them.
+
+**Asking for it:**
+
+- `pwsh -File tools\dungeon-fit.ps1 -Her <name> -Rating` ranks every dungeon with the rating: the kills and packs
+  steps are not run ([dungeon-fit.md](dungeon-fit.md), "Running it").
+- `world walk spots --rating-sheet=<sheet.json> --dat-dir=<dats>` is the verb under it (`SpotRated`).
+
+## 7. Cost
+
+Measured by `KindRatingTests.Every_kind_of_the_bestiary_is_rated_against_one_sheet_in_under_a_second` (`Tier=Timing`),
+2026-11-30, a Debug build beside other work, 7,848 kinds against a sheet of 42 bolts:
+
+| Pass | Her bolts on every kind | Every kind's damage on her |
+|---|---|---|
+| first (deriving each kind's attack times from the dats) | 184 ms | 473 ms |
+| after | 155 ms | 65 ms |
+
+A fight the worst case refuses is played cast by cast (section 4): 2.1 ms a pack over a run's 37,858 packs with her drains played, measured 2026-12-01 (section 8, "Her drains in the played fight").
+
+For the ranking (`rate-check`, a Release build at BelowNormal, 2026-11-30 17:46 UTC, the report of section 8), on the
+run `<repo>\cache\dungeon-fit\runs\Qwinnie\8541812c42f7`:
+
+| What | The rating | The simulator, in that run (its `manifest.json`) |
+|---|---|---|
+| her numbers against the run's 3,406 kinds, death chances with one to six on her in | 99 ms | 598 s (the kills step, 4 processes) |
+| the run's 25,714 packs | 84 ms | 2,559 s (the packs steps, 4 processes) |
+| every dungeon ranked (1,066 maps, 8 threads) | 10.8 s, in one round | 246 s (ten rounds, 4 threads) |
+
+`tools\dungeon-fit.ps1 -Her Qwinnie -HerSheet <that run's sheet.json> -Rating` took 51 s in all on 2026-11-30 (20 s
+building the world walk, 2 s the sheet, 28 s the ranking on 4 threads, the rating itself 0.7 s), against that run's
+4,646 s, 1,236 s of which built the maps.
+
+## 8. Accuracy
+
+The bar is ruling 8: ±10 % on the seconds a kill, ±15 % on the damage taken a second, never worse than the simulator,
+on kinds fought at least 20 times live.
+
+**The first fixture** (`KindRatingTests`, `IncomingTests`): the level 81 sheet on the Nubilous Golem (23082) beside
+`pwsh -File tools\fight-sim.ps1 matchup "Nubilous Golem" --explain --her-sheet <repo>\cache\dungeon-fit\runs\Qwinnie\cf796d6a0ea7\sheet.json`
+(2026-11-30).
+
+| What | Rating | Simulator |
+|---|---|---|
+| Alset's Coil: a cast, casts, seconds, mana a kill | 166.4, 2.08, 6.99, 18.3 | 166.4, 2.05, 6.9, 18.3 |
+| Lightning Bolt VI | 141.6, 2.44, 8.05, 12.7 | 142.0, 2.45, 8.1, 12.8 |
+| Frost Bolt VI | 120.4, 2.87, 9.46, 14.9 | 120.4, 2.87, 9.4, 14.7 |
+| Force Bolt VI | 14.2, 21.09, 69.5, 109.4 | 14.2, 20.98, 69.2, 109.1 |
+| Its strikes a minute, and those that land | 15.1, 5.2 | 15.9, 5.4 |
+| Its mean strike that lands | 1.75 | 1.7 |
+| Its damage a second: strikes, spells, all | 0.150, 0.019, 0.169 | 0.16, 0.02, 0.17 |
+| The same on the sheet of 2026-11-17 (`DerivedIncomingTests`) | 1.546 | 1.53 |
+
+The Golem's three numbers that disagreed (the client 4.3 a second each, the simulator 0.8 to 1.5, her hits 3.6 a second
+for a pack, live 2026-11-17 10:42:05 UTC) are one creature on three different hers:
+
+- the simulator's was her sheet with the buff bot's protections on;
+- the client's 4.3 was every strike and spell landing with those buffs lapsed;
+- the live 3.6 was one hit of 36 in the guard's 10 s window, 2.4 s after five golems woke. A Lightning Bolt IV's plain
+  top through the bot's protection is 105 x 0.35 = 36.75.
+
+**The check** is `rate-check`, a verb of the fight simulator ([fight-sim.md](fight-sim.md), "Commands"): ACE's own
+functions and the rating in one process, on one pinned dungeon-fit run. Every number below is from one run of it:
+
+```powershell
+pwsh -File tools\fight-sim.ps1 rate-check --run-dir <repo>\cache\dungeon-fit\runs\Qwinnie\8541812c42f7 --kinds 1629,22593 `
+    --live-run <repo>\.claude\worktrees\m6-one-rfw\cache\dora\barracks-40-a --live-sheet <repo>\cache\rating\dora\dora-after-barracks-40-a.sheet.json
+```
+
+- **When:** 2026-11-30 17:46 UTC, 62 s. The report is `<repo>\cache\rating\check-20261130T174616Z.md`, with every
+  unsafe case of L2 in `check-20261130T174616Z-unsafe.tsv` beside it.
+- **The run** is the newest of Qwinnie's whose `run.json` held the simulator code of the time (fight code `4ed88e00`,
+  model `healed-200`, her numbers of 15:34 UTC): level 82, 3,406 kinds (2,343 fought, 996 ACE does not let be
+  attacked, 58 the simulator could not fight), 25,714 packs, the ranking at level 82.
+- **Drift.** That run's `kills.json` was fought on a her a save later than its `sheet.json` (Run 356 against 340,
+  health 275 against 273): dungeon-fit reads the shard for the sheet and again in each kills worker. The rows against
+  `kills.json` hold up to that; the rows "in this process" are on the sheet file exactly.
+- **An error** is the rating's number less the other's, over the other's. The sampled rows are 40 kinds spread over
+  the kinds fought, 1,000 fights of 60 s each.
+- **Her side again.** The rows marked (18:16) are from the same command run at 18:16 UTC, after her cast seconds, her
+  whole book and her rest were read (`check-20261130T181657Z.md`, 52 s). Her sheet then holds 78 bolts and 37
+  vulnerabilities, where it held 42 and 7.
+
+| Level | What | Kinds | Median error | p90 error | Worst kinds | Simulator's own noise |
+|---|---|---|---|---|---|---|
+| L0 | her cast chance; the kind's resistance by element; the experience a kill; her armour by damage type and body part; her resistance | 50; 16,401; 2,343; 63; 7 pairs | 0.0 % | 0.0 % | none: the largest is 0.0 % | exact |
+| L0 | her land chance, the kind's health and Magic Defense | 2,343 | 0.0 % | 0.0 % | the bestiary's row is not ACE's for 8 kinds: six Acolytes (34295 to 34297, 87673 to 87675: health 230 against 250), Master of Wind (87649) and Tanada Nanjou Shou-jen (34014: Magic Defense 381 against 388) | exact |
+| L0 | her cast seconds (18:16) | 116 spells | 0.0 % | 0.0 % | none: the largest is 0.0 % | exact |
+| L0 | her mean hit by element | 279 pairs | 0.2 % | 0.6 % | +2.5 % (Ilservian's Flame on Tikchti 38385) | a mean of 4,000 casts |
+| L0 | the kind's hit chance | 2,085 (258 more have no attack skill read: every strike lands) | 0.0 % | 0.7 % | 435 kinds are over 0.5 % off; Drudge Aviator (30648) 0.999 against ACE's 0.024, Cultist High Priest (189) 0.996 against 0.037 | exact |
+| L0 | the kind's strikes a second; its mean strike that lands; its damage a second on her | 41; 38; 42 sampled | 6.2 %; 8.7 %; 10.4 % | 23.5 %; 77.2 %; 87.7 % | Brigand (11500) 0.49 strikes a second against 0.79; Glogluuk (28382) a mean strike of 9.8 against 3.0; Umbral Soldier (33167) 19.9 a second against 4.6 | a second seed moves the damage a second 0.9 % (largest 5.9 %) |
+| L1 | seconds a kill, the same spell with no opener, kinds the simulator kills within 60 s (18:16) | 1,558 | 0.8 % | 3.6 % | 99.8 % are within 10 %; the rating holds a line for the simulator's spell on 2,315 of 2,319 kinds | 0.2 % (largest 1.5 %) |
+| L1 | the same, against this process's simulator on the sheet itself (18:16) | 41 sampled | 0.5 % | 3.1 % | 8.1 % | the same |
+| L1 | mana a kill, the same spell (18:16) | 1,558 | 2.2 % | 5.4 % | | 1.0 % (largest 5.1 %) |
+| L1 | seconds a kill, the rating's own spell with no opener against the simulator's (18:16) | 1,558 | 0.8 % | 3.8 % | 99.4 % are within 10 %; the same spell for 749; a bolt and the arc of its level are equal in the rating, and the bolt stands | |
+| L1 | mana a kill, the same (18:16) | 1,558 | 2.2 % | 5.6 % | | |
+| L1 | her land chance | 2,319 | 0.6 % | 5.2 % | 0.0 % on the sheet itself (23 sampled): the rest is the drift | exact |
+| L1 | seconds a kill, the rating's line with its opener against the simulator's spell (18:16) | 1,558 | 1.1 % | 18.9 % | the rating opens with a vulnerability where that is faster; the simulator's kill does not | |
+| L1 | mana a kill, the same (18:16) | 1,558 | 2.7 % | 21.1 % | | |
+| L1 | health lost a kill with one on her | 586 (the simulator's over half a point) | 22.0 % | 116.0 % | Sickly Maggot (46436) and Giant Maggot (46410): 119 a second from spells in the rating, losses of 5,567 and 4,269 against 254 and 202 | 1.8 % (largest 10.8 %) |
+| L1 | health a second with one on her | 36 sampled | 10.4 % | 93.0 % | as L0's damage a second | 0.9 % (largest 5.9 %) |
+| L2 | the most of one kind she survives at once | 2,352 | the same for 1,716 | fewer for 241 (the safe side) | **more for 395 (unsafe)**: Tiatus Raider (8137) six against the simulator's one, The Black Breath (8583) six against one | not measured |
+| L2 | the run's packs, safe or not | 25,714 | the same for 22,484 | the rating refuses 1,240 the simulator wins | **1,990 it calls safe that the simulator does not** | not measured |
+| L3 | the grounds, the rating as it stands (18:16) | 389 open and paying in `fit.tsv` | 387 shared, 3 more; Spearman 0.971 | 6 of the top 10 shared | XP an hour 0.8 % under (median; 2.1 % in size) | |
+| L3 | the grounds, the rating given the simulator's mana a second at rest (38.01 against the rating's 35.85) (18:16) | the same | 387 shared; Spearman 0.971 | 6 of the top 10 shared | XP an hour 0.6 % under (median; 2.0 % in size) | |
+| L3 | the grounds before her rest was read (17:46: her regeneration's 0.43 a second) | the same | 387 shared; Spearman 0.940 | 3 of the top 10 shared | XP an hour 45.3 % under (median) | |
+| L4 | live, the climbs' logs on the sheet nearest her level (below) | 12 kinds on a ground, 20 kills or more | seconds a kill within 10 % for 6 | damage taken a second within 15 % for 8 | 3 further from live than the simulator | |
+| L5 | live, Dora at the Tusker Barracks (below) | 1 kind, 73 kills | | | | |
+
+At 18:16 the L2 rows read: the most of one kind the same for 1,723, fewer for 255, more for 374; the packs the same for 22,478, 1,388 refused that the simulator wins, 1,848 called safe that it does not.
+
+**L4, the climbs' logs.** `pwsh -File tools\fight-sim.ps1 climb-check` reads each cycle of a climb (its
+`[ladder] at=cycle` line: the ground, her level, the kills, the seconds and the seconds of them walked and rested) and
+its fight lines as L5 reads a run, and sets each kind on a ground beside the rating and the simulator's `kills.json`
+on the sheet nearest her level in that cycle. That sheet is not her sheet of that hour, which is L4's own error; only
+a sheet that records her save is used (`HerSheetFile.NoSaveTodo`), and the oldest of those is level 72. Qwinnie's six
+climbs (levels 54 to 85) and Dora's runs, 2026-11-30 21:44 UTC, `<repo>\cache\rating\climb-check-20261130T214447Z.md`:
+
+| Ground and her levels | Sheet | Kills | Kills an hour, net of walk and rest | Kind | Seconds a kill: live, rating, simulator | Damage a second: live, rating, simulator | The bar |
+|---|---|---|---|---|---|---|---|
+| Tusker Armory, 54 to 73 | 72 | 2,321 | 156 | Armored Tusker | 8.8, 10.6 (+21.4 %), 10.7 (+22.5 %) | 1.34, 1.52 (+13.0 %), 1.84 (+37.2 %) | seconds missed |
+| | | | | Nubilous Golem | 8.1, 7.0 (-12.8 %), 6.9 (-14.4 %) | 0.31, 0.27 (-14.6 %), 0.57 (+81.9 %) | seconds missed |
+| | | | | Cursed Wisp (21 kills) | 5.5, 7.4 (+33.3 %), 7.4 (+33.2 %) | 0.52, 0.96 (+84.4 %), 1.42 (+172.5 %) | both missed |
+| Tusker Barracks, 57 to 73 | 72 | 1,156 | 289 | Tusker Guard | 7.3, 9.6 (+30.7 %), 9.7 (+32.8 %) | 0.95, 0.89 (-5.8 %), 1.07 (+13.2 %) | seconds missed |
+| Tusker Armory, 74 to 77 | 75 | 1,999 | 249 | Armored Tusker | 8.1, 8.5 (+5.2 %), 6.4 (-21.6 %) | 1.40, 1.76 (+26.0 %), 2.26 (+61.7 %) | damage missed |
+| Tusker Armory, 78 to 80 | 80, two saves | 740 and 1,012 | 261 and 254 | Armored Tusker | 8.2, 8.2 (-0.5 %), 6.0 (-26.8 %); 7.9, 8.2 (+3.7 %), 6.0 (-23.7 %) | 1.14, 1.06 (-6.5 %), 1.34 (+18.1 %); 1.82, 1.06 (-41.6 %), 1.34 (-26.3 %) | met; damage missed |
+| Tusker Armory, 81 | 81 | 165 | 215 | Armored Tusker | 7.8, 8.2 (+4.2 %), 6.0 (-23.2 %) | 1.86, 1.27 (-31.9 %), 1.60 (-13.8 %) | damage missed |
+| Tusker Armory, 82, and 82 to 85 | 82, two saves | 283 and 1,634 | 276 and 269 | Armored Tusker | 7.7, 8.2 (+6.4 %), 6.0 (-21.6 % and -21.7 %) | 1.34 and 1.32, 1.21 (-10.1 % and -8.6 %), 1.56 (+16.0 %) | met |
+| Tusker Barracks, Dora at 40 and 41 | her own | 145 and 108 | 99 and 118 | Tusker Guard | 14.0 and 15.1, 17.6 (+25.8 % and +16.1 %), no file | 1.58 and 1.54, 1.56 and 1.55 (-1.8 % and +0.9 %), no file | seconds missed |
+
+- **Seconds a kill** are met on Qwinnie's sheets within three levels of her (74 to 85): -0.5 % to +6.4 %. Dora's own
+  sheets miss by +16.1 % and +25.8 %, as L5 found. The level 72 sheet stands for levels 54 to 73, and both models are
+  21 % to 33 % slower than live on it for the Tuskers.
+- **Damage taken a second** is missed three times on a near sheet: +26.0 % at 74 to 77, and -41.6 % and -31.9 % in the
+  cycles at 78 to 81 where live reads 1.82 and 1.86 a second against 1.14 to 1.40 in the others. What differed in
+  those cycles is not known yet: `climb-check` over those cycles alone, with the crowd on her as L5 splits it.
+- **A kill line names no weenie class.** A name with several classes (Armored Tusker 11540 and 22611) is rated as the
+  mean over the classes the log names.
+- **Kills an hour** are the ladder's kills over its seconds less its walk and rest seconds. Her casts at the creatures
+  that died are 45 % to 60 % of those seconds on Qwinnie's grounds; the ground's rated kills an hour (`SpotRanking`)
+  is not set beside it yet.
+
+**L5, the live run.** Dora at level 41 hunted the Tusker Barracks for 30 minutes
+(`<repo>\.claude\worktrees\m6-one-rfw\cache\dora\barracks-40-a\game-logs\lifestone.log`, 16:29 to 17:12 UTC). Her
+desk sheets are not in `sheet.json` form, so her sheet is the shard's save after that run, written by
+`tools\fight-sim.ps1 sheet --her Dora --sheet-file` and read by the client's own reader: War Magic 287, as the log's fight
+states it, and Life Magic 287. She fought one kind, the Tusker Guard, 73 times, casting Flame Bolt V after Fire
+Vulnerability Other V.
+
+| Tusker Guard (1629), 73 kills | Live | Rating | Error | Simulator | Error |
+|---|---|---|---|---|---|
+| seconds a kill (her casts at it) (18:16) | 13.6 | 13.6 | -0.2 % | 13.5 | -1.0 % |
+| bolts a kill | 2.92 | 2.77 | -4.9 % | 2.74 | -6.0 % |
+| damage taken a second, one on her | 1.48 | 1.55 | +5.1 % | 1.65 | +11.9 % |
+| hits that land a second, one on her | 0.408 | 0.397 | -2.7 % | 0.422 | +3.5 % |
+| the mean hit that lands | 3.82 | 3.91 | +2.3 % | 3.92 | +2.4 % |
+
+- **Against the bar** (ruling 8): seconds a kill is within 10 % and damage taken a second within 15 %, and both are
+  nearer to live than the simulator's on weenie 1629. The three other Tusker Guard weenies (21525, 22592, 22593) rate
+  the same -0.2 %; the simulator's sample of each is -0.2 %, -0.3 % and -0.1 %, a spread inside its own noise (0.2 %
+  median between two seeds).
+- **The opener** is now ACE's 3.30 s in the rating (it was 3.73 s, and the seconds a kill 14.1); live it took 4.85 s
+  from its try to its proof.
+- **How it was read.** A kill's seconds are the seconds of her casts at that creature, each from its `try` line to her
+  next cast's, to the kill, or to the loot step or walk the fight began instead. Damage a second is one creature's: the `hit:` lines' damage over the attacker-seconds the
+  fight's `vitals policy` lines read (923 s of read fight, 1,585 attacker-seconds, 647 of her 954 hits).
+- **The line she cast is her sheet's** since her whole book is read: Flame Bolt V behind Fire Vulnerability Other V.
+  It is not the rating's own line for her. Dora's book holds 321 War Magic spells of one projectile, creature spells
+  among them, and the two that do the most damage a second are both Arcane Death (2,000 to 2,500 a hit at a cast
+  chance of 29 %): 15.4 s a kill. The rating reads her book as the simulator does; the live fight casts its own lines.
+
+**L5 by the crowd on her** (2026-11-30, `<repo>\cache\rating\check-20261130T195726Z.md` for run A and
+`check-20261130T195826Z.md` for run B, the same ground, kind and level:
+`<repo>\.claude\worktrees\m6-one-rfw\cache\dora\barracks-40-b`). The crowd over a kill is the mean of the attackers
+the fight's `vitals policy` line read as she began each cast at that creature. The rating is 13.6 s and the simulator
+13.5 s for every row: neither has a crowd in a kill's seconds, and the logs show none.
+
+| Seconds a kill, live | Run A: kills | live | rating | simulator | Run B: kills | live | rating | simulator |
+|---|---|---|---|---|---|---|---|---|
+| all | 73 | 13.6 | -0.2 % | -1.0 % | 65 | 14.3 | -5.2 % | -5.9 % |
+| one on her | 37 | 13.0 | +4.5 % | +3.7 % | 19 | 15.0 | -9.4 % | -10.1 % |
+| two on her | 22 | 14.7 | -7.3 % | -8.1 % | 18 | 13.5 | +0.8 % | 0.0 % |
+| three and more on her | 13 | 13.3 | +1.8 % | +1.0 % | 27 | 14.2 | -4.1 % | -4.9 % |
+
+- **The bar** is met in every crowd of at least 20 kills (A one and two, B three and more). In A with one on her the
+  rating's 13.6 is 0.1 s further from live than the simulator's 13.5.
+- **Run B first read 15.3 s** (-11.2 %). 63 s of that run were looting and walking counted as two casts' seconds: her
+  vulnerability at a creature 39 m off with no line landed after 5.3 s, and her next cast came 65 s later, after the
+  corpses. The check now ends a cast's seconds at the loot step or walk (`LiveLogReader`, `LiveLogTests`).
+- **The opener is left out more in a crowd, and that costs no seconds.** It was left out of 14 of 73 kills in A and 25
+  of 65 in B. The rule is the picker's (`FightPicker.Decide` on `FightDebuffs.Evaluate`): a vulnerability is cast when
+  the bolts it saves on the health the target has left take longer than its own cast. 11 and 20 of those kills began
+  after her own emergency Drain Health at that creature (the fullest in reach, `FightScenario.Drain`), so less health
+  was left. Kills not opened took 12.2 s and 13.4 s, opened ones 13.9 s and 14.9 s.
+- **Bolts a kill** rise with the opener's share alone: 2.73 and 2.93 opened (the rating 2.77), 3.71 and 4.04 not
+  opened. 18 % of her bolts were answered by no damage in both runs, 16 % to 19 % in each crowd (the rating resists
+  22 %).
+- **Between her casts** nothing grows with the crowd: a bolt took 3.04, 3.07, 3.11 s in A and 3.18, 3.32, 3.15 s in B
+  with one, two, three and more on her (the rating 3.36 s; a kill's last bolt ends at the kill). A vulnerability took
+  4.55 s and 4.73 s against the rating's 3.30 s: about 1.0 s from the fight's try to her words and 3.87 s from her
+  words to the proof, in both runs (`TODO(rating-opener-seconds)`). The two errors offset in the kill's seconds.
+- **A defect of the fight's, not the rating's** (`TODO(m6-dealt-nearest-of-name)`): the fight credits a damage line,
+  which names no guid, to the nearest living creature of that name (`FightScenario.Emergency`,
+  `NearestLivingCreatureNamed`). With several Tusker Guards near her, a bolt's hit on a farther one is taken off a
+  nearer one, and the picker leaves the opener out of that one on a health it does not have. 4 kills in A and 9 in B
+  began so; they took 15.5 s and 17.1 s (4.5 and 4.4 bolts) against 13.5 s and 13.9 s for the others: 0.11 s and
+  0.45 s a kill over the run. The rating's bolt alone on a full Tusker Guard is 17.1 s.
+- **No crowd term was added to `GroupRating`.** The split shows no cause to derive one from: a factor would be fitted
+  to two runs.
+
+**After the creature-side fixes** (2026-11-30 18:32 UTC, the same command on the same run:
+`<repo>\cache\rating\check-20261130T183257Z.md`). The table above is the check before them.
+
+| What | Before | After |
+|---|---|---|
+| L0 the kind's damage a second on her, 42 sampled | median 10.4 %, p90 87.7 % | median 10.4 %, p90 69.0 % |
+| L0 the kind's hit chance, kinds over 0.5 % off | 435 of 2,085 | 109 of 2,085 |
+| L1 health lost a kill, 586 kinds | median 22.0 %, p90 116.0 % | median 17.7 %, p90 102.8 % |
+| L2 the most of one kind at once: the same, fewer, more (unsafe) | 1,716, 241, 395 | 1,630, 638, 84 |
+| L2 packs: both safe, both unsafe, the rating refuses, unsafe | 16,594, 5,890, 1,240, 1,990 | 12,980, 7,742, 4,854, 138 |
+| L2 kinds ACE does not let be attacked that the rating alone kills | 996 | 0 |
+| L3 grounds as it stands: shared, Spearman, top 10 shared | 387, 0.940, 3 | 384, 0.937, 5 |
+| L5 Tusker Guard, damage taken a second (live 1.48, simulator 1.65) | 1.55 | 1.55 |
+
+- **What moved them:** one projectile of a cast; the void school's resist roll (the two Maggots: 119 a second to 7,
+  ACE 5.6); the kinds whose attacks pass her magic; the skewed tail; the burst between two heals and the mana of a bad
+  fight; the bestiary's Attackable column.
+- **Every unsafe case is named with its cause** in the report's `-unsafe.tsv` (the column "why the rating is over"):
+  what the rating does not read of the kinds in it, from section 3's list. Of the 222, two have no such cause:
+  - Putrid Moar (87318): one of its attacking body parts has no damage type (SELECT d_Type FROM
+    weenie_properties_body_part WHERE object_Id = 87318: 0 for part 0), which ACE resolves against no protection; the
+    bestiary's `damage_types` is the OR of the types and does not show it.
+  - 4 and 6 Olthoi Swarm Soldiers (23989, 46279): the simulator loses 12 % of the fights to her death; the rating's
+    mana for the heals is within 20 % of what she holds. Not explained further.
+- **The cost of the safe side:** the rating now refuses 4,854 packs the simulator wins (1,240 before). The burst is
+  rated from the worst case, every bolt started at the emergency's line. Rated from the levels her health passes
+  between the safe line and the line, it refuses 3,901 and is unsafe for 230; from the safe line alone, 2,848 and 465
+  (the same inputs, worked out beside the check, 2026-11-30). In all three the unsafe packs with no unread kind in
+  them stay between 7 and 10. The owner picks.
+- **The hit chance's row was partly the check's own:** for the 22 kinds that throw, `Creature.GetCombatType` answered
+  Melee on a creature just built, and their strikes were checked against her Melee Defense. ACE's loop attacks with the
+  missile (`Monster_Combat.GetNextAttackType`). Of the 435, 198 had a wielded treasure, and for 198 bare-handed kinds
+  the difference was her Melee Defense not rounded as ACE rounds it, which the rating and the check now do. 109 are
+  still off.
+- **The eight bestiary rows that are not ACE's** (finding 7) are named, not fixed. The six Acolytes wear Shou-jen
+  Shozoku Trousers (33977), whose Perseverance ACE casts on them as they wield it: Endurance 220 becomes 260, health
+  230 becomes 250. The Master of Wind and Tanada Nanjou Shou-jen wear the Mask (33976: Mind Blossom, Self +40) and
+  hold a weapon whose modifier `GetEffectiveMagicDefense` multiplies by. The generator reads the weenie's own rows.
+
+**After the creature reads of 2026-11-30** (22:06 UTC, the same command with `--live-run ...\barracks-40-b`:
+`<repo>\cache\rating\check-20261130T220621Z.md`; before them `check-20261130T205817Z.md`). Read since: a creature's
+arms, what its weapon and its own ratings add to a hit, her armour under a hit that passes her magic, a hit of no
+damage type, the retired weapon skills, its debuffs on her and its harms and health drains (section 3).
+
+| What | Before | After |
+|---|---|---|
+| L0 the kind's hit chance, kinds over 0.5 % off | 109 of 2,085 (258 more with no attack skill read) | 2 of 2,306 (37 more); the largest 0.9 % |
+| L0 the kind's strikes a second, 41 sampled | median 6.2 %, p90 23.5 % | 6.3 %, 9.1 % |
+| L0 its mean strike that lands, 38 sampled | median 8.7 %, p90 77.2 % | 1.5 %, 18.9 % |
+| L0 the kind's damage a second on her, 42 sampled | median 10.4 %, p90 69.0 % | 6.1 %, 17.9 % |
+| L1 health lost a kill, 1,167 kinds | median 16.0 %, p90 100.0 %, 35.5 % within 10 % | 9.9 %, 33.8 %, 50.5 % |
+| L2 the most of one kind: the rating survives more (unsafe) | 75 | 11 |
+| L2 packs: both safe, both unsafe, the rating refuses, unsafe | 12,944, 7,759, 4,890, 121 | 12,406, 7,873, 5,428, 7 |
+| L2 unsafe cases with no named cause | 2 | 0 |
+| L3 grounds: shared, Spearman, top 10 shared | 384, 0.961, 6 | 380, 0.963, 5 |
+| L5 Tusker Guard (run B): seconds a kill, damage taken a second | -5.2 %, -5.3 % | the same |
+
+- **L0 and L1 are asked over the simulator's own seconds.** Its samples keep a debuff on her from the cast that lands
+  it to the fight's end, so the rating is asked over a 60 s fight for L0 and over the kill's seconds for L1.
+- **The 18 unsafe cases, each with its cause in the `-unsafe.tsv`:** the arms rolled at each spawn (5 kinds, 1 pack:
+  Viamontian Hand, Raven Hunter, Viamontian Seeker, Baron Entemarre, Falatacot Consort); an enchantment of the book
+  not rated (Corrupted Maiden; 5 packs of Small Shadow Children); the simulator's lost fights being stalls (3 kinds);
+  her opener, which the simulator's kill does not cast (Iron Golem: 13.4 s a kill against 24.5 s); the simulator's own
+  sampling (Rheaga's Companion: 0.015 against a bar of 0.01); the spread of her kill seconds (10 Olthoi Swarm
+  Soldiers).
+- **The Putrid Moar (87318)** is no longer among them: its part of no damage type is read (section 3).
+- **The cost of the safe side rose:** the rating refuses 5,428 packs the simulator wins (4,890 before). The debuffs
+  account for it: with the arms, the armour and the weapons read and no debuff, it refused 4,569 and was unsafe for 12
+  packs and 42 kinds (`check-20261130T214136Z.md`); with every debuff standing from the first second, 6,322 and 5 and 8
+  (`check-20261130T214651Z.md`).
+- **The arms table against ACE:** `bestiary --arms-check 100` builds each of the 2,050 creatures 100 times with ACE's
+  own factory; 7 outcomes were over 4 standard errors from the table, each of a chance under 0.06.
+
+**After the last creature reads** (2026-12-01 00:09 UTC, the same command:
+`<repo>\cache\rating\check-20261201T000917Z.md`; before them `check-20261130T221450Z.md`). Read since: the spells of a
+creature's items, its own heals and enchantments, its transfers and life projectiles, a weapon's WeaponOffense, the
+spread of her kill's seconds, what each spawn rolled, and her heals that are not cast (sections 3 and 4).
+
+| What | Before | After |
+|---|---|---|
+| L0 the kind's health, Magic Defense and her land chance: the largest difference of 2,343 | -8.0 %, -3.3 %, +9.9 % | 0.0 %, 0.0 %, 0.0 % |
+| L0 the kind's hit chance, kinds over 0.5 % off | 2 of 2,306, the largest 0.9 % | 1, 0.6 % |
+| L0 the kind's resistance by element, 16,401 pairs | 0.0 % | 0.0 % |
+| L0 strikes a second; mean strike; damage a second on her (sampled): median, p90 | 6.3 %, 9.1 %; 1.5 %, 18.9 %; 6.1 %, 17.9 % | 6.3 %, 9.1 %; 1.7 %, 18.9 %; 6.1 %, 17.9 % |
+| L1 seconds a kill, the same bolt, 1,558 kinds: median, p90, within 10 % | 0.8 %, 3.6 %, 99.8 % | 0.8 %, 3.6 %, 99.6 % |
+| L1 health lost a kill, 1,167 kinds: median, p90, within 10 % | 9.9 %, 33.8 %, 50.5 % | 12.0 %, 44.2 %, 43.7 % |
+| L2 the most of one kind: the same, fewer, more (unsafe) | 1,615, 726, 11 | 1,568, 778, 6 |
+| L2 packs: agree, the rating refuses, unsafe | 20,279, 5,428, 7 | 19,533, 6,180, 1 |
+| L2 unsafe cases with no named cause | 0 | 0 |
+| L3 grounds: shared, Spearman, top 10 shared, median XP an hour | 380, 0.963, 5 | 378, 0.938, 6, -2.5 % |
+| L5 Tusker Guard (run B): seconds a kill, damage taken a second | -5.2 %, -5.3 % | the same |
+
+- **L0 is now against a creature as the server has it:** 496 of the kinds fought have spells cast on them by their
+  items, and each is checked as the spawn ACE built, in its combat stance, with its weapons' spells cast
+  (`World.WieldedSpells`). All 496 builds are an outcome of the table.
+- **L1's health lost and L2 are against the stored run,** whose creatures have no weapon's spell
+  (made before `World.WieldedSpells` was on): the rating reads above it for those kinds, and refuses more.
+- **The seven unsafe cases, asked of today's simulator on the sheet itself**
+  (`fight-sim packs --her-sheet <the run's sheet.json> --healed --healed-fights 1000`, 2026-11-30 23:53 UTC; the run's
+  own numbers are of a later save on 200 fights):
+
+  | Case | The run's death | Today's, of 1,000 fights | The rating | What it is |
+  |---|---|---|---|---|
+  | 1 Iron Golem (197) | 0.025 | 0.017, all deaths | 0.0038 | unsafe: her opener, which the simulator's fight does not cast (13.4 s a kill against 24.5 s) |
+  | 1 Burning Pillar (27409) | 1 | 1, no death | 0 | a stall: ACE finds no attack motion for it offline |
+  | 2 Falatacot Consorts (34973) | 0.04 | 0.052, no death | 0 | stalls: 52.7 s a kill in the rating |
+  | 1 Individuality (36041) | 0.025 | 0.034, 0.003 deaths | 0.0038 | stalls |
+  | 2 Viamontian Hands (28655) | 0.015 | 0.009 | 0.0088 | agree: within the bar on both sides |
+  | 4 Rheaga's Companions (87078) | 0.015 | 0.009 | 0.0091 | agree |
+  | 4 and 6 Olthoi Swarm Soldiers | 0.12 | 0 | 0.0014 | agree: the run's 0.12 is not this sheet's fight |
+
+- **Closed by reading:** the five kinds and the pack whose arms are rolled at each spawn (the spawn spread: Raven
+  Hunter, Viamontian Seeker, Baron Entemarre and the Burun Ruuk pack are no longer unsafe); the Corrupted Maiden; the
+  five packs of Small Shadow Children (the Health to Mana Other they cast, which was priced as resisted).
+- **The cost of the safe side rose:** 6,180 packs refused that the stored run wins (5,428 before).
+
+**L4 after the opener's fix** (`climb-check`, 2026-11-30 23:56 UTC, `<repo>\cache\rating\climb-check-20261130T235633Z.md`).
+L4 rated the kill behind the first vulnerability of the element the sheet holds, which is its weakest level; a sheet
+holds every level no other outdoes. It now takes the line of the vulnerability she cast most (`RateCheckClimb.OpenerLine`),
+as L5 does. Dora's Tusker Guard at 40 reads 13.6 s in both (17.6 s before): L4 -2.7 % over the three runs at level 40
+(145 kills) and -10.1 % on the run of 16:29 UTC at 41, L5 -0.2 % and -5.2 % on runs A and B. A log's kills after its
+last cycle line are now a cycle of their own, marked "(not closed)".
+
+| Ground and her levels | Sheet | Kills | Kind | Seconds a kill: live, rating, simulator | Damage a second: live, rating, simulator | The bar |
+|---|---|---|---|---|---|---|
+| Tusker Armory, 54 to 73 | 72 | 2,422 | Armored Tusker | 8.9, 8.5 (-4.1 %), 10.7 (+20.3 %) | 1.34, 1.52 (+13.5 %), 1.84 (+37.9 %) | met |
+| | | 501 | Nubilous Golem | 8.1, 7.0 (-12.8 %), 6.9 (-14.4 %) | 0.31, 0.28 (-9.6 %), 0.57 (+81.9 %) | seconds missed |
+| Tusker Barracks, 57 to 73 | 72 | 1,153 | Tusker Guard | 7.3, 9.6 (+30.7 %), 9.7 (+32.8 %) | 0.95, 0.89 (-5.8 %), 1.07 (+13.2 %) | seconds missed |
+| Tusker Armory, 74 to 77 | 75 | 1,989 | Armored Tusker | 8.1, 7.4 (-8.5 %), 6.4 (-21.6 %) | 1.40, 1.76 (+26.0 %), 2.26 (+61.7 %) | damage missed |
+| Tusker Armory, 78 to 80 | 80, two saves | 832 and 1,008 | Armored Tusker | 8.2, 7.1 (-12.9 %), 6.0; 7.9, 7.1 (-9.5 %), 6.0 | 1.14, 1.06 (-6.7 %), 1.34; 1.82, 1.06 (-41.6 %), 1.34 | seconds missed; damage missed |
+| Tusker Armory, 81 | 81 | 164 | Armored Tusker | 7.8, 7.1 (-9.1 %), 6.0 (-23.2 %) | 1.86, 1.27 (-31.9 %), 1.60 (-13.8 %) | damage missed |
+| Tusker Armory, 82 and on | 82, two saves | 281 and 2,189 | Armored Tusker | 7.7 and 7.6, 7.1 (-7.3 % and -6.8 %), 6.0 | 1.34 and 1.31, 1.21 (-10.1 % and -7.7 %), 1.56 | met |
+| Tusker Abode, Dora at 30 (not closed) | her skills and buffs of that run | 34 | Tusker Redeemer | 9.1, 10.3 (+12.6 %), none | 1.50, 1.45 (-3.2 %), none | seconds missed |
+| Tusker Barracks, Dora at 40 | her own | 145 | Tusker Guard | 14.0, 13.6 (-2.7 %), none | 1.58, 1.56 (-1.8 %), none | met |
+| Tusker Barracks, Dora at 41 | her own | 108 | Tusker Guard | 15.1, 13.6 (-10.1 %), none | 1.54, 1.55 (+0.9 %), none | seconds missed |
+| Tusker Quarters, Dora at 70 | her own | 87 | Tusker Slave | 9.0, 8.2 (-8.3 %), 8.2 (-8.3 %) | 1.22, 1.22 (-0.6 %), 1.29 (+5.3 %) | met |
+
+- **The Armory's three damage misses stand as they were** (+26.0 %, -41.6 %, -31.9 %): the fix moved the seconds
+  alone. **Their cause is her own protections, run by run.** An Armored Tusker's largest hit on her is 8 in the climb
+  of 2026-11-27 (levels 74 to 80, mean hit 2.7), 14 in the climb of 2026-11-30 00:48 to 12:41 UTC (levels 73 to 81,
+  mean 4.3 to 4.4), and 10 in every other (mean 3.1), by the `[fight] hit:` lines of each cycle
+  (`<repo>\cache\m6\sprint\run-fresh-*\step3-levelup.log`). The crowd on her is the same in all (1.6 to 1.8). The
+  sheet nearest her level is one save, of one of those states: L4's own named error.
+- **Seconds a kill run 7 % to 13 % under live on the near sheets** with the opener she cast: live a vulnerability
+  takes 4.6 s against the rating's 3.3 s (`TODO(rating-opener-seconds)`).
+- **Dora's sheets.** Quarters at 70: the shard's save after the run, level 70, War Magic 354 as the run's own sheet
+  states (`tools\fight-sim.ps1 sheet --her Dora --sheet-file`, 2026-11-30 23:52 UTC). Abode at 30: her save with that
+  run's own base skills, attributes, bars and buffs set in memory (`sheet --set ... --enchant ... --bars`, from
+  `<run>\sheet\*.json` and the log's `vitals policy` line: War Magic 252, health 169, mana 288); her gear is the
+  same six pieces in both runs. The rating reads such a sheet; the simulator does not build her from it, so that row
+  has no simulator. Her Mana Conversion in it is the trained one of level 70 (103 against 35).
+- **L5 on the Quarters run** (`<repo>\cache\rating\check-live-quarters-70-a.md`): Tusker Slave, 87 kills, seconds a
+  kill live 9.0, rating 8.2 (-8.3 %), simulator 8.2 (-8.3 %); damage taken a second live 1.22, rating 1.22 (-0.6 %),
+  simulator 1.29 (+5.3 %). The bar is met on both; with two on her (40 kills) the seconds read -10.2 %.
+
+**The top of the grounds** (2026-12-01; `rate-check --grounds-parts` on the run `00bf4bd23042`, Qwinnie at 87, made
+with `World.WieldedSpells` on; before `check-20261201T005218Z.md`, after `check-20261201T020711Z.md`).
+
+Which part moves the grounds, before any change: the ranking fed with one of the simulator's numbers at a time.
+
+| Fed by | Spearman | Top 10 shared | Top 15 shared | XP an hour, median |
+|---|---|---|---|---|
+| the rating | 0.933 | 3 | 4 | -2.7 % |
+| the simulator's numbers through the same ranking | 1.000 | 10 | 15 | 0.0 % |
+| the rating with the simulator's death chances | 0.999 | 8 | 12 | -1.0 % |
+| the rating with the simulator's seconds, mana or health lost a kill, or its heal | 0.932 to 0.933 | 3 | 4 | -2.3 % to -2.8 % |
+| the rating with the simulator's reach and bolt speed | 0.932 | 3 | 4 | -0.2 % |
+
+- **The death chances are the whole of it.** The health lost a kill, and the rest it buys, move no rank.
+- **Every refused pack of the simulator's top fifteen was refused by the burst between two heals** taken at its
+  worst case, with her mana ample (`rate-check --pack`: 4 Assailers 2.2 % and 6 of them 9.8 %, where the simulator
+  loses none of 200; 3 Duplicitous Simulacra 2.2 %; 2 Virindi Adjudicators 1.1 %; 3 Demiliches 2.3 %).
+- **The median XP an hour is the bolt's flight.** Flame Arc VII and Ilservian's Flame kill in the same seconds for the
+  same mana; the simulator's kill takes whichever its sample favours (924 kinds the arc at 40 m/s, 918 the bolt at
+  15 m/s, `kills.json`), the rating always the one its list holds first, the bolt. Not changed: neither is wrong.
+
+| What | Before | After |
+|---|---|---|
+| L3 Spearman, top 10, top 15 shared, median XP an hour | 0.933, 3, 4, -2.7 % | 0.956, 5, 7, -2.0 % |
+| L3 with the simulator's death chances: top 10, top 15 | 8, 12 | 9, 14 |
+| L2 the most of one kind: the same, fewer, more (unsafe) | 1,540, 753, 7 | 1,630, 663, 7 |
+| L2 packs: both safe, the rating refuses, unsafe | 16,090, 8,676, 4 | 17,741, 7,025, 4 |
+| L2 unsafe cases with no named cause | 0 | 0 |
+| L1 seconds, mana, health lost a kill (median) | 0.4 %, 1.6 %, 11.7 % | the same |
+| L5 Tusker Guard: seconds a kill, damage taken a second | -5.2 %, -5.3 % | the same |
+| The run's 37,858 packs rated; its 3,283 kinds | 2.2 s; 0.36 s | 22 s; 2.5 s |
+
+- **What changed:** the fight with her heals is played where the worst case refuses it (section 4), and the ranking's
+  kill of a kind that wards itself is rated over its own seconds, by the element of her bolt (section 3). The eleven
+  unsafe cases are the same eleven.
+- **The cost:** a fight the worst case refuses takes the played fight's time, 0.6 ms a pack over the run's packs. The
+  ranking of every dungeon takes 10 s as before.
+- **What still parts the two at the top:**
+  - *The rating's:* her vitals policy's fills are not played (section 4). 4 Duplicitous Simulacra read 1.4 % against
+    none of 200 lost, so The Asteliary, the two Infiltrator Keeps and the packs of four elsewhere stay refused.
+    `TODO(rating-drain-heals)` names it: her Drain Health Other and the policy's health floor.
+  - *The simulator's:* its fights and its kill hit a creature with none of its own enchantments on it (its bolts'
+    damage is sampled on a fresh one: InFight.cs). A Virindi Executor is 3.46 s a kill there with any number on her;
+    ACE casts its Fire Protection and Magic Resistance. The Royal Vault, the Power Forge, Aerbax's Holding and the Gold
+    Legion Keep hold Virindi, and the Colossus Foundry its statues.
+  - *The ranking's:* a round is tried from the best spot only. North Glenden Prison is 20.0 M at its best spot of
+    eight Viamontian Tribunes on the simulator's numbers, and 49.2 M as a round of six stops from another spot on
+    the rating's; the two agree on the Tribune (three at once, 9.5 s and 9.7 s a kill).
+  - *The simulator's sampling:* a pack is 200 fights against a bar of 1 %, so a pack of a true 0.5 % is refused one
+    run in twelve, and its ten rounds had 19 packs still to fight at the last (`manifest.json`).
+
+**Dora at 30 on the Tusker Retreat** (2026-12-01, the run `switch-30-a` with `--rating-in-play=on`; her log's
+`[rating]`, `[fight] kill` and chat lines from 01:39:57 to 02:00:48 UTC). The in-game rating read the Retreat at
+85,027 XP an hour and the Abode at 57,235, and sent her to the Retreat.
+
+| The Retreat's hour | The rating then | Live | The rating now |
+|---|---|---|---|
+| kills an hour | 34 at its best spot, no round | 190 (33 kills in 625 s) | 252 on a round of 7 stops |
+| a Tusker Kin: her casts, then her rest | 3.5 s, then 135 s | 19 s from one kill to the next, walks in | 3.5 s, then 2.8 s |
+| her mana back a second at rest | 0.42 | 5.5 from her presses (5,362 mana of 52 in 968 s) | 8.1 |
+| XP an hour | 124,456 | 537,000 (2,828 a kill, her desk's tally) | 803,689 |
+
+The rating's columns are `SpotRanking` on that run's map of the Retreat and her sheet `dora-as-abode-30-b.sheet.json`
+(level 30, Life Magic 257); the in-game 85,027 was her live sheet's.
+
+- **The cause was her rest.** Her sheet offered the rest every level of Stamina to Mana Self and Revitalize Self she
+  holds at any cast chance. The refill's rule takes the highest level it is offered (`ManaOrder.RevitalizeLevelOf`),
+  so the dance played Revitalize Self VII at her 4.7 %: 102 of them to 26 presses, 0.08 mana a second. Her heal was
+  Adja's Intervention at the same 4.7 %.
+- **The fight is offered the levels she casts at its bar,** `BuffOptions.DefaultCastChance`: its dance levels
+  (FightScenario.cs:2973), its refill (`FightRefill.Fill`) and its Heal Self (`VitalsMeans.Pick`). Her sheet now
+  holds those for her rest and her heal (`HerSheet.Build`): level V of each for Dora, Heal Self V at 98 %.
+- **At 87 nothing moves:** Qwinnie casts every level of the three at the bar.
+- **What still parts the two:** that sheet's Mana Conversion is the trained 109 of level 70 (L4's note above), and at
+  30 hers was not trained, so each press cost its whole base (her log, 01:45:02); her live rest is under the 8.1. The
+  live 625 s are her first walk through a full dungeon, and include her walks and loot.
+- **The Abode reads 1,092,000 on the same sheet** (60 Tusker Redeemers an hour at 18,200), over the Retreat: with her
+  rest read, the pick of 01:39:57 would have kept her there. Not checked live.
+
+**Her drains in the played fight** (2026-12-01; the same run and command; before `check-20261201T020711Z.md`, after
+`check-20261201T024616Z.md`). The played fight now casts what her fight casts (section 4): the emergency's pick between Heal Self and
+Drain Health Other, and the vitals policy's health drains.
+
+| What | Before | After |
+|---|---|---|
+| L2 the most of one kind: the same, fewer, more (unsafe) | 1,630, 663, 7 | 1,667, 624, 9 |
+| L2 packs: both safe, the rating refuses, unsafe | 17,741, 7,025, 4 | 18,512, 6,254, 7 |
+| L2 unsafe cases with no named cause | 0 | 0 |
+| L3 Spearman, top 10, top 15 shared, median XP an hour | 0.956, 5, 7, -2.0 % | 0.957, 5, 7, -1.6 % |
+| L3 with the simulator's death chances: top 10, top 15 | 9, 14 | 9, 14 |
+| L5 Tusker Guard: seconds a kill, damage taken a second | -5.2 %, -5.3 % | the same |
+| The run's 37,858 packs rated; its 3,283 kinds | 16.7 s; 1.8 s | 80.8 s; 7.9 s |
+
+- **The unsafe cases rose by two kinds and three packs, each with a named cause.** Four of the five are one creature,
+  the Terebrous Hollow Minion (10787 and its twin 16914): four at once, and three packs that hold it. The fifth is 2
+  Astyrrian with 2 Pyreal Golem, 0.87 % against the simulator's 3 fights of 200.
+- **The Hollow Minion's are the rating's own inputs, not the drains.** The rating reads 0.796 of its hits a second
+  and ACE lands 0.872 (`rate-check --weenie 10787`; `fight-sim matchup 10787 --explain`: 52.3 attacks a minute), so
+  5.49 health a second against 6.01; and the rating's kill opens with a vulnerability, 8.4 s against the simulator's
+  11.0 s with none. Four at once read 0.21 % in the chain and 3.2 % of the simulator's 1,000 fights (1.7 % with the
+  policy's fills left out). In an experiment that is not in the code, the chain played with the simulator's damage a
+  second reads over 2.4 %, and with the simulator's seconds a kill over 1.3 %: either alone refuses the pack. Before
+  the drains were played the chain refused it for want of her heals, which hid the two.
+- **The top of the grounds did not move.** 4 Duplicitous Simulacra read 1.05 % (1.37 % before), and the simulator
+  loses 0.3 % of 2,000 fights (`fight-sim matchup --pack 46767x4 --healed-fights 2000`; 0.4 % with the policy's fills
+  left out). So The Asteliary and both Infiltrator Keeps stay refused. What is left is the rating's:
+  - *the spread of the hits* (section 3). A Simulacrum lands 0.92 hits a second, every swing, at a mean of 5.3
+    (`rate-check --weenie 46767`). The rating counts hits as they come (a compound Poisson sum: the rate times the
+    mean square); a creature that swings on a cadence and always lands spreads by the sizes of its hits alone. In an
+    experiment that is not in the code (the hits' variance in place of their mean square, the third cumulant
+    halved) the chain reads 0.26 % at the mean pace and 0.85 % over the paces, under the bar;
+  - *the paces of the spawns' rolls* (section 4): each stretch is read at its harder end, the 0.26 % to 0.85 % above.
+- **The cost:** a played fight is five times dearer, 2.1 ms a pack over the run's packs; the ranking of every dungeon
+  takes 9.9 s as before, as it plays few packs.
+- **Not done, named:** `TODO(rating-emergency-cast-seconds)`. The chain and the worst case read the emergency's line
+  with her Heal Self's cast seconds; the fight reads its seed of 1 s until an emergency cast lands, then the mean of
+  those that landed. Read at the seed the line is lower, and the unsafe packs were 8, not 7 (6 Burun Ruuk Fiend, 1
+  Lout and 1 Guruk Smasher joined at 0.99 %; `check-20261201T023835Z.md`): a lower line is not the safe side.
+
+**Dora at 30, the whole run** (`switch-30-a`, her log to 02:40 UTC). On the Retreat she made 51 kills in 2,017 s,
+from 01:44:45 to 02:18:22 (23 Female Tuskers, 22 Tusker Kin, 6 Male Tuskers): 91 an hour. From 02:18 she stood with
+four to six on her at a mana of 0 to 15 of 288 and a stamina of 0, drank 32 health potions (1,050 health), and died at
+02:27:10 (`[fight] hit`, `[death]` lines). The rating on `dora-as-abode-30-b.sheet.json` (the spots verb at level 30
+on dungeon-fit's maps, 2026-12-01 02:45 UTC) reads the Retreat at 802,710 XP an hour, 275 kills an hour, its largest
+pack of 9 survived; and the Abode at 2,101,871 on a round of three stops (its best spot 1,456,000, where the largest
+pack is 3 Tusker Redeemers at 0.30 %; the 1,092,000 above is the third spot of this list), so it picks the Abode.
+
+- **The rating and the live run disagree on the Retreat,** and the rating is the unsafe one. She did not die of a
+  burst: her mana and stamina ran out with a pack on her. The rating pays a fight's mana from a full bar and rests
+  her between fights at 8.1 mana a second; live she pressed 5.5, each press at its whole base cost (her Mana
+  Conversion was not trained; that sheet holds the trained 109 of level 70), and the spawns of a full dungeon gave
+  her no rest between fights.
+- **3 Tusker Redeemers at 30 have no simulator beside them:** the simulator does not build her from that sheet.
+
+**The session, the cadence and the tick** (2026-12-01; the same run and command; before
+`check-20261201T024616Z.md`, the cadence and the tick alone `check-20261201T030216Z.md`, after
+`check-20261201T033527Z.md`). Read since: the monster tick in the simulator's sampler, the spread of a creature's hits
+on its cadence and its swing at the first second (section 3), her presses inside a fight (section 4), and a session's
+start and its forced pulls (section 6).
+
+| What | Before | The cadence and the tick alone | After |
+|---|---|---|---|
+| L0 the kind's strikes a second, 40 sampled: median, p90 | 6.3 %, 9.1 % | 1.9 %, 6.9 % | 1.9 %, 6.9 % |
+| L2 the most of one kind: more (unsafe) | 9 | 26 | 5 |
+| L2 packs: the rating refuses, unsafe | 6,254, 7 | 5,696, 32 | 10,865, 0 |
+| L2 unsafe cases with no named cause | 0 | 0 | 0 |
+| L3 Spearman, top 10, top 15 shared, median XP an hour | 0.957, 5, 7, -1.6 % | 0.968, 6, 8, -1.5 % | 0.920, 3, 5, -2.7 % |
+| L5 Tusker Guard: seconds a kill, damage taken a second | -5.2 %, -5.3 % | the same | the same |
+
+- **The hits a second were the simulator's.** A Hollow Minion's 0.796 in the rating against 0.872 was the monster tick,
+  which `AttackTimings.TickMean` holds and `Blows.Sample` did not ([fight-sim.md](fight-sim.md), "How far to trust
+  it", corrected 2026-12-01). With it the simulator reads 5.53 health a second where the rating reads 5.49, and loses
+  four of them in 0.8 % of 2,000 fights, under the bar, where it lost 4.5 %. The rating reads 0.16 % from full bars.
+- **The stored run is of the sampler before the tick.** Its creatures struck more often than ACE's, so against it the
+  cadence alone reads 26 kinds and 32 packs unsafe. It is made again once; the middle column is not a measure.
+- **Her kill keeps its opener.** Her fight casts it when it pays (`FightPicker.Decide` on `FightDebuffs.Evaluate`); the
+  simulator's fight does not, and its 11.0 s a Hollow Minion against the rating's 8.4 s is that gap, named beside each
+  such case.
+- **The five unsafe kinds:** Small Shadow Child (five at once against four), and one at once of Banderling Hierophant,
+  Falatacot Consort, Corrupted Maiden and Celestial Hand Scout; each has its cause in the `-unsafe.tsv`.
+- **4 Duplicitous Simulacra** read 0.08 % from full bars (1.05 % before; the simulator loses 0.3 % of 2,000:
+  `rate-check --pack 46767x4`). The spread of their hits was the whole of it: they land every swing.
+- **The cost of the session's start.** At the pull's lines with no stamina four Simulacra are not paid (105.5 mana
+  for the kills and 9.7 heals at 16.5), so The Asteliary reads 1,071,429 XP an hour on one Peerless Drudge against the
+  simulator's 56,785,714, and the two Infiltrator Keeps 6,428,571 and 4,285,714 against 53,571,429 and 28,928,571
+  (`check-20261201T033527Z-grounds.tsv`). The simulator's ranking has her 12 % busy there: a ground that leaves her
+  full bars between pulls, which `TODO(rating-session-idle)` named ("The idle and the upkeep", below). 10,865 packs are
+  refused that the stored run wins (6,254 before).
+
+**The session: Dora at 30 again** (the spots verb at level 30 on dungeon-fit's maps `0b6c62606af0`, 2026-12-01 03:30
+UTC). Her sheet is `dora-as-abode-30-b.sheet.json` with its Mana Conversion row taken out, as `fight-sim sheet` writes
+an untrained skill: the run's own `sheet\skills.json` holds it at class 1 with no ranks, and her log reads Mana
+Conversion 0 at 01:44:41 UTC. Her save is level 70 now, so `fight-sim sheet --her Dora` does not give that her, and
+the simulator does not build her from the file.
+
+| On that sheet | Before | After |
+|---|---|---|
+| her mana back a second at rest | 8.1 | 2.75 |
+| the most at once: Male Tusker, Female Tusker, Tusker Kin | 6 and more (a pack of 9 survived) | 3, 4, 4 |
+| Tusker Redeemer, the most at once | 3 | 1 |
+| Tusker Retreat: XP an hour, and how | 802,710, a round, its largest pack 9 | 168,480, a round of 3 stops; its best spot 99,840 with a largest pack of 4 |
+| Tusker Abode: XP an hour, and how | 2,101,871, a round of 3 stops | 728,000, a round of 3 stops; its best spot 364,000 with one Tusker Redeemer at a time |
+
+- **It picks the Abode,** 4.3 times the Retreat.
+- **Five and six tuskers at once are refused, and four Male Tuskers.** Four Female Tuskers, or four with Tusker Kin
+  among them, are still rated survived (3.2e-27 from the pull's lines). Live she stood with four to six on her at a
+  mana of 0 to 15 and a stamina of 0, under the lines her rule pulls at.
+- **What was not read then** (`TODO(rating-session-spend)`; "Where her mana went", below). Her log's vitals policy line reads 54.5 mana a kill at 02:15:05
+  UTC where her line's bolts are 25.7 to 34.3 (`kills.json` of that run of the spots verb). In the 2,017 s she cast 118
+  Revitalize Self and 139 Stamina to Mana Self, most of the presses levels I and II, and 32 banes and Impenetrabilities
+  (her log's "You cast" lines, 01:44:45 to 02:18:22 UTC). A fight begun under the pull's lines, by creatures that come
+  back at her, is not rated either.
+
+**Where her mana went** (Dora at 30, Mana Conversion untrained, run `switch-30-a`; her log `lifestone.log`, 01:44:45 to
+02:18:22 UTC on 2026-12-01: 2,017 s, 51 kills in two stays with a walk failure, a recall and a home buff pass between
+them, 01:55:40 to 02:03:48). Every cast cost its base mana (the cap of its `[cast] ... try` line; Mana Conversion 0).
+
+| What | Casts | Mana | A kill |
+|---|---|---|---|
+| Flame Bolt V | 60 | 1,500 | 29.4 |
+| Drain Health Other I to III | 37 | 420 | 8.2 |
+| Heal Self V | 11 | 660 | 12.9 |
+| Stamina to Mana Self I to V (60, 44, 16, 1 and 18 of them) | 139 | 2,900 | 56.9 |
+| Revitalize Self I to V (25, 6, 4, 3 and 80) | 118 | 5,845 | 114.6 |
+| Drain Stamina Other IV | 20 | 800 | 15.7 |
+| the home buff pass: 39 lines, 70 casts at level V | 44 tries | 3,110 | 61.0 |
+
+- **Her income:** the presses gave 10,549 mana for 9,853 stamina ("You cast Stamina to Mana Self" lines); 99 Mana
+  Potions gave 2,475 (72 of them at home during the buff pass, 27 in the second stay, none in the first); her
+  regeneration 0.34 a second gave 686; and her bar fell from 282 to 15.
+- **The 54.5 mana a kill of her vitals policy's line** (02:15:05 UTC) is `VitalsPolicy.Budget`'s: 1.38 bolts at 25
+  (34.5) and the health drains that give back what a kill took of her, 98.4 health over its measured 45.1 s a kill
+  with two on her at 2.18 a second (20.0). The rating's 25.7 to 34.3 is the bolts alone, as rated; it prices the heals
+  apart, on its own loss a kill (0.47 health a second from one Female Tusker over 4.4 s).
+- **The stamina dance netted 1,004 mana** over 277 casts: 9,545 spent on presses, Revitalizes and stamina drains for the
+  10,549 given. A press of level I gave 28 mana for 31 stamina and its 10 mana; level II 93 for 93 and 20; level V 145
+  for 107 and 50. A Revitalize Self V restored 89 at the mean for 60 mana. Sixty of her 139 presses were level I: with
+  10 to 30 mana in hand she could pay no better. The rating plays the dance at the levels a bar with room casts, 2.75
+  mana a second with her regeneration (`RestMana.Of` on her sheet): `TODO(rating-session-low-bar)`. Her casts took the
+  rated seconds: Revitalize Self V 3.37 s at the mean of 80 against the rating's 3.32, Stamina to Mana Self V 3.78 of
+  18, level I 1.53 of 48 against 1.48 (`[cast] ... landed` lines).
+- **Her buffs were what the rating did not price at all.** Her sheet's own enchantments cost 1.43 mana a second to keep
+  up (`HerSheet.UpkeepManaPerSecond` on `dora-switch-30-a.sheet.json`), four times her regeneration; the live pass cost
+  3,110. Priced, her rest is 1.31 mana a second, not 2.75, and a fight loses 1.09 mana a second where it gained 0.34.
+
+**The idle and the upkeep** (2026-12-01; `rate-check --run-dir <repo>\cache\dungeon-fit\runs\Qwinnie\256ee2af68d9 --kinds
+1629,22593 --live-run <a worktree>\cache\dora\barracks-40-b --live-sheet
+<repo>\cache\rating\dora\dora-after-barracks-40-b.sheet.json --grounds-parts`, the run made after the simulator's
+attacks start on the monster tick; before ``idleresh-before.md``, after ``idleresh-after.md``). Read since: her buffs' upkeep (section 1) and
+the idle a place leaves her (section 6).
+
+| What | Before | After |
+|---|---|---|
+| L2 the most of one kind: the same, fewer, more (unsafe) | 1,439, 858, 3 | 1,387, 912, 1 |
+| L2 packs: agree, the rating refuses, unsafe | 26,754, 11,477, 0 | 25,960, 12,271, 0 |
+| L2 unsafe cases with no named cause | 0 | 0 |
+| L3 Spearman, top 10, top 15 shared, median XP an hour | 0.927, 3, 5, -2.7 % | 0.927, 3, 4, -3.4 % |
+| L5 Tusker Guard: seconds a kill, damage taken a second | -5.2 %, -5.3 % | the same |
+| every dungeon ranked | 8 s | 12 s |
+
+- **Level 89, 395 dungeons open and paying in the simulator's ranking.** The one unsafe kind left is the Falatacot
+  Consort (one at once: 0.01 % against the simulator's 1.5 %, stalled; an enchantment of its book is not rated).
+- **The top by its parts** (`idleresh-after-grounds.tsv`, XP an hour: the simulator, the rating, the rating with the
+  simulator's death chances): Creepy Canyons 134.4 M, 134.4 M, 134.4 M; Banished Assembly 129.9 M, 30.0 M, 123.8 M;
+  Mountain Fortress 110.7 M, 6.1 M, 77.7 M; Blighted Grimy Moarsman Tunnels 101.3 M, 37.5 M, 87.8 M; Ancient Masonry
+  95.1 M, 52.0 M, 73.8 M; Colossus Foundry 74.3 M, 16.9 M, 67.2 M. With the simulator's death chances the ranking
+  reads Spearman 0.987, 6 of the top 10 and 10 of the top 15: the whole gap is which packs she survives.
+- **Dora at 30, four Female Tuskers at once: lost.** From her pull's lines (health 121, mana 126 of 288) the four kills
+  take 131.2 mana over 17.6 s, in which her regeneration less her upkeep takes 19.2 more: 24.5 short, with no stamina
+  counted. Before the upkeep the same fight left 0.8. Three are won clean with 13.1 left; four Tusker Kin are lost too
+  (1.1 short). The rating on `dora-switch-30-a.sheet.json`, `GroupRating.Of` from `SessionStart.AtPullLines`.
+- **The idle gives her little, and the top of the grounds did not come back.** Above the lines she has her regeneration
+  alone (section 6). Qwinnie's is 0.43 mana a second against an upkeep of 0.44, 0.11 health and 0.645 stamina
+  (`HerSheet` on the run's sheet). Three Duplicitous Simulacra at once are won after 120 s of idle (a stamina share of
+  0.19, which her presses in the fight turn to mana) and four after 480 s (0.74); at the lines three are lost, the
+  55.6 mana the kills leave not paying the heals (the level 87 sheet of the run `00bf4bd23042`). The packs of her walk
+  in are judged at the lines, so The Asteliary and both Infiltrator Keeps stay shut behind them.
+- **The simulator's ranking is the optimistic side here.** It fights every pack from full bars. Her own rules do not
+  give her full bars: the pull's rest stops at the lines (`GroundPullRest.ToFloors`), 135 mana of 437 and 189 health of
+  279 for a shot at a Simulacrum (`SessionStart.Lines`), and hold no stamina line. What would move the grounds is in
+  her rules, not in the rating: a pull's lines that read the pack a pull brings, or a stamina line at a pull.
+  `TODO(rating-session-entry)` names the one read still open in the rating: she enters a dungeon from the entry's
+  recharge above the lines (her log, 01:44:28 UTC: mana 276 of 288, stamina 222 of 263), and the first pack of a walk
+  in is rated as if she did not.
+
+**Open findings** (the lead and the owner decide each; no formula was changed to pass):
+
+1. **Survival is unsafe against the simulator** for 395 kinds and 1,990 packs. In 367 of the kinds and 1,738 of the
+   packs the rating's verdict is "won with heals"; in 355 and 1,731 of those most of the simulator's lost fights are her death. The likely
+   cause: the rating heals from her mean loss with her Heal Self cast at will, where the simulator plays the fight
+   (a heal's cast seconds under a pack's hits, her mana, the hits' bursts).
+2. **Her rest is 5.7 % under the simulator's:** 35.85 mana a second against 38.01 (section 1, "Her rest"). The
+   grounds' XP an hour is 0.8 % under at the median with it. Inside a fight her presses are still not counted
+   (`TODO(rating-mana-dance)` in `GroupRating`).
+3. *Closed: the bestiary's `attackable` column.* Before it, alone, the rating rated all 996 of the
+   run's kinds ACE does not let be attacked as kinds she kills; `-Rating` no longer reads the fact from a simulated run's file.
+4. **A creature's damage on her** is the weakest piece: 10.4 % median and 87.7 % at p90 from ACE over 42 sampled kinds.
+   Its parts: the strikes a second (p90 23.5 %), the mean strike that lands (p90 77.2 %), and the hit chance of 435
+   kinds. A creature's spells run far over for some kinds (the two Maggots: 119 a second).
+5. **Her line leaves the streaks out** by the simulator's two-spell screen (section 2). By the seconds alone a streak
+   kills many kinds sooner, at several times the mana; its flight is not read. Whether her line should be priced by
+   its mana as the client's war pick prices it is not decided.
+6. **A book with creature spells in it** is rated as it stands (L5: Dora's Arcane Death), as the simulator rates it.
+7. *Closed: the eight bestiary rows that were not ACE's.* The spells of a creature's items are read (section 3).
+8. **`HerSheetLive` is not proved against a live state:** no test builds one.
+9. **Dungeon-fit's own drift:** a run's `kills.json` and `sheet.json` can be two saves of a character playing live.
+10. **A creature's health drain** takes nothing from her in the simulator and is priced in the rating (section 3).
+11. *Closed: the spread of her kill seconds* is in a fight's loss (section 4).
+12. **A pack's own spawns** are read as a variance of the loss, not pack by pack (section 3).
+13. *Closed: the simulator's creatures had no weapon's spell* (687 creature weenies get a damage aura and 717 a speed
+    aura from a weapon). `World.WieldedSpells` is on by default (the owner, 2026-11-30); runs stored before it are made
+    again once.
+14. **A stored run's packs are not its sheet's fight:** 10 Olthoi Swarm Soldiers read 0.12 in the run and 0 of 1,000
+    on the sheet itself.
+15. **A creature's mana** is not read: its spells, heals and buffs are rated at a fight's opening rate.
+16. **The game's own calls** (`McpTools.Rate`, `Session/Rating/Play`) rate a kind with `KindRating.Of`, without what
+    it casts on itself; `GroupMember.Of` rates with it.
+
+## 9. The trivial cutoff's history
+
+The owner picked the cutoff of section 5 from what past walks' fights cost her. `pwsh -File tools\fight-sim.ps1
+trivial-history` reads them from the climbs' logs and writes `<repo>\cache\rating\trivial-history-<utc>.md`: every
+fight, each walk, the fights by the creatures in them, and the tables below, under the walk's judge and under the
+walk alone.
+
+**The owner's two rulings** (2026-11-30, from the first table below):
+
+1. **The cutoff is 5 %** of her maximum health: 158 of 487 walk fights run past, 1,708 s saved, 6 exceptions, 0
+   retreats.
+2. **A creature that will still be on her when she reaches the walk's goal is judged as the fight she will have
+   there.** Its exposure does not end at arrival (section 5).
+
+- **A walk's fight** is one fight-back of the skirmish, which runs only on a walk: a travel leg, a portal hop's walk
+  or a quest walk. A hunting ground's fights are not in it. No corpse leg is in these logs: she did not die.
+- **What it cost her:** the damage of the server's damage lines on her from the stop until the walk goes on, and the
+  seconds between the two.
+- **What the rating says:** `Trivial.OnWalk`'s share on the sheet nearest her level then, over
+  `Trivial.ExposureSeconds` of the seconds she then ran to that walk's end at the walk's own measured pace. The fight
+  at the goal starts from her health at the stop, full mana and the fight's retreat line, and is the followers alone:
+  what stood at the goal is not read from the logs.
+- **Not read:** whether a creature blocked her way, and what running past it would have cost her. The live cost is of
+  the fight she stood and fought.
+
+**The table the owner picked from**, the walk alone. Qwinnie's six climbs (2026-11-26 to 2026-11-30, levels 54 to 85)
+and Dora's run B, read 2026-11-30 21:44 UTC (`<repo>\cache\rating\trivial-history-20261130T214444Z.md`): 501 walk
+fights, 9,657 s and 9,425 health in all, three retreats and no death. The rating has a number for 487; the other 14
+name no creature.
+
+| Cutoff | Fights run past, of 487 | Their live cost: median, worst | Seconds saved | Cost her the cutoff or more live | Retreats among them |
+|---|---|---|---|---|---|
+| 1 % | 102 (21 %) | 0.0 %, 117.8 % | 1,103 | 14 | 0 |
+| 2 % | 118 (24 %) | 0.0 %, 117.8 % | 1,299 | 9 | 0 |
+| 5 % | 158 (32 %) | 0.0 %, 117.8 % | 1,708 | 6 | 0 |
+| 10 % | 218 (45 %) | 0.0 %, 117.8 % | 2,780 | 11 | 0 |
+| 15 % | 258 (53 %) | 0.0 %, 117.8 % | 3,309 | 9 | 0 |
+| 20 % | 291 (60 %) | 0.0 %, 117.8 % | 3,978 | 9 | 2 |
+
+Only a sheet that records her save is rated (section 8, L4), so her levels 54 to 73 are read on the level 72 sheet.
+Under level 70 that sheet is more than two levels above her: it makes her stronger than she was and the share too
+small. The same table for the 282 fights whose sheet is within two levels of her:
+
+| Cutoff | Fights run past, of 282 | Their live cost: median, worst | Seconds saved | Cost her the cutoff or more live | Retreats among them |
+|---|---|---|---|---|---|
+| 1 % | 45 (16 %) | 0.0 %, 117.8 % | 550 | 9 | 0 |
+| 2 % | 50 (18 %) | 0.0 %, 117.8 % | 586 | 6 | 0 |
+| 5 % | 68 (24 %) | 0.0 %, 117.8 % | 819 | 3 | 0 |
+| 10 % | 103 (37 %) | 0.4 %, 117.8 % | 1,436 | 4 | 0 |
+| 15 % | 130 (46 %) | 0.0 %, 117.8 % | 1,798 | 6 | 0 |
+| 20 % | 151 (54 %) | 0.0 %, 117.8 % | 2,193 | 6 | 1 |
+
+What the table shows beside its numbers:
+
+- **The seconds of the walk left decide the share.** A creature that keeps her pace is counted for all of them. One
+  met at the start of a long walk is over every cutoff; one met a few metres from the goal is under every cutoff.
+- **The worst case is at the goal.** Eight Tuskers stopped her 5 m from the Tusker Barracks' entry (m6r1, 02:03:38
+  UTC, level 73): no seconds of the walk were left, so the share is 0, and the fight cost her 311 health of 264 with
+  heals. Three Stinging Chitticks at an entry front (r3, 2026-11-27 12:35:00, level 76) cost her 27.3 % the same way.
+  The walk alone lets her reach the goal with them on her. The owner's second ruling answers it.
+- **The retreats.** Dora's (run B, 18:57:50, one Tusker Worshipper, 152 of 196) is rated 18.7 % and cost her 22.4 %;
+  her second (19:03:06, a Guard and a Worshipper) 22.9 % and 33.2 %; Qwinnie's (r2, 2026-11-26 14:12:21, two
+  Worshippers) 19.0 % and 18.5 %. A cutoff of 15 % or under runs past none of them.
+- **The Minor Smoldering Stone walk** (m6r1, 2026-11-30 00:13:23 to 00:16:25, level 72): eight fights, seven of them
+  her own pulls, 74 s in all, 3 health lost, her health never under 246 of 263. Six are rated under 1 %; the Shadow
+  Wisp is rated 23.9 % and the Wily Monouga 14.0 %, with 82 s and 80 s of the walk left, and neither hit her.
+
+**With the fight at the goal.** The same command at 2026-11-30 22:39 UTC, on Qwinnie's nine climbs' logs and Dora's
+runs (`--climb-logs` with the sprint runs and Dora's game logs), both rules on the same fights
+(`<repo>\cache\rating\trivial-history-20261130T223948Z.md`): 538 walk fights, 523 with a number, 10,576 s and 10,328
+health in all. In 417 of the 523 a creature is still on her when she arrives, and 33 of those fights at the goal are
+not won.
+
+| Cutoff | Rule | Fights run past, of 523 | Their live cost: median, worst | Seconds saved | Cost her the cutoff or more live | Retreats among them |
+|---|---|---|---|---|---|---|
+| 1 % | the walk alone | 63 (12 %) | 0.0 %, 117.8 % | 753 | 8 | 0 |
+| | with the fight at the goal | 43 (8 %) | 0.0 %, 10.0 % | 405 | 3 | 0 |
+| 2 % | the walk alone | 79 (15 %) | 0.0 %, 117.8 % | 948 | 6 | 0 |
+| | with the fight at the goal | 62 (12 %) | 0.0 %, 10.0 % | 617 | 2 | 0 |
+| **5 %** | the walk alone | 124 (24 %) | 0.0 %, 117.8 % | 1,433 | 5 | 0 |
+| | **with the fight at the goal** | **96 (18 %)** | 0.0 %, 10.0 % | **973** | **1** | 0 |
+| 10 % | the walk alone | 189 (36 %) | 0.0 %, 117.8 % | 2,370 | 8 | 0 |
+| | with the fight at the goal | 146 (28 %) | 0.0 %, 23.5 % | 1,541 | 2 | 0 |
+| 15 % | the walk alone | 248 (47 %) | 0.0 %, 117.8 % | 3,291 | 8 | 0 |
+| | with the fight at the goal | 193 (37 %) | 0.0 %, 23.5 % | 2,187 | 1 | 0 |
+| 20 % | the walk alone | 277 (53 %) | 0.0 %, 117.8 % | 3,821 | 6 | 0 |
+| | with the fight at the goal | 223 (43 %) | 0.0 %, 23.5 % | 2,621 | 1 | 0 |
+
+On the 298 fights whose sheet is within two levels of her, 5 % runs past 26 for 271 s with no exception (worst live
+cost 3.0 %), where the walk alone ran past 43 for 583 s with 3.
+
+- **The walk alone reads lower here than at 21:44** (124 of 523 at 5 %, where the owner's table has 158 of 487). Two
+  things moved. Three more climbs are read (r1, r4, r5), and m6r4 had run on. And the rating reads more damage from a
+  creature since 22:07 UTC (what its weapon adds to a hit, its debuffs on her and its life spells): on the 21:44
+  report's own logs the walk alone now runs past 120 of 495 at 5 %, for 1,334 s, with 5 exceptions (the same command
+  with `--climb-logs` naming r2, r3, the four m6r climbs and Dora's logs, 2026-11-30 22:47 UTC).
+- **The two named exceptions are no longer trivial.** The eight Tuskers (m6r1, 02:03:38 UTC): 0.0 % on the walk
+  alone, 372.7 % with the fight at the goal (eight on her, won with heals in 53.3 s, 209.6 health lost on the mean,
+  976.4 at the p95 hit); it cost her 117.8 % live. The three Stinging Chitticks (r3, 2026-11-27 12:35:00): 0.0 % on
+  the walk alone, 286.8 % with the fight, which is not won (26.2 s, 172.4 lost on the mean); it cost her 27.3 % live.
+- **The one exception left at 5 %:** two Glacial Golems on the Minor Sparking Stone walk (r2, 2026-11-26 12:09:01,
+  35.8 s of the walk left), rated 0.9 % because she outruns them, cost her 10.0 % in the fight she stood and fought.
+- **The retreats** are rated 45.1 % (r2, 14:12:21), 412.6 % and 779.4 % (Dora's run B): none is run past at any
+  cutoff in the table.
+
+## 10. Calibration in play
+
+`Calibration` blends three measures of live play into the rating's inputs. It is an extra outside the owner's bar,
+which is judged with it off (ruling 8). `--rating-calibrate` is off by default. With no value, or `report`, every blend
+is logged and nothing changes; `apply` uses the blends. Nothing in the game asks it yet.
+
+| Input | Derived | Measured | The rating's own error |
+|---|---|---|---|
+| Her land share on a kind | `BoltRating.LandChance` | `KillRate.LandShare` from her landings and resists on the kind | 0.6 % (`Calibration.LandError`) |
+| Her cast cycle of a spell | The server's cast seconds and her loop's | `CastCycleMeter.TryMoments`: the fight's own cycles, their sum and sum of squares | 0.8 % (`Calibration.CycleError`) |
+| A kind's damage a second on her | `Incoming.PerSecond` | The threat board's hits, damage and biggest hit of the kind over the seconds it was on her | 10.4 % (`Calibration.DamageError`) |
+
+The three errors are L1's medians against the simulator in section 8's table (`rate-check`, 2026-11-30 18:16 UTC): "her
+land chance", "seconds a kill, the same spell with no opener" (her cycle scales a kill's seconds one to one) and
+"health a second with one on her".
+
+- **The samples a measure needs** (`Calibration.Needed`) are the count at which the standard error of its mean is
+  under the rating's own error for that input. The error of a mean falls with the square root of the count, so from
+  `n` samples with a relative error `r` the count is `n x (r / the rating's error)^2`. It is never under 20
+  (`Calibration.MinSamples`): the bar reads live play only for kinds fought at least 20 times (ruling 8).
+- **Under that count the input is the derived value.** No blend changes a number with fewer samples.
+- **From there** the two are weighted by the inverse of their squared errors: the measure's standard error, and the
+  rating's error as a share of the larger of the two values.
+- **The measures' errors.** A share's is the square root of `p (1 - p) / n`. A cycle's is its samples' spread over the
+  square root of their count. A damage rate's is an upper bound: the hits land as they come, the board keeps no
+  squares, and a hit between 0 and the biggest has a mean square of at most the mean times the biggest, so the error
+  is at most the square root of `hits x mean hit x biggest hit` over the seconds.
+- **The log.** `Blend.Use` writes one line for every blend unless the mode is off: the input, the derived value, the
+  measured value with its error, the samples of the samples needed, and what it uses or would use.
+- **Into the rating** (`apply` only): `Calibration.Her` sets her loop's seconds to what the cycle holds over the
+  server's cast seconds; `Calibration.Kind` scales a kill's bolts, seconds and mana by the derived land chance over
+  the blended one, the opener's left as they are; `Calibration.On` scales a kind's hits a second, their sizes and the
+  p95 hit left as they are.
+
+Not done: a kind that never hit her has no rate to blend, so the calibration never lowers a kind to nothing; a kind
+the rating reads no damage from is left as it is and named (`TODO(rating-calibrate-zero-incoming)`); the kind's own
+regeneration over the added casts is not rated again.
+
+## 11. In play
+
+`--rating-in-play=off|report|on` (default off; `RatingPlayOptions`). With it the game rates the grounds it knows on her
+live sheet, and reads no file the simulator made (D146, ruling 7). The code is `Session/Rating/Play/`.
+
+**What runs where** (`RatingPlay`, ticked by the autopilot's host after the dial):
+
+| Step | Thread | When |
+|---|---|---|
+| The dats' tables (`RatingTables.FromDats`: the SpellTable, every War and Life spell's cast seconds, the attack times' readers) | the thinking thread, a job that holds no decision | once, at the first frame of a run |
+| Her sheet (`HerSheetLive.FromState`) and her body (`RatingPlay.BodyOf`) | the game thread | once for the start pick and once at each new buff cycle (`AutopilotScenario.BuffCycles`); the line's `sheet_ms` is its time |
+| Each ground's map (`RatedGroundMaps.For`) | a below-normal thread of its own (`LowPriorityWork`), one ground at a time | at that pass; with **on** also ahead of the start pick, from the run's first frames; read from the user data, or built |
+| The sums and the pick (`RatedSpotHer.Of`, `SpotRanking.Rank`, `GroundPickRule.Decide`) | the thinking thread, when it is free | after the last map |
+
+Nothing of it runs on the render thread but the sheet's read. A first map build is not a thinking-thread job, because
+it takes seconds and a walk's plan would wait behind it ([thinking-thread.md](thinking-thread.md), "The loads").
+
+**The maps.** `RatedGroundMaps` builds a dungeon ground's map with the converter's own code (`DungeonMapBuilder`,
+`SpotFacts`, `DatSpotWorld`) from the player's dats and the ground's profile: its arrival, its entry and exit, its
+generators and slots. It reads no world SQL and nothing under the repository's `cache/`. A map is kept as a file in the
+app's user data, `user://rating/maps/<ground>-<hash>.json`; the hash covers the map format's version, the dats'
+iterations and the profile's part of the map, so a change to any of them is another file.
+
+- `TODO(rating-map-slot-points)`: a profile's slot names its cell alone, so the map stands each slot at its room's
+  middle. The offline maps read each slot's own point from the world SQL.
+- `TODO(rating-map-objects)`: a profile places no doors, levers or plates, so the map's ways are the room graph's.
+- `TODO(rating-outdoor-ground)`: an outdoor ground has no map and is not rated.
+- A map that is not there yet is a named wait: `rating-pick: waits: ... the pick waits for the maps of N grounds`.
+  Today's ground stands meanwhile.
+
+The first build, measured by `RatingPlayTests.Every_hand_ground_s_map_is_built_from_the_dats_and_its_time_is_written_out`
+(`Tier=Timing`; a Debug build at below-normal priority on one thread, 2026-11-30): the 18 dungeon grounds of the
+embedded profiles took 132.0 s in all, from 2.6 s (tusker-retreat) to 17.2 s (black-spawn-den-aluvian). A map read
+back from the user data is rated in the same pass with no build.
+
+**The pick** (`GroundPickRule`; the owner's rules are in [autopilot-rules.md](autopilot-rules.md), "Picking a
+dungeon"). Each ground's figure is the ranking's for her: the higher of its best spot held and its round walked, at
+`SpotPace.MeasuredLive` and a death bar of 0.01, the spots verb's default. One line a pass:
+
+```
+rating-pick: mode=report buff_cycle=N today=<key> today_xp_h=<n> rated=<key> rated_xp_h=<n> gain=+x% bar=+20% survives=yes|no|unknown would=stay|leave acts=no|switch|switch-at-town why=<rule> at=run-start|buff-cycle|asked-again sums_ms= sheet_ms= grounds= rated_grounds= kinds= maps_built= maps_built_ms=
+rating-pick: ground=<key> xp_h=<n>|unrated open=yes|no generated=yes|no why=<the ranking's reason, or the named gap>
+rating-pick: candidates: buff_cycle=N at=<as above> level=<n> hand_written=<n> generated=<n> (<the grounds folder, or that none was given>); passed over: <key: why; ...>
+```
+
+**The start pick** (`at=run-start`, `buff_cycle=0`). A run that starts in town has made no buff cycle, and its first
+one can be most of an hour away, so the run's start is rated too.
+
+- With **report** the start pick is made at the run's first frames, and nothing waits for it.
+- With **on**, on her own ladder, the maps are read or built from the run's first frames, and the sums are asked by
+  her first departure from town (`FirstPickGate`, read by `AutopilotScenario.BeginTravelOut`). Her pass at home is
+  cast by then, so her sheet is the one she fights with. She waits in the known state, where an order her pick asks
+  is taken as any hunt order is.
+- The wait is bounded: `FirstPickGate.BoundSeconds`, 149.2 s, is the maps' first build measured above (132.0 s) plus
+  one more of the slowest map (17.2 s). At the bound she sets off for today's ground and the line says so; a pick
+  made later is taken at her next departure.
+- Only the first departure of the process waits. A buff cycle's pick made before it opens the wait at once. A run
+  that starts on its ground asks no start pick, and its first pick is its first buff cycle's.
+
+```
+rating-pick: maps: the maps of N grounds are read or built now, ahead of the start pick ...
+rating-pick: first-departure: waits: ... 149.2 s at most (FirstPickGate.BoundSeconds: ...); today's ground <key> stands if it is not made by then
+rating-pick: first-departure: picked: buff_cycle=0 today=<key> rated=<key> acts=<...>: the wait is over ...
+rating-pick: first-departure: bound: no start pick within 149.2 s ...: she sets off for today's ground <key> unweighed ...
+```
+
+A run the host builds after a move counts its buff cycles from 0 again; the rating says so once
+(`rating-pick: a new run counts her buff cycles from 0`) and rates at that run's next buff cycle.
+
+- `today` is the ground she would otherwise set off for: the run's ground, or under her own switch the ground her own
+  rung choice names (`RungChoice.DisplacedGround`).
+- A candidate is a rated ground that is open to her level and that she survives: the ranking scores only spots and
+  rounds whose packs she survives at the death bar, judged strict (section 4). A generated ground is a candidate only
+  when the run was given a grounds folder (`--autopilot-grounds-dir`). A ground that is held is passed over by name:
+  set aside for a buff cycle, held at launch, under the vitae hold, or named by `--rating-pick-never`.
+- **report** changes nothing she does.
+
+**Her own switch** (`RatedSwitch`, with **on**; the owner's rulings of 2026-11-30 in
+[autopilot-rules.md](autopilot-rules.md), "Picking a dungeon"). It has no travel of its own:
+
+1. **In town, with a pick that wants a switch,** it asks the run a hunt order for the ground
+   (`AutopilotScenario.AskOrder`; the order's id begins `rating-`, its end is `HuntUntilKind.Rating`). Out of town it
+   waits by name. An order she leaves town with before its take is taken back.
+2. **The run takes it as any hunt order** (`HuntTake`, at the known state at home; a trip's end in town makes no way
+   back while it waits). The lease it arms steers her rung choice in `RungOwner.Decide`, the one owner of the rung
+   (M6 D93), with the reason `order-hunt:rating-<cycle>-<n>`. The host's move-on builds the next run on the ground,
+   and the travel and the ground's load are the hunt order's.
+3. **The holds bind it.** A shut gate at the take refuses it (`refused:gate-shut:<rung>`). At the way out a shut
+   gate, a held approach (a ground set aside among them) or the vitae hold refuses it, and her own choice stands
+   (`RungOwner.SelfSwitchHeldBy`). Under `--autopilot-rung-holds=report` a gate holds it no more than her own rung.
+4. **Each later buff cycle weighs it again.** While the ground is still the pick by the margin over her own ground,
+   she stays. When it is not, the lease's end is asked when she is next in town (`done:hunt:<ground>:rating`), and she
+   sets off for her own ground. A death, or a hold, ends it as it ends an ordered hunt, and the ground is not
+   switched to again before a later buff cycle's sums.
+5. **A pick is not carried stale.** Sums made at another level, or weighed against another ground than the one she
+   now sets off for, are not acted on, and the grounds are rated again on her live sheet (`RatingPlay.RateAgain`).
+   `TODO(rating-pick-lapsed-buff)`: a buff that lapsed since the sums is not read; the next buff cycle's sums are.
+6. **An order outranks it.** A `hunt` order's take ends her switch (`cancelled:hunt-order`, `OrderLeases.YieldsTo`).
+
+```
+rating-switch: asked: buff_cycle=N from=<key> from_xp_h=<n> to=<key> to_xp_h=<n> gain=+x% bar=+20% survives=yes (death bar 0.01, rated strict) generated=yes|no why=<the ranking's reason>: the hunt order rating-N-n is asked ...
+rating-switch: switched: <the same numbers> order=<id>: ... the ground's own stock lines: ...; warnings at the take: ...
+rating-switch: stays|ends|re-based|stale|waits|dropped|refused|over: ...
+```
+
+The HUD says it in `AutopilotPlain.SwitchWhy` and `SwitchStory`, from the lease's own numbers: "Moved to the Tusker
+Quarters: it pays 28 % more experience an hour than the Armory at her level."
+
+`TODO(rating-switch-live)`: the switch is proved by scripted tests only; no live run has taken one yet. The start
+pick and its wait are proved the same way.
+
+On Dora: `pwsh -File tools\dora.ps1 -SkipBuild -OwnMinutes <n> -Rating on` plays her own ladder with no order, and
+names Qwinnie's ground and her rung's ground with `--rating-pick-never` from her live `status.json`
+([session.md](session.md) section 219).
+
+- `TODO(rating-live-quests)` and `TODO(rating-live-jump)`: her portal quests and her Jump are not read from the live
+  state, so a quest-held way in and a way that needs a flight count as closed to her.
+
+**The files for the MCP.** With a steer folder, each pass writes `rating-sheet.json` (her built sheet,
+`HerSheetJson`) and `rating-pick.json` (every ground's row, the pick and the named gaps) there. The MCP's `rate` reads
+them ([instructions.md](instructions.md), section 7).
+
+**Generated grounds.** `tools\auto-ground.ps1 -Rating` takes her numbers from the rating on the run's `sheet.json`
+(`AutoGroundHost.RatedOf`), and the run's `kills.json` and `packs.json` are not read; without the switch the
+simulator's files are read as before ([session.md](session.md) section 217.1).
+
+- **Targets** (`RatedTargets.Choose`, ruling 6): a kind is a target when hunting it does not lower her experience an
+  hour. Over one respawn cycle (the slots' mean generator delay) she kills every slot of the kinds she hunts once; the
+  hour is that experience over the cycle, or over the seconds the kills take when they take longer. The kind with the
+  poorest experience a second is dropped while dropping it raises the figure. A kind she loses to alone, or has no kill
+  of, is avoided.
+- **Pack cuts**: `AutoGround.PackCuts` is unchanged; the pack verdicts it reads are `GroupRating`'s through
+  `RatedSpotHer` (a fight the rating calls lost counts as certain death).
+- The picture step of `auto-ground.ps1` still names the run's `kills.json`; with `-Rating` on a run that has none the
+  picture is not drawn and the script says so.

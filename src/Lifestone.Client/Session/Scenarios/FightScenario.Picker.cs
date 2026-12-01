@@ -277,7 +277,7 @@ public sealed partial class FightScenario
             // M6 1 f (f10-picker-data): no war option was built; the bolt's numbers come from the bolt the fight will cast (the SpellTable's mana and power, the projectile row's damage, the cast seconds the code holds).
             if (_level >= 0 && _level < _levelIds.Length && _spells.TryGetValue(_levelIds[_level], out var hand))
             {
-                FightPicker.FillBolt(ref s, FallbackWarPicker, hand.Id, hand.Name, hand.BaseMana, hand.Power, war, distance);
+                FightPicker.FillBolt(ref s, FallbackWarPicker, hand.Id, hand.Name, hand.BaseMana, hand.Power, war, distance, CasterWar.DamageRatingOf(session.State));
             }
 
             s.DebuffCastSeconds = DebuffCastSeconds(session, FallbackWarPicker.Settings);
@@ -291,7 +291,8 @@ public sealed partial class FightScenario
         var bolt = picks.Options[0];
         s.BoltName = bolt.Name;
         s.BoltElement = BoltElement.OfBolt(bolt.Row.Id); // the vulnerability scored is this element's
-        s.BoltMeanDamage = picks.Picker.MeanHit(bolt, war);
+        var rating = CasterWar.DamageRatingOf(session.State); // the mastery bonus of the caster in her hands, as the rating derives it (HerSheet.DamageRating)
+        s.BoltMeanDamage = picks.Picker.MeanHit(bolt, war, rating);
         s.BoltCastSeconds = CastSeconds(session, bolt.Row.Id, bolt.EffectSeconds + settings.CastOverheadSeconds) + (bolt.Row.SpeedMetresPerSecond > 0 ? distance / bolt.Row.SpeedMetresPerSecond : 0);
         (s.BoltBaseMana, s.BoltPower, s.BoltLevel) = (bolt.BaseMana, bolt.Power, bolt.Row.Level);
         s.DebuffCastSeconds = DebuffCastSeconds(session, settings); // M6 1 f (f10-debuff-gesture closed): the measured seconds of the opener's casts, the bolt's gesture until one is measured
@@ -301,7 +302,7 @@ public sealed partial class FightScenario
             var count = WarGather(session, in here);
             if (count > 0)
             {
-                var index = picks.Picker.Choose(picks.Options, _warTargets.AsSpan(0, count), new WarMage(war, _manaConversion, mana, maxHealth), out var seconds, out var boltSeconds, out var missing);
+                var index = picks.Picker.Choose(picks.Options, _warTargets.AsSpan(0, count), new WarMage(war, _manaConversion, mana, maxHealth, rating), out var seconds, out var boltSeconds, out var missing);
                 if (index > 0 && missing == WarSpellPicker.Unusable.None)
                 {
                     var o = picks.Options[index];

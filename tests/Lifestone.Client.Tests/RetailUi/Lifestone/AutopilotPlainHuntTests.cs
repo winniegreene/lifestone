@@ -100,6 +100,36 @@ public sealed class AutopilotPlainHuntTests
         Assert.DoesNotContain("1234", unnamed, StringComparison.Ordinal); // no weenie id on screen
     }
 
+    [Fact]
+    public void Her_own_switch_says_what_the_ground_pays_over_the_one_she_left_and_never_that_it_was_ordered()
+    {
+        var facts = new Lifestone.Client.Session.Rating.RatedSwitchFacts("the-armory", "Tusker Armory (a placeholder)", 1000, "the-quarters", Ordered, 1289, 0.289, false, 3);
+        var until = new HuntUntil(HuntUntilKind.Rating, 0) { Rated = facts };
+        var own = new PlainHunt(Ordered, AutopilotPlain.HuntUntilWords(until), null, true) { Self = facts };
+        const string Why = "It pays 28 % more experience an hour than Tusker Armory at her level."; // rounded down from the live sums
+        const string Story = "Moved to Tusker Quarters: it pays 28 % more experience an hour than Tusker Armory at her level.";
+        var cases = new (PlainFacts Facts, PlainNow Expected)[]
+        {
+            (Facts(AutopilotState.Stopped, null, own, stop: "rung-moved:a-rung"), new("Moving to Tusker Quarters.", Why, Story)),
+            (Facts(AutopilotState.Travel, StationKinds.RungChange, own, direction: "out"), new("Moving to Tusker Quarters.", Why, Story)),
+            (Facts(AutopilotState.Travel, StationKinds.DenTravel, own), new("Travelling to Tusker Quarters.", Why, Story)),
+            (Facts(AutopilotState.Fight, StationKinds.DenFight, own, AutopilotState.Travel), new("Hunting in Tusker Quarters.", Why, "Started hunting in Tusker Quarters.")),
+            (Facts(AutopilotState.Stopped, null, own with { Over = AutopilotPlain.HuntOverWords("done:hunt:the-quarters:rating", until), Chosen = false }, stop: "rung-moved:a-rung"),
+                new("Leaving Tusker Quarters.", "Her own pick of this ground is over: it no longer pays 20 % more experience an hour than Tusker Armory.", "Left Tusker Quarters: it no longer pays 20 % more experience an hour than Tusker Armory.")),
+        };
+        foreach (var (f, expected) in cases)
+        {
+            var plain = AutopilotPlain.Describe(f);
+            Assert.Equal(expected, plain);
+            AssertPlain(plain);
+            Assert.DoesNotContain("rdered", plain.Doing + plain.Why + plain.Story, StringComparison.Ordinal);
+        }
+
+        Assert.Equal("you ordered another hunt.", AutopilotPlain.HuntOverWords("cancelled:hunt-order", until));
+        Assert.Equal("she died.", AutopilotPlain.HuntOverWords("failed:hunt:the-quarters:death", until));
+        Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.StaysInTownFor(AutopilotPlain.SwitchJob)));
+    }
+
     private static void AssertPlain(PlainNow plain)
     {
         foreach (var text in new[] { plain.Doing, plain.Why, plain.Story }.OfType<string>())

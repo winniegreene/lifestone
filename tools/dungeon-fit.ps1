@@ -62,6 +62,13 @@
     Judge packs by the bolts-only race (no heal, no mana count), the model the maps were checked against live, in
     place of the fights with her heals.
 
+.PARAMETER Rating
+    Her numbers from the client's closed-form rating (docs/rating.md) in place of the simulator's fights: the kills
+    and packs steps are not run, and the spot ranking rates each kind and each pack as it asks (world walk spots
+    --rating-sheet). Seconds in place of more than an hour; how far the rating is from the simulator is the accuracy
+    table of docs/rating.md. Which kinds ACE lets be attacked is read from the newest simulated run's kills.json in
+    the cache (a world fact the bestiary does not hold yet). Not with -Route.
+
 .PARAMETER HealedFights
     Fights with her heals at each pack size (default 200: the 1-in-100 bar resolved to two fights).
 
@@ -123,6 +130,7 @@ param(
     [string]$Build,
     [ValidateSet('self', 'base')][string]$BuildBuffs = 'self',
     [switch]$BoltsOnly,
+    [switch]$Rating,
     [int]$HealedFights = 200,
     [int]$Workers = 4,
     [int]$Top = 30,
@@ -228,9 +236,9 @@ if (-not (Test-Path $worldWalkDll) -or (Get-Item $worldWalkDll).LastWriteTimeUtc
 }
 
 # The simulator's own sources and the client folders it imports (its using lines: Session.Casting, Grounds, Mage, Scenarios, Vitals), the ACE build and the world SQL its database came from: what its numbers are a function of,
-# beside her sheet. A change outside these that alters a number is not seen: -Refresh then (docs/dungeon-fit.md).
+# beside her sheet. A change outside these that alters a number is not seen: -Refresh then (docs/dungeon-fit.md). The rating's check (RateCheck*.cs) reads the simulator's numbers and makes none, so it is left out.
 $fightKey = HashText ((@(
-    (HashSources @('tools\fight-sim') @('.cs', '.csproj')),
+    (HashSources @('tools\fight-sim') @('.cs', '.csproj') '^RateCheck'),
     (HashSources @('src\Lifestone.Client\Session\Casting', 'src\Lifestone.Client\Session\Grounds', 'src\Lifestone.Client\Session\Mage', 'src\Lifestone.Client\Session\Scenarios', 'src\Lifestone.Client\Session\Vitals') @('.cs', '.json')),
     (Get-FileHash $aceDll -Algorithm SHA256).Hash,
     (HashBigFile $worldSql)
@@ -263,7 +271,8 @@ if ($LASTEXITCODE -ne 0) { $out | Write-Host; throw 'fight-sim sheet failed' }
 $out | Where-Object { "$_" -match 'stand-in|TODO|^build:|^her save:' } | ForEach-Object { Say "  $_" }
 $sheetText = Get-Content $sheetTmp -Raw
 $sheet = $sheetText | ConvertFrom-Json
-$model = if ($BoltsOnly) { 'bolts-only' } else { "healed-$HealedFights" }
+if ($Rating -and ($Route -or $BoltsOnly)) { throw '-Rating ranks the dungeons by the rating: give no -Route or -BoltsOnly with it' }
+$model = if ($Rating) { 'rating' } elseif ($BoltsOnly) { 'bolts-only' } else { "healed-$HealedFights" }
 
 # The key is what her fights read: the sheet without her level and her portal quests, which only open or shut ways in (the ranking takes them fresh each run: --level, --quests), and without her save, the rows
 # she is built from (fight-sim checks the her they build against the figures: CheckFigures).
@@ -288,13 +297,14 @@ function SheetDiff($was, $now) {
     return , $d
 }
 
-$runKey = HashText ("$(FightSheet $sheet)|$fightKey|$model")
+# The rating is worked out afresh each run (it costs under a second), so its folder is keyed by her sheet alone.
+$runKey = if ($Rating) { HashText ("$(FightSheet $sheet)|rating") } else { HashText ("$(FightSheet $sheet)|$fightKey|$model") }
 $who = if ($Build) { "build-$([IO.Path]::GetFileNameWithoutExtension($Build))-$BuildBuffs" } else { $sheet.character }
 $whoName = if ($Build) { "the build '$($sheet.stand_ins.build.name)' ($($sheet.stand_ins.build.start); on $($sheet.character), her own buffs: $BuildBuffs)" } else { $sheet.character }
 $safeName = ($who -replace '[^A-Za-z0-9_-]', '_')
 $runDir = Join-Path $CacheRoot ("runs\{0}\{1}" -f $safeName, $runKey.Substring(0, 12))
 $reused = $null
-if (-not (Test-Path (Join-Path $runDir 'kills.json')) -and -not $Refresh) {
+if (-not $Rating -and -not (Test-Path (Join-Path $runDir 'kills.json')) -and -not $Refresh) {
     # No run for exactly this sheet: the latest of hers worked out with the same simulator code and model, and how its sheet differs from now.
     $near = @(Get-ChildItem (Join-Path $CacheRoot "runs\$safeName") -Directory -ErrorAction SilentlyContinue | Where-Object { (Test-Path (Join-Path $_.FullName 'run.json')) -and (Test-Path (Join-Path $_.FullName 'kills.json')) } |
         ForEach-Object { [pscustomobject]@{ Dir = $_.FullName; Run = (Get-Content (Join-Path $_.FullName 'run.json') -Raw | ConvertFrom-Json) } } |
@@ -326,7 +336,7 @@ try {
     $mapsKey = HashText ((@(
         (HashBigFile $worldSql),
         ($dats | ForEach-Object { '{0}:{1}:{2}' -f $_.Name, $_.Length, $_.LastWriteTimeUtc.Ticks }) -join ',',
-        (HashSources @('src\Lifestone.WorldWalk', 'src\Lifestone.Client\Session\Grounds\Maps') @('.cs') '^(Spot|WorldWalkOptions)') # the spots verb's own files are not the maps' code
+        (HashSources @('src\Lifestone.WorldWalk', 'src\Lifestone.Client\Session\Grounds\Maps', 'src\Lifestone.Client\Session\Grounds\GroundDraft.cs', 'src\Lifestone.Client\Session\Grounds\WorldSqlDump.cs') @('.cs') '^(Spot|WorldWalkOptions)') # the spots verb's own files are not the maps' code; the draft places the maps' generators and slots
     )) -join '|')
     $mapsDir = Join-Path $CacheRoot ("maps\{0}" -f $mapsKey.Substring(0, 12))
     $mapsDone = "$mapsDir.complete.json" # beside the folder: the spots verb reads every .json inside it as a map
@@ -351,13 +361,19 @@ try {
     $healed = if ($BoltsOnly) { @() } else { @('--healed', '--healed-fights', "$HealedFights") }
     $killsFile = Join-Path $runDir 'kills.json'
     $haveKills = $false
-    if ((Test-Path $killsFile) -and -not $Refresh) {
+    if ($Rating) {
+        Step 'kills' "the rating in place of fight-sim kills and packs: her numbers are rated inside the spot ranking (which kinds ACE lets be attacked is the bestiary's own column)"
+        Copy-Item (Join-Path $viewDir 'sheet.json') (Join-Path $runDir 'sheet.json') -Force
+        [ordered]@{ character = $sheet.character; sheet_level = $sheet.level; fight_code = 'the rating'; model = $model; stand_ins = ($stand -join ' '); kills_utc = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content (Join-Path $runDir 'run.json')
+    }
+    elseif ((Test-Path $killsFile) -and -not $Refresh) {
         $held = [System.Collections.Generic.HashSet[string]]::new([string[]]@((Get-Content $killsFile -Raw | ConvertFrom-Json).creatures | ForEach-Object { "$($_.wcid)" }), [StringComparer]::Ordinal)
         $missing = @($wcids | Where-Object { -not $held.Contains($_.Trim()) })
         $haveKills = $missing.Count -eq 0
         if (-not $haveKills) { Say "the cached kills lack $($missing.Count) kinds the maps place: worked out again" }
     }
-    if ($haveKills) {
+    if ($Rating) { }
+    elseif ($haveKills) {
         Step 'kills' "cached: $killsFile"
     }
     else {
@@ -481,8 +497,11 @@ try {
     if ($Refresh -and (Test-Path $packsFile)) { Remove-Item $packsFile -Force }
     for ($round = 1; $round -le $maxRounds; $round++) {
         $spotArgs = @('spots', "--out=$mapsDir", "--kills=$killsFile", "--spots-out=$spotsDir", "--svg-top=$SvgTop", "--level=$rankLevel", "--quests=$(@($sheet.portal_quests) -join ';')")
-        if (Test-Path $packsFile) { $spotArgs += "--packs=$packsFile" }
-        Step 'spots' "round $round`: world walk spots$(if (Test-Path $packsFile) { ' with the packs fought so far' })"
+        if ($Rating) {
+            $spotArgs = @('spots', "--out=$mapsDir", "--rating-sheet=$(Join-Path $runDir 'sheet.json')", "--dat-dir=$datDir", "--rated-kills-out=$killsFile", "--spots-out=$spotsDir", "--svg-top=$SvgTop", "--level=$rankLevel", "--quests=$(@($sheet.portal_quests) -join ';')")
+        }
+        elseif (Test-Path $packsFile) { $spotArgs += "--packs=$packsFile" }
+        Step 'spots' "round $round`: world walk spots$(if ($Rating) { ' fed by the rating' } elseif (Test-Path $packsFile) { ' with the packs fought so far' })"
         $out = & $dotnet $worldWalkDll @spotArgs 2>&1
         $out | Set-Content (Join-Path $runDir ("spots-round{0}.log" -f $round))
         if ($LASTEXITCODE -ne 0) { $out | Select-Object -Last 20 | Write-Host; throw "the world walk's spots verb failed (exit $LASTEXITCODE)" }
@@ -491,6 +510,11 @@ try {
         $lastPace = @($out | Where-Object { "$_" -match '^spots: (between kills|TODO\(dungeon-fit-pace)' } | ForEach-Object { "$_" -replace '^spots: ', '' })
 
         $asked = @(Get-Content (Join-Path $spotsDir 'packs.txt') | Where-Object { $_.Trim() })
+        if ($Rating) {
+            # The rating answers every pack as the ranking asks; what is left names a kind the rating has no numbers for, and stays judged by the share rule.
+            Say "  the rating judged the packs as the ranking asked; $($asked.Count) packs it could not rate are judged by the share rule"
+            break
+        }
         $known = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         $rows = [System.Collections.Generic.List[object]]::new()
         $header = $null
@@ -582,7 +606,7 @@ try {
     $md.Add("# Where $whoName can hunt (level $rankLevel)")
     $md.Add('')
     $md.Add("Worked out $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC by tools\dungeon-fit.ps1 (docs/dungeon-fit.md). Stand-ins: $standLine.")
-    $md.Add("Packs judged by: $(if ($BoltsOnly) { 'the bolts-only race (no heal, no mana count; 1 death in 200 fights at most)' } else { "$HealedFights fights with her heals at each size (her own rules: heals, drains, the stamina-to-mana dance, mana counted); safe when at most 1 fight in 100 is not won" }).")
+    $md.Add("Packs judged by: $(if ($Rating) { 'the rating (docs/rating.md: closed form, no fight played; safe when the chance her loss reaches her health, with the heals her mana pays, is at most 1 in 100). Its distance from the simulator is the accuracy table of docs/rating.md' } elseif ($BoltsOnly) { 'the bolts-only race (no heal, no mana count; 1 death in 200 fights at most)' } else { "$HealedFights fights with her heals at each size (her own rules: heals, drains, the stamina-to-mana dance, mana counted); safe when at most 1 fight in 100 is not won" }).")
     $md.Add("Quests counted as letting her in: $(if (@($sheet.portal_quests).Count) { @($sheet.portal_quests) -join ', ' } else { 'none' }).")
     if ($reused) { $md.Add("Her fight numbers reused (-Nearest): $reused.") }
     $md.Add('')

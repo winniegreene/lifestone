@@ -136,15 +136,17 @@ Every brief cites this section instead of restating it. All of these are in forc
     `smoke.ps1 -Backend require|start`. Loopback tests they write must compile and say what they prove, and the lead
     runs them.
 - **Live runs:** never stop, pause, kill or restart a live run (a climb, a sprint, a soak, the buff bot) without the
-  owner's go-ahead in chat, even when it is stuck. Report what happened, and write the fix in a worktree.
+  owner's go-ahead in chat, even when it is stuck. Report what happened, and write the fix in a worktree. Dora's runs
+  are the one exception (Accounts, below).
   - Every build, test and simulator run starts at BelowNormal priority, beside a live run or not:
     `pwsh -NoProfile -Command "(Get-Process -Id $PID).PriorityClass = 'BelowNormal'; dotnet test ..."`. Test hosts
     also lower themselves and keep to cores 16 to 31 (`tests/Shared/TestHostLimits.cs`). While iterating, run the
     tests a change touches by `--filter`; the whole suite is for the slice check and the gates.
   - At most three heavy runs at a time. A slow frame with other builds running is the machine: rerun before blaming
     the code.
-- **Accounts:** automation uses only the accounts `test`, `test-melee`, `test-archer`, `test-tools`, `qwinnie` and
-  `buffbot`. Who lives where is the table in [docs/development.md](docs/development.md), "Live tests and the live gate".
+- **Accounts:** automation uses only the accounts `test`, `test-melee`, `test-archer`, `test-tools`, `qwinnie`,
+  `buffbot` and `dora`. Who lives where is the table in [docs/development.md](docs/development.md), "Live tests and
+  the live gate".
   - **Baseline, never reset or levelled:** `Lifestone Smoke` and `Lifestone Loopback`.
   - **Gate characters:** `BSD Mage`, `Holtburg Hunter`, `Holtburg Brawler` and `Holtburg Archer` are levelled only by
     their build scenarios and their loops' kills, and are never reset or purged. One exception: each live gate deletes
@@ -155,8 +157,20 @@ Every brief cites this section instead of restating it. All of these are in forc
     that account). A gate above the ladder's reach runs on a character built to the level, never on a climber.
   - **The buff bot:** `Koji the Enchanter` (on `buffbot`) is a real character with a granted kit. Only its own
     windowless client and its own tools run on that account, and it is in no gate's lane.
-  - **Free to level or purge:** only `Lifestone Throwaway` (on `test-tools`). `Lifestone Tools` (on `test-tools`) is
-    its purge caller: created once when absent, never levelled or reset.
+  - **The live test character:** `Dora` (on `dora`; the owner, 2026-11-30, M6 D146) is the agents' to control in full.
+    Only she and her own tools run on that account, and she is in no gate's lane.
+    - **Her runs** need no further go-ahead: her lead starts and stops them at will, at 1920x1080 in Qwinnie's view.
+      They use the backend as it stands, and nothing done for her restarts it while another live run is up.
+    - **Cheats are allowed:** granted stats, re-creation and hops, through the server mod's own verbs as the buff
+      bot's kit is. No agent writes the database for her.
+    - **Her build:** every player spell, each spell a scroll in the world teaches (her skill decides what she can
+      cast; no spell is held back by her level), the
+      Pathwarden set a climber starts in for armour, under her own buffs, and no buff bot. She fights real spawns only, by the player's rules.
+    - **Beside Qwinnie:** she may run while Qwinnie's run goes, never on Qwinnie's ground or walk. Her launcher
+      stops her when Qwinnie comes within reach, but not while either of them is at home, nor at a shared indoor
+      transit point while neither of them is on a ground.
+  - **Free to level or purge:** only `Lifestone Throwaway` (on `test-tools`) and `Dora`. `Lifestone Tools` (on
+    `test-tools`) is the Throwaway's purge caller: created once when absent, never levelled or reset.
   - A new test character or account is the owner's decision.
 - **Off limits:** never open or print the user profile's `.lifestone-secrets` key file, the values in
   `server\runtime\secrets.json`, or the files listed in `.git/info/exclude`.
@@ -170,6 +184,8 @@ Every brief cites this section instead of restating it. All of these are in forc
 - **Checks:**
   - No silent retries. A judged verdict field reads what it names on screen or in the state. A new judge is
     report-only in its first gate.
+  - A change proved on Dora (M6 D146) lands with its option off by default. Her run with the option on and report-only
+    is its judge's first gate; then she runs it acting, and only her proof flips the default.
   - No test depends on luck, and every wait is bounded and named.
   - No stand-in or tool-spawned creature in any test, check or stand-in world. Fights, loot and heals are proved live
     against real spawns, or by scripted tests that draw nothing.

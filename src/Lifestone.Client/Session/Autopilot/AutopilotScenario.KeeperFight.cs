@@ -307,42 +307,48 @@ public sealed partial class AutopilotScenario
 
     // ------------------------------------------------------------------------------------------------ the trip waits for the lull
 
-    /// <summary>The seconds a stop request waits for a lull at most: a pack that never lets up does not hold the stop for ever.</summary>
+    /// <summary>The seconds a stop request or an ordered hunt's end waits for a lull at most: a pack that never lets up does not hold it for ever.</summary>
     public const double StopLullSeconds = 120;
 
-    private double _stopLullSince = -1;
-    private bool _stopLullOver;
+    /// <summary>A wait for the lull: the clock at its start (negative when none runs) and whether the bound ended it.</summary>
+    private (double Since, bool Over) _stopLull = (-1, false);
 
     /// <summary>
     /// M6 8 (live 2026-11-11 15:22 UTC, the climb's second death): a stop request (the stop file, the minutes, the level) reached a fight with tuskers on her. The fight ended at once, the way home's needs healed the mana away and
     /// rested her standing among them, and she died 55 s later with the recall never cast. As a trip (<see cref="TripWaitsForLull"/>), a stop does not leave a fight with attackers on her: she fights on until no hostile is in reach,
     /// at most <see cref="StopLullSeconds"/> (logged when it begins and when the bound ends it). The retreats, for health and for mana, are read after it as ever.
     /// </summary>
-    private bool StopWaitsForLull(string stop)
+    private bool StopWaitsForLull(string stop) => WaitsForLull(ref _stopLull, stop);
+
+    /// <summary>
+    /// The one wait for the lull of everything that ends a ground fight for good: a stop (<see cref="StopWaitsForLull"/>) and an ordered hunt's end (<see cref="LeaseOverAtLull"/>). True while a hostile is in reach and
+    /// <see cref="StopLullSeconds"/> have not passed since the wait began; each asker keeps its own <paramref name="wait"/>.
+    /// </summary>
+    private bool WaitsForLull(ref (double Since, bool Over) wait, string stop)
     {
-        if (_stopLullOver || _hostiles is not { } watch || !watch.InReach(_clock, out var hostile))
+        if (wait.Over || _hostiles is not { } watch || !watch.InReach(_clock, out var hostile))
         {
-            if (_stopLullSince >= 0 && !_stopLullOver)
+            if (wait.Since >= 0 && !wait.Over)
             {
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot fight: the stop ({stop}) waited {_clock - _stopLullSince:0} s for the lull: no hostile is in reach now, the fight is asked to stop"));
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot fight: the stop ({stop}) waited {_clock - wait.Since:0} s for the lull: no hostile is in reach now, the fight is asked to stop"));
             }
 
-            _stopLullSince = -1;
+            wait.Since = -1;
             return false;
         }
 
-        if (_stopLullSince < 0)
+        if (wait.Since < 0)
         {
-            _stopLullSince = _clock;
+            wait.Since = _clock;
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot fight: the stop ({stop}) waits for the lull, at most {StopLullSeconds:0} s: {hostile} (M6 8: a stop does not leave a fight with attackers on her)"));
         }
 
-        if (_clock - _stopLullSince < StopLullSeconds)
+        if (_clock - wait.Since < StopLullSeconds)
         {
             return true;
         }
 
-        _stopLullOver = true;
+        wait.Over = true;
         _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot fight: the stop ({stop}) waited {StopLullSeconds:0} s and a hostile is still in reach ({hostile}): the fight is asked to stop now"));
         return false;
     }

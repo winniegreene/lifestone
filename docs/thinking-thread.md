@@ -144,6 +144,12 @@ out as before.
 The autopilot's long loads (the spell table, the den's rooms, a next rung's dungeon rooms) each run on a new thread of
 their own at below-normal priority (`Lifestone.Client.Scheduling.LowPriorityWork`).
 
+The rating in play ([rating.md](rating.md), "In play") follows the same split. Each ground's map, a first build of 2.6 to
+17.2 s, is a load on a thread of its own (`lifestone-rating map <ground>`), one at a time. Its tables once, and its sums
+at each buff cycle, are jobs on the thinking thread that hold no decision (`ThinkingThread.Run`): they read her sheet as
+built on the game thread, the dats and their own tables, and nothing a frame touches. The sums are handed over only
+while the thread has no other work.
+
 ## 7. Not on the thread
 
 These still run in the autopilot's own step: the fight's line-of-sight target picks, the fight tour's room-graph

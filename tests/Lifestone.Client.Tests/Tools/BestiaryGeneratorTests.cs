@@ -79,7 +79,8 @@ public sealed class BestiaryGeneratorTests
         var written = BestiaryWriter.Write(file, BestiaryWriter.SourcesOf(tracked), rows, counts);
 
         Assert.True(written == tracked, $"{name}: the writer's text differs from the tracked table: {BestiaryCheck.Compare(file, Encoding.UTF8.GetBytes(written), Encoding.UTF8.GetBytes(tracked)).Lines[0]}");
-        Assert.All(file.Members.Where(m => m.Shape != Shape.Names), m => Assert.True(counts[m.Key] > 300, $"{name}: {m.Key} has {counts[m.Key]} rows"));
+        // every member holds hundreds of rows but the creatures with an attacking part of no damage type: 13 of them (SELECT count(DISTINCT object_Id) FROM weenie_properties_body_part WHERE d_Val <> 0 AND d_Type = 0, over the creature weenies)
+        Assert.All(file.Members.Where(m => m.Shape != Shape.Names), m => Assert.True(counts[m.Key] > (m.Key == "untyped_parts" ? 10 : m.Key == "worn_spells" ? 100 : 300), $"{name}: {m.Key} has {counts[m.Key]} rows"));
         string[] members = ["sources", .. file.Members.Select(m => m.Key)];
         Assert.Equal(members, json.RootElement.EnumerateObject().Select(p => p.Name));
     }
@@ -306,8 +307,9 @@ public sealed class BestiaryGeneratorTests
         Assert.Throws<ArgumentException>(() => BestiaryWriter.SourcesOf("{\"rows\":[]}"));
         Assert.Throws<ArgumentException>(() => BestiaryWriter.SourcesOf("{\"sources\":{\"how\": \"never closed\""));
         // the first three carry theirs: the prose is kept once, in the tracked table. The fourth (M6 16 E1d) states its own, and the tracked table's header is that statement to the byte.
-        Assert.Equal(["creature-behaviour.json"], BestiaryTables.Files.Where(f => f.StatedSources is not null).Select(f => f.FileName));
+        Assert.Equal(["creature-behaviour.json", "creature-arms.json"], BestiaryTables.Files.Where(f => f.StatedSources is not null).Select(f => f.FileName));
         Assert.Equal(BestiaryTables.BehaviourSources, BestiaryWriter.SourcesOf(Tracked("creature-behaviour.json")));
+        Assert.Equal(BestiaryTables.ArmsSources, BestiaryWriter.SourcesOf(Tracked("creature-arms.json")));
     }
 
     [Fact]
@@ -427,7 +429,9 @@ public sealed class BestiaryGeneratorTests
         Assert.Contains((Source.Float, AceIds.DamageMod), needs);
         Assert.Contains((Source.Int, AceIds.CombatUse), needs);
         Assert.DoesNotContain(needs, n => n.Source is Source.Key or Source.WeenieType or Source.BodyPart or Source.SpellTable or Source.Rule);
-        Assert.Equal(["Name", "EType", "BaseIntensity", "Variance", "NumProjectiles", "Boost", "BoostVariance", "DamageType", "Source", "TransferCap"], Bestiary.SpellNeeds(BestiaryTables.Files));
+        Assert.Equal(
+            ["Name", "EType", "BaseIntensity", "Variance", "NumProjectiles", "Boost", "BoostVariance", "DamageType", "Source", "TransferCap", "StatModType", "StatModKey", "StatModVal", "Proportion", "SourceLoss", "Destination", "DrainPercentage", "DamageRatio", "TransferBitfield", "LossPercent"],
+            Bestiary.SpellNeeds(BestiaryTables.Files));
     }
 
     [Fact]
@@ -458,6 +462,8 @@ public sealed class BestiaryGeneratorTests
         Assert.Equal("mana_ranks: weenie_properties_attribute_2nd 5 PropertyAttribute2nd.MaxMana level_From_C_P; 0 when absent (Entity/CreatureVital.cs:29-33)", Line(BestiaryTables.Behaviour, "mana_ranks"));
         Assert.Equal("run_sac: weenie_properties_skill 24 Skill.Run s_a_c; 1 when absent (SkillAdvancementClass.Untrained: Creature_Skills.cs:31)", Line(BestiaryTables.Behaviour, "run_sac"));
         Assert.Equal("xp: weenie_properties_int 146 PropertyInt.XpOverride; 0 when absent (Creature_Death.cs:193)", Line(BestiaryTables.Behaviour, "xp"));
+        Assert.Equal("attackable: weenie_properties_bool 19 PropertyBool.Attackable; 1 when absent (WorldObject_Properties.cs:1777)", Line(BestiaryTables.Behaviour, "attackable"));
+        Assert.Equal("ignore_magic_resist: weenie_properties_bool 65 PropertyBool.IgnoreMagicResist; 0 when absent (../Entity/DamageEvent.cs:115; Creature_Properties.cs:100-107, Monster_Melee.cs:428-439)", Line(BestiaryTables.Behaviour, "ignore_magic_resist"));
         Assert.Equal(
             "heartbeat_interval: weenie_properties_float 1 PropertyFloat.HeartbeatInterval; 5 when absent (WorldObject_Tick.cs:47-48; an interval of 0 or less never beats: 56-68)",
             Line(BestiaryTables.Behaviour, "heartbeat_interval"));
@@ -494,7 +500,7 @@ public sealed class BestiaryGeneratorTests
         var rows = File("creature-behaviour.json").Members.Single(m => m.Key == "behaviour").Rows.Rows(world).Select(r => BestiaryWriter.Text(Cell.List(r)));
 
         // M6 item 16 E1e: the heartbeat's seconds after the three rates: weenie 7 states 2.5, weenie 8 none (ACE's 5)
-        Assert.Equal(["[7,3,33556445,0.95,10,16,64,5,12,20,20,2,30,4,0.067,5,-1.5,2.5,0,0.75,0.5,40,6,3,1000]", "[8,-1,0,1,18,-1,0,0,-1,-1,0,0,0,0,0,0,0,5,1,1,1,0,0,1,0]"], rows);
+        Assert.Equal(["[7,3,33556445,0.95,10,16,64,5,12,20,20,2,30,4,0.067,5,-1.5,2.5,0,0.75,0.5,40,6,3,1000,1,0,0]", "[8,-1,0,1,18,-1,0,0,-1,-1,0,0,0,0,0,0,0,5,1,1,1,0,0,1,0,1,0,0]"], rows);
     }
 
     /// <summary>
@@ -526,6 +532,8 @@ public sealed class BestiaryGeneratorTests
         }
 
         Assert.Equal([7u, 20u], world.Creatures);
+        world.Numbers[(Source.Int, 7, 307)] = 5; // a DamageRating each: the ratings table takes only a creature that states one
+        world.Numbers[(Source.Int, 20, 307)] = 5;
         foreach (var file in BestiaryTables.Files)
         {
             foreach (var member in file.Members.Where(m => m.Shape != Shape.Names && m.Rows is WeenieRows { Scope: Scope.Creatures } or SkillRows))

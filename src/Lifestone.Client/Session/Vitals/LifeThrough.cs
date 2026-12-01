@@ -18,7 +18,7 @@ namespace Lifestone.Client.Session.Vitals;
 /// the kind's <c>ResistHealthDrain</c>, read by <see cref="DrainResist"/> (M6 14 drain resistance: an Armored Tusker's is 0, and Harm Other takes nothing from it; <see cref="LifeThroughRule.Choose"/>). Nothing of the
 /// caster enters: no damage rating (ACE reads it for projectiles only, <c>WorldObject_Magic.cs:2004</c>), no critical hit, no elemental or slayer bonus, no skill. Her skill decides only whether it lands: the cast
 /// (<c>GetMagicSkillChance</c>, the 0.07 factor: <see cref="GearCasts.Chance"/>) and the target's resist (<c>TryResistSpell</c>, <c>:119-223</c>, the 0.03 factor of her Life Magic against its Magic Defense:
-/// <see cref="DrainPicker.PassChance"/>).</para>
+/// <see cref="ResistRoll.LandChance"/>).</para>
 /// <para><b>On a Tusker Crimsonback</b> (weenie 1627: health 110, <c>ResistHealthDrain</c> 1, no life-resist rating, so the resistance is 1.0; Magic Defense 94 as ACE computes it, the skill row's 88 plus (Focus 20 + Self 20) / 7;
 /// read from the same world copy): Harm Other IV takes 16 to 33, 24.5 on average, whatever her skill. At Life Magic 267 it is resisted 0.6% of the time (0.5% against the bare 88), and the cast itself passes
 /// 99.8% at the SpellTable's power 175: 24.3 expected a cast, four to seven landed casts for the 110, 4.5 on average.</para>
@@ -124,7 +124,7 @@ public static class LifeThroughRule
     /// <param name="lifeMagic">Her current Life Magic.</param>
     /// <param name="power">The spell's power.</param>
     /// <param name="magicDefence">The target's Magic Defense; 0 is a Magic Defense of 0, as ACE rolls it (<see cref="ResistRoll"/>).</param>
-    public static double LandChance(uint lifeMagic, uint power, uint magicDefence) => GearCasts.Chance(lifeMagic, power) * DrainPicker.PassChance(lifeMagic, magicDefence);
+    public static double LandChance(uint lifeMagic, uint power, uint magicDefence) => GearCasts.Chance(lifeMagic, power) * ResistRoll.LandChance(lifeMagic, magicDefence);
 
     /// <summary>The rule (see the class remarks).</summary>
     /// <param name="drain">The drain picker's choice (<see cref="DrainChoice.Index"/> under 0: no drain).</param>

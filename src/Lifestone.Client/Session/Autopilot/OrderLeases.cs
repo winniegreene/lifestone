@@ -22,6 +22,9 @@ public enum HuntUntilKind
 
     /// <summary>Her Prismatic Tapers run low: she sets off with the full keep and the hunt ends once she holds under <see cref="TaperRuling.TripUnder"/> on its ground.</summary>
     Tapers,
+
+    /// <summary>Her own switch by the rating (<see cref="Rating.RatedSwitch"/>): no count ends it; the rating's next weighing does, or the ground failing her. No chat word asks it.</summary>
+    Rating,
 }
 
 /// <summary>What ends a hunt: minutes of fight time on its ground from the first kill there, kills there, her level, a held count of a weenie, or her Prismatic Tapers run low.</summary>
@@ -87,14 +90,17 @@ public sealed record HuntUntil(HuntUntilKind Kind, int N, uint? Wcid = null)
         return new HuntUntil(kind, n, wcid);
     }
 
-    /// <summary>The kind's word: <c>kills</c>, <c>tapers</c>.</summary>
-    public string KindWord => KindWords[(int)Kind];
+    /// <summary>What the rating weighed when she switched by herself; set only with <see cref="HuntUntilKind.Rating"/>.</summary>
+    public Rating.RatedSwitchFacts? Rated { get; init; }
+
+    /// <summary>The kind's word: <c>kills</c>, <c>tapers</c>, <c>rating</c>.</summary>
+    public string KindWord => Kind == HuntUntilKind.Rating ? "rating" : KindWords[(int)Kind];
 
     /// <summary>The chat line's tail: <c>kills 200</c>, <c>item 5 1234</c>, <c>tapers</c>.</summary>
-    public string Words => Kind == HuntUntilKind.Tapers ? KindWord : Wcid is { } w ? string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]} {N} {w}") : string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]} {N}");
+    public string Words => Kind is HuntUntilKind.Tapers or HuntUntilKind.Rating ? KindWord : Wcid is { } w ? string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]} {N} {w}") : string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]} {N}");
 
     /// <summary>The dedupe key's tail: <c>kills|200|</c>, <c>item|5|1234</c>, <c>tapers||</c>.</summary>
-    public string Key => Kind == HuntUntilKind.Tapers ? KindWord + "||" : string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]}|{N}|{Wcid}");
+    public string Key => Kind is HuntUntilKind.Tapers or HuntUntilKind.Rating ? KindWord + "||" : string.Create(CultureInfo.InvariantCulture, $"{KindWords[(int)Kind]}|{N}|{Wcid}");
 }
 
 /// <summary>Where a hunt lease stands.</summary>
@@ -305,6 +311,9 @@ public sealed class HuntLease
                         ? string.Create(c, $"held {tapers} Prismatic Tapers, under {TaperRuling.TripUnder}")
                         : string.Create(c, $"held {low} Prismatic Tapers on its ground, under {TaperRuling.TripUnder} (now {tapers})");
                 return _tapersLow is not null;
+            case HuntUntilKind.Rating:
+                evidence = "her own switch: it lasts while the rating picks this ground by its margin, weighed again at each buff cycle";
+                return false;
             default:
                 evidence = $"TODO(m7-s6-hunt-until): the end {Until.Kind} has no read";
                 return false;
@@ -411,7 +420,7 @@ public sealed class OrderLeases
             throw new InvalidOperationException($"the hunt {live.Id} on {live.Ground} still steers; one lease at a time");
         }
 
-        (Current, _steering, _clearedGround, _left) = (lease, new OrderedHunt(lease.Id, lease.Ground), null, null);
+        (Current, _steering, _clearedGround, _left) = (lease, new OrderedHunt(lease.Id, lease.Ground, lease.Until.Kind == HuntUntilKind.Rating), null, null);
     }
 
     /// <summary>Her rung change back from <paramref name="ground"/> is made: from now on it is no ended lease's ground.</summary>
@@ -443,6 +452,23 @@ public sealed class OrderLeases
         return lease;
     }
 
+    /// <summary>
+    /// True when the lease that steers is her own switch by the rating and a hunt with the end <paramref name="until"/> is an order's: her switch ends here (<c>cancelled:hunt-order</c>) and is forgotten, so the order's
+    /// lease is armed in its place. An order outranks her own pick.
+    /// </summary>
+    public bool YieldsTo(HuntUntil until, ILogSink log)
+    {
+        ArgumentNullException.ThrowIfNull(until);
+        if (Current is not { Steers: true, Until.Kind: HuntUntilKind.Rating } || until.Kind == HuntUntilKind.Rating)
+        {
+            return false;
+        }
+
+        Drop("cancelled:hunt-order", "an ordered hunt takes the place of her own switch", log);
+        Clear();
+        return true;
+    }
+
     /// <summary>Forgets the lease, once the runner has read its end; its ground stays <see cref="EndedGround"/>.</summary>
     public void Clear() => (_clearedGround, Current, _steering, _left) = (EndedGround, null, null, null);
 }
@@ -450,4 +476,5 @@ public sealed class OrderLeases
 /// <summary>The ordered hunt a rung ask carries (<see cref="RungAsk.Ordered"/>).</summary>
 /// <param name="Id">The order's id.</param>
 /// <param name="Ground">The ground's key.</param>
-public sealed record OrderedHunt(string Id, string Ground);
+/// <param name="Self">True for her own switch by the rating: the holds that bind her own rung bind it (<see cref="RungOwner.SelfSwitchHeldBy"/>). An order runs past them.</param>
+public sealed record OrderedHunt(string Id, string Ground, bool Self = false);

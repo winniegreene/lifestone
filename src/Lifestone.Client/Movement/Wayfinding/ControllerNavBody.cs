@@ -67,5 +67,8 @@ public sealed class ControllerNavBody : INavBody
     public uint ContactObject => _controller.Player.LastTransitionObstacle.Object?.Id ?? 0;
 
     /// <inheritdoc/>
+    public int? KeyboardFocusLosses => _controller.KeyboardFocusLosses;
+
+    /// <inheritdoc/>
     public System.Numerics.Vector3 ContactNormal => _controller.Player.LastTransitionObstacle.Normal;
 }

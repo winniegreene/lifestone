@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.CharacterCreation;
@@ -141,12 +142,12 @@ public static class Bestiary
     public static uint? SkillOf(uint wcid, uint skill, CreatureAttributes attributes, SkillTableEntry? entry) => CreatureSkills.Current(wcid, skill, attributes, entry);
 
     /// <summary>
-    /// M6 16 E1d: the chance a skill beats a difficulty, as ACE rolls a creature's spell against her Magic Defense and its attack against her Melee or Missile Defense (<c>SkillCheck.GetSkillChance</c> at its regular 0.03,
+    /// M6 16 E1d: the chance a skill beats a difficulty, as ACE rolls a creature's spell against her Magic Defense and its attack against her Melee or Missile Defense (<see cref="ManaConversionModel.SkillChance(double, double)"/>, the one copy of <c>SkillCheck.GetSkillChance</c> at its regular 0.03,
     /// SkillCheck.cs:7-12 @95ef426d). The attack times asked the skill table for it; they ask here, for the same number.
     /// </summary>
     /// <param name="skill">The attacker's skill.</param>
     /// <param name="difficulty">The defender's skill.</param>
-    public static double SkillChance(double skill, double difficulty) => CreatureSkills.Chance(skill, difficulty);
+    public static double SkillChance(double skill, double difficulty) => ManaConversionModel.SkillChance(skill, difficulty);
 
     /// <summary>
     /// One kind's record from its sources' answers: the regrouping and nothing else. <paramref name="fact"/> carries the identity, the hitter, the damage types, the pack, the throw and the pace in <see cref="CreatureFacts"/>'
@@ -197,8 +198,8 @@ public static class Bestiary
                 ManaPerSecond = behaviour?.ManaPerSecond,
                 UsesMana = behaviour?.UsesMana,
             },
-            new CreatureDefence(row?.MagicDefence, resists, healthDrainResist) { StaminaDrainResist = behaviour?.ResistStaminaDrain, ManaDrainResist = behaviour?.ResistManaDrain },
-            new CreatureOffence(fact.Hitter, fact.DamageTypes, fact.Pack, fact.Ranged, row?.Attack, row?.Timing?.Spells ?? [], skills),
+            new CreatureDefence(row?.MagicDefence, resists, healthDrainResist) { Attackable = behaviour?.Attackable, IgnoresMagicResist = behaviour?.IgnoresMagicResist, IgnoresMagicArmour = behaviour?.IgnoresMagicArmour, StaminaDrainResist = behaviour?.ResistStaminaDrain, ManaDrainResist = behaviour?.ResistManaDrain },
+            new CreatureOffence(fact.Hitter, fact.DamageTypes, fact.Pack, fact.Ranged, row?.Attack, row?.Timing?.Spells ?? [], skills) { BodyAttack = row?.BodyAttack, BodyDamageTypes = row?.BodyDamageTypes ?? 0 },
             row?.Timing,
             new CreatureMovement(fact.RunSkill, fact.MotionTable, fact.Scale) { TableRunSkill = attributes is { } run ? behaviour!.RunSkillOf(run) : null },
             new CreatureSenses(awarenessMetres, awarenessPinned)

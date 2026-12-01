@@ -39,7 +39,7 @@
       dats and no ACE build. The tool's own project stays outside Lifestone.slnx (it needs the ACE build), and
       BestiaryWorld.cs, its reads through ACE's models, is not compiled here.
     -->
-    <Compile Include="..\..\tools\fight-sim\BestiaryModel.cs;..\..\tools\fight-sim\BestiaryTables.cs;..\..\tools\fight-sim\BestiaryRows.cs;..\..\tools\fight-sim\BestiaryWriter.cs;..\..\tools\fight-sim\BestiaryCheck.cs" LinkBase="Tools\FightSim" />
+    <Compile Include="..\..\tools\fight-sim\BestiaryModel.cs;..\..\tools\fight-sim\BestiaryTables.cs;..\..\tools\fight-sim\BestiaryRows.cs;..\..\tools\fight-sim\BestiaryArms.cs;..\..\tools\fight-sim\BestiaryWriter.cs;..\..\tools\fight-sim\BestiaryCheck.cs" LinkBase="Tools\FightSim" />
     <!--
       The simulator's in-fight policy (docs/fight-sim.md, "With her heals"): the decision is plain C# with no ACE type that calls the
       client's own rules (FightEmergency, HealPick, VitalsPolicy, TargetSwitch), compiled here too so InFightRulesTests proves it.
@@ -52,6 +52,17 @@
       needs ACE and is proved by SheetRoundTripRunTests (Tier=Tool).
     -->
     <Compile Include="..\..\tools\fight-sim\SheetCheck.cs" LinkBase="Tools\FightSim" />
+    <!--
+      The reader of a live run's log for the rating's check (docs/rating.md, "Accuracy", L5): plain C# over the log's lines,
+      compiled here so LiveLogTests proves what a kill's seconds and its crowd are. RateCheckLive.cs, which asks ACE, is not
+      compiled here.
+    -->
+    <Compile Include="..\..\tools\fight-sim\LiveLog.cs" LinkBase="Tools\FightSim" />
+    <!--
+      The reader of a climb's log for the walks' fights and the table of cutoffs (docs/rating.md, "The trivial cutoff's
+      history"): plain C#, proved by WalkLogTests. RateCheckClimb.cs, which rates them, is not compiled here.
+    -->
+    <Compile Include="..\..\tools\fight-sim\RateCheckWalks.cs" LinkBase="Tools\FightSim" />
   </ItemGroup>
 
 </Project>

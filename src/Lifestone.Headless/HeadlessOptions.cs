@@ -67,6 +67,9 @@ internal enum HeadlessScenario
 
     /// <summary>The villa track's live proof on Lifestone Throwaway (account test-tools only; M6 villa): grants by the mod's verbs, then buys apartment 4051 through the guardian window, pays its rent, recalls home and moves an item through the storage chest (<c>VillaProofScenario</c>); changes the character.</summary>
     VillaProof,
+
+    /// <summary>The live test character's build on the account dora only (<c>DoraBuildScenario</c>, docs/session.md section 219): finds, creates or re-creates Dora and grants her a build file grown to <c>--dora-level</c>.</summary>
+    DoraBuild,
 }
 
 /// <summary>
@@ -152,6 +155,24 @@ internal sealed record HeadlessOptions
     /// <summary><c>--mage-level</c> (M5 7 F3, D87): the level <c>--scenario=mage-build</c> builds the mage to; <see cref="MageTemplate.TargetLevel"/> (126) by default.</summary>
     internal int MageLevel { get; init; } = MageTemplate.TargetLevel;
 
+    /// <summary><c>--dora-level</c>: the level <c>--scenario=dora-build</c> grants; 0 when not given (the scenario needs it).</summary>
+    internal int DoraLevel { get; init; }
+
+    /// <summary><c>--dora-build</c>: the build file; null: <c>DoraBuild.Default</c>.</summary>
+    internal string? DoraBuildFile { get; init; }
+
+    /// <summary><c>--dora-hop</c>: the ground she is placed at before the log off; null: none.</summary>
+    internal string? DoraHop { get; init; }
+
+    /// <summary><c>--dora-grounds-dir</c>: the folder of generated grounds <c>--dora-hop</c> may name a ground of; null: hand profiles only.</summary>
+    internal string? DoraGroundsDir { get; init; }
+
+    /// <summary><c>--dora-sheet-dir</c>: where her sheets are written.</summary>
+    internal string DoraSheetDir { get; init; } = DefaultDoraSheetDir;
+
+    /// <summary>Where her sheets go when <c>--dora-sheet-dir</c> is not given.</summary>
+    internal const string DefaultDoraSheetDir = "cache/dora/sheet";
+
     /// <summary>The Session group's values.</summary>
     internal SessionOptions Session { get; init; } = new();
 
@@ -215,7 +236,8 @@ internal sealed record HeadlessOptions
                             ("climber-create", HeadlessScenario.ClimberCreate),
                             ("bot-create", HeadlessScenario.BotCreate),
                             ("bot-run", HeadlessScenario.BotRun),
-                            ("villa-proof", HeadlessScenario.VillaProof)),
+                            ("villa-proof", HeadlessScenario.VillaProof),
+                            ("dora-build", HeadlessScenario.DoraBuild)),
                     };
                     break;
                 case "--journey":
@@ -472,7 +494,7 @@ internal sealed record HeadlessOptions
             errors.Add("--fresh-character: it excludes --fighter-recreate (the first deletes the live character whatever it is, the second only when its attributes differ)");
             fresh = false;
         }
-        else if (fresh && !(o.Scenario is HeadlessScenario.MageBuild or HeadlessScenario.ClimberCreate || (o.Scenario == HeadlessScenario.FighterBuild && fighter is not null && fighter.Key != FighterTemplate.Hunter.Key)))
+        else if (fresh && !(o.Scenario is HeadlessScenario.MageBuild or HeadlessScenario.ClimberCreate or HeadlessScenario.DoraBuild || (o.Scenario == HeadlessScenario.FighterBuild && fighter is not null && fighter.Key != FighterTemplate.Hunter.Key)))
         {
             errors.Add("--fresh-character: only --scenario=fighter-build on the Brawler (test-melee) or the Archer (test-archer) and --scenario=mage-build on the default account takes it; the Hunter, any other account and every other scenario refuse it");
             fresh = false;
@@ -517,7 +539,75 @@ internal sealed record HeadlessOptions
             }
         }
 
-        return o with { Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
+        var doraLevel = 0;
+        string? doraBuild = null, doraHop = null, doraGrounds = null;
+        var doraSheets = DefaultDoraSheetDir;
+        foreach (var argument in arguments)
+        {
+            if (argument.Name is not ("--dora-level" or "--dora-build" or "--dora-hop" or "--dora-grounds-dir" or "--dora-sheet-dir"))
+            {
+                continue;
+            }
+
+            if (o.Scenario != HeadlessScenario.DoraBuild)
+            {
+                errors.Add(argument.Name + ": only --scenario=dora-build takes it");
+                continue;
+            }
+
+            switch (argument.Name)
+            {
+                case "--dora-level":
+                    doraLevel = OptionValues.Int(argument, errors, 0);
+                    break;
+                case "--dora-build":
+                    doraBuild = argument.Value;
+                    break;
+                case "--dora-hop":
+                    doraHop = argument.Value;
+                    break;
+                case "--dora-grounds-dir":
+                    doraGrounds = string.IsNullOrWhiteSpace(argument.Value) ? null : argument.Value;
+                    break;
+                default:
+                    doraSheets = string.IsNullOrWhiteSpace(argument.Value) ? doraSheets : argument.Value;
+                    break;
+            }
+        }
+
+        // A key of the grounds folder is read by the host, which reads files (Program.DoraBuildOf): here it is only a key's letters, as it names a folder. With no folder it is a hand profile's or nothing.
+        if (doraHop is not null && (doraHop.Length == 0 || !doraHop.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-') || (doraGrounds is null && Lifestone.Client.Session.Grounds.GroundCatalog.TryGet(doraHop) is null)))
+        {
+            errors.Add($"--dora-hop: '{doraHop}' is not a hunting ground's key");
+            doraHop = null;
+        }
+
+        if (doraGrounds is not null && doraHop is null)
+        {
+            errors.Add("--dora-grounds-dir: it names the folder --dora-hop's ground is read from, and no --dora-hop was given");
+        }
+
+        if (o.Scenario == HeadlessScenario.DoraBuild)
+        {
+            // Her build is granted, so it runs on her own account only, and her name is fixed.
+            if (!string.Equals(session.Account, Lifestone.Client.Session.Credentials.TestAccounts.Dora, StringComparison.Ordinal))
+            {
+                errors.Add("--account: --scenario=dora-build runs on the live test character's account '" + Lifestone.Client.Session.Credentials.TestAccounts.Dora + "' only; the value is not shown");
+            }
+
+            if (session.Character is not null || o.CreateCharacter is not null)
+            {
+                errors.Add("--character and --create-character: --scenario=dora-build builds Dora only (the name is fixed); the option is refused");
+            }
+
+            var top = Lifestone.Client.Session.Grounds.LadderLoader.WarMage.TopLevel;
+            if (doraLevel < 1 || doraLevel > top)
+            {
+                errors.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"--dora-level: --scenario=dora-build needs a level 1 to {top} (the war mage's ladder, whose rules grow her)"));
+            }
+        }
+
+        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
     }
 
     private static string? Required(CommandLineArgument argument, List<string> errors, string what)

@@ -246,14 +246,12 @@ public sealed partial class FightScenario
             return false;
         }
 
-        // The bolt: the picker's snapshot, else the fight's bolt in hand read from its row (before the first pick: the same mean, WarSpellPicker.MeanHit's terms with no rating).
+        // The bolt: the picker's snapshot, else the fight's bolt in hand read from its row (before the first pick: the rating's mean of the bare spell, no rating on it).
         var (boltLevel, boltBase, boltPower, boltMean) = (_snap.BoltLevel, _snap.BoltBaseMana, _snap.BoltPower, _snap.BoltMeanDamage);
         if ((boltMean <= 0 || boltLevel <= 0) && SpellId != 0 && WarSpellData.TryGet(SpellId, out var inHand) && _spells.TryGetValue(SpellId, out var info))
         {
-            var min = inHand.BaseIntensity;
-            var max = min + inHand.Variance;
             (boltLevel, boltBase, boltPower) = (inHand.Level, info.BaseMana, info.Power);
-            boltMean = ((min + max) / 2.0) + (war > info.Power ? min * (war - info.Power) / 1000.0 : 0) + (VitalsPolicy.CritChance * 0.5 * max); // SpellProjectile.cs:513-537
+            boltMean = BoltElement.MeanHit(inHand, war, info.Power);
         }
 
         if (boltMean <= 0 || boltLevel <= 0)

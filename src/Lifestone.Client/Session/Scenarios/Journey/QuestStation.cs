@@ -521,6 +521,9 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private int _first;
     private int _last;
 
+    /// <summary>A resume's walk first (<see cref="QuestResumePoint.WalkFirst"/>): after the go step <c>Last</c> the run goes on at <c>Resume</c>, the steps between made by an earlier run.</summary>
+    private (int Last, int Resume)? _skip;
+
     /// <summary>True when the run's range ends at the file's last step (the done check and the completion run only then).</summary>
     private bool RangeIsWhole => _last == _quest.Steps.Count - 1;
 
@@ -720,6 +723,10 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
                 Log(string.Create(CultureInfo.InvariantCulture, $"quest_step: n={i} kind={word} what={Word(step.What)} ok={Yes(ok)} ms={(S.Clock.Now - started) * 1000:0} {(_read.Length == 0 ? "read=none" : _read)}{(ok ? string.Empty : " fail=" + (_failName ?? "failed"))}"));
                 CurrentStep = null; // between steps
+                if (_skip is { } skip && i == skip.Last)
+                {
+                    i = skip.Resume - 1; // the resume's walk first is done: on at the resume step
+                }
             }
 
             CurrentStep = null;
@@ -788,7 +795,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         // A range that starts past the arming talk: the arm is the earlier journey's (D62), so the kill step reads the last talk before the range.
-        _lastTalk = _quest.Steps.Take(_first).Select((s, i) => (s, i)).LastOrDefault(t => t.s.Kind == QuestStepKind.Talk) is { s: not null } armed ? armed.i : -1;
+        _lastTalk = _quest.Steps.Select((s, i) => (s, i)).LastOrDefault(t => t.s.Kind == QuestStepKind.Talk && (t.i < _first || (_skip is { } skip && t.i > skip.Last && t.i < skip.Resume))) is { s: not null } armed ? armed.i : -1;
 
         // The kill step's arm (QuestManager.HandleKillTask counts only for a player who holds the task, @95ef426d Managers/QuestManager.cs:605): a talk before it in the file's order.
         for (var i = 0; i < _quest.Steps.Count; i++)
@@ -824,23 +831,41 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     /// <summary>
     /// M6 14 the Atlan wand: a crafted chain (a file with a combine or an apply) cut after its hunt or its combines starts after the latest step whose product she holds with every input the later steps need (<see cref="QuestResume.From"/>), one
-    /// line; a chain whose done item she holds already took it (the item decides the done check).
+    /// line; a chain whose done item she holds already took it (the item decides the done check). A start at a step that needs her where the go steps before it lead walks those go steps first when she is not within
+    /// <see cref="QuestStepLeg.UseReachMetres"/> of the last one's point (<see cref="AtPlace"/>): without them a give resumed in another town finds no one in view.
     /// </summary>
     private void Resume()
     {
-        var point = QuestResume.From(_quest, CountHeld, S.State.Self.Position?.CellId >> 16);
+        var point = QuestResume.From(_quest, CountHeld, S.State.Self.Position?.CellId >> 16, AtPlace);
         if (point.Step == 0)
         {
             return;
         }
 
         _first = point.Step;
+        if (point.WalkFirst is { } walk)
+        {
+            _first = walk.First;
+            _skip = (walk.Last, point.Step);
+        }
+
         if (_quest.Done.Item?.Wcid is { } doneItem && CountHeld(doneItem) > 0 && _quest.Steps.Take(point.Step).Any(st => QuestResume.ProductOf(st)?.Wcid == doneItem))
         {
             _doneItem = true; // the step that makes the done item is behind the start, and the item is held
         }
 
         Log(string.Create(CultureInfo.InvariantCulture, $"quest: resume: the run starts at step {point.Step} of 0-{_quest.Steps.Count - 1} ({QuestStepKinds.Word(_quest.Steps[point.Step].Kind)}: {_quest.Steps[point.Step].What}): {point.Why}"));
+    }
+
+    /// <summary>Whether she stands within <see cref="QuestStepLeg.UseReachMetres"/> of <paramref name="place"/>'s point in its landblock (a place with no point: anywhere in its landblock).</summary>
+    private bool AtPlace(QuestPlace place)
+    {
+        if (S.State.Self.Position is not { } here || here.CellId >> 16 != place.Cell >> 16)
+        {
+            return false;
+        }
+
+        return place.Point is not { } point || Vector3.Distance(here.Origin, point) <= UseReachMetres;
     }
 
     private IEnumerable<ActionHandle?> StepOf(QuestStep step, int index, long mark) => step.Kind switch
@@ -900,7 +925,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         if (_quest.Compiled)
         {
             // M7 S5 (docs/instructions.md section 3, "Compiled"): done when every step's check passed; no stamp is asked, no trophy pickup read and nothing recorded (no timer). Each item's own proof is its order's.
-            var count = _last - _first + 1;
+            var count = _last - _first + 1 - (_skip is { } skip ? skip.Resume - skip.Last - 1 : 0); // the steps a resume's walk first passed over are not run
             QuestDone = Failure is null && _stepsDone == count;
             _timer = "none";
             Log(string.Create(CultureInfo.InvariantCulture, $"done: compiled: {(QuestDone ? "every step's check passed" : "not every step's check passed")} ({_stepsDone} of {count}, the range {RangeText}): done={Yes(QuestDone)}; no timer"));
@@ -977,7 +1002,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         if (step.Place is not { } place)
         {
             uint guid = 0;
-            foreach (var h in Approach(step.Target!.Wcid!.Value, step.Target.Name, g => guid = g)) { yield return h; }
+            foreach (var h in Approach(step.Target!.Wcid!.Value, step.Target.Name, g => guid = g, serverWalks: false)) { yield return h; }
 
             _read = string.Create(CultureInfo.InvariantCulture, $"via=walk at=0x{S.State.Self.Position?.CellId ?? 0:X8} target=0x{guid:X8}");
             yield break;

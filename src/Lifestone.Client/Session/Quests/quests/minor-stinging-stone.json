@@ -35,7 +35,7 @@
         "item": null
       },
       "source": "the pinned world SQL v0.9.296 (cache/m6/4/world.sqlite, read offline; cache/m6/villa/writ-caves.md): SELECT obj_Cell_Id, origin_X, origin_Y, origin_Z FROM landblock_instance WHERE guid = 0x7BA60011: weenie 6319, cell 0xBA600100; by the Town Network, the Facility Hub and the Blackmire Temple portal 42151 (travel-routes.json network-to-facility-hub, facility-hub-to-blackmire; MinLevel 10 and 45, checked by the trip rule's gates, not a file level); the run from the drop 0xBB64001B is TownNetworkWalkDatTests.The_run_from_the_drop_reaches_the_minor_stone(minor-stinging-stone); the cave has no door; the guards: eleven Sewer Rats (7106, level 50, Health 150) stand in the stone's room within 1 to 10 m of it, two Mosswart Zealots (8429, level 40) and three Mosswart Soul Trappers (8430, level 50) at the cave's mouth 0xBA600103, one generator 0x7BA6001F (wcid 7925, 600 s); fire resist 0.51 (rats), 0.25 (mosswarts): a fire mage hurts all of them",
-      "todo": "TODO(villa-blackmire-portal-ground): the Facility Hub's Blackmire Temple portal 0x78A02082 stands where the confirmer's ground probe finds no walkable ground (the hop's walk, TownNetworkWalkDatTests Known)"
+      "todo": null
     },
     {
       "kind": "pick-up",

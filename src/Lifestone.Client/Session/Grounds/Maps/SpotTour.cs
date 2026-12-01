@@ -82,7 +82,7 @@ public static partial class SpotRanking
             var start = StandAt(map.Candidates.First(c => c.Id == first.Candidate));
             var round = new List<(Stand Stand, float Leg, List<Hit> Hits)> { (start, 0f, [.. start.Hits]) };
             var counted = start.Hits.Select(h => h.Slot.Id).ToHashSet();
-            var best = Figure(round, 0f, speed);
+            var best = Figure(round, 0f, speed, out var bestHeld);
             var bestCount = 1;
             var bestBack = 0f;
             var walked = 0f;
@@ -104,13 +104,13 @@ public static partial class SpotRanking
 
                 // The round closed from here: the walk back to the first stop. Past a drop there is none, and the round goes on to a stop that has one.
                 var back = SpotFacts.Walked(distances, start.C.Cell, start.C.Point);
-                if (back >= 0f && Figure(round, walked + back, speed) is var figure && figure.Xp > best.Xp)
+                if (back >= 0f && Figure(round, walked + back, speed, out var held) is var figure && figure.Xp > best.Xp)
                 {
-                    (best, bestCount, bestBack) = (figure, round.Count, back);
+                    (best, bestCount, bestBack, bestHeld) = (figure, round.Count, back, held);
                 }
             }
 
-            var kept = round.Take(bestCount).ToArray();
+            var kept = round.Take(bestCount).Select(s => (s.Stand, s.Leg, Hits: InRound(s.Stand, s.Hits, bestHeld))).ToArray();
             var metres = kept.Sum(s => s.Leg) + bestBack;
             var slots = kept.Sum(s => s.Hits.Count);
             var kinds = string.Join(", ", kept.SelectMany(s => s.Hits).GroupBy(h => h.Slot.Name, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
@@ -125,13 +125,54 @@ public static partial class SpotRanking
             SpotFacts.Distances(map, [(stop.C.Cell, stop.C.Point)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.Reaches));
 
         /// <summary>
+        /// What a round pays an hour in a session (docs/rating.md, "A session on a ground"). A round leaves her idle only while she walks: its walking seconds over its kills. A stop whose shots
+        /// were judged after more idle than that (<see cref="Stand.IdleSeconds"/>) is judged again after the round's (<see cref="StandAfter"/>), the slots it then holds are named in
+        /// <paramref name="held"/>, and the round is figured again with them; fewer kills leave her more idle than was counted, the safe side.
+        /// </summary>
+        private (double Xp, double Kills, double Round, double Walking) Figure(IReadOnlyList<(Stand Stand, float Leg, List<Hit> Hits)> round, float metres, double speed, out IReadOnlyDictionary<int, HashSet<int>> held)
+        {
+            held = EveryHit;
+            var figure = Figure(round, metres, speed, held);
+            if (round.Count == 1 || !round.Any(s => s.Stand.IdleSeconds > 0))
+            {
+                return figure; // one stop is the spot's own hour, which its own idle was read from
+            }
+
+            var perRound = figure.Kills * figure.Round / Hour;
+            var idle = perRound > 0 ? figure.Walking / perRound : double.PositiveInfinity;
+            var again = new Dictionary<int, HashSet<int>>();
+            foreach (var (stand, _, _) in round)
+            {
+                if (stand.IdleSeconds > idle)
+                {
+                    var judged = StandAfter(stand, idle);
+                    again[stand.C.Id] = judged.Why is null ? [.. judged.Hits.Select(h => h.Slot.Id)] : [];
+                }
+            }
+
+            if (again.Count == 0)
+            {
+                return figure;
+            }
+
+            held = again;
+            return Figure(round, metres, speed, held);
+        }
+
+        private static readonly IReadOnlyDictionary<int, HashSet<int>> EveryHit = new Dictionary<int, HashSet<int>>();
+
+        /// <summary>A stop's hits in a round: its own, or, for a stop of <paramref name="held"/>, those of them the round's idle still holds.</summary>
+        private static List<Hit> InRound(Stand stand, List<Hit> hits, IReadOnlyDictionary<int, HashSet<int>> held) =>
+            held.TryGetValue(stand.C.Id, out var slots) ? [.. hits.Where(h => slots.Contains(h.Slot.Id))] : hits;
+
+        /// <summary>
         /// What a round pays an hour. Its walking is its metres at her run's share over a routed walk (<see cref="SpotPace.WalkSpeedShare"/>) and the pause before each leg (<see cref="SpotPace.WalkPauseSeconds"/>). A slot is killed once a round when the round is at least its return
         /// time, else in that share of the rounds, so the round's seconds are the smallest that hold its walking and her time on the kills that are back: <c>P = W + sum(min(1, P / R) x busy)</c>. A round of one
         /// stop has no walking, and is the spot's own hour.
         /// </summary>
-        private (double Xp, double Kills, double Round, double Walking) Figure(IReadOnlyList<(Stand Stand, float Leg, List<Hit> Hits)> round, float metres, double speed)
+        private (double Xp, double Kills, double Round, double Walking) Figure(IReadOnlyList<(Stand Stand, float Leg, List<Hit> Hits)> round, float metres, double speed, IReadOnlyDictionary<int, HashSet<int>> held)
         {
-            var hits = round.SelectMany(s => s.Hits).Select(h => new Hit(h.Slot, h.KillsPerHour, h.Busy, h.Xp)).ToList();
+            var hits = round.SelectMany(s => InRound(s.Stand, s.Hits, held)).Select(h => new Hit(h.Slot, h.KillsPerHour, h.Busy, h.Xp)).ToList();
             Cap(hits);
             if (round.Count == 1)
             {

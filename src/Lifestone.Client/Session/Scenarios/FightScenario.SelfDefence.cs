@@ -654,6 +654,11 @@ public sealed partial class FightScenario
             }
 
             var distance = p.ToGlobal().DistanceTo(origin);
+            if (!announce && ShotDropHoldsAt(a.Guid, clock, in here, in p))
+            {
+                continue; // the walk phase's check answers as the pick does: the pick leaves an attacker under a standing shot drop alone, so it drops no walk (DefenceDropsWalk)
+            }
+
             if (distance <= _range && (_options.IgnoreLine || LineIsClear(session, in here, a.Guid) || StruckProof(a, clock, distance, in here, in p)))
             {
                 a.HoldSince = double.NaN;
@@ -1196,7 +1201,24 @@ public sealed partial class FightScenario
         return string.Create(CultureInfo.InvariantCulture, $"no sidestep: none of the {probed} point(s) within {SidestepRadii[^1]:0.#} m round her has a clear step to it and a clear line from it ({lines} line(s) swept; m6-sidestep)");
     }
 
-    /// <summary>The walk phase's check: an attacker now in range with a clear line drops the walk, so the next frame's pick casts at it.</summary>
+    /// <summary>The walk drops in a row with no target begun between them before the walk phase's check stands down (Lifestone's own bound, no game number: one drop is the rule, a second a race with the pick, a third a loop).</summary>
+    public const int MaxDefenceDropsInARow = 3;
+
+    private int _defenceDropsInARow;
+    private uint _defenceDropsStoodDown;
+
+    /// <summary>The times the walk phase's check stood down because the pick began no target after its drops (<c>TODO(m6-defence-drop-loop)</c>).</summary>
+    public int DefenceDropLoops { get; private set; }
+
+    /// <summary>The pick began a target: the walk phase's drops were answered.</summary>
+    private void NoteDefenceDropAnswered() => (_defenceDropsInARow, _defenceDropsStoodDown) = (0, 0);
+
+    /// <summary>
+    /// The walk phase's check: an attacker now in range with a clear line drops the walk, so the next frame's pick casts at it. It answers as the pick does: an attacker the shot rule's drop still holds from here is the
+    /// pick's to leave alone or move for, and drops no walk (live 2026-11-30 14:34:03 to 14:35:47 UTC, the Tusker Armory: 2,450 drops in 104 s for Armored Tusker 0x80006990, 1.7 m off, shot-dropped at 14:33:46.814, while
+    /// the pick walked each time; the two sidesteps for it at 14:33:54 were dropped the same way before they began). Bounded: after <see cref="MaxDefenceDropsInARow"/> drops with no target begun between them the check
+    /// stands down for that attacker, logged, until the pick begins a target.
+    /// </summary>
     private bool DefenceDropsWalk(IGameSessionView session, double clock)
     {
         if (_attackers.Count == 0 || session.State.Self.Position is not { } here || DefenceStep(session, clock, in here, announce: false, out var guid) != DefenceMove.Cast)
@@ -1204,6 +1226,20 @@ public sealed partial class FightScenario
             return false;
         }
 
+        if (_defenceDropsStoodDown == guid)
+        {
+            return false;
+        }
+
+        if (_defenceDropsInARow >= MaxDefenceDropsInARow)
+        {
+            _defenceDropsStoodDown = guid;
+            DefenceDropLoops++;
+            _log.Warn(LogCategory, $"self-defence: the walk was dropped {_defenceDropsInARow} times in a row for an attacker in range with a clear line and the pick began no target; 0x{guid:X8} drops no more walks until the pick begins one, the walk goes on (TODO(m6-defence-drop-loop): the pick and the walk phase's check disagree about it)");
+            return false;
+        }
+
+        _defenceDropsInARow++;
         _walk?.Abandon();
         _defenceLegFor = 0; // the check after a leg for a line: the line came during it (m6-line-first)
         _log.Info(LogCategory, $"self-defence: the walk is dropped; 0x{guid:X8} is in range with a clear line");

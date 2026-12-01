@@ -34,6 +34,13 @@ public enum BankedKind
     /// (<see cref="BankBook.AskBacks"/>).
     /// </summary>
     Armour,
+
+    /// <summary>
+    /// A filler the sale keeps for a set out of the robe (<see cref="Quartermaster.ArmourStore.FillerKeeps"/>: the best plain piece of its ClothingPriority over a part her Majors leave open, while she wears the robe and her cantrip
+    /// armour lights <see cref="Quartermaster.ArmourSetRule.MajorsForFillers"/> great lines). The owner's ruling of 2026-11-30: she need not carry it, but keeps no more than that keep holds. Given back when a set names it, and when
+    /// the keep no longer holds it, so the sale takes it as plain loot (<see cref="BankBook.AskBacks"/>).
+    /// </summary>
+    Filler,
 }
 
 /// <summary>
@@ -98,6 +105,7 @@ public readonly record struct BankDeposit(uint Guid, BankedKind Kind, string Why
 /// <item><b>What is banked</b> (<see cref="Deposits"/>, the heaviest pieces first): a piece she holds, not worn and not lit, appraised, with a useful great cantrip, that she could wear and does not (<see cref="BankedKind.Spare"/>), or (<see cref="CantripRoom.IsUsefulGreatPiece(GameState, uint, Func{uint, string}, CantripPlan, Action{string}, string)"/>), and
 /// either one she cannot light yet for an activation requirement she does not meet (<see cref="SelfEquipJudge.ActivationUnmet"/>: her Arcane Lore, level, a skill or an attribute short; its item mana is not read, a stone fills it), or a caster she does not wield whose element another caster she keeps holds, while she keeps at least <see cref="GearFloor.CastersWanted"/> casters (so
 /// neither the fight's element line nor her gear floor loses a caster). And a keeper that can never light for her as she is built (<see cref="BankedKind.Keeper"/>): kept by the owner's rule, so the bank's, never the sale's.
+/// While she wears a robe, the cantrip armour she keeps for a set (<see cref="BankedKind.Armour"/>) and the fillers the sale keeps for it (<see cref="BankedKind.Filler"/>; docs/session.md section 175).
 /// A piece with no appraisal is not judged: the stop appraises it first (<c>BuffBotStation</c>). A pinned piece and a weenie a standing keep names are never banked (docs/instructions.md section 4, "Pins and keeps").</item>
 /// <item><b>What comes back</b> (<see cref="AskBacks"/>): a great piece once its activation requirements are met (<see cref="SelfEquipJudge.ActivationUnmet"/> reads nothing short: her Arcane Lore, level, skills and attributes now).
 /// Its item mana does not hold it back: a piece that comes back empty is her mana rule's, which fills it from a stone; a piece short of item mana alone is never banked, for the same reason. And a caster
@@ -193,7 +201,8 @@ public sealed class BankBook
     /// <param name="state">The read model.</param>
     /// <param name="spellName">A spell's name by id (the great cantrips' names: the session's spell table).</param>
     /// <param name="log">Where a piece a pin or a keep holds back is named, or null.</param>
-    public static List<BankDeposit> Deposits(GameState state, Func<uint, string?> spellName, Action<string>? log = null)
+    /// <param name="fillerKept">Why the sale's filler keep holds a piece (<see cref="Quartermaster.ArmourStore.FillerKeeps"/>), or null: no filler is banked.</param>
+    public static List<BankDeposit> Deposits(GameState state, Func<uint, string?> spellName, Action<string>? log = null, Func<uint, string?>? fillerKept = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(spellName);
@@ -254,6 +263,17 @@ public sealed class BankBook
 
                     pieces.Add((new BankDeposit(g, BankedKind.Armour, string.Create(CultureInfo.InvariantCulture, $"cantrip armour she keeps for a full set while she wears a robe; burden {piece.Burden}")), piece.Burden));
                 }
+                else if (robe && a is not null && fillerKept?.Invoke(g) is { } filler)
+                {
+                    // docs/autopilot-rules.md, "Armour": the owner's ruling of 2026-11-30, a filler the sale keeps waits in the bank too, and only while that keep holds it
+                    if (heldBack is not null)
+                    {
+                        Kept(g, o.Name, heldBack);
+                        continue;
+                    }
+
+                    pieces.Add((new BankDeposit(g, BankedKind.Filler, string.Create(CultureInfo.InvariantCulture, $"a filler she keeps for a set out of the robe ({filler}); burden {piece.Burden}")), piece.Burden));
+                }
 
                 continue;
             }
@@ -304,11 +324,25 @@ public sealed class BankBook
         return deposits;
     }
 
-    /// <summary>The banked pieces to ask back now, with why (see the class): and every piece of an armour set the wardrobe wants that the bot holds.</summary>
+    /// <summary>
+    /// The banked pieces to ask back now, with why (see the class): every filler the sale's filler keep no longer holds, so the sale takes it as plain loot; and every piece of an armour set the wardrobe wants that the bot holds.
+    /// </summary>
     /// <param name="state">The read model.</param>
-    public List<(BankedPiece Piece, string Why)> AskBacks(GameState state)
+    /// <param name="fillerKept">Why the sale's filler keep holds a piece (<see cref="Quartermaster.ArmourStore.FillerKeeps"/>, read after this stop's deposits), or null: no filler is judged.</param>
+    public List<(BankedPiece Piece, string Why)> AskBacks(GameState state, Func<uint, string?>? fillerKept = null)
     {
         var back = AskBacksBefore(state);
+        if (fillerKept is not null)
+        {
+            var robe = Quartermaster.ArmourSetRule.Robe(SelfEquipJudge.Worn(state)) is not null;
+            foreach (var p in _pieces.Values.Where(p => p.Kind == BankedKind.Filler && fillerKept(p.Guid) is null))
+            {
+                back.Add((p, robe
+                    ? "a filler no longer kept: not the best of its ClothingPriority over a part her great cantrip armour leaves open, or that armour lights too few great lines; the sale takes it"
+                    : "a filler no longer kept: she is out of the robe; the sale takes it"));
+            }
+        }
+
         foreach (var p in Quartermaster.ArmourSetMemory.For(state).Plan.At(Quartermaster.ArmourPlace.Koji))
         {
             if (Find(p.BankNumber) is { } piece && back.All(b => b.Piece.Number != piece.Number))

@@ -1,0 +1,311 @@
+<#
+.SYNOPSIS
+    Builds Dora, the live test character, and runs one test on her in a 1920x1080 window.
+
+.DESCRIPTION
+    Dora lives alone on the account dora (docs/session.md section 219). This script:
+      1. builds her: the headless host's --scenario=dora-build grants a build file grown to -Level (re-creating her when she is not that build), runs her own buff pass and writes her sheets to cache\dora\sheet;
+      2. runs one test in the game's window, with the view and the HUD of Qwinnie's watched run: -Hunt (the autopilot on a ground), -Walk (the way in to a ground), -QuestWalk (one quest's errand) or -Order (any line
+         of docs\commands.md), given to her steer desk (cache\avatar\dora) once she is in the world; or -OwnMinutes, her own ladder with no order (the way to see her switch ground by herself, with -Rating on);
+      3. stops her through her stop file when the test's order has ended, or by name when Qwinnie comes within reach.
+    It refuses a ground Qwinnie's live status.json puts her on. Everything is logged under cache\dora\<tag>. It never starts or stops the backend, and nothing here visits the buff bot.
+
+.PARAMETER Level
+    The level she is built to (1 to the war mage's ladder's top).
+
+.PARAMETER Build
+    The build file (the dungeon fit's format); default: the model climber's starting attributes.
+
+.PARAMETER SkipBuild
+    Run the test on her as she is.
+
+.PARAMETER Fresh
+    Delete the live Dora and build a new one, whatever she is.
+
+.PARAMETER Hunt
+    A ground's key: the order 'hunt <ground> minutes <HuntMinutes>'.
+
+.PARAMETER Walk
+    A ground's key: the way in to it, ended by her first kill there (TODO(dora-walk-route): the desk has no order that only walks a route).
+
+.PARAMETER QuestWalk
+    A quest's key: the order 'quest <key>'.
+
+.PARAMETER Order
+    Any other order line, as tools\order.ps1 takes it.
+
+.PARAMETER ServeMinutes
+    Serve a model's orders through the MCP for this many minutes: no order is given; the model queues its own (a group
+    of hunts ending with home), and the run goes on until the minutes are over or the stop file is written. Until its
+    first order is taken her own ladder plays, holding Qwinnie's grounds (--autopilot-hold-grounds). -Hunt and the
+    other tests are refused beside it.
+
+.PARAMETER OwnMinutes
+    Her own ladder with no order, for this many minutes from her first live picture; then her stop file is written.
+
+.PARAMETER Rating
+    The game's --rating-in-play: report or on (default: not passed, off). With on she switches ground by herself at a departure from town (docs/rating.md, "In play").
+
+.PARAMETER GroundsDir
+    A folder of generated grounds, as tools\auto-ground.ps1 names it (cache/auto-ground/<character>/<cache key>), under this checkout or the main one. The game gets its full path as
+    --autopilot-grounds-dir, and -Hunt and -Walk may then name a ground of it whose proof stands. Default none: only hand-written grounds.
+
+.PARAMETER Hop
+    With -Hunt or -Walk: the build places her at the ground's arrival (the server mod's place verb), so the test starts there. With -GroundsDir the ground may be a generated one: the build reads it
+    from the folder (--dora-grounds-dir).
+
+.PARAMETER HuntMinutes
+    The hunt's minutes of fight time (default 30).
+
+.PARAMETER TimeoutSeconds
+    The game's hard stop in seconds. Default: four times the hunt's fight minutes plus half an hour (2.5 h for 30
+    minutes): a low-level character's rests and trips can take longer than the fight itself (live 2026-11-30, abode-30-b:
+    1,680 of 1,800 fight seconds by the old 3,600 s stop).
+
+.PARAMETER BuildTimeoutSeconds
+    The build's hard stop (default 1800).
+
+.PARAMETER BindSavedSeconds
+    How long the build's check of her saved bind asks the shard again while ACE's save is not in (default 30).
+
+.PARAMETER KeepAwayMetres
+    How near Qwinnie may come on the land before Dora stops (default 192, one landblock's side; in a dungeon the rule is the same landblock).
+
+.PARAMETER Tag
+    The run's folder name under cache\dora (default dora-<UTC time>). An existing folder is refused.
+
+.PARAMETER QwinnieStatus
+    Qwinnie's status.json (default cache\avatar\fresh\status.json, her sprint's desk).
+
+.PARAMETER Plan
+    Prints the command lines and the refusals, and runs nothing.
+
+.EXAMPLE
+    pwsh -File tools\dora.ps1 -Level 40 -Hunt tusker-barracks -Plan
+#>
+[CmdletBinding()]
+param(
+    [ValidateRange(0, 275)] [int] $Level = 0,
+    [string] $Build = '',
+    [switch] $SkipBuild,
+    [switch] $Fresh,
+    [ValidatePattern('^([a-z0-9]+(-[a-z0-9]+)*)?$')] [string] $Hunt = '',
+    [ValidatePattern('^([a-z0-9]+(-[a-z0-9]+)*)?$')] [string] $Walk = '',
+    [ValidatePattern('^([a-z0-9]+(-[a-z0-9]+)*)?$')] [string] $QuestWalk = '',
+    [string] $Order = '',
+    [switch] $Hop,
+    [ValidateRange(1, 1440)] [int] $HuntMinutes = 30,
+    [ValidateRange(0, 1440)] [int] $OwnMinutes = 0,
+    [ValidateRange(0, 1440)] [int] $ServeMinutes = 0,
+    [ValidateSet('', 'report', 'on')] [string] $Rating = '',
+    [ValidatePattern('^[A-Za-z0-9_./\\:~\-]*$')] [string] $GroundsDir = '',
+    [ValidateRange(0, 604800)] [int] $TimeoutSeconds = 0,
+    [ValidateRange(60, 7200)] [int] $BuildTimeoutSeconds = 1800,
+    [ValidateRange(0, 600)] [int] $BindSavedSeconds = 30,
+    [ValidateRange(1, 100000)] [double] $KeepAwayMetres = 192,
+    [ValidatePattern('^([A-Za-z0-9][A-Za-z0-9_.-]{0,63})?$')] [string] $Tag = '',
+    [string] $QwinnieStatus = '',
+    [switch] $Plan
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$pwshExe = (Get-Process -Id $PID).Path
+Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/Dora.psm1') -Force -DisableNameChecking
+# CLAUDE.md, "Machine safety": every dotnet process gets these, and the per-user SDK need not be on PATH.
+$env:DOTNET_ROOT = Find-LifestoneDotnetRoot
+$env:PATH = "$env:DOTNET_ROOT$([IO.Path]::PathSeparator)$env:PATH"
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'; $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+
+function Stop-Dora([string] $Why) { Write-Host "[dora] REFUSED: $Why"; exit 1 }
+
+$tests = @(@($Hunt, $Walk, $QuestWalk, $Order, $(if ($OwnMinutes) { 'own' }), $(if ($ServeMinutes) { 'serve' })) | Where-Object { $_ })
+if ($tests.Count -gt 1) { Stop-Dora 'one test a run: give one of -Hunt, -Walk, -QuestWalk, -Order, -OwnMinutes and -ServeMinutes' }
+if ($SkipBuild -and $tests.Count -eq 0) { Stop-Dora '-SkipBuild with no test leaves nothing to do' }
+if (-not $SkipBuild -and $Level -lt 1) { Stop-Dora 'the build needs -Level (or give -SkipBuild to test her as she is)' }
+if ($SkipBuild -and ($Fresh -or $Build -or $Hop)) { Stop-Dora '-Fresh, -Build and -Hop are the build''s: they are refused with -SkipBuild' }
+if ($Hop -and -not ($Hunt -or $Walk)) { Stop-Dora '-Hop places her at a ground''s arrival: it needs -Hunt or -Walk (TODO(dora-hop-quest): a quest walk has no one start to hop to)' }
+if ($Order -and $Order -notmatch '^[A-Za-z0-9 ,_.:-]{1,200}$') { Stop-Dora '-Order is one order line of docs\commands.md (letters, digits, spaces and , _ . : -)' }
+if ($Build) {
+    $buildPath = if ([IO.Path]::IsPathRooted($Build)) { $Build } else { Join-Path $repoRoot $Build }
+    if (-not (Test-Path -LiteralPath $buildPath)) { Stop-Dora "-Build: no file $Build" }
+}
+
+if ($TimeoutSeconds -eq 0) { $TimeoutSeconds = if ($ServeMinutes) { ($ServeMinutes * 60) + 1800 } elseif ($OwnMinutes) { ($OwnMinutes * 60) + 1800 } else { ($HuntMinutes * 60 * 4) + 1800 } }
+if (-not $Tag) { $Tag = 'dora-' + [datetime]::UtcNow.ToString('yyyyMMdd-HHmmss') }
+$outDir = Join-Path $repoRoot "cache\dora\$Tag"
+# -GroundsDir: the folder of generated grounds, under this checkout or the main one (cache\ is the main checkout's); the game gets its full path.
+$mainRoot = Get-LifestoneMainCheckout -RepoRoot $repoRoot
+if (-not $mainRoot) { $mainRoot = $repoRoot }
+$groundsFull = ''
+if ($GroundsDir) {
+    $tried = @(if ([IO.Path]::IsPathRooted($GroundsDir)) { $GroundsDir } else { (Join-Path $repoRoot $GroundsDir), (Join-Path $mainRoot $GroundsDir) })
+    $groundsFull = [string](@($tried | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | ForEach-Object { [IO.Path]::GetFullPath($_) }) | Select-Object -First 1)
+    if (-not $groundsFull) { Stop-Dora "-GroundsDir: no folder $GroundsDir (a folder of generated grounds, as tools\auto-ground.ps1 names it: cache/auto-ground/<character>/<cache key>)" }
+    if ($groundsFull -match '\s') { Stop-Dora "-GroundsDir: '$groundsFull' holds a space, and the game's arguments are split at spaces" }
+}
+$profilesDir = Join-Path $repoRoot 'src\Lifestone.Client\Session\Grounds\profiles'
+$commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions"
+$ground = [string]$commands.Ground
+
+# A ground must be one the game knows, a hand profile or a generated ground of -GroundsDir whose proof stands; its landblocks are read for Qwinnie's rule.
+$landblocks = @()
+if ($ground) {
+    $known = Get-DoraGround -Key $ground -ProfilesDir $profilesDir -GroundsDir $groundsFull
+    if (-not $known.Found) { Stop-Dora "'$ground' is not a hunting ground's key (no profile $ground.json$(if ($groundsFull) { ", and no generated ground $ground\$ground.json in $groundsFull" } else { '; a generated ground needs -GroundsDir' }))" }
+    if ($known.Refusal) { Stop-Dora "'$ground' is a generated ground that may not be hunted yet: $($known.Refusal)" }
+    $landblocks = @($known.Landblocks)
+    Write-Host "[dora] ground: $ground ($(if ($known.Generated) { "generated, from $groundsFull" } else { 'a hand profile' })), landblocks $(($landblocks | ForEach-Object { '0x{0:X4}' -f $_ }) -join ', ')"
+}
+
+# Qwinnie's ground: read her live picture, refuse hers.
+# Qwinnie's runs write their desk in the main checkout, so a launch from a worktree reads hers there.
+$qwinnieFile = if ($QwinnieStatus) { $QwinnieStatus } else { Join-Path $mainRoot 'cache\avatar\fresh\status.json' }
+$qwinnie = Get-DoraStatus $qwinnieFile
+$qwinnieLive = Test-DoraStatusLive $qwinnie ([datetime]::UtcNow)
+Write-Host "[dora] qwinnie: $(if ($qwinnieLive) { "live on ground '$(Get-DoraField $qwinnie 'place.ground_key')', landblock $(Get-DoraField $qwinnie 'place.landblock'), rung ground '$(Get-DoraField $qwinnie 'rung.ground')'" } else { 'no live picture (her status.json is absent, old, or out of the world): nothing of hers to keep off' })"
+# Her own switch (-Rating on) picks a ground by itself: Qwinnie's ground and her rung's ground are named never to be picked, so Dora cannot switch onto either, also while Qwinnie is at home.
+$never = @()
+if ($qwinnieLive) { $never = @(@((Get-DoraField $qwinnie 'place.ground_key'), (Get-DoraField $qwinnie 'rung.ground')) | Where-Object { $_ } | ForEach-Object { "$_" } | Sort-Object -Unique) }
+if ($never.Count -gt 0) {
+    $commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -PickNever $never -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions"
+}
+Write-Host "[dora] her own switch never picks: $(if ($never.Count -gt 0) { $never -join ', ' } else { 'nothing named (no live picture of Qwinnie)' }); rating in play: $(if ($Rating) { $Rating } else { 'off' })"
+if ($Rating -eq 'on' -and -not $qwinnieLive) { Write-Host '[dora] note: with no live picture of Qwinnie no ground is named; the watch still stops Dora if Qwinnie comes within reach' }
+if ($tests.Count -gt 0) {
+    # Her two grounds' own landblocks: a generated ground and a hand profile of one dungeon have two keys.
+    $hers = @{}
+    foreach ($key in $never) { $theirs = Get-DoraGround -Key $key -ProfilesDir $profilesDir -GroundsDir $groundsFull; if ($theirs.Found) { $hers[$key] = @($theirs.Landblocks) } }
+    $refusal = Get-DoraGroundRefusal -Qwinnie $qwinnie -Ground $ground -Landblocks $landblocks -QwinnieGrounds $hers
+    if ($refusal) { Stop-Dora "Dora never runs on Qwinnie's ground or walk: $refusal" }
+    if (-not $ground -and $qwinnieLive) { Write-Host "[dora] TODO(dora-quest-walk-ground): a quest walk or a free order names no ground to check before launch; the watch still stops her if Qwinnie comes within reach" }
+}
+
+function Format-DoraLine([string[]] $Arguments) { return ($Arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ' }
+Write-Host "[dora] out: $outDir"
+Write-Host "[dora] step 1 build: dotnet $(Format-DoraLine $commands.Build)$(if ($SkipBuild) { '   (skipped)' })"
+Write-Host "[dora] step 2 game:  pwsh $(Format-DoraLine $commands.Game)$(if ($tests.Count -eq 0) { '   (skipped: no test)' })"
+Write-Host "[dora] step 2 order: $(if ($commands.OrderLine) { "tools\order.ps1 -Run dora $($commands.OrderLine)" } else { 'none' })"
+Write-Host "[dora] keep-away: same landblock, or $KeepAwayMetres m on the land"
+if ($Plan) { Write-Host '[dora] -Plan: nothing was started'; exit 0 }
+
+if (Test-Path -LiteralPath $outDir) { Stop-Dora "$outDir exists; pick another -Tag" }
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$log = Join-Path $outDir 'dora.log'
+function Write-Dora([string] $Line) {
+    $stamped = "$([datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')) $Line"
+    Write-Host $stamped
+    Add-Content -LiteralPath $log -Value $stamped -Encoding utf8
+}
+
+# The backend is the lead's: read its state, never start or stop it.
+$runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot
+Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib/LifestoneServer.psm1') -Force -DisableNameChecking
+$cfg = Get-LsConfig
+$state = Get-LsBackendState $cfg
+if (-not ([bool]$state.Ace -and [bool]$state.ModReady)) { Write-Dora '[dora] REFUSED: the backend is not up with the Lifestone mod ready; the lead starts it (this script never does)'; exit 1 }
+Write-Dora "[dora] start tag=$Tag level=$Level build=$(if ($Build) { $Build } else { 'default' }) test=$(if ($commands.OrderLine) { $commands.OrderLine } else { 'none' }) hop=$([bool]$Hop) commit=$((& git -C $repoRoot rev-parse HEAD).Trim())"
+
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'; $env:DOTNET_NOLOGO = '1'; $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'; $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+
+function Start-DoraProcess([string] $Exe, [string[]] $Arguments, [string] $LogFile) {
+    $p = Start-Process -FilePath $Exe -ArgumentList (Format-DoraLine $Arguments) -WorkingDirectory $repoRoot -NoNewWindow -PassThru -RedirectStandardOutput $LogFile -RedirectStandardError "$LogFile.err"
+    try { $p.PriorityClass = 'BelowNormal' } catch { }
+    return $p
+}
+
+if (-not $SkipBuild) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $buildLog = Join-Path $outDir 'build-console.txt'
+    $p = Start-DoraProcess 'dotnet' $commands.Build $buildLog
+    while (-not $p.WaitForExit(15000)) {
+        if ($clock.Elapsed.TotalSeconds -ge $BuildTimeoutSeconds) { try { $p.Kill($true) } catch { }; Write-Dora "[dora] FAIL build: no end within $BuildTimeoutSeconds s (the build's limit, -BuildTimeoutSeconds); see $buildLog"; exit 1 }
+    }
+    $p.WaitForExit()
+    # The host logs to the error stream: the verdict line is in "$buildLog.err" (live 2026-12-01, foundry-89-b: "INFO  dora: verdict how=...").
+    $verdict = @(Get-Content -LiteralPath $buildLog, "$buildLog.err" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'dora: verdict |dora: dora build: ' }) | Select-Object -Last 3
+    foreach ($line in $verdict) { Write-Dora "[dora] build: $line" }
+    if ($p.ExitCode -ne 0) { Write-Dora "[dora] FAIL build: exit code $($p.ExitCode) after $([int]$clock.Elapsed.TotalSeconds) s; see $buildLog"; exit 1 }
+    # Her bind as saved: one read-only SELECT of her lifestone rows after the build's log off, asked again while ACE's save is not in (at most $BindSavedSeconds s).
+    $verdictLine = [string](@($verdict | Where-Object { $_ -match 'dora: verdict ' }) | Select-Object -Last 1)
+    $bindSql = "SELECT p.position_Type, HEX(p.obj_Cell_Id) FROM ``character`` c JOIN biota_properties_position p ON p.object_Id = c.id WHERE c.name = 'Dora' AND c.is_Deleted = 0 AND c.delete_Time = 0 AND p.position_Type IN (4, 15)"
+    $bindClock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $read = Invoke-LsSql -Cfg $cfg -Cnf $cfg.AceCnf -Database 'ace_shard' -Sql $bindSql -AllowFailure -TimeoutSec 30
+        $bindRows = @("$($read.StdOut)" -split "`r?`n" | Where-Object { $_.Trim() })
+        $bindWhy = if ($read.ExitCode -ne 0) { "bind: the shard could not be read (exit code $($read.ExitCode))" } else { Get-DoraBindVerdict -Verdict $verdictLine -Rows $bindRows -Hop:$Hop }
+        if (-not $bindWhy -or $bindClock.Elapsed.TotalSeconds -ge $BindSavedSeconds) { break }
+        Start-Sleep -Seconds 2
+    } while ($true)
+    if ($bindWhy) { Write-Dora "[dora] FAIL build: $bindWhy (saved rows: $($bindRows -join '; '); asked for $([int]$bindClock.Elapsed.TotalSeconds) s)"; exit 1 }
+    Write-Dora "[dora] build: her bind is saved in the shard ($($bindRows -join '; '))"
+    Write-Dora "[dora] build: ok in $([int]$clock.Elapsed.TotalSeconds) s; her sheets are in cache\dora\sheet"
+    $sheets = Join-Path $repoRoot 'cache\dora\sheet'
+    if (Test-Path -LiteralPath $sheets) { Copy-Item -LiteralPath $sheets -Destination (Join-Path $outDir 'sheet') -Recurse }
+}
+
+if ($tests.Count -eq 0) { Write-Dora '[dora] done: built, no test asked'; exit 0 }
+
+# Her own desk folder: a stop file or a picture left by her last run would end this one at once or pass for a live one.
+$desk = Join-Path $repoRoot 'cache\avatar\dora'
+$stopFile = Join-Path $desk 'stop'
+$statusFile = Join-Path $desk 'status.json'
+foreach ($stale in @($stopFile, $statusFile)) { if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale -Force; Write-Dora "[dora] removed her last run's $(Split-Path -Leaf $stale)" } }
+
+$gameClock = [Diagnostics.Stopwatch]::StartNew()
+$game = Start-DoraProcess $pwshExe $commands.Game (Join-Path $outDir 'game-console.txt')
+$orderProcess = $null
+$orderGiven = $false
+$ownSince = $null
+$serveSince = $null
+$stopped = ''
+$inWorldSeconds = 300   # the login, the world's load and her start checks: past it with no live picture the order is not given and the run is stopped by name
+while (-not $game.WaitForExit(2000)) {
+    $now = [datetime]::UtcNow
+    $dora = Get-DoraStatus $statusFile
+    $live = (Test-DoraStatusLive $dora $now) -and ((Get-DoraField $dora 'character.name') -eq 'Dora')
+    if (-not $stopped) {
+        $why = Get-DoraKeepAwayVerdict -Qwinnie (Get-DoraStatus $qwinnieFile) -Dora $dora -ReachMetres $KeepAwayMetres -Now $now
+        if (-not $why -and -not $orderGiven -and -not $live -and $gameClock.Elapsed.TotalSeconds -gt $inWorldSeconds) { $why = "no live picture of Dora in the world within $inWorldSeconds s: the order was not given" }
+        if (-not $why -and -not $ServeMinutes -and $orderGiven -and $orderProcess -and $orderProcess.HasExited) { $why = "the test's order ended (order-console.txt)" }
+        if (-not $why -and $serveSince -and ($now - $serveSince).TotalMinutes -ge $ServeMinutes) { $why = "her serve window of $ServeMinutes minutes is over" }
+        if (-not $why -and $ownSince -and ($now - $ownSince).TotalMinutes -ge $OwnMinutes) { $why = "her own play's $OwnMinutes minutes are over" }
+        if ($why) {
+            $stopped = $why
+            New-Item -ItemType Directory -Force -Path $desk | Out-Null
+            Set-Content -LiteralPath $stopFile -Value $why -Encoding utf8
+            Write-Dora "[dora] stop: $why; the stop file is written and she goes home at her next safe point"
+        }
+    }
+    if (-not $orderGiven -and -not $stopped -and $live -and $ServeMinutes) {
+        $orderGiven = $true
+        $serveSince = $now
+        Write-Dora "[dora] serve: no order is given; she takes the MCP's orders for $ServeMinutes minutes (from $([int]$gameClock.Elapsed.TotalSeconds) s after the game's start), her own ladder holding Qwinnie's grounds"
+    }
+    if (-not $orderGiven -and -not $stopped -and $live -and $OwnMinutes) {
+        $orderGiven = $true
+        $ownSince = $now
+        Write-Dora "[dora] own play: no order is given; she plays her own ladder for $OwnMinutes minutes (from $([int]$gameClock.Elapsed.TotalSeconds) s after the game's start)"
+    }
+    if (-not $orderGiven -and -not $stopped -and $live) {
+        $orderGiven = $true
+        $orderArgs = @('-NoProfile', '-File', 'tools/order.ps1', '-Run', 'dora', '-WaitSeconds', "$TimeoutSeconds", '-ExpiresSeconds', "$([Math]::Min($TimeoutSeconds, 86400))") + @($commands.OrderLine -split ' ')
+        $orderProcess = Start-DoraProcess $pwshExe $orderArgs (Join-Path $outDir 'order-console.txt')
+        Write-Dora "[dora] order: $($commands.OrderLine) (given $([int]$gameClock.Elapsed.TotalSeconds) s after the game's start)"
+    }
+}
+$game.WaitForExit()
+if ($orderProcess -and -not $orderProcess.HasExited) { try { $orderProcess.Kill($true) } catch { } }
+
+# Everything of the run into its folder: her desk's picture, events and sheets, and the game's own logs.
+foreach ($name in @('status.json', 'events.ndjson', 'sheets', 'outbox')) {
+    $from = Join-Path $desk $name
+    if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination (Join-Path $outDir "desk-$name") -Recurse }
+}
+$gameLogs = Join-Path $repoRoot 'cache\godot\slot-dora\roaming\Godot\app_userdata\Lifestone\logs'
+if (Test-Path -LiteralPath $gameLogs) { Copy-Item -LiteralPath $gameLogs -Destination (Join-Path $outDir 'game-logs') -Recurse }
+Write-Dora "[dora] done: the game exited with code $($game.ExitCode) after $([int]$gameClock.Elapsed.TotalSeconds) s; order_given=$orderGiven stop=$(if ($stopped) { $stopped } else { 'none' })"
+exit $(if ($game.ExitCode -eq 0 -and $orderGiven) { 0 } else { 1 })

@@ -14,9 +14,15 @@ internal static class SpotRun
 {
     public static int Run(WorldWalkOptions options)
     {
-        if (options.Kills is null)
+        if (options.Kills is null && options.RatingSheet is null)
         {
-            Console.Error.WriteLine("spots needs --kills=FILE (fight-sim kills) and --out=DIR (a maps run's folder)");
+            Console.Error.WriteLine("spots needs --kills=FILE (fight-sim kills), or --rating-sheet=FILE (her sheet.json, rated) with --dat-dir=DIR, and --out=DIR (a maps run's folder)");
+            return 2;
+        }
+
+        if (options.RatingSheet is not null && (options.Kills is not null || options.Packs is not null || options.Route is not null))
+        {
+            Console.Error.WriteLine("spots --rating-sheet takes her numbers from the rating: give no --kills, --packs or --route with it");
             return 2;
         }
 
@@ -26,7 +32,12 @@ internal static class SpotRun
         }
 
         var clock = Stopwatch.StartNew();
-        var her = SpotHer.FromJson(File.ReadAllText(options.Kills));
+        var her = options.RatingSheet is not null ? SpotRated.Her(options) : SpotHer.FromJson(File.ReadAllText(options.Kills!));
+        if (her is null)
+        {
+            return 2;
+        }
+
         if (options.Packs is not null)
         {
             her = her with { PackDeaths = SpotHer.PacksFromJson(File.ReadAllText(options.Packs)) };

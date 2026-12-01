@@ -209,7 +209,7 @@ internal static class PackBudgetRead
         var scratch = new List<uint>();
         var measure = memory.Measure(memory.VisitedAt, Wcids(ground), w => GearInventory.CountOf(state, scratch, w)); // the minutes are only the log's: no clock is asked here
         var kept = Vitals.ManaWayOut.KeptManaPotions(state) > 0 && counters?.KeptPotionAside != true;
-        bool Suspended(int i) => LineAt(ground, counters, i).Wcid is var wcid && ((allFociHeld && FociComponents.IsAccountOnly(wcid)) || (ditch && PackBudgetRule.DrinkBurdens.ContainsKey(wcid) && !(kept && wcid == FighterKit.ManaPotionWcid))); // LogisticsCounters.IsSuspended, from the facts
+        bool Suspended(int i) => LineAt(ground, counters, i).Wcid is var wcid && (FociComponents.IsAccountOnly(wcid) || (ditch && PackBudgetRule.DrinkBurdens.ContainsKey(wcid) && !(kept && wcid == FighterKit.ManaPotionWcid))); // LogisticsCounters.IsSuspended, from the facts
         if (Plan(state, ground, counters, Suspended, saleBurden, measure, ditch, out _, ScarabStock.Of(state.Self.Spellbook, spells)) is not { } budget)
         {
             return surplus;

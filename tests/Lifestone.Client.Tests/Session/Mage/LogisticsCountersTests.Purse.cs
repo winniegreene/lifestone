@@ -173,10 +173,14 @@ public sealed partial class LogisticsCountersTests
     public void M6_7_X_a_poor_purse_buys_the_protective_scrolls_and_their_components_before_the_stock_top_up()
     {
         // r2b's state after two deaths: 924 coin. The budget is 554: Armor Self II and the protection II (250 each) fit, the components with no stop line follow from the whole purse, and the tapers wait for the next trip.
+        // The Burrow's one such component she buys is the Silver Scarab (338: one fits the 424 left); the account-only lines beside it are never bought (docs/autopilot-rules.md, "Components: Prismatic Tapers and scarabs only").
         var ground = Ground(Burrow);
         var counters = new LogisticsCounters(ground);
-        var components = ground.Supplies.Stock.Where(l => l.StopUnder == 0 && l.Wcid != ManaPotion && l.Wcid != Lifestone.Client.Session.Fighter.FighterKit.PotionWcid).Take(8).Select(l => (l.Wcid, 0)).ToArray(); // M6 7 AR: the stock is the Lodge's list; the first lines stand for the rest
-        var pack = BurrowPack(potions: 0, coin: 924, [(PrismaticTaper, 47), .. components]);
+        var noStop = ground.Supplies.Stock.Where(l => l.StopUnder == 0 && l.Wcid != ManaPotion && l.Wcid != Lifestone.Client.Session.Fighter.FighterKit.PotionWcid).ToList(); // M6 7 AR: the stock is the Lodge's list
+        var components = noStop.Where(l => !FociComponents.IsAccountOnly(l.Wcid)).Select(l => (l.Wcid, 0)).ToArray();
+        var accountOnly = noStop.Where(l => FociComponents.IsAccountOnly(l.Wcid)).Take(8).Select(l => (l.Wcid, 0)).ToArray(); // the first lines stand for the rest
+        Assert.NotEmpty(components);
+        var pack = BurrowPack(potions: 0, coin: 924, [(PrismaticTaper, 47), .. components, .. accountOnly]);
         counters.Check(pack.State);
         var scrolls = new[] { ScrollBuy(ground, 1308), ScrollBuy(ground, 1019), ScrollBuy(ground, 1104) };
         var waiting = new List<ResupplyBuy>();
@@ -188,6 +192,11 @@ public sealed partial class LogisticsCountersTests
         foreach (var (wcid, _) in components)
         {
             Assert.Contains(list, b => b.Line.Wcid == wcid);
+        }
+
+        foreach (var (wcid, _) in accountOnly)
+        {
+            Assert.DoesNotContain(list, b => b.Line.Wcid == wcid);
         }
 
         Assert.InRange(Lifted(list, counters, PrismaticTaper), 47, ground.Supplies.Stock.Single(l => l.Wcid == PrismaticTaper).Keep); // 47 is over its stop line: the share does not top it up; M6 sprint: a casting component is topped up from what the purse has left, at most to its keep

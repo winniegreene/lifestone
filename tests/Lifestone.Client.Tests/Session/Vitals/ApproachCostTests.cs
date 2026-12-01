@@ -41,7 +41,10 @@ public sealed class ApproachCostTests(ITestOutputHelper output)
         var armory = ladder.Rungs.Single(r => r.Key == "armory");
         var previous = ApproachCost.RungRate(barracks, Barracks, out var previousWhy);
         var rung = ApproachCost.RungRate(armory, Holding, out var rungWhy);
-        return new CrossingInput(war, 254, 387, 0.6, 120, 6.25, new CrossingBolt("Flame Bolt VI", "fire", row, 250, 30, ladder.VitalsPolicy.BoltSeconds(6)), BuffOptions.OneBuffCycleSeconds, previous, rung, previousWhy + "; " + rungWhy);
+        return new CrossingInput(war, 254, 387, 0.6, 120, 6.25, new CrossingBolt("Flame Bolt VI", "fire", row, 250, 30, ladder.VitalsPolicy.BoltSeconds(6)), BuffOptions.OneBuffCycleSeconds, previous, rung, previousWhy + "; " + rungWhy)
+        {
+            DamageRating = GearScore.MasteryBonus, // a caster she has mastered in her hands, as on the live leg
+        };
     }
 
     /// <summary>A survivable approach verdict of <paramref name="ground"/> (her live state's own read is the retreat attackers' tests'): the crossing's verdicts are judged on it.</summary>

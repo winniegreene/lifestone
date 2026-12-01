@@ -49,6 +49,22 @@ public sealed partial class AutopilotHostTests
     }
 
     [Fact]
+    public void The_lines_about_an_order_the_person_typed_are_marked_as_answers_and_a_desks_are_not()
+    {
+        var rig = new Rig(output, Den, new AutopilotOptions());
+        var runner = Runner(rig);
+        var marked = new List<(string Line, bool Answer)>();
+        runner.Line += line => marked.Add((line, runner.LineAnswersPerson));
+
+        runner.Submit("/trip", "chat", person: true);
+        runner.Submit("/quest no-such-quest", "desk");
+
+        Assert.Contains(marked, m => m.Answer && m.Line.Contains("trip", StringComparison.Ordinal));
+        Assert.Contains(marked, m => !m.Answer && m.Line.Contains("no-such-quest", StringComparison.Ordinal));
+        Assert.False(runner.LineAnswersPerson); // cleared once the line is raised
+    }
+
+    [Fact]
     public void A_trip_ordered_in_a_fight_is_taken_in_its_lull_the_fight_asked_to_stop_cleanly_and_the_fight_resumes_after_the_trip()
     {
         var rig = new Rig(output, Den, new AutopilotOptions());

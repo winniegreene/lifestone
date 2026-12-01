@@ -164,6 +164,11 @@ public static class DungeonMapBuilder
                 notes.Add($"ways: {walled.Length} the room graph joins are closed by the collision (a body does not walk them, RoomWayCheck): {string.Join(", ", walled.Select(c => $"0x{c.From:X8} to 0x{c.To:X8}"))}");
             }
 
+            if (layout.Rooms.Count == 0)
+            {
+                notes.Add(EmptyPartNote(graph, part.Arrival, dropsOf?.Invoke(part.Landblock)));
+            }
+
             var label = shared ? $"{part.Landblock:X4}.{++index}" : $"{part.Landblock:X4}";
             string Named(string storey) => multi ? $"{label} {storey}" : storey;
             parts.Add(new MapPart(part.Landblock, part.Arrival, layout.Rooms.Count));
@@ -207,6 +212,30 @@ public static class DungeonMapBuilder
         var arrivalPoint = arrival.Into.FirstOrDefault(p => p.Destination == arrival.Arrival)?.DestinationPoint ?? Vector3.Zero;
         var header = new DungeonMapHeader(plan.Key, plan.Name, DungeonMapJson.Version, arrival.Landblock, arrival.Arrival, arrivalPoint, lean, worldSql, RankedFor: null);
         return new DungeonMap(header, [], parts, storeys, rooms, ways, closed, plan.Entries, plan.Exits, plan.Inner, generators, slots, [], notes, objectsOf is null ? null : objects, Legs: legs);
+    }
+
+    /// <summary>
+    /// Why a part holds no rooms, as the map's note: what its arrival cell is to the room graph. The Empyrean Facility's Upper and Middle Levels (0x890402C4, 0x890401D0) are 10 m boxes in one shaft with no floor
+    /// polygons, four walls and only flat portals, under a bridge cell. A body placed at their arrival points falls onto the box's floor and rests in the same cell (docs/dungeon-maps.md, "Empty maps").
+    /// </summary>
+    /// <param name="graph">The landblock's room graph.</param>
+    /// <param name="arrival">The part's arrival cell.</param>
+    /// <param name="drops">The landblock's drops, or null for none.</param>
+    internal static string EmptyPartNote(RoomGraph graph, uint arrival, Func<uint, IReadOnlyList<MapWay>>? drops)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        if (graph.Cells.GetCell(arrival) is not { } cell)
+        {
+            return $"TODO(maps-empty-dungeon): the arrival 0x{arrival:X8} is no cell of the landblock's room graph";
+        }
+
+        var floors = graph.Cells.GetStructure(cell).Floors.Count;
+        var portals = cell.Portals.Count == 0 ? "none" : string.Join(", ", cell.Portals.Select(p => $"0x{p.OtherCellId:X8} {(p.LeadsOutside ? "outside" : graph.ClosedCause(cell, p) ?? "walked")}"));
+        var landings = (drops?.Invoke(arrival) ?? []).Where(w => w.Kind == "arrival").Select(w => $"0x{w.To:X8}").ToArray();
+        var landing = landings.Length > 0
+            ? $"the arrival puts a body in {string.Join(", ", landings)}"
+            : "no arrival way leaves it: a body placed at the arrival point rests in it, or is not placed";
+        return $"TODO(maps-empty-dungeon): the arrival 0x{arrival:X8} reaches no room: {floors} floor polygons of its own; its portals {portals}; {landing}";
     }
 
     /// <summary>Every cell <paramref name="arrival"/> reaches over <see cref="RoomGraph.Edges"/> (the pits the graph was given among them) and the drops, the arrival included.</summary>

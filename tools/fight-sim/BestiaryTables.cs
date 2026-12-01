@@ -171,10 +171,150 @@ internal static class BestiaryTables
 
         // What its kill gives.
         Col.Int("xp", "XpOverride", 146, absent: 0).Ace("Creature_Death.cs:193"),
+
+        // Whether ACE lets it be attacked at all.
+        Col.Bool("attackable", "Attackable", 19, absent: 1).Ace("WorldObject_Properties.cs:1777"),
+
+        // Whether its attacks pass her life magic (her protections and Armor Self) and her armour's magic (Impenetrability and the banes).
+        Col.Bool("ignore_magic_resist", "IgnoreMagicResist", 65, absent: 0).Ace("../Entity/DamageEvent.cs:115; Creature_Properties.cs:100-107, Monster_Melee.cs:428-439"),
+        Col.Bool("ignore_magic_armor", "IgnoreMagicArmor", 66, absent: 0).Ace("../Entity/DamageEvent.cs:113; Monster_Melee.cs:427, 501-516"),
     ];
 
+    /// <summary>
+    /// creature-arms.json, <c>arms</c>: one row a creature weenie that holds anything, with every outcome of what it holds once ACE has built it and each one's chance (<see cref="Arms.Of"/>).
+    /// </summary>
+    public static readonly IReadOnlyList<Column> ArmsOf =
+    [
+        Col.Key("wcid"),
+        Col.Rule("outcomes", "each outcome of its arms, the likeliest first: [chance, melee weapon, launcher or thrown weapon, ammunition, off-hand weapon, shield], a weenie class or 0", Arms.Outcomes),
+    ];
+
+    /// <summary>creature-arms.json, <c>weapons</c>: one row a weapon or ammunition of any outcome, with what ACE's monster damage and its attack loop read of it.</summary>
+    public static readonly IReadOnlyList<Column> ArmsWeapons =
+    [
+        Col.Key("wcid"),
+        Col.Type("kind", Subject.Row),
+        Col.Int("damage", "Damage", 44),
+        Col.Float("damage_mod", "DamageMod", 63),
+        Col.Float("variance", "DamageVariance", 22),
+        Col.Int("dtype", "DamageType", 45),
+        Col.Float("crit_multiplier", "CriticalMultiplier", 136),
+        Col.Float("crit_frequency", "CriticalFrequency", 147),
+        Col.Int("combat_style", "DefaultCombatStyle", 46),
+        Col.Int("attack_type", "AttackType", 47),
+        Col.Bool("ignore_magic_resist", "IgnoreMagicResist", 65, absent: 0).Ace("a weapon's passes her life magic as its wielder's does: Creature_Properties.cs:102, Monster_Melee.cs:428"),
+        Col.Bool("ignore_magic_armor", "IgnoreMagicArmor", 66, absent: 0).Ace("Monster_Melee.cs:427"),
+        Col.Rule("imbued", "the OR of PropertyInt 179 ImbuedEffect and 303 to 306 ImbuedEffect2 to ImbuedEffect5, unsigned (WorldObject.GetImbuedEffects)", Arms.Imbued),
+        Col.Float("ignore_armor", "IgnoreArmor", 155).Ace("no armour cleaving: WorldObject_Weapon.cs:786-789"),
+        Col.Float("resistance_modifier", "ResistanceModifier", 157).Ace("WorldObject_Weapon.cs:466-467"),
+        Col.Int("resistance_modifier_type", "ResistanceModifierType", 263).Ace("WorldObject_Weapon.cs:466"),
+        Col.Rule("spell_level", "the highest level of the spells of its book, 0 with none (WorldObject.GetMaxSpellLevel, WorldObject_Magic.cs:1950-1958; a level is the dats' spell formula's)", Arms.SpellLevel),
+        Col.Int("resist_magic", "ResistMagic", 36).Ace("a weapon is enchantable under 9999: WorldObject.IsEnchantable; its wielder's auras reach an enchantable weapon, ../Entity/BaseDamageMod.cs:54-61"),
+        Col.Float("offence", "WeaponOffense", 62, absent: 1).Ace("ACE's 1: WorldObject_Weapon.cs:224; a melee weapon's multiplies its wielder's attack skill, Creature_Combat.cs:464-475"),
+    ];
+
+    /// <summary>creature-arms.json, <c>ratings</c>: one row a creature weenie that states a rating or an armour cleaving of its own, which ACE's damage reads of the attacker.</summary>
+    public static readonly IReadOnlyList<Column> Ratings =
+    [
+        Col.Key("wcid"),
+        Col.Int("damage_rating", "DamageRating", 307, absent: 0).Ace("Creature_Rating.cs:205"),
+        Col.Int("crit_rating", "CritRating", 313, absent: 0).Ace("Creature_Rating.cs:300"),
+        Col.Int("crit_damage_rating", "CritDamageRating", 314, absent: 0).Ace("Creature_Rating.cs:320"),
+        Col.Float("ignore_armor", "IgnoreArmor", 155).Ace("no armour cleaving: WorldObject_Weapon.cs:786-789"),
+        Col.Rule("spell_level", "the highest level of the spells of its book, 0 with none (WorldObject.GetMaxSpellLevel)", Arms.SpellLevel),
+    ];
+
+    /// <summary>
+    /// creature-arms.json, <c>spell_facts</c>: one row a spell of any creature's book, with what an enchantment changes and what a transfer takes; the spell's damage columns are creatures.json's own.
+    /// </summary>
+    public static readonly IReadOnlyList<Column> SpellFacts =
+    [
+        Col.Key("id"),
+        Col.Spell("stat_mod_type", "StatModType", 0),
+        Col.Spell("stat_mod_key", "StatModKey", 0),
+        Col.Spell("stat_mod_val", "StatModVal", 0),
+        Col.Spell("proportion", "Proportion", 0),
+        Col.Spell("transfer_cap", "TransferCap", -1),
+        Col.Rule("self", "1 for a spell ACE casts on its caster (the dats' SpellFlags.SelfTargeted: Creature.CastSpell, Monster_Magic.cs:277-286), 0 for another", Arms.SelfCast),
+        Col.Rule("school", "its school in the dats (ACE's MagicSchool: 1 war, 2 life, 3 item, 4 creature, 5 void), 0 for a spell the dats do not hold", Arms.School),
+        Col.Rule("category", "its category in the dats (ACE's SpellCategory): of two enchantments of one category the one of more power stands", Arms.Category),
+        Col.Rule("power", "its power in the dats", Arms.Power),
+        Col.Rule("mana", "its base mana in the dats (Creature.CalculateManaUsage, Creature_Magic.cs:15-48)", Arms.BaseMana),
+        Col.Spell("source_loss", "SourceLoss", 0),
+        Col.Spell("destination", "Destination", -1),
+        Col.Spell("drain_percentage", "DrainPercentage", 0),
+        Col.Spell("damage_ratio", "DamageRatio", 0),
+        Col.Rule("resistable", "1 for a spell its target's Magic Defense may resist (the dats' SpellFlags.Resistable: WorldObject.TryResistSpell, WorldObject_Magic.cs:119-124), 0 for one that always lands", Arms.Resistable),
+        Col.Spell("transfer_flags", "TransferBitfield", 0),
+        Col.Spell("loss_percent", "LossPercent", 0),
+    ];
+
+    /// <summary>
+    /// creature-arms.json, <c>worn</c>: one row a creature weenie some item of its build casts a spell on, with every outcome of its arms and of the spells that then stand on it (<see cref="Arms.Built"/>).
+    /// </summary>
+    public static readonly IReadOnlyList<Column> WornOf =
+    [
+        Col.Key("wcid"),
+        Col.Rule("outcomes", "each outcome of its build, the likeliest first: [chance, melee weapon, launcher or thrown weapon, ammunition, off-hand weapon, shield, [the spells its items cast on it that stand], how many of its wielded items hold the Magic Defense imbue (ACE adds one to its Magic Defense for each: Creature.GetDefenseImbues, Creature_Combat.cs:1291-1294)]", Arms.BuiltOutcomes),
+    ];
+
+    /// <summary>creature-arms.json, <c>worn_spells</c>: one row a spell of any outcome of <c>worn</c>, with what the enchantment changes.</summary>
+    public static readonly IReadOnlyList<Column> WornSpells =
+    [
+        Col.Key("id"),
+        Col.Spell("stat_mod_type", "StatModType", 0),
+        Col.Spell("stat_mod_key", "StatModKey", 0),
+        Col.Spell("stat_mod_val", "StatModVal", 0),
+    ];
+
+    /// <summary>creature-arms.json, <c>untyped_parts</c>: one row a creature weenie with an attacking body part of no damage type (<see cref="Arms.UntypedPart"/>).</summary>
+    public static readonly IReadOnlyList<Column> UntypedParts =
+    [
+        Col.Key("wcid"),
+        Col.Rule("part_dval", "the d_Val of its attacking body part of d_Type 0 that hits hardest", e => (long)(Arms.UntypedPart(e)?.DVal ?? -1)),
+        Col.Rule("part_dvar", "that part's d_Var", e => Arms.UntypedPart(e)?.DVar ?? -1f),
+    ];
+
+    /// <summary>The date the arms table was last written from the world database (UTC); a lead moves it at each refresh.</summary>
+    public const string ArmsRead = "2026-11-30";
+
+    /// <summary>creature-arms.json's <c>sources</c> header.</summary>
+    public static readonly string ArmsSources = BestiaryWriter.Sources(
+        ("arms",
+            "every creature weenie of the world database that holds a weapon, ammunition or a shield in some outcome of its build, with each outcome's chance. ACE builds a creature's arms in four steps "
+            + "(Creature.cs:120-128 at ACEmulator/ACE@95ef426d): the wielded rows of its create list go into its pack (weenie_properties_create_list, destination_Type & 2); it wields a pick of them; its "
+            + "wielded treasure is rolled into its pack (treasure_wielded by its PropertyDataId 32 WieldedTreasureType: WorldObject.GenerateWieldedTreasureSets, WorldObject_Equipment.cs:42-109); it wields a "
+            + "second pick, each item where its place is still free (Creature.EquipInventoryItems and SelectWieldedWeapons, Monster_Inventory.cs:200-340; Creature.WieldedLocationIsAvailable, "
+            + "Creature_Equipment.cs:50-107). The generator works the rolls out as their distribution, with no draw (tools/fight-sim/BestiaryArms.cs), and pwsh -File tools/fight-sim.ps1 bestiary "
+            + "--arms-check builds the creatures with ACE and compares. A chance is rounded to " + Arms.ChanceDigits.ToString(System.Globalization.CultureInfo.InvariantCulture) + " digits. Written on " + ArmsRead + "."),
+        ("columns", string.Join(". ", ArmsOf.Select(c => c.Describe())) + "."),
+        ("weapons",
+            "every weapon and ammunition of an outcome, by weenie class: " + string.Join(". ", ArmsWeapons.Select(c => c.Describe())) + "."),
+        ("ratings",
+            "every creature weenie that states a DamageRating, a CritRating, a CritDamageRating or an IgnoreArmor of its own: ACE multiplies its hits and its spells by (100 + DamageRating) / 100 "
+            + "(DamageEvent.cs:231, SpellProjectile.cs:738-739), adds CritRating / 100 to its chance of a critical (WorldObject_Weapon.cs:307-308) and CritDamageRating to the rating of a critical "
+            + "(DamageEvent.cs:277-280). " + string.Join(". ", Ratings.Select(c => c.Describe())) + "."),
+        ("spell_facts",
+            "every spell of a creature's book, from the spell table: an enchantment's StatModType (ACE's EnchantmentTypeFlags), the property, skill or attribute it changes and by how much (a "
+            + "vulnerability multiplies ResistSlash 64 to ResistElectric 70; an imperil adds to the body armour; a defence debuff adds to skill 6, 7 or 15), and a transfer's share of the source vital "
+            + "with its cap (a health drain: Player_Magic and WorldObject_Magic.HandleCastSpell_Transfer). " + string.Join(". ", SpellFacts.Select(c => c.Describe())) + "."),
+        ("worn",
+            "every creature weenie that ACE lets be attacked and that some item of its build casts a spell on or wards: ACE casts the spells of a piece of clothing or armour as the creature puts it on "
+            + "(Creature.TryWieldObjectWithBroadcasting, Creature_Equipment.cs:339-348) and those of a weapon, its ammunition or a shield a tenth of a second after it is wielded (TryWieldObject, 282-296; "
+            + "TryActivateItemSpells, 301-309). The clothing is put on as Creature.SelectWieldedClothing and SelectWieldedArmor put it on (Monster_Inventory.cs:36-139). A spell is counted when ACE turns it to the "
+            + "wielder: a creature or life enchantment, or an item enchantment of a category Spell.HasItemCategory names (Creature.CreateItemSpell, Creature_Magic.cs:98-128); of two of one category the one of "
+            + "more power stands. An outcome's first six cells are a row of arms; a creature with a row here has its arms' chances as the sums over its rows. " + string.Join(". ", WornOf.Select(c => c.Describe())) + "."),
+        ("worn_spells",
+            "every spell of an outcome of worn, from the spell table (ACE's EnchantmentTypeFlags; a property, attribute, vital or skill and by how much): " + string.Join(". ", WornSpells.Select(c => c.Describe())) + "."),
+        ("untyped_parts",
+            "every creature weenie with an attacking body part that states no damage type (weenie_properties_body_part: d_Val <> 0 AND d_Type = 0): ACE resolves its hit as DamageType.Undef, which no piece "
+            + "of armour and no protection answers (Monster_Melee.cs:535-560, EnchantmentManager.GetResistanceKey). " + string.Join(". ", UntypedParts.Select(c => c.Describe())) + "."),
+        ("use",
+            "the rating's read of a creature's physical attack (Session/Bestiary/CreatureArms.cs; docs/rating.md, section 3): ACE attacks with the launcher or thrown weapon when it holds one, else with the "
+            + "melee weapon's damage for every swing, else with a body part (Creature.GetBaseDamage and Monster_Combat.GetNextAttackType)."));
+
     /// <summary>The date the behaviour table was last written from the world database (UTC); a lead moves it at each refresh.</summary>
-    public const string BehaviourRead = "2026-11-17";
+    public const string BehaviourRead = "2026-11-30";
 
     /// <summary>
     /// creature-behaviour.json's <c>sources</c> header, stated here (the first three tables carry theirs from the tracked file): what was read, from which world database, by which command and when; then every
@@ -230,5 +370,18 @@ internal static class BestiaryTables
             new("behaviour", Shape.Block, new WeenieRows(Scope.Creatures, Behaviour)),
         ])
         { StatedSources = BehaviourSources },
+        new("creature-arms.json", MemberLines: true,
+        [
+            new("columns", Shape.Names, new ArmsRows(ArmsOf)),
+            new("weapon_columns", Shape.Names, new WeenieRows(Scope.Arms, ArmsWeapons)),
+            new("weapons", Shape.Block, new WeenieRows(Scope.Arms, ArmsWeapons)),
+            new("arms", Shape.Block, new ArmsRows(ArmsOf)),
+            new("untyped_parts", Shape.Block, new UntypedPartRows(UntypedParts)),
+            new("ratings", Shape.Block, new WeenieRows(Scope.Creatures, Ratings, OnlyStated: true)),
+            new("spell_facts", Shape.Block, new SpellRows(SpellFacts)),
+            new("worn_spells", Shape.Block, new SpellRows(WornSpells, Worn: true)),
+            new("worn", Shape.Block, new WornRows(WornOf)),
+        ])
+        { StatedSources = ArmsSources },
     ];
 }

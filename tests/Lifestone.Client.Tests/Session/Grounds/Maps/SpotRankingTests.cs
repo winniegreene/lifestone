@@ -167,6 +167,47 @@ public sealed class SpotRankingTests
         Assert.Equal(22.0, tour.WalkMetres, 1);
     }
 
+    /// <summary>
+    /// A session (docs/rating.md, "A session on a ground"). A shot that brings four tuskers is refused at the pull's lines (0.2). One slot in line, back every 360 s at 10 s a kill, leaves her 350 s
+    /// idle a kill, and the pack is judged after them. A round leaves her idle only while it walks: 8.4 s of walking over the 0.049 kills of a round, 170 s a kill, so its stops are judged again
+    /// after those.
+    /// </summary>
+    [Theory]
+    [InlineData(400.0, 0.0, 0.0)] // needs more idle than standing there gives: no shot
+    [InlineData(200.0, 20000.0, 20000.0)] // standing gives it, a round does not: the round is the spot
+    [InlineData(100.0, 20000.0, 40000.0)] // both give it
+    public void The_idle_a_place_leaves_her_lifts_the_packs_of_her_shots_and_a_round_reads_its_own(double idleNeeded, double spot, double round)
+    {
+        const uint A = 0x57480142, B = 0x5748013D;
+        MapSlot[] slots = [Slot(0, alerts: [2, 3, 4]), Slot(1, alerts: [5, 6, 7]), .. Enumerable.Range(2, 6).Select(i => Slot(i))];
+        var map = Map(slots, [Candidate(0, A, [0]), Candidate(1, B, [1])]);
+        map = map with { Ways = [.. map.Ways, new MapWay("doorway", A, B, null, new Vector3(0, 1, 0), [], 10f, 2f), new MapWay("doorway", B, A, null, new Vector3(0, 0, 0), [], 10f, 2f)] };
+        var asked = new List<(string Key, double Idle)>();
+        var her = Her() with
+        {
+            RunMetresPerSecond = 5,
+            Pace = new SpotPace(0, 2, 1),
+            PackDeathAfterIdle = (key, idle) =>
+            {
+                lock (asked)
+                {
+                    asked.Add((key, idle));
+                }
+
+                return idle >= idleNeeded ? 0.001 : 0.2;
+            },
+        };
+
+        var ranked = SpotRanking.Rank(map, her, 10, null, out var tour);
+        Assert.Equal(spot, ranked.BestSpots.Count == 0 ? 0 : ranked.BestSpots[0].XpPerHour);
+        Assert.Equal(round, tour?.XpPerHour ?? 0, 0);
+        Assert.All(asked, a => Assert.Equal("236x4", a.Key));
+        Assert.Equal(idleNeeded > 350 ? [350.0] : [170.0, 350.0], asked.Select(a => Math.Round(a.Idle)).Distinct().Order());
+
+        // numbers with no session (the simulator's files) are judged as before: four at once are 0.2
+        Assert.Empty(SpotRanking.Rank(map, Her() with { RunMetresPerSecond = 5 }).BestSpots);
+    }
+
     [Fact]
     public void No_round_is_worked_out_without_her_run_speed()
     {

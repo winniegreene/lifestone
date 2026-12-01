@@ -452,17 +452,17 @@ public sealed class FightPickerTests(ITestOutputHelper output)
     {
         var picker = new WarSpellPicker(new WarPickSettings());
         var s = new FightSnapshot();
-        Assert.True(FightPicker.FillBolt(ref s, picker, 27, "Flame Bolt I", 5, 1, 70, 15));
+        Assert.True(FightPicker.FillBolt(ref s, picker, 27, "Flame Bolt I", 5, 1, 70, 15, GearScore.MasteryBonus));
         Assert.Equal(("Flame Bolt I", 1, 5u, 1u), (s.BoltName, s.BoltLevel, s.BoltBaseMana, s.BoltPower));
-        Assert.InRange(s.BoltMeanDamage, 23.5 * 1.05, 30); // (16 + 31) / 2 = 23.5, the skill bonus, the crit share and the rating
+        Assert.InRange(s.BoltMeanDamage, 23.5 * 1.05, 30); // (16 + 31) / 2 = 23.5, the skill bonus, the crit share and the rating of a caster she has mastered
         Assert.Equal(2.30 + 0.4 + 1.0, s.BoltCastSeconds, 6); // the gesture, the overhead and 15 m at 15 m/s
 
         var frost = new FightSnapshot();
-        Assert.True(FightPicker.FillBolt(ref frost, picker, 71, "Frost Bolt III", 15, 125, 160, 5)); // another element's bolt has its row (M6 1 f)
+        Assert.True(FightPicker.FillBolt(ref frost, picker, 71, "Frost Bolt III", 15, 125, 160, 5, 1.0)); // another element's bolt has its row (M6 1 f)
         Assert.Equal(3, frost.BoltLevel);
 
         var unknown = new FightSnapshot();
-        Assert.False(FightPicker.FillBolt(ref unknown, picker, 9999, "Unknown Bolt", 10, 50, 100, 5));
+        Assert.False(FightPicker.FillBolt(ref unknown, picker, 9999, "Unknown Bolt", 10, 50, 100, 5, 1.0));
         Assert.Equal((0.0, "Unknown Bolt"), (unknown.BoltMeanDamage, unknown.BoltName)); // the damage stays unknown: the picker names it once
         Assert.True(unknown.BoltCastSeconds > 0);
     }

@@ -191,7 +191,7 @@ public sealed class FociComponentsTests
     }
 
     [Fact]
-    public void Without_every_focus_the_account_formula_lines_join_the_spend()
+    public void The_account_formula_lines_never_join_the_spend_with_or_without_every_focus()
     {
         var held = new Dictionary<uint, int> { [20631] = 850, [688] = 20, [686] = 20, [377] = 30, [379] = 100 };
         var ground = GroundCatalog.Get("tusker-abode");
@@ -199,8 +199,8 @@ public sealed class FociComponentsTests
         CoinFloat.Spend(ground, w => held.GetValueOrDefault(w), allFociHeld: true, out var withFoci, out _);
         CoinFloat.Spend(ground, w => held.GetValueOrDefault(w), allFociHeld: false, out var without, out _);
 
+        Assert.Contains(ground.Supplies.Stock, l => FociComponents.IsAccountOnly(l.Wcid) && ground.PriceOf(l.Wcid) > 0); // the ground stocks and sells such lines, none held
         Assert.Equal(0, withFoci);
-        Assert.Equal(ground.Supplies.Stock.Where(l => FociComponents.IsAccountOnly(l.Wcid)).Sum(l => (long)l.Keep * (ground.PriceOf(l.Wcid) ?? 0)), without);
-        Assert.True(without > 0);
+        Assert.Equal(0, without); // she buys no coloured taper, herb, powder, potion or talisman (docs/autopilot-rules.md, "Components: Prismatic Tapers and scarabs only")
     }
 }

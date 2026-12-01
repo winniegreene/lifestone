@@ -484,7 +484,7 @@ public static partial class SteerPicture
         w.WriteString("ground", lease.Ground);
         w.WriteStartObject("until");
         w.WriteString("kind", lease.Until.KindWord);
-        WriteNullable(w, "n", lease.Until.Kind == HuntUntilKind.Tapers ? null : lease.Until.N); // tapers takes no n
+        WriteNullable(w, "n", lease.Until.Kind is HuntUntilKind.Tapers or HuntUntilKind.Rating ? null : lease.Until.N); // tapers and her own switch take no n
         WriteNullable(w, "wcid", lease.Until.Wcid);
         w.WriteEndObject();
         w.WriteString("phase", lease.Phase switch { LeasePhase.Armed => "armed", LeasePhase.On => "on", _ => "ended" });

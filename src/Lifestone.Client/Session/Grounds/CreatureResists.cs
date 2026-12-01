@@ -22,6 +22,9 @@ public static class CreatureResists
     /// <summary>The columns after the wcid, in the file's order (weenie_properties_float 64 to 70).</summary>
     public static IReadOnlyList<string> Elements { get; } = ["slash", "pierce", "bludgeon", "fire", "cold", "acid", "electric"];
 
+    /// <summary>ACE's PropertyFloat of each of <see cref="Elements"/>: ResistSlash 64 to ResistElectric 70 (PropertyFloat.cs @95ef426d).</summary>
+    private static readonly uint[] ResistFloat = [64, 65, 66, 67, 68, 69, 70];
+
     private static readonly Lazy<FrozenDictionary<uint, double[]>> Rows = new(Load);
 
     /// <summary>How many creature weenies record a resistance.</summary>
@@ -48,9 +51,28 @@ public static class CreatureResists
     /// <param name="element">The element.</param>
     public static double Of(uint wcid, string element)
     {
+        var stated = Stated(wcid, element);
         var index = IndexOf(element);
-        return Rows.Value.TryGetValue(wcid, out var row) ? Math.Max(0.0, row[index]) : 1.0;
+
+        // a protection one of its items casts on it as ACE builds it (creature-arms.json, worn): the mean over its spawns
+        var worn = Creatures.CreatureArms.WornOf(wcid);
+        if (worn.Count == 0)
+        {
+            return stated;
+        }
+
+        var (sum, chance) = (0.0, 0.0);
+        for (var i = 0; i < worn.Count; i++)
+        {
+            sum += worn[i].Chance * Creatures.CreatureArms.WornResist(worn[i].Spells, ResistFloat[index]);
+            chance += worn[i].Chance;
+        }
+
+        return chance > 0 ? stated * sum / chance : stated;
     }
+
+    /// <summary>The resistance the weenie states, never under 0, or ACE's 1: <see cref="Of"/> without the protections its items cast on it.</summary>
+    public static double Stated(uint wcid, string element) => Rows.Value.TryGetValue(wcid, out var row) ? Math.Max(0.0, row[IndexOf(element)]) : 1.0;
 
     /// <summary>The seven resistances of <paramref name="wcid"/> as one text, for a log line.</summary>
     /// <param name="wcid">The weenie class id.</param>

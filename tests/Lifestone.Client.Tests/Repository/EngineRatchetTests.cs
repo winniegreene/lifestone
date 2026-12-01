@@ -43,7 +43,24 @@ public sealed class EngineRatchetTests
         ["CreatureReaders"] = new("src/", Rx(@"Creature(Table|Resists|Skills|Awareness|Behaviour)\."), "E1", "the bestiary's one reader"),
         ["NameAsMode"] = new("src/", Rx(@"IsClimber\b|ClimberName|PicksByNet\("), "E6", "the context object: policy is data on the character, never her name"),
         ["ContextSideChannels"] = new("src/", Rx(@"Facts\.(RunOnly|FightBackReserve|FightBackTarget|AbandonApproach|WearJudge|LoreWanted)\b|Arguments\.(ContainsKey|TryGetValue)\("), "E6", "the context object and the combat brief"),
+        // The kill models (docs/rating.md, "Her bolt on it"): a line that works out a war bolt's skill bonus (the mark of a mean hit worked out by hand) or the logistic of a skill check
+        ["KillModels"] = new("src/", Rx(@"(?i)power\)+ / 1000\.0|1(\.0)? / \(1(\.0)? \+ Math\.Exp\("), "R5", "the rating: one mean hit (KindRating.Hit) and one skill curve (ManaConversionModel.SkillChance, ACE's SkillCheck.GetSkillChance)"),
     };
+
+    /// <summary>
+    /// The readers of an owner (docs/automation-engine.md section 3, "Readers"): a file that calls a counted line to play the owner's rule offline, in a sum, and decides nothing in play. Its lines are
+    /// not counted and it has no ceiling. Each is named here with its reason, and <see cref="Every_reader_plays_an_owners_rule_offline_and_sends_nothing"/> holds it to that.
+    /// </summary>
+    private static readonly Dictionary<string, Dictionary<string, string>> Readers = new(StringComparer.Ordinal)
+    {
+        ["HealDeciders"] = new(StringComparer.Ordinal)
+        {
+            ["src/Lifestone.Client/Session/Rating/HealedFight.cs"] = "the rating's fight with her heals asks the fight's own pick (HealPick.ChooseNow) for each cast of its chain, so the sum heals as the fight does (docs/rating.md, \"The fight with her heals\")",
+        },
+    };
+
+    /// <summary>Where a reader may live: the rating, whose files are sums over her sheet and hold no session.</summary>
+    private const string ReaderScope = Session + "Rating/";
 
     private static readonly Lazy<Dictionary<string, Dictionary<string, int>>> Pins = new(static () =>
         JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, int>>>(CheckoutFiles.ReadText(PinsPath))
@@ -54,11 +71,16 @@ public sealed class EngineRatchetTests
     /// <summary>The concerns, for the theory's rows.</summary>
     public static TheoryData<string> Names() => [.. Ratchets.Keys];
 
-    private static Dictionary<string, int> Count(Ratchet ratchet)
+    private static Dictionary<string, int> Count(Ratchet ratchet, IReadOnlyDictionary<string, string>? readers = null)
     {
         var found = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var path in CheckoutFiles.CSharpUnder(ratchet.Scope))
         {
+            if (readers?.ContainsKey(path) == true)
+            {
+                continue;
+            }
+
             var n = 0;
             foreach (var line in CheckoutFiles.Lines(CheckoutFiles.ReadText(path)))
             {
@@ -85,7 +107,7 @@ public sealed class EngineRatchetTests
         var ratchet = Ratchets[name];
         Assert.True(Pins.Value.TryGetValue(name, out var ceilings), $"{PinsPath} has no ceilings for {name}.");
 
-        var over = Count(ratchet)
+        var over = Count(ratchet, Readers.GetValueOrDefault(name))
             .Where(f => f.Value > ceilings!.GetValueOrDefault(f.Key))
             .OrderBy(f => f.Key, StringComparer.Ordinal)
             .Select(f => $"  {f.Key}: {f.Value} line(s), ceiling {ceilings!.GetValueOrDefault(f.Key)}")
@@ -107,6 +129,25 @@ public sealed class EngineRatchetTests
             Assert.StartsWith(Ratchets[concern.Key].Scope, file.Key, StringComparison.Ordinal);
             Assert.True(file.Value > 0, $"{concern.Key}: {file.Key} has a ceiling of {file.Value}; remove the row instead.");
         }));
+    }
+
+    [Fact]
+    public void Every_reader_plays_an_owners_rule_offline_and_sends_nothing()
+    {
+        Assert.All(Readers, concern =>
+        {
+            var counted = Count(Ratchets[concern.Key]);
+            Assert.All(concern.Value, reader =>
+            {
+                Assert.StartsWith(ReaderScope, reader.Key, StringComparison.Ordinal);
+                Assert.False(string.IsNullOrWhiteSpace(reader.Value), $"{concern.Key}: the reader {reader.Key} names no reason.");
+                Assert.True(counted.ContainsKey(reader.Key), $"{concern.Key}: {reader.Key} no longer calls a counted line; remove it from the readers.");
+                Assert.False(Pins.Value[concern.Key].ContainsKey(reader.Key), $"{concern.Key}: {reader.Key} is a reader and has a ceiling; it is one or the other.");
+                // A reader holds no session: it can send nothing and reads no live state.
+                var text = CheckoutFiles.ReadText(reader.Key);
+                Assert.DoesNotMatch(@"\bActions\.|\bGameSession\b|\bSessionState\b", text);
+            });
+        });
     }
 
     [Fact]
@@ -135,6 +176,10 @@ public sealed class EngineRatchetTests
             ["NameAsMode"] = 17, // the long run (m6/long-run, 2026-11-18): +6 for its own work written before the ratchet: the climber option (AutopilotOptions 3), the climber journeys (JourneyPlans 1 -> 3), the headless climber argument (Program.cs 1). M6 16 Q9: 59 on the pins (48 lines held); every policy a name decided is a read of CharacterPolicy.For(name); what is left is the name list itself (MageTemplate 6), the policy object's one read of it (CharacterPolicy, the owner's own file, a new row), the creation scenario's one named character, a log line's name, the buff profile's label and the Winnie plan's character
             ["SaleDeciders"] = 5, // M6 16 Q11: 13 to 5, the town trip's old sale list (SaleItemsBefore, IsKeptAside, its pack-rule read) and its guard went (ResupplyStation.cs 6 to 1, .SaleVerdict.cs 2 to 0, .PackRules.cs 1 to 0). Before that, M6 16 Q10d: the load line's reader asks the verdict (ResupplyStation.Gear.cs 1 to 0): 13. Before that, M6 16 E5c: written at 23, on m6/14 with E5a2 and E5c (the verdict's own one read of the table is counted; the melee and archer paths' two lines stay). M6 16 E5c2: the trip trigger's estimate asks the verdict (LogisticsCounters.cs 4 to 0), the start-up audit's sale gate too (StartupAudit.cs 1 to 0), the field's make-room rule too (CantripRoom.cs 3 to 0), the item mana drain's never-list too (ItemManaRefillStep.cs 1 to 0): 14
             ["ContextSideChannels"] = 66,
+            // 13 before the fold; the fight's two means (BoltElement, WarSpellPicker), the vitals policy's bolt in hand, the creature table's curve and the route's lockpick curve ask the rating: 8. Counted and owned: the hit and
+            // its one-hit share (KindRating.cs, 2), the skill curve (ManaConversionModel.cs, 1), ACE's cast curve with its fizzle margin (GearCasts.Chance in GearScenario.cs, 1). Still their own copies of the skill curve: the
+            // heal kit's (RecoveryRules.cs), the stand-in world's heal, the recipe's (RecipeChance.cs) and the wear score's on a fractional skill at either factor (WearScore.cs).
+            ["KillModels"] = 8,
         };
 
         Assert.All(Pins.Value, concern => Assert.True(

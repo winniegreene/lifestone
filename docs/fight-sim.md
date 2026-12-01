@@ -172,6 +172,27 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   - The full tables go to `cache\fight-sim\rank-<name>-<levels>.tsv` (every creature class) and `.grounds.tsv` (every
     landblock).
 
+- **`trivial-history`** and **`climb-check`** read the climbs' game logs on the sheet nearest her level then
+  ([rating.md](rating.md), sections 9 and 8): the walks' fights with the owner's table of cutoffs, and L4. They ask ACE
+  nothing and write `<repo>\cache\rating\trivial-history-<utc>.md` and `climb-check-<utc>.md`.
+  - `--climb-logs A,B`: the logs, a `*` allowed in a folder or file name (default: the sprint runs' and Dora's under
+    the main checkout's `cache`). `--sheets DIR,FILE`: where the sheets are (default: the dungeon-fit runs and
+    `cache\rating`). A build's sheet (`build-*`) and a sheet that records no save are left out.
+  - Their files are named `RateCheck*.cs`, so dungeon-fit's fight code leaves them out as it does `rate-check`'s.
+- **`rate-check`** sets the client's closed-form rating ([rating.md](rating.md)) beside ACE's own functions and a
+  dungeon-fit run's files, in one process, and writes one report to `<repo>\cache\rating\check-<utc>.md` of the main
+  checkout. It changes no number of the simulator's: dungeon-fit's fight code leaves its files (`RateCheck*.cs`) out.
+  - `--run-dir <a run's folder>`: its `sheet.json`, `kills.json`, `packs.json` and newest level's `fit.tsv`.
+  - `--ace-kinds N` (default 40) and `--noise-kinds N` (default 12): the kinds sampled through ACE, and how many of
+    them again from the next seed; `--kinds A,B` adds weenie classes by id.
+  - `--live-run <a run's folder> --live-sheet <that character's sheet.json>`: a live log beside both models.
+  - `--no-grounds`, `--rank-level N`, `--maps DIR`, `--threads N`, `--report FILE`.
+  - `--grounds-parts`: the grounds ranked again with one of the simulator's numbers at a time in the rating's place
+    (its death chances, its seconds, mana and health lost a kill, its heal, its reach and bolt speed), and the
+    simulator's own numbers through the same ranking. Every dungeon's best spot and round as each feed ranks it goes
+    to `<report>-grounds.tsv`, every kind's numbers on both sides to `<report>-kinds.tsv`.
+  - What each level compares, and the numbers, are in [rating.md](rating.md), "Accuracy".
+
 ## Her sheet as a file
 
 `sheet --sheet-file FILE` writes her figures (what dungeon-fit keys its cache by) and then her save: the shard rows
@@ -184,6 +205,8 @@ query builds.
 `--her-sheet FILE` on any command builds her from that save instead of the shard. It uses the constructor a login
 uses, then the same stand-ins and the same debuff removal as a save (`tools/fight-sim/SheetSave.cs`). Use it when her
 save has moved on: a climber re-created, or a sheet kept from a level.
+  `rate-check --run-dir <run> --weenie a,b` prints what the rating reads of each kind on that run's sheet and stops: the
+  outcomes of its arms with their attacks and rates, its damage on her, and her verdict with one to six on her.
 - **Refused by name:** a sheet that lacks what a fight needs (`SheetCheck.Lacks`). That means no save, another format,
   no account name, or a missing row for her character, her biota, her attributes, vitals or skills, or an item she
   holds. A sheet written before the save was recorded holds her gear's names only, so it is refused.
@@ -299,11 +322,33 @@ fight shows its saving here and not its cost there).
 made by one-off SELECTs, quoted in each table's `sources` header; this command is the script that makes them. The
 fourth, `creature-behaviour.json` (E1d), was made by this command from the start.
 
+The fifth, `creature-arms.json`, is what the rating reads of a creature beyond its own row ([rating.md](rating.md),
+section 3), made by this command:
+
+- **`arms`:** every outcome of what a creature holds once ACE has built it, each with its chance. ACE's rolls are
+  worked out as their distribution, with no draw (`tools\fight-sim\BestiaryArms.cs`): the create list's treasure rows
+  (`Creature.CreateListSelect`), the wielded treasure's sets and sub sets (`WorldObject.GenerateWieldedTreasureSets`)
+  and the two picks of what to wield (`Creature.EquipInventoryItems`, `SelectWieldedWeapons`,
+  `WieldedLocationIsAvailable`).
+- **`weapons`:** each weapon and ammunition of an outcome, with what ACE's damage reads of it. Those weapons'
+  WeaponSkill rows are in `creature-skills.json`'s `weapons` too.
+- **`ratings`**, **`untyped_parts`**, **`spell_facts`:** a creature's own DamageRating, CritRating, CritDamageRating
+  and armour cleaving; the creatures with an attacking body part of no damage type; what each spell of a creature's
+  book changes or transfers, with what the dats say of its cast (cast on the caster, school, category, power, mana,
+  resistable).
+- **`worn`**, **`worn_spells`:** every outcome of a creature's arms with the spells its items cast on it as ACE
+  builds it, and what each of those spells changes ([rating.md](rating.md), section 3, "The spells of its items").
+  `rate-check` proves it: each kind's health, Magic Defense and resistances beside the creature ACE built.
+- **`--arms-check <n>`** proves `arms` against ACE: it builds every creature of the table `n` times with ACE's own
+  factory and names each outcome whose share is over 4 standard errors from the table's chance. ACE keeps what it
+  builds in memory (about 4 GB at 100 builds each), so `n` is 200 at most.
+
 ```powershell
 pwsh -File tools\fight-sim.ps1 bestiary                  # write the tables under cache\fight-sim\bestiary\
 pwsh -File tools\fight-sim.ps1 bestiary --check          # write them, then compare each with the tracked table
 pwsh -File tools\fight-sim.ps1 bestiary --columns        # list every table's columns: source and default; reads nothing
 pwsh -File tools\fight-sim.ps1 bestiary --weenie 20,181  # what the tables read of these weenie classes; writes nothing
+pwsh -File tools\fight-sim.ps1 bestiary --arms-check 100 # build each creature of the arms table 100 times with ACE and compare
 ```
 
 - **What it reads:** the world database through ACE's own models, queries only (`BestiaryWorld.Read`):
@@ -321,7 +366,8 @@ pwsh -File tools\fight-sim.ps1 bestiary --weenie 20,181  # what the tables read 
   how near it sees and hears, its tolerance, targeting tactic, friend and foe, the start and ranks of its stamina and
   mana, its three regeneration rates and the seconds of the heartbeat they are given at (E1e: `heartbeat_interval`, ACE's
   5 where the weenie states none), whether its casts spend mana, what a stamina or a mana drain takes of it, its Run
-  skill's row and the experience of its kill.
+  skill's row, the experience of its kill, whether ACE lets it be attacked (`attackable`) and whether its attacks pass
+  her life magic and her armour's magic (`ignore_magic_resist`, `ignore_magic_armor`).
   - A weenie without a property holds what ACE gives such a creature, and the column's line names the file and line of
     ACE's source that says so (`bestiary --columns`); -1 where ACE holds no value.
   - A value ACE computes from several rows is not stored. The client's reader computes maximum stamina, maximum mana
@@ -373,7 +419,10 @@ Parity when the generator was written (2026-11-17, `bestiary --check`): the thre
 1,141 spells; 6,468 resistance rows; 5,929 skill rows and 317 weapons; 7,848 behaviour rows. The refresh added 17 rows
 to each table and one spell, and changed no other row (`bestiary --check` before it: `0 with a different row, 17 only
 generated, 0 only tracked` for each). The heartbeat's column then added one cell to each of the 7,848 behaviour rows and
-changed no other cell.
+changed no other cell. The three columns of 2026-11-30 (`attackable`, `ignore_magic_resist`, `ignore_magic_armor`)
+added three cells to each behaviour row and changed no other cell, and the other three tables are identical byte for
+byte: 3,476 rows are not attackable, 85 pass her life magic and 62 her armour's magic, each the count of a SELECT over
+`weenie_properties_bool` types 19, 65 and 66.
 
 ## How far to trust it
 
@@ -446,6 +495,17 @@ In `rank --her Winnie --min-level 5 --max-level 40` the Tumerok North Vanguard L
 met that her (the rank's header read "from full health (26)"). The restore now puts the taken entries back as ACE adds
 one, and `rank` names any change to her that outlives a creature's fights (`TODO(fight-sim-rank-her-drift)` in its
 NOT SIMULATED list; none in that run since).
+
+**Corrected 2026-12-01: a creature's attacks started between its ticks.** ACE's monster looks only on its tick
+(`Creature.Monster_Tick` sets `NextMonsterTickTime` 0.2 s on, Monster_Tick.cs:10-34, and Landblock.cs:454-462 calls it
+no sooner), so an attack whose time has come starts at the next one. `Blows.Sample` started it at the ready time
+itself, a tenth of a second sooner at the mean. A Terebrous Hollow Minion (10787) made 52.3 attacks a minute for 6.01
+health a second on Qwinnie at 87, and now takes 5.53 a second; four of them killed her in 4.5 % of 2,000 fights with
+her heals and now in 0.8 % (`fight-sim matchup 10787 --explain` before, `matchup --pack 10787x4 --healed-fights 2000`
+after, on the sheet of the run `00bf4bd23042`). Over 40 sampled kinds the rating's
+strikes a second were 6.3 % off the sample at the median and are 1.9 % off (`rate-check`, `check-20261201T024616Z.md`
+and `check-20261201T030216Z.md`). The landblock's own tick comes later still and is not counted. A `kills.json` and a
+`packs.json` stored before this are of creatures that struck more often, and are made again once.
 
 ## What it does not do yet
 

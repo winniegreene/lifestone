@@ -53,8 +53,8 @@ public sealed partial class ResupplyRun
     /// <summary>True on a trip that may buy and wear the set: the leather set asked for (<see cref="ResupplyOptions.Leather"/>), a supply trip with the gear phase, not a kit trip and not the death's replace trip.</summary>
     private bool LeatherTrip => _options.Leather && _options.Kit is null && _options.Gear && !_options.Replace;
 
-    /// <summary>True when the sale keeps an item of <paramref name="wcid"/>: a piece of the leather set while the swap is still hers (the starter boots, a piece bought on an earlier trip that waits for the rest).</summary>
-    private bool LeatherKeeps(uint wcid) => LeatherSet.Default is { } set && set.PieceFilledBy(wcid) is not null && LeatherSwap.Applies(set, LeatherHeld().Worn);
+    /// <summary>True when the sale keeps the carried item <paramref name="guid"/>: the one copy of a leather-set piece kept while the swap is still hers (<see cref="LeatherSwap.KeepsCopy"/>).</summary>
+    private bool LeatherKeeps(uint guid, uint wcid) => LeatherSet.Default is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, LeatherHeld().Worn, LeatherSwap.Carried(S.State));
 
     /// <summary>
     /// The plan, after the stock: check (she wears the robe; what she holds of the set; the purse, this trip's other buys and the scrolls it put off), then the rule's answer logged with its numbers: held back once a run,

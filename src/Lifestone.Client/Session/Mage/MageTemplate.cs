@@ -527,7 +527,8 @@ public static class MageTemplate
     /// <summary>The characters that get climber behaviour: the one list, read through <see cref="IsClimber"/> and, for every policy, <see cref="CharacterPolicy.For"/>.</summary>
     public static IReadOnlyList<string> ClimberNames => ClimberNameArray;
 
-    private static readonly string[] ClimberNameArray = [ClimberName, ModelClimberName];
+    // The third is the live test character (docs/session.md section 219): she plays by the climber's rules, and her build is granted (CharacterPolicy.TestClimber).
+    private static readonly string[] ClimberNameArray = [ClimberName, ModelClimberName, Credentials.TestAccounts.DoraCharacter];
 
     /// <summary>True for a character the ladder's rules and the cheat-free guards apply to (any name in <see cref="ClimberNames"/>, ignoring case).</summary>
     /// <param name="name">The character's name, or null when it is not known.</param>

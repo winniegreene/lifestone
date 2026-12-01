@@ -28,10 +28,14 @@ public sealed class ComponentNeeds
     /// <param name="name">The component's name.</param>
     /// <param name="line">The buff line's name.</param>
     /// <param name="perCast">The count one cast of the skipped level burns.</param>
+    /// <remarks>
+    /// An account-only component (<see cref="FociComponents.IsAccountOnly"/>: a coloured taper, herb, powder, potion or talisman) is never noted: she buys none, so the line it
+    /// would pay for waits on its school's focus (docs/autopilot-rules.md, "Components: Prismatic Tapers and scarabs only").
+    /// </remarks>
     public bool Note(uint wcid, string name, string line, int perCast)
     {
         ArgumentException.ThrowIfNullOrEmpty(line);
-        if (perCast <= 0)
+        if (perCast <= 0 || FociComponents.IsAccountOnly(wcid))
         {
             return false;
         }

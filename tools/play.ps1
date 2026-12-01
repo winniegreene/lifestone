@@ -42,6 +42,9 @@
 .PARAMETER IsolateUserData
     godot.ps1 -IsolateUserData: user data, logs and shader caches inside the repository (gitignored).
 
+.PARAMETER UserDataSlot
+    godot.ps1 -UserDataSlot, with -IsolateUserData: the isolated user data goes to <repo>\cache\godot\slot-<name>, so a second game at once keeps its own log file and checkpoint (tools\dora.ps1 beside a climb).
+
 .PARAMETER TimeoutSeconds
     godot.ps1 -TimeoutSeconds: kill the game after this many seconds (0 = no timeout). The backend is stopped afterwards as usual.
 
@@ -80,6 +83,8 @@ param(
     [switch] $NoBuild,
     [switch] $Offscreen,
     [switch] $IsolateUserData,
+    [ValidatePattern('^[a-z0-9]{0,8}$')]
+    [string] $UserDataSlot = '',
     [int] $TimeoutSeconds = 0,
     [ValidatePattern('^(\d+x\d+)?$')]
     [string] $Resolution = '',
@@ -143,6 +148,10 @@ $godotParameters = @('-Run')
 if ($NoBuild) { $godotParameters += '-NoBuild' }
 if ($Offscreen) { $godotParameters += '-Offscreen' }
 if ($IsolateUserData) { $godotParameters += '-IsolateUserData' }
+if ($UserDataSlot) {
+    if (-not $IsolateUserData) { Stop-Refused '-UserDataSlot is read only with -IsolateUserData' }
+    $godotParameters += @('-UserDataSlot', $UserDataSlot)
+}
 if ($TimeoutSeconds -gt 0) { $godotParameters += @('-TimeoutSeconds', "$TimeoutSeconds") }
 if ($Resolution) { $godotParameters += @('-Resolution', $Resolution) }
 if ($Audio) { $godotParameters += '-Audio' }
@@ -187,7 +196,8 @@ try {
             # M5 item 7: --log-copies=file keeps Info lines off the console, so the audio line is read from the run's own log (the isolated user data's). D126 (c): from the run's start, the oldest of its
             # rolled files (a long run's lifestone.log has rolled into lifestone.1.log and further; soak round 12 ended with exit code 3 on a clean run).
             # -IsolateUserData points Windows at cache/godot/roaming (APPDATA) and macOS/Linux at cache/godot/home (HOME, under Library/Application Support).
-            $isolatedLogs = if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { Join-Path $repoRoot 'cache/godot/roaming/Godot/app_userdata/Lifestone/logs' } else { Join-Path $repoRoot 'cache/godot/home/Library/Application Support/Godot/app_userdata/Lifestone/logs' }
+            $isolatedRoot = if ($UserDataSlot) { Join-Path $repoRoot "cache/godot/slot-$UserDataSlot" } else { Join-Path $repoRoot 'cache/godot' }
+            $isolatedLogs = if (([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { Join-Path $isolatedRoot 'roaming/Godot/app_userdata/Lifestone/logs' } else { Join-Path $isolatedRoot 'home/Library/Application Support/Godot/app_userdata/Lifestone/logs' }
             $runHead = Get-PlayRunLogHead -LogsFolder $isolatedLogs -Since $gameStartedAt
             if ($runHead) { $audioVerdict = Get-PlayAudioVerdict $runHead }
         }

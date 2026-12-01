@@ -214,6 +214,6 @@ public sealed class OrderBookHostSourceTests
 
         // M7 slice S4 (the review, host-threads#8): the runner raises a new note through Line too; that copy is left to ShowBookNote, so the note is shown once (OrderBookPumpTests, the chat's rule).
         Assert.Contains("_orders.Line += ShowOrderLine;", Member(orders, "private void SetupOrders("), StringComparison.Ordinal);
-        InOrder(Member(orders, "private void ShowOrderLine("), "_bookChat.IsUntoldNote(line, orders.BookNote, orders.BookNotes)", "return;", "ShowChat(_ui, line);");
+        InOrder(Member(orders, "private void ShowOrderLine("), "_bookChat.IsUntoldNote(line, orders.BookNote, orders.BookNotes)", "return;", "ShowChat(_ui, line, answer: _orders?.LineAnswersPerson == true);"); // a line about an order the person typed shows as an answer
     }
 }

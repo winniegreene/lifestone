@@ -41,6 +41,18 @@ internal sealed record WorldWalkOptions
     /// <summary>M7 maps, spots: the fight simulator's packs file (<c>fight-sim packs</c>), or null to judge every mixed pack by the share rule.</summary>
     public string? Packs { get; private init; }
 
+    /// <summary>spots: <c>--rating-sheet=FILE</c>, her <c>sheet.json</c>: her numbers come from the rating (<see cref="SpotRated"/>) in place of <see cref="Kills"/> and <see cref="Packs"/>; needs <see cref="DatDir"/>.</summary>
+    public string? RatingSheet { get; private init; }
+
+    /// <summary>spots with <see cref="RatingSheet"/>: <c>--rated-kills-out=FILE</c>, where her rated numbers are written in the kills file's shape, for dungeon-fit's report.</summary>
+    public string? RatedKillsOut { get; private init; }
+
+    /// <summary>
+    /// spots with <see cref="RatingSheet"/>: <c>--death-bar=P</c>, the death chance at or under which a pack is one she survives. The default is the simulator's healed bar, one fight in 100 not won
+    /// (<c>tools/fight-sim/Kills.cs</c>, <c>HealedBar</c>), so a rated ranking and a simulated one are judged alike.
+    /// </summary>
+    public double DeathBar { get; private init; } = 0.01;
+
     /// <summary>dungeon-fit, spots: the folder the ranking goes to, the maps run left as it is (null: each map is written back with its spots, as before).</summary>
     public string? SpotsOut { get; private init; }
 
@@ -160,6 +172,15 @@ internal sealed record WorldWalkOptions
                     break;
                 case "--packs":
                     o = o with { Packs = value };
+                    break;
+                case "--rating-sheet":
+                    o = o with { RatingSheet = value };
+                    break;
+                case "--rated-kills-out":
+                    o = o with { RatedKillsOut = value };
+                    break;
+                case "--death-bar":
+                    o = o with { DeathBar = double.Parse(value, CultureInfo.InvariantCulture) is var bar and > 0 and < 1 ? bar : throw new ArgumentException("--death-bar is more than 0 and less than 1") };
                     break;
                 case "--spots-out":
                     o = o with { SpotsOut = value };

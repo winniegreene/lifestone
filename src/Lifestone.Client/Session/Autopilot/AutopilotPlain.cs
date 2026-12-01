@@ -127,7 +127,11 @@ public readonly record struct QuestReason(QuestPurpose Purpose, bool HandIn = fa
 /// <param name="Until">Its end in a player's words (<see cref="AutopilotPlain.HuntUntilWords"/>).</param>
 /// <param name="Over">Why it is over, in a player's words (<see cref="AutopilotPlain.HuntOverWords"/>), or null while it runs.</param>
 /// <param name="Chosen">True when the last rung read chose its ground: a move-on stop is the way out to it.</param>
-public sealed record PlainHunt(string Ground, string Until, string? Over, bool Chosen);
+public sealed record PlainHunt(string Ground, string Until, string? Over, bool Chosen)
+{
+    /// <summary>What the rating weighed when the hunt is her own switch (<see cref="Rating.RatedSwitch"/>), read from the live lease; null for an ordered hunt.</summary>
+    public Rating.RatedSwitchFacts? Self { get; init; }
+}
 
 /// <summary>
 /// The autopilot's moves in a player's words, for the HUD (docs/session.md section 212). No internal names reach the text: no state or station tokens, keys, ids or decision numbers.
@@ -152,6 +156,13 @@ public static partial class AutopilotPlain
         if (f.State == AutopilotState.Stopped && f.Hunt is { } hunt && f.StopName?.StartsWith(AutopilotHostLogic.MoveOnReason, StringComparison.Ordinal) == true && (hunt.Over is not null || hunt.Chosen))
         {
             var at = Place(hunt.Ground);
+            if (hunt.Self is { } self)
+            {
+                return hunt.Over is { } done
+                    ? new($"Leaving {at}.", "Her own pick of this ground is over: " + done, $"Left {at}: {done}")
+                    : new($"Moving to {at}.", SwitchWhy(self), SwitchStory(at, self));
+            }
+
             return hunt.Over is { } over
                 ? new($"Leaving {at}.", "Her ordered hunt is over: " + over, $"Ordered hunt in {at} over: {over}")
                 : new($"Moving to {at}.", $"Ordered to hunt there until {hunt.Until}.", $"Ordered to hunt in {at} until {hunt.Until}.");
@@ -180,6 +191,9 @@ public static partial class AutopilotPlain
 
         switch (f.Kind)
         {
+            case StationKinds.DenFight when f.Hunt is { Over: null, Self: { } self }:
+                return new($"Hunting in {ground}.", SwitchWhy(self), !f.HuntedBefore ? $"Started hunting in {ground}." : f.LeftSinceHunt ? $"Back in {ground}." : null);
+
             case StationKinds.DenFight when f.Hunt is { Over: null } ordered:
                 return new($"Hunting in {ground}.", $"Ordered to hunt here until {ordered.Until}.", !f.HuntedBefore ? $"Started hunting in {ground}." : f.LeftSinceHunt ? $"Back in {ground}." : null);
 
@@ -197,6 +211,9 @@ public static partial class AutopilotPlain
             case StationKinds.BuyTrip:
                 return new("Buying supplies.", "She needs a supply only one shop sells.", "Went to buy a rare supply.");
 
+            case StationKinds.DenTravel when f.Hunt is { Over: null, Self: { } self } && f.From != AutopilotState.Trip:
+                return new($"Travelling to {ground}.", SwitchWhy(self), SwitchStory(ground, self));
+
             case StationKinds.DenTravel when f.Hunt is { Over: null } ordered && f.From != AutopilotState.Trip:
                 return new($"Travelling to {ground}.", $"Ordered to hunt there until {ordered.Until}.", $"Ordered to hunt in {ground} until {ordered.Until}.");
 
@@ -211,6 +228,12 @@ public static partial class AutopilotPlain
             {
                 var why = HomeReason(f);
                 return new("Heading home.", why, (f.InGround ? $"Left {ground}: " : "Went home: ") + Lower(why));
+            }
+
+            case StationKinds.RungChange when f.Hunt is { Over: null, Self: { } self } picked:
+            {
+                var to = Place(picked.Ground);
+                return new($"Moving to {to}.", SwitchWhy(self), SwitchStory(to, self));
             }
 
             case StationKinds.RungChange when f.Hunt is { Over: null } ordered:
@@ -361,7 +384,7 @@ public static partial class AutopilotPlain
         ArmourStoreEventKind.Stored => $"Saving armour for a full set of cantrip armour: put {Pieces(e.Count)} in the villa's chests rather than carry them.",
         ArmourStoreEventKind.FetchedFromBot => $"A full set of cantrip armour beats her robe: took back {Pieces(e.Count)} of it from {ServerTools.BuffBotWire.Name}.",
         ArmourStoreEventKind.FetchedFromVilla => $"A full set of cantrip armour beats her robe: took {Pieces(e.Count)} of it out of the villa's chests.",
-        ArmourStoreEventKind.SetWorn when e.Dark > 0 => $"Her cantrip armour will serve her better than the robe once her Arcane Lore lights it: put on the full set of {Pieces(e.Count)}, {Pieces(e.Dark)} still waiting on her lore.",
+        ArmourStoreEventKind.SetWorn when e.Dark > 0 => $"Her cantrip armour serves her better than the robe: put on the full set of {Pieces(e.Count)}, {Pieces(e.Dark)} of it waiting on her Arcane Lore to light.",
         ArmourStoreEventKind.SetWorn => $"Her cantrip armour serves her better than the robe: put on the full set of {Pieces(e.Count)}.",
         _ => "Could not put on the full set of cantrip armour, so the robe went back on.",
     };
@@ -888,6 +911,28 @@ public static partial class AutopilotPlain
         _ => "a stone for the villa's writs",
     };
 
+    /// <summary>A trip's end in town that starts her move to another hunting ground, for <see cref="StaysInTownFor"/>.</summary>
+    public const string SwitchJob = "her move to another hunting ground";
+
+    /// <summary>Her first departure from town waits for the rating's start pick (<see cref="Rating.FirstPickGate"/>).</summary>
+    public const string WeighsGrounds = "Waiting in town a moment: she is working out which hunting ground pays best before she sets off.";
+
+    /// <summary>The share more experience an hour she leaves her usual ground for, in percent (<see cref="Rating.GroundPickRule.LeaveGain"/>).</summary>
+    private static double GroundPickPercent => Rating.GroundPickRule.LeaveGain * 100;
+
+    /// <summary>Why she switched ground by herself: the rating's gain over the ground she left, read from the live lease.</summary>
+    /// <param name="self">What the rating weighed.</param>
+    public static string SwitchWhy(Rating.RatedSwitchFacts self)
+    {
+        ArgumentNullException.ThrowIfNull(self);
+        return string.Create(CultureInfo.InvariantCulture, $"It pays {self.GainPercent} % more experience an hour than {Place(self.FromName)} at her level.");
+    }
+
+    /// <summary>The story's line of her own switch: <c>Moved to the Tusker Quarters: it pays 28 % more experience an hour than the Armory at her level.</c></summary>
+    /// <param name="to">The ground she moves to, as <see cref="Place"/> names it.</param>
+    /// <param name="self">What the rating weighed.</param>
+    public static string SwitchStory(string to, Rating.RatedSwitchFacts self) => $"Moved to {to}: {Lower(SwitchWhy(self))}";
+
     /// <summary>An ordered hunt's end in a player's words: <c>200 kills</c>, <c>30 minutes of hunting</c>, <c>level 12</c>, <c>5 Prismatic Tapers</c>, <c>her Prismatic Tapers run low</c>.</summary>
     /// <param name="until">The end.</param>
     /// <param name="item">The item's name with <see cref="HuntUntilKind.Item"/>, read from her pack or the catalogs; null when neither names it.</param>
@@ -901,6 +946,7 @@ public static partial class AutopilotPlain
             HuntUntilKind.Minutes => string.Create(c, $"{until.N:N0} {(until.N == 1 ? "minute" : "minutes")} of hunting"),
             HuntUntilKind.Level => string.Create(c, $"level {until.N}"),
             HuntUntilKind.Tapers => "her Prismatic Tapers run low",
+            HuntUntilKind.Rating => "another ground pays better",
             HuntUntilKind.Item when item is not null => string.Create(c, $"{until.N:N0} {(until.N == 1 ? item : Plural(item))}"),
             _ => string.Create(c, $"she holds {until.N:N0} of what she was sent for"),
         };
@@ -927,6 +973,8 @@ public static partial class AutopilotPlain
                 HuntUntilKind.Minutes => string.Create(c, $"she hunted there for {until.N:N0} {(until.N == 1 ? "minute" : "minutes")}."),
                 HuntUntilKind.Level => string.Create(c, $"she reached level {until.N}."),
                 HuntUntilKind.Tapers => "she was down to her last Prismatic Tapers.",
+                HuntUntilKind.Rating when until.Rated is { } was => string.Create(c, $"it no longer pays {GroundPickPercent:0} % more experience an hour than {Place(was.FromName)}."),
+                HuntUntilKind.Rating => "it no longer pays enough more than her usual ground.",
                 _ when item is not null => $"she holds {HuntUntilWords(until, item)}.",
                 _ => "she holds what she was sent for.",
             };
@@ -934,6 +982,8 @@ public static partial class AutopilotPlain
 
         switch (outcome)
         {
+            case "cancelled:hunt-order":
+                return "you ordered another hunt.";
             case "cancelled:at-lull":
                 return "the order was cancelled.";
             case "expired":

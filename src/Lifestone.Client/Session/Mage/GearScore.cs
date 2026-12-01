@@ -164,6 +164,12 @@ public sealed record GearContext(IGearSkills Skills, uint Element, IReadOnlyList
     /// </summary>
     public Func<uint, bool>? UsefulGreat { get; init; }
 
+    /// <summary>
+    /// The judge of her great cantrips, her skills read live (<see cref="CantripJudge.Of"/>): the wear pick's great-cantrip order counts only a cantrip it keeps (useful, or unread). A Major Dirty Fighting Prowess on a mage with
+    /// Dirty Fighting untrained counts for nothing there. Null: not read (a judge of no session), and every great cantrip counts.
+    /// </summary>
+    public CantripJudge? GreatJudge { get; init; }
+
     /// <summary>True for a pinned piece (<see cref="SelfEquipJudge.Pinned"/>), or null: not read. The wear pick never displaces one (<see cref="WearScore.Judge"/>).</summary>
     public Func<uint, bool>? Pinned { get; init; }
 

@@ -1,6 +1,8 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -174,13 +176,10 @@ public sealed record WarPickSettings
     /// <summary>The seconds a cast costs beyond its own gesture (the turn, the pick and the hit wait): 0.4, which with the Flame Bolt VI's 2.30 s and a 0.6 s mana share gives item 0's measured 2.9 s a bolt at 5 m.</summary>
     public double CastOverheadSeconds { get; init; } = 0.4;
 
-    /// <summary>The war critical chance (<c>WorldObject_Weapon.cs</c> 324 at 95ef426d: 5 percent).</summary>
-    public double CritChance { get; init; } = 0.05;
+    /// <summary>The war critical chance (<see cref="VitalsPolicy.CritChance"/>).</summary>
+    public double CritChance { get; init; } = VitalsPolicy.CritChance;
 
-    /// <summary>The damage rating's multiplier (the heritage 1.05, <c>SpellProjectile.cs</c> 738-761; M5 7's vulnerability note).</summary>
-    public double DamageRating { get; init; } = 1.05;
-
-    /// <summary>The fire resistance of the target as a multiplier (the tuskers' ResistFire 1.0).</summary>
+    /// <summary>What multiplies every hit besides her rating: 1 in the fight, whose picker reads no resistance of its target and no element of her caster (docs/rating.md, "Her bolt on it").</summary>
     public double ResistMod { get; init; } = 1.0;
 
     /// <summary>The radius of a target's body in metres, for the ring's hits: a registered estimate (<c>TODO(m5-war-pick-radius)</c>), 0.8.</summary>
@@ -405,7 +404,8 @@ public readonly record struct WarTarget(double Distance, double HealthFraction);
 /// <param name="ManaConversion">The current Mana Conversion skill.</param>
 /// <param name="ManaHeld">The mana held now.</param>
 /// <param name="TargetMaxHealth">What a target is taken to have at full health (0: unknown).</param>
-public readonly record struct WarMage(uint WarSkill, uint ManaConversion, uint ManaHeld, double TargetMaxHealth);
+/// <param name="DamageRating">ACE's damage rating factor with the caster she holds (<see cref="CasterWar.DamageRating"/>).</param>
+public readonly record struct WarMage(uint WarSkill, uint ManaConversion, uint ManaHeld, double TargetMaxHealth, double DamageRating);
 
 /// <summary>
 /// D89 (M5 item 7 F9): the fight's war spell by situation. For each option it works out the seconds all in to clear what the option hits, per kill: the casts the cast target needs at the option's mean hit (ACE's
@@ -456,16 +456,14 @@ public sealed class WarSpellPicker(WarPickSettings settings)
     /// <summary>The volley measured hit factor (M5 7 F24): the model hits for the volley are scaled by it, as the ring ones are (<see cref="RingFactor"/>).</summary>
     public RingHitFactor VolleyFactor { get; } = new(VolleySeed);
 
-    /// <summary>The mean damage of one hit of <paramref name="option"/> at <paramref name="warSkill"/>.</summary>
+    /// <summary>The mean damage of one hit of <paramref name="option"/> at <paramref name="warSkill"/>: the rating's one mean (<see cref="KindRating.Hit"/>) on the option's row.</summary>
     /// <param name="option">The option.</param>
     /// <param name="warSkill">The current War Magic skill.</param>
-    public double MeanHit(WarOption option, uint warSkill)
+    /// <param name="damageRating">ACE's damage rating factor with the caster she holds (<see cref="CasterWar.DamageRating"/>).</param>
+    public double MeanHit(WarOption option, uint warSkill, double damageRating)
     {
         ArgumentNullException.ThrowIfNull(option);
-        var min = option.Row.BaseIntensity;
-        var max = min + option.Row.Variance;
-        var skillBonus = warSkill > option.Power ? min * ((warSkill - option.Power) / 1000.0) : 0.0;
-        return (((min + max) / 2.0) + skillBonus + (_s.CritChance * 0.5 * max)) * _s.DamageRating * _s.ResistMod;
+        return KindRating.Hit(BoltElement.LineOf(option.Row, option.Power), warSkill, _s.CritChance, damageRating * _s.ResistMod).Mean;
     }
 
     /// <summary>The expected projectiles of <paramref name="option"/> that hit the target at <paramref name="distance"/>; <paramref name="castTarget"/> is true for the target the cast is aimed at.</summary>
@@ -578,7 +576,7 @@ public sealed class WarSpellPicker(WarPickSettings settings)
             return Unusable.NotFinisher; // M5 7 F24: a streak is a finisher, not an attack
         }
 
-        var hit = MeanHit(option, mage.WarSkill);
+        var hit = MeanHit(option, mage.WarSkill, mage.DamageRating);
         var mana = ManaConversionModel.ExpectedCost(option.BaseMana, option.Power, mage.ManaConversion, option.IgnoresManaConversion);
         var perCast = option.EffectSeconds + _s.CastOverheadSeconds + (mana * _s.DanceSecondsPerMana);
         casts = CastsToClear(targets[0].HealthFraction * mage.TargetMaxHealth, hit * Hits(option, targets[0].Distance, castTarget: true));

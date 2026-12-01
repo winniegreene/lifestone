@@ -130,6 +130,41 @@ public sealed class LeaseLadderTests(ITestOutputHelper output)
         Assert.Empty(c.Stopped);
     }
 
+    /// <summary>
+    /// A busy ground: an attacker hits her on every frame from the lease's first kills on, so no lull ever comes. The end, once met, waits for the lull as a stop does and no longer (<see cref="AutopilotScenario.StopLullSeconds"/>):
+    /// the lease ends done with the attacker still in reach, by the stop's own lines.
+    /// </summary>
+    [Fact]
+    public void An_end_met_on_a_ground_that_never_lulls_ends_the_lease_at_the_stops_bound()
+    {
+        var c = Climb(output);
+        var lease = new HuntLease("h5", Abode, new HuntUntil(HuntUntilKind.Kills, 4), DateTimeOffset.UnixEpoch);
+        c.Options.Leases.Arm(lease);
+        c.Press();
+        c.Run(x => lease.Kills >= 1, frames: 4000);
+        Assert.Equal(LeasePhase.On, lease.Phase);
+
+        var frames = (int)(AutopilotScenario.StopLullSeconds / c.FrameSeconds);
+        double metAt = double.NaN, endedAt = double.NaN;
+        const string Asked = "autopilot order: h5 hunt tusker-abode: done:hunt:tusker-abode:kills is asked: the fight ends in the next lull (";
+        Hit(c);
+        c.Run(x => !double.IsNaN(endedAt), frames: 4000 + (2 * frames), each: x =>
+        {
+            Hit(x); // never a frame without an attacker in reach
+            metAt = double.IsNaN(metAt) && x.Lines.Any(l => l.StartsWith(Asked, StringComparison.Ordinal)) ? x.World.Now : metAt;
+            endedAt = lease.Phase == LeasePhase.Ended ? x.World.Now : endedAt;
+        });
+        c.Print();
+
+        Assert.Equal((LeasePhase.Ended, "done:hunt:tusker-abode:kills"), (lease.Phase, lease.Outcome));
+        Assert.Single(c.Lines, l => l.StartsWith(Asked, StringComparison.Ordinal) && l.EndsWith("), or 120 s from now with no lull", StringComparison.Ordinal));
+        Assert.Single(c.Lines, l => l.StartsWith("autopilot fight: the stop (lease-over: h5 done:hunt:tusker-abode:kills) waits for the lull, at most 120 s: Tusker Guard attacked ", StringComparison.Ordinal));
+        Assert.Single(c.Lines, l => l.StartsWith("autopilot fight: the stop (lease-over: h5 done:hunt:tusker-abode:kills) waited 120 s and a hostile is still in reach (Tusker Guard attacked ", StringComparison.Ordinal));
+        Assert.InRange(endedAt - metAt, AutopilotScenario.StopLullSeconds, AutopilotScenario.StopLullSeconds + (4 * c.FrameSeconds)); // the bound, not a lull: she was hit on every frame of it
+        Assert.Contains(c.Lines, l => l.StartsWith("autopilot fight: stop asked (lease-over) at kills=", StringComparison.Ordinal));
+        Assert.Empty(c.Stopped);
+    }
+
     [Fact]
     public void A_ground_whose_portal_stops_admitting_her_ends_the_lease_by_that_fact()
     {

@@ -328,6 +328,14 @@ public static class GearFloor
 
     private static bool IsRobe(GearKit.SupplyWeenie w) => (w.ItemType & (GearKit.ItemTypeClothing | GearKit.ItemTypeArmor)) != 0 && ((uint)w.ValidLocations & ChestArmor) != 0;
 
+    /// <summary>The caster the floor buys on <paramref name="ground"/>: the cheapest one a vendor of its home town sells, or null when none sells one.</summary>
+    /// <param name="ground">The ground.</param>
+    public static (GroundVendor Vendor, VendorWare Ware)? CheapestCaster(HuntingGround ground)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        return Cheapest(ground, IsCaster);
+    }
+
     private static (GroundVendor Vendor, VendorWare Ware)? Cheapest(HuntingGround ground, Func<GearKit.SupplyWeenie, bool> kind)
     {
         (GroundVendor Vendor, VendorWare Ware)? best = null;

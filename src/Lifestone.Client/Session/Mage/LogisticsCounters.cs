@@ -790,7 +790,7 @@ public sealed class LogisticsCounters
     /// (<see cref="DrinksDitched"/>, the rule's own read), never from the resupply's memory, which a new session holds empty until a resupply runs (run 8, 2026-11-20 18:34:30 UTC: the start audit called a trip for
     /// <c>Mana Potion 0&lt;2</c> with the dance covering her).
     /// </remarks>
-    public bool IsSuspended(int index) => (_accountOff && _accountOnly[index]) || (_drinksOff && _drinkLine[index] && !IsKeptPotionLine(index));
+    public bool IsSuspended(int index) => _accountOnly[index] || (_drinksOff && _drinkLine[index] && !IsKeptPotionLine(index)); // the account formula's lines: never bought (docs/autopilot-rules.md, "Components: Prismatic Tapers and scarabs only")
 
     /// <summary>
     /// The owner's ruling of 2026-11-24 (docs/autopilot-rules.md, "The way out has no mana reserve"): while the potion rule keeps a Mana Potion for the recall (<see cref="Vitals.ManaWayOut.KeptManaPotions"/>), its line is exempt from the

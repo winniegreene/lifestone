@@ -18,6 +18,7 @@ public sealed class WearCantripsFirstTests(ITestOutputHelper output)
 {
     private const uint MajorFocus = 2574, MajorQuickness = 2575, MajorEndurance = 2573, MajorSalvaging = 3834, MajorArcane = 2502, EpicCoordination = 3963;
     private const uint MajorCoordination = 2572, PiercingProtectionV = 1137, BladeProtectionII = 1110, ArmorSelfVI = 1312, MajorArmor = 2571, ImpenetrabilityVI = 1486, MajorImpenetrability = 2592;
+    private const uint MinorFocus = 2581, MajorDirtyFighting = 5888, DirtyFighting = 52;
     private const uint Clothing = 0x4, ArmourType = 0x2, ChestWear = 0x2, UnderwearChest = 0x8, HeadWear = 0x1, Head = 0x4000;
 
     private static readonly Dictionary<uint, string> Names = new()
@@ -35,6 +36,8 @@ public sealed class WearCantripsFirstTests(ITestOutputHelper output)
         [MajorSalvaging] = "Major Salvaging Aptitude",
         [MajorArcane] = "Major Arcane Prowess",
         [EpicCoordination] = "Epic Coordination",
+        [MinorFocus] = "Minor Focus",
+        [MajorDirtyFighting] = "Major Dirty Fighting Prowess",
     };
 
     /// <summary>Her numbers at level 53: Arcane Lore 209 under her buffs (fight-sim her, 2026-11-20); the magic skills of the wear pick's tests.</summary>
@@ -136,6 +139,39 @@ public sealed class WearCantripsFirstTests(ITestOutputHelper output)
         var find = new GearCandidate(0x80000402, "Helm", ArmourType, HeadWear, Head, 300, Appraised(0x80000402, 200, 100, candidate));
         var pick = Pick(find, [cap]);
         Assert.True((pick.Kind == SelfEquipKind.Replace) == replaces, pick.Why);
+        Assert.Contains(why, pick.Why, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The live case (sprint run-fresh-m6, one-window.log line 861812): her worn Ring's Major Dirty Fighting Prowess (spell 5888, a skill row of key 52 in the spell table's extract) blocked every ring swap, "it would put out Major Dirty
+    /// Fighting Prowess", though she, a war mage, has Dirty Fighting untrained. The order counts only a great cantrip the judge of her cantrips keeps. Scenes: "ring", a Minor Focus ring against her Major Dirty Fighting ring
+    /// beside a Major Quickness one; "free", a ring whose only great cantrip is the Dirty Fighting one in her free ring slot; "head", a helm of more armour against a cap with it. Dirty Fighting's class: 0 untrained, 2 trained,
+    /// -1 no judge (a judge of no session: every great cantrip counts, as before).
+    /// </summary>
+    [Theory]
+    [InlineData("ring", 0, true, "cantrips first: it raises her core cantrips")]
+    [InlineData("ring", 2, false, "it would put out Major Dirty Fighting Prowess")]
+    [InlineData("ring", -1, false, "it would put out Major Dirty Fighting Prowess")]
+    [InlineData("free", 0, false, "no gain over the margin")]
+    [InlineData("free", 2, true, "it lights Major Dirty Fighting Prowess")]
+    [InlineData("head", 0, true, "beats what it displaces")]
+    [InlineData("head", 2, false, "it would put out Major Dirty Fighting Prowess")]
+    public void A_great_cantrip_counts_only_when_the_judge_of_her_cantrips_keeps_it(string scene, int dirtyFighting, bool putsOn, string why)
+    {
+        const uint Jewellery = 0x8, LeftRing = 0x40000, RightRing = 0x80000;
+        WornPiece Ring(uint guid, uint side, uint spell) => new(guid, "Ring", Jewellery, side, 0, Appraised(guid, 0, 100, spell));
+        GearCandidate Find(uint guid, uint spell) => new(guid, "Ring", Jewellery, LeftRing | RightRing, 0, 15, Appraised(guid, 0, 100, spell));
+        // both worn rings are worth the same to the terms (neither cantrip is scored there), so the lower guid comes off (WearScore.Displaces): the Dirty Fighting ring, as live
+        var (candidate, worn) = scene switch
+        {
+            "ring" => (Find(0x80000602, MinorFocus), new List<WornPiece> { Ring(0x80008ED5, LeftRing, MajorDirtyFighting), Ring(0x8000A001, RightRing, MajorQuickness) }),
+            "free" => (Find(0x80000603, MajorDirtyFighting), [Ring(0x8000A001, RightRing, MajorQuickness)]),
+            _ => (new GearCandidate(0x80000605, "Helm", ArmourType, HeadWear, Head, 400, Appraised(0x80000605, 800, 0)), [new WornPiece(0x80000604, "Cap", ArmourType, HeadWear, Head, Appraised(0x80000604, 100, 100, MajorDirtyFighting))]),
+        };
+        var context = dirtyFighting < 0 ? Context() : Context() with { GreatJudge = new CantripJudge(skill => skill == DirtyFighting ? (uint)dirtyFighting : SkillRules.TrainedClass, CantripPlan.Mage) };
+        var pick = WearScore.Judge(candidate, worn, context, Terms());
+        output.WriteLine($"{scene} Dirty Fighting class {dirtyFighting}: {pick.Kind} '{candidate.Name}' 0x{candidate.Guid:X8}: {pick.Why}");
+        Assert.True((pick.Kind is SelfEquipKind.Wear or SelfEquipKind.Replace) == putsOn, pick.Why);
         Assert.Contains(why, pick.Why, StringComparison.Ordinal);
     }
 

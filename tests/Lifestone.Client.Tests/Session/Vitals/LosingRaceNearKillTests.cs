@@ -70,7 +70,7 @@ public sealed class LosingRaceNearKillTests
         Assert.True(WarSpellData.TryGet(2144, out var row)); // Crushing Shame
         var option = new WarOption("bludgeon", "Crushing Shame", row, 300, 40, false, 55, WarSpellData.EffectSeconds(row.Kind));
         var model = ProjectilesInFlight.DefaultModel;
-        var mean = model.MeanHit(option, 391);
+        var mean = model.MeanHit(option, 391, 1.0);
         var her = new GlobalPosition(0, 0, 0);
         var wasp = new GlobalPosition(1.8, 0, 0);
         const string line = "You crush White Phyntos Wasp for 181 points with Crushing Shame.";

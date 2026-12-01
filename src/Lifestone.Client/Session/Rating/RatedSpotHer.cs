@@ -1,0 +1,319 @@
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text.Json;
+using Lifestone.Client.Movement;
+using Lifestone.Client.Movement.Routes;
+using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Grounds.Maps;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Animation;
+using Lifestone.Data.Magic;
+
+namespace Lifestone.Client.Session.Rating;
+
+/// <summary>What the spot ranking reads of her beside her fight numbers: who she is, her legs and her cast range's skill.</summary>
+/// <param name="Character">Her name.</param>
+/// <param name="Level">Her level: it opens or shuts a portal's level limits.</param>
+public sealed record RatedBody(string Character, int Level)
+{
+    /// <summary>Her Run skill, buffs in, or null when not read.</summary>
+    public int? RunSkill { get; init; }
+
+    /// <summary>Her Jump skill, buffs in, or null when not read.</summary>
+    public int? JumpSkill { get; init; }
+
+    /// <summary>Her War Magic's start level plus its ranks, what ACE's cast range reads (<see cref="FightScenario.CastRange"/>), or null when not read: no kind is then in reach.</summary>
+    public uint? WarInitPlusRanks { get; init; }
+
+    /// <summary>The quests whose portals let her through (<see cref="SpotHer.Quests"/>), or null.</summary>
+    public IReadOnlySet<string>? Quests { get; init; }
+
+    /// <summary>ACE's Skill.WarMagic, the <c>type</c> of her save's skill row.</summary>
+    private const uint WarMagicSkill = MageTemplate.WarMagic;
+
+    /// <summary>Her body from a <c>sheet.json</c> (<c>tools\fight-sim.ps1 sheet --sheet-file</c>): its figures, and her War Magic row of the save it keeps.</summary>
+    public static RatedBody FromSheetJson(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        int? Skill(string name)
+        {
+            foreach (var s in root.GetProperty("skills").EnumerateArray())
+            {
+                if (s.GetProperty("name").GetString() == name)
+                {
+                    return s.GetProperty("current").GetInt32();
+                }
+            }
+
+            return null;
+        }
+
+        uint? war = null;
+        if (root.TryGetProperty("save", out var save) && save.ValueKind == JsonValueKind.Object && save.GetProperty("tables").TryGetProperty("biota_properties_skill", out var rows))
+        {
+            foreach (var row in rows.EnumerateArray())
+            {
+                if (row.GetProperty("type").GetUInt32() == WarMagicSkill)
+                {
+                    war = (uint)Math.Max(0, row.GetProperty("init_Level").GetInt32() + row.GetProperty("level_From_P_P").GetInt32());
+                }
+            }
+        }
+
+        return new RatedBody(root.GetProperty("character").GetString() ?? "(no name)", root.GetProperty("level").GetInt32())
+        {
+            RunSkill = Skill("Run"),
+            JumpSkill = Skill("Jump"),
+            WarInitPlusRanks = war,
+            Quests = root.TryGetProperty("portal_quests", out var quests) && quests.ValueKind == JsonValueKind.Array
+                ? quests.EnumerateArray().Select(q => q.GetString()).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : null,
+        };
+    }
+}
+
+/// <summary>What the adapter is told from outside the rating: facts no table of a player's install holds yet, and stand-ins a check sets beside the rating's own.</summary>
+public sealed record RatedSpotOptions
+{
+    /// <summary>Her mana back a second at rest in place of the rating's own (<see cref="HerSheet.RestManaPerSecond"/>), or null.</summary>
+    public double? RestManaPerSecond { get; init; }
+
+    /// <summary>A kind's death animation in seconds (its motion table's Ready to Dead, <see cref="RatedSpotHer.DeathAnimations"/>), or null when the dats are not at hand.</summary>
+    public Func<uint, double?>? DeathAnimSeconds { get; init; }
+}
+
+/// <summary>
+/// The spot ranking fed by the rating in place of the fight simulator's <c>kills.json</c> and <c>packs.json</c> (docs/rating.md, "The ground rating"): a <see cref="SpotHer"/> whose numbers by kind are <see cref="KindRating"/>'s and
+/// <see cref="Incoming"/>'s, whose death chances with one to six of a kind on her are <see cref="GroupRating"/>'s, and whose mixed packs are rated as the ranking asks about them. <see cref="SpotRanking"/> is not changed: it
+/// reads the same record.
+/// </summary>
+public static class RatedSpotHer
+{
+
+    /// <summary>Her retreat line in a ranked fight: none. The simulator's figure the ranking was built on is her death (<c>fight-sim kills</c>: dead, out of mana or stalled), not a retreat.</summary>
+    public const double RetreatShare = 0;
+
+    /// <summary>The largest pack of one kind the ranking's one-kind numbers reach (<see cref="SpotKill.Death"/>: one to six).</summary>
+    public const int MostOfOneKind = 6;
+
+    /// <summary>What the ranking reads as the death chance of a fight the rating calls lost without a chance of its own: certain.</summary>
+    private const double Lost = 1.0;
+
+    /// <summary>Her numbers against <paramref name="wcids"/> for the spot ranking, at <paramref name="deathBar"/>.</summary>
+    /// <param name="her">Her sheet.</param>
+    /// <param name="body">Her name, level, legs and range skill.</param>
+    /// <param name="wcids">The kinds the maps place.</param>
+    /// <param name="times">The dats' attack times.</param>
+    /// <param name="paces">The dats' paces.</param>
+    /// <param name="tables">The dats' SpellTable, for a bolt's range.</param>
+    /// <param name="deathBar">The chance at or under which a pack is one she survives (<see cref="SpotHer.DeathBar"/>).</param>
+    /// <param name="options">What the caller knows from outside the rating, or null.</param>
+    public static SpotHer Of(HerSheet her, RatedBody body, IEnumerable<uint> wcids, CreatureAttackTimes times, CreaturePaces paces, HerTables tables, double deathBar, RatedSpotOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(her);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(wcids);
+        ArgumentNullException.ThrowIfNull(tables);
+        options ??= new RatedSpotOptions();
+        var members = new Dictionary<uint, GroupMember>();
+        var kills = new Dictionary<uint, SpotKill>();
+        foreach (var wcid in wcids.Distinct())
+        {
+            if (Bestiary.Find(wcid) is not { } kind)
+            {
+                continue; // no numbers: a pack with it is not judged safe (SpotRanking.Judge)
+            }
+
+            // ACE lets nobody attack it (the bestiary's Attackable): no kill and no fight numbers. It still fights her when ACE wakes it by its TargetingTactic (Creature.AlertMonster, Creature_Combat.cs:1129-1132)
+            if (kind.Defence.Attackable == false)
+            {
+                kills[wcid] = new SpotKill(wcid, kind.Identity.Name, 0, null, null, null, [], Attackable: false) { FightsUnharmed = kind.Awareness.TargetingTactic is not (null or 0) };
+                continue;
+            }
+
+            var member = GroupMember.Of(her, kind, times, paces);
+            members[wcid] = member;
+            kills[wcid] = Kill(her, body, in member, tables, deathBar, options, times, paces);
+        }
+
+        float? flight = body is { RunSkill: { } run, JumpSkill: { } jump } ? JumpReach.FlightMetres(new OfflinePlayerWeenie(run, jump)) : null;
+        var packs = new RatedPacks(her, members, deathBar, times, paces);
+        return new SpotHer(body.Character, body.Level, Source(her, options), deathBar, kills)
+        {
+            JumpFlightMetres = flight,
+            MaxHealth = her.HealthMax,
+            RunSkill = body.RunSkill,
+            JumpSkill = body.JumpSkill,
+            RunMetresPerSecond = her.RunSpeed,
+            Quests = body.Quests,
+            PackDeaths = packs,
+            PackDeathAfterIdle = packs.AfterIdle,
+        };
+    }
+
+    /// <summary>What gave the numbers, with every gap named.</summary>
+    private static string Source(HerSheet her, RatedSpotOptions options) =>
+        $"the rating (KindRating, Incoming, GroupRating) on {her.Name}'s sheet; " + (options.RestManaPerSecond is not null ? "her mana a second at rest given by the caller" : her.Presses.IsDefaultOrEmpty ? HerSheet.ManaDrinksTodo : "her mana a second at rest is her regeneration and her stamina-to-mana presses (RestMana)");
+
+    /// <summary>One kind's numbers as the ranking reads them.</summary>
+    public static SpotKill Kill(HerSheet her, RatedBody body, in GroupMember member, HerTables tables, double deathBar, RatedSpotOptions? options = null, CreatureAttackTimes? times = null, CreaturePaces? paces = null)
+    {
+        ArgumentNullException.ThrowIfNull(her);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(tables);
+        var kind = member.Kind;
+        var death = new double[MostOfOneKind];
+        Span<GroupMember> pack = [member];
+        for (var n = 1; n <= death.Length; n++)
+        {
+            pack[0] = member with { Count = n };
+            ForFight(her, pack, times, paces);
+            death[n - 1] = Death(GroupRating.Of(her, pack, SessionStart.AtPullLines(her, pack, RetreatShare), deathBar), deathBar);
+        }
+
+        // one on her over its own kill: its debuffs on her, and its own enchantments on itself, stand for the share of those seconds they have landed by (ForFight)
+        Span<GroupMember> one = [member with { Count = 1 }];
+        ForFight(her, one, times, paces);
+        var rating = one[0].Rating;
+        var best = rating.Best;
+        double? reach = rating.Rated && body.WarInitPlusRanks is { } skill && tables.Spell(best.Bolt.SpellId) is { } info ? FightScenario.CastRange(info, skill) : null;
+        double? speed = rating.Rated && WarProjectileRows.TryGet(best.Bolt.SpellId, out var row) ? row.SpeedMetresPerSecond : null;
+        return new SpotKill(kind.Wcid, kind.Identity.Name, best.XpPerKill, rating.Rated ? best.SecondsPerKill : null, reach, speed, death)
+        {
+            ManaPerKill = rating.Rated ? best.ManaPerKill : null,
+            LossPerKill = rating.Rated ? one[0].Incoming.PerSecond * best.SecondsPerKill : null,
+            HealthPerSecond = her.Heal.PerSecond,
+            ManaPerHealth = double.IsFinite(her.Heal.ManaPerHealth) ? her.Heal.ManaPerHealth : null,
+            ManaPerSecond = options?.RestManaPerSecond ?? her.RestManaPerSecond,
+            DeathAnimSeconds = options?.DeathAnimSeconds?.Invoke(kind.Wcid),
+        };
+    }
+
+    /// <summary>The death chance the ranking reads of a rated fight: the chance her loss reaches the line with the heals her mana pays, and certain for a fight the rating calls lost within the bar's reach.</summary>
+    public static double Death(in GroupRating fight, double deathBar) => fight.Won ? fight.DeathTailHealed : fight.DeathTailHealed > deathBar ? fight.DeathTailHealed : Lost;
+
+    /// <summary>The kinds' death animations from the dats: ACE's length of the link from Ready to Dead in the NonCombat stance of the kind's motion table (Creature_Death.cs:94-136 @95ef426d), cached by table.</summary>
+    public static Func<uint, double?> DeathAnimations(DatAnimationSource animations)
+    {
+        ArgumentNullException.ThrowIfNull(animations);
+        var byTable = new ConcurrentDictionary<uint, double?>();
+        return wcid => Bestiary.Find(wcid) is { } kind && (kind.Timing?.MotionTable ?? kind.Movement.MotionTable) is { } table and not 0
+            ? byTable.GetOrAdd(table, id => animations.GetMotionTable(id) is { } data ? CastGesturePlanner.AceAnimationLength(data, animations, MotionCommands.NonCombat, MotionCommands.Dead, MotionCommands.Ready) : null)
+            : null;
+    }
+
+    /// <summary>
+    /// The death chance of every pack, rated when the ranking asks: <see cref="SpotRanking.Judge"/> looks a mixed pack up by its key (<see cref="SpotRanking.PackKey"/>), and this dictionary answers every key whose kinds are
+    /// rated. It keeps what it has rated, and many threads may ask at once.
+    /// </summary>
+    private sealed class RatedPacks(HerSheet her, Dictionary<uint, GroupMember> members, double deathBar, CreatureAttackTimes times, CreaturePaces paces) : IReadOnlyDictionary<string, double>
+    {
+        private readonly ConcurrentDictionary<string, double?> _rated = new(StringComparer.Ordinal);
+
+        /// <summary>The idle seconds past which her bars gain nothing: each bar that regenerates filled from empty.</summary>
+        private readonly double _fills = Math.Ceiling(Math.Max(Fill(her.HealthMax, her.HealthRegen), Math.Max(Fill(her.ManaMax, her.ManaNetRegen), Fill(her.StaminaMax, her.StaminaRegen))));
+
+        private static double Fill(double bar, double perSecond) => perSecond > 0 ? bar / perSecond : 0;
+
+        public IEnumerable<string> Keys => _rated.Where(p => p.Value is not null).Select(p => p.Key);
+
+        public IEnumerable<double> Values => _rated.Values.OfType<double>();
+
+        public int Count => _rated.Count(p => p.Value is not null);
+
+        public double this[string key] => TryGetValue(key, out var death) ? death : throw new KeyNotFoundException(key);
+
+        public bool ContainsKey(string key) => TryGetValue(key, out _);
+
+        public bool TryGetValue(string key, [MaybeNullWhen(false)] out double value)
+        {
+            var rated = _rated.GetOrAdd(key, k => Rate(k, 0));
+            value = rated ?? 0;
+            return rated is not null;
+        }
+
+        /// <summary>
+        /// The death chance of the pack of <paramref name="key"/> at a pull the ground left her <paramref name="idleSeconds"/> to wait for (<see cref="SessionStart.AfterIdle"/>), or null when the
+        /// key does not parse or names a kind with no rating. The seconds are cut to whole ones, the safe side, and to those that fill her bars, so one pack is rated a bounded number of times.
+        /// </summary>
+        public double? AfterIdle(string key, double idleSeconds)
+        {
+            var whole = Math.Min(_fills, Math.Floor(Math.Max(0, idleSeconds)));
+            return whole <= 0 ? _rated.GetOrAdd(key, k => Rate(k, 0)) : _rated.GetOrAdd(string.Create(CultureInfo.InvariantCulture, $"{key}@{whole:0}"), _ => Rate(key, whole));
+        }
+
+        public IEnumerator<KeyValuePair<string, double>> GetEnumerator() => _rated.Where(p => p.Value is not null).Select(p => new KeyValuePair<string, double>(p.Key, p.Value!.Value)).GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        /// <summary>The pack of a key ("236x3,22589x2") rated at a pull after <paramref name="idleSeconds"/> of waiting; null when the key does not parse or names a kind with no rating.</summary>
+        private double? Rate(string key, double idleSeconds)
+        {
+            var parts = key.Split(',', StringSplitOptions.RemoveEmptyEntries);
+            var pack = new GroupMember[parts.Length];
+            for (var i = 0; i < parts.Length; i++)
+            {
+                var at = parts[i].IndexOf('x', StringComparison.Ordinal);
+                var count = 1;
+                if (!uint.TryParse(at < 0 ? parts[i] : parts[i][..at], NumberStyles.None, CultureInfo.InvariantCulture, out var wcid)
+                    || (at >= 0 && !int.TryParse(parts[i][(at + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out count))
+                    || !members.TryGetValue(wcid, out var member))
+                {
+                    return null;
+                }
+
+                pack[i] = member with { Count = count };
+            }
+
+            ForFight(her, pack, times, paces);
+            return pack.Length == 0 ? null : Death(GroupRating.Of(her, pack, SessionStart.AfterIdle(her, pack, RetreatShare, idleSeconds), deathBar), deathBar);
+        }
+    }
+
+    /// <summary>
+    /// Rates again, for this fight, each member whose kind lays debuffs on her (<see cref="Incoming.Laid"/>): over the fight's seconds, the kills of every creature of <paramref name="pack"/> one after
+    /// another, with as many casting as the pack holds of the kind. A pack with a kind she does not kill, and a call with no <paramref name="times"/>, keep the members as given: each debuff as standing
+    /// from the first second, the safe side. A kind that casts an enchantment on itself (<see cref="TargetMagic.Wards"/>) is rated again the same way: its kill over those seconds, which were summed
+    /// with its enchantments standing from the first second.
+    /// </summary>
+    public static void ForFight(HerSheet her, Span<GroupMember> pack, CreatureAttackTimes? times, CreaturePaces? paces)
+    {
+        if (times is null || paces is null)
+        {
+            return;
+        }
+
+        var (seconds, lays) = (0.0, false);
+        foreach (var member in pack)
+        {
+            seconds += member.Rating.Rated && member.Rating.Best.Kills ? member.Count * member.Rating.Best.SecondsPerKill : double.PositiveInfinity;
+            lays |= member.Incoming.Lays || member.Magic.Wards;
+        }
+
+        if (!lays || !double.IsFinite(seconds))
+        {
+            return;
+        }
+
+        for (var i = 0; i < pack.Length; i++)
+        {
+            if (pack[i].Incoming.Lays)
+            {
+                var (standing, largest) = (Math.Max(pack[i].Incoming.LaidPerSecond, pack[i].Incoming.PerSecond), Math.Max(pack[i].Incoming.LaidLargestHit, pack[i].Incoming.LargestHit));
+                pack[i] = pack[i] with { Incoming = Incoming.Of(her, pack[i].Kind, times, paces, new FightExposure(seconds, pack[i].Count)) with { LaidPerSecond = standing, LaidLargestHit = largest } };
+            }
+
+            if (pack[i].Magic.Wards)
+            {
+                var magic = pack[i].Magic;
+                pack[i] = pack[i] with { Rating = KindRating.With(her, pack[i].Kind, in magic, new FightExposure(seconds, 1)) };
+            }
+        }
+    }
+}

@@ -241,6 +241,21 @@ public static class GroundDraft
     /// <summary>RegenLocationType's Contain (0x8), Shop (0x10) and Treasure (0x40) bits (ACE.Entity/Enum/RegenLocationType.cs @95ef426d): a profile row with one makes loot in a container, not a creature that stands (the den's chests' rows are where_Create 72).</summary>
     internal const long NotStandingLocations = 0x08 | 0x10 | 0x40;
 
+    /// <summary>RegenLocationType Scatter (0x2) and Specific (0x4) (ACE.Entity/Enum/RegenLocationType.cs @95ef426d). <c>GeneratorProfile.Spawn</c> tries Specific first, then Scatter; a row with neither stands at the generator (<c>Spawn_Default</c>).</summary>
+    internal const long ScatterLocation = 0x02, SpecificLocation = 0x04;
+
+    /// <summary>PropertyInt GeneratorType (ACE.Entity/Enum/Properties/PropertyInt.cs @95ef426d line 145) and its value Relative (ACE.Entity/Enum/GeneratorType.cs): a Relative generator turns what it spawns by its own rotation too.</summary>
+    internal const int GeneratorTypeProperty = 100, RelativeGenerator = 1;
+
+    /// <summary>
+    /// The id a nested generator gets in a draft, plus its order there: a generator another generator's profile row makes has no landblock_instance guid. Every guid of the pinned dump's 365,196 landblock_instance rows lies in
+    /// 0x70001000 to 0x7FADA053 (a read-only SELECT of ace_world on 2026-11-30), so these never meet one.
+    /// </summary>
+    internal const uint NestedGuidBase = 0xE0000000;
+
+    /// <summary>How deep a chain of generators making generators is followed. The converter's own setting: a deeper chain is named and left out.</summary>
+    internal const int NestedDepth = 4;
+
     /// <summary>
     /// The walkable cells of a dungeon landblock: every cell <paramref name="arrival"/> reaches over the inside doorways <see cref="RoomGraph.IsPassable"/> accepts at
     /// <paramref name="doorwayLean"/> (a breadth-first walk with no z filter and no exclusion), less the floorless ones, grouped by origin z into storeys (the bands named by z, highest first).
@@ -389,7 +404,7 @@ public static class GroundDraft
         ["landblock_instance_link"] = _ => true,
         ["weenie_properties_generator"] = _ => true,
         ["weenie_properties_float"] = r => r.L("type") is RegenerationIntervalProperty or SellPriceProperty,
-        ["weenie_properties_int"] = r => r.L("type") is LevelProperty or ValueProperty or MerchandiseItemTypesProperty or MinLevelProperty or MaxLevelProperty or PortalBitmaskProperty or MaxGeneratedObjectsProperty,
+        ["weenie_properties_int"] = r => r.L("type") is LevelProperty or ValueProperty or MerchandiseItemTypesProperty or MinLevelProperty or MaxLevelProperty or PortalBitmaskProperty or MaxGeneratedObjectsProperty or GeneratorTypeProperty,
         ["weenie_properties_attribute"] = _ => true, // M6 3 a1: the target stats
         ["weenie_properties_attribute_2nd"] = r => r.L("type") == MaxHealthVital,
         ["weenie_properties_skill"] = r => r.L("type") == MagicDefenseSkill,
@@ -538,6 +553,116 @@ public static class GroundDraft
 
         var generators = new List<DraftGenerator>();
         var slots = new List<DraftSlot>();
+        var relative = Rows("weenie_properties_int").Where(r => r.L("type") == GeneratorTypeProperty && r.L("value") == RelativeGenerator).Select(r => (uint)r.L("object_Id")).ToHashSet();
+        var nestedGenerators = new List<DraftGenerator>();
+        var nestedSlots = new List<DraftSlot>();
+        var nextNested = 0u;
+
+        // A generator another one's profile row makes: ACE puts it where the row says (GeneratorProfile.Spawn), then it runs its own profiles from there. With a RegenerationInterval it regenerates on its own tick
+        // as a placed one does (WorldObject_Tick.GeneratorRegeneration), so it is drafted as a generator of its own. Without one ACE never regenerates it (WorldObject_Tick.InitializeHeartbeats), and
+        // WorldObject_Generators.StartGenerator spawns nothing for it unless it is a container that is no creature or has a GeneratorEvent: its creatures come only when it is activated or an emote makes it.
+        // Why the maker does not keep what the row makes standing every time, or null when it does: ACE fills a row of Probability -1 whenever the maker is under its MaxGeneratedObjects, and picks among the
+        // other rows at random (WorldObject_Generators.SelectAProfile). A made generator is drafted only when it always stands: the row is not a pick, and the maker's always-filled rows fit its cap.
+        string? PickOf(uint maker, SqlRow row)
+        {
+            if (row.F("probability", -1) >= 0)
+            {
+                return $"profile row {row.L("id")} is a random pick (Probability {row.F("probability", -1).ToString(CultureInfo.InvariantCulture)})";
+            }
+
+            var always = profiles[maker].Where(r => r.F("probability", -1) < 0 && r.L("weenie_Class_Id") != 0 && (r.L("where_Create") & NotStandingLocations) == 0).Sum(r => Math.Max(1L, r.L("max_Create")));
+            return caps.TryGetValue(maker, out var cap) && cap > 0 && always > cap ? $"generator wcid {maker} keeps {cap} at once of the {always} its rows always make" : null;
+        }
+
+        void Nested(uint top, uint maker, SqlRow row, uint atCell, Vector3 atPoint, Quaternion atTurn, bool scattered, int depth, List<uint> chain)
+        {
+            var made = (uint)row.L("weenie_Class_Id");
+            var named = $"generator 0x{top:X8}'s chain {string.Join(" > ", chain.Append(made))}";
+            if (depth > NestedDepth || chain.Contains(made))
+            {
+                notes.Add($"TODO(ground-draft-nested-deep): {named} is deeper than {NestedDepth} or turns back on itself; left out");
+                return;
+            }
+
+            if (!ticks.TryGetValue(made, out var interval) || interval <= 0)
+            {
+                notes.Add($"TODO(ground-draft-nested-idle): {named}: generator wcid {made} has no RegenerationInterval, so ACE spawns its creatures only when it is activated or an emote makes it; left out");
+                return;
+            }
+
+            if (PickOf(maker, row) is { } pick)
+            {
+                notes.Add($"TODO(ground-draft-nested-pick): {named}: {pick}, so which of its generators stands is the server's pick, and the maps model no pick of whole generators; left out");
+                return;
+            }
+
+            if (SpawnAt(row, atCell, atPoint, atTurn, relative.Contains(maker), landblock) is not { } at)
+            {
+                notes.Add($"{named}: profile row {row.L("id")} names a cell outside landblock 0x{landblock:X4}, where ACE's spawn fails (GeneratorProfile.VerifyLandblock); left out");
+                return;
+            }
+
+            scattered = at.Scattered || (scattered && !at.Absolute);
+            if (at.Scattered)
+            {
+                notes.Add($"TODO(ground-draft-scatter): {named} scatters generator wcid {made} round 0x{atCell:X8}; its slots take that generator's place");
+            }
+
+            var own = profiles[made];
+            double? delay = own[0].IsNull("delay") ? null : own[0].F("delay");
+            for (var n = 0; n < Math.Max(1, row.L("max_Create")); n++)
+            {
+                var id = NestedGuidBase + nextNested++;
+                var before = nestedSlots.Count;
+                if (IsCreature(made))
+                {
+                    // A creature that is also a generator stands as its maker's slot, as a linked one does (one she cannot attack too: the ranking judges it, docs/dungeon-maps.md "Open", maps-attackable).
+                    nestedSlots.Add(new DraftSlot(top, 0, at.Cell, made) { Point = scattered ? null : at.Point, Probability = row.F("probability", -1), DelaySeconds = row.IsNull("delay") ? null : row.F("delay") });
+                }
+
+                foreach (var r in own)
+                {
+                    var wcid = (uint)r.L("weenie_Class_Id");
+                    if (wcid == 0 || (r.L("where_Create") & NotStandingLocations) != 0)
+                    {
+                        continue;
+                    }
+
+                    if (profiles.ContainsKey(wcid))
+                    {
+                        Nested(top, made, r, at.Cell, at.Point, at.Turn, scattered, depth + 1, [.. chain, made]);
+                        continue;
+                    }
+
+                    if (!IsCreature(wcid))
+                    {
+                        continue;
+                    }
+
+                    if (SpawnAt(r, at.Cell, at.Point, at.Turn, relative.Contains(made), landblock) is not { } spot)
+                    {
+                        notes.Add($"{named}: profile row {r.L("id")} (wcid {wcid}) names a cell outside landblock 0x{landblock:X4}, where ACE's spawn fails (GeneratorProfile.VerifyLandblock); left out");
+                        continue;
+                    }
+
+                    if (spot.Scattered)
+                    {
+                        notes.Add($"TODO(ground-draft-scatter): {named}'s profile row {r.L("id")} (wcid {wcid}) scatters round 0x{at.Cell:X8}; its slots take that generator's place");
+                    }
+
+                    for (var i = 0; i < Math.Max(1, r.L("max_Create")); i++)
+                    {
+                        nestedSlots.Add(new DraftSlot(id, 0, spot.Cell, wcid) { Point = spot.Scattered || (scattered && !spot.Absolute) ? null : spot.Point, Probability = r.F("probability", -1), DelaySeconds = r.IsNull("delay") ? delay : r.F("delay") });
+                    }
+                }
+
+                if (nestedSlots.Skip(before).Any(s => s.Generator == id))
+                {
+                    nestedGenerators.Add(new DraftGenerator(id, made, at.Cell, delay, interval) { Point = at.Point, MaxCreate = caps.TryGetValue(made, out var cap) ? cap : null });
+                }
+            }
+        }
+
         foreach (var g in instances.Values.Where(r => profiles.ContainsKey((uint)r.L("weenie_Class_Id"))).OrderBy(r => r.L("guid")))
         {
             var guid = (uint)g.L("guid");
@@ -557,6 +682,7 @@ public static class GroundDraft
             }
 
             var before = slots.Count;
+            var (nestedBefore, nestedSlotsBefore) = (nestedGenerators.Count, nestedSlots.Count);
             if (children.TryGetValue(guid, out var linked))
             {
                 if (rows.Select(r => r.IsNull("delay") ? -1 : r.F("delay")).Distinct().Count() > 1)
@@ -594,7 +720,7 @@ public static class GroundDraft
 
                 if (profiles.ContainsKey(made))
                 {
-                    notes.Add($"TODO(ground-draft-nested): generator 0x{guid:X8}'s profile row {row.L("id")} makes generator wcid {made}, whose slots exist only at run time; left out");
+                    Nested(guid, wcid, row, cell, OriginOf(g), TurnOf(g), scattered: false, depth: 1, [wcid]);
                     continue;
                 }
 
@@ -612,14 +738,22 @@ public static class GroundDraft
                 }
             }
 
-            if (slots.Count == before)
+            if (slots.Count == before && !nestedSlots.Skip(nestedSlotsBefore).Any(s => s.Generator == guid))
             {
-                notes.Add($"generator 0x{guid:X8} (wcid {wcid}) in 0x{cell:X8} makes no creature (WeenieType {CreatureType}); left out");
+                // A generator that only makes generators stands for none of their slots itself: they are its children's.
+                if (nestedGenerators.Count == nestedBefore)
+                {
+                    notes.Add($"generator 0x{guid:X8} (wcid {wcid}) in 0x{cell:X8} makes no creature (WeenieType {CreatureType}); left out");
+                }
+
                 continue;
             }
 
             generators.Add(new DraftGenerator(guid, wcid, cell, delay, tick) { Point = OriginOf(g), MaxCreate = caps.TryGetValue(wcid, out var cap) ? cap : null });
         }
+
+        generators.AddRange(nestedGenerators);
+        slots.AddRange(nestedSlots);
 
         var creatures = CreatureStats(Rows, slots.Select(s => s.Wcid).Distinct().Order()
             .Select(w => new DraftCreature(w, names.GetValueOrDefault(w, "(no name)"), levels.TryGetValue(w, out var l) ? l : null)), notes);
@@ -681,6 +815,39 @@ public static class GroundDraft
 
     /// <summary>M7 maps: a row's origin columns (origin_X, origin_Y, origin_Z) as a point.</summary>
     private static Vector3 OriginOf(SqlRow row) => new((float)row.F("origin_X"), (float)row.F("origin_Y"), (float)row.F("origin_Z"));
+
+    /// <summary>A row's rotation (its angles_X, Y, Z and W, as ACE builds a Position's).</summary>
+    private static Quaternion TurnOf(SqlRow row) => new((float)row.F("angles_X"), (float)row.F("angles_Y"), (float)row.F("angles_Z"), (float)row.F("angles_W"));
+
+    /// <summary>
+    /// Where ACE puts what a profile row makes (<c>GeneratorProfile.Spawn</c> @95ef426d). A Specific row with a cell of its own puts it there, and one with none at the generator's point plus the row's origin turned by
+    /// the generator's rotation (<c>Spawn_Specific</c>, under the server property <c>use_generator_rotation_offset</c>: ACE's default true, PropertyManager.cs:607, and the bundled shard's own row 1, a read-only SELECT of
+    /// ace_shard.config_properties_boolean on 2026-11-30), in the generator's cell. It takes the row's rotation, turned by the generator's too when the generator is Relative. A Scatter row puts it round the generator
+    /// (<c>Spawn_Scatter</c>): <see cref="DraftSlot.Point"/> is not known, so it is marked scattered. Any other row puts it at the generator (<c>Spawn_Default</c>). Null when the row names a cell of another landblock,
+    /// where <c>VerifyLandblock</c> fails the spawn. <c>Absolute</c> is true for a row with a cell of its own: where it puts its creature does not hang on where the generator stands.
+    /// </summary>
+    /// <param name="row">The profile row.</param>
+    /// <param name="cell">The generator's cell.</param>
+    /// <param name="point">The generator's point, landblock-local.</param>
+    /// <param name="turn">The generator's rotation.</param>
+    /// <param name="relative">Whether the generator's GeneratorType is Relative.</param>
+    /// <param name="landblock">The landblock's high word.</param>
+    internal static (uint Cell, Vector3 Point, bool Scattered, bool Absolute, Quaternion Turn)? SpawnAt(SqlRow row, uint cell, Vector3 point, Quaternion turn, bool relative, ushort landblock)
+    {
+        var where = row.L("where_Create");
+        if ((where & SpecificLocation) != 0)
+        {
+            var own = row.IsNull("obj_Cell_Id") ? 0u : (uint)row.L("obj_Cell_Id");
+            if (own != 0)
+            {
+                return own >> 16 == landblock ? (own, OriginOf(row), false, true, TurnOf(row)) : null;
+            }
+
+            return (cell, point + Vector3.Transform(OriginOf(row), turn), false, false, relative ? TurnOf(row) * turn : TurnOf(row));
+        }
+
+        return (cell, point, (where & ScatterLocation) != 0, false, turn);
+    }
 
     /// <summary>
     /// M6 3 a1: the slot creatures' stats from their weenies' rows: the six attributes (weenie_properties_attribute, init_Level + level_From_C_P), ACE's current maximum health and Magic Defense

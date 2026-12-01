@@ -169,7 +169,7 @@ public sealed partial class VillaClimbTests
     {
         var (w, autopilot, steps) = Climber(houseKnown: true);
         var inner = w.Factory.Script;
-        const string Key = "minor-smoldering-stone";
+        const string Key = "minor-stinging-stone";
         w.Factory.Script = spec => spec.Kind == StationKinds.Quest && spec.Arguments[JourneyPlans.QuestArgument] == Key
             ? new ScriptedRun(
                 spec.Name,
@@ -182,14 +182,14 @@ public sealed partial class VillaClimbTests
                 () => $"key={Key} from=home steps=2/2 done=yes xp=+79007 reward_line=0 timer=saved ok=yes fail=none") { VerdictFails = true } // run 8 18:47:03: the station's line, its verdict false (the peace check)
             : inner?.Invoke(spec);
 
-        w.Run(autopilot, a => a.VillaFetches >= 2 && a.State == AutopilotState.KnownState, 20000);
+        w.Run(autopilot, a => a.VillaFetches >= 3 && a.State == AutopilotState.KnownState, 20000);
         autopilot.RequestStop("test");
         w.Run(autopilot, null, 20000);
 
-        Assert.Equal(["fetch:" + Key, "fetch:minor-sparking-stone"], steps.Where(s => s.StartsWith("fetch:", StringComparison.Ordinal)).Take(2));
+        Assert.Equal(["fetch:" + Key, "fetch:minor-smoldering-stone"], steps.Where(s => s.StartsWith("fetch:", StringComparison.Ordinal)).Take(2));
         Assert.Contains(w.Lines, l => l.StartsWith($"autopilot quest: key={Key}: check after: the station's own done check held (done=yes timer=saved) and only a check inside a step failed (why=verdict;", StringComparison.Ordinal) && l.EndsWith("(m6-villa-real-failures)", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot quest: ladder errand failed: key=" + Key, StringComparison.Ordinal));
-        Assert.Equal(2, autopilot.VillaFetches);
+        Assert.Equal(3, autopilot.VillaFetches);
         Assert.Null(autopilot.HandOver.SetAside); // the cave is not set aside
     }
 }

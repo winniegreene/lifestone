@@ -16,6 +16,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 public sealed class ArmourSetRuleTests(ITestOutputHelper output)
 {
     private const uint MajorCoordination = 2572, MajorQuickness = 2575, MajorEndurance = 2573, MajorFocus = 2574, MinorFocus = 2581, MinorWillpower = 2584, MinorEndurance = 2580, MinorStrength = 2583, MajorStrength = 2576, MajorWillpower = 2577;
+    private const uint MajorLife = 2520, MajorWar = 2534;
     private const uint ArmourType = 0x2;
     private const uint Legs = 0x300, Chest = 0x400, Abdomen = 0x800, Arms = 0x3000, Head = 0x4000, Hands = 0x8000, Feet = 0x10000;
     private const uint RobeMask = 0x17F00; // the Pathwarden Robe's ClothingPriority (the sprint's log: "ClothingPriority 0x17F00")
@@ -32,6 +33,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
         [MinorWillpower] = "Minor Willpower",
         [MinorEndurance] = "Minor Endurance",
         [MinorStrength] = "Minor Strength",
+        [MajorLife] = "Major Life Magic Aptitude",
+        [MajorWar] = "Major War Magic Aptitude",
     };
 
     /// <summary>Her numbers at level 53 (the wear pick's tests): Arcane Lore 209.</summary>
@@ -96,14 +99,16 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
         return new OwnedArmour(new GearCandidate(guid, name, ArmourType, coverage, coverage, 40, Appraised(guid, armour, difficulty, spells)), place, place == ArmourPlace.Koji ? (int)(guid & 0xFF) : 0, place == ArmourPlace.Villa ? 0x70389000u : 0);
     }
 
+    private static OwnedArmour Plain(string name, uint coverage, int armour) => Owned(name, coverage, armour) with { Filler = true };
+
     private static WornPiece Worn(string name, uint coverage, int armour, params uint[] spells)
     {
         var guid = ++_next;
         return new WornPiece(guid, name, ArmourType, coverage, coverage, Appraised(guid, armour, 0, spells));
     }
 
-    /// <summary>One shape of the table: what she wears, what she owns, the answer, the names the chosen set must hold, the worn names it takes off, and the names it must not choose.</summary>
-    public sealed record Shape(string Name, WornPiece[] Worn, OwnedArmour[] Owned, ArmourSetKind Kind, string[] Chosen, string[] Off, string[]? NotChosen = null)
+    /// <summary>One shape of the table: what she wears, what she owns, the answer, the names the chosen set must hold, the worn names it takes off, the names it must not choose, and the most Arcane Lore she can reach.</summary>
+    public sealed record Shape(string Name, WornPiece[] Worn, OwnedArmour[] Owned, ArmourSetKind Kind, string[] Chosen, string[] Off, string[]? NotChosen = null, int? Ceiling = null)
     {
         public override string ToString() => Name;
     }
@@ -162,14 +167,126 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
                 ["Coat", "Leggings", "Helm", "Boots"],
                 ["Pathwarden Robe"]),
 
-            // a full set only with boots her Arcane Lore 209 cannot light (ItemDifficulty 300): the robe stays, the boots named
+            // out of the robe at three great lines (the owner, 2026-11-29): three Major pieces of three lines, plain gloves and boots on the other parts: worn
+            new Shape(
+                "three great lines and plain fillers",
+                [Robe()],
+                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Plain("Plain Gloves", Hands, 100), Plain("Plain Boots", Feet, 100)],
+                ArmourSetKind.Wear,
+                ["Coat", "Leggings", "Helm", "Plain Gloves", "Plain Boots"],
+                ["Pathwarden Robe"]),
+
+            // two great lines and plain pieces for the rest: the robe stays
+            new Shape(
+                "two great lines and plain fillers",
+                [Robe()],
+                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Plain("Plain Helm", Head, 100), Plain("Plain Gloves", Hands, 100), Plain("Plain Boots", Feet, 100)],
+                ArmourSetKind.Incomplete,
+                [],
+                []),
+
+            // three Major pieces of two lines (Major Coordination twice counts once, ACE's top layer): the robe stays
+            new Shape(
+                "three great pieces of two lines and plain fillers",
+                [Robe()],
+                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorCoordination), Owned("Helm", Head, 120, spells: MajorQuickness), Plain("Plain Gloves", Hands, 100), Plain("Plain Boots", Feet, 100)],
+                ArmourSetKind.Incomplete,
+                [],
+                []),
+
+            // no duplicate cantrips: of two leggings, the one whose Major War Magic Aptitude is a line the coat does not light wins over a second Major Life Magic Aptitude with more armour
+            new Shape(
+                "a second copy of a line is worth nothing",
+                [Robe()],
+                [
+                    Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorLife), Owned("Life Leggings", Legs, 300, spells: MajorLife), Owned("War Leggings", Legs, 100, spells: MajorWar),
+                    Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Gloves", Hands, 120, spells: MajorFocus), Owned("Boots", Feet, 120, spells: MajorStrength),
+                ],
+                ArmourSetKind.Wear,
+                ["Coat", "War Leggings", "Helm", "Gloves", "Boots"],
+                ["Pathwarden Robe"],
+                ["Life Leggings"]),
+
+            // the owner, 2026-11-30: three lit great lines over the robe's parts, and boots her Arcane Lore 209 cannot light (ItemDifficulty 300) as a filler: worn
             new Shape(
                 "a set with a dark piece",
                 [Robe(), Worn("Cantrip Gloves", Hands, 60, MajorFocus)],
                 [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, difficulty: 300, spells: MajorWillpower)],
-                ArmourSetKind.Dark,
+                ArmourSetKind.Wear,
+                ["Coat", "Leggings", "Helm", "Boots", "Cantrip Gloves"],
+                ["Pathwarden Robe"]),
+
+            // two lit great lines and a Major helm her reachable lore lights: three lines once the lore is bought, so the spend buys it and nothing is worn yet
+            new Shape(
+                "two lit great lines, a dark Major and plain fillers",
+                [Robe()],
+                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, difficulty: 300, spells: MajorEndurance), Plain("Plain Gloves", Hands, 100), Plain("Plain Boots", Feet, 100)],
+                ArmourSetKind.Lore,
+                ["Coat", "Leggings", "Helm"],
                 [],
-                []),
+                Ceiling: 400),
+
+            // the same with the helm beyond the lore she can reach: it is a placeholder, two lines stay, the robe stays
+            new Shape(
+                "two lit great lines and a Major beyond her reach",
+                [Robe()],
+                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, difficulty: 300, spells: MajorEndurance), Plain("Plain Gloves", Hands, 100), Plain("Plain Boots", Feet, 100)],
+                ArmourSetKind.Incomplete,
+                [],
+                [],
+                Ceiling: 299),
+
+            // three lit great lines, a dark Major as the gloves' filler and a plain pair of boots: worn
+            new Shape(
+                "three lit great lines, a dark Major and a plain piece as fillers",
+                [Robe()],
+                [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Dark Gloves", Hands, 120, difficulty: 300, spells: MajorFocus), Plain("Plain Boots", Feet, 100)],
+                ArmourSetKind.Wear,
+                ["Coat", "Leggings", "Helm", "Dark Gloves", "Plain Boots"],
+                ["Pathwarden Robe"]),
+
+            // a lit and a dark Major pair of boots: the lit one, whatever the armour
+            new Shape(
+                "a lit and a dark Major piece for one part",
+                [Robe()],
+                [
+                    Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Plain("Plain Gloves", Hands, 100),
+                    Owned("Lit Boots", Feet, 60, spells: MajorStrength), Owned("Dark Boots", Feet, 300, difficulty: 300, spells: MajorStrength),
+                ],
+                ArmourSetKind.Wear,
+                ["Lit Boots"],
+                ["Pathwarden Robe"],
+                ["Dark Boots"],
+                Ceiling: 400),
+
+            // a plain pair of boots and a dark Major pair with five times its armour: the dark one's cantrip counts for nothing, and the lit one is preferred
+            new Shape(
+                "a plain and a dark Major piece for one part",
+                [Robe()],
+                [
+                    Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Plain("Plain Gloves", Hands, 100),
+                    Plain("Plain Boots", Feet, 60), Owned("Dark Boots", Feet, 300, difficulty: 300, spells: MajorStrength),
+                ],
+                ArmourSetKind.Wear,
+                ["Plain Boots"],
+                ["Pathwarden Robe"],
+                ["Dark Boots"],
+                Ceiling: 400),
+
+            // the sprint's shape (step3-levelup.log, 2026-11-29T23:59:47Z: "armour set: fetch (6 dark, lore wanted 323)", 8 pieces): six pieces dark at ItemDifficulty 323 within the 329 she could reach, one lit piece of two
+            // great lines and a plain filler: two lit lines, the robe stays
+            new Shape(
+                "the sprint's set of six dark pieces and two lit great lines",
+                [Robe(), Worn("Gloves", Hands, 40)],
+                [
+                    Owned("Platemail Leggings", Legs, 200, spells: [MajorWar, MajorFocus]), Owned("Chainmail Breastplate", Chest, 200, difficulty: 323, spells: MajorLife), Owned("Leather Shorts", Abdomen, 80, ArmourPlace.Koji, 323, MajorEndurance),
+                    Owned("Studded Leather Pauldrons", 0x1000, 120, difficulty: 323, spells: MajorStrength), Plain("Studded Leather Bracers", 0x2000, 120), Owned("Turban", Head, 40, difficulty: 323, spells: MajorQuickness),
+                    Owned("Nariyid Gauntlets", Hands, 150, difficulty: 323, spells: MajorCoordination), Owned("Shoes", Feet, 40, ArmourPlace.Koji, 323, MajorWillpower),
+                ],
+                ArmourSetKind.Lore,
+                ["Platemail Leggings", "Chainmail Breastplate"],
+                [],
+                Ceiling: 329),
         ];
     }
 
@@ -177,7 +294,7 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
     [MemberData(nameof(Shapes))]
     public void The_search_picks_the_best_legal_set_for_each_shape(Shape shape)
     {
-        var plan = ArmourSetRule.Plan(shape.Owned, shape.Worn, Context(), Terms());
+        var plan = ArmourSetRule.Plan(shape.Owned, shape.Worn, Context(), Terms(), shape.Ceiling);
         output.WriteLine(plan.ToString());
         Assert.True(plan.Kind == shape.Kind, plan.ToString());
         var names = plan.Pieces.Select(p => p.Piece.Name).ToList();
@@ -202,9 +319,19 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
         var missing = ArmourSetRule.Plan(shapes["a suit missing one part"].Owned, shapes["a suit missing one part"].Worn, Context(), Terms());
         Assert.Contains("uncovered", missing.Why, StringComparison.Ordinal);
         Assert.Contains(GearFloor.PartNames(Feet), missing.Why, StringComparison.Ordinal);
+        var two = ArmourSetRule.Plan(shapes["two great lines and plain fillers"].Owned, shapes["two great lines and plain fillers"].Worn, Context(), Terms());
+        Assert.Contains("no full set for every outer part", two.Why, StringComparison.Ordinal);
+        Assert.DoesNotContain("Plain", two.Why, StringComparison.Ordinal); // with two lines the fillers never join the search
         var dark = ArmourSetRule.Plan(shapes["a set with a dark piece"].Owned, shapes["a set with a dark piece"].Worn, Context(), Terms());
-        Assert.Contains("'Boots'", dark.Why, StringComparison.Ordinal);
-        Assert.Contains("Arcane Lore", dark.Why, StringComparison.Ordinal);
+        Assert.Contains("1 dark piece(s) worn as fillers, their cantrips counted for nothing: 'Boots'", dark.Why, StringComparison.Ordinal);
+        var twoLit = shapes["two lit great lines, a dark Major and plain fillers"];
+        var held = ArmourSetRule.Plan(twoLit.Owned, twoLit.Worn, Context(), Terms(), twoLit.Ceiling);
+        Assert.Equal("lore (1 dark, lore wanted 300)", held.Token); // the helm lights within her reach: the third line, once the lore is bought
+        var beyond = shapes["two lit great lines and a Major beyond her reach"];
+        Assert.DoesNotContain("Plain", ArmourSetRule.Plan(beyond.Owned, beyond.Worn, Context(), Terms(), beyond.Ceiling).Why, StringComparison.Ordinal); // two lit lines: the fillers never join the search
+        var sprint = shapes["the sprint's set of six dark pieces and two lit great lines"];
+        var robeStays = ArmourSetRule.Plan(sprint.Owned, sprint.Worn, Context(), Terms(), sprint.Ceiling);
+        Assert.Contains("it beats what she wears once Arcane Lore 323 lights its", robeStays.Why, StringComparison.Ordinal); // a lore want: the spend weighs its price
     }
 
     [Fact]
@@ -266,29 +393,53 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
          [Owned("Coat", Chest | Abdomen | Arms, 120, spells: MajorCoordination), Owned("Leggings", Legs, 120, spells: MajorQuickness), Owned("Helm", Head, 120, spells: MajorEndurance), Owned("Boots", Feet, 120, difficulty: difficulty, spells: MajorWillpower)]);
 
     [Theory]
-    [InlineData(400, ArmourSetKind.Wear, "wear (1 dark, lore wanted 300)")] // in reach: worn dark, judged as if lit
-    [InlineData(300, ArmourSetKind.Wear, "wear (1 dark, lore wanted 300)")] // the ceiling itself is in reach
-    [InlineData(299, ArmourSetKind.Dark, "dark")] // one point past what she can reach: never possible
-    public void A_set_with_a_dark_piece_is_worn_when_her_reachable_lore_lights_it_and_held_when_it_cannot(int ceiling, ArmourSetKind kind, string token)
+    [InlineData(400, "wear (1 dark, lore wanted 300)")] // in reach: worn dark as a filler, and a lore want
+    [InlineData(300, "wear (1 dark, lore wanted 300)")] // the ceiling itself is in reach
+    [InlineData(299, "wear")] // one point past what she can reach: a filler only, no lore wanted
+    public void Under_the_robe_a_dark_piece_beside_three_lit_lines_is_a_filler_and_a_lore_want_only_in_reach(int ceiling, string token)
     {
         var (worn, owned) = DarkBootsSuit(300);
         var plan = ArmourSetRule.Plan(owned, worn, Context(), Terms(), ceiling);
         output.WriteLine(plan.ToString());
-        Assert.True(plan.Kind == kind, plan.ToString());
+        Assert.True(plan.Kind == ArmourSetKind.Wear, plan.ToString());
         Assert.Equal(token, plan.Token);
-        if (plan.Wanted)
-        {
-            Assert.Equal(["Boots"], plan.Dark.Select(p => p.Piece.Name));
-            Assert.Equal(300, plan.LoreWanted);
-            Assert.Contains("judged as if lit", plan.Why, StringComparison.Ordinal);
-        }
-        else
-        {
-            Assert.Contains("the most Arcane Lore she can reach is 299", plan.Why, StringComparison.Ordinal);
-        }
+        Assert.Contains("worn as fillers, their cantrips counted for nothing: 'Boots'", plan.Why, StringComparison.Ordinal);
+        Assert.Equal(ceiling >= 300 ? ["Boots"] : [], plan.Dark.Select(p => p.Piece.Name));
+        Assert.Equal(ceiling >= 300 ? 300 : 0, plan.LoreWanted);
 
-        // her reachable lore not read: no dark piece counts as possible
-        Assert.Equal(ArmourSetKind.Dark, ArmourSetRule.Plan(owned, worn, Context(), Terms(), loreCeiling: null).Kind);
+        // her reachable lore not read: the boots are a filler still, with no lore wanted
+        Assert.Equal("wear", ArmourSetRule.Plan(owned, worn, Context(), Terms(), loreCeiling: null).Token);
+    }
+
+    [Fact]
+    public void Under_the_robe_pieces_her_reachable_lore_lights_count_and_the_set_wanting_the_least_lore_is_a_lore_want_worn_nothing_yet()
+    {
+        // Live 2026-11-30T03:28:53Z, level 74: her Arcane Lore 232 lit almost none of her great pieces (ItemDifficulty 249 to 336), the set rule counted every dark piece under the robe as a filler, and no lore was ever bought.
+        WornPiece[] worn = [Worn("Pathwarden Robe", RobeMask, 50), Worn("Cantrip Gloves", Hands, 60, MajorFocus)];
+        OwnedArmour[] owned =
+        [
+            Owned("Coat", Chest | Abdomen | Arms, 120, difficulty: 260, spells: MajorCoordination),
+            Owned("Leggings", Legs, 120, spells: MajorQuickness),
+            Owned("Helm", Head, 120, difficulty: 255, spells: MajorEndurance),
+            Owned("Crown", Head, 120, difficulty: 330, spells: MajorWillpower), // a fourth line, at a lore far dearer
+            Owned("Boots", Feet, 120),
+        ];
+
+        var plan = ArmourSetRule.Plan(owned, worn, Context(), Terms(), loreCeiling: 400);
+        output.WriteLine(plan.ToString());
+        Assert.Equal("lore (2 dark, lore wanted 260)", plan.Token); // three lines once the coat and helm light; the crown's set wants 330
+        Assert.Equal(["Coat", "Helm"], plan.Dark.Select(p => p.Piece.Name).Order());
+        Assert.False(plan.Wanted); // nothing is worn or fetched while the lore waits
+        Assert.True(plan.Holds(owned[0].Piece.Guid)); // but its pieces are kept
+        Assert.Contains("1 great cantrip line(s) lit now, 3 then", plan.Why, StringComparison.Ordinal);
+        var want = LoreSpend.SetWant(plan);
+        Assert.NotNull(want);
+        Assert.Equal(260, want!.Difficulty);
+        Assert.True(want.Ruled); // the robe's rule: bought when in reach, whatever the same experience would bring her magic skills
+        Assert.False(LoreSpend.SetWant(ArmourSetRule.Plan(DarkBootsSuit(300).Owned, DarkBootsSuit(300).Worn, Context(), Terms(), 400))!.Ruled); // a set worn already weighs its lore as before
+
+        // with the lore out of her reach the dark pieces are placeholders again: no set lights three lines
+        Assert.Equal(ArmourSetKind.Incomplete, ArmourSetRule.Plan(owned, worn, Context(), Terms(), loreCeiling: 240).Kind);
     }
 
     [Fact]
@@ -299,7 +450,8 @@ public sealed class ArmourSetRuleTests(ITestOutputHelper output)
         var want = LoreSpend.SetWant(plan);
         Assert.NotNull(want);
         Assert.Equal(300, want!.Difficulty);
-        Assert.Equal(plan.Gain, want.Gain);
+        Assert.Equal(plan.LoreGain, want.Gain); // what lighting the boots adds, not the set's gain over the robe
+        Assert.True(plan.LoreGain > 0, plan.ToString());
         Assert.Contains("the armour set's Boots (5 pieces, 1 dark)", want.Name, StringComparison.Ordinal);
         Assert.Null(LoreSpend.SetWant(ArmourSetRule.Plan(DarkBootsSuit(150).Owned, worn, Context(), Terms(), 400))); // every piece lit: no want
         Assert.Null(LoreSpend.SetWant(ArmourSetRule.Plan(owned, worn, Context(), Terms(), 299))); // never possible: no want

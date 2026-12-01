@@ -104,6 +104,15 @@ public sealed record AttackTiming(uint Wcid, string Name, double Seconds, double
     /// <summary>Its physical hits a second (each strike counted a hit: her evades are not read, the safe side).</summary>
     public double HitsPerSecond => Seconds > 0 ? PhysicalShare * StrikesPerPhysical / Seconds : 0;
 
+    /// <summary>
+    /// The variance of the seconds between two of its attacks over the square of their mean. ACE's loop is a cadence: an attack's animation, a delay drawn evenly from 0 to PowerupTime, then the next monster tick
+    /// (<c>Monster_Melee.MeleeAttack</c>, Monster_Melee.cs:151-156; <c>Monster_Tick</c>, Monster_Tick.cs:10-34 @95ef426d). 1 when the timing is not derived: attacks that come as they will, the wider spread.
+    /// </summary>
+    public double PeriodSpread { get; init; } = 1;
+
+    /// <summary>The third central moment of the seconds between two of its attacks over the cube of their mean; 2 when the timing is not derived, as for attacks that come as they will.</summary>
+    public double PeriodSkew { get; init; } = 2;
+
     /// <summary>The mean seconds between two of its physical hits (infinity when it lands none).</summary>
     public double SecondsPerHit => HitsPerSecond > 0 ? 1.0 / HitsPerSecond : double.PositiveInfinity;
 
@@ -161,7 +170,7 @@ public sealed record AttackTiming(uint Wcid, string Name, double Seconds, double
 /// <item><b>Melee</b> (<c>Monster_Melee.GetCombatManeuver</c>): an attack height at random, any of the three when the stance's maneuvers name three, else medium or low; a creature with no weapon punches high and medium and kicks low (a
 /// missing punch or kick swaps for the other; a weapon's AttackType at ACE's power 0.5, <c>WorldObject_Weapon.GetAttackType</c>); a maneuver at random among the table's for it, reduced to its single strike or first attack when its motion
 /// table lacks it. Its length (<c>DoSwingMotion</c>, <c>MotionTable.GetAnimationLength</c>: the link from the stance's default to the motion, frames over the framerate) is played at <c>GetAnimSpeed</c>
-/// (<c>1 / (1 - Quickness / 300 + 40 / 150)</c> within 0.5 to 2: a monster's weapon speed is always ACE's default 40, <c>GetWeaponSpeed(wielder as Player)</c>); each of its attack hooks is a strike (<c>GetAttackFrames</c>; one when it has
+/// (<c>1 / (1 - Quickness / 300 + 40 / 150)</c> within 0.5 to 2: a monster's weapon speed is ACE's default 40 with what an aura on it adds, <c>GetWeaponSpeed(wielder as Player)</c>); each of its attack hooks is a strike (<c>GetAttackFrames</c>; one when it has
 /// none). The next attack is ready after the animation and a delay uniform in 0 to PowerupTime (1 s when none: <c>NextAttackTime = PrevAttackTime + animLength + meleeDelay</c>).</item>
 /// <item><b>Missile</b> (<c>Monster_Missile.LaunchMissile</c>): the aim's link (AimLevel: she stands level with it), the reload at its animation speed and the link back to Ready, then <c>MissileDelay</c>'s 1 s; one projectile a launch.</item>
 /// <item><b>Magic</b> (<c>Monster_Magic.MagicAttack</c>): the CastSpell motion at <c>PreCastSpeed</c> 2, the spell, the link back to Ready at 1 (1.66 for a creature with a missile weapon); the next physical attack after both and a delay
@@ -240,9 +249,10 @@ public static class AttackTimings
 
     /// <summary>ACE's <c>GetAnimSpeed</c> for a monster of <paramref name="quickness"/>: <c>1 / (1 - Q / 300 + 40 / 150)</c>, within 0.5 to 2.</summary>
     /// <param name="quickness">Its current Quickness.</param>
-    public static double AnimSpeed(double quickness)
+    /// <param name="weaponSpeed">Its weapon speed: ACE's default, less what an aura on it takes (<c>GetWeaponSpeed</c>, WorldObject_Weapon.cs:270-280 @95ef426d), never under 0.</param>
+    public static double AnimSpeed(double quickness, double weaponSpeed = MonsterWeaponSpeed)
     {
-        var divisor = 1.0 - (quickness / 300.0) + (MonsterWeaponSpeed / 150.0);
+        var divisor = 1.0 - (quickness / 300.0) + (Math.Max(0, weaponSpeed) / 150.0);
         return divisor <= 0 ? MaxAnimSpeed : Math.Clamp(1.0 / divisor, MinAnimSpeed, MaxAnimSpeed);
     }
 
@@ -275,6 +285,33 @@ public static class AttackTimings
         var n = Math.Floor(x / h);
         var r = x - (n * h);
         return (h * n * (n + 1) / 2) + ((n + 1) * r);
+    }
+
+    /// <summary>
+    /// Adds to <paramref name="m1"/>, <paramref name="m2"/> and <paramref name="m3"/> the first three raw moments, at the weight <paramref name="weight"/>, of a ready time <c>a + U(0, p)</c> rounded up to the
+    /// monster tick: the value <c>k x tick</c> at the share of the delay that falls in <c>((k - 1) x tick, k x tick]</c>. <see cref="TickMean"/> is the first of them.
+    /// </summary>
+    public static void TickMoments(double weight, double a, double p, ref double m1, ref double m2, ref double m3, double tick = MonsterTickSeconds)
+    {
+        a = Math.Max(0, a);
+        if (!(weight > 0))
+        {
+            return;
+        }
+
+        if (tick <= 0 || p <= 0)
+        {
+            var x = tick <= 0 ? a + (Math.Max(0, p) / 2) : tick * Math.Ceiling((a / tick) - 1e-9);
+            (m1, m2, m3) = (m1 + (weight * x), m2 + (weight * x * x), m3 + (weight * x * x * x));
+            return;
+        }
+
+        for (var k = Math.Max(1, Math.Ceiling((a / tick) - 1e-9)); (k - 1) * tick < a + p; k++)
+        {
+            var share = Math.Max(0, Math.Min(a + p, k * tick) - Math.Max(a, (k - 1) * tick)) / p;
+            var x = k * tick;
+            (m1, m2, m3) = (m1 + (weight * share * x), m2 + (weight * share * x * x), m3 + (weight * share * x * x * x));
+        }
     }
 
     /// <summary>The DatAnimationSource reads <see cref="Derive"/> needs.</summary>
@@ -313,7 +350,8 @@ public static class AttackTimings
         }
 
         var todos = new List<string>();
-        var speed = AnimSpeed(f.Quickness);
+        // an aura an item cast on it changes the weapon speed ACE reads of the wielder (EnchantmentManager.GetWeaponSpeedMod: PropertyInt WeaponAuraSpeed)
+        var speed = AnimSpeed(f.Quickness, MonsterWeaponSpeed + CreatureArms.WornAdd(f.WornSpells, SpellFact.Int, CreatureArms.AuraSpeedInt));
         var powerup = f.PowerupTime ?? DefaultPowerupSeconds;
         var magicDelay = f.MagicDelay ?? DefaultMagicDelaySeconds;
         var ranged = f.Launcher || f.Thrown;
@@ -385,6 +423,27 @@ public static class AttackTimings
 
         seconds += MonsterTickSeconds * failed / attack; // each pick that found no maneuver costs a tick
 
+        // the spread of those seconds: the same pairs' second and third moments (the picks that found no maneuver add their mean alone)
+        var (p1, p2, p3) = (0.0, 0.0, 0.0);
+        foreach (var a in physicalOptions)
+        {
+            TickMoments((1 - pm) * a.P * (1 - pm), a.Seconds, ranged ? 0 : powerup, ref p1, ref p2, ref p3);
+            TickMoments((1 - pm) * a.P * pm, Math.Max(magicDelay, ranged ? physicalEnd : a.Seconds), 0, ref p1, ref p2, ref p3);
+        }
+
+        if (pm > 0)
+        {
+            TickMoments(pm * (1 - pm), pre + post, powerup, ref p1, ref p2, ref p3);
+            TickMoments(pm * pm, pre + Math.Max(magicDelay, post), 0, ref p1, ref p2, ref p3);
+        }
+
+        var (periodSpread, periodSkew) = (1.0, 2.0);
+        if (p1 > 0 && seconds > 0)
+        {
+            var (variance, third) = (Math.Max(0, p2 - (p1 * p1)), p3 - (3 * p1 * p2) + (2 * p1 * p1 * p1));
+            (periodSpread, periodSkew) = (variance / (seconds * seconds), third / (seconds * seconds * seconds));
+        }
+
         var strikes = physicalOptions.Sum(o => o.P * o.Strikes);
         var meleeRaw = ranged ? 0 : physicalOptions.Sum(o => o.P * o.RawSeconds);
         var spells = spellChances.Select(x => Priced(x.Spell, x.P / attack, todos)).Select(sp => sp with { CasterSkill = CasterSkill(wcid, f, sp.Id, dats) }).ToImmutableArray();
@@ -394,7 +453,18 @@ public static class AttackTimings
         }
 
         var attackSkillId = Bestiary.AttackSkillId(wcid, f.AttackWeapon, ranged);
-        var attackSkill = dats.Skill is { } skillOf ? Bestiary.SkillOf(wcid, attackSkillId, f.Attributes, skillOf(attackSkillId)) : null;
+        var attackSkill = dats.Skill is { } skillOf ? Bestiary.SkillOf(wcid, attackSkillId, f.Attributes, skillOf(attackSkillId)) ?? RetiredSkill(wcid, attackSkillId, f.Attributes) : null;
+        if (attackSkill is { } stated && (f.WornSpells.Count > 0 || (f.MeleeWeapon && CreatureArms.WeaponOf(f.AttackWeapon) is { Offence: not 1.0 })))
+        {
+            // what its items' spells add to the skill, and a melee weapon's attack modifier with the aura on its wielder where the weapon takes one (Creature.GetEffectiveAttackSkill, Creature_Combat.cs:464-475
+            // @95ef426d; GetWeaponOffenseModifier, WorldObject_Weapon.cs:184-230: none for a ranged weapon). A weapon the arms table does not hold is read at ACE's 1
+            var raised = Math.Max(0, stated + CreatureArms.WornAdd(f.WornSpells, SpellFact.Skill, attackSkillId));
+            var weapon = f.MeleeWeapon ? CreatureArms.WeaponOf(f.AttackWeapon) : null;
+            var aura = weapon?.Enchantable != false ? CreatureArms.WornAdd(f.WornSpells, SpellFact.Float, CreatureArms.OffenceFloat) + CreatureArms.WornAdd(f.WornSpells, SpellFact.Float, CreatureArms.AuraOffenceFloat) : 0;
+            var offence = f.MeleeWeapon ? (weapon?.Offence ?? 1.0) + aura : 1.0;
+            attackSkill = (uint)Math.Round(raised * offence);
+        }
+
         var spellWhy = f.Spells.Count == 0
             ? "no spells"
             : string.Create(c, $"casts {pm:0.###} of its attacks ({string.Join(", ", spells.Select(s => string.Create(c, $"{s.Name} {s.Share:0.###}{(s.MeanDamage > 0 ? string.Create(c, $" at {s.MeanDamage:0.#}") : string.Empty)}")))}): CastSpell {pre:0.###} s at speed {PreCastSpeed:0}, back to Ready {post:0.###} s, AiUseMagicDelay {magicDelay:0.##} s{(f.MagicDelay is null ? " (ACE's default)" : string.Empty)}");
@@ -404,6 +474,8 @@ public static class AttackTimings
             Todo = todo,
             MeleeAnimSeconds = meleeRaw,
             PowerupSeconds = powerup,
+            PeriodSpread = periodSpread,
+            PeriodSkew = periodSkew,
             AttackSkill = attackSkill,
             Ranged = ranged,
         };
@@ -685,7 +757,7 @@ public static class AttackTimings
 
     /// <summary>
     /// M6 14 the derived incoming: the creature's skill in the school of spell <paramref name="spell"/> (ACE's <c>Creature_Skills.GetCreatureSkill(MagicSchool)</c>: Creature Enchantment 31, Item 32, Life 33, War 34), or null when the
-    /// dats' SkillTable or SpellTable is not at hand.
+    /// dats' SkillTable or SpellTable is not at hand. Void Magic is 43: a Sickly Maggot's Corruption VII lands on 30 % of its casts on her Magic Defense 252 (fight-sim matchup 46436, 2026-11-30), not on all of them.
     /// </summary>
     private static uint? CasterSkill(uint wcid, CreatureTimingFacts f, uint spell, Dats dats)
     {
@@ -700,9 +772,46 @@ public static class AttackTimings
             DatReaderWriter.Enums.MagicSchool.ItemEnchantment => CreatureSkills.ItemEnchantment,
             DatReaderWriter.Enums.MagicSchool.LifeMagic => CreatureSkills.LifeMagic,
             DatReaderWriter.Enums.MagicSchool.WarMagic => CreatureSkills.WarMagic,
+            DatReaderWriter.Enums.MagicSchool.VoidMagic => VoidMagicSkill,
             _ => null,
         };
-        return id is { } skill ? Bestiary.SkillOf(wcid, skill, f.Attributes, skillOf(skill)) : null;
+        return id is { } skill && Bestiary.SkillOf(wcid, skill, f.Attributes, skillOf(skill)) is { } current
+            ? (uint)Math.Max(0, Math.Round(current + CreatureArms.WornAdd(f.WornSpells, SpellFact.Skill, skill)))
+            : null;
+    }
+
+    /// <summary>ACE's Skill.VoidMagic (ACE.Entity/Enum/Skill.cs @95ef426d), the skill a void spell is resisted against (<c>Creature_Skills.GetCreatureSkill(MagicSchool)</c>, Creature_Skills.cs:60-61).</summary>
+    private const uint VoidMagicSkill = 43;
+
+    /// <summary>
+    /// The value of a weapon skill the dats' SkillTable no longer holds and a creature still states (Sword, Unarmed Combat and the other eight). ACE adds the ten to its own copy of the table with a formula
+    /// each (<c>SkillTable.AddRetiredSkills</c>, ACE.DatLoader/FileTypes/SkillTable.cs:25-37 @95ef426d): Strength plus Coordination over 3 for Axe, Mace, Spear, Staff, Sword and Unarmed Combat; Quickness
+    /// plus Coordination over 3 for Dagger; Coordination over 2 for Bow, Crossbow and Thrown Weapon. The formula's share counts when the skill is trained or specialized (an added skill states no minimum
+    /// level, so an untrained one is not usable: <c>CreatureSkill.IsUsable</c>). Null for a skill that is none of the ten.
+    /// </summary>
+    private static uint? RetiredSkill(uint wcid, uint skill, CreatureAttributes attributes)
+    {
+        double? share = skill switch
+        {
+            1 or 5 or 9 or 10 or 11 or 13 => (attributes.Strength + attributes.Coordination) / 3.0,
+            4 => (attributes.Quickness + attributes.Coordination) / 3.0,
+            2 or 3 or 12 => attributes.Coordination / 2.0,
+            _ => null,
+        };
+        if (share is not { } formula)
+        {
+            return null;
+        }
+
+        foreach (var row in Bestiary.Find(wcid)?.Offence.Skills ?? [])
+        {
+            if (row.Skill == skill)
+            {
+                return (uint)(Math.Max(0, row.Init) + Math.Max(0, row.Ranks) + (row.Sac >= 2 ? (int)Math.Round(formula) : 0));
+            }
+        }
+
+        return 0; // no row: ACE adds the skill untrained and empty (Creature_Skills.cs:27-35)
     }
 
     /// <summary>A spell's damage on her, unresisted (see the class).</summary>
@@ -787,6 +896,23 @@ public sealed class CreatureAttackTimes
 
     /// <summary>True when the dats are at hand (the timings are derived).</summary>
     public bool HasDats => _dats is not null;
+
+    private readonly ConcurrentDictionary<uint, ImmutableArray<(ArmedAttack Attack, AttackTiming Timing)>> _armed = new();
+
+    /// <summary>
+    /// The attacks of <paramref name="kind"/> with each outcome of its arms (<see cref="CreatureArms"/>), each timed with those arms in its hands; cached by weenie. Empty for a kind that never holds anything,
+    /// and with no dats at hand or a timing given whole (<see cref="Fixed"/>): the caller then reads the one timing of <see cref="Of"/>.
+    /// </summary>
+    public ImmutableArray<(ArmedAttack Attack, AttackTiming Timing)> ArmedOf(CreatureCapabilities kind)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        if (_dats is not { } dats)
+        {
+            return [];
+        }
+
+        return _armed.GetOrAdd(kind.Wcid, _ => [.. CreatureArms.AttacksOf(kind).Select(a => (a, AttackTimings.Derive(kind.Wcid, kind.Identity.Name, a.Facts, dats)))]);
+    }
 
     /// <summary>The timing of weenie <paramref name="wcid"/>, cached by weenie for a creature of the table (one named <paramref name="name"/> that the table does not hold is the named fallback, never cached under another's name).</summary>
     /// <param name="wcid">The weenie class.</param>

@@ -74,7 +74,7 @@ public sealed class SaleVerdictTests
             ScrollKeep = o => Scrolls.GetValueOrDefault(o.Guid),
             Memory = Memory,
             Packs = Packs,
-            LeatherKeeps = Leather.Contains,
+            LeatherKeeps = (_, wcid) => Leather.Contains(wcid),
             DrinkSurplus = Surplus.Contains,
             ArmourSetSaves = g => ArmourSaved.GetValueOrDefault(g),
             OrderKept = w => Keeps.GetValueOrDefault(w),

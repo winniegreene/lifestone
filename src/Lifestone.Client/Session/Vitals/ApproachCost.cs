@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Vitals;
@@ -31,6 +32,9 @@ public sealed record CrossingInput(uint War, uint ManaConversion, uint ManaStart
 {
     /// <summary>The held caster's damage on her bolts (its ElementalDamageMod and Spirit Drinker's add on the rung's element, as the caster pick scores it; 1: none or off element).</summary>
     public double CasterDamage { get; init; } = 1.0;
+
+    /// <summary>ACE's damage rating factor with the caster she holds (<see cref="CasterWar.DamageRating"/>: the mastery bonus of a caster she has mastered; 1: none in her hands, or one tough to master).</summary>
+    public double DamageRating { get; init; } = 1.0;
 
     /// <summary>
     /// Each hostile's run speed (<see cref="CreaturePace.Of"/>: its facts and the dats), or null for one not known; null (the default): no pace is read, so every creature met is a fight.
@@ -499,31 +503,29 @@ public static class ApproachCost
     private static CrossingKind Kill(string name, uint wcid, int health, int magicDefence, double resist, double count, CrossingInput input)
     {
         var bolt = input.Bolt;
-        var (land, mean, casts) = BoltKill(bolt.Name, bolt.Row, bolt.Power, bolt.BaseMana, input.War, health, magicDefence, resist * input.CasterDamage);
+        var (land, mean, casts) = BoltKill(bolt.Row, bolt.Power, input.War, health, magicDefence, resist * input.CasterDamage * input.DamageRating);
         var cost = ManaConversionModel.ExpectedCost(bolt.BaseMana, bolt.Power, input.ManaConversion);
         return new CrossingKind(name, wcid, land, mean, casts, casts * cost, casts * bolt.Seconds, count);
     }
 
     /// <summary>
-    /// One kind's kill by one bolt: the chance a cast lands (the cast's own chance times ACE's resist roll of her War Magic against the kind's Magic Defense), the mean landed damage, and the casts a kill
-    /// (<see cref="VitalsPolicy.BoltsToKill"/>). The crossing's cost and a hunt's stock (<see cref="Mage.HuntBurnModel"/>) both read it.
+    /// One kind's kill by one bolt, by the rating's own pieces (docs/rating.md "Her bolt on it"): the chance a cast lands (the cast's own chance times ACE's resist roll of her War Magic against the kind's Magic Defense,
+    /// <see cref="ResistRoll.LandChance"/>), the mean hit that lands (<see cref="KindRating.Hit"/>), and the casts a kill (<see cref="KindRating.HitsToKill"/> over the chance a cast lands). The crossing's cost and a hunt's
+    /// stock (<see cref="Mage.HuntBurnModel"/>) both read it. What the kind regenerates between her casts is not counted here, as <see cref="KindRating.Line"/> counts it.
     /// </summary>
-    /// <param name="name">The bolt's name.</param>
-    /// <param name="row">Its projectile row.</param>
+    /// <param name="row">The bolt's projectile row.</param>
     /// <param name="power">Its power.</param>
-    /// <param name="baseMana">Its base mana.</param>
     /// <param name="war">Her current War Magic.</param>
     /// <param name="health">The kind's maximum health.</param>
     /// <param name="magicDefence">The kind's Magic Defense.</param>
-    /// <param name="scale">The kind's resistance to the bolt's element times the held caster's factor on it.</param>
-    internal static (double Land, double Mean, double Casts) BoltKill(string name, WarSpellRow row, uint power, uint baseMana, uint war, int health, int magicDefence, double scale)
+    /// <param name="factor">What multiplies the hit: the kind's resistance to the bolt's element, the held caster's factor on it and her damage rating.</param>
+    internal static (double Land, double Mean, double Casts) BoltKill(WarSpellRow row, uint power, uint war, int health, int magicDefence, double factor)
     {
-        var option = new WarOption(name, name, row, power, baseMana, false, 0, 0);
-        var picker = new WarSpellPicker(new WarPickSettings { ResistMod = scale });
-        var mean = picker.MeanHit(option, war);
-        var land = GearCasts.Chance(war, power) * ManaConversionModel.SkillChance(war, (uint)Math.Max(0, magicDefence));
-        var facts = new VitalsPolicyFacts { BoltMeanDamage = mean, BoltSpread = row.Variance * picker.Settings.DamageRating * scale, BoltLandChance = land };
-        return (land, mean, VitalsPolicy.BoltsToKill(in facts, health));
+        var line = BoltElement.LineOf(row, power);
+        var (mean, variance) = KindRating.Hit(in line, war, VitalsPolicy.CritChance, factor);
+        var land = GearCasts.Chance(war, power) * ResistRoll.LandChance(war, (uint)Math.Max(0, magicDefence));
+        var hits = KindRating.HitsToKill(health, mean, variance, KindRating.OneHitUnder(in line, war, VitalsPolicy.CritChance, factor, health));
+        return (land, mean, land > 0 ? hits / land : double.PositiveInfinity);
     }
 
     /// <summary>

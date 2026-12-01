@@ -1,7 +1,9 @@
 using System.Globalization;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
@@ -13,12 +15,12 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="SpellId">The spell.</param>
 /// <param name="SpellName">Its name in the SpellTable.</param>
 /// <param name="Resist">The target's resistance to the element (<see cref="CreatureResists.Of"/>).</param>
-/// <param name="Expected">The mean plain hit on the target: ACE's mean roll plus the skill bonus, times the resistance and the caster's factor (<see cref="BoltElement.MeanHit"/>).</param>
-/// <param name="Caster">The factor of the caster in her hands on the element (<see cref="WarFactor"/>; 1 with a plain caster).</param>
+/// <param name="Expected">The mean hit on the target, the critical in it: the rating's mean (<see cref="BoltElement.MeanHit"/>) on the resistance and the caster's factor.</param>
+/// <param name="Caster">ACE's whole factor of the caster in her hands on the element (<see cref="CasterWar.Whole"/>: its elemental, its cleaving and the mastery bonus; 1 with none read).</param>
 public sealed record BoltPick(string Element, string LineName, int Index, uint SpellId, string SpellName, double Resist, double Expected, double Caster = 1.0)
 {
     /// <summary>The pick for a log line.</summary>
-    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{SpellName} ({SpellId}, {Element} x{Resist:0.###}{(Caster != 1.0 ? string.Create(CultureInfo.InvariantCulture, $", caster x{Caster:0.###}") : string.Empty)}: {Expected:0.#} a plain hit)");
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{SpellName} ({SpellId}, {Element} x{Resist:0.###}{(Caster != 1.0 ? string.Create(CultureInfo.InvariantCulture, $", caster x{Caster:0.###}") : string.Empty)}: {Expected:0.#} a hit)");
 }
 
 /// <summary>
@@ -30,22 +32,28 @@ public sealed record BoltPick(string Element, string LineName, int Index, uint S
 /// <para>Checked against <c>tools/fight-sim.ps1 matchup</c> (ACE's own code on Qwinnie at level 78, 2026-11-16): the order of the lines by mean plain hit is the simulator's on the Nubilous Golem (Lightning Bolt VI 143.7, Frost Bolt VI 122.5,
 /// Acid Stream VI 115.3), the Cursed Wisp (Whirling Blade VI 143.8 over Force Bolt VI 141.2; frost 0), the Magma Golem, the Ember and the Gout (Frost Bolt VI first on all three; fire 0 on all three).</para>
 /// <para>The caster in her hands (M6 16 Q4, closes <c>TODO(m6-bolt-element-caster-mod)</c>): each line's hit is times the caster's factor on its element (<see cref="WarFactor"/>: its elemental bonus, a quest weapon's resistance
-/// cleaving, the mastery bonus), given by the caller (<see cref="CastElement.BestOn"/> reads the caster she holds, <see cref="CasterWar.Held"/>); none given is x1 on every line, as a plain caster. Checked with
+/// cleaving, the mastery bonus: <see cref="CasterWar.Whole"/>), given by the caller (<see cref="CastElement.BestOn"/> reads the caster she holds, <see cref="CasterWar.Held"/>); none given is x1 on every line, as with no caster in her hands. Checked with
 /// <c>tools/fight-sim.ps1 matchup --wield</c> (2026-11-18, level 82, War Magic 394): the Atlan wand makes her Flame Bolt VI x2.25 of the same bolt through a plain Orb, so the Stinging Chittick (fire 0.65, acid and pierce 1)
 /// takes the fire line hardest with the wand in hand and the acid line with the Orb; the Reaper (fire 0.38, cold and slash 1) takes the frost line hardest with either.</para>
 /// <para>Not read: the target's own vulnerabilities and protections (enchantments on it), and a cleaving under a larger vulnerability (<c>TODO(m6-caster-cleave-under-vuln)</c>).</para>
 /// </summary>
 public static class BoltElement
 {
-    /// <summary>ACE's mean plain hit of a war projectile before the resistance: the mean of the uniform roll plus the skill bonus (SpellProjectile.cs:527-537 @95ef426d).</summary>
+    /// <summary>
+    /// ACE's mean hit of a war projectile that lands, the critical in it, times <paramref name="factor"/> (the target's resistance, the caster, her rating): the rating's one mean (<see cref="KindRating.Hit"/>, from
+    /// <c>SpellProjectile.CalculateDamage</c>) on the spell's row.
+    /// </summary>
     /// <param name="row">The spell's projectile row.</param>
     /// <param name="skill">Her current War Magic.</param>
     /// <param name="power">The spell's power.</param>
-    public static double MeanHit(WarSpellRow row, uint skill, uint power)
+    /// <param name="factor">What multiplies the hit; 1 for the bare spell.</param>
+    public static double MeanHit(WarSpellRow row, uint skill, uint power, double factor = 1.0) => KindRating.Hit(LineOf(row, power), skill, VitalsPolicy.CritChance, factor).Mean;
+
+    /// <summary>The spell's row as the rating reads a bolt (<see cref="BoltLine"/>), for <see cref="KindRating"/>'s hit and casts: its damage and power alone, no element, chance, mana or seconds.</summary>
+    public static BoltLine LineOf(WarSpellRow row, uint power)
     {
         ArgumentNullException.ThrowIfNull(row);
-        var bonus = skill > power ? row.BaseIntensity * ((skill - power) / 1000.0) : 0.0;
-        return row.BaseIntensity + (row.Variance / 2.0) + bonus;
+        return new BoltLine(0, row.Level, row.Id, string.Empty, row.BaseIntensity, row.BaseIntensity + row.Variance, power, 1, 0, 0);
     }
 
     /// <summary>
@@ -79,8 +87,8 @@ public static class BoltElement
 
                 var resist = Bestiary.ResistOf(wcid, element);
                 var tie = string.Equals(element, current, StringComparison.Ordinal) ? 0 : element == "fire" ? 1 : 2 + order;
-                var factor = caster?.On(element) ?? 1.0;
-                picks.Add((new BoltPick(element, SpellPlan.BoltLineNames[element], i, ids[i], info.Name, resist, MeanHit(row, skill, info.Power) * resist * factor, factor), tie));
+                var factor = caster?.Whole(element) ?? 1.0;
+                picks.Add((new BoltPick(element, SpellPlan.BoltLineNames[element], i, ids[i], info.Name, resist, MeanHit(row, skill, info.Power, resist * factor), factor), tie));
                 break;
             }
         }

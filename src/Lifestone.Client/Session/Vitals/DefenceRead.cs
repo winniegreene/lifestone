@@ -7,7 +7,7 @@ namespace Lifestone.Client.Session.Vitals;
 
 /// <summary>
 /// M6 14 the derived incoming (live ladder57 2026-11-17 10:42:05 UTC: five Nubilous Golems derived at 4.3 a second each, every strike and spell counted as landing): her three defences as ACE's rolls read them, the creature's skill against
-/// each (<see cref="CreatureSkills.Chance"/>): Melee Defense against a melee strike, Missile Defense against a missile (<c>DamageEvent.GetEvadeChance</c>, DamageEvent.cs:386-397 @95ef426d), Magic Defense against a spell
+/// each (<see cref="Creatures.Bestiary.SkillChance"/>): Melee Defense against a melee strike, Missile Defense against a missile (<c>DamageEvent.GetEvadeChance</c>, DamageEvent.cs:386-397 @95ef426d), Magic Defense against a spell
 /// (<c>TryResistSpell</c>, WorldObject_Magic.cs:119-168). Each is her <c>CreatureSkill.Current</c> from the read model (<see cref="SkillRules.TryCurrent"/>: her attributes, ranks and skill enchantments), usable untrained as the SkillTable's
 /// min level 1 makes them; null when not read (every strike or spell then lands: the safe side).
 /// <para>Not counted, a named TODO (<see cref="ModsTodo"/>): ACE's effective defence also multiplies her weapon's defence modifier, her burden's and her stance's, and adds defence imbues (<c>GetEffectiveDefenseSkill</c>,

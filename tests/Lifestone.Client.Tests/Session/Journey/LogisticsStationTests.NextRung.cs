@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
@@ -117,5 +118,32 @@ public sealed partial class LogisticsStationTests
         var check = lines.FindIndex(l => l.Contains("logistics: check after the visit:", StringComparison.Ordinal));
         Assert.True(bot >= 0, "the bot's stop was due");
         Assert.True(check > bot, $"the check after (line {check}) reads after the bot's stop (line {bot}): what she carries with is read with the bot's lines up again");
+    }
+
+    [Fact]
+    public void Past_the_cut_over_a_set_waiting_on_a_piece_in_the_bots_bank_stops_at_him_for_the_bank_alone()
+    {
+        // Live 2026-11-30 from 08:29 UTC: she cast all 28 of the bot's lines herself, so no trip stopped at him, and four trips planned 'armour set: fetch' with the Leather Shorts in his bank (#9): never asked back.
+        var trip = Make(Den);
+        var context = trip.Context();
+        context.Facts.BuffBotOn = () => false; // past the cut-over
+        context.Facts.BuffBotBankOn = () => true;
+        var shorts = new OwnedArmour(new GearCandidate(0x80005EE3, "Leather Shorts", 0x2, 0x400, 0x800, 220, null), ArmourPlace.Koji, BankNumber: 9);
+        var memory = ArmourSetMemory.For(trip.Vendor.State);
+        memory.Plan = new ArmourSetPlan(ArmourSetKind.Fetch, [shorts], [], 1, "the test's set");
+        var run = new LogisticsStation(forced: true).Start(context);
+
+        Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run, 8000));
+        Assert.True(trip.Logged("logistics: the buff bot's bank before the way back: she buffs herself, but the armour set waits on 1 piece(s) he holds"));
+        Assert.True(trip.Logged("logistics: the bank-only stop ended"));
+        Assert.False(trip.Logged("logistics: the buff bot before the way back")); // no buff stop: no word, no credit
+
+        // nothing of the set in his bank: no stop at all
+        var quiet = Make(Den);
+        var qc = quiet.Context();
+        qc.Facts.BuffBotOn = () => false;
+        qc.Facts.BuffBotBankOn = () => true;
+        Assert.Equal(ScenarioStatus.Succeeded, quiet.Run(new LogisticsStation(forced: true).Start(qc), 8000));
+        Assert.False(quiet.Logged("the buff bot's bank before the way back"));
     }
 }

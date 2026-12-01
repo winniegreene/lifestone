@@ -65,17 +65,17 @@ public sealed class CasterWarTests
         var before = Pick(plain, Chittick);
         Assert.NotEqual("fire", before.Element);
         Assert.Equal(1.0, before.Resist);
-        Assert.Equal(1.0, before.Caster);
+        Assert.Equal(GearScore.MasteryBonus, before.Caster); // the Orb: the mastery bonus alone, the same on every line
 
-        // Now: the wand's x2.133 on fire makes Ilservian's Flame (the fire line's VII) the hardest, as the simulator's 249.4 over 138.0.
+        // Now: the wand's x2.24 on fire (x2.133 of the Orb's) makes Ilservian's Flame (the fire line's VII) the hardest, as the simulator's 249.4 over 138.0.
         var held = MageOf(82, WarMagic, Book(6, fireSeven: true));
         AtlanWand(held, wielded: true);
         var now = Pick(held, Chittick);
         Assert.Equal("fire", now.Element);
         Assert.Equal(6, now.Index);
         Assert.Equal(0.65, now.Resist);
-        Assert.Equal(1.12 * 2.0 / GearScore.MasteryBonus, now.Caster, 9);
-        Assert.Contains("caster x2.133", now.ToString(), StringComparison.Ordinal);
+        Assert.Equal(1.12 * 2.0, now.Caster, 9); // its elemental and its cleaving; tough to master, so no mastery bonus
+        Assert.Contains("caster x2.24", now.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class CasterWarTests
 
             var pick = Pick(rig, Gotrok);
             Assert.Equal("electric", pick.Element);
-            Assert.Equal(wand ? 1.0 / GearScore.MasteryBonus : 1.0, pick.Caster, 9);
+            Assert.Equal(wand ? 1.0 : GearScore.MasteryBonus, pick.Caster, 9); // off its element the wand gives nothing, the Orb its mastery bonus
         }
     }
 
@@ -118,7 +118,10 @@ public sealed class CasterWarTests
                 {
                     var now = CastElement.BestOn(rig.State, wcid, Spell, 0.95, FightScenario.Levels);
                     var before = CastElement.BestOn(rig.State, wcid, Spell, 0.95, FightScenario.Levels, caster: CasterWar.None);
-                    Assert.Equal(before, now); // the record's every field: element, level, spell, resistance, the hit to the bit, the factor 1
+                    // the same line; the plain caster's hit is the bare hit times the mastery bonus, the same on every line
+                    Assert.Equal((before?.Element, before?.Index, before?.SpellId, before?.Resist), (now?.Element, now?.Index, now?.SpellId, now?.Resist));
+                    Assert.Equal((before?.Expected ?? 0) * GearScore.MasteryBonus, now?.Expected ?? 0, 9);
+                    Assert.Equal(GearScore.MasteryBonus, now?.Caster ?? GearScore.MasteryBonus);
                     compared++;
                 }
             }

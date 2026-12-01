@@ -49,7 +49,7 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
         var world = new WorldFacts();
         world.WeenieTypes[8] = AceIds.Creature;
         var text = BestiaryWriter.Write(BehaviourFile, world, BehaviourFile.StatedSources!);
-        Assert.EndsWith("\"behaviour\":[\n[8,-1,0,1,18,-1,0,0,-1,-1,0,0,0,0,0,0,0,5,1,1,1,0,0,1,0]\n]}\n", text, StringComparison.Ordinal);
+        Assert.EndsWith("\"behaviour\":[\n[8,-1,0,1,18,-1,0,0,-1,-1,0,0,0,0,0,0,0,5,1,1,1,0,0,1,0,1,0,0]\n]}\n", text, StringComparison.Ordinal);
 
         var row = Assert.Single(CreatureBehaviour.Parse(text)).Value;
 
@@ -67,6 +67,8 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
         Assert.Equal((0.0, 0.0, 0.0), (row.HealthRate, row.StaminaRate, row.ManaRate)); // no regeneration (CreatureVital.cs:38-44)
         Assert.Equal(5.0, row.HeartbeatSeconds); // HeartbeatInterval 5 where the weenie states none (WorldObject_Tick.cs:47-48)
         Assert.True(row.UsesMana); // AiUsesMana ?? true (Monster_Magic.cs:23)
+        Assert.True(row.Attackable); // Attackable ?? true (WorldObject_Properties.cs:1777)
+        Assert.False(row.IgnoresMagicResist || row.IgnoresMagicArmour); // ?? false (DamageEvent.cs:113-115)
         Assert.Equal((1.0, 1.0), (row.ResistStaminaDrain, row.ResistManaDrain));
         Assert.Equal((0, 0, 1), (row.RunStart, row.RunRanks, row.RunSac)); // an untrained, empty Run (Creature_Skills.cs:27-35)
         Assert.Equal(0L, row.Xp); // XpOverride ?? 0 (Creature_Death.cs:193)
@@ -76,30 +78,30 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
     public void A_row_reads_each_column_at_its_place()
     {
         const string Columns = "\"columns\":[\"wcid\",\"creature_type\",\"setup\",\"scale\",\"visual_awareness\",\"aural_awareness\",\"tolerance\",\"targeting_tactic\",\"friend_type\",\"foe_type\",\"stamina_start\",\"stamina_ranks\","
-            + "\"mana_start\",\"mana_ranks\",\"health_rate\",\"stamina_rate\",\"mana_rate\",\"heartbeat_interval\",\"uses_mana\",\"resist_stamina_drain\",\"resist_mana_drain\",\"run_start\",\"run_ranks\",\"run_sac\",\"xp\"]";
+            + "\"mana_start\",\"mana_ranks\",\"health_rate\",\"stamina_rate\",\"mana_rate\",\"heartbeat_interval\",\"uses_mana\",\"resist_stamina_drain\",\"resist_mana_drain\",\"run_start\",\"run_ranks\",\"run_sac\",\"xp\",\"attackable\",\"ignore_magic_resist\",\"ignore_magic_armor\"]";
         static string Doc(string columns, params string[] rows) => "{\"sources\":{}," + columns + ",\"behaviour\":[" + string.Join(",", rows) + "]}";
 
-        var row = Assert.Single(CreatureBehaviour.Parse(Doc(Columns, "[7,3,33556445,0.95,10,16,64,5,12,20,20,2,30,4,0.067,5,-1.5,2.5,0,0.75,0.5,40,6,3,1000]"))).Value;
+        var row = Assert.Single(CreatureBehaviour.Parse(Doc(Columns, "[7,3,33556445,0.95,10,16,64,5,12,20,20,2,30,4,0.067,5,-1.5,2.5,0,0.75,0.5,40,6,3,1000,0,1,0]"))).Value;
 
         Assert.Equal(
             new CreatureBehaviourRow(7)
             {
                 CreatureType = 3, Setup = 33556445, Scale = 0.95, VisualAwarenessMetres = 10, StatedAuralAwarenessMetres = 16, Tolerance = 64, TargetingTactic = 5, FriendType = 12, FoeType = 20,
                 StaminaStart = 20, StaminaRanks = 2, ManaStart = 30, ManaRanks = 4, HealthRate = 0.067, StaminaRate = 5, ManaRate = -1.5, HeartbeatSeconds = 2.5, UsesMana = false, ResistStaminaDrain = 0.75, ResistManaDrain = 0.5,
-                RunStart = 40, RunRanks = 6, RunSac = 3, Xp = 1000,
+                RunStart = 40, RunRanks = 6, RunSac = 3, Xp = 1000, Attackable = false, IgnoresMagicResist = true,
             },
             row);
         Assert.Equal(16.0, row.AuralAwarenessMetres); // its own range, not the visual one
 
         // a table whose columns are not the reader's, a row of another length, a second row for a weenie and a value the world database cannot state are refused, never read by position
         Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns.Replace("\"xp\"", "\"experience\"", StringComparison.Ordinal))));
-        Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, "[7,3,33556445,0.95,10,16,64,5,12,20,20,2,30,4,0.067,5,1,5,0,0.75,0.5,40,6,3]")));
-        Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, "[7,3,33556445,0.95,10,16,64,5,12,20,20,2,30,4,0.067,5,-1.5,0,0.75,0.5,40,6,3,1000]"))); // a row of the table before the heartbeat's column
-        const string Plain = "[8,-1,0,1,18,-1,0,0,-1,-1,0,0,0,0,0,0,0,5,1,1,1,0,0,1,0]";
+        Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, "[7,3,33556445,0.95,10,16,64,5,12,20,20,2,30,4,0.067,5,1,5,0,0.75,0.5,40,6,3,1000,1,0]")));
+        Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, "[7,3,33556445,0.95,10,16,64,5,12,20,20,2,30,4,0.067,5,-1.5,2.5,0,0.75,0.5,40,6,3,1000]"))); // a row of the table before its last three columns
+        const string Plain = "[8,-1,0,1,18,-1,0,0,-1,-1,0,0,0,0,0,0,0,5,1,1,1,0,0,1,0,1,0,0]";
         Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, Plain, Plain)));
-        Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, "[8,-1,0,1,18,-1,0,0,-1,-1,-1,0,0,0,0,0,0,5,1,1,1,0,0,1,0]"))); // a stamina start of -1
-        Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, "[8,-1,0,1,18,-1,0,0,-1,-1,0,0,0,0,0,0,0,5,1,1,1,0,0,4,0]"))); // an advancement class of 4
-        Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, "[8,-1,0,0,18,-1,0,0,-1,-1,0,0,0,0,0,0,0,5,1,1,1,0,0,1,0]"))); // a scale of 0
+        Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, "[8,-1,0,1,18,-1,0,0,-1,-1,-1,0,0,0,0,0,0,5,1,1,1,0,0,1,0,1,0,0]"))); // a stamina start of -1
+        Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, "[8,-1,0,1,18,-1,0,0,-1,-1,0,0,0,0,0,0,0,5,1,1,1,0,0,4,0,1,0,0]"))); // an advancement class of 4
+        Assert.Throws<InvalidDataException>(() => CreatureBehaviour.Parse(Doc(Columns, "[8,-1,0,0,18,-1,0,0,-1,-1,0,0,0,0,0,0,0,5,1,1,1,0,0,1,0,1,0,0]"))); // a scale of 0
     }
 
     [Fact]
@@ -219,7 +221,13 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
             @"\.Awareness\.(Table\w+|Tolerance|TargetingTactic|FriendType|FoeType)\b|TableRunSkill\b|TableVisualMetres\b|TableAuralMetres\b|\.Reward\.Xp\b|\.Body\.CreatureType\b|CreatureBody\b"
             + @"|Bestiary\.Find\([^)]*\)[!?]*\.(Body|Reward)\b|\.Vitals\.(MaxMana|HealthRate|StaminaRate|ManaRate|UsesMana|HeartbeatSeconds|HealthPerSecond|StaminaPerSecond|ManaPerSecond)\b|\.Defence\.ManaDrainResist\b|CreatureBehaviour(Row)?\b",
             RegexOptions.CultureInvariant);
-        string[] own = ["src/Lifestone.Client/Session/Bestiary/Bestiary.cs", "src/Lifestone.Client/Session/Bestiary/CreatureCapabilities.cs", "src/Lifestone.Client/Session/Grounds/CreatureBehaviour.cs"];
+        // The rating (docs/rating.md, M6 D146) reads a kind's experience, regeneration, pace, wake reach and TargetingTactic by design; it decides nothing in play yet, so the old readers' values above still stand.
+        string[] own =
+        [
+            "src/Lifestone.Client/Session/Bestiary/Bestiary.cs", "src/Lifestone.Client/Session/Bestiary/CreatureCapabilities.cs", "src/Lifestone.Client/Session/Grounds/CreatureBehaviour.cs",
+            "src/Lifestone.Client/Session/Rating/Incoming.cs", "src/Lifestone.Client/Session/Rating/KindRating.cs", "src/Lifestone.Client/Session/Rating/GroupRating.cs",
+            "src/Lifestone.Client/Session/Rating/RatedSpotHer.cs", "src/Lifestone.Client/Session/Rating/TargetMagic.cs", "src/Lifestone.WorldWalk/SpotRated.cs",
+        ];
         var readers = CheckoutFiles.CSharpUnder("src/")
             .Where(path => !own.Contains(path))
             .Where(path => CheckoutFiles.Lines(CheckoutFiles.ReadText(path)).Any(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && fields.IsMatch(line)))

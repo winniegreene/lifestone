@@ -93,7 +93,11 @@ public sealed class BestiaryTests
             {
                 var element = CreatureResists.Elements[i];
                 Assert.Equal(CreatureResists.Of(wcid, element), Bestiary.ResistOf(wcid, element));
-                Assert.Equal(CreatureResists.Of(wcid, element), Math.Max(0.0, kind.Defence.Resists?[i] ?? 1.0)); // the record holds the stated value; the read gives ACE's floor at 0 (one weenie states -0.2: M6 16 E1e)
+                Assert.Equal(CreatureResists.Stated(wcid, element), Math.Max(0.0, kind.Defence.Resists?[i] ?? 1.0)); // the record holds the stated value; the read gives ACE's floor at 0 (one weenie states -0.2: M6 16 E1e)
+                if (CreatureArms.WornOf(wcid).Count == 0)
+                {
+                    Assert.Equal(CreatureResists.Stated(wcid, element), CreatureResists.Of(wcid, element)); // a protection an item casts on it is the read's alone (creature-arms.json, worn)
+                }
             }
 
             Assert.Equal(DrainResist.RecordedOf(wcid), kind.Defence.HealthDrainResist);
@@ -235,7 +239,7 @@ public sealed class BestiaryTests
         Assert.Equal(kind.Identity, filled.Identity);
         Assert.Equal(kind.Offence, filled.Offence);
         Assert.Equal(new CreatureVitals(400, "test-ground:approach max_health") { MaxStamina = 900 + 150, MaxMana = 10 + 80, HealthRate = 10, StaminaRate = 4, ManaRate = 2, UsesMana = false, HeartbeatSeconds = 5, HealthPerSecond = 2, StaminaPerSecond = 0.8, ManaPerSecond = 0.4 }, filled.Vitals); // M6 16 E1e: the rates a second, over ACE's 5 s heartbeat
-        Assert.Equal(new CreatureDefence(133, resists, 0.5) { StaminaDrainResist = 0.75, ManaDrainResist = 0.5 }, filled.Defence);
+        Assert.Equal(new CreatureDefence(133, resists, 0.5) { Attackable = true, IgnoresMagicResist = false, IgnoresMagicArmour = false, StaminaDrainResist = 0.75, ManaDrainResist = 0.5 }, filled.Defence);
         Assert.Equal(new CreatureMovement(150, 0x09000001, 1.2) { TableRunSkill = 70 + 120 }, filled.Movement); // the profile's Run 150 and scale 1.2 stay; the table's Run 190 is beside them
         Assert.Equal(new CreatureSenses(25f, true) { TableVisualMetres = 30, TableAuralMetres = 30, Tolerance = 64, TargetingTactic = 9, FriendType = 8 }, filled.Awareness); // the pinned 25 m stays; the table's 30 m is beside it
         Assert.Equal(new CreatureReward(125_000), filled.Reward);

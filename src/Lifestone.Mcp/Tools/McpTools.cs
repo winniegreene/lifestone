@@ -149,6 +149,8 @@ public sealed partial class McpTools
             StatsTool(),
             CareerTool(),
             StorageTool(),
+            RateTool(),
+            SimulateTool(),
             QueueTool(),
             WaitTool(),
         ];

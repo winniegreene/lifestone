@@ -109,6 +109,12 @@ public sealed record LoreWant(uint Guid, string Name, int Difficulty, SelfEquipK
     /// <summary>M6 14 own lore: a piece she wears whose spells are off (her Arcane Lore was under its ItemDifficulty at its wield): lit by a re-wield at that lore (<see cref="LoreSpend.WornWants"/>).</summary>
     public bool Worn { get; init; }
 
+    /// <summary>
+    /// True for the lore a set out of the robe waits on (<see cref="Quartermaster.ArmourSetKind.Lore"/>): docs/autopilot-rules.md, "Armour: out of the robe at three lit great lines", makes the switch a rule, so the
+    /// ranks are bought whenever they are in reach, whatever the same experience would bring her magic skills.
+    /// </summary>
+    public bool Ruled { get; init; }
+
     /// <summary>The pick's verdict as the lines print it.</summary>
     public string Verdict => Worn
         ? string.Create(CultureInfo.InvariantCulture, $"she wears it with its spells off: a re-wield at that lore lights them, gain {Gain:0.###}% of her hour")
@@ -246,19 +252,22 @@ public static class LoreSpend
 
     /// <summary>
     /// The planned armour set's want (docs/session.md section 65, "The cantrip set"): a set the wardrobe wants with pieces dark for her Arcane Lore alone wants the highest of their ItemDifficulties, all within the lore she can
-    /// reach, with the set's gain over what she wears (its dark pieces counted lit) as the want's gain. The spend weighs it by its own rules beside the single pieces. Null for a plan with no dark piece.
+    /// reach, with what lighting them adds to the set (<see cref="Quartermaster.ArmourSetPlan.LoreGain"/>) as the want's gain. The spend weighs it by its own rules beside the single pieces. Null for a plan with no dark piece.
     /// </summary>
     /// <param name="plan">The plan.</param>
     public static LoreWant? SetWant(Quartermaster.ArmourSetPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        if (!plan.Wanted || plan.LoreWanted <= 0 || plan.Dark.Count == 0)
+        if (!(plan.Wanted || plan.Kind == Quartermaster.ArmourSetKind.Lore) || plan.LoreWanted <= 0 || plan.Dark.Count == 0 || plan.LoreGain <= Eps)
         {
             return null;
         }
 
         var top = plan.Dark.OrderByDescending(p => p.Piece.Appraisal?.Int(AppraisalIds.ArcaneLore) ?? 0).ThenBy(p => p.Guid).First();
-        return new LoreWant(top.Guid, string.Create(CultureInfo.InvariantCulture, $"the armour set's {top.Piece.Name} ({plan.Pieces.Count} pieces, {plan.Dark.Count} dark)"), plan.LoreWanted, plan.Kind == Quartermaster.ArmourSetKind.Wear ? SelfEquipKind.Wear : SelfEquipKind.Replace, plan.Gain, 0);
+        return new LoreWant(top.Guid, string.Create(CultureInfo.InvariantCulture, $"the armour set's {top.Piece.Name} ({plan.Pieces.Count} pieces, {plan.Dark.Count} dark)"), plan.LoreWanted, plan.Kind == Quartermaster.ArmourSetKind.Wear ? SelfEquipKind.Wear : SelfEquipKind.Replace, plan.LoreGain, 0)
+        {
+            Ruled = plan.Kind == Quartermaster.ArmourSetKind.Lore,
+        };
     }
 
     /// <summary>
@@ -381,13 +390,18 @@ public static class LoreSpend
 
             var cost = Math.Max(0, (long)list[to] - spent);
             var (alternative, alternativeWhy) = Alternative(table, q, cost, context, terms);
-            var pays = want.Gain > alternative + Eps;
+            var pays = want.Ruled || want.Gain > alternative + Eps;
             var by = CasterSpend.ReachedBy(prices, allocations);
             var time = facts.XpPerHour is > 0 and var rate ? string.Create(c, $"{cost / rate:0.0} h of her play at {rate:N0} an hour ({facts.Rate})") : $"the time is not priced: {facts.Rate}";
             var perMillion = cost > 0 ? want.Gain / (cost / 1_000_000.0) : double.PositiveInfinity;
             var line = string.Create(
                 c,
                 $"{head}: {points} point(s), Arcane Lore ranks {from} -> {to} for {cost:N0} ({time}); {want.Verdict} ({(double.IsPositiveInfinity(perMillion) ? "free" : perMillion.ToString("0.###", c) + " a million")}); the same experience on her magic skills: {alternativeWhy}: {(pays ? "it pays" : "it does not pay")}; {(by >= 0 ? "in reach by " + (by switch { 0 => "this allocation", 1 => "the next level-up's", _ => "the level-up after it" }) : "out of reach")} of {reach}");
+            if (want.Ruled)
+            {
+                line += ": the robe's rule buys it whatever the comparison (out of the robe at three lit great lines)";
+            }
+
             if (!pays || by < 0)
             {
                 others.Add(line + ": no rank is bought");

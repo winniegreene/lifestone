@@ -283,10 +283,10 @@ public sealed class HuntStockTests
 
 /// <summary>
 /// The model of a corpse before she has hunted the ground (<see cref="HuntBurnModel"/>), on the retail SpellTable, against the simulator on her saved sheet: <c>pwsh -File tools\fight-sim.ps1 matchup 23082 --her Qwinnie</c>
-/// (2026-11-26, level 69, War Magic 374; the Nubilous Golem of health 275 and Magic Defense 187): Lightning Bolt VI 2.51 casts a kill. The model reads 2.39 there (its mean hit counts a damage rating of 1.05,
-/// <c>WarPickSettings.DamageRating</c>, which the simulator's sheet does not), and the walk reaches 24 Nubilous Golem and 4 Cursed Wisp slots.
+/// (2026-11-26, level 69, War Magic 374; the Nubilous Golem of health 275 and Magic Defense 187): Lightning Bolt VI 2.51 casts a kill. The model reads 2.45 there (no caster in her hands here, so no mastery bonus, as on the simulator's sheet;
+/// what the golem regenerates between her casts is not counted, <c>ApproachCost.BoltKill</c>), and the walk reaches 24 Nubilous Golem and 4 Cursed Wisp slots.
 /// </summary>
-public sealed class HuntBurnModelDatTests(Lifestone.Data.Tests.DatSetFixture fixture) : IClassFixture<Lifestone.Data.Tests.DatSetFixture>
+public sealed class HuntBurnModelDatTests(Lifestone.Data.Tests.DatSetFixture fixture, Xunit.Abstractions.ITestOutputHelper output) : IClassFixture<Lifestone.Data.Tests.DatSetFixture>
 {
     private const uint Nubilous = 23082, WarFocus = 15271;
     private const uint Taper = Lifestone.Data.Magic.SpellFormulaRules.PrismaticTaperId;
@@ -326,6 +326,7 @@ public sealed class HuntBurnModelDatTests(Lifestone.Data.Tests.DatSetFixture fix
         Assert.Equal(perCast, Lifestone.Client.Session.Scenarios.GearCasts.FociBurnPerCast(bolt, Taper, 374), 9);
         Assert.Equal(perCast, N(golem, "burn"), 3);
 
-        Assert.Equal((N(golem, "casts") * N(golem, "burn")) + (4.0 / 24 * N(wisp, "casts") * N(wisp, "burn")), burn.PerCorpse, 2);
+        Assert.InRange(burn.PerCorpse - ((N(golem, "casts") * N(golem, "burn")) + (4.0 / 24 * N(wisp, "casts") * N(wisp, "burn"))), -0.01, 0.01); // the line prints its casts to two places
+        output.WriteLine(burn.Source);
     }
 }

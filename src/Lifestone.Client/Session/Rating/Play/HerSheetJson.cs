@@ -1,0 +1,48 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+
+namespace Lifestone.Client.Session.Rating;
+
+/// <summary>
+/// A built <see cref="HerSheet"/> as a file: the game writes her live sheet at each rated pick, and a reader in another process (the MCP's <c>rate</c>) rates on exactly it. Only the numbers the sheet holds are written; what
+/// it works out from them (<see cref="HerSheet.Rest"/>, <see cref="HerSheet.SpellResistance"/>) is worked out again by the reader. docs/rating.md, "In play".
+/// </summary>
+public static class HerSheetJson
+{
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { StoredOnly } },
+    };
+
+    public static string Write(HerSheet sheet)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        return JsonSerializer.Serialize(sheet, Options);
+    }
+
+    public static HerSheet Read(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        return JsonSerializer.Deserialize<HerSheet>(json, Options) ?? throw new InvalidDataException("the sheet file holds no sheet");
+    }
+
+    /// <summary>Keeps the properties a value is stored in: one with no setter is worked out from the others.</summary>
+    private static void StoredOnly(JsonTypeInfo info)
+    {
+        if (info.Kind != JsonTypeInfoKind.Object)
+        {
+            return;
+        }
+
+        for (var i = info.Properties.Count - 1; i >= 0; i--)
+        {
+            if (info.Properties[i].Set is null)
+            {
+                info.Properties.RemoveAt(i);
+            }
+        }
+    }
+}

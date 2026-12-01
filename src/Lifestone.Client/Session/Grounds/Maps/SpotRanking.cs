@@ -101,6 +101,13 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
     public IReadOnlyDictionary<string, double> PackDeaths { get; init; } = new Dictionary<string, double>(StringComparer.Ordinal);
 
     /// <summary>
+    /// The death chance of a pack (by <see cref="SpotRanking.PackKey"/>, one kind or many) at a pull the place left her that many seconds to wait for, or null when it is not rated; null when the numbers
+    /// hold no session (the simulator's files: every fight from full bars). The rating's: a ranked fight starts at her pull's lines, and the seconds a place leaves her idle lift her from them
+    /// (docs/rating.md, "A session on a ground").
+    /// </summary>
+    public Func<string, double, double?>? PackDeathAfterIdle { get; init; }
+
+    /// <summary>
     /// dungeon-fit: the quests whose portals let her through (ACE's Portal.cs:246-255 @95ef426d: she holds the quest and cannot solve it again), and any the simulator was told to treat as held (<c>--quests</c>), compared
     /// as ACE's QuestManager compares names (OrdinalIgnoreCase); null when the numbers do not say (a quest-held way then counts as closed, as before).
     /// </summary>
@@ -337,7 +344,10 @@ public static partial class SpotRanking
     /// <param name="pack">The slots' kinds.</param>
     /// <param name="her">Her numbers.</param>
     /// <param name="asked">Where to add a mixed pack's key when the share rule judged it, or null.</param>
-    public static string? Judge(IEnumerable<uint> pack, SpotHer her, ICollection<string>? asked = null)
+    public static string? Judge(IEnumerable<uint> pack, SpotHer her, ICollection<string>? asked = null) => JudgeAfter(pack, her, asked, 0);
+
+    /// <summary>The same, at a pull the place left her <paramref name="idleSeconds"/> to wait for: read only by numbers that hold a session (<see cref="SpotHer.PackDeathAfterIdle"/>).</summary>
+    private static string? JudgeAfter(IEnumerable<uint> pack, SpotHer her, ICollection<string>? asked, double idleSeconds)
     {
         ArgumentNullException.ThrowIfNull(her);
         var fighting = new List<uint>();
@@ -379,6 +389,11 @@ public static partial class SpotRanking
 
         // A pack the one-kind numbers do not cover (more than one kind, or more of one kind than they reach) is the simulator's own fight when its verdict was read.
         var key = PackKey(fighting);
+        if (idleSeconds > 0 && her.PackDeathAfterIdle is { } session && session(key, idleSeconds) is { } rested)
+        {
+            return rested <= her.DeathBar ? null : string.Create(CultureInfo.InvariantCulture, $"the fight against {key} after {idleSeconds:0} s idle kills her {rested:P1} of the time");
+        }
+
         var oversize = kinds.FirstOrDefault(k => k.Count() > her.Kills[k.Key].Death.Count);
         if ((kinds.Length > 1 || oversize is not null) && her.PackDeaths.TryGetValue(key, out var judged))
         {
@@ -437,6 +452,7 @@ public static partial class SpotRanking
             (_absent, _walk, _arrivalWhy) = (absent, null, null);
             _safe.Clear();
             _stands.Clear();
+            _standsAfter.Clear();
         }
 
         /// <summary>
@@ -749,7 +765,85 @@ public static partial class SpotRanking
                 return known;
             }
 
-            Stand Nothing(bool survives, string why, IReadOnlyList<int>? unsafeShots = null) => _stands[c.Id] = new Stand(c, why, survives, [], unsafeShots ?? [], 0, -1f);
+            // The session: the packs her shots bring are judged at the pull's lines, and again after the seconds a kill the place leaves her idle. A pass that collects packs for the simulator has no session.
+            var atLines = StandWith(c, 0);
+            var idle = her.PackDeathAfterIdle is null || asked is not null ? 0 : IdleSecondsAKill(c);
+            return _stands[c.Id] = idle >= 1 ? StandWith(c, idle) with { IdleSeconds = idle, AtLines = atLines } : atLines;
+        }
+
+        /// <summary>
+        /// A place judged again for a round that leaves her <paramref name="idle"/> seconds a kill, fewer than standing there does: whole seconds, the safe side, and under one the pull's lines. Kept
+        /// by place and seconds.
+        /// </summary>
+        private Stand StandAfter(Stand stand, double idle)
+        {
+            var whole = Math.Floor(Math.Max(0, idle));
+            if (whole < 1)
+            {
+                return stand.AtLines ?? stand;
+            }
+
+            if (!_standsAfter.TryGetValue((stand.C.Id, whole), out var judged))
+            {
+                _standsAfter[(stand.C.Id, whole)] = judged = StandWith(stand.C, whole);
+            }
+
+            return judged;
+        }
+
+        private readonly Dictionary<(int Candidate, double Idle), Stand> _standsAfter = [];
+
+        /// <summary>
+        /// The seconds a kill the place leaves her idle, at the least: her hour less her time on every slot in a clear line she can kill (its casts, its rest and what lies between two kills, as
+        /// <see cref="Score(MapCandidate, ICollection{int}?)"/> fills her hour), over the kills of that hour. Every such slot is counted, one whose shot is later refused too: fewer kills leave her more idle,
+        /// so this is the safe side. A pull holds one kill at the least, so a pull has had this long.
+        /// </summary>
+        private double IdleSecondsAKill(MapCandidate c)
+        {
+            var hits = new List<Hit>();
+            foreach (var line in c.Lines.Where(l => l.Clear && !_absent.Contains(l.Slot)))
+            {
+                if (HitOf(line) is { } hit)
+                {
+                    hits.Add(hit.Hit);
+                }
+            }
+
+            Cap(hits);
+            var (left, kills) = (Hour, 0.0);
+            foreach (var hit in hits.OrderByDescending(h => h.Xp / Math.Max(h.Busy, 1e-9)))
+            {
+                var n = Math.Min(hit.KillsPerHour, left / Math.Max(hit.Busy, 1e-9));
+                if (n <= 0)
+                {
+                    break;
+                }
+
+                (left, kills) = (left - (n * hit.Busy), kills + n);
+            }
+
+            return kills > 0 ? Math.Max(0, left) / kills : 0;
+        }
+
+        /// <summary>The slot of a clear line as a kill of her hour (how often it comes back, her time on it, its experience) with its generator's tick, or null when she does not kill it from here.</summary>
+        private (Hit Hit, MapSlot Slot, double Tick)? HitOf(MapLine line)
+        {
+            var slot = _slots[line.Slot];
+            if (!her.Kills.TryGetValue(slot.Wcid, out var kill) || !kill.Attackable || kill.SecondsPerKill is not { } spk || kill.ReachMetres is not { } reach || line.Metres > reach
+                || !_generators.TryGetValue(slot.Generator, out var generator) || generator.TickSeconds is not { } tick || tick <= 0 || (slot.DelaySeconds ?? generator.DelaySeconds) is not { } delay
+                || kill.RestSeconds() is not { } rest)
+            {
+                return null;
+            }
+
+            var seconds = spk + (kill.BoltMetresPerSecond is { } speed and > 0 ? line.Metres / speed : 0);
+            return (new Hit(slot, Hour / Returns(tick, seconds + (kill.DeathAnimSeconds ?? 0) + delay), seconds + rest + her.Pace.StandSecondsPerKill, kill.Xp), slot, tick);
+        }
+
+        /// <summary><see cref="StandAt"/> with the packs her shots bring judged at a pull after <paramref name="idle"/> seconds of waiting (0: at the pull's lines).</summary>
+        private Stand StandWith(MapCandidate c, double idle)
+        {
+            Stand Nothing(bool survives, string why, IReadOnlyList<int>? unsafeShots = null) => new Stand(c, why, survives, [], unsafeShots ?? [], 0, -1f);
 
             // Every pack the spot asks about is judged before the spot is (so one pass names every pack the simulator must fight): her walk in's (Walk), where she stands, then each hit's below.
             var walk = Walk();
@@ -772,15 +866,18 @@ public static partial class SpotRanking
             var hits = new List<Hit>();
             var unsafeShots = new List<int>();
             var worst = standing.Count;
+
+            // the health a second of the hardest pack the place brings at once: where she stands, and each mix a shot she takes can bring
+            double OnHer(IEnumerable<int> pack) => pack.Sum(s => her.Kills.TryGetValue(_slots[s].Wcid, out var k) && k.Attackable && k is { LossPerKill: { } loss, SecondsPerKill: { } each and > 0 } ? loss / each : 0);
+            var hardest = OnHer(standing);
             foreach (var line in c.Lines.Where(l => l.Clear && !_absent.Contains(l.Slot)))
             {
-                var slot = _slots[line.Slot];
-                if (!her.Kills.TryGetValue(slot.Wcid, out var kill) || !kill.Attackable || kill.SecondsPerKill is not { } spk || kill.ReachMetres is not { } reach || line.Metres > reach
-                    || !_generators.TryGetValue(slot.Generator, out var generator) || generator.TickSeconds is not { } tick || tick <= 0 || (slot.DelaySeconds ?? generator.DelaySeconds) is not { } delay
-                    || kill.RestSeconds() is not { } rest)
+                if (HitOf(line) is not { } found)
                 {
                     continue;
                 }
+
+                var (hit, slot, tick) = found;
 
                 var bursts = Bursts(PackOf(c.Wakes.Append(slot.Id), c.Cell, c.Reaches is null ? null : [.. c.Reaches, slot.Id]), slot.Id, tick, out var how);
                 Interlocked.Increment(ref _bursts[(int)how]);
@@ -795,7 +892,7 @@ public static partial class SpotRanking
                 string? burstWhy = null;
                 foreach (var group in bursts)
                 {
-                    var why = Judge(group.Select(s => _slots[s].Wcid), her, asked);
+                    var why = JudgeAfter(group.Select(s => _slots[s].Wcid), her, asked, idle);
                     burstWhy ??= why;
                     if (burstWhy is not null && asked is null)
                     {
@@ -810,8 +907,8 @@ public static partial class SpotRanking
                 }
 
                 worst = Math.Max(worst, bursts[0].Count);
-                var seconds = spk + (kill.BoltMetresPerSecond is { } speed and > 0 ? line.Metres / speed : 0);
-                hits.Add(new Hit(slot, Hour / Returns(tick, seconds + (kill.DeathAnimSeconds ?? 0) + delay), seconds + rest + her.Pace.StandSecondsPerKill, kill.Xp));
+                hardest = Math.Max(hardest, bursts.Max(OnHer));
+                hits.Add(hit);
             }
 
             if (walkWhy is not null)
@@ -833,7 +930,28 @@ public static partial class SpotRanking
                 return Nothing(false, $"unsafe to fight from: a bolt at {risky.Length} of the {c.Lines.Count(l => l.Clear)} creatures in a clear line brings a pack she is not judged to survive ({kinds}), and the fight shoots what is in line", unsafeShots);
             }
 
-            return _stands[c.Id] = new Stand(c, hits.Count == 0 ? "no slot she can kill and survive is in a clear line" : null, true, hits, unsafeShots, worst, walked);
+            // The session (docs/rating.md, "A session on a ground"): the slots that notice her where she stands come back at her whether she is ready or not, so she gets a kill's mana back with a pack
+            // on her. With the hardest pack the place brings at once on her, a second of her rest nets its mana less what healing that pack's damage takes. When her time on the forced kills alone, each
+            // with that recovery, is more than the hour holds, they return faster than she kills them from such a pack: it only grows, and the place is not one she survives.
+            var forced = hits.Where(h => standing.Contains(h.Slot.Id)).Select(h => new Hit(h.Slot, h.KillsPerHour, h.Busy, h.Xp)).ToList();
+            Cap(forced);
+            var forcedSeconds = 0.0;
+            foreach (var h in forced)
+            {
+                var kill = her.Kills[h.Slot.Wcid];
+                var (atRest, pricePerHealth) = (kill.ManaPerSecond ?? 0, kill.ManaPerHealth ?? 0);
+                var cost = kill.ManaPerKill is { } mana ? mana + ((kill.LossPerKill ?? 0) * pricePerHealth) : 0;
+                var net = atRest - (hardest * pricePerHealth);
+                var recovery = cost <= 0 || atRest <= 0 ? 0 : net > 0 ? (cost / net) - (cost / atRest) : double.PositiveInfinity; // beyond the rest at her full rate the hit's time holds
+                forcedSeconds += h.KillsPerHour * (h.Busy + recovery);
+            }
+
+            if (forcedSeconds > Hour)
+            {
+                return Nothing(false, string.Create(CultureInfo.InvariantCulture, $"unsafe where she stands: the {forced.Count} that notice her here come back {forced.Sum(h => h.KillsPerHour):0} times an hour; with the hardest pack the place brings on her ({hardest:0.##} health a second) killing them and getting her mana and health back takes {(double.IsFinite(forcedSeconds) ? forcedSeconds.ToString("0", CultureInfo.InvariantCulture) : "more than any")} s of it: the pack grows faster than she kills it"), unsafeShots);
+            }
+
+            return new Stand(c, hits.Count == 0 ? "no slot she can kill and survive is in a clear line" : null, true, hits, unsafeShots, worst, walked);
         }
 
         public MapSpot Score(MapCandidate c, ICollection<int>? unsafeShots = null)
@@ -872,7 +990,7 @@ public static partial class SpotRanking
             var walked = stand.Walked;
             var kinds = string.Join(", ", used.GroupBy(h => h.Slot.Name, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}"));
             var reason = string.Create(CultureInfo.InvariantCulture,
-                $"hits {used.Count} slots ({kinds}){(dropped > 0 ? $"; {dropped} more in line pay too little a second" : string.Empty)}; {c.Wakes.Count} notice her here; the largest pack she meets is {stand.Worst}, which she survives; {xpPerHour:N0} XP an hour, her time {100 * (Hour - left) / Hour:0}% busy; {walked:0} m from the arrival{(c.FromArrival >= 0 && walked > c.FromArrival + 1f ? $" ({walked - c.FromArrival:0} m more than the shortest, round packs she does not survive)" : string.Empty)}");
+                $"hits {used.Count} slots ({kinds}){(dropped > 0 ? $"; {dropped} more in line pay too little a second" : string.Empty)}; {c.Wakes.Count} notice her here; the largest pack she meets is {stand.Worst}, which she survives; {xpPerHour:N0} XP an hour, her time {100 * (Hour - left) / Hour:0}% busy{(stand.IdleSeconds > 0 ? $", her shots' packs judged after {stand.IdleSeconds:0} s idle a kill" : string.Empty)}; {walked:0} m from the arrival{(c.FromArrival >= 0 && walked > c.FromArrival + 1f ? $" ({walked - c.FromArrival:0} m more than the shortest, round packs she does not survive)" : string.Empty)}");
             return new MapSpot(0, c.Id, c.Cell, c.Point, [.. used.Select(h => h.Slot.Id)], c.Wakes, Survives: true, Math.Round(xpPerHour), reason, RouteTo(c.Cell), walked);
         }
 
@@ -917,7 +1035,14 @@ public static partial class SpotRanking
     /// <param name="UnsafeShots">The slots in a clear line whose shot brings a pack she is not judged to survive, or more mixes than are judged.</param>
     /// <param name="Worst">The largest pack she meets there.</param>
     /// <param name="Walked">The metres of her walk in, or -1 when none reaches it.</param>
-    private sealed record Stand(MapCandidate C, string? Why, bool Survives, IReadOnlyList<Hit> Hits, IReadOnlyList<int> UnsafeShots, int Worst, float Walked);
+    private sealed record Stand(MapCandidate C, string? Why, bool Survives, IReadOnlyList<Hit> Hits, IReadOnlyList<int> UnsafeShots, int Worst, float Walked)
+    {
+        /// <summary>The seconds a kill the place leaves her idle, which the packs of her shots were judged after (docs/rating.md, "A session on a ground"); 0: every pack judged at the pull's lines.</summary>
+        public double IdleSeconds { get; init; }
+
+        /// <summary>The same place with every pack judged at the pull's lines, when <see cref="IdleSeconds"/> is over 0.</summary>
+        public Stand? AtLines { get; init; }
+    }
 
     /// <summary>One slot she would kill from a spot: how often it comes back, her time a kill (casting, resting and <see cref="SpotPace.StandSecondsPerKill"/>) and its experience.</summary>
     private sealed class Hit(MapSlot slot, double killsPerHour, double busy, double xp)

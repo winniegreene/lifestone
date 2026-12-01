@@ -74,6 +74,9 @@ internal static class Program
     /// <summary>M6 item 17 R2: the bot's creation and kit (a create, an entry, eight raises, the spells, about a dozen items, the wear and the packing, a log off) needs no more than the mage build's ten minutes.</summary>
     internal const double BotCreateQuitAfterSeconds = 600;
 
+    /// <summary>Dora's build's limit (Lifestone's own): the bot's kit's, plus her buff pass at the ladder's own wait for one (<c>LadderVitals.BuffPassWaitSeconds</c>, 900 s by default).</summary>
+    internal const double DoraBuildQuitAfterSeconds = BotCreateQuitAfterSeconds + 900;
+
     /// <summary>The villa proof's time limit (M6 villa): its sixteen stages at 45 s each at most, plus the login.</summary>
     internal const double VillaProofQuitAfterSeconds = 900;
 
@@ -381,6 +384,7 @@ internal static class Program
                 HeadlessScenario.MageBuild => MageBuildQuitAfterSeconds,
                 HeadlessScenario.ClimberCreate => ClimberCreateQuitAfterSeconds,
                 HeadlessScenario.BotCreate => BotCreateQuitAfterSeconds,
+                HeadlessScenario.DoraBuild => DoraBuildQuitAfterSeconds,
                 HeadlessScenario.VillaProof => VillaProofQuitAfterSeconds,
                 HeadlessScenario.FighterBuild => FighterBuildQuitAfterSeconds,
                 HeadlessScenario.Gear => GearQuitAfterSeconds,
@@ -452,6 +456,10 @@ internal static class Program
                     {
                         CreateIntent = kit.Intent,
                     };
+                }
+                else if (options.Scenario == HeadlessScenario.DoraBuild)
+                {
+                    scenario = DoraBuildOf(options, root, runtime, dats, log);
                 }
                 else if (options.Scenario == HeadlessScenario.BotRun)
                 {
@@ -732,6 +740,63 @@ internal static class Program
     }
 
     /// <summary>M6 item 17 (closes TODO(m6-bank-kit-file)): the items the real bot's bank holds, from its notebook in the runtime folder (none when there is no notebook yet), so its kit leaves them in its main pack.</summary>
+    /// <summary>Dora's build scenario from the options: the build file (or the default), grown to the level from the dats, her sheets written under the checked sheet folder.</summary>
+    private static IScenario DoraBuildOf(HeadlessOptions options, string root, ServerRuntimePaths runtime, DatSet dats, ILogSink log)
+    {
+        var build = Lifestone.Client.Session.Scenarios.DoraBuild.Default;
+        if (options.DoraBuildFile is { } file)
+        {
+            var path = Path.IsPathRooted(file) ? file : Path.Combine(root, file);
+            build = Lifestone.Client.Session.Mage.CharacterBuild.Parse(File.ReadAllText(path));
+        }
+
+        if (!OutputPaths.TryResolve(options.DoraSheetDir, root, out var sheets, out var problem))
+        {
+            throw new ArgumentException("--dora-sheet-dir: " + problem);
+        }
+
+        var xp = XpTableData.Load(dats);
+        var ladder = Lifestone.Client.Session.Grounds.LadderLoader.WarMage;
+        var creation = ClimberCreateScenario.PlanFromDats(dats, buffBot: false);
+        var ground = Lifestone.Client.Session.Scenarios.DoraBuild.GroundFor(xp, ladder, build, options.DoraLevel, creation);
+        var plan = Lifestone.Client.Session.Scenarios.DoraBuild.Plan(xp, ladder, build, options.DoraLevel, creation, CharGenData.Load(dats).GetHeritage(HeadlessCharacter.Heritage).AttributeCredits, ground, Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
+        var intent = Lifestone.Client.Session.Scenarios.DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build);
+        Lifestone.Client.Session.Grounds.HuntingGround? hop = null;
+        if (options.DoraHop is { } key)
+        {
+            hop = Lifestone.Client.Session.Scenarios.DoraBuild.HopGround(key, DoraGroundFiles(options.DoraGroundsDir, root, key), out var noGround);
+            if (hop is null)
+            {
+                throw new ArgumentException("--dora-hop: " + noGround);
+            }
+
+            log.Info(Lifestone.Client.Session.Scenarios.DoraBuild.LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"hop: the ground '{key}'{(options.DoraGroundsDir is { } dir ? $" (grounds folder '{dir}')" : string.Empty)}, arrival cell 0x{hop.Arrival.Cell:X8}"));
+        }
+
+        Directory.CreateDirectory(sheets);
+        return new DoraBuildScenario(
+            plan, xp, intent, SpellTableData.Load(dats).Spells, options.Buff with { AccountName = LoginName(runtime, options.Session.Account) }, ground, log, options.FreshCharacter, hop,
+            (section, json) => File.WriteAllText(Path.Combine(sheets, section + ".json"), json));
+    }
+
+    /// <summary>The files of one ground's folder in <c>--dora-grounds-dir</c> (<c>&lt;key&gt;/&lt;key&gt;.json</c> and its proof, the layout of docs/session.md section 217.6); null when no folder was given. A folder that is not there throws by name.</summary>
+    private static Lifestone.Client.Session.Grounds.GeneratedGroundFiles? DoraGroundFiles(string? groundsDir, string root, string key)
+    {
+        if (groundsDir is null)
+        {
+            return null;
+        }
+
+        var folder = Path.IsPathRooted(groundsDir) ? groundsDir : Path.Combine(root, groundsDir);
+        if (!Directory.Exists(folder))
+        {
+            throw new ArgumentException($"--dora-grounds-dir: no folder '{groundsDir}'");
+        }
+
+        string? Text(string extension) => Path.Combine(folder, key, key + extension) is var path && File.Exists(path) ? File.ReadAllText(path) : null;
+        return new(key, Text(".json"), Text(".proof.json"), Text(".travel.json"));
+    }
+
     private static IReadOnlySet<uint> BankedItems(ServerRuntimePaths runtime, ILogSink log)
     {
         var text = new BotFiles(Path.Combine(runtime.Folder, BotFiles.FolderName), log).LoadBank();

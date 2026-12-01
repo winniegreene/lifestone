@@ -269,7 +269,7 @@ public sealed partial class Wardrobe
     /// and the guard holds only for a piece that does.
     /// </summary>
     private SelfEquipJudge Make(IEnumerable<string> useful, uint element, Func<uint, string?> names, IReadOnlyList<uint>? damage, GearScoreNotes? notes, CasterTerms? terms) =>
-        new SelfEquipJudge(useful, element, names, damage, notes, terms) { LitBy = LitOnHer, HeldBack = HeldBack, UsefulGreat = guid => CantripRoom.IsUsefulGreatPiece(_state, guid, names), Pinned = IsPinned };
+        new SelfEquipJudge(useful, element, names, damage, notes, terms) { LitBy = LitOnHer, HeldBack = HeldBack, UsefulGreat = guid => CantripRoom.IsUsefulGreatPiece(_state, guid, names), GreatJudge = CantripJudge.Of(_state), Pinned = IsPinned };
 
     private bool LitOnHer(uint guid) => WearScore.LitOn(_state.Self.Qualities, guid);
 }

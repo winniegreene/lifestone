@@ -739,6 +739,28 @@ internal sealed class AutoGroundHost(DatSetFixture dats, MapWorld world)
         return new AutoKitHer(war, book, spells, CastSeconds, $"the run's sheet.json: {doc.RootElement.GetProperty("character").GetString()} at level {doc.RootElement.GetProperty("level").GetInt32()}, War Magic {war}, {book.Count} spells") { Skills = skills };
     }
 
+    /// <summary>
+    /// Her numbers by the rating (docs/rating.md, "The ground rating") on the run's <c>sheet.json</c>, for the kinds <paramref name="map"/> places: the ranking's record, and each kind's row as the kit builder reads
+    /// it. No simulator file is read.
+    /// </summary>
+    public (IReadOnlyDictionary<uint, AutoKind> Kinds, SpotHer Her) RatedOf(string fitFolder, DungeonMap map, int level)
+    {
+        var json = File.ReadAllText(Path.Combine(fitFolder, "sheet.json"));
+        var tables = Lifestone.Client.Session.Rating.HerTables.FromDats(dats.Dats, string.Empty);
+        var sheet = Lifestone.Client.Session.Rating.HerSheetFile.FromJson(json, tables);
+        var body = Lifestone.Client.Session.Rating.RatedBody.FromSheetJson(json) with { Level = level };
+        var bar = Lifestone.Client.Session.Rating.GroundPickRule.DeathBar;
+        var her = Lifestone.Client.Session.Rating.RatedSpotHer.Of(sheet, body, map.Slots.Select(s => s.Wcid), Lifestone.Client.Session.Vitals.CreatureAttackTimes.For(dats.Dats), Lifestone.Client.Session.Vitals.CreaturePaces.For(dats.Dats), tables, bar);
+        var kinds = new Dictionary<uint, AutoKind>();
+        foreach (var (wcid, kill) in her.Kills)
+        {
+            var best = Lifestone.Client.Session.Creatures.Bestiary.Find(wcid) is { } kind ? Lifestone.Client.Session.Rating.KindRating.Of(sheet, kind).Best : default;
+            kinds[wcid] = new AutoKind(wcid, kill.Attackable && kill.Death.Count > 0 ? kill.Death[0] : null, bar, kill.SecondsPerKill is null ? null : best.Bolt.Name) { SecondsPerKill = kill.SecondsPerKill };
+        }
+
+        return (kinds, her);
+    }
+
     /// <summary>Her numbers as the ranking reads them: the run's <c>kills.json</c> and <c>packs.json</c> (the folder above <c>level-N</c>), at the level of the folder.</summary>
     public static SpotHer HerOf(string fitFolder, int level)
     {
@@ -976,6 +998,9 @@ public sealed class AutoGroundRunTests(DatSetFixture dats, MapWorldFixture sql, 
 {
     public const string Variable = "LIFESTONE_AUTO_GROUND", FitVariable = "LIFESTONE_AUTO_GROUND_FIT";
 
+    /// <summary>Set to anything: her numbers come from the rating on the run's <c>sheet.json</c>, and the run's <c>kills.json</c> and <c>packs.json</c> are not read (<c>tools\auto-ground.ps1 -Rating</c>).</summary>
+    public const string RatingVariable = "LIFESTONE_AUTO_GROUND_RATING";
+
     /// <summary>Primary Portal Tie, Secondary Portal Tie and Secondary Portal Recall (ACE.Entity/Enum/SpellId.cs PortalTie1 47, PortalTie2 2646, PortalTieRecall2 2647 @95ef426d).</summary>
     private const uint PrimaryPortalTieSpell = 47, SecondaryPortalTieSpell = 2646, SecondaryPortalRecallSpell = 2647;
 
@@ -995,10 +1020,20 @@ public sealed class AutoGroundRunTests(DatSetFixture dats, MapWorldFixture sql, 
         var key = "auto-" + map.Header.Key;
         var (level, quests) = (0, (IReadOnlySet<string>)new HashSet<string>());
         IReadOnlyDictionary<uint, AutoKind>? kinds = null;
+        var rating = fit is not null && Environment.GetEnvironmentVariable(RatingVariable) is { Length: > 0 };
+        SpotHer? ratedHer = null;
         if (fit is not null)
         {
-            (kinds, quests, _) = AutoGroundHost.KillsOf(fit);
             level = int.Parse(Path.GetFileName(fit.TrimEnd('\\', '/'))["level-".Length..], CultureInfo.InvariantCulture);
+            if (rating)
+            {
+                (kinds, ratedHer) = host.RatedOf(fit, map, level); // the rating in place of kills.json and packs.json
+                quests = ratedHer.Quests ?? quests;
+            }
+            else
+            {
+                (kinds, quests, _) = AutoGroundHost.KillsOf(fit);
+            }
         }
 
         // The way in first: its last portal is the entry the draft's town half describes. The start is the home landblock's lifestone, which any draft of the dungeon with that home names.
@@ -1006,7 +1041,7 @@ public sealed class AutoGroundRunTests(DatSetFixture dats, MapWorldFixture sql, 
             ?? throw new InvalidOperationException($"no lifestone in the home landblock 0x{home:X4}, or no placed portal leads to 0x{map.Header.Arrival:X8}");
         var travel = TravelRoutes.Default;
         var refusedWalks = AutoGroundHost.RefusedWalks();
-        var her = fit is null ? null : AutoGroundHost.HerOf(fit, level);
+        var her = fit is null ? null : ratedHer ?? AutoGroundHost.HerOf(fit, level);
         var route = AutoGround.WayIn(world.Portals, lifestone.Cell, lifestone.Point, map.Header.Arrival, level, quests, travel.Edges.Select(e => e.Guid).ToHashSet(), travel, host.IsBuildingCell, refusedWalks.Select(w => (w.From, w.To)).ToHashSet(),
             AutoGroundHost.CrossingJudge(fit, her, map.Header.Key), host.ReachesOutside);
         var inputs = host.Inputs(key, map, home, route.Entry?.Guid, arrival) with
@@ -1015,6 +1050,7 @@ public sealed class AutoGroundRunTests(DatSetFixture dats, MapWorldFixture sql, 
             Kinds = kinds,
             Spot = fit is null ? null : AutoGroundHost.SpotOf(fit, map.Header.Key),
             Her = her,
+            Rated = rating,
             KitHer = fit is null ? null : host.KitHerOf(fit),
             ReachedThrough = route.Crossings,
         };

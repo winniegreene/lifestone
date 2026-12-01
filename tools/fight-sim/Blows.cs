@@ -127,6 +127,12 @@ internal static class Blows
     private const double MonsterTick = 0.2;
 
     /// <summary>
+    /// The first monster tick at or past <paramref name="ready"/>. ACE's AI looks only on its tick (Creature.Monster_Tick sets NextMonsterTickTime 0.2 s on, and Landblock.cs:454-462 calls it no sooner), so an
+    /// attack whose time has come starts at the next one: the creature's ticks are counted from the fight's start, where its first attack is. The landblock's own tick comes no sooner than that and is not counted.
+    /// </summary>
+    private static double AtTick(double ready) => MonsterTick * Math.Ceiling((ready / MonsterTick) - 1e-9);
+
+    /// <summary>
     /// ACE's vital heartbeat (Creature.HeartbeatInterval's default): the creature's mana and stamina regenerate on it. TODO(fight-sim-heartbeat): a creature's own HeartbeatInterval is not read here (139 creature
     /// weenies state another, M6 item 16 E1e; Commands.HeartbeatOf gives it and matchup says so for such a creature).
     /// </summary>
@@ -144,7 +150,7 @@ internal static class Blows
     /// <summary>
     /// The creature attacks her in <paramref name="fights"/> separate fights of <paramref name="fightSeconds"/>, with her in reach from the first second. Each fight starts with the creature fresh (full vitals: a caster's
     /// mana is spent on its opening) and with nothing of its laid on her. The schedule is the monster loop's: after each attack the next kind is rolled (GetNextAttackType: each spell of its book by its probability,
-    /// else its missile or melee attack); a spell waits for the last attack's start plus AiUseMagicDelay, a physical attack for NextAttackTime, and either for the running animation's end (AttackReady). A melee swing
+    /// else its missile or melee attack); a spell waits for the last attack's start plus AiUseMagicDelay, a physical attack for NextAttackTime, and either for the running animation's end (AttackReady). An attack that is ready starts at the next monster tick (<see cref="AtTick"/>). A melee swing
     /// takes its animation's length and then a pause drawn evenly from 0 to PowerupTime; a spell its pre-cast and post-cast animations and the same pause. Her vitals are restored after every attack.
     /// </summary>
     /// <param name="monster">The creature.</param>
@@ -229,7 +235,7 @@ internal static class Blows
                 if (kind == CombatType.Magic)
                 {
                     var spell = (Spell)CurrentSpellProperty.GetValue(monster)!;
-                    var ready = Math.Max(Math.Max(now, prevAttack + magicDelay), animationEnd);
+                    var ready = AtTick(Math.Max(Math.Max(now, prevAttack + magicDelay), animationEnd));
                     if (usesMana)
                     {
                         var cost = monster.CalculateManaUsage(monster, spell, her);
@@ -259,7 +265,7 @@ internal static class Blows
                 }
                 else if (kind == CombatType.Missile)
                 {
-                    var ready = Math.Max(Math.Max(now, nextAttack), animationEnd);
+                    var ready = AtTick(Math.Max(Math.Max(now, nextAttack), animationEnd));
                     var weapon = monster.GetEquippedMissileWeapon();
                     var ammo = weapon is { IsAmmoLauncher: true } ? monster.GetEquippedAmmo() : weapon;
                     if (weapon == null || ammo == null)
@@ -294,7 +300,7 @@ internal static class Blows
                 }
                 else
                 {
-                    var ready = Math.Max(Math.Max(now, nextAttack), animationEnd);
+                    var ready = AtTick(Math.Max(Math.Max(now, nextAttack), animationEnd));
                     var motion = monster.GetCombatManeuver();
                     if (motion == null)
                     {

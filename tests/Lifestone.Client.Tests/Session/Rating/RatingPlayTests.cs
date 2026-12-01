@@ -1,0 +1,538 @@
+using System.Diagnostics;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Options;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Grounds.Maps;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Tests;
+using Lifestone.Net.Messages;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Lifestone.Client.Tests.Session.Rating;
+
+/// <summary>
+/// The rating in play (docs/rating.md, "In play"): her sheet from a live state, the maps built from the dats and kept in a folder, the owner's pick rules, and the report-only pass that logs the pick and changes
+/// nothing. No number here is a game fact typed in: the state is a synthetic character, and each expectation is another read of the same state.
+/// </summary>
+public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
+{
+    private const string Armory = "tusker-armory", Burrow = "tusker-burrow";
+
+    /// <summary>I and III to VII of each bolt line and Heal Self I to VII: the level 81 fixture's book.</summary>
+    private static readonly uint[] Book =
+    [
+        27, 82, 83, 84, 85, 2128, 28, 71, 72, 73, 74, 2136, 75, 77, 78, 79, 80, 2140, 58, 60, 61, 62, 63, 2122, 64, 66, 67, 68, 69, 2144, 92, 94, 95, 96, 97, 2146, 86, 88, 89, 90, 91, 2132,
+        6, 1157, 1158, 1159, 1160, 1161, 2073,
+    ];
+
+    /// <summary>A synthetic mage in the live state: attributes, vitals, specialised magic skills, a book, and nothing worn or held.</summary>
+    private static GameState Mage()
+    {
+        var state = new GameState();
+        var q = state.Self.Qualities;
+        state.Self.Name = "Synthetic Mage";
+        q.IsKnown = true;
+        q.Ints[25] = 60; // PropertyInt.Level
+        foreach (var attribute in new[] { MageTemplate.Strength, MageTemplate.Endurance, MageTemplate.Coordination, MageTemplate.Quickness, MageTemplate.Focus, MageTemplate.Self })
+        {
+            q.Attributes[attribute] = new AttributeDesc(attribute, 90, 100, 0);
+        }
+
+        q.Vitals[MageTemplate.MaxHealth] = new VitalDesc(MageTemplate.MaxHealth, 120, 0, 0, 200);
+        q.Vitals[MageTemplate.MaxStamina] = new VitalDesc(MageTemplate.MaxStamina, 120, 0, 0, 300);
+        q.Vitals[MageTemplate.MaxMana] = new VitalDesc(MageTemplate.MaxMana, 120, 0, 0, 300);
+        foreach (var skill in new[] { MageTemplate.WarMagic, MageTemplate.LifeMagic, MageTemplate.CreatureEnchantment, MageTemplate.ManaConversion, MageTemplate.MeleeDefense, MageTemplate.MagicDefense, MageTemplate.Run })
+        {
+            q.Skills[skill] = new SkillDesc(skill, 150, 1, 3u, 0, 10u, 0, 0);
+        }
+
+        state.Self.Spellbook.IsKnown = true;
+        foreach (var spell in Book)
+        {
+            state.Self.Spellbook.Learn(spell);
+        }
+
+        return state;
+    }
+
+    [RequiresDatsFact]
+    public void Her_sheet_from_a_live_state_holds_what_the_fight_s_own_reads_give_and_rates_a_kind()
+    {
+        var state = Mage();
+        var q = state.Self.Qualities;
+        var tables = HerTables.FromDats(fixture.Dats, string.Empty);
+        var sheet = HerSheetLive.FromState(state, tables, now: 0);
+
+        Assert.Equal("Synthetic Mage", sheet.Name);
+        Assert.Equal(60, sheet.Level);
+        Assert.True(GearCasts.TryCurrentSkill(q, MageTemplate.WarMagic, out var war, out _));
+        Assert.True(GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var life, out _));
+        Assert.Equal((war, life), (sheet.WarMagic, sheet.LifeMagic));
+        Assert.True(war > 160, "a specialised skill counts its ranks, its start and its attributes' share");
+        Assert.True(q.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var health));
+        Assert.True(q.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var mana));
+        Assert.Equal((health, mana), (sheet.HealthMax, sheet.ManaMax));
+        Assert.Equal(DefenceRead.Of(q), sheet.Defence);
+        Assert.Equal(q.TryGetAttributeLevels(MageTemplate.Strength, out _, out var strength) ? strength : 0, sheet.StrengthBase);
+
+        // her book: every bolt line she knows a level of that her skill casts, and her Heal Self
+        Assert.Equal(RatingElements.Count, sheet.Bolts.Select(b => b.Element).Distinct().Count());
+        Assert.All(sheet.Bolts, b => Assert.Contains(b.SpellId, Book));
+        Assert.All(sheet.Bolts, b => Assert.True(b.CastSeconds > 0 && b.Mana > 0 && b.CastChance is > 0 and <= 1));
+        Assert.True(sheet.Heal.Heal > 0);
+        Assert.Empty(sheet.Vulnerabilities); // none in her book
+
+        // nothing in her hands or on her: a plain caster's factors, no armour, and no unread piece named
+        Assert.All(sheet.Elemental, e => Assert.Equal(1.0, e));
+        Assert.All(sheet.Armour, a => Assert.Equal(ArmorReport.FactorOf(0), a));
+        Assert.DoesNotContain(HerSheetLive.ArmourUnreadTodo, sheet.Todos);
+        Assert.DoesNotContain(HerSheetLive.CasterUnreadTodo, sheet.Todos);
+
+        // the sheet rates a real kind, and a copy of it through the file rates the same
+        var golem = Bestiary.Find(RatingFixtures.Golem)!;
+        var rated = KindRating.Of(sheet, golem);
+        Assert.True(rated.Rated, rated.Unrated);
+        var read = HerSheetJson.Read(HerSheetJson.Write(sheet));
+        Assert.Equal(HerSheetJson.Write(sheet), HerSheetJson.Write(read));
+        Assert.Equal(rated.Best, KindRating.Of(read, golem).Best);
+        Assert.Equal(sheet.RestManaPerSecond, read.RestManaPerSecond);
+
+        var body = RatingPlay.BodyOf(state, sheet);
+        Assert.Equal(160u, body.WarInitPlusRanks); // the skill row's start level plus its ranks, as FightScenario reads its cast range
+        Assert.NotNull(body.RunSkill);
+    }
+
+    /// <summary>
+    /// The live read and the saved-sheet read of one her rate a ground the same. The live state holds a trained Mana Conversion and an experience trinket's enchantment; the <c>sheet.json</c> is written from independent reads of
+    /// that state in the simulator's shape with no save, so neither holds armour or a caster. Live on 2026-12-01 the game's sheet read Mana Conversion 0 where the save's sheet read 279, and the ground's figure was a twelfth.
+    /// </summary>
+    [RequiresDatsFact]
+    public void A_live_state_and_a_saved_sheet_of_the_same_her_rate_a_ground_the_same()
+    {
+        var state = Mage();
+        var q = state.Self.Qualities;
+
+        // ACE's additive experience enchantment (SpellCategory.TrinketXPRaising 615; the type's bits are Additive, a float, one stat, beneficial)
+        const float trinket = 0.04f;
+        q.Enchantments = [new EnchantmentDesc(5154, 1, 615, 0, 2, 0, -1, 0, 0, 0, 0, 0x2009008, 163, trinket, 0, EnchantmentBucket.Additive)];
+        var tables = RatingTables.FromDats(fixture.Dats, string.Empty);
+        var live = HerSheetLive.FromState(state, tables.Tables, now: 0);
+
+        // Mana Conversion by the SkillTable's own formula for it, (Focus + Self) / 6, not the magic schools' / 4
+        Assert.True(SkillRules.TryCurrent(q, MageTemplate.ManaConversion, new Lifestone.Data.CharacterCreation.SkillTableFormula(0, 1, 1, 6, MageTemplate.Focus, MageTemplate.Self), SkillRules.TrainedClass, out var manaConversion));
+        Assert.True(manaConversion > 0);
+        Assert.Equal(manaConversion, live.ManaConversion);
+        Assert.Equal(1.0f + trinket, live.XpModifier);
+        Assert.Contains(HerSheetLive.ServerXpTodo, live.Todos);
+        q.Ints[234] = 2; // PropertyInt.AugmentationBonusXp: 0.05 each (Player.GetXPAndLuminanceModifier)
+        Assert.Equal(1.0f + trinket + 0.1f, HerSheetLive.XpModifier(q));
+        q.Ints.Remove(234);
+
+        var skills = new QualitiesSkills(q);
+        var defence = DefenceRead.Of(q);
+        uint Attribute(uint id) => q.TryGetAttributeLevels(id, out _, out var raw) ? raw : 0;
+        uint Vital(uint id) => q.TryGetVitalLevels(id, out _, out var max) ? max : 0;
+        var saved = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            character = state.Self.Name,
+            level = q.Level,
+            xp_modifier = (double)(1.0f + trinket), // in ACE's float, as fight-sim writes it
+            attributes = new[] { "Strength", "Endurance", "Quickness", "Coordination", "Focus", "Self" }.Select((name, i) => new { name, @base = Attribute((uint)i + 1), current = EnchantmentRules.EnchantAttribute(q.Enchantments, (uint)i + 1, Attribute((uint)i + 1)) }),
+            vitals = new[] { new { name = "health", max = Vital(MageTemplate.MaxHealth) }, new { name = "stamina", max = Vital(MageTemplate.MaxStamina) }, new { name = "mana", max = Vital(MageTemplate.MaxMana) } },
+            skills = new[]
+            {
+                new { name = "WarMagic", current = (double)skills.Current(MageTemplate.WarMagic)! },
+                new { name = "LifeMagic", current = (double)skills.Current(MageTemplate.LifeMagic)! },
+                new { name = "CreatureEnchantment", current = (double)skills.Current(MageTemplate.CreatureEnchantment)! },
+                new { name = "ManaConversion", current = (double)manaConversion },
+                new { name = "MeleeDefense", current = defence.Melee!.Value },
+                new { name = "MissileDefense", current = defence.Missile!.Value },
+                new { name = "MagicDefense", current = defence.Magic!.Value },
+                new { name = "Run", current = (double)RatingPlay.BodyOf(state, live).RunSkill! },
+            },
+            spells = Book,
+            enchantments = q.Enchantments.Select(e => new { spell = e.SpellId, category = e.SpellCategory, power = e.PowerLevel, stat_type = e.StatModType, stat_key = e.StatModKey, stat_value = e.StatModValue }),
+        });
+        var file = HerSheetFile.FromJson(saved, tables.Tables);
+        Assert.Equal((live.WarMagic, live.LifeMagic, live.CreatureEnchantment, live.ManaConversion), (file.WarMagic, file.LifeMagic, file.CreatureEnchantment, file.ManaConversion));
+        Assert.Equal(live.XpModifier, file.XpModifier);
+        Assert.Equal(live.RestManaPerSecond, file.RestManaPerSecond);
+
+        var ground = GroundCatalog.Get(Burrow);
+        var map = new RatedGroundMaps(fixture.Dats, null).For(ground);
+        Assert.NotNull(map.Map);
+        var body = RatingPlay.BodyOf(state, live);
+        (RatedGround Ground, SpotHer Her) Rate(HerSheet sheet)
+        {
+            var (_, rated, her) = RatingPlay.Compute(RatingPlayMode.Report, sheet, body, ground.Key, false, false, [(ground, map)], tables, GroundCatalog.EmbeddedKeys());
+            return (Assert.Single(rated), her);
+        }
+
+        var (fromLive, liveHer) = Rate(live);
+        var (fromFile, fileHer) = Rate(file);
+        output.WriteLine(FormattableString.Invariant($"{ground.Key}: {fromLive.XpPerHour:0} XP an hour from the live state, {fromFile.XpPerHour:0} from the saved sheet ({fromLive.Why})"));
+        Assert.True(fromLive.XpPerHour > 0, fromLive.Why);
+        Assert.Equal(fromFile, fromLive);
+        Assert.Equal(fileHer.Kills.Keys.Order(), liveHer.Kills.Keys.Order());
+        foreach (var (wcid, kill) in liveHer.Kills)
+        {
+            var other = fileHer.Kills[wcid];
+            Assert.Equal((other.Xp, other.SecondsPerKill, other.ManaPerKill, other.LossPerKill, other.ManaPerSecond, other.ManaPerHealth, other.RestSeconds()), (kill.Xp, kill.SecondsPerKill, kill.ManaPerKill, kill.LossPerKill, kill.ManaPerSecond, kill.ManaPerHealth, kill.RestSeconds()));
+            Assert.Equal(other.Death, kill.Death);
+        }
+    }
+
+    [RequiresDatsFact]
+    public void A_ground_s_map_is_built_from_the_dats_once_and_read_from_the_folder_after()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "lifestone-rating-maps-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var ground = GroundCatalog.Get(Burrow);
+            var first = new RatedGroundMaps(fixture.Dats, new Folder(folder), TimeProvider.System).For(ground);
+            output.WriteLine(first.Line);
+            Assert.True(first.Built);
+            Assert.NotNull(first.Map);
+            Assert.Equal(ground.Respawn.Slots.Count(s => first.Map!.Generators.Any(g => g.Guid == s.Generator)), first.Map!.Slots.Count);
+            Assert.NotEmpty(first.Map.Candidates);
+            Assert.Contains(RatedGroundMaps.SlotPointTodo, first.Map.Notes);
+            var file = Assert.Single(Directory.GetFiles(folder));
+            Assert.StartsWith(Burrow + "-", Path.GetFileName(file), StringComparison.Ordinal);
+
+            var again = new RatedGroundMaps(fixture.Dats, new Folder(folder), TimeProvider.System).For(ground);
+            output.WriteLine(again.Line);
+            Assert.False(again.Built);
+            Assert.Equal(first.Map.Candidates.Count, again.Map!.Candidates.Count);
+            Assert.Contains("read from the user data", again.Line, StringComparison.Ordinal);
+
+            // another respawn table is another file; an outdoor ground is a named gap, never a guess
+            var changed = ground with { Respawn = ground.Respawn with { Slots = [.. ground.Respawn.Slots.Skip(1)] } };
+            Assert.NotEqual(new RatedGroundMaps(fixture.Dats, null).FileOf(ground), new RatedGroundMaps(fixture.Dats, null).FileOf(changed));
+            var outdoor = new RatedGroundMaps(fixture.Dats, new Folder(folder)).For(GroundCatalog.Get("holtburg-outskirts"));
+            Assert.Null(outdoor.Map);
+            Assert.Contains("TODO(rating-outdoor-ground)", outdoor.Line, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>The first build's time for every dungeon ground the game holds, for docs/rating.md, "In play". A measure, not a check: <c>Tier=Timing</c>.</summary>
+    [RequiresDatsFact]
+    [Trait("Tier", "Timing")]
+    public void Every_hand_ground_s_map_is_built_from_the_dats_and_its_time_is_written_out()
+    {
+        var maps = new RatedGroundMaps(fixture.Dats, null, TimeProvider.System);
+        var clock = Stopwatch.StartNew();
+        var (built, none) = (0, 0);
+        foreach (var ground in GroundCatalog.All)
+        {
+            var read = maps.For(ground);
+            output.WriteLine(read.Line);
+            (built, none) = read.Map is null ? (built, none + 1) : (built + 1, none);
+        }
+
+        output.WriteLine($"{built} maps built and {none} grounds with none, in {clock.Elapsed.TotalSeconds:0.0} s on one thread");
+        Assert.True(built > 0);
+    }
+
+    private static RatedGround Ground(string key, double? xp, bool open = true, bool generated = false) => new(key, key, xp, 0, open, generated, "a test's");
+
+    /// <summary>The rule's table: the margin, survival, where she stands, a generated ground with and without a grounds folder, a held ground, and what each mode does with it.</summary>
+    [Theory]
+    [InlineData(100.0, 119.0, true, false, false, "under-the-bar:the-known-path-stays", "no")]
+    [InlineData(100.0, 120.0, true, false, true, "over-the-bar", "switch")]
+    [InlineData(100.0, 200.0, false, false, false, "not-setting-off-from-town-and-not-told-to-switch", "switch-at-town")]
+    [InlineData(100.0, 200.0, false, true, true, "over-the-bar", "no")] // an order steers: the game switches nothing by itself
+    [InlineData(null, 200.0, true, true, false, "today-is-unrated:the-known-path-stays", "no")]
+    [InlineData(100.0, 90.0, true, true, false, "today-is-the-best-rated", "no")]
+    [InlineData(100.0, 0.0, true, false, false, "today-is-the-best-rated", "no")] // the ranking scores nothing she survives there: no candidate
+    public void She_leaves_the_known_path_only_for_a_fifth_more_on_a_ground_she_survives_and_only_setting_off_or_told(double? today, double other, bool settingOff, bool told, bool leaves, string why, string acts)
+    {
+        var pick = GroundPickRule.Decide(RatingPlayMode.Report, "known", [Ground("known", today), Ground("other", other), Ground("shut", 1e9, open: false)], settingOff, told);
+        Assert.Equal((leaves, why), (pick.Leaves, pick.Why));
+        Assert.Equal("no", pick.Acts); // report only: nothing acts
+        Assert.Contains("mode=report", pick.Line(3), StringComparison.Ordinal);
+        Assert.Contains($"would={(leaves ? "leave" : "stay")} acts=no why={why}", pick.Line(3), StringComparison.Ordinal);
+
+        var on = GroundPickRule.Decide(RatingPlayMode.On, "known", [Ground("known", today), Ground("other", other), Ground("shut", 1e9, open: false)], settingOff, told);
+        Assert.Equal((leaves, why, acts), (on.Leaves, on.Why, on.Acts));
+        Assert.Equal(acts != "no" || (leaves && told), on.Wants);
+        Assert.Contains($"acts={acts} why={why}", on.Line(3), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_generated_ground_is_a_candidate_only_with_a_grounds_folder_a_held_ground_is_none_and_the_options_parse()
+    {
+        RatedGround[] rated = [Ground("known", 100), Ground("hand", 150), Ground("auto-made", 300, generated: true)];
+        var given = GroundPickRule.Decide(RatingPlayMode.On, "known", rated, settingOff: true, toldToSwitch: false, generatedGiven: true);
+        Assert.Equal(("auto-made", "over-the-bar", "switch"), (given.Best!.Key, given.Why, given.Acts));
+        Assert.Equal(2.0, given.Gain!.Value, 9);
+        Assert.Contains("survives=yes", given.Line(1), StringComparison.Ordinal);
+
+        var none = GroundPickRule.Decide(RatingPlayMode.On, "known", rated, settingOff: true, toldToSwitch: false, generatedGiven: false);
+        Assert.Equal(("hand", true), (none.Best!.Key, none.Wants));
+        Assert.Equal("auto-made: generated, and the run was given no grounds folder", Assert.Single(none.PassedOver));
+
+        // a ground set aside for a buff cycle, held at launch or named never to be picked is passed over, and the next best is weighed
+        var held = GroundPickRule.Decide(RatingPlayMode.On, "known", rated, true, false, true, key => key == "auto-made" ? "a test's retreat" : key == "hand" ? "named by --rating-pick-never" : null);
+        Assert.Equal(("known", false, "today-is-the-best-rated", "no"), (held.Best!.Key, held.Wants, held.Why, held.Acts));
+        Assert.Equal(["hand: held: named by --rating-pick-never", "auto-made: held: a test's retreat"], held.PassedOver);
+        Assert.Equal("no-ground-rated", GroundPickRule.Decide(RatingPlayMode.Report, "known", [Ground("known", null)], true, true).Why);
+
+        RatingPlayOptions Parse(params string[] args) => RatingPlayOptions.FromArguments(CommandLineArgument.ParseAll(args));
+        Assert.Equal(RatingPlayMode.Off, Parse().Mode);
+        Assert.Equal(RatingPlayMode.Report, Parse("--rating-in-play=report").Mode);
+        Assert.Equal(RatingPlayMode.On, Parse("--rating-in-play=on").Mode);
+        Assert.Single(Parse("--rating-in-play=yes").Errors);
+        Assert.Contains(OptionCatalog.RatingPlay().Options, o => o.Name == RatingPlayOptions.Name);
+        Assert.Contains(OptionCatalog.RatingPlay().Options, o => o.Name == RatingPlayOptions.NeverName);
+        Assert.Empty(Parse("--rating-in-play=on").Never);
+        Assert.Equal(["a-ground", "b-ground"], Parse("--rating-pick-never=b-ground, a-ground", "--rating-pick-never=a-ground").Never.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>Ruling 6 on synthetic kinds: with slack in the respawn cycle every kind she wins adds experience; once the kills fill the cycle, the kind with the poorest experience a second is dropped while that raises the hour.</summary>
+    [Fact]
+    public void A_kind_is_a_target_when_hunting_it_does_not_lower_her_experience_an_hour()
+    {
+        RatedTargetKind[] kinds =
+        [
+            new(1, 10, 1000, 10, 0.001), // 100 XP a second
+            new(2, 10, 100, 10, 0.001), // 10 XP a second
+            new(3, 10, 5000, 10, 0.5), // lost alone
+            new(4, 10, 0, null, null), // no kill
+        ];
+        var slack = RatedTargets.Choose(kinds, cycleSeconds: 300, standSeconds: 0, deathBar: 0.01);
+        Assert.True(slack[1].Target && slack[2].Target); // 200 s of kills in a 300 s cycle: both add
+        Assert.False(slack[3].Target);
+        Assert.Contains("one alone is lost", slack[3].Why, StringComparison.Ordinal);
+        Assert.False(slack[4].Target);
+
+        var busy = RatedTargets.Choose(kinds, cycleSeconds: 60, standSeconds: 0, deathBar: 0.01);
+        Assert.True(busy[1].Target);
+        Assert.False(busy[2].Target); // 200 s of kills against a 60 s cycle: the poorer kind lowers the hour
+        Assert.Contains("would lower her experience an hour", busy[2].Why, StringComparison.Ordinal);
+        Assert.True(RatedTargets.Choose([kinds[1]], 60, 0, 0.01)[2].Target); // the only thing left is hunted
+    }
+
+    private sealed class Folder(string folder) : IRatingStore
+    {
+        public string? Read(string name) => Path.Combine(folder, name) is var path && File.Exists(path) ? File.ReadAllText(path) : null;
+
+        public void Write(string name, string text)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, name), text);
+        }
+    }
+
+    private sealed class Sink(List<string> lines) : ILogSink
+    {
+        public bool IsEnabled(LogSeverity severity) => true;
+
+        public void Write(LogSeverity severity, string category, string message, ReadOnlySpan<LogField> fields) => lines.Add(message);
+    }
+
+    [RequiresDatsFact]
+    public void A_report_only_pass_logs_the_pick_beside_today_s_ground_at_the_run_s_start_and_once_a_buff_cycle()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "lifestone-rating-play-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var lines = new List<string>();
+            var jobs = new List<string>();
+            var grounds = new[] { GroundCatalog.Get(Burrow), GroundCatalog.Get("holtburg-outskirts") };
+            Task Now(string name, Action work)
+            {
+                jobs.Add(name);
+                work(); // the test's threads: the job runs at once
+                return Task.CompletedTask;
+            }
+
+            var play = new RatingPlay(RatingPlayMode.Report, fixture.Dats, new Folder(Path.Combine(folder, "maps")), new Folder(Path.Combine(folder, "desk")), string.Empty, new Sink(lines), Now, Now, () => false, TimeProvider.System, () => grounds);
+            var state = Mage();
+            void Ticks(int cycle, int count)
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    play.Tick(state, 0, cycle, Burrow, settingOff: true, toldToSwitch: false);
+                }
+            }
+
+            Ticks(0, 10); // the run's start, before her first buff cycle: report rates at once and waits for nobody's ask
+            Assert.Equal(["rating tables", "rating map " + Burrow, "rating map holtburg-outskirts", "rating pick"], jobs);
+            var pick = Assert.Single(lines, l => l.StartsWith("rating-pick: mode=report buff_cycle=0 today=" + Burrow, StringComparison.Ordinal));
+            output.WriteLine(pick);
+            Assert.Contains(" acts=no ", pick, StringComparison.Ordinal);
+            Assert.Contains(" at=run-start ", pick, StringComparison.Ordinal);
+            Assert.Contains(lines, l => l.StartsWith("rating-pick: candidates: buff_cycle=0 at=run-start", StringComparison.Ordinal) && l.Contains("only hand-written grounds are candidates", StringComparison.Ordinal));
+            Assert.Equal((0, 1, 60), (play.Last!.Cycle, play.Last.Pass, play.Last.Level));
+            Assert.Contains(lines, l => l.StartsWith("rating-pick: waits: buff_cycle=0 at=run-start", StringComparison.Ordinal)); // the missing maps are a named wait
+            Assert.DoesNotContain(lines, l => l.Contains("first-departure", StringComparison.Ordinal));
+            Assert.Contains(lines, l => l.StartsWith("rating-pick: ground=holtburg-outskirts xp_h=unrated", StringComparison.Ordinal) && l.Contains("TODO(rating-outdoor-ground)", StringComparison.Ordinal));
+            Assert.Contains(lines, l => l.StartsWith("rating-pick: ground=" + Burrow + " xp_h=", StringComparison.Ordinal));
+            Assert.Equal(Burrow, play.Last!.Today);
+            Assert.False(play.Last.Leaves);
+
+            // her sheet and the pick are written for the MCP's rate call, and the sheet reads back
+            var sheet = HerSheetJson.Read(File.ReadAllText(Path.Combine(folder, "desk", RatingPlay.SheetFileName)));
+            Assert.Equal("Synthetic Mage", sheet.Name);
+            Assert.Contains("\"today\": \"" + Burrow + "\"", File.ReadAllText(Path.Combine(folder, "desk", RatingPlay.PickFileName)), StringComparison.Ordinal);
+
+            Ticks(0, 10); // still no buff cycle: no second pass
+            Assert.Equal(4, jobs.Count);
+            Ticks(1, 10); // her first buff cycle: the maps are this run's, and the pick is made again
+            Assert.Equal(7, jobs.Count);
+            Assert.Single(lines, l => l.StartsWith("rating-pick: mode=report buff_cycle=1 ", StringComparison.Ordinal) && l.Contains(" at=buff-cycle ", StringComparison.Ordinal));
+            Ticks(1, 10); // the same buff cycle: no second pass
+            Assert.Equal(7, jobs.Count);
+            Ticks(2, 10);
+            Assert.Equal(3, lines.Count(l => l.StartsWith("rating-pick: mode=report", StringComparison.Ordinal)));
+            Assert.Equal(1, play.Built.Maps);
+
+            Ticks(0, 10); // the host built the next run, whose buff cycles count from 0: no pass for that, and one at its first buff cycle
+            Assert.Equal(3, lines.Count(l => l.StartsWith("rating-pick: mode=report", StringComparison.Ordinal)));
+            Assert.Single(lines, l => l.StartsWith("rating-pick: a new run counts her buff cycles from 0", StringComparison.Ordinal));
+            Ticks(1, 10);
+            Assert.Equal(4, lines.Count(l => l.StartsWith("rating-pick: mode=report", StringComparison.Ordinal)));
+
+            var off = new RatingPlay(RatingPlayMode.Off, fixture.Dats, null, null, string.Empty, new Sink(lines), (_, _) => throw new InvalidOperationException("off runs nothing"), (_, _) => throw new InvalidOperationException("off runs nothing"), () => false, TimeProvider.System, () => grounds);
+            off.Tick(state, 0, 5, Burrow, true, true);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    [RequiresDatsFact]
+    public void With_on_the_start_pick_is_asked_by_her_first_departure_which_waits_for_it_and_no_other_does()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "lifestone-rating-first-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var lines = new List<string>();
+            var jobs = new List<string>();
+            var grounds = new[] { GroundCatalog.Get(Burrow), GroundCatalog.Get("holtburg-outskirts") };
+            Task Now(string name, Action work)
+            {
+                jobs.Add(name);
+                work();
+                return Task.CompletedTask;
+            }
+
+            var play = new RatingPlay(RatingPlayMode.On, fixture.Dats, new Folder(Path.Combine(folder, "maps")), null, string.Empty, new Sink(lines), Now, Now, () => false, TimeProvider.System, () => grounds);
+            var gate = new FirstPickGate();
+            gate.Arm(new Sink(lines), play.AskStart);
+            var state = Mage();
+            void Ticks(int cycle, int count)
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    play.Tick(state, 0, cycle, Burrow, settingOff: true, toldToSwitch: false);
+                    if (play.Last is { } last)
+                    {
+                        gate.Picked(last); // the host's order: after her switch read the pick
+                    }
+                }
+            }
+
+            Ticks(0, 10); // in town before her pass: the maps are made ahead, and no sums are made on a sheet her pass has yet to change
+            Assert.Equal(["rating tables", "rating map " + Burrow, "rating map holtburg-outskirts"], jobs);
+            Assert.Null(play.Last);
+            Assert.Single(lines, l => l.StartsWith("rating-pick: maps: the maps of 2 grounds are read or built now, ahead of the start pick", StringComparison.Ordinal));
+            Assert.True(gate.Holding);
+
+            Assert.NotNull(gate.Hold(100, Burrow)); // her first departure: the start pick is asked, and she waits
+            Assert.NotNull(gate.Hold(100.1, Burrow));
+            var wait = Assert.Single(lines, l => l.StartsWith("rating-pick: first-departure: waits:", StringComparison.Ordinal));
+            Assert.Contains("149.2 s at most (FirstPickGate.BoundSeconds", wait, StringComparison.Ordinal);
+            Assert.Contains("today's ground " + Burrow + " stands", wait, StringComparison.Ordinal);
+
+            Ticks(0, 10);
+            Assert.Single(lines, l => l.StartsWith("rating-pick: mode=on buff_cycle=0 today=" + Burrow, StringComparison.Ordinal) && l.Contains(" at=run-start ", StringComparison.Ordinal));
+            Assert.Equal(1, play.Built.Maps); // built ahead, and this run's for the pass
+            Assert.Single(lines, l => l.StartsWith("rating-pick: first-departure: picked: buff_cycle=0 today=" + Burrow, StringComparison.Ordinal));
+            Assert.Null(gate.Hold(101, Burrow)); // the pick is made: she sets off
+            Assert.False(gate.Holding);
+
+            Ticks(0, 10);
+            Ticks(1, 10); // later buff cycles rate once each, and a later departure waits for nothing
+            Ticks(1, 10);
+            Assert.Equal(2, lines.Count(l => l.StartsWith("rating-pick: mode=on", StringComparison.Ordinal)));
+            Assert.Null(gate.Hold(5000, Burrow));
+            Assert.Single(lines, l => l.StartsWith("rating-pick: first-departure: waits:", StringComparison.Ordinal));
+            Assert.DoesNotContain(lines, l => l.StartsWith("rating-pick: first-departure: bound:", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void Her_first_departure_goes_on_with_today_s_ground_at_the_bound_by_name_and_an_unarmed_gate_holds_nothing()
+    {
+        var lines = new List<string>();
+        var asked = 0;
+        var gate = new FirstPickGate();
+        Assert.Null(gate.Hold(0, Burrow)); // off, report, another job: nothing is armed and nothing waits
+        Assert.Empty(lines);
+
+        gate.Arm(new Sink(lines), () => asked++);
+        Assert.NotNull(gate.Hold(10, Burrow));
+        Assert.NotNull(gate.Hold(10 + FirstPickGate.BoundSeconds - 0.1, Burrow));
+        Assert.Equal(1, asked);
+        Assert.Equal(FirstPickGate.MeasuredBuildSeconds + FirstPickGate.MeasuredSlowestMapSeconds, FirstPickGate.BoundSeconds);
+
+        Assert.Null(gate.Hold(10 + FirstPickGate.BoundSeconds, Burrow)); // no pick in time: today's ground, said by name
+        var bound = Assert.Single(lines, l => l.StartsWith("rating-pick: first-departure: bound:", StringComparison.Ordinal));
+        Assert.Contains("she sets off for today's ground " + Burrow + " unweighed", bound, StringComparison.Ordinal);
+        Assert.False(gate.Holding);
+        Assert.Null(gate.Hold(11, Burrow));
+        Assert.Equal(2, lines.Count);
+
+        // a buff cycle's pick made before the first departure opens it with no wait and no line: the departure takes that pick, as every later one does
+        var early = new FirstPickGate();
+        early.Arm(new Sink(lines), () => asked++);
+        early.Picked(GroundPickRule.Decide(RatingPlayMode.On, Burrow, [], settingOff: false, toldToSwitch: false));
+        Assert.Null(early.Hold(0, Burrow));
+        Assert.Equal((1, 2), (asked, lines.Count));
+        Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.WeighsGrounds));
+    }
+
+    [RequiresDatsFact]
+    public void A_pick_s_numbers_on_a_kind_are_the_group_member_s_with_what_the_kind_casts_on_itself()
+    {
+        var sheet = RatingFixtures.Synthetic();
+        var tables = RatingTables.FromDats(fixture.Dats, string.Empty);
+        bool Differs(uint wcid) => Bestiary.Find(wcid) is { } k && GroupMember.Of(sheet, k, tables.Times, tables.Paces) is { Rating.Rated: true } m && m.Rating.Best.SecondsPerKill != KindRating.Of(sheet, k).Best.SecondsPerKill;
+        var ground = GroundCatalog.All.Where(g => g.Outdoor is null).OrderBy(g => g.Key, StringComparer.Ordinal).First(g => g.Respawn.Slots.Any(s => Differs(s.Wcid)));
+        var read = new RatedGroundMaps(fixture.Dats, null).For(ground);
+        Assert.NotNull(read.Map);
+        var kind = Bestiary.Find(read.Map!.Slots.Select(s => s.Wcid).Where(Differs).Order().First())!;
+        var member = GroupMember.Of(sheet, kind, tables.Times, tables.Paces);
+        var bare = KindRating.Of(sheet, kind).Best;
+        var (_, _, her) = RatingPlay.Compute(RatingPlayMode.Report, sheet, new RatedBody(sheet.Name, sheet.Level), ground.Key, false, false, [(ground, read)], tables, GroundCatalog.EmbeddedKeys());
+        output.WriteLine(FormattableString.Invariant($"{kind.Identity.Name} ({kind.Wcid}, {ground.Key}) on the synthetic sheet: its heal {member.Magic.HealPerSecond:0.##}/s, its buff casts {member.Magic.BuffsPerSecond:0.###}/s, Magic Defense +{member.Magic.MagicDefenceAdd:0}; seconds a kill {bare.SecondsPerKill:0.##} without its own magic, {member.Rating.Best.SecondsPerKill:0.##} with it; the pick reads {her.Kills[kind.Wcid].SecondsPerKill:0.##}"));
+        Assert.Equal(member.Rating.Best.SecondsPerKill, her.Kills[kind.Wcid].SecondsPerKill);
+        Assert.NotEqual(bare.SecondsPerKill, her.Kills[kind.Wcid].SecondsPerKill);
+    }
+}

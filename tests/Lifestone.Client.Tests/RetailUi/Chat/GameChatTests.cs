@@ -61,6 +61,16 @@ public sealed class GameChatTests(DatSetFixture fixture) : IClassFixture<DatSetF
     }
 
     [Fact]
+    public void Under_the_clean_hud_a_lifestone_line_is_hidden_unless_it_answers_what_the_person_typed()
+    {
+        const string Line = GameChatWindow.LifestonePrefix + "order #8 trip: waiting";
+        Assert.True(GameChatWindow.Hides(Line, answer: false, hide: true));
+        Assert.False(GameChatWindow.Hides(Line, answer: true, hide: true)); // the reply to a typed command shows
+        Assert.False(GameChatWindow.Hides(Line, answer: false, hide: false));
+        Assert.False(GameChatWindow.Hides("You incinerate Tusker Slave", answer: false, hide: true)); // the server's own lines are never Lifestone's
+    }
+
+    [Fact]
     public void The_mods_machine_channel_is_never_shown()
     {
         var machine = new ChatLine(0, ChatKind.System, 5, null, 0, "#lifestone/1 {\"v\":1}");

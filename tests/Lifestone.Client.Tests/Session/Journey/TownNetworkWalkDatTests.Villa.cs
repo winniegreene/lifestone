@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Tests;
@@ -23,7 +24,7 @@ public sealed partial class TownNetworkWalkDatTests
     /// <summary>
     /// The villa walks no plan reaches on this base, each with its TODO (the cause is in the test's output). <c>minor-shivering-stone</c>: the climb from the Holtburg Wilderness Settlement drop reaches the igloo's
     /// outside (<see cref="Approach"/>), but no doorway lane leads into the igloo's room 0xBDB40102. The Stinging cave's rooms (the stone's room 0xBA600100 lies 6 m under the mouth's 0xBA600103) are reached since the stair search's ground
-    /// probe tries again from other heights (docs/wayfinding.md, "The other entrance caves"). A house's walk to its portal is pinned in its own facts (<see cref="VillaHouse.PortalWalkTodo"/>).
+    /// probe tries again from other heights (docs/wayfinding.md, "The other entrance caves"), and its hop from the Facility Hub walks (<see cref="Known"/> lost its row), so the Stinging cave carries no pin. A house's walk to its portal is pinned in its own facts (<see cref="VillaHouse.PortalWalkTodo"/>).
     /// </summary>
     private static readonly Dictionary<string, string> VillaKnown = new(StringComparer.Ordinal)
     {
@@ -36,6 +37,24 @@ public sealed partial class TownNetworkWalkDatTests
         ["minor-shivering-stone"] = (0xBDB40000, new Vector3(128.8f, 140.0f, 310.0f)), // 24 m south of the stone, outside the golems' ring
         ["minor-stinging-stone"] = (0xBA600000, new Vector3(131.7f, 149.0f, 6.0f)), // 2.4 m south of a Mosswart Soul Trapper's spot (guid 0x7BA60021)
     };
+
+    /// <summary>
+    /// A stone cave the villa passes by is exactly one whose route a dat pin holds: its run in <see cref="VillaKnown"/>, or its drop edge's hop in <see cref="Known"/>. Each cave's <see cref="StoneCave.RouteTodo"/> and its
+    /// quest file's go step name that pin's TODO, and a cave with no pin carries none, so a walk the dats establish is fetched.
+    /// </summary>
+    [Fact]
+    public void Each_villa_stone_cave_carries_a_route_todo_exactly_while_the_dats_pin_its_walk()
+    {
+        foreach (var cave in WritFacts.Caves)
+        {
+            var pin = VillaKnown.GetValueOrDefault(cave.QuestKey) ?? Known.Where(k => k.Key.Edge == cave.DropEdge).Select(k => k.Value).FirstOrDefault();
+            var go = QuestCatalog.Get(cave.QuestKey).Steps.First(s => s.Kind == QuestStepKind.Go).Todo;
+            Assert.Equal((cave.QuestKey, pin), (cave.QuestKey, cave.RouteTodo?.Split(':')[0]));
+            Assert.Equal((cave.QuestKey, pin), (cave.QuestKey, go?.Split(':')[0]));
+        }
+
+        Assert.Equal(["minor-stinging-stone", "minor-smoldering-stone", "minor-sparking-stone"], WritFacts.Caves.Where(c => c.RouteTodo is null).Select(c => c.QuestKey));
+    }
 
     /// <summary>The run from each stone's drop (its travel edge's destination) to the stone (<see cref="WritFacts.Caves"/>), planned and confirmed outdoors and into the cave's room.</summary>
     /// <param name="key">The stone's fetch key.</param>

@@ -23,7 +23,7 @@ public sealed class WarSpellPickerTests
     private static readonly WarOption Bolt = Option(85, "Flame Bolt VI", 250, 30, 55);
     private static readonly WarOption Streak = Option(1801, "Flame Streak VI", 250, 60, 55);
     private static readonly WarOption Ring = Option(1785, "Cassius' Ring of Fire", 200, 80, 4.5);
-    private static readonly WarMage Mage = new(361, 258, 200, 400);
+    private static readonly WarMage Mage = new(361, 258, 200, 400, GearScore.MasteryBonus);
 
     private static int Pick(WarOption[] options, WarTarget[] targets, WarMage mage) => Picker.Choose(options, targets, in mage, out _, out _, out _);
 
@@ -36,8 +36,8 @@ public sealed class WarSpellPickerTests
         Assert.Equal((WarKind.Ring, 42, 42, 9, 2.0), (ring.Kind, ring.BaseIntensity, ring.Variance, ring.Projectiles, ring.SpeedMetresPerSecond));
         Assert.True(WarSpellData.TryGet(1801, out var streak));
         Assert.Equal((36, 35, 45.0), (streak.BaseIntensity, streak.Variance, streak.SpeedMetresPerSecond));
-        // The vulnerability note's check: a Flame Bolt VI hit at War Magic 361 is about 146 with the rating and the critical share.
-        Assert.InRange(Picker.MeanHit(Bolt, 361), 145, 148);
+        // The vulnerability note's check: a Flame Bolt VI hit at War Magic 361 is about 146 with the mastery bonus and the critical share.
+        Assert.InRange(Picker.MeanHit(Bolt, 361, GearScore.MasteryBonus), 145, 148);
     }
 
     [Fact]

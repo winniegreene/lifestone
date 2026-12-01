@@ -158,16 +158,32 @@ public sealed record ArmourSetPick(bool Better, double Gain, IReadOnlyList<WornP
             return Better ? 1 : -1;
         }
 
-        for (var i = 0; i < Math.Max(Great.Count, other.Great.Count); i++)
+        var great = CompareGreat(Great, other.Great);
+        if (great != 0)
         {
-            var (a, b) = (i < Great.Count ? Great[i] : 0, i < other.Great.Count ? other.Great[i] : 0);
-            if (a != b)
-            {
-                return a.CompareTo(b);
-            }
+            return great;
         }
 
         return Math.Abs(Cantrips - other.Cantrips) > 1e-6 ? Cantrips.CompareTo(other.Cantrips) : Gain.CompareTo(other.Gain);
+    }
+
+    /// <summary>Orders two <see cref="Great"/> keys family by family down the judge's priority, then the rest: positive when <paramref name="a"/> lights more.</summary>
+    /// <param name="a">One key.</param>
+    /// <param name="b">The other.</param>
+    public static int CompareGreat(IReadOnlyList<int>? a, IReadOnlyList<int>? b)
+    {
+        a ??= [];
+        b ??= [];
+        for (var i = 0; i < Math.Max(a.Count, b.Count); i++)
+        {
+            var (x, y) = (i < a.Count ? a[i] : 0, i < b.Count ? b[i] : 0);
+            if (x != y)
+            {
+                return x.CompareTo(y);
+            }
+        }
+
+        return 0;
     }
 }
 
@@ -631,8 +647,10 @@ public static class WearScore
     }
 
     /// <summary>
-    /// M6 cantrips first: the great cantrips (<see cref="KeepAsideRule.IsGreat"/>: Major, Epic, Legendary; any family) lit on <paramref name="set"/>, as ACE keeps them: the top layer of each family (GetEnchantments_TopLayer,
-    /// EnchantmentManager.cs:123-129 @95ef426d), family to its tier's rank (Major 1, Epic 2, Legendary 3). A piece counts when its spells are on her (lit now, or lit at a wield); a caster counts only in her hands (the caster pick moves it).
+    /// M6 cantrips first: the great cantrips (<see cref="KeepAsideRule.IsGreat"/>: Major, Epic, Legendary; any family) lit on <paramref name="set"/>, family to its tier's rank (Major 1, Epic 2, Legendary 3). A family counts once, at
+    /// its highest tier lit, as ACE keeps them: of the enchantments on one stat, only the top one of each spell category counts (<c>GetEnchantmentsTopLayerByStatModType</c>, ACE.Entity/Models/PropertiesEnchantmentRegistryExtensions.cs:197-230
+    /// @95ef426d: grouped by SpellCategory, the highest PowerLevel first), so a second piece of the same line is worth nothing. A piece counts when its spells are on her (lit now, or lit at a wield); a caster counts only in her hands
+    /// (the caster pick moves it). A cantrip the judge of her cantrips does not keep (<see cref="GearContext.GreatJudge"/>: a skill she neither holds nor plans, a ward) is left out: it neither holds a slot nor puts a piece on.
     /// </summary>
     private static Dictionary<string, int> GreatLit(IReadOnlyList<WornPiece> set, GearContext context)
     {
@@ -645,24 +663,68 @@ public static class WearScore
                 continue;
             }
 
-            foreach (var id in a.Spells)
-            {
-                if (context.SpellName(id) is not { } name || !KeepAsideRule.IsGreat(name))
-                {
-                    continue;
-                }
-
-                var space = name.IndexOf(' ', StringComparison.Ordinal);
-                var rank = 1 + KeepAsideRule.GreatTiers.ToList().FindIndex(t => t.Equals(name[..space], StringComparison.OrdinalIgnoreCase));
-                var family = name[(space + 1)..];
-                if (!lit.TryGetValue(family, out var held) || held < rank)
-                {
-                    lit[family] = rank;
-                }
-            }
+            AddGreat(lit, a, context.SpellName, context.GreatJudge);
         }
 
         return lit;
+    }
+
+    /// <summary>Adds <paramref name="a"/>'s great cantrips that <paramref name="judge"/> keeps (all, with no judge) to <paramref name="families"/>, each family at its highest tier's rank (<see cref="GreatLit"/>).</summary>
+    private static void AddGreat(Dictionary<string, int> families, Appraisal a, Func<uint, string?> spellName, CantripJudge? judge)
+    {
+        foreach (var id in a.Spells)
+        {
+            if (spellName(id) is not { } name || !KeepAsideRule.IsGreat(name) || judge?.Judge(id, name).Keeps == false)
+            {
+                continue;
+            }
+
+            var space = name.IndexOf(' ', StringComparison.Ordinal);
+            var rank = 1 + KeepAsideRule.GreatTiers.ToList().FindIndex(t => t.Equals(name[..space], StringComparison.OrdinalIgnoreCase));
+            var family = name[(space + 1)..];
+            if (!families.TryGetValue(family, out var held) || held < rank)
+            {
+                families[family] = rank;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The great cantrip lines (families) that <paramref name="judge"/> keeps among the pieces' appraisals, each line once whatever the number of pieces that cast it (<see cref="GreatLit"/>'s ACE rule). Lit or not is not asked:
+    /// the caller passes pieces she can light. The set rule's count for its fillers (<see cref="Quartermaster.ArmourSetRule.FillersFrom"/>).
+    /// </summary>
+    /// <param name="appraisals">The pieces' appraisals (a null or not-found one counts nothing).</param>
+    /// <param name="spellName">A spell's name by id.</param>
+    /// <param name="judge">The judge of her cantrips, or null: every great cantrip counts.</param>
+    public static IReadOnlyCollection<string> GreatLines(IEnumerable<Appraisal?> appraisals, Func<uint, string?> spellName, CantripJudge? judge)
+    {
+        ArgumentNullException.ThrowIfNull(appraisals);
+        ArgumentNullException.ThrowIfNull(spellName);
+        var families = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in appraisals)
+        {
+            if (a is { IsNotFound: false })
+            {
+                AddGreat(families, a, spellName, judge);
+            }
+        }
+
+        return families.Keys;
+    }
+
+    /// <summary>
+    /// What one armour piece is worth to her worn alone in its place, in percent of the hour: the wear pick's own terms from bare to the piece (the damage factor, the cantrips, the burden; the load's stop left out). The sale's
+    /// rank of the plain pieces it keeps as fillers for a set (<see cref="Quartermaster.ArmourStore.Saves"/>).
+    /// </summary>
+    /// <param name="piece">The piece, at its place.</param>
+    /// <param name="context">Her numbers and the ground.</param>
+    /// <param name="terms">The pick's terms.</param>
+    public static double Worth(WornPiece piece, GearContext context, WearTerms terms)
+    {
+        ArgumentNullException.ThrowIfNull(piece);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(terms);
+        return Delta([], [piece], context, terms, out _).Sum(p => p.Name == "load" ? 0 : p.Value);
     }
 
     /// <summary>M6 cantrips first (the owner, 2026-11-20): the great cantrip families in their order of priority, by the SpellTable's family names; every other family is "the rest".</summary>

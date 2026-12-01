@@ -38,8 +38,7 @@ public readonly record struct WarFactor(bool OnElement, double Elemental, double
         var onElement = element != 0 && type is { } t && (uint)t == element;
         var cleaves = element != 0 && a.Int(AppraisalIds.ResistanceModifierType) is { } cleaveType && (uint)cleaveType == element;
         var cleave = cleaves ? 1.0 + (a.Float(AppraisalIds.ResistanceModifier) ?? 1.0) : 1.0;
-        var tough = a.LongDescription?.Contains(GearScore.ToughToMaster, StringComparison.OrdinalIgnoreCase) == true;
-        return new WarFactor(onElement, ownElemental ?? 1.0, elementalAdd, cleaves, cleave, tough);
+        return new WarFactor(onElement, ownElemental ?? 1.0, elementalAdd, cleaves, cleave, CasterWar.IsTough(a));
     }
 }
 
@@ -52,14 +51,14 @@ public sealed class CasterWar
 {
     private readonly double[] _factors;
 
-    private CasterWar(uint guid, string? name, double[] factors, bool read, string note)
+    private CasterWar(uint guid, string? name, double[] factors, bool read, bool mastered, string note)
     {
-        (Guid, Name, _factors, Read, Note) = (guid, name, factors, read, note);
+        (Guid, Name, _factors, Read, Mastered, Note) = (guid, name, factors, read, mastered, note);
         Plain = Array.TrueForAll(factors, f => f == 1.0);
     }
 
     /// <summary>No caster read: x1 on every line.</summary>
-    public static CasterWar None { get; } = new(0, null, Ones(), false, "no caster in her hands: every line x1");
+    public static CasterWar None { get; } = new(0, null, Ones(), false, false, "no caster in her hands: every line x1");
 
     /// <summary>The caster, 0 when none.</summary>
     public uint Guid { get; }
@@ -75,6 +74,34 @@ public sealed class CasterWar
 
     /// <summary>What was read, for a log line.</summary>
     public string Note { get; }
+
+    /// <summary>
+    /// True when a caster she has mastered is read in her hands: ACE gives the mastery bonus only with a masterable wand equipped (<c>Player.GetHeritageBonus</c>, Player_Skills.cs:646-659 @95ef426d). False with no
+    /// caster, with one not appraised yet (<c>TODO(m6-bolt-element-caster-unread)</c>) and with one that is tough to master.
+    /// </summary>
+    public bool Mastered { get; }
+
+    /// <summary>
+    /// ACE's damage rating factor on her war spells with what she holds, as <see cref="Rating.HerSheet.DamageRating"/> derives it: the mastery bonus (<see cref="GearScore.MasteryBonus"/>; <c>heritageMod</c>,
+    /// SpellProjectile.cs:735-739) when <see cref="Mastered"/>, else 1. Her damage rating itself is not read (<c>TODO(rating-damage-rating)</c>).
+    /// </summary>
+    public double DamageRating => Mastered ? GearScore.MasteryBonus : 1.0;
+
+    /// <summary>
+    /// ACE's whole factor of what she holds on a hit of <paramref name="element"/>: <see cref="On"/>, which is stated against a plain caster she has mastered, times that caster's mastery bonus. A caster that is tough to
+    /// master so comes to its elemental and cleaving alone. 1 with no caster read.
+    /// </summary>
+    public double Whole(string element) => Read ? On(element) * GearScore.MasteryBonus : 1.0;
+
+    /// <summary><see cref="DamageRating"/> of the caster in her hands now, read without building the lines. Allocates nothing: the fight asks it at every pick.</summary>
+    public static double DamageRatingOf(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var guid = CasterFold.WieldedCasterOf(state);
+        return guid != 0 && state.Appraisals.TryGet(guid, out var a) && !a.IsNotFound && !IsTough(a) ? GearScore.MasteryBonus : 1.0;
+    }
+
+    internal static bool IsTough(Appraisal a) => a.LongDescription?.Contains(GearScore.ToughToMaster, StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>The factor on a bolt of <paramref name="element"/> (a key of <see cref="SelfEquipJudge.ElementBits"/>); 1 for a name that is no element.</summary>
     /// <param name="element">The element's name.</param>
@@ -94,7 +121,7 @@ public sealed class CasterWar
         var name = state.Objects.TryGet(fold.WieldedCaster, out var o) ? o.Name : null;
         if (!state.Appraisals.TryGet(fold.WieldedCaster, out var a) || a.IsNotFound)
         {
-            return new CasterWar(fold.WieldedCaster, name, Ones(), false, $"'{name}' 0x{fold.WieldedCaster:X8} is not appraised yet: every line x1 (TODO(m6-bolt-element-caster-unread))");
+            return new CasterWar(fold.WieldedCaster, name, Ones(), false, false, $"'{name}' 0x{fold.WieldedCaster:X8} is not appraised yet: every line x1 (TODO(m6-bolt-element-caster-unread))");
         }
 
         return Of(fold.WieldedCaster, name, a, fold);
@@ -126,7 +153,7 @@ public sealed class CasterWar
         var note = parts.Count == 0
             ? $"'{name}' 0x{guid:X8}: x1 on every line (no element, no cleaving, masterable)"
             : string.Create(CultureInfo.InvariantCulture, $"'{name}' 0x{guid:X8}: {string.Join(", ", parts)}{(parts.Count < Elements.Length ? ", every other line x1" : string.Empty)} (its elemental x{intrinsic.Elemental ?? 1.0:0.###} + {add:0.###} on its element, cleaving, mastery)");
-        return new CasterWar(guid, name, factors, true, note);
+        return new CasterWar(guid, name, factors, true, !IsTough(a), note);
     }
 
     private static readonly string[] Elements = ["slash", "pierce", "bludgeon", "cold", "fire", "acid", "electric"];

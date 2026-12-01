@@ -29,8 +29,14 @@ public static class TestAccounts
     /// <summary>The real buff bot's character (M6 D142).</summary>
     public const string BuffBotCharacter = "Koji the Enchanter";
 
-    /// <summary>The account keys, in lane order, the model's own and the bot's last.</summary>
-    public static IReadOnlyList<string> Keys { get; } = [Test, Melee, Archer, Tools, Qwinnie, BuffBot];
+    /// <summary>The live test character's account (docs/session.md section 219): Dora, whose build is granted, and nothing else logs in there.</summary>
+    public const string Dora = "dora";
+
+    /// <summary>The live test character.</summary>
+    public const string DoraCharacter = "Dora";
+
+    /// <summary>The account keys, in lane order, then the model's own, the bot's and the live test character's.</summary>
+    public static IReadOnlyList<string> Keys { get; } = [Test, Melee, Archer, Tools, Qwinnie, BuffBot, Dora];
 
     /// <summary>Per account key, its characters.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<string>> Characters { get; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
@@ -41,6 +47,7 @@ public static class TestAccounts
         [Tools] = ["Lifestone Throwaway", "Lifestone Tools"],
         [Qwinnie] = ["Qwinnie"],
         [BuffBot] = [BuffBotCharacter],
+        [Dora] = [DoraCharacter],
     };
 
     /// <summary>True when <paramref name="account"/> is one of the keys (ordinal, case-sensitive).</summary>

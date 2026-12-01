@@ -139,7 +139,7 @@ public static class HuntBurnModel
                 continue;
             }
 
-            var kill = ApproachCost.BoltKill(info.Name, row, info.Power, info.BaseMana, war, target.MaxHealth, target.MagicDefence, pick.Resist * pick.Caster);
+            var kill = ApproachCost.BoltKill(row, info.Power, war, target.MaxHealth, target.MagicDefence, pick.Resist * pick.Caster);
             if (!double.IsFinite(kill.Casts))
             {
                 why = $"the kill model gives no count of casts for {target.Name}";

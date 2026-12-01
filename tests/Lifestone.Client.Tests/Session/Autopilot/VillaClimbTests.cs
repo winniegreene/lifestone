@@ -76,24 +76,25 @@ public sealed partial class VillaClimbTests(ITestOutputHelper output)
     {
         // The owner, 2026-11-16: a house needs no account age, so the purchase is open and the writs are wanted now: each cave its hour's timer allows, at one town trip.
         var (w, autopilot, steps) = Climber(houseKnown: true);
-        w.Run(autopilot, a => a.VillaFetches >= 2 && a.State == AutopilotState.KnownState, 20000);
+        w.Run(autopilot, a => a.VillaFetches >= 3 && a.State == AutopilotState.KnownState, 20000);
         autopilot.RequestStop("test");
         w.Run(autopilot, null, 20000);
 
-        Assert.Equal([LockpickBuyStation.StationName, "fetch:minor-smoldering-stone", "fetch:minor-sparking-stone"], steps.Take(3)); // no lockpick and no writ held: the lockpick, then both caves
+        Assert.Equal([LockpickBuyStation.StationName, "fetch:minor-stinging-stone", "fetch:minor-smoldering-stone", "fetch:minor-sparking-stone"], steps.Take(4)); // no lockpick and no writ held: the lockpick, then the three walkable caves in order
         var kinds = w.Factory.Made.Select(s => s.Kind).ToList();
         var villa = kinds.IndexOf(StationKinds.Villa);
         Assert.Equal(StationKinds.Logistics, kinds[villa - 1]); // at the town trip's boundary
-        Assert.Equal([StationKinds.Quest, StationKinds.Quest], kinds.Skip(villa + 1).Take(2)); // the schedule asked again after each step
+        Assert.Equal([StationKinds.Quest, StationKinds.Quest, StationKinds.Quest], kinds.Skip(villa + 1).Take(3)); // the schedule asked again after each step
         Assert.Contains(w.Lines, l => l.StartsWith("villa: weigh villa-purchase: below-level:", StringComparison.Ordinal)); // open, but the rig's climber is level 17 (the villa asks 35)
         Assert.DoesNotContain(w.Lines, l => l.Contains("too-early", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("villa: weigh lockpick-buy: due:", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("villa: after the trip: step lockpick-buy (due): the lockpick-buy station", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("villa: ended step=lockpick-buy ok=yes reason=bought", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("villa: after the villa step lockpick-buy: step writ-fetch (open): the quest station on minor-smoldering-stone", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith("villa: after the villa step lockpick-buy: step writ-fetch (open): the quest station on minor-stinging-stone", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith("villa: after the stone fetch minor-stinging-stone: step writ-fetch (open): the quest station on minor-smoldering-stone", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("villa: after the stone fetch minor-smoldering-stone: step writ-fetch (open): the quest station on minor-sparking-stone", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("villa: check after the fetch minor-sparking-stone: done=yes", StringComparison.Ordinal));
-        Assert.Equal(2, autopilot.VillaFetches);
+        Assert.Equal(3, autopilot.VillaFetches);
         Assert.Equal(1, autopilot.VillaSteps);
         Assert.Equal(0, autopilot.LadderErrands); // the fetches are the villa's, not ladder errands
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot cycle ", StringComparison.Ordinal) && l.Contains(" villa=on,gather,writs:0/7,", StringComparison.Ordinal));
@@ -136,10 +137,10 @@ public sealed partial class VillaClimbTests(ITestOutputHelper output)
         autopilot.RequestStop("test");
         w.Run(autopilot, null, 20000);
 
-        Assert.Equal([LockpickBuyStation.StationName, "fetch:minor-smoldering-stone"], steps.Take(2));
+        Assert.Equal([LockpickBuyStation.StationName, "fetch:minor-stinging-stone"], steps.Take(2));
         Assert.Contains(w.Lines, l => l.StartsWith("villa: weigh villa-purchase: too-early:", StringComparison.Ordinal) && l.Contains("2026-11-24 22:51:38Z", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("villa: after the villa step lockpick-buy: step writ-fetch (first): the quest station on minor-smoldering-stone", StringComparison.Ordinal));
-        Assert.Contains(w.Lines, l => l.StartsWith("villa: after the stone fetch minor-smoldering-stone: no step:", StringComparison.Ordinal)); // one fetch a town trip on the even pace
+        Assert.Contains(w.Lines, l => l.StartsWith("villa: after the villa step lockpick-buy: step writ-fetch (first): the quest station on minor-stinging-stone", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith("villa: after the stone fetch minor-stinging-stone: no step:", StringComparison.Ordinal)); // one fetch a town trip on the even pace
         Assert.Equal(1, autopilot.VillaFetches);
     }
 

@@ -416,6 +416,23 @@ public sealed partial class CommandRunner
     /// <summary>A line for her chat window (every change of every command, wherever it came from).</summary>
     public event Action<string>? Line;
 
+    /// <summary>True while <see cref="Line"/> raises a line about an order the person typed in the chat: the chat shows it as an answer (<c>GameChat.Answer</c>), under <c>--clean-hud</c> too.</summary>
+    public bool LineAnswersPerson { get; private set; }
+
+    /// <summary>Raises <see cref="Line"/> with <paramref name="line"/>, marked as an answer to the person while <paramref name="entry"/> is their typed order.</summary>
+    private void RaiseLine(string line, CommandEntry entry)
+    {
+        LineAnswersPerson = entry.Person;
+        try
+        {
+            Line?.Invoke(line);
+        }
+        finally
+        {
+            LineAnswersPerson = false;
+        }
+    }
+
     /// <summary>A command changed (the desk writes its report).</summary>
     public event Action<CommandEntry>? Changed;
 
@@ -3311,7 +3328,7 @@ public sealed partial class CommandRunner
             _log.Info(LogCategory, $"autopilot order: {entry.Label}: answered: {detail}");
             foreach (var line in lines)
             {
-                Line?.Invoke(line);
+                RaiseLine(line, entry);
             }
         }
         else
@@ -3355,6 +3372,6 @@ public sealed partial class CommandRunner
             _log.Info(LogCategory, "autopilot " + line);
         }
 
-        Line?.Invoke(Prefix + line);
+        RaiseLine(Prefix + line, entry);
     }
 }

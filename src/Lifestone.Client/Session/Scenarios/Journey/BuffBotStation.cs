@@ -318,7 +318,8 @@ public static class BuffBotRule
 /// <param name="word">The profile's word (null or blank: the key of the run's profile, <see cref="JourneyFacts.BuffBotProfile"/>, which is <c>all</c> unless the option names another; a profile by ground is <c>TODO(m6-buffbot-profiles)</c>).</param>
 /// <param name="whenBotOn">True: the stop applies only while the run's bot is on (<see cref="WhenBotOn"/>), else it steps aside by name.</param>
 /// <param name="buyBack">M6 item 17: true at a town visit's stop, whose second resupply buys her taper line back at once: she hands the real bot its whole ask (<see cref="BuffBotRule.TapersToSpare"/>).</param>
-public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, bool buyBack = false) : IStation
+/// <param name="bankOnly">True past the self-buff cut-over: no word told and no credit paid, the bank alone (the armour set's pieces he holds asked back).</param>
+public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, bool buyBack = false, bool bankOnly = false) : IStation
 {
     /// <summary>The station's name.</summary>
     public const string StationName = "buff-bot";
@@ -428,7 +429,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
     public IStationRun Start(JourneyContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return whenBotOn && context.Facts.BuffBotOn?.Invoke() != true ? new OffRun(context) : new Run(context, WordFor(context.Facts), buyBack);
+        return whenBotOn && context.Facts.BuffBotOn?.Invoke() != true ? new OffRun(context) : new Run(context, WordFor(context.Facts), buyBack, bankOnly);
     }
 
     /// <summary>The stop of a start-up whose run has the bot off (<see cref="WhenBotOn"/>): nothing is walked or told; the line says why.</summary>
@@ -447,7 +448,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
     /// The station's own times are named in full here (<c>BuffBotStation.FindSeconds</c>, <c>BuffBotStation.CastSeconds</c>): <see cref="TravelLeg"/> has constants of the same names (12 s and 15 s), and a bare
     /// name inside this class is the base class's, not the station's.
     /// </remarks>
-    private sealed class Run(JourneyContext context, string word, bool buyBack) : TravelLeg(StationName, context)
+    private sealed class Run(JourneyContext context, string word, bool buyBack, bool bankOnly) : TravelLeg(StationName, context)
     {
         private readonly List<BuffBotLineRead> _reads = [];
         private readonly HashSet<uint> _landed = [];
@@ -519,7 +520,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 yield return h;
             }
 
-            if (_pays)
+            if (_pays && !bankOnly)
             {
                 foreach (var h in Credit())
                 {
@@ -535,6 +536,22 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             foreach (var h in FaceTheBot())
             {
                 yield return h;
+            }
+
+            if (bankOnly)
+            {
+                // past the self-buff cut-over she asks no buff and pays no credit: the bank alone, for the armour set's pieces he holds
+                Log("bank only: she buffs herself, so no word is told and no credit paid; the bank gives back the armour set's pieces he holds");
+                _ok = true;
+                if (_real)
+                {
+                    foreach (var h in Bank())
+                    {
+                        yield return h;
+                    }
+                }
+
+                yield break;
             }
 
             var awayWaits = 0;
@@ -775,13 +792,13 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 yield return h;
             }
 
-            foreach (var h in GiveAll(BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log)))
+            foreach (var h in GiveAll(BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log, FillerKeeps())))
             {
                 yield return h;
             }
 
             var unknownBack = new HashSet<uint>();
-            var asks = unknown.Select(n => (Number: n, Why: "her book lacks it")).Concat(book.AskBacks(S.State).Select(x => (x.Piece.Number, x.Why))).DistinctBy(x => x.Number).ToList();
+            var asks = unknown.Select(n => (Number: n, Why: "her book lacks it")).Concat(book.AskBacks(S.State, FillerKeeps()).Select(x => (x.Piece.Number, x.Why))).DistinctBy(x => x.Number).ToList();
             foreach (var (number, why) in asks)
             {
                 if (PackView.MainPackFree(S.State) <= 0)
@@ -831,7 +848,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                     yield return h;
                 }
 
-                var again = BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log).Where(d => unknownBack.Contains(d.Guid)).ToList();
+                var again = BankBook.Deposits(S.State, id => S.Spell(id)?.Name, Log, FillerKeeps()).Where(d => unknownBack.Contains(d.Guid)).ToList();
                 Log(string.Create(c, $"bank: the {unknownBack.Count} item(s) given back for her book judged again: {again.Count} go back to the bot"));
                 foreach (var h in GiveAll(again))
                 {
@@ -910,6 +927,10 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             }
         }
 
+        /// <summary>The fillers the sale keeps as the bank stands now (<see cref="ArmourStore.FillerKeeps"/>): read anew for each judgement, for a filler given changes its guid to her book's.</summary>
+        private Func<uint, string?> FillerKeeps() =>
+            ArmourStore.FillerKeeps(S.State, id => S.Spell(id)?.Name, SaleContext.FillerScorer(S.State, Context.Dungeon, Context.Character, Context.Spells));
+
         /// <summary>
         /// Each deposit inscribed (<see cref="BankInscription.Write"/>: check, act, check; a piece it cannot inscribe is given as it is), then given and its number read from the bot's banked line. A give ACE refuses because the bot is busy (<see cref="TooBusyToAcceptGifts"/>) or she is (<see cref="YoureTooBusy"/>) is tried again after <see cref="BusyRetrySeconds"/>, up to
         /// <see cref="BusyTries"/> tries (live, 2026-11-22 10:01: four of 25 gives were refused so and waited 16 minutes for the next stop).
@@ -960,7 +981,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 {
                     book.Add(record with { Number = number });
                     _banked++;
-                    _armourBanked += d.Kind == BankedKind.Armour ? 1 : 0;
+                    _armourBanked += d.Kind is BankedKind.Armour or BankedKind.Filler ? 1 : 0;
                     Log(string.Create(c, $"bank: gave '{o.Name}' 0x{d.Guid:X8} ({d.Kind}: {d.Why}): banked as #{number} ({inscription.Kind}{(inscription.ReadBack is { } label ? $" '{label}'" : string.Empty)}); check after: {(S.State.Objects.TryGet(d.Guid, out _) && AllHeld().Contains(d.Guid) ? "still in her pack (the update may lag)" : "out of her pack")}"));
                 }
                 else

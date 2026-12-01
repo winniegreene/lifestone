@@ -58,6 +58,10 @@
 .PARAMETER Point
     With -Place: the goals' points, "x,y,z" each, in the cells' order.
 
+.PARAMETER Rating
+    Her numbers for the targets, the pack cuts and the kit come from the rating on the run's sheet.json (docs/rating.md); the run's
+    kills.json and packs.json are not read. Without it they are the simulator's, as before.
+
 .PARAMETER Name
     With -Place: the place's name. Default: the key.
 
@@ -98,6 +102,7 @@ param(
     [string]$Kit,
     [ValidateRange(1, 10)][int]$WayInChains = 3,
     [string]$LandGraph,
+    [switch]$Rating,
     [string]$DotnetRoot
 )
 
@@ -213,6 +218,7 @@ $map = $found[0]
 Say "the dungeon: $($map.name) ($($map.id)), arrival 0x$($map.arrival)"
 
 $env:LIFESTONE_AUTO_GROUND = "0x$($map.arrival),$HomeLandblock,$Kit"
+$env:LIFESTONE_AUTO_GROUND_RATING = if ($Rating) { '1' } else { '' }  # her numbers from the rating on the run's sheet.json: kills.json and packs.json are not read
 $env:LIFESTONE_AUTO_GROUND_FIT = $fit.Folder.Substring($main.Length + 1).Replace('\', '/')
 $tests = Join-Path $checkout 'tests\Lifestone.Client.Tests\Lifestone.Client.Tests.csproj'
 

@@ -301,8 +301,9 @@ public sealed class QuestWalkFightBackTests
         Assert.Equal(1, WalksToTheRoom(rig)); // never resumed from the wrong place
     }
 
+    /// <summary>A walk stopped again and again where she stands, each fight-back a kill: it gains nothing on its goal, so it ends by name after the long window (<see cref="Lifestone.Client.Session.Vitals.WalkStops"/>).</summary>
     [Fact]
-    public void A_walk_stopped_again_and_again_ends_by_name_at_the_cap()
+    public void A_walk_stopped_again_and_again_without_gaining_ground_ends_by_name_as_stalled()
     {
         var rig = Rig();
         var next = Reaver;
@@ -319,8 +320,38 @@ public sealed class QuestWalkFightBackTests
         var (_, status) = rig.Run(GoRun(rig));
 
         Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Equal(QuestStepLeg.MaxWalkFightBacks + 1, WalksToTheRoom(rig));
+        Assert.Equal(Lifestone.Client.Session.Vitals.WalkStops.LongStallStops + 1, WalksToTheRoom(rig));
+        Assert.Contains(rig.Lines("walk: fight-back-cap: the walk to to Brighteyes was stopped"), l => l.Contains(": stalled: ", StringComparison.Ordinal));
         Assert.Contains(rig.Lines("quest: key=test-go"), l => l.Contains(" fail=walk:fight-back-cap", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Live 2026-11-30 00:13:23-00:16:25 UTC: the walk to the Minor Smoldering Stone was stopped 9 times by Lich Lords, a Shadow Wisp and Monougas, most of them her own pulls; every fight-back killed, her health stayed at 246 of 263
+    /// or more and the walk gained ground each time, and the count of 8 ended it. Stopped more often than <see cref="QuestStepLeg.MaxWalkFightBacks"/> while she gains on the goal and kills, the walk goes on and arrives.
+    /// </summary>
+    [Fact]
+    public void A_walk_stopped_more_than_the_count_while_gaining_ground_and_killing_goes_on_and_arrives()
+    {
+        var rig = Rig();
+        var next = Reaver;
+        var stops = QuestStepLeg.MaxWalkFightBacks + 3;
+        rig.Travel.RunningSteps = r =>
+        {
+            if (r.Destination.Name != "her room" || stops-- <= 0)
+            {
+                return 0;
+            }
+
+            rig.Put(QuestRig.HomeCell, new Vector3(79 - (5 * stops), 12, 94)); // 5 m nearer the room at each stop
+            rig.Attacker(++next, ReaverName, 3f);
+            return int.MaxValue;
+        };
+        var (_, status) = rig.Run(GoRun(rig));
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Empty(rig.Lines("fight-back-cap"));
+        Assert.Equal(QuestStepLeg.MaxWalkFightBacks + 4, WalksToTheRoom(rig));
+        Assert.Single(rig.Lines($"walk stops: the walk to to Brighteyes, stop {QuestStepLeg.MaxWalkFightBacks + 3}: gaining: "));
     }
 
     private const uint Gout = 0x80007AA4;

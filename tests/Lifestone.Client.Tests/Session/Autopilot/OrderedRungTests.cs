@@ -241,6 +241,17 @@ public sealed class OrderedRungTests(ITestOutputHelper output)
 
         var notLeaving = RungOwner.Decide(L, ask with { Leaving = false, Approach = null, MidRun = true });
         Assert.DoesNotContain(notLeaving.Ordered!.Warnings, w => w.StartsWith("vitae-held:", StringComparison.Ordinal)); // read at the way out only
+
+        // her own switch is no order: the same holds refuse it, and her own choice stands
+        var self = RungOwner.Decide(L, ask with { Ordered = new OrderedHunt(Id, Quarters, Self: true) });
+        Assert.NotEqual("order-hunt:" + Id, self.Reason);
+        Assert.True(self.Ordered is { Steers: false, Refused: not null });
+        Assert.StartsWith("approach-held:" + Quarters, self.Ordered!.Refused, StringComparison.Ordinal);
+        var free = RungOwner.Decide(L, Ask(55, Quarters, null, leaving: true) with { Ordered = new OrderedHunt(Id, Quarters, Self: true) });
+        Assert.Equal((Quarters, "order-hunt:" + Id), (free.Ground?.Key, free.Reason)); // nothing holds it: it steers as an order's hunt does, through the one rung choice
+        Assert.True(RungOwner.SelfSwitchHeldBy("gate-shut:a-rung: a line", holdsReportOnly: false));
+        Assert.False(RungOwner.SelfSwitchHeldBy("gate-shut:a-rung: a line", holdsReportOnly: true)); // the gates are read and reported only, as for her own rung
+        Assert.False(RungOwner.SelfSwitchHeldBy("level:out-of-band:a-rung 1-2: level 3", holdsReportOnly: false)); // the rating, not the band, picks the ground
     }
 
     [Fact]

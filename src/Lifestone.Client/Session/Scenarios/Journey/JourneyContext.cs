@@ -445,6 +445,12 @@ public sealed class JourneyFacts
     public Func<bool>? BuffBotOn { get; set; }
 
     /// <summary>
+    /// True while the buff bot's bank serves the run though his buffs may not (the option on, the level up job, the bot's town her home): past the self-buff cut-over <see cref="BuffBotOn"/> is false, and a trip whose armour
+    /// set waits on a piece in his bank still stops at him for the bank alone (<see cref="BuffBotStation"/>'s bank-only stop). Null (a plain journey): no stop.
+    /// </summary>
+    public Func<bool>? BuffBotBankOn { get; set; }
+
+    /// <summary>
     /// Her own buff cycle, for a station's rebuff where it stands (a quest walk's dispel plate, docs/session.md section 218, "Trap plates"; docs/autopilot-rules.md, "Her own buffs, not the bot's"), or null when the run has none:
     /// the autopilot sets it to its cycle.
     /// </summary>

@@ -52,7 +52,6 @@ public sealed class ResistRollTests
             foreach (var defence in new uint[] { 0, 1, 16, 94, 249, 286, 302, 362, 500 })
             {
                 var one = ResistRoll.LandChance(skill, defence);
-                Assert.Equal(one, DrainPicker.PassChance(skill, defence));
                 Assert.Equal(one, KillRate.LandChance(skill, defence));
                 Assert.Equal(one, ManaConversionModel.SkillChance(skill, defence)); // what the fight's bolt line and the approach cost ask already
                 Assert.Equal(GearCasts.Chance(skill, 200) * one, LifeThroughRule.LandChance(skill, 200, defence));
