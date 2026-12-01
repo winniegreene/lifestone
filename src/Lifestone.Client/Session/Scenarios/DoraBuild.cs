@@ -446,7 +446,7 @@ public static class DoraBuild
     /// <summary>
     /// Her items, by the kit rules of <paramref name="ground"/>: the caster the gear floor buys there (<see cref="GearFloor.CheapestCaster"/>: the cheapest one a vendor of the ground's home town sells, what a climber of
     /// her level buys), the foci of her trained schools the catalog's scriveners sell (the War and Life foci are in her starter pack, <see cref="CharacterPolicy.StarterFoci"/>), every stock line at its keep (components,
-    /// Prismatic Tapers), every town stock line at its keep (the drinks) and the ground's purse coin. Her armour is her outfit (<see cref="DoraBuildPlan.Outfit"/>), nothing more. The stock lines are supplies: the scenario caps each by her pack budget (<see cref="SupplyCaps"/>).
+    /// Prismatic Tapers), every town stock line at its keep (the drinks), the ground's purse coin and the ground's own kit, if it has one. Her armour is her outfit (<see cref="DoraBuildPlan.Outfit"/>), plus a kit's worn lines. The stock lines are supplies: the scenario caps each by her pack budget (<see cref="SupplyCaps"/>).
     /// </summary>
     private static List<DoraGrant> Items(HuntingGround ground, ScrivenerCatalog catalog, MageTemplate.ClimberCreationPlan creation, int level, XpTableData table, out uint caster)
     {
@@ -484,6 +484,12 @@ public static class DoraBuild
             {
                 items.Add(new DoraGrant(wcid, count, what, supply));
             }
+        }
+
+        // A ground with a kit (a den's robe, its wand, its packs) has its gear stage verify the kit in her pack and put it on, and play grants none of it (GearScenario.NoGrant): the build does.
+        foreach (var line in ground.Supplies.Kit)
+        {
+            Add(line.Wcid, line.Count, $"{line.Name}: the kit of '{ground.Key}' ({line.Slot})", supply: false);
         }
 
         // The purse before the supplies: the budget weighs what she already holds as fixed.

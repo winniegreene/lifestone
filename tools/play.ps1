@@ -39,6 +39,12 @@
 .PARAMETER Offscreen
     godot.ps1 -Offscreen: the window far off-screen and a silent audio driver. Implies the test account.
 
+.PARAMETER FullScreen
+    godot.ps1 -FullScreen: the window fills the screen at its own resolution. Refused with -Resolution.
+
+.PARAMETER OnScreen
+    godot.ps1 -OnScreen: with -Offscreen, the window stays on screen so the run can be watched.
+
 .PARAMETER IsolateUserData
     godot.ps1 -IsolateUserData: user data, logs and shader caches inside the repository (gitignored).
 
@@ -82,6 +88,8 @@ param(
     [switch] $KeepServer,
     [switch] $NoBuild,
     [switch] $Offscreen,
+    [switch] $OnScreen,
+    [switch] $FullScreen,
     [switch] $IsolateUserData,
     [ValidatePattern('^[a-z0-9]{0,8}$')]
     [string] $UserDataSlot = '',
@@ -147,6 +155,14 @@ $plan = Get-PlayBackendPlan $state
 $godotParameters = @('-Run')
 if ($NoBuild) { $godotParameters += '-NoBuild' }
 if ($Offscreen) { $godotParameters += '-Offscreen' }
+if ($FullScreen) {
+    if ($Resolution) { Stop-Refused '-FullScreen draws at the screen''s own size: give it or -Resolution, not both' }
+    $godotParameters += '-FullScreen'
+}
+if ($OnScreen) {
+    if (-not $Offscreen) { Stop-Refused '-OnScreen is read only with -Offscreen' }
+    $godotParameters += '-OnScreen'
+}
 if ($IsolateUserData) { $godotParameters += '-IsolateUserData' }
 if ($UserDataSlot) {
     if (-not $IsolateUserData) { Stop-Refused '-UserDataSlot is read only with -IsolateUserData' }

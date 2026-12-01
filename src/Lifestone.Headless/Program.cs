@@ -758,9 +758,6 @@ internal static class Program
         var xp = XpTableData.Load(dats);
         var ladder = Lifestone.Client.Session.Grounds.LadderLoader.WarMage;
         var creation = ClimberCreateScenario.PlanFromDats(dats, buffBot: false);
-        var ground = Lifestone.Client.Session.Scenarios.DoraBuild.GroundFor(xp, ladder, build, options.DoraLevel, creation);
-        var plan = Lifestone.Client.Session.Scenarios.DoraBuild.Plan(xp, ladder, build, options.DoraLevel, creation, CharGenData.Load(dats).GetHeritage(HeadlessCharacter.Heritage).AttributeCredits, ground, Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
-        var intent = Lifestone.Client.Session.Scenarios.DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build);
         Lifestone.Client.Session.Grounds.HuntingGround? hop = null;
         if (options.DoraHop is { } key)
         {
@@ -772,6 +769,11 @@ internal static class Program
 
             log.Info(Lifestone.Client.Session.Scenarios.DoraBuild.LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"hop: the ground '{key}'{(options.DoraGroundsDir is { } dir ? $" (grounds folder '{dir}')" : string.Empty)}, arrival cell 0x{hop.Arrival.Cell:X8}"));
         }
+
+        // A hop starts her on its ground with no town on the way, so her supplies are that ground's lines: another ground's lines leave one of its own under its trip line, and the top-up sends her to town at once.
+        var ground = hop ?? Lifestone.Client.Session.Scenarios.DoraBuild.GroundFor(xp, ladder, build, options.DoraLevel, creation);
+        var plan = Lifestone.Client.Session.Scenarios.DoraBuild.Plan(xp, ladder, build, options.DoraLevel, creation, CharGenData.Load(dats).GetHeritage(HeadlessCharacter.Heritage).AttributeCredits, ground, Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
+        var intent = Lifestone.Client.Session.Scenarios.DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build);
 
         Directory.CreateDirectory(sheets);
         return new DoraBuildScenario(

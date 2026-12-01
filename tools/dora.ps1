@@ -54,6 +54,13 @@
     With -Hunt or -Walk: the build places her at the ground's arrival (the server mod's place verb), so the test starts there. With -GroundsDir the ground may be a generated one: the build reads it
     from the folder (--dora-grounds-dir).
 
+.PARAMETER FullScreen
+    Her window fills the screen at the screen's own resolution (tools\play.ps1 -FullScreen) in place of 1920x1080.
+
+.PARAMETER Graphics
+    high: before the game starts, her UserPreferences.ini gets the top texture detail, anisotropic filtering and the VeryHigh draw distance (Get-DoraGraphics); the rest of the file is kept.
+    Default: her file as it is (retail's start values on a first run).
+
 .PARAMETER HuntMinutes
     The hunt's minutes of fight time (default 30).
 
@@ -94,6 +101,8 @@ param(
     [ValidatePattern('^([a-z0-9]+(-[a-z0-9]+)*)?$')] [string] $QuestWalk = '',
     [string] $Order = '',
     [switch] $Hop,
+    [switch] $FullScreen,
+    [ValidateSet('', 'high')] [string] $Graphics = '',
     [ValidateRange(1, 1440)] [int] $HuntMinutes = 30,
     [ValidateRange(0, 1440)] [int] $OwnMinutes = 0,
     [ValidateRange(0, 1440)] [int] $ServeMinutes = 0,
@@ -136,7 +145,7 @@ if ($Build) {
 
 if ($TimeoutSeconds -eq 0) { $TimeoutSeconds = if ($ServeMinutes) { ($ServeMinutes * 60) + 1800 } elseif ($OwnMinutes) { ($OwnMinutes * 60) + 1800 } else { ($HuntMinutes * 60 * 4) + 1800 } }
 if (-not $Tag) { $Tag = 'dora-' + [datetime]::UtcNow.ToString('yyyyMMdd-HHmmss') }
-$outDir = Join-Path $repoRoot "cache\dora\$Tag"
+$outDir = Join-Path $repoRoot "cache/dora/$Tag"
 # -GroundsDir: the folder of generated grounds, under this checkout or the main one (cache\ is the main checkout's); the game gets its full path.
 $mainRoot = Get-LifestoneMainCheckout -RepoRoot $repoRoot
 if (-not $mainRoot) { $mainRoot = $repoRoot }
@@ -148,7 +157,7 @@ if ($GroundsDir) {
     if ($groundsFull -match '\s') { Stop-Dora "-GroundsDir: '$groundsFull' holds a space, and the game's arguments are split at spaces" }
 }
 $profilesDir = Join-Path $repoRoot 'src\Lifestone.Client\Session\Grounds\profiles'
-$commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions"
+$commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions" -FullScreen:$FullScreen
 $ground = [string]$commands.Ground
 
 # A ground must be one the game knows, a hand profile or a generated ground of -GroundsDir whose proof stands; its landblocks are read for Qwinnie's rule.
@@ -163,7 +172,7 @@ if ($ground) {
 
 # Qwinnie's ground: read her live picture, refuse hers.
 # Qwinnie's runs write their desk in the main checkout, so a launch from a worktree reads hers there.
-$qwinnieFile = if ($QwinnieStatus) { $QwinnieStatus } else { Join-Path $mainRoot 'cache\avatar\fresh\status.json' }
+$qwinnieFile = if ($QwinnieStatus) { $QwinnieStatus } else { Join-Path $mainRoot 'cache/avatar/fresh/status.json' }
 $qwinnie = Get-DoraStatus $qwinnieFile
 $qwinnieLive = Test-DoraStatusLive $qwinnie ([datetime]::UtcNow)
 Write-Host "[dora] qwinnie: $(if ($qwinnieLive) { "live on ground '$(Get-DoraField $qwinnie 'place.ground_key')', landblock $(Get-DoraField $qwinnie 'place.landblock'), rung ground '$(Get-DoraField $qwinnie 'rung.ground')'" } else { 'no live picture (her status.json is absent, old, or out of the world): nothing of hers to keep off' })"
@@ -171,7 +180,7 @@ Write-Host "[dora] qwinnie: $(if ($qwinnieLive) { "live on ground '$(Get-DoraFie
 $never = @()
 if ($qwinnieLive) { $never = @(@((Get-DoraField $qwinnie 'place.ground_key'), (Get-DoraField $qwinnie 'rung.ground')) | Where-Object { $_ } | ForEach-Object { "$_" } | Sort-Object -Unique) }
 if ($never.Count -gt 0) {
-    $commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -PickNever $never -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions"
+    $commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -PickNever $never -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions" -FullScreen:$FullScreen
 }
 Write-Host "[dora] her own switch never picks: $(if ($never.Count -gt 0) { $never -join ', ' } else { 'nothing named (no live picture of Qwinnie)' }); rating in play: $(if ($Rating) { $Rating } else { 'off' })"
 if ($Rating -eq 'on' -and -not $qwinnieLive) { Write-Host '[dora] note: with no live picture of Qwinnie no ground is named; the watch still stops Dora if Qwinnie comes within reach' }
@@ -243,17 +252,30 @@ if (-not $SkipBuild) {
     if ($bindWhy) { Write-Dora "[dora] FAIL build: $bindWhy (saved rows: $($bindRows -join '; '); asked for $([int]$bindClock.Elapsed.TotalSeconds) s)"; exit 1 }
     Write-Dora "[dora] build: her bind is saved in the shard ($($bindRows -join '; '))"
     Write-Dora "[dora] build: ok in $([int]$clock.Elapsed.TotalSeconds) s; her sheets are in cache\dora\sheet"
-    $sheets = Join-Path $repoRoot 'cache\dora\sheet'
+    $sheets = Join-Path $repoRoot 'cache/dora/sheet'
     if (Test-Path -LiteralPath $sheets) { Copy-Item -LiteralPath $sheets -Destination (Join-Path $outDir 'sheet') -Recurse }
 }
 
 if ($tests.Count -eq 0) { Write-Dora '[dora] done: built, no test asked'; exit 0 }
 
 # Her own desk folder: a stop file or a picture left by her last run would end this one at once or pass for a live one.
-$desk = Join-Path $repoRoot 'cache\avatar\dora'
+$desk = Join-Path $repoRoot 'cache/avatar/dora'
 $stopFile = Join-Path $desk 'stop'
 $statusFile = Join-Path $desk 'status.json'
 foreach ($stale in @($stopFile, $statusFile)) { if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale -Force; Write-Dora "[dora] removed her last run's $(Split-Path -Leaf $stale)" } }
+
+if ($Graphics) {
+    # Check, act, check: her settings file is read, the graphics level's keys set, and read back.
+    $prefsPath = Get-DoraPreferencesPath -RepoRoot $repoRoot
+    $prefsText = if (Test-Path -LiteralPath $prefsPath) { Get-Content -LiteralPath $prefsPath -Raw } else { '' }
+    $wanted = Get-DoraGraphics -Level $Graphics
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $prefsPath) | Out-Null
+    Set-Content -LiteralPath $prefsPath -Value (Set-DoraPreferences -Text $prefsText -Section 'Render' -Values $wanted) -NoNewline -Encoding utf8NoBOM
+    $readBack = Get-Content -LiteralPath $prefsPath -Raw
+    $missing = @($wanted.Keys | Where-Object { $readBack -notmatch "(?m)^$_=$([regex]::Escape($wanted[$_]))\r?$" })
+    if ($missing.Count -gt 0) { Stop-Dora "graphics ${Graphics}: $prefsPath does not read back $($missing -join ', ')" }
+    Write-Dora "[dora] graphics ${Graphics}: $(($wanted.Keys | ForEach-Object { "$_=$($wanted[$_])" }) -join ' ') in $prefsPath"
+}
 
 $gameClock = [Diagnostics.Stopwatch]::StartNew()
 $game = Start-DoraProcess $pwshExe $commands.Game (Join-Path $outDir 'game-console.txt')
@@ -305,7 +327,8 @@ foreach ($name in @('status.json', 'events.ndjson', 'sheets', 'outbox')) {
     $from = Join-Path $desk $name
     if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination (Join-Path $outDir "desk-$name") -Recurse }
 }
-$gameLogs = Join-Path $repoRoot 'cache\godot\slot-dora\roaming\Godot\app_userdata\Lifestone\logs'
+# Her game's logs sit beside her preferences, in her slot's user data, wherever the system keeps it (Get-DoraPreferencesPath).
+$gameLogs = Join-Path (Split-Path -Parent (Get-DoraPreferencesPath -RepoRoot $repoRoot)) 'logs'
 if (Test-Path -LiteralPath $gameLogs) { Copy-Item -LiteralPath $gameLogs -Destination (Join-Path $outDir 'game-logs') -Recurse }
 Write-Dora "[dora] done: the game exited with code $($game.ExitCode) after $([int]$gameClock.Elapsed.TotalSeconds) s; order_given=$orderGiven stop=$(if ($stopped) { $stopped } else { 'none' })"
 exit $(if ($game.ExitCode -eq 0 -and $orderGiven) { 0 } else { 1 })

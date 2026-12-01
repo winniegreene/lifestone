@@ -35,7 +35,7 @@ public sealed class DoraScriptTests : IDisposable
 
         Assert.Equal(0, plan.ExitCode);
         Assert.Contains("--scenario=dora-build --account=dora --dora-level=40 --record-session=cache/dora/t1/sessions --fresh-character --dora-hop=tusker-barracks", plan.Output, StringComparison.Ordinal);
-        Assert.Contains("-Account dora -Character Dora -Offscreen -IsolateUserData -UserDataSlot dora -KeepServer -NoBuild -TimeoutSeconds 9000 -Resolution 1920x1080", plan.Output, StringComparison.Ordinal);
+        Assert.Contains("-Account dora -Character Dora -Offscreen -OnScreen -IsolateUserData -UserDataSlot dora -KeepServer -NoBuild -TimeoutSeconds 9000 -Resolution 1920x1080", plan.Output, StringComparison.Ordinal);
         // The view and HUD arguments of Qwinnie's watched run (Get-ClimbCommands with -SteerRun), on her own desk; no buff bot.
         Assert.Contains("\"-GameArgs:--autopilot-job=level-up --autopilot-start --max-fps=60 --mute --fight-loot=on --autopilot-climber=Dora --autopilot-steer-dir=cache/avatar/dora --autopilot-steer-observe --autopilot-stop-file=cache/avatar/dora/stop --autopilot-steer-orders --autopilot-buff-bot=off", plan.Output, StringComparison.Ordinal);
         Assert.Contains(" --autopilot-rung-holds=report", plan.Output, StringComparison.Ordinal); // as Qwinnie's sprint: a gate is read and logged, and does not hold her under her level's rung
@@ -49,6 +49,33 @@ public sealed class DoraScriptTests : IDisposable
         Assert.Contains("--autopilot-ladder-quests=minor-smoldering-stone", quest.Output, StringComparison.Ordinal);
         Assert.Contains("order: tools\\order.ps1 -Run dora quest minor-smoldering-stone", quest.Output, StringComparison.Ordinal);
         Assert.Contains("(skipped)", quest.Output, StringComparison.Ordinal);
+
+        // -FullScreen: the whole screen at its own resolution in place of 1920x1080.
+        var full = Pwsh("-File", Script, "-Plan", "-SkipBuild", "-Hunt", "tusker-barracks", "-FullScreen", "-QwinnieStatus", Path.Combine(_folder, "none.json"));
+        Assert.Equal(0, full.ExitCode);
+        Assert.Contains("-TimeoutSeconds 9000 -FullScreen \"-GameArgs:", full.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("-Resolution", full.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// -Graphics high sets the [Render] keys of her UserPreferences.ini and keeps every other line: a key there is replaced, a missing one added, a missing section added. Her file is under her slot's user data,
+    /// by the system's own place for it.
+    /// </summary>
+    [Fact]
+    public void Graphics_high_sets_her_render_preferences_and_keeps_the_rest()
+    {
+        var file = Path.Combine(_folder, "UserPreferences.ini");
+        File.WriteAllText(file, "[Sound]\nSoundVolume=1.00\n\n[Render]\nFieldOfView=90.00\nLandscapeTextureDetail=Medium\nTextureFiltering=Trilinear\n\n[Display]\nFullScreen=False\n");
+        string Set(string text) => Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; Set-DoraPreferences -Text {text} -Section Render -Values (Get-DoraGraphics -Level high)").Output.ReplaceLineEndings("\n");
+
+        Assert.Contains(
+            "[Sound]\nSoundVolume=1.00\n\n[Render]\nFieldOfView=90.00\nLandscapeTextureDetail=VeryHigh\nTextureFiltering=Anisotropic\nEnvironmentTextureDetail=VeryHigh\nLandscapeDrawDistance=VeryHigh\n\n[Display]\nFullScreen=False\n",
+            Set($"(Get-Content -LiteralPath '{file}' -Raw)"),
+            StringComparison.Ordinal);
+        Assert.StartsWith("[Render]\nLandscapeTextureDetail=VeryHigh\n", Set("''").TrimStart(), StringComparison.Ordinal);
+
+        var mac = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; Get-DoraPreferencesPath -RepoRoot 'r' -Platform macos");
+        Assert.Contains(Path.Combine("slot-dora", "home", "Library", "Application Support", "Godot", "app_userdata", "Lifestone", "UserPreferences.ini"), mac.Output, StringComparison.Ordinal);
     }
 
     [Theory]

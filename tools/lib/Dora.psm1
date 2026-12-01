@@ -168,7 +168,7 @@ function Get-DoraCommands {
     param(
         [int] $Level, [string] $Build = '', [switch] $Fresh, [string] $Hunt = '', [string] $Walk = '', [string] $QuestWalk = '', [string] $Order = '', [switch] $Hop,
         [int] $HuntMinutes = 30, [int] $TimeoutSeconds = 3600, [string] $SessionsDir = 'cache/dora/sessions',
-        [string] $Rating = '', [string[]] $PickNever = @(), [string] $GroundsDir = '')
+        [string] $Rating = '', [string[]] $PickNever = @(), [string] $GroundsDir = '', [switch] $FullScreen)
     $ground = if ($Hunt) { $Hunt } else { $Walk }
     $buildLine = @('run', '--disable-build-servers', '--no-build', '--project', 'src/Lifestone.Headless', '--', '--scenario=dora-build', '--account=dora', "--dora-level=$Level", "--record-session=$SessionsDir")
     if ($Build) { $buildLine += "--dora-build=$Build" }
@@ -192,7 +192,9 @@ function Get-DoraCommands {
     # The owner's ruling (M6 D146, ruling 10): Dora is never on Qwinnie's ground: her own ladder holds those grounds for the session too.
     if ($never.Count -gt 0) { $gameArgs += " --rating-pick-never=$($never -join ',') --autopilot-hold-grounds=$($never -join ',')" }
     if ($GroundsDir) { $gameArgs += " --autopilot-grounds-dir=$GroundsDir" }
-    $gameLine = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', 'dora', '-Character', 'Dora', '-Offscreen', '-IsolateUserData', '-UserDataSlot', 'dora', '-KeepServer', '-NoBuild', '-TimeoutSeconds', "$TimeoutSeconds", '-Resolution', '1920x1080', "-GameArgs:$gameArgs")
+    # The window: 1920x1080 as Qwinnie's, or with -FullScreen the whole screen at its own resolution.
+    $size = if ($FullScreen) { @('-FullScreen') } else { @('-Resolution', '1920x1080') }
+    $gameLine = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', 'dora', '-Character', 'Dora', '-Offscreen', '-OnScreen', '-IsolateUserData', '-UserDataSlot', 'dora', '-KeepServer', '-NoBuild', '-TimeoutSeconds', "$TimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
 
     $line = ''
     if ($Hunt) { $line = "hunt $Hunt minutes $HuntMinutes" }
@@ -203,4 +205,58 @@ function Get-DoraCommands {
     return @{ Build = $buildLine; Game = $gameLine; OrderLine = $line; Ground = $ground }
 }
 
-Export-ModuleMember -Function Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraLandblock, Get-DoraGround, Get-DoraGroundRefusal, Get-DoraKeepAwayVerdict, Get-DoraBindVerdict, Get-DoraCommands
+function Get-DoraPreferencesPath {
+    <#
+      Her UserPreferences.ini: the game's user data in her slot of tools\godot.ps1 -IsolateUserData -UserDataSlot dora. Windows keeps it under the slot's APPDATA, macOS under the slot's HOME
+      (Library/Application Support), Linux under the slot's HOME (.local/share).
+    #>
+    param([string] $RepoRoot, [string] $Platform = '')
+    $slot = Join-Path (Join-Path (Join-Path $RepoRoot 'cache') 'godot') 'slot-dora'
+    $os = if ($Platform) { $Platform } elseif ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
+    $base = switch ($os) {
+        'windows' { Join-Path (Join-Path $slot 'roaming') 'Godot' }
+        'macos' { [IO.Path]::Combine($slot, 'home', 'Library', 'Application Support', 'Godot') }
+        default { [IO.Path]::Combine($slot, 'home', '.local', 'share', 'godot') }
+    }
+    return [IO.Path]::Combine($base, 'app_userdata', 'Lifestone', 'UserPreferences.ini')
+}
+
+function Get-DoraGraphics {
+    <#
+      The [Render] values of a graphics level, by the retail names the game's preference table reads (src/Lifestone.Client/Preferences/PreferenceTable.cs): high is the top texture detail,
+      anisotropic filtering and the VeryHigh draw distance (15 landblock rings).
+    #>
+    param([ValidateSet('high')] [string] $Level)
+    return [ordered]@{ LandscapeTextureDetail = 'VeryHigh'; EnvironmentTextureDetail = 'VeryHigh'; TextureFiltering = 'Anisotropic'; LandscapeDrawDistance = 'VeryHigh' }
+}
+
+function Set-DoraPreferences {
+    <#
+      Sets keys of one section of an INI text (UserPreferences.ini), keeping every other line as it is: a key there is replaced, a missing key is added at the section's end, a missing section is
+      added at the file's end. Returns the new text.
+    #>
+    param([string] $Text, [string] $Section, [System.Collections.IDictionary] $Values)
+    $lines = [System.Collections.Generic.List[string]]::new()
+    if ($Text) { foreach ($l in ($Text -split "`r?`n")) { $lines.Add($l) } }
+    while ($lines.Count -gt 0 -and $lines[$lines.Count - 1] -eq '') { $lines.RemoveAt($lines.Count - 1) }
+    $start = $lines.IndexOf("[$Section]")
+    if ($start -lt 0) {
+        if ($lines.Count -gt 0) { $lines.Add('') }
+        $lines.Add("[$Section]")
+        $start = $lines.Count - 1
+    }
+    $end = $start + 1
+    while ($end -lt $lines.Count -and $lines[$end] -notmatch '^\[') { $end++ }
+    $insert = $end
+    while ($insert -gt $start + 1 -and $lines[$insert - 1] -eq '') { $insert-- }
+    foreach ($key in $Values.Keys) {
+        $found = $false
+        for ($i = $start + 1; $i -lt $insert; $i++) {
+            if ($lines[$i] -match "^\s*$([regex]::Escape($key))\s*=") { $lines[$i] = "$key=$($Values[$key])"; $found = $true; break }
+        }
+        if (-not $found) { $lines.Insert($insert, "$key=$($Values[$key])"); $insert++ }
+    }
+    return ($lines -join "`n") + "`n"
+}
+
+Export-ModuleMember -Function Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraLandblock, Get-DoraGround, Get-DoraGroundRefusal, Get-DoraKeepAwayVerdict, Get-DoraBindVerdict, Get-DoraCommands

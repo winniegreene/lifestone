@@ -58,7 +58,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$folder = Join-Path $repoRoot "cache\avatar\$Run"
+$folder = Join-Path $repoRoot "cache/avatar/$Run"
 $text = (@($Order, $Arg) + $Line | Where-Object { $_ }) -join ' '
 if (-not $text.Trim()) { Write-Host '[order] REFUSED: no order given (try -Order status, or -Order help)'; exit 2 }
 if (-not (Test-Path -LiteralPath $folder)) { Write-Host "[order] REFUSED: no run folder $folder (is the run started with -SteerRun $Run?)"; exit 2 }

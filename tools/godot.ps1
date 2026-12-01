@@ -31,6 +31,11 @@
 .PARAMETER Resolution
     Window size for -Run, e.g. 1280x720.
 
+.PARAMETER FullScreen
+    With -Run: Godot's --fullscreen: the window fills the screen and draws at the screen's own size in pixels
+    (on macOS too: the project keeps Godot's HiDPI default). The game takes the window as given and does not
+    apply its Config tab's display preferences.
+
 .PARAMETER DatDir
     Folder holding the retail dats (client_portal.dat, client_cell_1.dat). Passed as LIFESTONE_DAT_DIR.
     Default: the game uses LIFESTONE_DAT_DIR if set, else <repo>\client (the checkout's client folder; a git worktree
@@ -52,6 +57,11 @@
     fly-path measurements) render normally without popping up on the user's desktop. Use it for every automated run.
     It also makes the run silent (--audio-driver Dummy, owner decision D8): Godot's audio server still runs, on a
     driver that outputs nothing. -Audio keeps the normal driver; an --audio-driver in -GodotArgs wins over both.
+
+.PARAMETER OnScreen
+    With -Offscreen: leave the window where the window manager puts it, so the run can be watched. Every other rule of -Offscreen
+    stays (silent, the test accounts). Some window managers clamp the off-screen position back on screen and others do
+    not, so a run meant to be watched passes this.
 
 .PARAMETER Audio
     With -Offscreen: keep Godot's normal audio driver, so an off-screen run can be heard.
@@ -128,6 +138,8 @@ param(
     [ValidatePattern('^[a-z0-9]{0,8}$')]
     [string] $UserDataSlot = '',
     [switch] $Offscreen,
+    [switch] $OnScreen,
+    [switch] $FullScreen,
     [switch] $Audio,
     [int] $TimeoutSeconds = 0,
     [switch] $WorkstationGC,
@@ -242,8 +254,9 @@ $arguments.Add('--path'); $arguments.Add($projectDir)
 if (-not $Run) { $arguments.Add('--editor') }
 if ($Driver) { $arguments.Add('--rendering-driver'); $arguments.Add($Driver) }
 if ($Resolution) { $arguments.Add('--resolution'); $arguments.Add($Resolution) }
+if ($FullScreen -and $Run) { $arguments.Add('--fullscreen') }
 # A window that is merely off-screen (not minimised) is still drawn by Godot and DWM, so captures stay valid.
-if ($Offscreen -and $Run) { $arguments.Add('--position'); $arguments.Add('-20000,-20000') }
+if ($Offscreen -and $Run -and -not $OnScreen) { $arguments.Add('--position'); $arguments.Add('-20000,-20000') }
 # Automated runs are silent (D8). With the Dummy driver the audio server still runs; nothing reaches a device.
 if ($Offscreen -and $Run -and -not $Audio -and $GodotArgs -notmatch '(^|\s)--audio-driver(\s|=|$)') {
     $arguments.Add('--audio-driver'); $arguments.Add('Dummy')
