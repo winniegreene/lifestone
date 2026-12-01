@@ -67,6 +67,24 @@ public sealed class ApproachHolds
         return back is null ? [] : back;
     }
 
+    private readonly ConcurrentDictionary<string, string> _launch = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A ground held for the process by <c>--autopilot-hold-grounds</c>: noted as a crossing given up with no end (<see cref="NoteAbandoned"/>), and marked as an order of whoever started the game, not a judgement, so it binds at
+    /// every way out under <c>--autopilot-rung-holds=report</c> too (<see cref="LaunchHeldOf"/>).
+    /// </summary>
+    /// <param name="groundKey">The ground held.</param>
+    /// <param name="why">The hold in words.</param>
+    public void NoteLaunch(string groundKey, string why)
+    {
+        NoteAbandoned(groundKey, why);
+        _launch[groundKey] = why;
+    }
+
+    /// <summary>Why <paramref name="groundKey"/> is held for the process by <c>--autopilot-hold-grounds</c> (<see cref="NoteLaunch"/>), or null.</summary>
+    /// <param name="groundKey">The ground.</param>
+    public string? LaunchHeldOf(string groundKey) => _launch.TryGetValue(groundKey, out var why) ? why : null;
+
     private readonly ConcurrentDictionary<string, string> _overReport = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -128,5 +146,6 @@ public sealed class ApproachHolds
         _held.Clear();
         _abandoned.Clear();
         _overReport.Clear();
+        _launch.Clear();
     }
 }

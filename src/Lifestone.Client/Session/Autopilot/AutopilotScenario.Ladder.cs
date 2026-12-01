@@ -1534,9 +1534,11 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// M6 holding at 60 (the owner, 2026-11-20: the approach check does not seem correct; send her): the way out's approach verdict for the rung owner: <see cref="ApproachNow"/>'s; or, when the approach checks only report
-    /// (<see cref="AutopilotOptions.RungHoldsReportOnly"/>), judged and logged as ever but handed on as none, so no approach holds a ground (a verdict that would have held is named once).
-    /// <para>m6-race-lost-route (the owner's ruling of 2026-11-22): the one named exception: a crossing given up this run because its race was lost on every admitted route
-    /// (<see cref="JourneyFacts.AbandonApproachOverReport"/>, <see cref="RaceLostRoute"/>) is handed on as it stands, so it holds the ground by name (<c>approach-abandoned</c>) and she hunts her current ground; said once a ground.</para>
+    /// (<see cref="AutopilotOptions.RungHoldsReportOnly"/>), judged and logged as ever, and a verdict that would have held is handed on as none, so no judged approach holds a ground (it is named once). An open verdict is handed on
+    /// as it stands, so an alternate judged open may stand in a held rung's place, as the start and the move-on take it.
+    /// <para>Two holds bind all the same, each said once a ground: a ground held by <see cref="AutopilotOptions.HoldGroundsOption"/>, an order given at launch and not a judgement, which the start and the move-on read too
+    /// (<see cref="ApproachHolds.LaunchHeldOf"/>); and, by the owner's ruling of 2026-11-22 (m6-race-lost-route), a crossing given up this run because its race was lost on every admitted route
+    /// (<see cref="JourneyFacts.AbandonApproachOverReport"/>, <see cref="RaceLostRoute"/>). Either holds the ground by name (<c>approach-abandoned</c>).</para>
     /// </summary>
     private Vitals.ApproachVerdict? ApproachForRung(IGameSessionView session, string groundKey, bool probe)
     {
@@ -1547,33 +1549,43 @@ public sealed partial class AutopilotScenario
         }
 
         var over = _context.Facts.AbandonedOverReportOf(groundKey) ?? _options.ApproachHolds.OverReportOf(groundKey);
-        if (ReportOnlyHands(verdict, reportOnly: true, over) is { } stands)
+        var launch = _options.ApproachHolds.LaunchHeldOf(groundKey);
+        var handed = ReportOnlyHands(verdict, reportOnly: true, over, launch);
+        if (handed is { Holds: true } && launch is not null)
+        {
+            if (!probe && _approachReported.Add(groundKey + "|launch"))
+            {
+                _log.Info(LogCategory, $"ladder: approach check at the way out: report only ({AutopilotOptions.RungHoldsOption}=report), but {groundKey} is held by {AutopilotOptions.HoldGroundsOption}, an order given at launch and not a judgement: it holds ({Vitals.ApproachCost.AbandonedPrefix}), as the start and the move-on read it: {launch}");
+            }
+        }
+        else if (handed is { Holds: true })
         {
             if (!probe && _approachReported.Add(groundKey + "|over-report"))
             {
                 _log.Warn(LogCategory, $"ladder: approach check at the way out: report only ({AutopilotOptions.RungHoldsOption}=report), but {groundKey}'s crossing was given up this run by a race lost on every admitted route, the named exception to report-only (m6-race-lost-route, the owner's ruling of 2026-11-22): it holds ({Vitals.ApproachCost.AbandonedPrefix}), and she hunts her current ground: {over}");
             }
-
-            return stands;
         }
-
-        if (!probe && verdict.Holds && _approachReported.Add(groundKey + "|" + verdict.Kind))
+        else if (!probe && verdict.Holds && _approachReported.Add(groundKey + "|" + verdict.Kind))
         {
             _log.Info(LogCategory, $"ladder: approach check at the way out: report only ({AutopilotOptions.RungHoldsOption}=report): {groundKey} is not held, she goes: {verdict.Held}");
         }
 
-        return null;
+        return handed;
     }
 
     /// <summary>
-    /// The verdict the way out hands the rung owner (<see cref="ApproachForRung"/>), pure: as it stands when the approach checks hold (<paramref name="reportOnly"/> false); under report-only, none (no approach holds a ground), except a
-    /// crossing given up by a race lost on every admitted route (<paramref name="overReport"/>, m6-race-lost-route: the owner's ruling of 2026-11-22), which is handed on as it stands and holds.
+    /// The verdict the way out hands the rung owner (<see cref="ApproachForRung"/>), pure: as it stands when the approach checks hold (<paramref name="reportOnly"/> false). Under report-only an open verdict is handed on as it
+    /// stands and one that holds as none, except a crossing given up over report-only (<paramref name="overReport"/>) or a ground held at launch (<paramref name="launchHeld"/>), which is handed on as it stands and holds.
     /// </summary>
     /// <param name="verdict">The approach verdict, or null.</param>
     /// <param name="reportOnly">True under <c>--autopilot-rung-holds=report</c>.</param>
     /// <param name="overReport">Why the crossing was given up over report-only (<see cref="JourneyFacts.AbandonedOverReportOf"/>, <see cref="ApproachHolds.OverReportOf"/>), or null.</param>
-    internal static Vitals.ApproachVerdict? ReportOnlyHands(Vitals.ApproachVerdict? verdict, bool reportOnly, string? overReport) =>
-        !reportOnly ? verdict : verdict is { Abandoned: not null } && overReport is not null ? verdict : null;
+    /// <param name="launchHeld">Why the ground is held by <c>--autopilot-hold-grounds</c> (<see cref="ApproachHolds.LaunchHeldOf"/>), or null.</param>
+    internal static Vitals.ApproachVerdict? ReportOnlyHands(Vitals.ApproachVerdict? verdict, bool reportOnly, string? overReport, string? launchHeld = null) =>
+        !reportOnly ? verdict
+        : verdict is { Abandoned: not null } && (overReport ?? launchHeld) is not null ? verdict
+        : verdict is { Holds: false } ? verdict
+        : null;
 
     private string? _rungReasonLogged;
     private string? _runGuardLogged;

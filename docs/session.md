@@ -7257,9 +7257,14 @@ This amends section 151.4. With every admitted route of a ground lost this run, 
   on every admitted route is its named exception (the owner's ruling of 2026-11-22): the crossing to <ground> is given up for one buff cycle all the
   same, so the ladder's next way out holds it (approach-abandoned) and she hunts her current ground; ...`. Not held: the loud
   `TODO(m6-race-lost-report-exception)` in the same line.
-- **The way out** (`AutopilotScenario.ReportOnlyHands`): under report-only every verdict is still handed on as none, except an abandoned crossing
-  marked as this exception, which holds by name. A WARN says so once a ground. A crossing given up some other way is not the exception (the
-  crossing's measure never gives up under report-only).
+- **The way out** (`AutopilotScenario.ReportOnlyHands`): under report-only a verdict that would hold is still handed on as none, except an
+  abandoned crossing marked as this exception, which holds by name. A WARN says so once a ground. A crossing given up some other way is not the
+  exception (the crossing's measure never gives up under report-only). An open verdict is handed on as it stands, so an alternate judged open
+  can stand in a held rung's place, as the dial's start and move-on take it.
+- **A ground held at launch binds too.** `--autopilot-hold-grounds` is an order from whoever started the game, not a judgement
+  (`ApproachHolds.NoteLaunch`, `LaunchHeldOf`). The dial's start and move-on read it whatever `--autopilot-rung-holds` says, so the way out
+  hands its abandoned crossing on as it stands and holds by name under report-only as well; one INFO line says so once a ground. Otherwise the
+  run would leave for the held ground (`rung-moved`) and the dial would keep her where she was (`failed:move-on-loop`).
 
 **Only a live run can confirm** the ladder's choice after the hold at the way out (the rung's own ground, as `RungOwner.ApproachHold` gives it).
 
@@ -8325,8 +8330,8 @@ would do without it. Then its own rules weigh it again as if fresh.
 - **Not changed by this rule:**
   - a compiled order errand is never set aside (decision E14);
   - a band that has passed stays not run (`TODO(m6-ladder-errand-missed)`);
-  - a ground held at launch (`-HoldGrounds`, `ApproachHolds.NoteAbandoned` with no end) is a safety hold on a
-    ground, not an objective, and stands for the process;
+  - a ground held at launch (`-HoldGrounds`, `ApproachHolds.NoteLaunch`: a give-up with no end) is a safety hold on a
+    ground, not an objective, and stands for the process, under `--autopilot-rung-holds=report` too (section 196.2);
   - the bounded tries inside one objective stay: an errand's walk tries (`LadderErrandWalkTries`), a kill task's
     tries, the hold for the rest of a cycle of a hunt that gained (`held-this-cycle`).
 - **The stations' give-ups run on the same rule** (`AutopilotScenario.StationAsideWatch`, each tick). They keep their

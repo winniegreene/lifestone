@@ -676,7 +676,7 @@ public sealed record AutopilotOptions
 
         foreach (var key in holdGrounds ?? [])
         {
-            o.ApproachHolds.NoteAbandoned(key, $"held for the session by {HoldGroundsOption} (named at launch)"); // every way out reads it as a crossing given up, by name; no price releases it
+            o.ApproachHolds.NoteLaunch(key, $"held for the session by {HoldGroundsOption} (named at launch)"); // every way out reads it as a crossing given up, by name; no price and no report mode releases it
         }
 
         return o with { Errors = errors };
@@ -696,7 +696,8 @@ public sealed record AutopilotOptions
 
     /// <summary>
     /// M6 14 (live 2026-11-14 19:43: a death on the Tusker Armory's first visit, and the ladder at level 65 sends her back): grounds held for the session, named at launch (<c>--autopilot-hold-grounds=key[,key]</c>, default none). Each
-    /// is noted in <see cref="ApproachHolds"/> as a crossing given up, so every way out holds it by name and the ladder hunts the rung before it or the rung's other ground.
+    /// is noted in <see cref="ApproachHolds"/> as a crossing given up, so every way out holds it by name and the ladder hunts the rung before it or the rung's other ground. It is an order, not a judgement: it binds under
+    /// <c>--autopilot-rung-holds=report</c> too (<see cref="ApproachHolds.NoteLaunch"/>).
     /// </summary>
     public const string HoldGroundsOption = "--autopilot-hold-grounds";
 
