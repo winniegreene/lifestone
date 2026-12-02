@@ -45,17 +45,19 @@ public sealed partial class GrantsCountedTests(DatSetFixture fixture) : IClassFi
         tools.Place(Somewhere(), ActionSource.Host);
         tools.RotCorpses(ActionSource.Host);
         tools.LearnSpells([1, 2, 3], ActionSource.Host);
+        tools.FillVitals(ActionSource.Host);
 
-        Assert.Equal(new ModVerbCounts(Item: 1, Xp: 1, Place: 1, CorpsesRot: 1, SpellLearn: 1), tools.Verbs.Counts);
+        Assert.Equal(new ModVerbCounts(Item: 1, Xp: 1, Place: 1, CorpsesRot: 1, SpellLearn: 1, Vitals: 1), tools.Verbs.Counts);
         Assert.Equal(1, tools.Verbs.Of(ModVerb.CorpsesRot));
-        Assert.Equal(4, tools.Verbs.Counts.Granted); // the item, the experience, corpses rot and spell learn: every verb but the place (M5 3 F2, 3-R8)
-        Assert.Equal(5, tools.Verbs.Counts.Total);
+        Assert.Equal(1, tools.Verbs.Of(ModVerb.Vitals));
+        Assert.Equal(5, tools.Verbs.Counts.Granted); // the item, the experience, corpses rot, spell learn and vitals: every verb but the place (M5 3 F2, 3-R8)
+        Assert.Equal(6, tools.Verbs.Counts.Total);
 
         // The requests that change nothing are no verb of the ledger.
         tools.Status(ActionSource.Host);
         tools.WhereAmI(ActionSource.Host);
         tools.HasQuest("SomeQuest", ActionSource.Host);
-        Assert.Equal(5, tools.Verbs.Counts.Total);
+        Assert.Equal(6, tools.Verbs.Counts.Total);
     }
 
     [Fact]
@@ -72,6 +74,7 @@ public sealed partial class GrantsCountedTests(DatSetFixture fixture) : IClassFi
             tools.Place(Somewhere(), ActionSource.Host).Outcome,
             tools.RotCorpses(ActionSource.Host).Outcome,
             tools.LearnSpells([1, 2, 3], ActionSource.Host).Outcome,
+            tools.FillVitals(ActionSource.Host).Outcome,
         };
 
         Assert.All(handles, o =>
@@ -108,6 +111,7 @@ public sealed partial class GrantsCountedTests(DatSetFixture fixture) : IClassFi
             tools.Place(Somewhere(), ActionSource.Host).Outcome,
             tools.RotCorpses(ActionSource.Host).Outcome,
             tools.LearnSpells([1, 2, 3], ActionSource.Host).Outcome,
+            tools.FillVitals(ActionSource.Host).Outcome,
         };
 
         Assert.All(handles, o =>
@@ -156,7 +160,7 @@ public sealed partial class GrantsCountedTests(DatSetFixture fixture) : IClassFi
         Assert.Equal(new ModVerbCounts(Item: 1, Place: 2, RecoveryPlace: 1), play);
         Assert.Equal(1, play.Granted);
         Assert.Equal(1, tools.Verbs.Counts.Xp); // the whole counts keep the build's
-        Assert.Equal("item=1 xp=0 place=2 corpses_rot=0 spell_learn=0 recovery_place=1", play.Describe());
+        Assert.Equal("item=1 xp=0 place=2 corpses_rot=0 spell_learn=0 recovery_place=1 vitals=0", play.Describe());
     }
 
     // ------------------------------------------------------------------------------------------------ the done line

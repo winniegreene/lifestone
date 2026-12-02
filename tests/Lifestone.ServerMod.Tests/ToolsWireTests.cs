@@ -41,6 +41,8 @@ public sealed class ToolsWireTests
 
     internal static readonly CorpsesData CorpsesRotted = new(16, 16, "0x0105FFFF");
 
+    internal static readonly VitalsData VitalsFilled = new(300, 40, 92, 300, 250, 400, 300, 250, 400);
+
     internal static readonly ItemData ItemCreated = new(0x7A000123, 273, "Pyreal", 25, 25, 25000, false);
 
     internal static readonly NetData Net = new(123_456, 234_567, 2, 17, 4);
@@ -96,6 +98,8 @@ public sealed class ToolsWireTests
         var noCorpses = new CorpsesData(0, 0, "0xA9B4FFFF");
         AssertSame(noCorpses, RoundTrip(noCorpses, ToolVerbs.Corpses, noCorpses.Describe()));
         Assert.Contains("\"data\":{\"found\":16,\"rotted\":16,\"landblock\":\"0x0105FFFF\"}", ToolsWire.Reply(ToolReply.Success(null, ToolVerbs.Corpses, CorpsesRotted), CorpsesRotted.Describe()), StringComparison.Ordinal);
+        AssertSame(VitalsFilled, RoundTrip(VitalsFilled, ToolVerbs.Vitals, VitalsFilled.Describe()));
+        Assert.Contains("\"data\":{\"healthBefore\":300,\"staminaBefore\":40,\"manaBefore\":92,\"health\":300,\"stamina\":250,\"mana\":400,\"maxHealth\":300,\"maxStamina\":250,\"maxMana\":400}", ToolsWire.Reply(ToolReply.Success(null, ToolVerbs.Vitals, VitalsFilled), VitalsFilled.Describe()), StringComparison.Ordinal);
         AssertSame(Net, RoundTrip(Net, ToolVerbs.Net, Net.Describe()));
         AssertSame(Places, RoundTrip(Places, ToolVerbs.Places, Places.Describe()));
     }
@@ -339,6 +343,7 @@ public sealed class ToolsWireTests
         Assert.Equal("found 2 corpses of yours in landblock 0x0105FFFF; none set to rot (they are already rotting)", new CorpsesData(2, 0, "0x0105FFFF").Describe());
         Assert.Equal("found 1 corpse of yours in landblock 0x0105FFFF; none set to rot (it is already rotting)", new CorpsesData(1, 0, "0x0105FFFF").Describe());
         Assert.Equal("found 0 corpses of yours in landblock 0xA9B4FFFF", new CorpsesData(0, 0, "0xA9B4FFFF").Describe());
+        Assert.Equal("health 300 of 300 (was 300), stamina 250 of 250 (was 40), mana 400 of 400 (was 92)", VitalsFilled.Describe());
         Assert.Equal("added 4,286,609,098 experience (asked 4,286,609,098); total 4,286,609,098, unassigned 4,286,609,098, level 126", XpToLevel126.Describe());
         Assert.Equal("spells: 1 learned, 1 already known, 1 unknown (not in the spell table: 99999)", SpellsLearned.Describe());
         Assert.Equal("spells: 0 learned, 2 already known, 0 unknown", SpellLearnData.Of([new SpellOutcome(1, SpellOutcomes.Known, "A"), new SpellOutcome(1, SpellOutcomes.Known, "A")]).Describe());

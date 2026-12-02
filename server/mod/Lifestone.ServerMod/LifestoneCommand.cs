@@ -76,6 +76,8 @@ public static class LifestoneCommand
 
         public void CorpsesRot(Player player, CorpsesRotRequest request) => CorpsesVerb.Rot(call, player, request);
 
+        public void Vitals(Player player, VitalsRequest request) => VitalsVerb.Run(call, player, request);
+
         /// <summary>A request type the parser accepts but no verb here handles: a loud bug, answered as failed.</summary>
         public void Unhandled(ToolRequest request)
         {

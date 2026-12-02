@@ -88,7 +88,7 @@ public sealed record ToolReply(int V, string? Id, string Verb, bool Ok, string? 
     /// <summary>
     /// The data as <typeparamref name="T"/> (one of <see cref="StatusData"/>, <see cref="WhereData"/>,
     /// <see cref="PlaceData"/>, <see cref="XpData"/>, <see cref="QuestData"/>, <see cref="CharPurgeData"/>, <see cref="SpellLearnData"/>,
-    /// <see cref="ItemData"/>, <see cref="CorpsesData"/>, <see cref="NetData"/>, <see cref="PlacesData"/>), or null when the
+    /// <see cref="ItemData"/>, <see cref="CorpsesData"/>, <see cref="VitalsData"/>, <see cref="NetData"/>, <see cref="PlacesData"/>), or null when the
     /// reply has none. Throws <see cref="JsonException"/> when the data does not have that shape.
     /// </summary>
     public T? DataAs<T>()
@@ -414,6 +414,27 @@ public sealed record CorpsesData(int Found, int Rotted, string Landblock)
             CultureInfo.InvariantCulture,
             $"; {Rotted} set to rot (ACE's decay removes {(Rotted == 1 ? "it" : "them")} shortly){(Rotted < Found ? "; the others were already rotting" : string.Empty)}");
     }
+}
+
+/// <summary>
+/// The data of a <c>vitals</c> reply: the player's health, stamina and mana just before and just after ACE's <c>SetMaxVitals</c>, read on the player's action
+/// queue in the same action, and each maximum as ACE computes it (<c>CreatureVital.MaxValue</c>, enchantments included). After the call each current value is its maximum.
+/// </summary>
+/// <param name="HealthBefore">Health before.</param>
+/// <param name="StaminaBefore">Stamina before.</param>
+/// <param name="ManaBefore">Mana before.</param>
+/// <param name="Health">Health after.</param>
+/// <param name="Stamina">Stamina after.</param>
+/// <param name="Mana">Mana after.</param>
+/// <param name="MaxHealth">The health maximum.</param>
+/// <param name="MaxStamina">The stamina maximum.</param>
+/// <param name="MaxMana">The mana maximum.</param>
+public sealed record VitalsData(uint HealthBefore, uint StaminaBefore, uint ManaBefore, uint Health, uint Stamina, uint Mana, uint MaxHealth, uint MaxStamina, uint MaxMana)
+{
+    /// <summary>The reply's human sentence.</summary>
+    public string Describe() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"health {Health} of {MaxHealth} (was {HealthBefore}), stamina {Stamina} of {MaxStamina} (was {StaminaBefore}), mana {Mana} of {MaxMana} (was {ManaBefore})");
 }
 
 /// <summary>

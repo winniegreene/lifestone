@@ -21,7 +21,7 @@ namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
 /// Dora's build (<c>--scenario=dora-build</c>, docs/session.md section 219): finds or creates her, re-creates her when she is not the build asked for, grants the build one step at a time
-/// (<see cref="DoraBuildSteps.Next"/>: check, act, check), runs her own buff pass, optionally places her at a ground's arrival, hands her sheets to the host and logs off. Anything but a confirmed outcome fails the run
+/// (<see cref="DoraBuildSteps.Next"/>: check, act, check), runs her own buff pass, fills her vitals, optionally places her at a ground's arrival, hands her sheets to the host and logs off. Anything but a confirmed outcome fails the run
 /// by the step's name; a step the read model still asks for after <see cref="SettleSeconds"/> fails by name.
 /// </summary>
 public sealed class DoraBuildScenario : IScenario
@@ -64,6 +64,7 @@ public sealed class DoraBuildScenario : IScenario
     private string _buffPhase = "make";
     private BuffResult? _buffs;
     private IReadOnlyDictionary<uint, int>? _caps;
+    private bool _afterBuffs; // the buff pass has ended: the grant steps run once more, then the start check, her vitals and the hop
     private readonly HashSet<uint> _outfitLeft = [];
     private IEnumerator<ActionHandle?>? _wear;
     private ActionHandle? _wearHandle;
@@ -80,13 +81,19 @@ public sealed class DoraBuildScenario : IScenario
     private bool _tokenGiven;
     private bool _bindPlaced;
     private bool _hopTransit;
+    private bool _vitalsSent;
+    private bool _vitalsRecovered;
+    private double _vitalsAt;
+    private string _vitals = "none";
     private bool _bound;
     private long _bindMark = -1;
     private static readonly uint[] TieLevels = [BindStation.LifestoneTieSpell];
     private CastAttempt? _tie;
     private CastEnd? _tieEnd;
     private long _tieMark = -1;
-    private double? _tieRestSince;
+    private ToolHandle<VitalsResult>? _tieFill;
+    private int _tieFills;
+    private double _tieFilledAt;
     private double _tieEndedAt;
     private string _tied = "no";
     private uint _boundCell;
@@ -145,13 +152,13 @@ public sealed class DoraBuildScenario : IScenario
     /// <summary>The steps sent, in order.</summary>
     public IReadOnlyList<string> Sent => _sent;
 
-    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, and her Lifestone Tie.</summary>
+    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, her Lifestone Tie, and her vitals at the hand-off (<c>full</c> as read, <c>filled</c> by the mod's <c>vitals</c>, <c>none</c> before the step).</summary>
     public string VerdictFields(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={_tied} hop={_hop?.Key ?? "none"}");
+            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={_tied} hop={_hop?.Key ?? "none"} vitals={_vitals}");
     }
 
     /// <inheritdoc/>
@@ -244,6 +251,9 @@ public sealed class DoraBuildScenario : IScenario
 
             case "buffs":
                 return Buffs(session, now);
+
+            case "vitals":
+                return Vitals(session, now);
 
             case "hop":
                 if (!Settled(out var placed))
@@ -386,9 +396,17 @@ public sealed class DoraBuildScenario : IScenario
             return Fail("the entered character is not Dora: nothing is sent for it");
         }
 
-        var next = DoraBuildSteps.Next(_plan, _xp, Read(session.State));
+        var next = DoraBuildSteps.Next(_plan, _xp, Read(session.State), _afterBuffs);
         switch (next.Kind)
         {
+            case DoraStepKind.Done when _afterBuffs:
+                // Her buff pass burns components; the grant steps above have put every line back at its keep. The game's start check then reads her as the hand-off leaves her.
+                if (StartCheckShort(session.State) is { } shortOf)
+                {
+                    return Fail(shortOf);
+                }
+
+                return Go(session, "vitals");
             case DoraStepKind.Done:
                 _log.Info(DoraBuild.LogCategory, next.Label);
                 return Go(session, "buffs");
@@ -416,7 +434,7 @@ public sealed class DoraBuildScenario : IScenario
                 _outfitLeft.Clear();
                 (_exitPlaced, _tokenAsked, _tokenGiven, _bindPlaced, _bound, _bindMark) = (false, false, false, false, false, -1);
                 (_academyLandblock, _xpAtGive, _bindTransit, _bindTransitSince, _bindAtStone) = (0, 0, false, null, false);
-                (_tie, _tieEnd, _tieMark, _tieRestSince, _tied, _tieLogged) = (null, null, -1, null, "no", null);
+                (_tie, _tieEnd, _tieMark, _tieFill, _tieFills, _tied, _tieLogged) = (null, null, -1, null, 0, "no", null);
                 _pending = session.Actions.LogOff(ActionSource.Host);
                 return Go(session, "recreate-logoff");
         }
@@ -764,11 +782,28 @@ public sealed class DoraBuildScenario : IScenario
             _tieEndedAt = now;
         }
 
+        if (_tieFill is { } fill)
+        {
+            if (fill.Outcome is not { } filled)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _tieFill = null;
+            if (filled.Kind != ActionOutcomeKind.Confirmed)
+            {
+                return Fail("tie: the mod's vitals", filled);
+            }
+
+            _tieFilledAt = now;
+            _log.Info(DoraBuild.LogCategory, "tie: the server set her vitals: " + (fill.Result is { } r ? DoraBuild.VitalsText(r.After, r.Max) + "; before " + DoraBuild.VitalsText(r.Before, r.Max) : "no result"));
+        }
+
         uint? mana = state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var held, out _) ? held : null;
         var need = _spells.TryGetValue(BindStation.LifestoneTieSpell, out var info) ? GearCasts.ManaCeiling(info, state.Self.Inventory.Equipped.Count) : 0;
         var step = DoraBuild.TieNext(
             book.Knows(BindStation.LifestoneTieSpell), book.Knows(RecallHome.LifestoneRecallSpell), lifestone, mana, need, _tieEnd,
-            _tieMark >= 0 && SaidSince(state, _tieMark, DoraBuild.TiedLine), _tieRestSince is { } since ? now - since : 0, now - _tieEndedAt);
+            _tieMark >= 0 && SaidSince(state, _tieMark, DoraBuild.TiedLine), _tieFills, now - _tieFilledAt, now - _tieEndedAt);
         if (_tieLogged != step.Why)
         {
             _tieLogged = step.Why;
@@ -777,8 +812,10 @@ public sealed class DoraBuildScenario : IScenario
 
         switch (step.Kind)
         {
-            case DoraTieKind.Rest:
-                _tieRestSince ??= now;
+            case DoraTieKind.Fill:
+                _tieFills++;
+                _sent.Add("vitals");
+                _tieFill = session.Tools.FillVitals(ActionSource.Host);
                 return ScenarioStatus.Running;
             case DoraTieKind.Cast:
                 _tieMark = state.Chat.Total;
@@ -801,6 +838,25 @@ public sealed class DoraBuildScenario : IScenario
                 _log.Warn(DoraBuild.LogCategory, $"tie: tied={_tied}: {step.Why}; she stands at home, where the autopilot's own bind ties her before its first recall");
                 return null;
         }
+    }
+
+    /// <summary>
+    /// The game's own start-of-run supply check, run on her as built, before the hand-off: the trip desk's reading of the ground, its counts filled as the audit fills them (<see cref="LogisticsCounters.Check"/>), then
+    /// <see cref="SupplyTopUp.Read"/> as a fresh session reads it. A line it finds short would send her to town at the run's start, so the build fails by name instead: what the build gives and what the game checks are one
+    /// rule. Null when nothing is short (logged).
+    /// </summary>
+    private string? StartCheckShort(GameState state)
+    {
+        var counters = TripDesk.For(state).Reading(_ground);
+        counters.Check(state);
+        var reading = SupplyTopUp.Read(counters, new PackRoomMemory(), _ground.Key);
+        if (reading.Short.Count == 0)
+        {
+            _log.Info(DoraBuild.LogCategory, $"start check: nothing short on {_ground.Key} ({reading.Source})");
+            return null;
+        }
+
+        return $"the game's start check on {_ground.Key} would send her to town: {string.Join("; ", reading.Short.Select(s => s.Text))}";
     }
 
     /// <summary>Reads her pack budget once, before her supplies, and logs its numbers and every cap; the next read of her carries the caps.</summary>
@@ -925,16 +981,77 @@ public sealed class DoraBuildScenario : IScenario
 
             _buffs = result;
             _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"buffs: her own pass ended: {result.Active}/{result.Wanted} lines active, levels {result.Levels}, misses {(result.Misses.Count > 0 ? string.Join(", ", result.MissDetails) : "none")}"));
-            if (_hop is not null)
-            {
-                _pending = session.Tools.Place(_hop.ArrivalDestination(), ActionSource.Host);
-                return Go(session, "hop");
-            }
-
-            return Finish(session);
+            _afterBuffs = true; // the grant steps once more: what the pass burned is put back at each line's keep, then the start check, her vitals, then the hop
+            return Go(session, "kit");
         }
 
         return Fail("buffs: the pass ended with no result (cycle " + _rebuff.Cycle?.Stage + ")");
+    }
+
+    /// <summary>
+    /// Her vitals at the hand-off, after her buff pass and the start check (<see cref="DoraBuild.VitalsStep"/>): read the three, ask the mod's <c>vitals</c> verb when any is under its maximum,
+    /// read them full within <see cref="SettleSeconds"/>, ask once more as the one recovery, then fail by name. Then the hop, or the end.
+    /// </summary>
+    private ScenarioStatus Vitals(IGameSessionView session, double now)
+    {
+        if (_pending is { } handle)
+        {
+            if (handle.Outcome is not { } outcome)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _pending = null;
+            if (outcome.Kind != ActionOutcomeKind.Confirmed)
+            {
+                return Fail("vitals: the mod's vitals", outcome);
+            }
+
+            var reply = (handle as ToolHandle<VitalsResult>)?.Result;
+            _log.Info(DoraBuild.LogCategory, "vitals: the server set them: " + (reply is null ? "no result" : DoraBuild.VitalsText(reply.After, reply.Max) + "; before " + DoraBuild.VitalsText(reply.Before, reply.Max)));
+            _vitalsSent = true;
+            _vitalsAt = now;
+        }
+
+        var verdict = DoraBuild.ReadVitals(session.State.Self.Qualities, out var current, out var max);
+        var text = verdict == DoraBuild.VitalsVerdict.Unknown ? "a vital is missing from her description" : DoraBuild.VitalsText(current, max);
+        switch (DoraBuild.VitalsStep(verdict, _vitalsSent, _vitalsRecovered, now - (_vitalsSent ? _vitalsAt : _stageStart), SettleSeconds))
+        {
+            case DoraBuild.VitalsMove.Done:
+                _vitals = _vitalsSent ? "filled" : "full";
+                _log.Info(DoraBuild.LogCategory, "vitals: " + (_vitalsSent ? "full after the fill: " : "full at the hand-off: ") + text);
+                return AfterVitals(session);
+            case DoraBuild.VitalsMove.Send:
+                _log.Info(DoraBuild.LogCategory, "vitals: low at the hand-off: " + text + "; asking the server mod to fill them");
+                return AskVitals(session);
+            case DoraBuild.VitalsMove.Recover:
+                _vitalsRecovered = true;
+                _log.Warn(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"vitals: recovery: the read model still shows {text} {SettleSeconds:0} s after the fill; asking the server mod once more"));
+                return AskVitals(session);
+            case DoraBuild.VitalsMove.Fail:
+                return Fail(string.Create(CultureInfo.InvariantCulture, $"vitals: {(_vitalsSent ? "still short after the fill and its one recovery" : "unread")} after {SettleSeconds:0} s: {text}"));
+            default:
+                return ScenarioStatus.Running;
+        }
+    }
+
+    private ScenarioStatus AskVitals(IGameSessionView session)
+    {
+        _sent.Add("vitals");
+        _pending = session.Tools.FillVitals(ActionSource.Host);
+        return ScenarioStatus.Running;
+    }
+
+    /// <summary>The hop when one is asked for, else the end.</summary>
+    private ScenarioStatus AfterVitals(IGameSessionView session)
+    {
+        if (_hop is not null)
+        {
+            _pending = session.Tools.Place(_hop.ArrivalDestination(), ActionSource.Host);
+            return Go(session, "hop");
+        }
+
+        return Finish(session);
     }
 
     /// <summary>The sheets, the verdict and the log off.</summary>

@@ -8,7 +8,7 @@ namespace Lifestone.Client.Session.Tools;
 
 /// <summary>
 /// Turns the server mod's reply data (ToolsWire's <see cref="StatusData"/>, <see cref="WhereData"/>,
-/// <see cref="PlaceData"/>, <see cref="XpData"/>, <see cref="QuestData"/>, <see cref="CharPurgeData"/>, <see cref="SpellLearnData"/>, <see cref="ItemData"/> and <see cref="CorpsesData"/>) into the session's tool results. Every reader throws
+/// <see cref="PlaceData"/>, <see cref="XpData"/>, <see cref="QuestData"/>, <see cref="CharPurgeData"/>, <see cref="SpellLearnData"/>, <see cref="ItemData"/>, <see cref="CorpsesData"/> and <see cref="VitalsData"/>) into the session's tool results. Every reader throws
 /// <see cref="ToolDataException"/> for data that does not have its verb's shape, which the tools report as a server
 /// error rather than a result.
 /// </summary>
@@ -87,6 +87,15 @@ internal static class ToolResultReader
         return d.Found < 0 || d.Rotted < 0 || d.Rotted > d.Found
             ? throw new ToolDataException("the reply's corpse counts do not add up")
             : new CorpsesResult(d.Found, d.Rotted, landblock);
+    }
+
+    /// <summary>A <c>vitals</c> reply's result. A value above its maximum is data of the wrong shape.</summary>
+    internal static VitalsResult Vitals(ToolReply reply)
+    {
+        var d = Data<VitalsData>(reply);
+        return d.Health > d.MaxHealth || d.Stamina > d.MaxStamina || d.Mana > d.MaxMana
+            ? throw new ToolDataException("the reply's vitals are above their maximums")
+            : new VitalsResult(new VitalTriple(d.HealthBefore, d.StaminaBefore, d.ManaBefore), new VitalTriple(d.Health, d.Stamina, d.Mana), new VitalTriple(d.MaxHealth, d.MaxStamina, d.MaxMana));
     }
 
     private static SpellOutcomeKind SpellOutcome(string? word) => word switch

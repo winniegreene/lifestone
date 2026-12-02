@@ -29,8 +29,11 @@ internal sealed class FreshPurge(string name, ILogSink log, string category)
     /// <summary>The mod verb the purge stage uses, which the status stage requires the mod to report in a fresh-character run (a stale mod fails before anything is created, not at the purge).</summary>
     public static readonly string RequiredVerb = ToolVerbs.Char + " " + ToolVerbs.CharPurge;
 
-    /// <summary>The most purges one name may take before the loop fails: the verb must have answered <c>unknown-character</c> by then.</summary>
-    public const int MaxPurges = 10;
+    /// <summary>
+    /// The most purges one name may take before the loop fails: the verb must have answered <c>unknown-character</c> by then. Each pass must remove a row or the loop fails at once, so this bound only stops a runaway;
+    /// it is set well above a real backlog (live 2026-12-02 17:50 UTC: about 30 pending copies of Dora, left by a server mod that did not yet list her among the re-created names).
+    /// </summary>
+    public const int MaxPurges = 200;
 
     private ToolHandle<CharPurgeResult>? _handle;
 

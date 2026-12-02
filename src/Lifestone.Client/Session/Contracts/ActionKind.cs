@@ -347,6 +347,9 @@ public enum ActionKind
 
     /// <summary><see cref="IActionApi.FriendsOld"/> (<c>/friends old</c>; appended).</summary>
     FriendsOld,
+
+    /// <summary><see cref="PlayerTools.FillVitals"/> (appended).</summary>
+    ToolVitals,
 }
 
 /// <summary>The height of an attack (ACE's <c>AttackHeight</c>, the value on the wire; retail's group box 0x10000056 selects it).</summary>

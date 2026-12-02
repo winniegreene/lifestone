@@ -1028,7 +1028,7 @@ public sealed class FighterBuildScenarioTests
 
         Assert.False(result.Ok);
         Assert.Contains($"purged {FreshPurge.MaxPurges} times", run.Scenario.Failure, StringComparison.Ordinal);
-        Assert.Equal(10, FreshPurge.MaxPurges);
+        Assert.Equal(200, FreshPurge.MaxPurges);
         Assert.Equal(FreshPurge.MaxPurges, run.Purge.Asked.Count);
         Assert.EndsWith($" fresh=recreated purged={FreshPurge.MaxPurges} " + Refilled(template), run.Scenario.VerdictFields(), StringComparison.Ordinal);
         Assert.DoesNotContain(run.Purge.Journal, j => j.Request == nameof(PlacePoiRequest));

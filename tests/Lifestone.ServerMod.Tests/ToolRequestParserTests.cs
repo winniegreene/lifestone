@@ -53,6 +53,8 @@ public sealed class ToolRequestParserTests
         new CorpsesRotRequest(),
         new CorpsesRotRequest("c1"),
         new CorpsesRotRequest("0123456789abcdef"),
+        new VitalsRequest(),
+        new VitalsRequest("v1"),
     ];
 
     public static TheoryData<ToolRequest> EveryRequest => [.. Requests];
@@ -88,6 +90,7 @@ public sealed class ToolRequestParserTests
     [InlineData("char-purge", "@lifestone char purge \"Lifestone Throwaway\" #p1")]
     [InlineData("corpses-rot", "@lifestone corpses rot #k1")]
     [InlineData("corpses-rot-bare", "@lifestone corpses rot")]
+    [InlineData("vitals", "@lifestone vitals #v1")]
     [InlineData("spell", "@lifestone spell learn 1,2,3 #s1")]
     [InlineData("item", "@lifestone item 1628")]
     [InlineData("item-gold", "@lifestone item 57 palette=21 #g1")]
@@ -105,6 +108,7 @@ public sealed class ToolRequestParserTests
             "char-purge" => new CharPurgeRequest("Lifestone Throwaway", "p1"),
             "corpses-rot" => new CorpsesRotRequest("k1"),
             "corpses-rot-bare" => new CorpsesRotRequest(),
+            "vitals" => new VitalsRequest("v1"),
             "spell" => new SpellLearnRequest([1, 2, 3], "s1"),
             "item" => new ItemRequest(1628),
             "item-gold" => new ItemRequest(57, null, "g1", 21),
@@ -193,6 +197,35 @@ public sealed class ToolRequestParserTests
         Assert.Equal(("corpses", null), (parse.Verb, parse.Id));
         Assert.Equal("corpses", parse.Request.Verb);
         Assert.Equal(new CorpsesRotRequest("k9"), ToolRequestParser.Parse(raw + " #k9").Request);
+    }
+
+    [Theory]
+    [InlineData("vitals")]
+    [InlineData("VITALS")]
+    [InlineData("  Vitals  ")]
+    public void Vitals_matches_ignoring_case_and_takes_no_argument(string raw)
+    {
+        var parse = ToolRequestParser.Parse(raw);
+        Assert.True(parse.Ok, parse.Error?.Message);
+        Assert.Equal(new VitalsRequest(), parse.Request);
+        Assert.Equal(("vitals", null), (parse.Verb, parse.Id));
+        Assert.Equal(new VitalsRequest("v9"), ToolRequestParser.Parse(raw + " #v9").Request);
+    }
+
+    [Theory]
+    // No argument at all: the verb acts on the requesting player alone, so a name or a target is refused, and the reply names the verb and echoes the id.
+    [InlineData("vitals Ann #v1", "v1")]
+    [InlineData("vitals \"BSD Mage\"", null)]
+    [InlineData("vitals 100", null)]
+    [InlineData("vitals full #v2", "v2")]
+    public void Vitals_takes_nothing_else(string raw, string? id)
+    {
+        var parse = ToolRequestParser.Parse(raw);
+        Assert.False(parse.Ok);
+        Assert.Null(parse.Request);
+        Assert.Equal(("vitals", id), (parse.Verb, parse.Id));
+        Assert.Equal(ToolErrors.BadArgs, parse.Error.Code);
+        Assert.Equal("vitals takes no arguments", parse.Error.Message);
     }
 
     [Theory]
@@ -425,6 +458,7 @@ public sealed class ToolRequestParserTests
         new CorpsesRotRequest("a_1"),
         new CorpsesRotRequest(string.Empty),
         new CorpsesRotRequest(new string('k', 17)),
+        new VitalsRequest("v_1"),
     };
 
     [Theory]
@@ -442,7 +476,7 @@ public sealed class ToolRequestParserTests
             Assert.Contains(verb, ToolsWire.Usage, StringComparison.Ordinal);
         }
 
-        Assert.Equal(["status", "where", "net", "places", "xp", "place poi", "place loc", "quest stamp", "quest erase", "quest has", "char purge", "spell learn", "item", "corpses rot"], ToolsWire.Verbs);
+        Assert.Equal(["status", "where", "net", "places", "xp", "place poi", "place loc", "quest stamp", "quest erase", "quest has", "char purge", "spell learn", "item", "corpses rot", "vitals"], ToolsWire.Verbs);
     }
 
     [Fact]

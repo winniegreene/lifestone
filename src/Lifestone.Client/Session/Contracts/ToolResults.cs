@@ -132,6 +132,22 @@ public sealed record CharPurgeResult(string Name, int Characters, int PlayerBiot
 /// <param name="Landblock">The landblock searched, the character's own: <c>0xXXYYFFFF</c> as the server's cell ids read (for example <c>0x0105FFFF</c>).</param>
 public sealed record CorpsesResult(int Found, int Rotted, uint Landblock);
 
+/// <summary>
+/// The mod's <c>vitals</c> reply (<see cref="PlayerTools.FillVitals"/>): the character's health, stamina and mana just before and just after ACE's
+/// <c>SetMaxVitals</c>, and each maximum as the server computes it. Each after value is at least 0 and at most its maximum.
+/// </summary>
+/// <param name="Before">Health, stamina and mana before.</param>
+/// <param name="After">Health, stamina and mana after.</param>
+/// <param name="Max">The three maximums.</param>
+public sealed record VitalsResult(VitalTriple Before, VitalTriple After, VitalTriple Max)
+{
+    /// <summary>True when every vital is at its maximum after the call.</summary>
+    public bool Full => After.Health >= Max.Health && After.Stamina >= Max.Stamina && After.Mana >= Max.Mana;
+}
+
+/// <summary>A health, stamina and mana reading.</summary>
+public readonly record struct VitalTriple(uint Health, uint Stamina, uint Mana);
+
 /// <summary>What the mod did with one spell of a <c>spell learn</c> request (<see cref="SpellLearnEntry.Outcome"/>).</summary>
 public enum SpellOutcomeKind
 {

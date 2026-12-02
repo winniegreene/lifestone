@@ -147,8 +147,8 @@ public enum DoraTieKind
     /// <summary>No tie is cast: her book lacks it, or the recall it serves.</summary>
     Skipped,
 
-    /// <summary>She rests in place for the tie's mana.</summary>
-    Rest,
+    /// <summary>Her mana is under the tie's: the server mod's <c>vitals</c> verb fills it (the build supplies what the tie needs; she never rests for it).</summary>
+    Fill,
 
     /// <summary>The tie is cast now.</summary>
     Cast,
@@ -179,7 +179,8 @@ public static class DoraBuildSteps
     /// <param name="plan">The build.</param>
     /// <param name="xp">The dat's XpTable.</param>
     /// <param name="her">Dora as she is now.</param>
-    public static DoraStep Next(DoraBuildPlan plan, XpTableData xp, DoraSnapshot her)
+    /// <param name="played">She has played since the grants (the build's second grant pass, after her buff pass): the experience her play earned is hers, not a sign of an old copy, so the experience steps and checks are skipped.</param>
+    public static DoraStep Next(DoraBuildPlan plan, XpTableData xp, DoraSnapshot her, bool played = false)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(xp);
@@ -195,7 +196,7 @@ public static class DoraBuildSteps
             return new(DoraStepKind.Fault, $"{noStat.Name} is not in the character's description");
         }
 
-        if (Differs(plan, her) is { } differs)
+        if (Differs(plan, her, played) is { } differs)
         {
             return new(DoraStepKind.Recreate, differs);
         }
@@ -206,13 +207,13 @@ public static class DoraBuildSteps
             return new(DoraStepKind.LeaveAcademy, "leave the Training Academy by its exit: the server refuses every recall until she has (ACE's RecallsDisabled)");
         }
 
-        if (her.TotalXp < plan.TotalXp)
+        if (!played && her.TotalXp < plan.TotalXp)
         {
             var ask = plan.TotalXp - her.TotalXp;
             return new(DoraStepKind.Xp, string.Create(c, $"xp {ask:N0} (level {plan.Level} is {plan.TotalXp:N0} experience, she has {her.TotalXp:N0} at level {her.Level})"), ask);
         }
 
-        if (her.Level != plan.Level)
+        if (!played && her.Level != plan.Level)
         {
             return new(DoraStepKind.Fault, string.Create(c, $"she has the experience of level {plan.Level} ({her.TotalXp:N0}) and reads level {her.Level} (the read model and the XpTable disagree)"));
         }
@@ -324,7 +325,8 @@ public static class DoraBuildSteps
     /// <summary>What on her is not the build's and cannot be changed (nothing is ever lowered), or null when she can still become it.</summary>
     /// <param name="plan">The build.</param>
     /// <param name="her">Dora as she is now.</param>
-    public static string? Differs(DoraBuildPlan plan, DoraSnapshot her)
+    /// <param name="played">She has played since the grants (the build's second grant pass, after her buff pass): the experience her play earned is hers, not a sign of an old copy, so the experience steps and checks are skipped.</param>
+    public static string? Differs(DoraBuildPlan plan, DoraSnapshot her, bool played = false)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(her);
@@ -337,7 +339,7 @@ public static class DoraBuildSteps
             }
         }
 
-        if (her.Level > plan.Level || her.TotalXp > plan.TotalXp)
+        if (!played && (her.Level > plan.Level || her.TotalXp > plan.TotalXp))
         {
             return string.Create(c, $"she is level {her.Level} with {her.TotalXp:N0} experience, above the build's level {plan.Level} ({plan.TotalXp:N0})");
         }
@@ -509,9 +511,10 @@ public static class DoraBuild
     }
 
     /// <summary>
-    /// Her supplies' caps: the budget her own town trip plans for the ground (<see cref="PackBudgetRead.Plan"/>, <see cref="PackBudgetRule.Plan"/>: her capacity times the loot's load line, less what she holds that is no
-    /// supply), read on her live state, with the measure of a character who has not hunted yet (no minutes, no use, no loot taken: each ware's need is its line and one over). Each cuttable ware's target is its cap; a ware
-    /// the budget does not cut (a line no home vendor sells, a unit burden nobody knows) is absent and keeps its keep. Null when her Strength or her burden is not read.
+    /// Her supplies' caps: the budget a session's first town visit plans for the ground (<see cref="PackBudgetRead.Plan"/>, <see cref="PackBudgetRule.Plan"/>), read on her live state with no measure of her use, which is
+    /// what the visit itself passes before its first measure (<see cref="PackRoomMemory.Measure"/> is null then): the verdict is <see cref="PackBudgetVerdict.Unmeasured"/> and nothing is cut, so every line stands at its keep.
+    /// The game's start-of-run check wants exactly that (<see cref="SupplyTopUp.Read"/>: with no measure each line's target is its keep); a cut here sent her to town at once (live, the Mac, 2026-12-02 17:12:39 UTC:
+    /// "Copper Scarab 18&lt;20"). Null when her Strength or her burden is not read.
     /// </summary>
     /// <param name="state">The session's read model.</param>
     /// <param name="ground">The ground whose lines are her supplies.</param>
@@ -520,8 +523,7 @@ public static class DoraBuild
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(ground);
-        var notHunted = new PackUseMeasure(0, new Dictionary<uint, int>(), 0, 0, 0, 0, 0);
-        budget = PackBudgetRead.Plan(state, ground, null, static _ => false, 0, notHunted, false, out _);
+        budget = PackBudgetRead.Plan(state, ground, null, static _ => false, 0, null, false, out _);
         return budget?.Cuts.ToDictionary(c => c.Line.Wcid, c => c.Target);
     }
 
@@ -550,6 +552,9 @@ public static class DoraBuild
     /// <summary>How long the tie waits for ACE's line after its cast ended, in seconds (the bind station's wait for the same line, <c>TravelLeg.TextSeconds</c>).</summary>
     public const double TieLineSeconds = 5;
 
+    /// <summary>How long the tie waits for her mana to read full after the server mod's fill, in seconds (the hand-off's own wait, <see cref="DoraBuildScenario.SettleSeconds"/>).</summary>
+    public const double TieFillSeconds = DoraBuildScenario.SettleSeconds;
+
     /// <summary>
     /// The next step of her Lifestone Tie, cast at the lifestone she bound at. A lifestone's use sets only ACE's Sanctuary (<c>Lifestone.cs</c>:66 @95ef426d); Lifestone Recall reads LinkedLifestone, which only the tie sets
     /// (<c>WorldObject_Magic.cs</c>:972, 1089), so a build that binds and does not tie leaves her with no recall home (live 2026-12-01 13:13:32 UTC: YouMustLinkToLifestoneToRecall 0x049E).
@@ -561,9 +566,10 @@ public static class DoraBuild
     /// <param name="need">The tie's mana (<c>GearCasts.ManaCeiling</c>).</param>
     /// <param name="cast">The tie's cast: null before it starts, then how it stands.</param>
     /// <param name="linked">ACE's <see cref="TiedLine"/> was read since the cast began.</param>
-    /// <param name="restedSeconds">The seconds rested for the mana so far.</param>
+    /// <param name="fills">The server mod's vitals fills asked for the tie so far.</param>
+    /// <param name="sinceFill">The seconds since the last fill was confirmed.</param>
     /// <param name="endedSeconds">The seconds since the cast ended.</param>
-    public static DoraTie TieNext(bool knowsTie, bool knowsRecall, uint lifestone, uint? mana, uint need, Casting.CastEnd? cast, bool linked, double restedSeconds, double endedSeconds)
+    public static DoraTie TieNext(bool knowsTie, bool knowsRecall, uint lifestone, uint? mana, uint need, Casting.CastEnd? cast, bool linked, int fills, double sinceFill, double endedSeconds)
     {
         var c = CultureInfo.InvariantCulture;
         if (!knowsTie || !knowsRecall)
@@ -581,9 +587,13 @@ public static class DoraBuild
             case null when lifestone == 0:
                 return new(DoraTieKind.Unlinked, "no lifestone is near her to cast the tie at");
             case null when mana is { } held && held < need:
-                return restedSeconds < TravelLeg.SpellManaSeconds
-                    ? new(DoraTieKind.Rest, string.Create(c, $"her mana {held} is under the tie's {need}: she rests in place, up to {TravelLeg.SpellManaSeconds:0} s"))
-                    : new(DoraTieKind.Unlinked, string.Create(c, $"her mana {held} did not reach the tie's {need} within {TravelLeg.SpellManaSeconds:0} s"));
+                return fills switch
+                {
+                    0 => new(DoraTieKind.Fill, string.Create(c, $"her mana {held} is under the tie's {need}: the server mod fills her vitals")),
+                    _ when sinceFill < TieFillSeconds => new(DoraTieKind.Wait, string.Create(c, $"her mana {held} is under the tie's {need} after the fill: its read is waited for, up to {TieFillSeconds:0} s")),
+                    1 => new(DoraTieKind.Fill, string.Create(c, $"her mana {held} is still under the tie's {need} {TieFillSeconds:0} s after the fill: the server mod is asked once more")),
+                    _ => new(DoraTieKind.Unlinked, string.Create(c, $"her mana {held} did not reach the tie's {need} after the server mod's fill and its one recovery")),
+                };
             case null:
                 return new(DoraTieKind.Cast, string.Create(c, $"cast Lifestone Tie at the lifestone 0x{lifestone:X8}"));
             case Casting.CastEnd.Running:
@@ -698,6 +708,80 @@ public static class DoraBuild
 
         return transitSeen ? HopVerdict.Arrived : HopVerdict.ArrivedUnseen;
     }
+
+    /// <summary>What the read model says of her three vitals at the hand-off (<see cref="ReadVitals"/>).</summary>
+    public enum VitalsVerdict
+    {
+        /// <summary>A vital is missing from her description.</summary>
+        Unknown,
+
+        /// <summary>Each of health, stamina and mana is at its maximum.</summary>
+        Full,
+
+        /// <summary>At least one is under its maximum.</summary>
+        Short,
+    }
+
+    /// <summary>The next move of the vitals step (<see cref="VitalsStep"/>).</summary>
+    public enum VitalsMove
+    {
+        /// <summary>Read again on the next tick.</summary>
+        Wait,
+
+        /// <summary>Ask the mod's <c>vitals</c> verb.</summary>
+        Send,
+
+        /// <summary>The one named recovery: the read model still shows a vital short after the bound, so the verb is asked once more.</summary>
+        Recover,
+
+        /// <summary>She is full: the build goes on to the hop or the end.</summary>
+        Done,
+
+        /// <summary>Still short, or unread, after the bound and the recovery: the build fails by name.</summary>
+        Fail,
+    }
+
+    /// <summary>Her health, stamina and mana and their maximums as the read model holds them (the maximums with her enchantments, <see cref="PlayerQualities.TryGetVitalLevels"/>).</summary>
+    /// <param name="qualities">Her qualities.</param>
+    /// <param name="current">The three current values.</param>
+    /// <param name="max">The three maximums.</param>
+    public static VitalsVerdict ReadVitals(PlayerQualities qualities, out VitalTriple current, out VitalTriple max)
+    {
+        ArgumentNullException.ThrowIfNull(qualities);
+        current = default;
+        max = default;
+        if (!qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var h, out var hMax) || !qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var s, out var sMax) || !qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var m, out var mMax))
+        {
+            return VitalsVerdict.Unknown;
+        }
+
+        current = new VitalTriple(h, s, m);
+        max = new VitalTriple(hMax, sMax, mMax);
+        return h >= hMax && s >= sMax && m >= mMax ? VitalsVerdict.Full : VitalsVerdict.Short;
+    }
+
+    /// <summary>The three vitals for the log: <c>health 300 of 300, stamina 120 of 250, mana 92 of 400</c>.</summary>
+    public static string VitalsText(VitalTriple current, VitalTriple max) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"health {current.Health} of {max.Health}, stamina {current.Stamina} of {max.Stamina}, mana {current.Mana} of {max.Mana}");
+
+    /// <summary>
+    /// The vitals step's check, act, check after her buff pass and the start check: full goes on; short and not yet asked asks the mod; asked and still short waits
+    /// <paramref name="settleSeconds"/> for ACE's updates, then asks once more as the one named recovery, then fails. A vital that stays unread past the bound fails.
+    /// </summary>
+    /// <param name="verdict">The read model's verdict now.</param>
+    /// <param name="sent">True once the verb was confirmed.</param>
+    /// <param name="recovered">True once the recovery was asked.</param>
+    /// <param name="waitedSeconds">Seconds since the last confirmation, or since the step began when nothing was asked.</param>
+    /// <param name="settleSeconds">How long ACE's updates are waited for.</param>
+    public static VitalsMove VitalsStep(VitalsVerdict verdict, bool sent, bool recovered, double waitedSeconds, double settleSeconds) => verdict switch
+    {
+        VitalsVerdict.Full => VitalsMove.Done,
+        VitalsVerdict.Unknown => waitedSeconds < settleSeconds ? VitalsMove.Wait : VitalsMove.Fail,
+        _ when !sent => VitalsMove.Send,
+        _ when waitedSeconds < settleSeconds => VitalsMove.Wait,
+        _ => recovered ? VitalsMove.Fail : VitalsMove.Recover,
+    };
 
     /// <summary>Her creation intent: the climber's skills at creation (<see cref="MageTemplate.ClimberCreationIntent"/>) with the build's six starting attributes.</summary>
     /// <param name="retailClasses">The heritage's own skill classes.</param>

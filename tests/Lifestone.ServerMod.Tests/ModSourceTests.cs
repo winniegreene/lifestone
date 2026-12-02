@@ -65,6 +65,7 @@ public sealed partial class ModSourceTests
             "server/mod/Lifestone.ServerMod/Verbs/SpellVerb.cs",
             "server/mod/Lifestone.ServerMod/Verbs/ItemVerb.cs",
             "server/mod/Lifestone.ServerMod/Verbs/CorpsesVerb.cs",
+            "server/mod/Lifestone.ServerMod/Verbs/VitalsVerb.cs",
             "server/mod/Lifestone.ServerMod/Core/CorpseRotRules.cs",
             "server/mod/Lifestone.ServerMod/Core/ArrivalKeepRules.cs",
             "server/mod/Lifestone.ServerMod/Core/ChessEndRules.cs",
@@ -303,7 +304,7 @@ public sealed partial class ModSourceTests
     [Fact]
     public void The_verbs_that_follow_ACE_s_admin_commands_carry_port_headers()
     {
-        // The call sequences of @myloc, @telepoi, @teleloc, @grantxp and @qst, re-expressed (docs/third-party/server-mod.md).
+        // The call sequences of @myloc, @telepoi, @teleloc, @grantxp, @qst and @heal, re-expressed (docs/third-party/server-mod.md).
         (string File, string Source)[] ports =
         [
             ("WhereVerb.cs", "DeveloperCommands.cs HandleMyLoc"),
@@ -313,6 +314,7 @@ public sealed partial class ModSourceTests
             ("CharVerb.cs", "CharacterCommands.cs HandleCharacterForcedDelete"),
             ("SpellVerb.cs", "AdminCommands.cs HandleAddSpell"),
             ("ItemVerb.cs", "AdminCommands.cs HandleCI"),
+            ("VitalsVerb.cs", "AdminCommands.cs HandleHeal"),
         ];
         foreach (var (file, source) in ports)
         {
@@ -346,6 +348,27 @@ public sealed partial class ModSourceTests
         var queued = Regex.Matches(text, @"\.EnqueueAction\(").Select(m => m.Index).ToArray();
         Assert.Equal(2, queued.Length);
         Assert.True(queued[0] < grant.Index && grant.Index < queued[1], "xp must queue its read of the experience, then grant, then queue its reply");
+    }
+
+    [Fact]
+    public void Vitals_fills_the_requesting_player_alone_with_ACE_s_SetMaxVitals_on_its_own_queue()
+    {
+        // ACE call shapes no unit test reaches: @heal's one call (Player.SetMaxVitals, Player_Vitals.cs:112-124), on the requesting player and never
+        // on @heal's selected target, inside one action on the player's queue that reads the vitals before and after it and answers. It never
+        // sets a vital by hand, reaches another object or writes the database.
+        var path = Path.Combine(ProjectFolder, "Verbs", "VitalsVerb.cs");
+        var code = string.Join(Environment.NewLine, File.ReadLines(path).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+        Assert.Contains("public static void Run(ToolCall call, Player player, VitalsRequest request)", code, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(code, @"player\.EnqueueAction\(new ActionEventDelegate\("));
+        var fill = Assert.Single(Regex.Matches(code, @"\bplayer\.SetMaxVitals\(\)"));
+        Assert.Single(Regex.Matches(code, @"\.SetMaxVitals\("));
+        var reads = Regex.Matches(code, @"player\.(Health|Stamina|Mana)\.Current\b").Select(m => m.Index).ToArray();
+        Assert.Equal(6, reads.Length);
+        Assert.Equal(3, reads.Count(i => i < fill.Index));
+        Assert.True(code.IndexOf("call.Succeed(", StringComparison.Ordinal) > fill.Index, "vitals must answer after the fill");
+        string[] forbidden = ["HealthQueryTarget", "ManaQueryTarget", "CurrentAppraisalTarget", "GetObject(", "CurrentLandblock", "UpdateVital", "Current =", "DatabaseManager", "SaveBiota", "SaveCharacter", "ExecuteSql", "PlayerManager"];
+        Assert.All(forbidden, word => Assert.DoesNotContain(word, code, StringComparison.Ordinal));
+        Assert.Contains("VitalsVerb.cs", File.ReadAllText(RepositoryFiles.PathOf("docs", "third-party", "server-mod.md")), StringComparison.Ordinal);
     }
 
     [Fact]

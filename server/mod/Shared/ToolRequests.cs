@@ -63,6 +63,9 @@ public static class ToolVerbs
 
     /// <summary>The <c>corpses</c> form that sets the caller's character's own player corpses in the landblock to rot, by ACE's own decay.</summary>
     public const string CorpsesRot = "rot";
+
+    /// <summary>Sets the player's own health, stamina and mana to their maximums, as ACE's <c>@heal</c> does (<see cref="VitalsData"/>).</summary>
+    public const string Vitals = "vitals";
 }
 
 /// <summary>
@@ -245,6 +248,17 @@ public sealed record CorpsesRotRequest(string? Id = null) : ToolRequest(Id)
 {
     /// <inheritdoc/>
     public override string Verb => ToolVerbs.Corpses;
+}
+
+/// <summary>
+/// <c>@lifestone vitals</c>: sets the calling player's own health, stamina and mana to their maximums, as ACE's <c>@heal</c> does for a player with
+/// nothing selected. It takes no argument: it never acts on another player or a creature.
+/// </summary>
+/// <param name="Id">The correlation id, or null.</param>
+public sealed record VitalsRequest(string? Id = null) : ToolRequest(Id)
+{
+    /// <inheritdoc/>
+    public override string Verb => ToolVerbs.Vitals;
 }
 
 /// <summary>

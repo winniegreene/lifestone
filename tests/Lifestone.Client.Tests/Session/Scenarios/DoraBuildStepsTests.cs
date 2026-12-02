@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.CharacterCreation;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Scenarios;
 
@@ -213,6 +214,20 @@ public sealed class DoraBuildStepsTests
         Assert.Contains(why, step.Label, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The build's second grant pass runs after her buff pass, and her play earns experience (live 2026-12-02 18:01:35 UTC: 20,502,939 after the pass, the build's 20,502,261), so that pass reads the experience as hers:
+    /// the first pass's own check still re-creates an old copy that is above the build.
+    /// </summary>
+    [Fact]
+    public void Experience_her_play_earned_after_the_grants_is_not_an_old_copy()
+    {
+        var played = Whole with { TotalXp = Plan.TotalXp + 678 };
+
+        Assert.Equal(DoraStepKind.Recreate, DoraBuildSteps.Next(Plan, Xp, played).Kind);
+        Assert.Equal(DoraBuildSteps.Next(Plan, Xp, Whole).Kind, DoraBuildSteps.Next(Plan, Xp, played, played: true).Kind);
+        Assert.Equal(DoraBuildSteps.Next(Plan, Xp, Whole).Kind, DoraBuildSteps.Next(Plan, Xp, played with { Level = Plan.Level + 1 }, played: true).Kind);
+    }
+
     [Fact]
     public void A_missing_stat_a_short_credit_and_a_level_the_table_does_not_give_fail_by_name()
     {
@@ -395,27 +410,63 @@ public sealed class DoraBuildDatTests(Lifestone.Data.Tests.DatSetFixture fixture
         Assert.Equal(verdict, DoraBuild.HopArrival(present, cell, 0x545701C5, transitSeen, waited, DoraBuildScenario.SettleSeconds));
 
     /// <summary>
+    /// Her vitals at the hand-off (<see cref="DoraBuild.VitalsStep"/>): full goes on, short asks the mod once, a confirmed fill the read model does not show within the bound is asked once more as the one recovery,
+    /// then fails; a vital missing from her description fails at the bound. The bound is the scenario's <see cref="DoraBuildScenario.SettleSeconds"/>.
+    /// </summary>
+    [Theory]
+    [InlineData(DoraBuild.VitalsVerdict.Full, false, false, 0, DoraBuild.VitalsMove.Done)] // full at the hand-off: nothing is asked
+    [InlineData(DoraBuild.VitalsVerdict.Full, true, true, 29, DoraBuild.VitalsMove.Done)]
+    [InlineData(DoraBuild.VitalsVerdict.Short, false, false, 0, DoraBuild.VitalsMove.Send)]
+    [InlineData(DoraBuild.VitalsVerdict.Short, true, false, 1, DoraBuild.VitalsMove.Wait)] // ACE's three updates follow the reply
+    [InlineData(DoraBuild.VitalsVerdict.Short, true, false, 30, DoraBuild.VitalsMove.Recover)]
+    [InlineData(DoraBuild.VitalsVerdict.Short, true, true, 1, DoraBuild.VitalsMove.Wait)]
+    [InlineData(DoraBuild.VitalsVerdict.Short, true, true, 30, DoraBuild.VitalsMove.Fail)]
+    [InlineData(DoraBuild.VitalsVerdict.Unknown, false, false, 1, DoraBuild.VitalsMove.Wait)]
+    [InlineData(DoraBuild.VitalsVerdict.Unknown, false, false, 30, DoraBuild.VitalsMove.Fail)]
+    public void Her_vitals_are_checked_filled_once_and_checked_again_with_one_recovery(DoraBuild.VitalsVerdict verdict, bool sent, bool recovered, double waited, DoraBuild.VitalsMove move) =>
+        Assert.Equal(move, DoraBuild.VitalsStep(verdict, sent, recovered, waited, DoraBuildScenario.SettleSeconds));
+
+    /// <summary>The read of her three vitals (<see cref="DoraBuild.ReadVitals"/>): the maximums are the read model's (start plus ranks here, with no attributes), and one vital under its maximum is short.</summary>
+    [Fact]
+    public void Her_vitals_are_read_against_the_read_models_maximums()
+    {
+        var q = new PlayerQualities();
+        Assert.Equal(DoraBuild.VitalsVerdict.Unknown, DoraBuild.ReadVitals(q, out _, out _));
+        q.Vitals[MageTemplate.MaxHealth] = new VitalDesc(MageTemplate.MaxHealth, 0, 100, 0, 100);
+        q.Vitals[MageTemplate.MaxStamina] = new VitalDesc(MageTemplate.MaxStamina, 0, 60, 0, 60);
+        q.Vitals[MageTemplate.MaxMana] = new VitalDesc(MageTemplate.MaxMana, 0, 90, 0, 21);
+        q.IsKnown = true;
+        Assert.Equal(DoraBuild.VitalsVerdict.Short, DoraBuild.ReadVitals(q, out var current, out var max));
+        Assert.Equal("health 100 of 100, stamina 60 of 60, mana 21 of 90", DoraBuild.VitalsText(current, max));
+        q.Vitals[MageTemplate.MaxMana] = new VitalDesc(MageTemplate.MaxMana, 0, 90, 0, 90);
+        Assert.Equal(DoraBuild.VitalsVerdict.Full, DoraBuild.ReadVitals(q, out _, out _));
+        q.Vitals.Remove(MageTemplate.MaxStamina);
+        Assert.Equal(DoraBuild.VitalsVerdict.Unknown, DoraBuild.ReadVitals(q, out _, out _));
+    }
+
+    /// <summary>
     /// Her Lifestone Tie one step at a time (<see cref="DoraBuild.TieNext"/>): the bind alone leaves Lifestone Recall refused (live 2026-12-01 13:13:32 UTC, 0x049E), so the build casts the tie at the lifestone and reads
     /// ACE's line. The lifestone's guid, the mana and the tie's cost (50 here) are test arguments.
     /// </summary>
     [Theory]
-    [InlineData(false, true, 0x7A9B404Fu, 300, null, false, 0, 0, DoraTieKind.Skipped)] // no Lifestone Tie in her book
-    [InlineData(true, false, 0x7A9B404Fu, 300, null, false, 0, 0, DoraTieKind.Skipped)] // no Lifestone Recall: the tie serves nothing
-    [InlineData(true, true, 0u, 300, null, false, 0, 0, DoraTieKind.Unlinked)] // no lifestone near her
-    [InlineData(true, true, 0x7A9B404Fu, 17, null, false, 0, 0, DoraTieKind.Rest)] // her mana after the pass is under the tie's
-    [InlineData(true, true, 0x7A9B404Fu, 17, null, false, 119, 0, DoraTieKind.Rest)]
-    [InlineData(true, true, 0x7A9B404Fu, 17, null, false, 120, 0, DoraTieKind.Unlinked)] // the rest's bound
-    [InlineData(true, true, 0x7A9B404Fu, 50, null, false, 30, 0, DoraTieKind.Cast)] // the mana came back
-    [InlineData(true, true, 0x7A9B404Fu, null, null, false, 0, 0, DoraTieKind.Cast)] // mana not read: the cast's own refusal names it
-    [InlineData(true, true, 0x7A9B404Fu, 10, CastEnd.Running, false, 0, 0, DoraTieKind.Wait)] // in flight: the mana it spent is no rest
-    [InlineData(true, true, 0x7A9B404Fu, 10, CastEnd.Unproven, false, 0, 4.9, DoraTieKind.Wait)] // sent: ACE's line is waited for
-    [InlineData(true, true, 0x7A9B404Fu, 10, CastEnd.Unproven, true, 0, 1, DoraTieKind.Tied)]
-    [InlineData(true, true, 0x7A9B404Fu, 10, CastEnd.Running, true, 0, 0, DoraTieKind.Tied)] // the line comes before the cast's own end
-    [InlineData(true, true, 0x7A9B404Fu, 10, CastEnd.Unproven, false, 0, 5, DoraTieKind.Unlinked)] // no line within its bound
-    [InlineData(true, true, 0x7A9B404Fu, 300, CastEnd.Fizzled, false, 0, 5, DoraTieKind.Unlinked)] // the fizzle cap
-    public void The_tie_rests_for_its_mana_casts_at_the_lifestone_and_ends_on_ACEs_line(bool knowsTie, bool knowsRecall, uint lifestone, int? mana, CastEnd? cast, bool linked, double rested, double ended, DoraTieKind kind)
+    [InlineData(false, true, 0x7A9B404Fu, 300, null, false, 0, 0, 0, DoraTieKind.Skipped)] // no Lifestone Tie in her book
+    [InlineData(true, false, 0x7A9B404Fu, 300, null, false, 0, 0, 0, DoraTieKind.Skipped)] // no Lifestone Recall: the tie serves nothing
+    [InlineData(true, true, 0u, 300, null, false, 0, 0, 0, DoraTieKind.Unlinked)] // no lifestone near her
+    [InlineData(true, true, 0x7A9B404Fu, 17, null, false, 0, 0, 0, DoraTieKind.Fill)] // her mana after the pass is under the tie's: the server fills it, no rest (live 17:34:24 UTC: mana 49 of a 50 tie)
+    [InlineData(true, true, 0x7A9B404Fu, 17, null, false, 1, 29, 0, DoraTieKind.Wait)] // the fill's read is waited for
+    [InlineData(true, true, 0x7A9B404Fu, 17, null, false, 1, 30, 0, DoraTieKind.Fill)] // its one recovery
+    [InlineData(true, true, 0x7A9B404Fu, 17, null, false, 2, 30, 0, DoraTieKind.Unlinked)] // then a stop by name
+    [InlineData(true, true, 0x7A9B404Fu, 50, null, false, 1, 2, 0, DoraTieKind.Cast)] // the fill landed
+    [InlineData(true, true, 0x7A9B404Fu, null, null, false, 0, 0, 0, DoraTieKind.Cast)] // mana not read: the cast's own refusal names it
+    [InlineData(true, true, 0x7A9B404Fu, 10, CastEnd.Running, false, 0, 0, 0, DoraTieKind.Wait)] // in flight: the mana it spent is no shortfall
+    [InlineData(true, true, 0x7A9B404Fu, 10, CastEnd.Unproven, false, 0, 0, 4.9, DoraTieKind.Wait)] // sent: ACE's line is waited for
+    [InlineData(true, true, 0x7A9B404Fu, 10, CastEnd.Unproven, true, 0, 0, 1, DoraTieKind.Tied)]
+    [InlineData(true, true, 0x7A9B404Fu, 10, CastEnd.Running, true, 0, 0, 0, DoraTieKind.Tied)] // the line comes before the cast's own end
+    [InlineData(true, true, 0x7A9B404Fu, 10, CastEnd.Unproven, false, 0, 0, 5, DoraTieKind.Unlinked)] // no line within its bound
+    [InlineData(true, true, 0x7A9B404Fu, 300, CastEnd.Fizzled, false, 0, 0, 5, DoraTieKind.Unlinked)] // the fizzle cap
+    public void The_tie_has_its_mana_filled_casts_at_the_lifestone_and_ends_on_ACEs_line(bool knowsTie, bool knowsRecall, uint lifestone, int? mana, CastEnd? cast, bool linked, int fills, double sinceFill, double ended, DoraTieKind kind)
     {
-        var step = DoraBuild.TieNext(knowsTie, knowsRecall, lifestone, mana is { } m ? (uint)m : null, 50, cast, linked, rested, ended);
+        var step = DoraBuild.TieNext(knowsTie, knowsRecall, lifestone, mana is { } m ? (uint)m : null, 50, cast, linked, fills, sinceFill, ended);
 
         Assert.Equal(kind, step.Kind);
         Assert.False(string.IsNullOrWhiteSpace(step.Why));

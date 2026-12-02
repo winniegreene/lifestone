@@ -23,7 +23,7 @@ What it is and is not:
 ## The command
 
 ```text
-@lifestone status | where | net | places | xp <amount> | place poi "<name>" | place loc <cell> <x> <y> <z> [<qw> <qx> <qy> <qz>] | quest stamp <name> | quest erase <name> | quest has <name> | char purge "<name>" | spell learn <id>[,<id>...] | item <wcid> [<stack>] [palette=<n>] [shade=<f>] | corpses rot  [#id]
+@lifestone status | where | net | places | xp <amount> | place poi "<name>" | place loc <cell> <x> <y> <z> [<qw> <qx> <qy> <qz>] | quest stamp <name> | quest erase <name> | quest has <name> | char purge "<name>" | spell learn <id>[,<id>...] | item <wcid> [<stack>] [palette=<n>] [shade=<f>] | corpses rot | vitals  [#id]
 ```
 
 - Words are separated by spaces. A name with spaces goes in double quotes (one level, no escapes); a one-word name
@@ -39,6 +39,7 @@ What it is and is not:
   an apostrophe), unquoted. Never `@`: ACE reads what follows it as a comment.
 - A `char purge` name is 1 to 32 of `A-Z a-z 0-9`, space, apostrophe and hyphen, in double quotes (a one-word name may go without), matched ignoring case.
 - `corpses` takes the one word `rot` and nothing else: `corpses rot` (any other word, a quoted `rot` or an extra argument is `bad-args`).
+- `vitals` takes no argument (any argument is `bad-args`): it acts on the caller alone.
 - A `place loc` cell is 8 hex digits (with or without `0x`). An outdoor cell (index 0x0001-0x0040) must be the one
   that holds x and y, which must be in [0, 192); an EnvCell is 0x0100-0xFFFD. The rotation (w, x, y, z) must have
   length 1 ± 0.01 and defaults to the identity.
@@ -72,6 +73,7 @@ which a reader following retail's string unpack takes as the escape for a 32-bit
 | `quest has <name>` | Reads whether the caller's own character holds the quest; changes nothing | the same fields, `action` `has` |
 | `char purge "<name>"` | Removes a character that is **already marked for deletion** from the shard database, for good, through ACE's own purge (`ShardDatabaseOfflineTools.PurgeCharacter`); the one verb that writes the database. Only a character on the caller's own account is purged (see below) | `name`, `characters`, `playerBiotas`, `possessions` (ACE's three counts; a purge that removed nothing is `failed`, not a reply with zeros) |
 | `corpses rot` | In **the landblock the caller is in, and no other**, sets every player corpse named exactly `Corpse of ` and the caller's own character's name (every generation of a re-created character shares its name) to rot in ACE's `Corpse.EmptyDecayTime` (15 seconds), so ACE's own decay removes it: the same single write ACE makes to a player's oldest corpse over `corpse_spam_limit` (`Landblock.AddWorldObjectInternal`). It never destroys anything, never touches the database and never touches a creature's corpse, another name or another landblock's corpses; see below | `found` (corpses that matched), `rotted` (of those, how many were set; a corpse already at or under 15 seconds, or already decayed, is found and left alone), `landblock` (`0xXXYYFFFF`, the caller's) |
+| `vitals` | Sets the caller's own health, stamina and mana to their maximums through ACE's `Player.SetMaxVitals`, as `@heal` does with nothing selected (never another player or a creature), in one action on the player's queue that reads the three before and after; ACE sends the three vital updates. The client refuses it before sending for a cheat-free character (`PlayerTools`' climber guard, as for every granting verb) | `healthBefore`, `staminaBefore`, `manaBefore`, `health`, `stamina`, `mana`, `maxHealth`, `maxStamina`, `maxMana` (ACE's `MaxValue`, enchantments included) |
 
 Examples (the place reply is Holtburg's real destination; the xp numbers are illustrative):
 
@@ -187,8 +189,8 @@ A `place` success means the teleport **started**: the client sees it finish as A
 | `unknown-verb` | The first word is not a verb |
 | `not-found` | `place poi`: no point of interest has that name |
 | `invalid-cell` | `place loc`: the cell is not in ACE's cell dat (an outdoor cell's landblock, or the EnvCell itself) |
-| `busy` | `place`: the player is already teleporting, logging out or dead; `xp`, `quest stamp`, `quest erase`, `spell learn`, `item`: logging out (`quest has` is never refused) |
-| `not-in-world` | `where`, `place`, `xp`, `quest`, `spell`, `item`, `corpses`: the character is not in a landblock yet |
+| `busy` | `place`: the player is already teleporting, logging out or dead; `xp`, `quest stamp`, `quest erase`, `spell learn`, `item`, `vitals`: logging out (`quest has` is never refused) |
+| `not-in-world` | `where`, `place`, `xp`, `quest`, `spell`, `item`, `corpses`, `vitals`: the character is not in a landblock yet |
 | `not-loopback` | The session is not from a loopback address |
 | `needs-player` | ACE's console asked for anything but `status` or `net` |
 | `graduated`, `own-character`, `unknown-character`, `character-online`, `not-pending-deletion` | `char purge` only: the guards above |

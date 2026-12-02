@@ -75,7 +75,7 @@ public sealed class PlayerTools
     }
 
     /// <summary>
-    /// The one counter of the mod's world-changing verbs this session sent (<c>item</c>, <c>xp</c>, <c>place</c>, <c>corpses rot</c>, <c>spell learn</c>), counted at the one send path of this class (M5 item 3 c1, DoD 6): a request refused at the gate
+    /// The one counter of the mod's world-changing verbs this session sent (<c>item</c>, <c>xp</c>, <c>place</c>, <c>corpses rot</c>, <c>spell learn</c>, <c>vitals</c>), counted at the one send path of this class (M5 item 3 c1, DoD 6): a request refused at the gate
     /// (not loopback, no mod, the kill switch, a dry run) is not counted. It is never reset: a caller marks <see cref="ModVerbCounter.Counts"/> and reads the delta.
     /// </summary>
     public ModVerbCounter Verbs { get; } = new();
@@ -267,6 +267,24 @@ public sealed class PlayerTools
             ToolResultReader.Corpses,
             observe: null,
             "ToolCorpsesRot");
+
+    /// <summary>
+    /// Sets the character's own health, stamina and mana to their maximums (<c>@lifestone vitals</c>), as ACE's <c>@heal</c> does. Confirmed once the server has
+    /// set them, with the three before and after and the server's maximums (<see cref="VitalsResult"/>); the vital updates reach the read model as ACE's own messages.
+    /// A cheat-free character is refused before it is sent, as every counted verb is.
+    /// </summary>
+    /// <param name="source">Who asked.</param>
+    /// <returns>The request's handle.</returns>
+    public ToolHandle<VitalsResult> FillVitals(ActionSource source) =>
+        Request(
+            ActionKind.ToolVitals,
+            source,
+            id => new VitalsRequest(id),
+            "Lifestone: asking the server to fill your health, stamina and mana...",
+            silent: false,
+            ToolResultReader.Vitals,
+            observe: null,
+            "ToolVitals");
 
     /// <summary>The gear spawn still under way, if any: a second <see cref="SpawnGear"/> returns it instead of counting an inventory that its grants have not finished changing.</summary>
     private GearSpawn? _gear;
@@ -543,7 +561,7 @@ public sealed class PlayerTools
     public const string ClimberNoGrantTodo = "m6-climber-no-grant";
 
     /// <summary>
-    /// The refusal for a counted mod verb (<see cref="ModVerbCounter.TryVerbOf"/>: item, xp, place, corpses rot, spell learn) when the player in the world is <see cref="MageTemplate.ClimberName"/> and the session did not opt in
+    /// The refusal for a counted mod verb (<see cref="ModVerbCounter.TryVerbOf"/>: item, xp, place, corpses rot, spell learn, vitals) when the player in the world is <see cref="MageTemplate.ClimberName"/> and the session did not opt in
     /// (<see cref="ActionApi.AllowClimberGrant"/>); null for any other request, any other character, or an opted-in session. Logs one WARNING naming the TODO.
     /// </summary>
     private string? ClimberRefusal(ActionKind kind)

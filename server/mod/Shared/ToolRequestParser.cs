@@ -161,6 +161,13 @@ public static class ToolRequestParser
             return ParseCorpses(words, id);
         }
 
+        if (Is(verb, ToolVerbs.Vitals))
+        {
+            return words.Count == 1
+                ? new ToolRequestParse(new VitalsRequest(id), null, ToolVerbs.Vitals, id)
+                : Fail(ToolErrors.BadArgs, "vitals takes no arguments", ToolVerbs.Vitals, id);
+        }
+
         return Fail(ToolErrors.UnknownVerb, "unknown verb; use " + ToolsWire.Usage, verbGuess, id);
     }
 
@@ -180,7 +187,7 @@ public static class ToolRequestParser
         var text = new StringBuilder(64);
         switch (request)
         {
-            case StatusRequest or WhereRequest or NetRequest or PlacesRequest:
+            case StatusRequest or WhereRequest or NetRequest or PlacesRequest or VitalsRequest:
                 text.Append(request.Verb);
                 break;
             case XpRequest xp:

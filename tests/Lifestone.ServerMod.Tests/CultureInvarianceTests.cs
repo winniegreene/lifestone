@@ -53,6 +53,7 @@ public sealed class CultureInvarianceTests
             "QUEST STAMP SentryTaskComplete #I1",
             "quest Has KillTask-BlightSpirit",
             "CORPSES Rot #K1",
+            "VITALS #V1",
         ];
         foreach (var text in texts)
         {
@@ -109,6 +110,7 @@ public sealed class CultureInvarianceTests
         ToolsWire.Reply(ToolReply.Success("r", ToolVerbs.Quest, ToolsWireTests.QuestErased), ToolsWireTests.QuestErased.Describe()),
         ToolsWire.Reply(ToolReply.Success("c", ToolVerbs.Char, ToolsWireTests.CharPurged), ToolsWireTests.CharPurged.Describe()),
         ToolsWire.Reply(ToolReply.Success("k", ToolVerbs.Corpses, ToolsWireTests.CorpsesRotted), ToolsWireTests.CorpsesRotted.Describe()),
+        ToolsWire.Reply(ToolReply.Success("v", ToolVerbs.Vitals, ToolsWireTests.VitalsFilled), ToolsWireTests.VitalsFilled.Describe()),
     ];
 
     private static T Invariant<T>(Func<T> action) => Under(CultureInfo.InvariantCulture.Name, action);
