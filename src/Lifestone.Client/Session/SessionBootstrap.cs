@@ -185,6 +185,8 @@ public static class SessionBootstrap
             session.State.Objects.WalkAwareness.TravelAggro = options.TravelAggro; // --travel-aggro (pull by default)
             session.State.Objects.WalkAwareness.GhostPilot = options.Pilot; // --pilot (on by default)
             session.State.Objects.WalkAwareness.GhostPilotDoors = options.PilotDoors; // --pilot-doors (on by default)
+            session.State.Objects.WalkAwareness.LeverDoors = options.LeverDoors; // --lever-doors (off by default)
+            session.State.Objects.WalkAwareness.HopUseReach = options.HopUseReach; // --hop-use-reach (off by default)
             log.Info(
                 SessionLog.Category,
                 "live session created: idle, no socket until the login",

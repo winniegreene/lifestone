@@ -1,0 +1,96 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json.Nodes;
+using Lifestone.Client.Session.Grounds;
+
+namespace Lifestone.Client.Tests.Session.Grounds;
+
+/// <summary>
+/// Re-proves generated grounds already made (docs/session.md section 217.4, "Re-proving"): the walk proofs alone are run again on this build's walk code, and each ground's proof is written again. The profile, the ranking
+/// and the overlay are not made again, and nothing but the proof is written.
+/// </summary>
+internal static class AutoGroundReprove
+{
+    /// <summary>The variable naming the folder to re-prove (<c>tools\auto-ground.ps1 -Reprove</c>).</summary>
+    public const string Variable = "LIFESTONE_AUTO_GROUND_REPROVE";
+
+    /// <summary>
+    /// The walk proofs of one ground: whether the dungeon's walk and the way in's arrived on every leg (null: not walked), their lines added to <paramref name="lines"/>, and the land graph they plan by recorded in
+    /// <paramref name="parts"/> (<see cref="AutoGroundHost.MarkLand"/>).
+    /// </summary>
+    public delegate (bool? WalkPassed, bool? WayInPassed) Walks(string key, string profileJson, string overlayJson, int level, Dictionary<string, string> parts, List<string> lines);
+
+    /// <summary>One ground's outcome: whether its proof was stale, whether it was walked again, why it is refused now (null: it stands) and what the report says.</summary>
+    public sealed record Outcome(string Key, bool Stale, bool Reproved, string? Refusal, string Says, double Seconds);
+
+    /// <summary>The ground folders at or below <paramref name="root"/>: each one that holds <c>&lt;its name&gt;.json</c> and <c>&lt;its name&gt;.proof.json</c>, in ordinal order.</summary>
+    public static IReadOnlyList<string> GroundFolders(string root)
+    {
+        static bool IsGround(string dir) => File.Exists(Path.Combine(dir, Path.GetFileName(dir) + ".json")) && File.Exists(Path.Combine(dir, Path.GetFileName(dir) + ".proof.json"));
+        var trimmed = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        return IsGround(trimmed)
+            ? [trimmed]
+            : [.. Directory.EnumerateDirectories(trimmed, "*", SearchOption.AllDirectories).Where(IsGround).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Re-proves one ground's folder. It is walked again only when its proof is stale (made by other walk code), its profile's text is the one the proof was made for, its overlay stands beside it, and the run has a land
+    /// graph exactly when the proof's walks went by one. Then the proof is written again with this build's walk code, the generation's refusals, what the walks did now and the command that made the ground.
+    /// </summary>
+    /// <param name="folder">The ground's folder.</param>
+    /// <param name="walks">The walk proofs.</param>
+    /// <param name="landTileVersion">The tile version of the land graph the walks plan by; null: none.</param>
+    public static Outcome One(string folder, Walks walks, int? landTileVersion)
+    {
+        var clock = Stopwatch.StartNew();
+        var key = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder));
+        var profile = File.ReadAllText(Path.Combine(folder, key + ".json"));
+        var proofPath = Path.Combine(folder, key + ".proof.json");
+        var proof = JsonNode.Parse(File.ReadAllText(proofPath))!;
+        var again = proof[GeneratedGrounds.MadeByField]?.GetValue<string>() ?? "pwsh -File tools\\auto-ground.ps1 -Her <character> -Dungeon <its landblock> -Kit <the ground whose kit she carries>";
+        var stale = GeneratedGrounds.WalkCodeRefusal(proof, key, place: false) is not null;
+        Outcome Left(string says) => new(key, stale, false, GeneratedGrounds.Check(key, profile, File.ReadAllText(proofPath), landTileVersion, out _), says, clock.Elapsed.TotalSeconds);
+
+        if (proof["profile_sha256"]?.GetValue<string>() != GeneratedGrounds.Sha256(profile))
+        {
+            return Left($"not re-proved: the profile's text is not the one its proof was made for; make it again: {again}");
+        }
+
+        if (!stale)
+        {
+            return Left("not stale: its proof was made by this build's walk code, and it is left as it is");
+        }
+
+        var overlayPath = Path.Combine(folder, key + ".travel.json");
+        if (!File.Exists(overlayPath))
+        {
+            return Left($"not re-proved: no travel overlay stands beside the profile; make it again: {again}");
+        }
+
+        var parts = proof["cache_key"]?.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()) ?? [];
+        if (parts.TryGetValue(GeneratedGrounds.LandGraphKey, out var land) != landTileVersion is not null)
+        {
+            return Left(landTileVersion is null
+                ? $"not re-proved: its walks went by the land graph of tile version {land}, and this re-prove has none: pass -LandGraph (its command: {again})"
+                : "not re-proved: its walks went without a land graph: re-prove it without -LandGraph");
+        }
+
+        var standing = proof["refusals"]?.AsArray().Select(r => r!.GetValue<string>())
+            .Where(r => !r.StartsWith("TODO(auto-ground-body-run)", StringComparison.Ordinal) && !r.StartsWith("TODO(auto-ground-way-in-walk)", StringComparison.Ordinal)).ToList() ?? [];
+        var level = parts.TryGetValue("level", out var keyed) ? int.Parse(keyed, CultureInfo.InvariantCulture) : 0;
+        var lines = new List<string>();
+        var (walk, wayIn) = walks(key, profile, File.ReadAllText(overlayPath), level, parts, lines);
+        var written = GeneratedGrounds.ProofJson(key, profile, standing, walk, wayIn, parts, lines.Where(l => !l.StartsWith("tour leg", StringComparison.Ordinal) || !l.Contains(" Arrived ", StringComparison.Ordinal)),
+            proof[GeneratedGrounds.MadeByField]?.GetValue<string>());
+        File.WriteAllText(proofPath, written);
+        var refusal = GeneratedGrounds.Check(key, profile, written, landTileVersion, out _);
+        return new(key, stale, true, refusal, refusal is null ? "re-proved: it stands" : $"re-proved: refused: {refusal}", clock.Elapsed.TotalSeconds);
+    }
+
+    /// <summary>The report's line for one ground.</summary>
+    public static string Line(Outcome o) => string.Create(CultureInfo.InvariantCulture, $"{o.Key}: {(o.Stale ? "stale" : "current")}; {o.Says} ({o.Seconds:0.0} s)");
+
+    /// <summary>The report's last line: how many grounds, how many were stale, re-proved, standing and refused, and the seconds in all.</summary>
+    public static string Summary(IReadOnlyList<Outcome> all) => string.Create(CultureInfo.InvariantCulture,
+        $"{all.Count} ground(s): {all.Count(o => o.Stale)} stale, {all.Count(o => o.Reproved)} re-proved, {all.Count(o => o.Refusal is null)} stand, {all.Count(o => o.Refusal is not null)} refused, {all.Count(o => o.Stale && !o.Reproved)} stale and not re-proved; {all.Sum(o => o.Seconds):0.0} s");
+}

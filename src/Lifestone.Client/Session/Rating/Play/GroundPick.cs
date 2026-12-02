@@ -62,6 +62,9 @@ public static class GroundPickRule
     /// <summary>The death chance at or under which a pack is one she survives: the spot ranking's own setting (the spots verb's <c>--death-bar</c> default, which dungeon-fit ranks at). Not a game fact.</summary>
     public const double DeathBar = 0.01;
 
+    /// <summary>The death bar under <c>gates = ignore</c>: every pack is scored, whatever the chance it kills her, so the ranking makes no survive verdict. The fights' own retreats are untouched.</summary>
+    public const double IgnoredDeathBar = 1.0;
+
     /// <summary>Her portal quests are not read from the live state, so a way in held by a quest counts as closed.</summary>
     public const string QuestsTodo = "TODO(rating-live-quests): her portal quests are not read from the live state; a quest-held way in counts as closed";
 
@@ -99,15 +102,16 @@ public static class GroundPickRule
     /// <param name="settingOff">True when she is setting off from town.</param>
     /// <param name="toldToSwitch">True when an order steers her ground.</param>
     /// <param name="generatedGiven">True when the run was given a grounds folder: without one a generated ground is no candidate.</param>
-    /// <param name="held">Why a ground may not be picked now, by its key (set aside for a buff cycle, held at launch, the vitae hold, named by <c>--rating-pick-never</c>); null: none is held.</param>
-    public static GroundPick Decide(RatingPlayMode mode, string today, IReadOnlyList<RatedGround> rated, bool settingOff, bool toldToSwitch, bool generatedGiven = true, Func<string, string?>? held = null)
+    /// <param name="held">Why a ground may not be picked now, by its key (set aside for a buff cycle, held at launch, the vitae hold, not auto in her settings file); null: none is held.</param>
+    /// <param name="gatesIgnored">Her settings file's <c>gates = ignore</c>: a rated ground is a candidate whether or not its portal admits her; the sums are made at <see cref="IgnoredDeathBar"/>, so no survive verdict passes a ground over.</param>
+    public static GroundPick Decide(RatingPlayMode mode, string today, IReadOnlyList<RatedGround> rated, bool settingOff, bool toldToSwitch, bool generatedGiven = true, Func<string, string?>? held = null, bool gatesIgnored = false)
     {
         ArgumentNullException.ThrowIfNull(today);
         ArgumentNullException.ThrowIfNull(rated);
         var mine = rated.FirstOrDefault(r => r.Key == today);
         var passed = new List<string>();
         var candidates = new List<RatedGround>();
-        foreach (var r in rated.Where(r => r.Open && r.Survives))
+        foreach (var r in rated.Where(r => (r.Open || gatesIgnored) && r.Survives))
         {
             if (r.Key != today && r.Generated && !generatedGiven)
             {

@@ -99,6 +99,39 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
         Assert.DoesNotContain(c.Lines, l => l.Contains("errand=ladder from=home", StringComparison.Ordinal)); // the selection names the task alone: no ladder errand runs
     }
 
+    /// <summary>With the settings file deciding (no quest selection given), the kill task's word decides the arm: <c>auto</c> arms it as a selection naming it does; <c>command</c> starts no round, by name, and she stays on her rung.</summary>
+    [Theory]
+    [InlineData("auto", true)]
+    [InlineData("50-60", true)]
+    [InlineData("command", false)]
+    [InlineData("60", false)]
+    public void With_the_settings_file_the_kill_tasks_word_decides_the_arm(string word, bool arms)
+    {
+        var task = new LadderKillTask(QuestCatalog.Get(Key));
+        var rules = AutopilotGroundRules.Of("Autopilot-Test.ini", AutopilotSettingsFile.Parse($"[Quests]\n{Key} = {word}\n").Settings);
+        var (c, quests) = Climb(task, (_, step, x) => Talk(x, step, Start), more: o => o with { QuestSelection = null, GroundRules = rules });
+
+        c.Press();
+        static bool NoArm(AutopilotMoveOnLoopTests.Climb x) => TaskLines(x).Any(l => l.Contains(": no arm: settings:command: tusker-guard-kill-task is ", StringComparison.Ordinal));
+        c.Run(x => arms ? x.FightsOn(Barracks) : NoArm(x), frames: 6000);
+        c.Print();
+
+        Assert.Empty(c.Stopped);
+        if (arms)
+        {
+            Assert.Equal("0-1", Assert.Single(quests).Arguments[JourneyPlans.StepsArgument]);
+            Assert.Equal(KillTaskPhase.Armed, task.Phase);
+            Assert.True(c.FightsOn(Barracks));
+        }
+        else
+        {
+            Assert.True(NoArm(c));
+            Assert.Empty(quests); // no talk from home: the round is not started
+            Assert.Equal(KillTaskPhase.Unread, task.Phase);
+            Assert.DoesNotContain(Barracks, c.Grounds);
+        }
+    }
+
     [Theory]
     [InlineData("tusks,tusker-guard-kill-task", true)]
     [InlineData("tusker-guard-kill-task", false)]
@@ -138,7 +171,7 @@ public sealed class KillTaskLadderTests(ITestOutputHelper output)
         var task = new LadderKillTask(QuestCatalog.Get(Key));
         task.Read(new Lifestone.Client.Session.Contracts.ChatLine(0, Lifestone.Client.Session.Contracts.ChatKind.System, 0, null, 0, "You've killed 498 out of 500 Tusker Guards."), Lifestone.Client.Diagnostics.NullLogSink.Instance); // an earlier run's talk read it
         // M6 barracks and armory: the way back to her rung's ground is the Armory's, whose approach records its crossing; the scripted climber (52 health, no armour read) fails its approach check, which her live state passes
-        // (ArmoryKitTests, level 62): the approach is not this test's question, so its holds are report-only here (--autopilot-rung-holds=report: read and logged, never a hold)
+        // (ArmoryKitTests, level 62): the approach is not this test's question, so its holds are report-only here (the file's gates = ignore: read and logged, never a hold)
         var (c, quests) = Climb(task, (_, step, x) => Talk(x, step, TurnIn, "You've earned 20,000,000 experience."), more: static o => o with { RungHoldsReportOnly = true });
 
         c.Press();

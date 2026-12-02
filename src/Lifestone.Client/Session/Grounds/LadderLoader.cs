@@ -129,7 +129,7 @@ public static partial class LadderLoader
             var vitals = new LadderVitals(vitalsSection.Int("drain_under_percent", 1, 100), vitalsSection.Int("mana_loop_under", 1, 1000), vitalsSection.Int("mana_loop_stamina_percent", 1, 100), vitalsSection.Int("stamina_drain_min_give", 1, 1000), vitalsSection.Number("buff_pass_wait_seconds", 1, 3600), [.. vitalsSection.Raw("start_only_lines").EnumerateArray().Select(l => l.GetString() ?? string.Empty)], vitalsSection.Int("pass_home_over_lines", 0, 100), vitalsSection.Int("refresh_mana_reserve", 0, 1000), vitalsSection.Number("mana_press_min_bolts", 0, 10), vitalsSection.Number("stamina_drain_min_bolts", 0, 10), vitalsSection.Int("mana_loop_max_attackers", 0, 100), vitalsSection.Number("mana_loop_bolt_first_hits", 0, 10), vitalsSection.Int("mana_loop_bolts_between", 0, 100), vitalsSection.Int("stamina_keep_percent", 1, 100), vitalsSection.Int("stamina_drain_max_attackers", 0, 100), vitalsSection.Int("mana_press_fill_percent", 1, 100)); // M6 14: the stamina line and the press that fills
             vitalsSection.End();
             var firstScrolls = top.List(Ladder.FirstScrollsField, (e, p) => ReadScrollGoal(e, p));
-            var gates = top.List("rung_gates", ReadGate); // M6 7 AK, AR: climbing order; a rung has at most one
+            var gates = top.List("ground_gates", ReadGate); // a ground has at most one; a rung's gate is its own ground's (Ladder.Gates)
             var healthHits = top.Number("health_hits", 0.1, MaxHealthHits); // M6 7 R: the health floor's N, a ladder value
             var healthPay = top.Int("health_pay_percent", 1, 100); // M6 7 R: the most of the experience earned the floor may take
             var capSection = top.Object("stat_cap")!; // M6 7 finish: the owner's cap on each attribute and Max Health
@@ -184,11 +184,16 @@ public static partial class LadderLoader
                 throw Fail($"$.rungs[{rungs.Count - 1}].band.to", $"{expectedFrom - 1} is not top_level {topLevel} (the last rung ends at the top level)");
             }
 
-            foreach (var gate in gates)
+            var gated = new HashSet<string>(StringComparer.Ordinal);
+            for (var i = 0; i < gates.Count; i++)
             {
-                if (rungs.All(r => !string.Equals(r.Key, gate.Rung, StringComparison.Ordinal)))
+                foreach (var g in gates[i].Grounds)
                 {
-                    throw Fail("$.rung_gates", $"'{gate.Rung}' is no rung (a gate that no level reaches never opens)");
+                    // A gated ground need not be on a rung here: a settings file's range can make any ground a rung's own, and the gate goes with it.
+                    if (!gated.Add(g))
+                    {
+                        throw Fail($"$.ground_gates[{i}].grounds", $"'{g}' has a gate already (a ground has at most one)");
+                    }
                 }
             }
 
@@ -232,11 +237,16 @@ public static partial class LadderLoader
             return list.Count == 0 ? throw Fail($"$.vitals_policy.{name}", "is empty (a cast's seconds by level, I first)") : list;
         }
 
-        private RungGate ReadGate(JsonElement e, string path)
+        private GroundGate ReadGate(JsonElement e, string path)
         {
             var s = Object(e, path);
-            var gate = new RungGate(s.Text("rung"), s.List("skills", (x, p) => (uint)Int(x, p, 1, 100)), s.List("lines", ReadGateLine));
+            var gate = new GroundGate(s.List("grounds", (x, p) => KeyText(x, p)), s.List("skills", (x, p) => (uint)Int(x, p, 1, 100)), s.List("lines", ReadGateLine));
             s.End();
+            if (gate.Grounds.Count == 0)
+            {
+                throw Fail($"{path}.grounds", "is empty (a gate names the grounds it protects)");
+            }
+
             return gate;
         }
 
@@ -285,7 +295,7 @@ public static partial class LadderLoader
 
             var moveOnSection = s.Object("move_on");
             var moveOn = new LadderMoveOn(
-                moveOnSection.Int("level", 1, topLevel),
+                Math.Min(band.To + 1, topLevel), // one past the band, the top for the last rung: the bands are the settings file's ground ranges laid over the rungs (docs/session.md section 220)
                 moveOnSection.IntOrNull("kills_an_hour_floor", 1, 100_000),
                 moveOnSection.NumberOrNull("casts_a_kill_ceiling", 0.1, 1_000));
             moveOnSection.End();
@@ -304,12 +314,6 @@ public static partial class LadderLoader
             if (spell.Min > spell.Max)
             {
                 throw Fail($"{path}.spell_level.min", $"{spell.Min} is above max {spell.Max}");
-            }
-
-            var lastMove = Math.Min(band.To + 1, topLevel);
-            if (moveOn.Level <= band.From || moveOn.Level > lastMove)
-            {
-                throw Fail($"{path}.move_on.level", $"{moveOn.Level} is out of range ({band.From + 1} to {lastMove}: above the band's first level, at most one past its last, never past top_level)");
             }
 
             if (element is not null && !Ladder.Elements.Contains(element, StringComparer.Ordinal))

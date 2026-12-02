@@ -538,6 +538,8 @@ public static class ApproachCost
     {
         ArgumentNullException.ThrowIfNull(rung);
         var c = CultureInfo.InvariantCulture;
+        // The floor and the ceiling stay in the committed ladder only as this rate's input; the ladder line reports them and nothing acts on them.
+        // TODO(rating-rung-rate): replaced by the rating's experience an hour, then the two fields are deleted.
         if (rung.MoveOn.KillsAnHourFloor is not { } kills)
         {
             why = $"the rung {rung.Key} has no kills-an-hour floor";

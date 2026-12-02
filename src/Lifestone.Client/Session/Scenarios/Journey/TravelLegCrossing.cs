@@ -172,7 +172,7 @@ internal abstract partial class TravelLeg
             if (!crossing.ReportedNotGivenUp)
             {
                 crossing.ReportedNotGivenUp = true;
-                Log("crossing: " + crossing.Ground + ": report only (--autopilot-rung-holds=report): not given up, she goes on: " + why);
+                Log("crossing: " + crossing.Ground + ": report only (the settings file's gates = ignore): not given up, she goes on: " + why);
             }
 
             return null;

@@ -183,18 +183,8 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
                 Assert.True(have.TryGetValue(wcid, out var perCast) && perCast >= count, $"{info.Name}: the formula burns {count} x wcid {wcid}, the profile's components for spell level {row.SpellLevel} hold {(have.TryGetValue(wcid, out var p) ? p.ToString(System.Globalization.CultureInfo.InvariantCulture) : "none")}");
             }
 
-            // and nothing the formula does not burn: M6 3 F3 (closes TODO(m6-dungeon-account-formula)) widens "the formula" to the foci formula plus, on a climber's ground, the account test's lines
-            // (the lines of a school whose focus Winnie does not hold: SpellFormulaRules.CustomizeForAccount; ClimberAccountKeys), which A_climbers_dungeon_carries_the_account_test_formula_beside_the_foci_formula pins in full.
-            var allowed = new HashSet<uint>(wanted.Keys);
-            if (ClimberAccountKeys.Contains(key))
-            {
-                foreach (var id in SpellFormulaRules.CustomizeForAccount(info.Formula, info.FormulaVersion, "test").Where(i => i != 0))
-                {
-                    allowed.Add(ComponentWeenies.TryGetByComponent(id, out var w) ? w.Wcid : throw new InvalidOperationException($"component {id} is not in the component map"));
-                }
-            }
-
-            Assert.Empty(have.Keys.Except(allowed));
+            // and nothing the formula does not burn: the account formula's rows went with its stock lines (M6 D148; A_climbers_dungeon_buys_no_component_of_the_account_test_formula).
+            Assert.Empty(have.Keys.Except(wanted.Keys));
         }
     }
 
@@ -275,8 +265,9 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
     }
 
     /// <summary>
-    /// M6 7 X (spells are the armor): the climber's low grounds stock every component of the protective lines' levels the rung reaches, on the account test's formula (<see cref="SpellFormulaRules.CustomizeForAccount"/>: she holds no focus of Life
-    /// Magic), a stock line of each, sold by a vendor of the profile, so a scroll the plan buys can be cast.
+    /// The climber's low grounds stock no component of the protective lines' levels the rung reaches that only the account test's formula names (<see cref="SpellFormulaRules.CustomizeForAccount"/>, <see cref="FociComponents.IsAccountOnly"/>):
+    /// with the school's focus ACE casts the foci formula (SpellFormula.cs:385), and she buys only Prismatic Tapers and scarabs (the owner, 2026-12-01, M6 D148; this replaced the test that they were stocked). The scarab each level burns
+    /// is still sold by a vendor of the profile.
     /// </summary>
     [RequiresDatsTheory]
     [InlineData("holtburg-outskirts", "Armor Self", 1, 2)]
@@ -294,19 +285,29 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
     [InlineData("tusker-burrow", "Stamina to Mana Self", 1, 1)]
     [InlineData("tusker-retreat", "Stamina to Mana Self", 1, 1)]
     [InlineData("tusker-lodge", "Stamina to Mana Self", 1, 1)]
-    public void A_climbers_low_grounds_carry_the_protective_lines_formula(string key, string line, int from, int to)
+    public void A_climbers_low_grounds_buy_no_component_only_the_protective_lines_account_formula_names(string key, string line, int from, int to)
     {
         var ground = GroundCatalog.Get(key);
         var spells = SpellTableData.Load(fixture.Dats).Spells;
+        var read = 0;
         foreach (var spell in ScrivenerCatalog.Default.LineSpells(line).Where(s => s.Level >= from && s.Level <= to))
         {
             foreach (var id in SpellFormulaRules.CustomizeForAccount(spells[spell.SpellId].Formula, spells[spell.SpellId].FormulaVersion, "test").Where(i => i != 0))
             {
                 Assert.True(ComponentWeenies.TryGetByComponent(id, out var w), $"component {id}");
-                Assert.True(ground.Supplies.StockOf(w.Wcid) is not null, $"{key} {spell.Name}: no stock line of {w.Name} {w.Wcid}");
-                Assert.True(ground.VendorSelling(w.Wcid) is not null, $"{key} {spell.Name}: no vendor sells {w.Name} {w.Wcid}");
+                read++;
+                if (FociComponents.IsAccountOnly(w.Wcid))
+                {
+                    Assert.True(ground.Supplies.StockOf(w.Wcid) is null, $"{key} {spell.Name}: {w.Name} {w.Wcid} is a stock line, and only the account formula burns it");
+                }
+                else
+                {
+                    Assert.True(ground.VendorSelling(w.Wcid) is not null, $"{key} {spell.Name}: no vendor sells {w.Name} {w.Wcid}");
+                }
             }
         }
+
+        Assert.True(read > 0, $"{key} {line} {from}-{to}: no formula was read");
     }
 
     /// <summary>
@@ -326,15 +327,16 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
     }
 
     /// <summary>
-    /// M6 3 F3 (3-R10, closes <c>m6-dungeon-account-formula</c> for the ladder's dungeons): Winnie on the account <c>test</c> holds no focus once the Foci of Strife is lost, and then ACE casts the account's full formula
-    /// (<see cref="SpellFormulaRules.CustomizeForAccount"/>). For each spell level of the profile's plan, every component of that formula is a component line of the profile at that level (at least the slots it burns), a stock line
-    /// that stops the loop at a count that still casts, and either sold by a vendor the profile lists or a carried line the profile names (<c>TODO(m6-island-vendors)</c> in its components source). The foci formula stays pinned
-    /// by <see cref="A_dungeons_components_cover_the_war_lines_formula_at_every_spell_level_its_plan_names"/>. M6 item 14 (m6-goldscarab): a component the profile buys in another town (its <c>town_stock</c>: the Gold Scarab of level V and the
-    /// Pyreal Scarab of level VI at Uziz) is no stock line and has no stop line: its town stock line keeps and restocks at least a cast's worth, and the level floor casts the level under it while the pack holds none.
+    /// A climber's ground buys none of the account formula's own components (the owner, 2026-12-01, M6 D148: with a school's focus ACE casts the foci formula, SpellFormula.cs:385, so she never needs them; this replaced the test
+    /// that the account <c>test</c>'s formula was carried beside the foci formula). For each spell level of the profile's plan, a component of the account <c>test</c>'s formula (<see cref="SpellFormulaRules.CustomizeForAccount"/>) that only
+    /// that formula names (<see cref="FociComponents.IsAccountOnly"/>) is neither a stock line nor a component row; its scarab is still a stock line that stops the loop at a count that still casts, sold by a vendor the profile lists
+    /// or a carried line the profile names (<c>TODO(m6-island-vendors)</c> in its components source). The foci formula stays pinned by
+    /// <see cref="A_dungeons_components_cover_the_war_lines_formula_at_every_spell_level_its_plan_names"/>. M6 item 14 (m6-goldscarab): a scarab the profile buys in another town (its <c>town_stock</c>: the Gold Scarab of level V and the
+    /// Pyreal Scarab of level VI at Uziz) is no stock line and has no stop line: its town stock line keeps and restocks at least a cast's worth.
     /// </summary>
     [RequiresDatsTheory]
     [MemberData(nameof(ClimberKeys))]
-    public void A_climbers_dungeon_carries_the_account_test_formula_beside_the_foci_formula(string key)
+    public void A_climbers_dungeon_buys_no_component_of_the_account_test_formula(string key)
     {
         var ground = GroundCatalog.Get(key);
         var spells = SpellTableData.Load(fixture.Dats).Spells;
@@ -354,6 +356,17 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
             {
                 var have = ground.Components.Where(c => c.Wcid == wcid && c.SpellLevel == row.SpellLevel).Select(c => c.PerCast).DefaultIfEmpty(0).Max();
                 var stock = ground.Supplies.StockOf(wcid);
+                if (FociComponents.IsAccountOnly(wcid))
+                {
+                    output.WriteLine($"{key} {info.Name}: wcid {wcid} x{perCast}: the account formula's alone: component {have}, stock {(stock is null ? "none" : "a line")}");
+                    if (have > 0 || stock is not null)
+                    {
+                        missing.Add($"{info.Name}: wcid {wcid} is the account formula's alone and still a {(stock is null ? "component row" : "stock line")}");
+                    }
+
+                    continue;
+                }
+
                 output.WriteLine($"{key} {info.Name}: wcid {wcid} x{perCast}: component {have}, stock {(stock is null ? "none" : stock.StopUnder.ToString(System.Globalization.CultureInfo.InvariantCulture))}, {(ground.IsCarried(wcid) ? "carried" : "sold by " + ground.VendorSelling(wcid)!.Name)}");
                 if (have < perCast)
                 {
@@ -380,7 +393,7 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
             }
         }
 
-        Assert.True(missing.Count == 0, key + ": the account test's formula is not carried: " + string.Join("; ", missing));
+        Assert.True(missing.Count == 0, key + ": the account test's formula: " + string.Join("; ", missing));
         if (carried.Count > 0)
         {
             Assert.Contains("TODO(m6-island-vendors)", ground.Sources["components"], StringComparison.Ordinal); // a carried line is named, not silent
@@ -388,12 +401,13 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
     }
 
     /// <summary>
-    /// M6 item 0 (slice belt): the outskirts profile's components are the formula the account <c>test</c> (Winnie's) casts, not the foci formula: for each spell level its plan reaches, the components are exactly the slots of
-    /// <see cref="SpellFormulaRules.CustomizeForAccount"/> over the line's spell at that position, every one is a stock line a vendor of the profile sells, and a stack that stops the loop stops it at a count that still casts
-    /// (stop_under at least the slots per cast). The foci formula's wares (the Prismatic Taper and the scarab, for a mage that keeps its starter Foci of Strife) and the level I self spells' (Armor Self I, Heal Self I) are stock lines too.
+    /// The outskirts profile's components are the foci formula a mage with her starter Foci of Strife casts (the owner, 2026-12-01, M6 D148: the account formula's rows and lines are removed, SpellFormula.cs:385; this replaced the
+    /// test that they were the account <c>test</c>'s full formula): for each spell level its plan reaches, the components are exactly <see cref="GearKit.FociFormulaCounts"/> over the line's spell at that position, every one a stock line a
+    /// vendor of the profile sells whose stop line still casts (stop_under at least the slots per cast). Of the account <c>test</c>'s formula of those spells and of the level I self spells (Armor Self I, Heal Self I), the scarab is a
+    /// stock line and nothing only that formula names is.
     /// </summary>
     [RequiresDatsFact]
-    public void The_outskirts_components_are_the_full_formula_of_the_account_test()
+    public void The_outskirts_components_are_the_foci_formula()
     {
         const string account = "test";
         var ground = GroundCatalog.Get(OutskirtsKey);
@@ -423,6 +437,15 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
             }
         }
 
+        void RequireAccountScarabOnly(string what, Dictionary<uint, int> account)
+        {
+            RequireStocked(what + " (the account formula's scarab)", account.Where(a => !FociComponents.IsAccountOnly(a.Key)).ToDictionary(a => a.Key, a => a.Value));
+            foreach (var wcid in account.Keys.Where(FociComponents.IsAccountOnly))
+            {
+                Assert.True(ground.Supplies.StockOf(wcid) is null, $"{what}: wcid {wcid} is the account formula's alone and still a stock line");
+            }
+        }
+
         var foci = (SpellInfo info) => WcidCounts(GearKit.FociFormulaCounts(info.Formula).SelectMany(f => Enumerable.Repeat(f.Key, f.Value)));
         foreach (var row in ground.SpellPlan)
         {
@@ -431,12 +454,12 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
             {
                 var atLevel = line.Spells.Single(sp => sp.Position == level);
                 var info = spells[atLevel.Id];
-                var wanted = WcidCounts(SpellFormulaRules.CustomizeForAccount(info.Formula, info.FormulaVersion, account));
+                var wanted = foci(info);
                 var have = ground.Components.Where(c => c.SpellLevel == level).ToDictionary(c => c.Wcid, c => c.PerCast);
-                output.WriteLine($"{info.Name} (spell {atLevel.Id}) on account {account}: needs {string.Join(", ", wanted.Select(w => $"{w.Value} x wcid {w.Key}"))}; the profile holds {string.Join(", ", have.Select(h => $"{h.Value} x wcid {h.Key}"))}");
+                output.WriteLine($"{info.Name} (spell {atLevel.Id}) on the foci formula: needs {string.Join(", ", wanted.Select(w => $"{w.Value} x wcid {w.Key}"))}; the profile holds {string.Join(", ", have.Select(h => $"{h.Value} x wcid {h.Key}"))}");
                 Assert.Equal(wanted.OrderBy(w => w.Key), have.OrderBy(h => h.Key));
-                RequireStocked(info.Name, wanted);
-                RequireStocked(info.Name + " (foci formula)", foci(info));
+                RequireStocked(info.Name + " (foci formula)", wanted);
+                RequireAccountScarabOnly(info.Name, WcidCounts(SpellFormulaRules.CustomizeForAccount(info.Formula, info.FormulaVersion, account)));
             }
 
             Assert.Equal(ground.SpellPlan.Max(r => r.SpellLevel), ground.Components.Max(c => c.SpellLevel)); // M6 7 AR: two rows now
@@ -445,7 +468,7 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
         foreach (var id in new uint[] { 24, 6 }) // Armor Self I and Heal Self I: the level I self spells of the War Magic specialist who trains Life Magic
         {
             var info = spells[id];
-            RequireStocked(info.Name, WcidCounts(SpellFormulaRules.CustomizeForAccount(info.Formula, info.FormulaVersion, account)));
+            RequireAccountScarabOnly(info.Name, WcidCounts(SpellFormulaRules.CustomizeForAccount(info.Formula, info.FormulaVersion, account)));
             RequireStocked(info.Name + " (foci formula)", foci(info));
         }
     }
@@ -501,7 +524,7 @@ public sealed class HuntingGroundDatTests(DatSetFixture fixture, ITestOutputHelp
         // (quests/pathwarden.json, whose carry gate holds the same arithmetic) leave her at 1,251, 83% of the capacity.
         var capacity = EncumbranceSystem.EncumbranceCapacity(10, 0);
         Assert.Equal(1_500, capacity);
-        Assert.Equal(1_114, restockBurden); // M6 14 (m6-life-through): 8 for Mandrake and Hemlock Talisman at keep 1 (Harm Other's components on the account formula); M6 14 T: 96 for two more of each of the twelve full-formula lines (keep 4: a visit leaves them clear of their lines); M6 8 (the owner, 2026-11-11): 735 for forty-nine more Mana Potions at 15; M6 7 AR: 24 for the scarabs and tapers of the III lines; M6 7 AK: 84 for the 21 new component lines at keep 1; M6 7 lead: 119 plus four more Iron Scarabs (the line keeps 6 since Flame Bolt II burns them: the rehearsal stopped at level 7 on the keep of 2); M6 7 X: 16 for the four protective lines at keep 1; M6 7 AD: 8 for Saffron and Quicksilver at keep 1
+        Assert.Equal(798, restockBurden); // M6 D148 (the owner, 2026-12-01): 316 less, the account formula's lines removed (only the scarabs, the Prismatic Taper and the drinks are bought). Before: M6 14 (m6-life-through): 8 for Mandrake and Hemlock Talisman at keep 1 (Harm Other's components on the account formula); M6 14 T: 96 for two more of each of the twelve full-formula lines (keep 4: a visit leaves them clear of their lines); M6 8 (the owner, 2026-11-11): 735 for forty-nine more Mana Potions at 15; M6 7 AR: 24 for the scarabs and tapers of the III lines; M6 7 AK: 84 for the 21 new component lines at keep 1; M6 7 lead: 119 plus four more Iron Scarabs (the line keeps 6 since Flame Bolt II burns them: the rehearsal stopped at level 7 on the keep of 2); M6 7 X: 16 for the four protective lines at keep 1; M6 7 AD: 8 for Saffron and Quicksilver at keep 1
         var line90 = capacity * supplies.BurdenTripPercent / 100;
         Assert.True(872 + restockBurden + 60 + 200 <= line90, $"the climber after one restock, the trinket and the robe: {872 + restockBurden + 60 + 200} of the line {line90}");
     }

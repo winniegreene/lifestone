@@ -88,7 +88,7 @@ public sealed record RungAsk(int Level, uint? Cell, PlayerQualities Qualities, F
     public Func<string, string?>? VitaeHeld { get; init; }
 
     /// <summary>
-    /// M6 holding at 60 (the owner, 2026-11-20: the only thing that should stop her is her level; <c>--autopilot-rung-holds=report</c>): true when the rungs' gates are read and reported (<see cref="RungChoice.Gates"/>) but hold
+    /// M6 holding at 60 (the owner, 2026-11-20: the only thing that should stop her is her level; <c>gates = ignore</c>): true when the rungs' gates are read and reported (<see cref="RungChoice.Gates"/>) but hold
     /// nothing: the band decides. The caller leaves <see cref="Approach"/> and <see cref="VitaeHeld"/> unread for the same switch.
     /// </summary>
     public bool HoldsReportOnly { get; init; }
@@ -116,6 +116,13 @@ public sealed record RungAsk(int Level, uint? Cell, PlayerQualities Qualities, F
     /// hold or a session hold reads the rung before the held one at that rung's top), or null: <see cref="Level"/> is her live level. The far-below line reads this (<see cref="RungOwner.LiveOf"/>).
     /// </summary>
     public int? LiveLevel { get; init; }
+
+    /// <summary>
+    /// The character's settings file's rules (<see cref="AutopilotOptions.GroundRules"/>), or null: none read (a host with no store), the committed ladder and the command line decide. Its bands are laid over the committed ladder
+    /// (<see cref="AutopilotGroundRules.Over"/>), and its words refuse an ordered hunt, her own switch, a kill task and a trial by name. The ladder's own holds of its words are the process's holds
+    /// (<see cref="AutopilotGroundRules.NoteHolds"/>), read through <see cref="AheadHeld"/> and the way out's approach.
+    /// </summary>
+    public AutopilotGroundRules? Grounds { get; init; }
 }
 
 /// <summary>M6 14 guard task: the kill task's part of a rung choice (<see cref="RungChoice.KillTask"/>).</summary>
@@ -357,6 +364,7 @@ public static class RungOwner
     {
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(ask);
+        ladder = ask.Grounds?.Over(ladder) ?? ladder;
         var own = ApproachHold(ladder, ask, SessionHold(ladder, ask, DecideOwn(ladder, ask)));
         if (ask.Trial is { Steers: true } trial)
         {
@@ -388,7 +396,7 @@ public static class RungOwner
     /// </summary>
     private static RungChoice EntryFallback(RungAsk ask, RungChoice choice)
     {
-        if (choice.Decision.Kind is not (LadderStepKind.Hunt or LadderStepKind.Moved) || choice.Alternate is not null || choice.Decision.Rung is not { GroundKey: { } own } rung
+        if (GatesIgnored(ask) || choice.Decision.Kind is not (LadderStepKind.Hunt or LadderStepKind.Moved) || choice.Alternate is not null || choice.Decision.Rung is not { GroundKey: { } own } rung
             || GroundCatalog.TryGet(own) is not { Entry: { } entry } || entry.Admits(LiveOf(ask)) || RungFallback.Of(rung) is not { } fallback)
         {
             return choice;
@@ -577,6 +585,9 @@ public static class RungOwner
     /// </summary>
     private static bool Held(RungAsk ask, LadderRung rung) => ask.AheadHeld is { } isHeld && (isHeld(rung.Key) || (rung.GroundKey is { } ground && isHeld(ground)));
 
+    /// <summary>True when her settings file says <c>gates = ignore</c> (<see cref="AutopilotGroundRules.GatesIgnored"/>): no rung gate, gate read at a way out or entry portal's level limit holds the choice.</summary>
+    private static bool GatesIgnored(RungAsk ask) => ask.Grounds?.GatesIgnored == true;
+
     /// <summary>
     /// M6 14 guard task (the owner, 2026-11-13: when the task is open and she can enter its ground, it takes precedence over her rung's ground): the kill task's choice over the ladder's own (<paramref name="own"/>). The ladder's own stops
     /// stand (a level unread, the top, a quest or a pending rung): the task changes which ground, never whether there is one. Its rules are read first (<see cref="KillTaskRefusal"/>); a way out to its ground reads its gate whole
@@ -590,7 +601,12 @@ public static class RungOwner
             return own;
         }
 
-        if (KillTaskRefusal(ladder, task.Ground, ask.Level, out var gate) is { } refused)
+        if (ask.Grounds?.Refusal(task.Ground, GroundTaker.Order) is { } settings)
+        {
+            return own with { KillTask = new KillTaskRead(task.Key, task.Ground, null, settings, null, false) };
+        }
+
+        if (KillTaskRefusal(ladder, task.Ground, ask.Level, out var gate, GatesIgnored(ask)) is { } refused)
         {
             return own with { KillTask = new KillTaskRead(task.Key, task.Ground, gate?.Rung, refused, null, false) };
         }
@@ -599,7 +615,7 @@ public static class RungOwner
         if (ask.Leaving && string.Equals(ask.RunGround, task.Ground, StringComparison.Ordinal))
         {
             gateRead = WayOutGate(ask, gate!);
-            if (!gateRead.Open)
+            if (!gateRead.Open && !GatesIgnored(ask))
             {
                 return own with { Gates = [.. own.Gates, gateRead], KillTask = new KillTaskRead(task.Key, task.Ground, gate!.Rung, $"gate: the {gate.Rung} gate's lines are read shut at the way out to {task.Ground}: {ShutLines(gateRead)}", gateRead, false) };
             }
@@ -663,7 +679,8 @@ public static class RungOwner
     /// <param name="ground">The kill step's ground key.</param>
     /// <param name="level">The character's level.</param>
     /// <param name="gate">The gate of the ground, or null.</param>
-    public static string? KillTaskRefusal(Ladder ladder, string ground, int level, out RungGate? gate)
+    /// <param name="gatesIgnored">Her settings file's <c>gates = ignore</c>: the portal's level range is not read.</param>
+    public static string? KillTaskRefusal(Ladder ladder, string ground, int level, out RungGate? gate, bool gatesIgnored = false)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         gate = KillTaskGate(ladder, ground);
@@ -682,7 +699,7 @@ public static class RungOwner
             return $"portal: {ground}'s profile has no entry portal, so the level range it admits cannot be read";
         }
 
-        if (!entry.Admits(level))
+        if (!gatesIgnored && !entry.Admits(level))
         {
             var range = entry.MaxLevel is { } max ? string.Create(CultureInfo.InvariantCulture, $"{entry.MinLevel ?? 1} to {max}") : string.Create(CultureInfo.InvariantCulture, $"{entry.MinLevel ?? 1} and up");
             return string.Create(CultureInfo.InvariantCulture, $"portal: the entry portal {entry.Wcid} of {ground} admits levels {range}; level {level} is not admitted");
@@ -714,7 +731,8 @@ public static class RungOwner
     /// <param name="warnings">Where the risks go.</param>
     /// <param name="gate">The gate of the ground (<see cref="OrderGate.Of"/>), or null.</param>
     /// <param name="questDone">Whether a quest is done, as her own choice reads it (<see cref="AutopilotScenario.DecideRung"/>); null reads none done.</param>
-    public static string? OrderedHuntRefusal(Ladder ladder, string ground, int level, ICollection<string> warnings, out RungGate? gate, Func<string, bool>? questDone = null)
+    /// <param name="grounds">The settings file's rules (<see cref="RungAsk.Grounds"/>), or null: a ground set to <c>never</c> refuses the order by name (<c>settings:never</c>), and <c>gates = ignore</c> leaves the portal's level range unread.</param>
+    public static string? OrderedHuntRefusal(Ladder ladder, string ground, int level, ICollection<string> warnings, out RungGate? gate, Func<string, bool>? questDone = null, AutopilotGroundRules? grounds = null)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(ground);
@@ -726,12 +744,17 @@ public static class RungOwner
             return "level:unread: her level is not read (PropertyInt 25)";
         }
 
+        if (grounds?.Refusal(ground, GroundTaker.Order) is { } settings)
+        {
+            return settings;
+        }
+
         if (GroundCatalog.TryGet(ground) is not { } profile)
         {
             return NoProfileRefusal(ground, GeneratedGrounds.Refused);
         }
 
-        if (profile.Entry is { } entry && !entry.Admits(level))
+        if (profile.Entry is { } entry && grounds?.GatesIgnored != true && !entry.Admits(level))
         {
             var range = entry.MaxLevel is { } max ? string.Create(c, $"{entry.MinLevel ?? 1} to {max}") : string.Create(c, $"{entry.MinLevel ?? 1} and up");
             return string.Create(c, $"portal: the entry portal {entry.Wcid} of {ground} admits levels {range}; level {level} is not admitted");
@@ -801,7 +824,12 @@ public static class RungOwner
     {
         var warnings = new List<string>();
         var questDone = QuestDoneOf(ask);
-        if (OrderedHuntRefusal(ladder, order.Ground, ask.Level, warnings, out var gate, questDone) is { } refused)
+        if ((order.Self ? ask.Grounds?.Refusal(order.Ground, GroundTaker.Rating, ask.Level) : null) is { } ownRefused)
+        {
+            return own with { Ordered = new OrderedRead(order.Id, order.Ground, ownRefused, warnings, null, false) };
+        }
+
+        if (OrderedHuntRefusal(ladder, order.Ground, ask.Level, warnings, out var gate, questDone, ask.Grounds) is { } refused)
         {
             return own with { Ordered = new OrderedRead(order.Id, order.Ground, refused, warnings, null, false) };
         }
@@ -835,7 +863,7 @@ public static class RungOwner
         }
 
         // Her own switch is no order: what holds her own rung holds it (a shut gate unless the holds are report-only, the approach, the vitae burn), and her own choice stands with the hold as the refusal.
-        if (order.Self && warnings.FirstOrDefault(w => SelfSwitchHeldBy(w, ask.HoldsReportOnly)) is { } heldBy)
+        if (order.Self && warnings.FirstOrDefault(w => SelfSwitchHeldBy(w, ask.HoldsReportOnly || GatesIgnored(ask))) is { } heldBy)
         {
             return own with { Ordered = new OrderedRead(order.Id, order.Ground, heldBy, warnings, gateRead, false) };
         }
@@ -982,7 +1010,7 @@ public static class RungOwner
     {
         foreach (var a in rung.Alternates)
         {
-            if (AlternateRefusal(a, ask.Level) is { } refused)
+            if (AlternateRefusal(a, ask.Level, GatesIgnored(ask)) is { } refused)
             {
                 tried.Add($"{a.GroundKey} {refused}");
                 continue;
@@ -1025,7 +1053,8 @@ public static class RungOwner
     /// </summary>
     /// <param name="alternate">The alternate.</param>
     /// <param name="level">The character's level.</param>
-    public static string? AlternateRefusal(LadderAlternate alternate, int level)
+    /// <param name="gatesIgnored">Her settings file's <c>gates = ignore</c>: only an entry portal is wanted; its level range and the routes' are not read.</param>
+    public static string? AlternateRefusal(LadderAlternate alternate, int level, bool gatesIgnored = false)
     {
         ArgumentNullException.ThrowIfNull(alternate);
         if (alternate.Pending)
@@ -1046,6 +1075,11 @@ public static class RungOwner
         if (AutopilotScenario.GroundRefusal(alternate.GroundKey) is { } unfightable)
         {
             return "unfightable: " + unfightable;
+        }
+
+        if (gatesIgnored)
+        {
+            return ground.Entry is null ? "portal: no entry portal" : null;
         }
 
         return ground.Entry is not { } entry || !entry.Admits(level) || TravelRoutes.Default.FirstAdmitted(alternate.GroundKey, level, entry.MinLevel, entry.MaxLevel) is not { Outcome: TravelOutcome.Admitted }
@@ -1130,7 +1164,7 @@ public static class RungOwner
                 return null;
             }
 
-            return ask.HoldsReportOnly ? null : conditions; // M6 holding at 60: read and reported, never a hold
+            return ask.HoldsReportOnly || GatesIgnored(ask) ? null : conditions; // M6 holding at 60: read and reported, never a hold; gates = ignore in her settings file likewise
         });
 
         var decision = ask.RunGround is { } ground2
@@ -1312,7 +1346,12 @@ public static class RungOwner
         LadderRung? rung;
         if (trial.Phase == LadderTrialPhase.Asked)
         {
-            if (TrialRefusal(ladder, trial.Ground, ask.Level, out rung) is { } refused)
+            if (ask.Grounds?.Refusal(trial.Ground, GroundTaker.Order) is { } settings)
+            {
+                return own with { Trial = new TrialRead(trial.Ground, null, settings, null, false) };
+            }
+
+            if (TrialRefusal(ladder, trial.Ground, ask.Level, out rung, GatesIgnored(ask)) is { } refused)
             {
                 return own with { Trial = new TrialRead(trial.Ground, rung?.Key, refused, null, false) };
             }
@@ -1331,7 +1370,7 @@ public static class RungOwner
         if (ask.Leaving && string.Equals(ask.RunGround, trial.Ground, StringComparison.Ordinal))
         {
             gateRead = WayOutGate(ask, gate);
-            if (!gateRead.Open)
+            if (!gateRead.Open && !GatesIgnored(ask))
             {
                 return own with { Gates = [.. own.Gates, gateRead], Trial = new TrialRead(trial.Ground, rung.Key, $"gate: the {gate.Rung} gate's lines are read shut at the way out to {trial.Ground}: {ShutLines(gateRead)}", gateRead, false) };
             }
@@ -1361,7 +1400,8 @@ public static class RungOwner
     /// <param name="ground">The trial's ground key.</param>
     /// <param name="level">The character's level.</param>
     /// <param name="rung">The later rung whose ground or alternate it is, or null.</param>
-    public static string? TrialRefusal(Ladder ladder, string ground, int level, out LadderRung? rung)
+    /// <param name="gatesIgnored">Her settings file's <c>gates = ignore</c>: the portal's level range is not read.</param>
+    public static string? TrialRefusal(Ladder ladder, string ground, int level, out LadderRung? rung, bool gatesIgnored = false)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         rung = null;
@@ -1389,7 +1429,7 @@ public static class RungOwner
             return $"portal: {ground}'s profile has no entry portal, so the level range it admits cannot be read";
         }
 
-        if (!entry.Admits(level))
+        if (!gatesIgnored && !entry.Admits(level))
         {
             var range = entry.MaxLevel is { } max ? string.Create(CultureInfo.InvariantCulture, $"{entry.MinLevel ?? 1} to {max}") : string.Create(CultureInfo.InvariantCulture, $"{entry.MinLevel ?? 1} and up");
             return string.Create(CultureInfo.InvariantCulture, $"portal: the entry portal {entry.Wcid} of {ground} admits levels {range}; level {level} is not admitted");
@@ -1479,6 +1519,7 @@ public static class RungOwner
     {
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(ask);
+        ladder = ask.Grounds?.Over(ladder) ?? ladder;
         if (ask.Trial is { Phase: LadderTrialPhase.On or LadderTrialPhase.Ended, Rung: { } trialKey } trial && string.Equals(trial.Ground, corpseGround, StringComparison.Ordinal)
             && ladder.Rungs.FirstOrDefault(r => r.Key == trialKey) is { } trialRung && TrialGate(ladder, trialRung) is { } trialGate)
         {

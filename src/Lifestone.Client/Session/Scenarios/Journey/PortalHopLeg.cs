@@ -45,6 +45,9 @@ internal abstract partial class TravelLeg
     /// <summary>A portal found by weenie must stand this near its origin, metres (Lifestone's own).</summary>
     protected const double HopFindMetres = 30.0;
 
+    /// <summary>The hop's failure when its portal stands off her level (<see cref="PortalUseReach"/>, <c>--hop-use-reach=on</c>): <c>&lt;key&gt;:portal-off-her-level</c>.</summary>
+    internal const string PortalOffHerLevel = "portal-off-her-level";
+
     /// <summary>Seconds after a Use for a teleport or a refusal (ACE moves the body to the portal first; Lifestone's own).</summary>
     protected const double HopUseSeconds = 15.0;
 
@@ -480,6 +483,18 @@ internal abstract partial class TravelLeg
             {
                 FailIfKeptOff(key, seekFailure);
                 Fail(key + ":seek", $"the walk to {portal.Name} failed: {seekFailure}");
+            }
+
+            // Check before the Use: a portal a storey or more over or under her takes no Use from here (PortalUseReach); the hop ends by name in place of two Uses the server lets time out.
+            var reach = S.State.Objects.WalkAwareness.HopUseReach;
+            if (reach != HopUseReachMode.Off && S.State.Self.Position is { } stands && PortalUseReach.Refusal(portal.Name, stands.Frame.Origin.Z, at.Item2.Z) is { } offLevel)
+            {
+                if (reach == HopUseReachMode.On)
+                {
+                    Fail(key + ":" + PortalOffHerLevel, offLevel);
+                }
+
+                Log($"hop {key}: hop-use-reach (report): {offLevel}; the Use is sent (--hop-use-reach=on ends the hop here as {key}:{PortalOffHerLevel})");
             }
 
             HopStep = key + ":use";

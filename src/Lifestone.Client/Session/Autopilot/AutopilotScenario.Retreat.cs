@@ -468,6 +468,7 @@ public sealed partial class AutopilotScenario
 
         _retreatsHere++;
         _retreating = true;
+        RetreatCountsTowardLeave(why); // leave_after_retreats in her settings file
         if (_retreatsHere >= RetreatsPerGroundCycle)
         {
             RetreatAgainSetsGroundAside(why);

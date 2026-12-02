@@ -725,7 +725,7 @@ public sealed class TravelRoutes
             var guid = o.Hex("guid");
             var cell = o.Hex("cell");
             var origin = o.Vector("origin");
-            var facing = o.Facing("facing");
+            var facing = o.FacingOrNull("facing"); // null: no front point; the hop walks to an indoor portal itself (TravelLeg.FirstFront)
             var destCell = o.Hex("dest_cell");
             var destOrigin = o.Vector("dest_origin");
             var min = o.IntOrNull("min_level", 1, 275);
@@ -1076,6 +1076,17 @@ public sealed class TravelRoutes
             o.End();
             var norm = (f.W * f.W) + (f.X * f.X) + (f.Y * f.Y) + (f.Z * f.Z);
             return Math.Abs(norm - 1) < 0.01 ? f : throw _reader.Fail(Path(name), $"is not a unit quaternion (squared length {norm:0.###})");
+        }
+
+        public PortalFacing? FacingOrNull(string name)
+        {
+            if (_element.TryGetProperty(name, out var e) && e.ValueKind == JsonValueKind.Null)
+            {
+                Take(name);
+                return null;
+            }
+
+            return Facing(name);
         }
 
         public Vector3 Vector(string name)

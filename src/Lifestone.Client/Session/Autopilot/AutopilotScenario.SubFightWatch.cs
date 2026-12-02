@@ -156,6 +156,11 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
+        if (RestockInPlace(session, verdict))
+        {
+            return null; // restock = stop or grant in her settings file: no trip; a stop is made at the run's next safe point
+        }
+
         CallTrip(session, verdict);
         _log.Info(LogCategory, $"autopilot quest: key={_questKey}: the counters say a trip is due in its fight: {verdict.Reason}: the fight is left by name; the trip runs from home first, then the quest again from what she holds");
         var left = SubFightLeave(session, SuppliesLeave, forMana: false, supplies: verdict.Reason);

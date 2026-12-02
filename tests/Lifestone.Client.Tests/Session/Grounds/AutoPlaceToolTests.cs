@@ -138,7 +138,7 @@ public sealed class AutoPlaceRunTests(DatSetFixture dats, MapWorldFixture sql, I
         };
         var text = overlay.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         File.WriteAllText(Path.Combine(folder, request.Key + ".travel.json"), text);
-        File.WriteAllText(Path.Combine(folder, request.Key + ".proof.json"), GeneratedGrounds.PlaceProofJson(request.Key, text, refusals, null, keyParts, []));
+        File.WriteAllText(Path.Combine(folder, request.Key + ".proof.json"), GeneratedGrounds.PlaceProofJson(request.Key, text, refusals, null, keyParts, [], AutoGroundHost.MadeBy));
 
         var report = new StringBuilder();
         report.Append(CultureInfo.InvariantCulture, $"{request.Key}: {request.Name}; for level {level}; quests {string.Join(", ", quests.Order(StringComparer.Ordinal))}\n");

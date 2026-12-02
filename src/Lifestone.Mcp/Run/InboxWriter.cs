@@ -75,8 +75,11 @@ public sealed class InboxWriter
         _clock = clock ?? TimeProvider.System;
     }
 
+    /// <summary>The <c>settings</c> order (the owner's role only): one line of her settings file, written by the game at once.</summary>
+    public const string Settings = SteerKinds.Settings;
+
     /// <summary>The kinds this writer sends.</summary>
-    public static IReadOnlyList<string> Kinds { get; } = [Instruct, QueueEdit, Policy, Exit, DollRender];
+    public static IReadOnlyList<string> Kinds { get; } = [Instruct, QueueEdit, Policy, Exit, DollRender, Settings];
 
     /// <summary>
     /// Writes one order to the inbox. Refused, in this order: a kind it does not send (<c>not-an-act</c>), another server holding the writer lock

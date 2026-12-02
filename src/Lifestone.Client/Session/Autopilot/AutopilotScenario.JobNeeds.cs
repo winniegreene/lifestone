@@ -27,7 +27,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The quests whose ladder band holds <paramref name="level"/>, never recorded done and run by the selection. One set aside after a failure is still a job: it is weighed again, and its needs are bought meanwhile.</summary>
     private IReadOnlyList<Quest> LadderJobs(int level) =>
-        [.. QuestCatalog.All.Where(q => q.Ladder is { } band && level >= band.FromLevel && level < band.BeforeLevel && !LadderQuestDone(q.Key) && _options.Quests.Allows(q.Key))];
+        [.. QuestCatalog.All.Where(q => q.Ladder is { } band && level >= band.FromLevel && level < band.BeforeLevel && !LadderQuestDone(q.Key) && Picks(level).Allows(q.Key))];
 
     /// <summary>
     /// M6 14 (the Atlan wand's ingot): true when a quest station's <c>fail=</c> is a lost roll (<c>combine:failed-roll</c> or <c>apply:failed-roll</c>, <see cref="RecipeOutcomes.FailedRoll"/>): the roll's sources are gone and ACE's fail result is in
@@ -108,7 +108,7 @@ public sealed partial class AutopilotScenario
     /// errand's band, so the errand's band is not asked.
     /// </summary>
     private WieldSpendFacts? LadderWieldFacts(Lifestone.Data.CharacterCreation.XpTableData table) =>
-        _options.LadderQuests ? WieldSpend.Goal(table, LadderLoader.WarMage, q => _options.Quests.Allows(q.Key) && !LadderQuestDone(q.Key)) : null;
+        _options.LadderQuests ? WieldSpend.Goal(table, LadderLoader.WarMage, q => Picks().Keeps(q.Key) && !LadderQuestDone(q.Key)) : null;
 
     private readonly HashSet<string> _rollWaitNoted = new(StringComparer.Ordinal);
 

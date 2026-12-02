@@ -14,8 +14,8 @@
     "home": "Holtburg's lifestone in cell 0xA9B40019 and the known point (84, 7.7) off it, z 94, the Burrow's and the Lodge's home (tusker-burrow.json sources.home; D48: the island has no lifestone and the tusker portals are NoRecall); the draft's town half named the same lifestone, guid 0x7A9B404F at (81.3304, 11.7974, 94.005), 18,545 m from the portal; the point is the climber's standing point (TODO(m6-ground-live-facts))",
     "vendors": "the Burrow's rows verbatim (tusker-burrow.json sources.vendors has each row's source and price rule): the 10-14 rung's Holtburg shops, the same climber at the same levels; Oolutanga's Refuge's Mage 22721 and Healer 22725 are not vendors here (TODO(m6-island-vendors), D48)",
     "spell_plan": "the Burrow's rows verbatim (tusker-burrow.json sources.spell_plan): Flame Bolt II for 10-15 (the projected base War Magic 110 at level 10 and 133 at 14, II at 0.95; III needs 143: SpellPlan.LevelAt, ladder rung burrow sources.spell_level) and III for 16-21; the fight casts by the live cap on her buffed War Magic (D129), which these rows do not lower",
-    "components": "the Burrow's lines verbatim (tusker-burrow.json sources.components): the foci formula of Flame Bolt II and III and the account test's formula beside it",
-    "supplies": "the Burrow's stock, kit, burden line and purse verbatim (tusker-burrow.json sources.supplies has each line's sizing): the same rung (10-14), spells and shops. The lines were sized on the Burrow's kill rate; the Retreat's is not measured (the simulator's casting-only ceiling, 2.21 M XP an hour, pwsh -File tools\\fight-sim.ps1 rank --her Winnie --min-level 5 --max-level 40, cache/fight-sim/rank-Winnie-5-40.grounds.tsv, is no rate): TODO(m6-retreat-live) reads the burn on the first fresh climb",
+    "components": "the Burrow's lines verbatim (tusker-burrow.json sources.components): the foci formula of Flame Bolt II and III and the account test's formula beside it The owner, 2026-12-01 (M6 D148): the account formula's rows (the coloured tapers, herbs, powders, potions and talismans) are removed with their stock lines: with the school's focus ACE casts the foci formula (ACE.Server/Entity/SpellFormula.cs:385, GetCurrentFormula), so the rows are the foci formula's alone.",
+    "supplies": "the Burrow's stock, kit, burden line and purse verbatim (tusker-burrow.json sources.supplies has each line's sizing): the same rung (10-14), spells and shops. The lines were sized on the Burrow's kill rate; the Retreat's is not measured (the simulator's casting-only ceiling, 2.21 M XP an hour, pwsh -File tools\\fight-sim.ps1 rank --her Winnie --min-level 5 --max-level 40, cache/fight-sim/rank-Winnie-5-40.grounds.tsv, is no rate): TODO(m6-retreat-live) reads the burn on the first fresh climb The owner, 2026-12-01 (M6 D148): the account formula's stock lines (the coloured tapers, herbs, powders, potions and talismans) are removed: with a school's focus she never needs them, since ACE casts the foci formula then (ACE.Server/Entity/SpellFormula.cs:385, GetCurrentFormula), and a school whose focus she does not hold goes uncast until she buys it (docs/autopilot-rules.md, Components: Prismatic Tapers and scarabs only); her settings file drops any she holds (docs/session.md section 220). The scarabs, the Prismatic Taper and the drinks stay as sized above.",
     "hold_spots": "none: the loop walks the tour and holds no spot",
     "respawn": "the pinned world SQL v0.9.296: the one generator instance of the landblock, guid 0x75C49013 (wcid 7932, the Lodge's generator weenie) in 0x5C490137, its delay 240 s from its first profile row (weenie_properties_generator) and its tick 60 s from RegenerationInterval (PropertyFloat 41); its 71 slots are its landblock_instance_link children (cell, wcid)",
     "tour": "a first draft (GroundDraft.FirstTour), as the Burrow's: the cells of the target slots in walkable cells but the exit's, storey by storey from the highest z down, nearest first by cell origin from the arrival",
@@ -819,36 +819,6 @@
       "per_cast": 2
     },
     {
-      "wcid": 1646,
-      "name": "Grey Taper",
-      "spell_level": 2,
-      "per_cast": 1
-    },
-    {
-      "wcid": 772,
-      "name": "Hawthorn",
-      "spell_level": 2,
-      "per_cast": 1
-    },
-    {
-      "wcid": 790,
-      "name": "Powdered Onyx",
-      "spell_level": 2,
-      "per_cast": 1
-    },
-    {
-      "wcid": 762,
-      "name": "Turpeth",
-      "spell_level": 2,
-      "per_cast": 1
-    },
-    {
-      "wcid": 741,
-      "name": "Birch Talisman",
-      "spell_level": 2,
-      "per_cast": 1
-    },
-    {
       "wcid": 686,
       "name": "Copper Scarab",
       "spell_level": 3,
@@ -859,42 +829,6 @@
       "name": "Prismatic Taper",
       "spell_level": 3,
       "per_cast": 3
-    },
-    {
-      "wcid": 1650,
-      "name": "Red Taper",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 772,
-      "name": "Hawthorn",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 1647,
-      "name": "Indigo Taper",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 790,
-      "name": "Powdered Onyx",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 762,
-      "name": "Turpeth",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 741,
-      "name": "Birch Talisman",
-      "spell_level": 3,
-      "per_cast": 1
     }
   ],
   "supplies": {
@@ -935,160 +869,6 @@
         "stop_under": 0
       },
       {
-        "wcid": 1646,
-        "name": "Grey Taper",
-        "keep": 2,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 772,
-        "name": "Hawthorn",
-        "keep": 2,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 790,
-        "name": "Powdered Onyx",
-        "keep": 2,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 762,
-        "name": "Turpeth",
-        "keep": 2,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 741,
-        "name": "Birch Talisman",
-        "keep": 2,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 1650,
-        "name": "Red Taper",
-        "keep": 2,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 1647,
-        "name": "Indigo Taper",
-        "keep": 2,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 1651,
-        "name": "Violet Taper",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1645,
-        "name": "Green Taper",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1644,
-        "name": "Brown Taper",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1643,
-        "name": "Blue Taper",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1654,
-        "name": "Turquoise Taper",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1648,
-        "name": "Orange Taper",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1652,
-        "name": "White Taper",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 780,
-        "name": "Wormwood",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 756,
-        "name": "Cobalt",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 743,
-        "name": "Cedar Talisman",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 764,
-        "name": "Vitriol",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 776,
-        "name": "Mugwort",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 783,
-        "name": "Powdered Amber",
-        "keep": 4,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 758,
-        "name": "Gypsum",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 751,
-        "name": "Willow Talisman",
-        "keep": 2,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
         "wcid": 691,
         "name": "Lead Scarab",
         "keep": 2,
@@ -1096,143 +876,10 @@
         "stop_under": 1
       },
       {
-        "wcid": 778,
-        "name": "Saffron",
-        "keep": 4,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 759,
-        "name": "Quicksilver",
-        "keep": 4,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
         "wcid": 688,
         "name": "Silver Scarab",
         "keep": 3,
         "trip_under": 1,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1653,
-        "name": "Yellow Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1649,
-        "name": "Pink Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 789,
-        "name": "Powdered Moonstone",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 782,
-        "name": "Powdered Agate",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 626,
-        "name": "Powdered Hematite",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 755,
-        "name": "Cinnabar",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 763,
-        "name": "Verdigris",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 760,
-        "name": "Realgar",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 754,
-        "name": "Cadmia",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 750,
-        "name": "Rowan Talisman",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 740,
-        "name": "Ashwood Talisman",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 774,
-        "name": "Hyssop",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 757,
-        "name": "Colcothar",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 627,
-        "name": "Alder Talisman",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 768,
-        "name": "Damiana",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 775,
-        "name": "Mandrake",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 747,
-        "name": "Hemlock Talisman",
-        "keep": 1,
-        "trip_under": 0,
         "stop_under": 0
       }
     ],

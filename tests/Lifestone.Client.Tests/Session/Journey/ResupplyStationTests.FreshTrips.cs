@@ -59,11 +59,11 @@ public sealed partial class ResupplyStationTests
     [Fact]
     public void M6_sprint_a_spare_stands_one_burn_over_its_line_and_a_visit_sizes_it_by_75_minutes_of_her_use()
     {
-        var ground = GroundCatalog.Get("tusker-burrow");
+        var burrow = GroundCatalog.Get("tusker-burrow");
+        Assert.DoesNotContain(burrow.Supplies.Stock, l => l.Wcid == RedTaper); // M6 D148 (the owner, 2026-12-01) removed the account formula's lines; the backup line the Burrow kept is added back to prove the spare rule
+        var ground = burrow with { Supplies = burrow.Supplies with { Stock = [.. burrow.Supplies.Stock, new StockLine(RedTaper, "Red Taper", 2, 2, 2)] } };
         var index = ground.Supplies.Stock.ToList().FindIndex(l => l.Wcid == RedTaper);
-        Assert.True(index >= 0);
         var profile = ground.Supplies.Stock[index];
-        Assert.Equal((2, 2, 2), (profile.Keep, profile.TripUnder, profile.StopUnder)); // the profile's backup line (tusker-burrow.json sources.supplies)
 
         var counters = new LogisticsCounters(ground, learnHolds: new LearnHolds(), componentNeeds: new ComponentNeeds());
         Assert.Equal(3, counters.LineAt(index).Keep); // one burn leaves it at its line 2: no stop, no trip of its own

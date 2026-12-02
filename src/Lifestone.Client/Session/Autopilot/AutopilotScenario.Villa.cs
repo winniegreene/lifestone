@@ -364,7 +364,7 @@ public sealed partial class AutopilotScenario
     {
         var timers = _context.QuestTimersInUse;
         var ladder = _options.LadderQuests
-            ? (TrophyQuests ?? QuestCatalog.All).Where(q => _options.Quests.Allows(q.Key) && (q.Ladder is not null || q.Steps.Any(st => st.Kind == QuestStepKind.HuntUntil && st.Ground is not null)) && QuestMaterials.StillToRun(q, timers))
+            ? (TrophyQuests ?? QuestCatalog.All).Where(q => Picks().Keeps(q.Key) && (q.Ladder is not null || q.Steps.Any(st => st.Kind == QuestStepKind.HuntUntil && st.Ground is not null)) && QuestMaterials.StillToRun(q, timers))
             : [];
         return QuestMaterials.Of(ladder.Concat(_context.OrderQuests.All));
     }

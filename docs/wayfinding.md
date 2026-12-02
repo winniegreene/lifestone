@@ -146,7 +146,7 @@ search did reach (`TryWorldRoundBy`); the route's next landblocks go to the stre
   built again (`graph`, docs/world-walk.md).
 - **The proofs.** `tools/auto-ground.ps1 -LandGraph <file>` plans the walk proofs of a ground's way in or a quest place by the
   same file. The proof's cache key then records `land_graph` (its tile version), and a run without the land graph, or with
-  one of another version, refuses that ground or place by name (`GeneratedGrounds.LandGraphRefusal`).
+  one of another version, refuses that ground or place by name (`GeneratedGrounds.LandGraphRefusal`). The way in's search reads the same file: a chain's surface walk between two components the graph joins no way on foot for is taken out before any walk proof (docs/session.md section 217.1).
 
 **The tiles still loading (M6 7 N).** A plan that fails `no-path` or `no-horizon` while a landblock on the straight line from the body to the goal has no tile waits: keys up and the route dropped, while the host's corridor feed goes on. Each map change plans again (`why=tiles`). Every tile there and still no way is a genuine no-path at once. The bound is `HorizonWaitSeconds` (30 s), and the failure then names the tiles. The cause seen live was `CollisionStreamer`'s kept corridor landblock (`KeepBehind` 1): it kept the last dropped landblock attached across teleports, so the goal's tile stood alone beside the ring round the Refuge and the planner could not reach it.
 
@@ -1003,7 +1003,59 @@ ends at rest in the door's reach, and the stand-off above is the fall-back.
 
 **A door crossed on plain land.** The doorway rules key on the route's doorway waypoints: the thin-doorway walk within `WalkNearDoorwayMetres` (3 m), and the last `PredictDoorHandOverMetres` (8 m) before a building's door left to the ordinary steering by the predictive steering and the ghost pilot. A door in a yard's wall can stand on a lattice leg with no such waypoint: villa 1423's gate 0x7CB6401F in 0xCB640124 lies 2.25 m past a 113 degree corner of the storage walk, on a 10.2 m leg from (48.5, 45.5) to (38.5, 43.5). A door step whose crossing has no doorway or indoor waypoint within 3 m along the route (`NavRunner.BareCrossing`) now counts as a doorway for those rules: she walks within 3 m of the crossing, the predictive steering hands over 8 m before it, and the pilot plans only to the vertex 8 m before it. When even the route's next vertex lies inside those 8 m of a door, the pilot leaves the route at once (`a door is within the doorway rules' stretch of the route's next vertex`), since a plan to that vertex hands her over at a run inside the stretch. Sprint 18 (22:08 UTC) found it: the gate stood open, so there was no stop to Use it; the pilot ran her to the corner, she turned in place at 9.5 m/s, coasted off the leg and stuck on the gate's jamb at (45.72, 46.24), and the replan from there found no path. The same walk with the gate shut arrived twice, because the stop and the server's walk-to-use put her in front of the gate. The walk is fixed for every run speed she can reach, since she walks there at the walk's fixed speed; `VillaPortalWalkDatTests` walks it at Run 158, 186 and ACE's cap of 800, the gate open and shut.
 
-A door whose CreateObject says it cannot be used (Usable No) is never Used: the run ends Blocked `door-lever` naming it, at the plan or at its stop (M6 4 w6a; Fort Tethana's gate door 0x72581042, opened only by its lever 0x72581044, TODO(door-lever)). ACE would open it on a Use (`Door.cs:86-101`), which retail's player cannot do.
+A door whose CreateObject says it cannot be used (Usable No) is never Used. Without the lever rule the run ends Blocked `door-lever` naming it, at the plan or at its stop (M6 4 w6a; Fort Tethana's gate door 0x72581042, opened only by its lever 0x72581044, TODO(door-lever)); with it, "Lever doors" below. ACE would open it on a Use (`Door.cs:86-101`), which retail's player cannot do.
+
+### Lever doors (`--lever-doors`, on by default)
+
+Some doors cannot be Used by a player: the Use text is "This door cannot be activated from here." and a lever, a button or another switch opens them.
+
+**The table** (`Movement/Wayfinding/door-levers.json`, `DoorLevers`). Every placed Door (weenie type 19) whose ItemUseable is No and that is the parent of a `landblock_instance_link` to a placed Switch (weenie type 26): 966 doors and 1,418 links, every lever in its door's landblock. The file's `sources` hold the SELECTs. Each door has its guid, cell, origin and turn, its Setup, and its reset interval; each lever has the same and its use radius. Doors opened by a pressure plate, by another door or by a creature are left out.
+
+**ACE's rule** (@95ef426d). `WorldObject.ActivateLinks` (`WorldObject_Links.cs`) has the parent door make itself the lever's activation target (`Door.SetLinkProperties`). A Use of the lever runs `Switch.OnActivate`: the lever's own animation, then `WorldObject.OnActivate`, which activates the door, and `Door.ActOnUse` opens it (`Door.Open` sets Ethereal at once). A Use of the lever while the door stands open shuts it, because the activator is the player and not the switch. `Door.Reset` shuts the door again its reset interval after the last use: 300 s for Fort Tethana's gate, between 6 s and 5,400 s over the table, and 30 s for a door whose weenie has none.
+
+**The step** (`NavRunner.Levers.cs`). With the rule on, the door feed answers a door's levers (`INavDoorFeed.LeversOf`; `SessionDoorFeed` reads the table, and the lever's live place when the object table holds it). A route that crosses such a door while it is shut goes to the nearest lever first:
+
+1. The goal becomes the lever, as an object goal within its use radius, and the walk plans again (`door-lever`).
+2. At the lever she stands. Check: her body is within the use radius as the server measures it, cylinder to cylinder (`INavDoorFeed.LeverGap`, the session's `BodyDistance`). Beyond it no Use is sent, since ACE would walk her towards the lever instead.
+3. Act: the Use of the lever. Check: the door's Ethereal state.
+4. The one recovery: a door still shut `DoorOpenSeconds` (5 s) after the Use gets one more Use. It waits the whole 5 s because a second Use that lands after the first has opened the door would shut it.
+5. With the door open the goal is the run's own again, and the walk plans from the lever (`door-lever-open`) and goes through.
+
+The door itself is never Used. Each way the step can fail ends the run Blocked by name:
+
+| Name | When |
+| --- | --- |
+| `door-lever` | the feed knows no lever for the door: the rule is off, or the door is not in the table |
+| `door-lever-unreachable` | no way leads to the lever, the way to it crosses the shut door itself, or where the way ends she is beyond the lever's use radius |
+| `door-lever-no-open` | the door is still shut 5 s after the second Use |
+| `door-lever-shut-again` | the door shut again before she was through it |
+
+The verdict gains `lever_trips= lever_uses= lever_doors_opened=` when a trip was made.
+
+**A gate with no doorway.** `DoorCrossings.Map` joins a door to a building's doorway. Fort Tethana's gate stands in a gap of the fort's wall that is no building's doorway, so it had no crossing: the walk met it as an obstacle with `door_steps=0` (live 2026-12-01 19:50 UTC). With the rule on, an unusable outdoor door with no doorway within its extent gets a crossing of its own: its place as the sill and its heading as the way through.
+
+**Fort Tethana's gate cannot be opened from outside.** Its lever 0x72581044 stands on the gatehouse, 4 m over the gate's ground (origin z 224.005 against 220.005, `landblock_instance`), and the stair up to it starts inside the walls. On the tiles of the fort's landblock and the two rings round it, a flood from outside the gate reaches nothing inside once the gate's gap is shut (`LeverDoorWalkDatTests.With_the_gate_shut_no_way_on_the_tiles_leads_into_fort_tethana`). So a walk from the Town Network's drop 0x2681001D ends `door-lever-unreachable` at its first plan: the way to the lever crosses the gate. A walk that starts inside does not open it either: the tile marks the gatehouse stair blocked, so the way to the lever ends on the ground under it, 3.96 m from the lever body to body against its use radius of 2.5 m, and the walk ends `door-lever-unreachable` with no Use sent (`TODO(door-lever-stair)`; `LeverDoorWalkDatTests.From_inside_the_fort_the_walk_comes_under_the_lever_and_stops_by_name_beyond_its_use_radius`).
+
+**Offline.** `OfflineWalkRequest.LeverDoors` places the table's doors of the landblocks round the start and the goal shut in the rig's world (`OfflineLeverDoors`), and the walk works them by the same rule: a Use of a lever within its use radius opens its door, and the door shuts again after its reset interval. The levers have no body there.
+
+Tests: `NavRunnerTests.A_shut_door_that_cannot_be_used_is_opened_by_its_lever_or_the_walk_stops_by_name` (the rule, one row a case), `DoorLeversTests` (the table), `LeverDoorWalkDatTests` (a dungeon door both ways and the fort's gate, on the dats).
+
+## A portal off her level (`--hop-use-reach`, on by default)
+
+Every walk's reach of a portal is measured in the plane: the seek's object goal within 2 m (`DenTravelStation.PortalRangeMetres`), the hop's own distances (`MetresBetween`) and the rig's arrival. ACE measures in height too.
+
+**ACE's rule** (@95ef426d). A Use runs `Player.CreateMoveToChain` (`WorldObjects/Player_Move.cs`). It asks `Landblock.WithinUseRadius`, which is `WorldObject.IsWithinUseRadiusOf` (`WorldObjects/WorldObject_Use.cs`): `Position.CylinderDistance` (`Physics/Common/Position.cs`) against the target's UseRadius (PropertyFloat 54). The cylinder distance takes the length of the whole offset, height included, less the two radii. Out of reach, a portal is walked to by `Creature.MoveToPosition(target.Location)` at distance 0, the reach is asked again every 0.1 s, and the chain ends unsuccessful after 15 s (`defaultMoveToTimeout`). A portal also takes a body on touch (`PortalKeepOff`), which needs their spheres to meet.
+
+**The case** (live, 2026-12-01T21:27:49Z to 21:28:22Z). The Crystal Mine Extreme portal 0x775D7007 (weenie 22868; UseRadius -0.1) stands at z 308.9 (`landblock_instance`), over open land at z 229.0. Six portals stand there over one another from z 285.4 to 429.6, and a body comes to them from the top: Access to Crystal Mines (weenie 22866, at z 235.3) puts it at 0x75D70015 (59.981, 108.173, 430.18). Dora ran to the land under the portal and stood 1.9 m from it in the plane and 79.8 m under it. Each of two Uses got a MoveToPosition to a point overhead; she ran under it, the stall rule ended that walk after 4.5 s and 3.0 s (`m6-moveto-no-progress`), and the hop failed `no-teleport`. The stall rule's cancel is not the cause: without it ACE's own chain ends the same way at 15 s.
+
+**The rule** (`PortalUseReach`). A portal whose origin is more than a storey (3 m, `PortalKeepOff.StoreyMetres`) over or under her feet is off her level: at scale 1 its sphere reaches 2.78 m over its origin and a body stands 1.84 m tall, so nothing nearer the limit touches it either.
+
+- **At the generation** an outdoor entry with no open node within the range and within a storey of its height is refused (`TODO(auto-ground-entry-off-the-land)`, docs/session.md 217.2). This is the fix for a generated ground.
+- **In the hop** (`--hop-use-reach=off|report|on`, on by default: a bug fix whose cause is proved lands on, CLAUDE.md), after the seek and before the Use: `report` logs `hop-use-reach (report)` with both heights and sends the Use; `on` ends the hop `<key>:portal-off-her-level` in place of two Uses the server lets time out.
+
+No way in is made through a portal to a drop in the air and down from there.
+
+Tests: `PortalUseReachTests` (the rule and the option), `RungChangeTests.A_portal_off_her_level_after_the_seek_ends_the_hop_by_name_only_when_the_option_is_on`, `WayInLegDatTests.An_outdoor_entry_a_storey_or_more_over_its_open_land_is_refused_by_name` (on the dats). The offline rig has no server: it cannot show ACE's answer to a Use.
 
 ## Open TODOs
 
@@ -1025,5 +1077,6 @@ A door whose CreateObject says it cannot be used (Usable No) is never Used: the 
 | `TODO(m6-abode-pit-fall)` | a jump that falls into the Abode's or the Holding's pit ends the run `jump-fell` on the pit floor (z -18, 0x...010F or 0x...0110: 15 cells joined to nothing) and the fight walk then fails by name; that the autopilot recalls (Lifestone Recall) and comes back to the ground is not proven offline |
 | `TODO(m6-neydisa-network-front)` | from Neydisa's drop 0x95D60033 the outdoor plan finds no path to either front of the castle's Portal to Town Network (73.93, 74.99) in 0x95D6001C (not diagnosed: a wall or a building stamp); pinned by `TownNetworkWalkDatTests` |
 | `TODO(m6-runner-sweep-rooms-frame)` | the runner's room sweeps after a plan (`NavRunner.SweepRooms`, the sight table between a route's room vertices) take 65 to 85 ms on the Facility Hub's 119-waypoint walks from the drop, in the frame of the runner's first plan (measured offline, `HubFirstPlanDatTests`); the plan itself takes 16 ms |
-| `TODO(door-lever)` | a door opened only by a linked lever or switch (Usable No) stops the walk by name; the walk does not work the lever (Fort Tethana's gate 0x72581042, lever 0x72581044) |
+| `TODO(door-lever)` | a door opened only by a linked lever or switch (Usable No) stops the walk by name while the lever rule is off (`--lever-doors`, "Lever doors"), and always when the lever table does not hold it (a pressure plate's door) |
+| `TODO(door-lever-stair)` | Fort Tethana's lever 0x72581044 stands on the gatehouse, and the tile marks the stair up to it blocked: no walk reaches it, from inside either |
 | `TODO(m6-ramp-step-down)` | the physics' ground probe misses the Cave of Alabree's ramp. One step down of the 1.2 m window from the mouth's cell 0xA7B30103 leaves the sphere wholly past the 0.12 m slab 0xA7B30102, so the cell search (`CEnvCell::find_transit_cells`, 11.6096 0x0052D430) from 0x0103 never reaches the ramp's cell 0xA7B30101 and `CTransition::check_other_cells` finds no cell (proved by instrumenting it). A second cause: retail's no-Slide placement refuses a stand found in another cell than the one it started in (`CPhysicsObj::CheckPositionInternal`, 11.6096 0x00512960), lifted on the ramp under the holes. So the confirmer refuses the walk into the cave; the planner and the walker are not the cause. A work-in-progress fix passes the walk but breaks Archmage Cindrue's stair (0xA9B40117), so it is not committed (`cache/m6/5/w2-ramp-wip.patch`). Pinned by `TownNetworkWalkDatTests` (`alabree`), which goes green when it is fixed; `TODO(m6-alabree-entry-walk)` waits on the same pin. Placed item 9 (D62): a physics change in Lifestone.Data |

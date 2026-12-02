@@ -75,7 +75,7 @@ public sealed class AbodeKitTests(DatSetFixture fixture, ITestOutputHelper outpu
 
     [Theory]
     [MemberData(nameof(AbodeAndHabitat))]
-    public void Level_VIs_formulas_are_the_Quarters_rows_and_their_tapers_are_stock_lines(string key)
+    public void Level_VIs_formulas_are_the_Quarters_rows_and_no_account_formula_taper_is_a_stock_line(string key)
     {
         var ground = GroundCatalog.Get(key);
         var quarters = GroundCatalog.Get("tusker-quarters");
@@ -86,8 +86,9 @@ public sealed class AbodeKitTests(DatSetFixture fixture, ITestOutputHelper outpu
             Assert.True(ground.Supplies.StockOf(c.Wcid) is not null || ground.TownStockOf(c.Wcid) is not null, $"{key}: {c.Name} {c.Wcid} is bought");
         }
 
-        Assert.Equal(new StockLine(1653, "Yellow Taper", 2, 2, 2), ground.Supplies.StockOf(1653));
-        Assert.Equal(new StockLine(1651, "Violet Taper", 2, 2, 2), ground.Supplies.StockOf(1651));
+        Assert.Null(ground.Supplies.StockOf(1653)); // the Yellow and Violet Tapers' keep-2 lines went with M6 D148 (the owner, 2026-12-01): with the focus ACE casts the foci formula (SpellFormula.cs:385)
+        Assert.Null(ground.Supplies.StockOf(1651));
+        Assert.Equal([690u, 20631u], ground.Components.Where(c => c.SpellLevel == 6).Select(c => c.Wcid).Order()); // the Pyreal Scarab and the Prismatic Taper
         Assert.DoesNotContain(ground.SpellPlan, r => r.SpellLevel == 6); // the plan is the base skill's projection; VI is cast by the ladder's live cap
     }
 

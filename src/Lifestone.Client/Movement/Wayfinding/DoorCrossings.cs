@@ -25,7 +25,7 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// <param name="Locked">The server's word that the door is locked (ACE <c>PropertyBool.Locked</c> through a property update), or null while it has not said.</param>
 /// <param name="Unusable">The CreateObject's Usable is No (1; ACE writes <c>ItemUseable</c> into the weenie header, <c>WorldObject_Networking.cs:103,733</c> @95ef426d): a door the player cannot
 /// Use, opened only by a linked lever or switch (M6 4 w6a: Fort Tethana's gate door 0x72581042, wcid 2179 'doorprisonactivated', whose Use text is "This door cannot be activated from here.",
-/// opened by its lever 0x72581044 and shut again after its ResetInterval 300 s). The walk does not Use one (<c>TODO(door-lever)</c>).</param>
+/// opened by its lever 0x72581044 and shut again after its ResetInterval 300 s). The walk never Uses one; with the lever rule it works the lever (docs/wayfinding.md, "Lever doors").</param>
 /// <param name="LockedFrom">Where <paramref name="Locked"/> was read from (<c>appraised</c>, <c>refused-use</c> or <c>property-update</c>), or null while unknown (M6 8 C).</param>
 /// <param name="Name">The door's name for the logs, or null.</param>
 /// <param name="UseRadius">
@@ -35,8 +35,14 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// </param>
 public readonly record struct NavDoor(uint Guid, CellFrame At, float Radius, bool Open, bool? Locked, bool Unusable = false, string? LockedFrom = null, string? Name = null, float? UseRadius = null);
 
+/// <summary>A lever that opens a door the player cannot Use (<see cref="INavDoorFeed.LeversOf"/>).</summary>
+/// <param name="Guid">The lever's id.</param>
+/// <param name="At">Where it stands.</param>
+/// <param name="UseRadius">How near the server must hold her before a Use of it acts, in metres (ACE <c>IsWithinUseRadiusOf</c>, <c>WorldObject_Use.cs:47-55</c> @95ef426d).</param>
+public readonly record struct NavLever(uint Guid, CellFrame At, float UseRadius);
+
 /// <summary>
-/// A door matched to the doorway it stands in (<see cref="DoorCrossings.Map(IReadOnlyList{NavDoor}, INavPathSource)"/>): the tile's doorway lane (an outside door) or the room graph's portal crossing,
+/// A door matched to the doorway it stands in (<see cref="DoorCrossings.Map(IReadOnlyList{NavDoor}, INavPathSource, bool)"/>): the tile's doorway lane (an outside door) or the room graph's portal crossing,
 /// by the nearest sill to the door within the door's own extent.
 /// </summary>
 /// <param name="Door">The door.</param>
@@ -102,6 +108,25 @@ public interface INavDoorFeed
     void ReadLock(uint guid)
     {
     }
+
+    /// <summary>
+    /// The levers that open the door <paramref name="door"/>, which the player cannot Use (<see cref="NavDoor.Unusable"/>); empty when the feed knows none or the lever rule is off (the default), and the
+    /// runner then stops before the door by name.
+    /// </summary>
+    /// <param name="door">The door's id.</param>
+    IReadOnlyList<NavLever> LeversOf(uint door) => [];
+
+    /// <summary>
+    /// The gap between her body and the lever <paramref name="lever"/> as the server measures a Use (cylinder to cylinder, ACE <c>WorldObject.GetCylinderDistance</c>), in metres, or null when the feed
+    /// cannot measure it.
+    /// </summary>
+    /// <param name="lever">The lever's id.</param>
+    float? LeverGap(uint lever) => null;
+
+    /// <summary>Uses the lever <paramref name="lever"/>.</summary>
+    /// <param name="lever">The lever's id.</param>
+    /// <returns>The action's handle, or null for a feed that sends none.</returns>
+    ActionHandle? UseLever(uint lever) => null;
 
     /// <summary>The doorway each of <paramref name="doors"/> stands in on <paramref name="paths"/>' landblocks; overridden by a test that has no tile and no rooms.</summary>
     /// <param name="doors">The doors.</param>
@@ -210,17 +235,23 @@ public static class DoorCrossings
     /// <summary>The doorway of each door on the path source's landblocks (see the class remarks); doors with none are left out.</summary>
     /// <param name="doors">The doors.</param>
     /// <param name="paths">The run's path source.</param>
-    public static IReadOnlyList<DoorCrossing> Map(IReadOnlyList<NavDoor> doors, INavPathSource paths)
+    /// <param name="gates">True to give an unusable outdoor door with no doorway near it a crossing of its own (<see cref="Map(IReadOnlyList{NavDoor}, RoomGraph?, NavMap?, bool)"/>).</param>
+    public static IReadOnlyList<DoorCrossing> Map(IReadOnlyList<NavDoor> doors, INavPathSource paths, bool gates = false)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        return Map(doors, (paths as INavRoomSource)?.Rooms, paths.Map);
+        return Map(doors, (paths as INavRoomSource)?.Rooms, paths.Map, gates);
     }
 
     /// <summary>The doorway of each door, from a room graph and an attached nav map (either may be null).</summary>
     /// <param name="doors">The doors.</param>
     /// <param name="rooms">The landblock's room graph, or null.</param>
     /// <param name="map">The nav map holding the landblock's tile, or null.</param>
-    public static IReadOnlyList<DoorCrossing> Map(IReadOnlyList<NavDoor> doors, RoomGraph? rooms, NavMap? map)
+    /// <param name="gates">
+    /// True to give a door that stands outdoors, cannot be Used and has no doorway within its extent a crossing of its own: its place as the sill and its heading (the frame's +Y, as <see cref="Behind"/>
+    /// reads a door's front) as the way through. Fort Tethana's gate 0x72581042 stands in a gap of the fort's wall that is no building's doorway, so no lane and no room portal is near it, and a walk
+    /// through the gap met it with no door step (live 2026-12-01 19:50:16 UTC, lifestone.log: "the body touched an object ... object=0x72581042", door_steps=0).
+    /// </param>
+    public static IReadOnlyList<DoorCrossing> Map(IReadOnlyList<NavDoor> doors, RoomGraph? rooms, NavMap? map, bool gates = false)
     {
         ArgumentNullException.ThrowIfNull(doors);
         var found = new List<DoorCrossing>();
@@ -260,6 +291,15 @@ public static class DoorCrossings
             {
                 found.Add(new DoorCrossing(door, landblock, pick.CellId, pick.Sill, pick.Outward, pick.Lane, bestDistance));
             }
+            else if (gates && door.Unusable && LandDefs.IsOutdoorCell(door.At.CellId))
+            {
+                var heading = Vector3.Transform(Vector3.UnitY, door.At.Frame.Orientation);
+                var flat = new Vector2(heading.X, heading.Y);
+                if (flat.LengthSquared() > 1e-6f)
+                {
+                    found.Add(new DoorCrossing(door, landblock, door.At.CellId, door.At.Origin, Vector2.Normalize(flat), null, 0f));
+                }
+            }
         }
 
         return found;
@@ -269,7 +309,7 @@ public static class DoorCrossings
     /// The doors a path crosses, in route order: for each crossing, the first place a segment of the path passes through the doorway's plane within the door's extent.
     /// </summary>
     /// <param name="path">The planned path.</param>
-    /// <param name="crossings">The doors' doorways (<see cref="Map(IReadOnlyList{NavDoor}, INavPathSource)"/>).</param>
+    /// <param name="crossings">The doors' doorways (<see cref="Map(IReadOnlyList{NavDoor}, INavPathSource, bool)"/>).</param>
     /// <param name="standOffMetres">
     /// How far before the doorway the body stops, in a straight line from where the route crosses the doorway (M5 7 P7l): the last point of the route before the crossing that is this far from it. On a route straight
     /// into the doorway that is the stand-off along the route, as before. Live trip check 3 (2026-10-30 06:13 UTC) showed why it is not measured along the route: the room route out of Archmage Cindrue's entry hall
@@ -489,6 +529,40 @@ public sealed class SessionDoorFeed(IGameSessionView session, ILogSink? log = nu
 
     /// <inheritdoc/>
     public void ReadLock(uint guid) => _ = session.Actions.Identify(guid, ActionSource.Automation);
+
+    /// <summary>Whether the session's walks work levers (<see cref="WalkAwareness.LeverDoors"/>, <c>--lever-doors</c>; off by default).</summary>
+    private bool LeverRule => session.State.Objects.WalkAwareness.LeverDoors;
+
+    /// <inheritdoc/>
+    /// <remarks>With the lever rule, an unusable outdoor door with no doorway near it has a crossing of its own (<see cref="DoorCrossings.Map(IReadOnlyList{NavDoor}, INavPathSource, bool)"/>).</remarks>
+    public IReadOnlyList<DoorCrossing> Crossings(IReadOnlyList<NavDoor> doors, INavPathSource paths) => DoorCrossings.Map(doors, paths, gates: LeverRule);
+
+    /// <inheritdoc/>
+    /// <remarks>The table's levers (<see cref="DoorLevers.Default"/>), each at the place and with the use radius its CreateObject sent when the object table holds it, else the table's.</remarks>
+    public IReadOnlyList<NavLever> LeversOf(uint door)
+    {
+        if (!LeverRule || DoorLevers.Default.Of(door) is not { } row)
+        {
+            return [];
+        }
+
+        var levers = new NavLever[row.Levers.Count];
+        for (var i = 0; i < levers.Length; i++)
+        {
+            var lever = row.Levers[i];
+            levers[i] = session.State.Objects.TryGet(lever.Guid, out var o) && o.Position is { } at
+                ? new NavLever(lever.Guid, at, o.Weenie.UseRadius ?? lever.UseRadius)
+                : new NavLever(lever.Guid, lever.At, lever.UseRadius);
+        }
+
+        return levers;
+    }
+
+    /// <inheritdoc/>
+    public float? LeverGap(uint lever) => session.BodyDistance(lever);
+
+    /// <inheritdoc/>
+    public ActionHandle? UseLever(uint lever) => session.Actions.Use(lever, ActionSource.Automation);
 
     /// <inheritdoc/>
     public ActionHandle? Use(uint guid)

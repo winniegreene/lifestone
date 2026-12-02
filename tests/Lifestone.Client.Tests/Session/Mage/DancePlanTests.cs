@@ -190,13 +190,16 @@ public sealed class DancePlanTests(ITestOutputHelper output)
     [Theory]
     [InlineData(Outskirts, 1)]
     [InlineData(Burrow, 4)]
-    public void The_low_grounds_stock_the_press_with_no_trip_and_no_stop(string key, int keep)
+    public void The_low_grounds_stock_none_of_the_press_account_formula_components(string key, int keepBefore)
     {
+        // Saffron and Quicksilver, which only the press burns on the account formula, were kept at keepBefore with no trip and no stop line until M6 D148 (the owner, 2026-12-01) removed every
+        // account formula line: with the Foci of Verdancy the press casts the foci formula (SpellFormula.cs:385), and without it the line goes uncast until the focus is bought.
         var supplies = GroundCatalog.Get(key).Supplies;
-        foreach (var wcid in new uint[] { 778, 759 }) // Saffron, Quicksilver: only the press uses them
+        Assert.True(keepBefore > 0);
+        foreach (var wcid in new uint[] { 778, 759 })
         {
-            var line = supplies.StockOf(wcid)!;
-            Assert.Equal((keep, 0, 0), (line.Keep, line.TripUnder, line.StopUnder));
+            Assert.True(FociComponents.IsAccountOnly(wcid));
+            Assert.Null(supplies.StockOf(wcid));
         }
     }
 }

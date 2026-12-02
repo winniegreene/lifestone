@@ -215,7 +215,7 @@ public sealed partial class AutopilotScenario
         var wand = new FinishWand(false, null, false);
         if (loop && asked.HasFlag(FinishGoals.Wand))
         {
-            var runs = _options.LadderQuests && _options.Quests.Allows(FinishRule.WandKey);
+            var runs = _options.LadderQuests && Picks(level).Allows(FinishRule.WandKey);
             var call = runs ? WandCall() : null;
             wand = new(runs, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(call.Quest).Cell >> 16, _context.Routes) is not null, call is { Runs: true } ? ErrandRoll(FinishRule.WandKey)?.Wait : null, call is { Runs: true } ? AsideWaitsForVitae(session, FinishRule.WandKey) : null, call is { Runs: true } ? ErrandWield(FinishRule.WandKey) : null);
         }
@@ -237,7 +237,7 @@ public sealed partial class AutopilotScenario
                 if (unread is null)
                 {
                     // A no-route refusal comes after the held and due checks (AutopilotQuestRule.Decide): with the turn-in place in a travel place it is only where she stands now, so the trophy is still owed.
-                    foreach (var call in AutopilotQuestRule.Calls(trophies!).Where(c => _options.Quests.Allows(c.Quest.Key) && (c.Runs || (c.Refusal == "no-route" && TrophyPlaceKnown(c)))))
+                    foreach (var call in AutopilotQuestRule.Calls(trophies!).Where(c => Picks(level).Allows(c.Quest.Key) && (c.Runs || (c.Refusal == "no-route" && TrophyPlaceKnown(c)))))
                     {
                         owed.Add(new(call.Quest.Key, false, _aside.Standing(call.Quest.Key, _clock)?.Text(_clock), null));
                     }
@@ -342,7 +342,7 @@ public sealed partial class AutopilotScenario
             }
         }
 
-        if (asked.HasFlag(FinishGoals.Wand) && _options.LadderQuests && _options.Quests.Allows(FinishRule.WandKey) && !held.Contains(FinishRule.WandKey) && FinishOpen(session, FinishGoals.Wand)
+        if (asked.HasFlag(FinishGoals.Wand) && _options.LadderQuests && Picks(level).Allows(FinishRule.WandKey) && !held.Contains(FinishRule.WandKey) && FinishOpen(session, FinishGoals.Wand)
             && WandCall() is { Runs: true } call && ErrandRoll(FinishRule.WandKey) is null && ErrandWield(FinishRule.WandKey) is null && AsideWaitsForVitae(session, FinishRule.WandKey) is null)
         {
             return new(FinishGoals.Wand, FinishRule.WandKey, $"the ladder errand {FinishRule.WandKey} is due ({call.Quest.Ladder}) and its start waits for nothing");

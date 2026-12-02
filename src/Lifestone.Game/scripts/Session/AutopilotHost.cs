@@ -16,6 +16,7 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Hosting;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Dat;
@@ -123,6 +124,26 @@ public sealed partial class AutopilotHost : Node
         var arguments = OS.GetCmdlineUserArgs();
         var parsed = CommandLineArgument.ParseAll(arguments);
         var options = AutopilotOptions.FromArguments(parsed) with { Buff = BuffOptions.FromArguments(parsed) }; // 4-R4: the upkeep reads the re-buff driver's own margin (--buff-rebuff-margin)
+
+        // The character's settings file (docs/session.md section 220), read before anything reads the run's switches: its [Settings] switches join the arguments where no option was given, and its graphics are set.
+        var layouts = ui?.Manager?.Services.ScreenLayouts;
+        var settingsName = AutopilotSettingsFile.NameFor(AutopilotHostLogic.RequiredCharacter(options), parsed);
+        var settingsRead = Lifestone.Game.Preferences.AutopilotSettingsHost.Start(layouts, settingsName, ui?.Manager?.Services.Preferences);
+        if (settingsRead is not null)
+        {
+            var file = AutopilotSettingsFile.FileName(settingsName);
+            var (withFile, notes) = AutopilotDisplay.Switches(arguments, settingsRead.Settings, file, options is { Job: AutopilotJob.LevelUp, Task.Kind: AutopilotTaskKind.Job });
+            foreach (var note in notes)
+            {
+                Log.Warn(LogCategory, "autopilot settings: " + note, ("file", file));
+            }
+
+            Log.Info(LogCategory, "autopilot settings: the run's switches", ("file", file), ("added", string.Join(" ", withFile.Skip(arguments.Length))));
+            arguments = withFile;
+            parsed = CommandLineArgument.ParseAll(arguments);
+            options = AutopilotOptions.FromArguments(parsed) with { Buff = BuffOptions.FromArguments(parsed) };
+        }
+
         var plan = AutopilotHostLogic.PlanFor(options); // M6 0 a6: the level up job plays Winnie on the climber plan (her own checkpoint file); the den job plays BSD Mage on the mage plan, as before
         var levelUp = options.Job == AutopilotJob.LevelUp;
         var hostOptions = AutopilotHostOptions.FromArguments(parsed);
@@ -132,6 +153,8 @@ public sealed partial class AutopilotHost : Node
             Log.Error(LogCategory, "autopilot: " + error);
         }
 
+        // The character's settings file (docs/session.md section 220), read here and again at her safe point after the steer desk changes it. Its store is the one that holds UserPreferences.ini; with no retail UI there is none.
+        options = options.WithSettings(Lifestone.Game.Preferences.AutopilotSettingsHost.Rules(layouts, AutopilotHostLogic.RequiredCharacter(options), options, settingsName, settingsRead));
         var store = new UserDataCheckpointStore(ProjectSettings.GlobalizePath("user://autopilot/" + AutopilotHostOptions.CheckpointFileName(plan.Character)));
         Lifestone.Client.Session.Mage.LootTableStore.Use(new LootTableFolder(System.IO.Path.Combine(Lifestone.Game.Diagnostics.ScreenshotWriter.RepositoryRoot, Lifestone.Client.Session.Mage.LootTableStore.Directory))); // the fight's loot rule reads the ground tables (docs/loot-table.md)
         // M7 slice S4 (docs/instructions.md section 5): the character's order book beside her checkpoint, its path made absolute here on the game thread (the book's own thread never asks Godot).

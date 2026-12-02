@@ -77,6 +77,18 @@ public sealed class WalkAwareness
     /// </summary>
     public bool GhostPilotDoors { get; set; } = true;
 
+    /// <summary>
+    /// Whether a walk works the lever of a shut door the player cannot Use (<c>--lever-doors</c>; the session's bootstrap sets it; docs/wayfinding.md, "Lever doors"). Off by default: such a door
+    /// stops the walk by name.
+    /// </summary>
+    public bool LeverDoors { get; set; } = true;
+
+    /// <summary>
+    /// What a hop does with a portal that stands off her level after its seek (<c>--hop-use-reach</c>; the session's bootstrap sets it; docs/wayfinding.md, "A portal off her level"). Off by default:
+    /// the Use is sent whatever the height.
+    /// </summary>
+    public HopUseReachMode HopUseReach { get; set; } = HopUseReachMode.On;
+
     /// <summary>The travel legs' use of the wake discs (<c>--travel-aggro</c>; the session's bootstrap sets it). <see cref="TravelAggroMode.Pull"/> by default.</summary>
     public TravelAggroMode TravelAggro { get; set; } = TravelAggroMode.Pull;
 

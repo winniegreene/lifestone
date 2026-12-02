@@ -14,8 +14,8 @@
     "home": "Holtburg's lifestone in cell 0xA9B40019 and the known point (84, 7.7) off it, z 94, the outskirts' and the tusker profiles' (TravelStations.HoltburgLifestone): the climber's town, whose vendors the rung uses. The draft's town half reads that lifestone (guid 0x7A9B404F) 458 m from the entry portal and a nearer one, guid 0x7A9B0005 in 0xA9B00007, 352 m from it (GroundDraftTownTests): this profile's home is by hand, as the den's is",
     "vendors": "the outskirts profile's six Holtburg rows verbatim, with their 'sells' lists but for nine of Archmage Cindrue's ten trade notes (the purse lists the 10,000 note alone, and a dungeon's wares are checked against the draft's prices, where a trade note is priced at ACE's 1.15 only when the purse lists it: GroundDraftTownTests, as the Cave of Alabree's source says) (holtburg-outskirts.json sources.vendors gives each row's SELECT, its stop and the price rule, the pinned world SQL v0.9.296, price = max(1, ceil(1.35 x Value - 0.1)), Vendor.cs 577-585 @95ef426d): Archmage Cindrue 2304, Thelnoth Cort the Healer 715, Ecutha the Tailor 719, Monyra the Jeweler 716, Shopkeeper Renald the Elder 718 and Fispur Ansel the Grocer 714. The rung is the same town's, at the same character levels, so no price is derived again here M6 sprint (2026-11-18; the live log of that day, 20:25:31 UTC: the learn step named Comfrey 767, Powdered Malachite 788, Dragonsblood 769, Hazel Talisman 746 and Powdered Turquoise 792 short, 'no vendor of Holtburg sells it', and at 20:29:54 the server refused Lifestone Recall for its components): Archmage Cindrue sells all five: SELECT id, weenie_Class_Id FROM weenie_properties_create_list WHERE object_Id = 2304 AND destination_Type = 4 AND weenie_Class_Id IN (746, 767, 769, 788, 792), read-only on the world copy, 2026-11-18: rows 21033 Hazel Talisman (Value 5), 20980 Comfrey (Value 10), 20982 Dragonsblood (Value 10), 21003 Powdered Malachite (Value 5) and 21007 Powdered Turquoise (Value 5), PropertyInt 19; price = max(1, ceil(1.35 x Value - 0.1)): 14 and 7. They are wares only, no stock line: the learn step's shopping list buys a component by the vendor's row, and the loader takes a spell component as a ware without a supply line (GroundCatalog.CheckSupplies); whether a trip keeps them in the pack for the recall is TODO(m6-recall-components-stock). The Gold Scarab 687 the same log names is no row of her list.",
     "spell_plan": "the outskirts profile's plan (holtburg-outskirts.json sources.spell_plan: character levels 1-15 cast Flame Bolt II as the cap and 16 on Flame Bolt III, by D41's fizzle rule on the live skill), with its last row ended at 20, the entry portal's MaxLevel (weenie_properties_int type 87 of weenie 4935), as the Cave of Alabree's is; the element is the road's one, which these five creatures take at 1.42 (sources.targets)",
-    "components": "the outskirts profile's rows verbatim (holtburg-outskirts.json sources.components): the full formula of the account 'test' for Flame Bolt I, II and III and the foci formula's scarabs and Prismatic Tapers, read from the dats (HuntingGroundDatTests pins both formulas for every climber's dungeon). The foci formula's Prismatic Taper rows (1, 2 and 3 a cast of Flame Bolt I, II and III) are listed too, as the dungeon rule asks: the outdoor profile names them in its sources only",
-    "supplies": "the outskirts profile's stock lines, kit (none), burden line (150) and purse (coin 30,000, min_note 10,000, trip_spend_percent 60) verbatim (holtburg-outskirts.json sources.supplies has every figure and its reason): the same town, vendors, character levels and casts. TODO(m6-redoubt-supplies): the keeps are the outdoor rung's, sized by its burn and its trips; the Redoubt's own burn and trip count are not measured yet (the first live run's [ladder] lines answer it)",
+    "components": "the outskirts profile's rows verbatim (holtburg-outskirts.json sources.components): the full formula of the account 'test' for Flame Bolt I, II and III and the foci formula's scarabs and Prismatic Tapers, read from the dats (HuntingGroundDatTests pins both formulas for every climber's dungeon). The foci formula's Prismatic Taper rows (1, 2 and 3 a cast of Flame Bolt I, II and III) are listed too, as the dungeon rule asks: the outdoor profile names them in its sources only The owner, 2026-12-01 (M6 D148): the account formula's rows (the coloured tapers, herbs, powders, potions and talismans) are removed with their stock lines: with the school's focus ACE casts the foci formula (ACE.Server/Entity/SpellFormula.cs:385, GetCurrentFormula), so the rows are the foci formula's alone.",
+    "supplies": "the outskirts profile's stock lines, kit (none), burden line (150) and purse (coin 30,000, min_note 10,000, trip_spend_percent 60) verbatim (holtburg-outskirts.json sources.supplies has every figure and its reason): the same town, vendors, character levels and casts. TODO(m6-redoubt-supplies): the keeps are the outdoor rung's, sized by its burn and its trips; the Redoubt's own burn and trip count are not measured yet (the first live run's [ladder] lines answer it) The owner, 2026-12-01 (M6 D148): the account formula's stock lines (the coloured tapers, herbs, powders, potions and talismans) are removed: with a school's focus she never needs them, since ACE casts the foci formula then (ACE.Server/Entity/SpellFormula.cs:385, GetCurrentFormula), and a school whose focus she does not hold goes uncast until she buys it (docs/autopilot-rules.md, Components: Prismatic Tapers and scarabs only); her settings file drops any she holds (docs/session.md section 220). The scarabs, the Prismatic Taper and the drinks stay as sized above.",
     "hold_spots": "none: the loop walks the tour and holds no spot",
     "respawn": "the pinned world SQL v0.9.296 (GroundDraft.World; checked against the profile by DenRoomGraphTests): the one creature generator, guid 0x7016301C (wcid 5485, Linkable Newbie Monster Generator, in 0x01630178), holds the 18 drudges (landblock_instance_link rows 9315-9332, each child is_Link_Child 1); its profile row 4105 has delay 90 s (weenie_properties_generator) and its RegenerationInterval is 60 s (PropertyFloat 41). The simulator's rank row for 0x0163 (pwsh -File tools/fight-sim.ps1 rank --her Qwinnie --max-level 40, 2026-11-18) prints respawn 120 s: the same two rows as delay + tick / 2 (tools/fight-sim/Rank.cs:170), so the two agree; that row also reads 18 slots, 18,720 experience a clear, 47 s of casting a clear and a pack of 1.6. The generators 0x7016300D (Hope Chest 5036), 0x7016301D (Chest 1915), 0x70163022 (Chest 1921) and 0x70163029 (Linkable Item Generator 15759) make no creature and are no slots (the draft's notes). 17 of the 18 slots stand in storey cells; the Drudge Skulker 0x7016301B's row names 0x01630178 at (120.292, -19.866, 0.003), a cell that holds the hall gallery's floor (the galleries section): a body there stands in 0x0163019A, which the tour crosses between 0x016301A3 and 0x016301A0. Its slot is not counted as hunted (RespawnSchedule counts a target slot in a walkable cell): TODO(m6-redoubt-gallery-slot). The landblock holds 13 doors (weenies 568, 278, 5359 and 5031, WeenieType 19; SELECT type, value FROM weenie_properties_bool WHERE object_Id IN (568, 278, 5359, 5031): Open 0, no Locked row, 2026-11-18): the walker opens a door by Use; a fight across a shut door has not been run live. The measured live rate: not measured yet; the lead's first live run on this ground answers it. The ground is the ladder's rung outskirts' own (levels 5 to 9; the owner's decision of 2026-11-18; ladder/war-mage.json), with holtburg-outskirts as the rung's outdoor fallback for a climber the portal does not admit",
     "tour": "the draft's first tour (GroundDraft.FirstTour): the cells of the 17 target slots that stand in walkable cells (15 cells), storey by storey, nearest first from the arrival. The whole tour walks on the dats over the ground's room graph, every leg arriving on its first plan (HoltburgRedoubtDatTests)",
@@ -793,30 +793,6 @@
       "per_cast": 1
     },
     {
-      "wcid": 772,
-      "name": "Hawthorn",
-      "spell_level": 1,
-      "per_cast": 1
-    },
-    {
-      "wcid": 790,
-      "name": "Powdered Onyx",
-      "spell_level": 1,
-      "per_cast": 1
-    },
-    {
-      "wcid": 762,
-      "name": "Turpeth",
-      "spell_level": 1,
-      "per_cast": 1
-    },
-    {
-      "wcid": 741,
-      "name": "Birch Talisman",
-      "spell_level": 1,
-      "per_cast": 1
-    },
-    {
       "wcid": 20631,
       "name": "Prismatic Taper",
       "spell_level": 1,
@@ -829,36 +805,6 @@
       "per_cast": 1
     },
     {
-      "wcid": 1646,
-      "name": "Grey Taper",
-      "spell_level": 2,
-      "per_cast": 1
-    },
-    {
-      "wcid": 772,
-      "name": "Hawthorn",
-      "spell_level": 2,
-      "per_cast": 1
-    },
-    {
-      "wcid": 790,
-      "name": "Powdered Onyx",
-      "spell_level": 2,
-      "per_cast": 1
-    },
-    {
-      "wcid": 762,
-      "name": "Turpeth",
-      "spell_level": 2,
-      "per_cast": 1
-    },
-    {
-      "wcid": 741,
-      "name": "Birch Talisman",
-      "spell_level": 2,
-      "per_cast": 1
-    },
-    {
       "wcid": 20631,
       "name": "Prismatic Taper",
       "spell_level": 2,
@@ -867,42 +813,6 @@
     {
       "wcid": 686,
       "name": "Copper Scarab",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 1650,
-      "name": "Red Taper",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 772,
-      "name": "Hawthorn",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 1647,
-      "name": "Indigo Taper",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 790,
-      "name": "Powdered Onyx",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 762,
-      "name": "Turpeth",
-      "spell_level": 3,
-      "per_cast": 1
-    },
-    {
-      "wcid": 741,
-      "name": "Birch Talisman",
       "spell_level": 3,
       "per_cast": 1
     },
@@ -930,90 +840,6 @@
         "stop_under": 2
       },
       {
-        "wcid": 1646,
-        "name": "Grey Taper",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 772,
-        "name": "Hawthorn",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 790,
-        "name": "Powdered Onyx",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 762,
-        "name": "Turpeth",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 741,
-        "name": "Birch Talisman",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 780,
-        "name": "Wormwood",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 756,
-        "name": "Cobalt",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 743,
-        "name": "Cedar Talisman",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 774,
-        "name": "Hyssop",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 783,
-        "name": "Powdered Amber",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 757,
-        "name": "Colcothar",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
-        "wcid": 751,
-        "name": "Willow Talisman",
-        "keep": 4,
-        "trip_under": 2,
-        "stop_under": 2
-      },
-      {
         "wcid": 20631,
         "name": "Prismatic Taper",
         "keep": 50,
@@ -1028,48 +854,6 @@
         "stop_under": 0
       },
       {
-        "wcid": 1651,
-        "name": "Violet Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1644,
-        "name": "Brown Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 776,
-        "name": "Mugwort",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 758,
-        "name": "Gypsum",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 778,
-        "name": "Saffron",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 759,
-        "name": "Quicksilver",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
         "wcid": 686,
         "name": "Copper Scarab",
         "keep": 3,
@@ -1081,167 +865,6 @@
         "name": "Silver Scarab",
         "keep": 3,
         "trip_under": 1,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1650,
-        "name": "Red Taper",
-        "keep": 2,
-        "trip_under": 1,
-        "stop_under": 1
-      },
-      {
-        "wcid": 1643,
-        "name": "Blue Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1654,
-        "name": "Turquoise Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1652,
-        "name": "White Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1647,
-        "name": "Indigo Taper",
-        "keep": 2,
-        "trip_under": 1,
-        "stop_under": 1
-      },
-      {
-        "wcid": 1653,
-        "name": "Yellow Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1645,
-        "name": "Green Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1648,
-        "name": "Orange Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 1649,
-        "name": "Pink Taper",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 789,
-        "name": "Powdered Moonstone",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 782,
-        "name": "Powdered Agate",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 626,
-        "name": "Powdered Hematite",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 755,
-        "name": "Cinnabar",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 763,
-        "name": "Verdigris",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 764,
-        "name": "Vitriol",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 760,
-        "name": "Realgar",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 754,
-        "name": "Cadmia",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 750,
-        "name": "Rowan Talisman",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 740,
-        "name": "Ashwood Talisman",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 627,
-        "name": "Alder Talisman",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 768,
-        "name": "Damiana",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 775,
-        "name": "Mandrake",
-        "keep": 1,
-        "trip_under": 0,
-        "stop_under": 0
-      },
-      {
-        "wcid": 747,
-        "name": "Hemlock Talisman",
-        "keep": 1,
-        "trip_under": 0,
         "stop_under": 0
       }
     ],

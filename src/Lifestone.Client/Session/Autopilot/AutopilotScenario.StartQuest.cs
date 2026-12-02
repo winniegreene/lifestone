@@ -106,10 +106,15 @@ public sealed partial class AutopilotScenario
             return "not-due: " + _context.QuestTimersInUse.Line(quest, now);
         }
 
-        if (!order && !_options.Quests.Allows(key) && !string.Equals(key, StartQuestKey, StringComparison.Ordinal))
+        if (_options.GroundRules?.QuestRefusal(key, QuestTaker.Order, level) is { } off)
+        {
+            return off; // the settings file's off refuses an order and the start quest too: nothing runs it
+        }
+
+        if (!order && Picks(level).Refusal(key) is { } notPicked && !string.Equals(key, StartQuestKey, StringComparison.Ordinal))
         {
             // the run's own start quest is asked by name, as an order is: the selection governs what she does unprompted (docs/instructions.md decision 4), so a sprint can start an on-demand quest
-            return $"not-selected: --autopilot-ladder-quests={_options.Quests.Text} leaves it out";
+            return "not-selected: " + (Picks(level).ByFile ? notPicked : $"{AutopilotOptions.LadderQuestsOption}={_options.Quests.Text} leaves it out");
         }
 
         if (AsideNow(key))

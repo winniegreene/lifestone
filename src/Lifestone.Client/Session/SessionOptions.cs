@@ -104,6 +104,18 @@ public sealed record SessionOptions
     public bool PilotDoors { get; init; } = true;
 
     /// <summary>
+    /// <c>--lever-doors[=on|off]</c> (default on; docs/wayfinding.md, "Lever doors"): a walk whose route crosses a shut door the player cannot Use goes to the door's lever, Uses it and walks
+    /// through. Off: such a door stops the walk by name.
+    /// </summary>
+    public bool LeverDoors { get; init; } = true;
+
+    /// <summary>
+    /// <c>--hop-use-reach=off|report|on</c> (default on; docs/wayfinding.md, "A portal off her level"): what a hop does when, after its seek, the portal stands more than a storey over or under her
+    /// (<see cref="Movement.Wayfinding.PortalUseReach"/>). report: the line is logged and the Use is sent. on: the hop ends by name before the Use.
+    /// </summary>
+    public Movement.Wayfinding.HopUseReachMode HopUseReach { get; init; } = Movement.Wayfinding.HopUseReachMode.On;
+
+    /// <summary>
     /// <c>--travel-aggro=pull|report|off</c> (default pull; docs/session.md section 200): what a travel leg does with each creature's wake disc on its route (<see cref="Movement.Wayfinding.WalkAwareness.TravelAggro"/>,
     /// <c>TravelLegWakeReach.cs</c>). Read here because the setting is the session's, as <see cref="WalkAwareness"/> is.
     /// </summary>
@@ -181,6 +193,12 @@ public sealed record SessionOptions
                     break;
                 case "--pilot-doors":
                     o = o with { PilotDoors = OptionValues.Switch(argument, errors, o.PilotDoors) };
+                    break;
+                case "--lever-doors":
+                    o = o with { LeverDoors = OptionValues.Switch(argument, errors, o.LeverDoors) };
+                    break;
+                case "--hop-use-reach":
+                    o = o with { HopUseReach = OptionValues.Choice(argument, errors, o.HopUseReach, ("off", Movement.Wayfinding.HopUseReachMode.Off), ("report", Movement.Wayfinding.HopUseReachMode.Report), ("on", Movement.Wayfinding.HopUseReachMode.On)) };
                     break;
                 case "--walk-awareness":
                     o = o with { WalkAwareness = OptionValues.Choice(argument, errors, o.WalkAwareness, ("pinned", Movement.Wayfinding.WalkAwarenessMode.Pinned), ("own", Movement.Wayfinding.WalkAwarenessMode.Own)) };

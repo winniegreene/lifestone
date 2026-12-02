@@ -12,7 +12,8 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="Timers">The character's quest timers.</param>
 /// <param name="Now">Now (UTC).</param>
 /// <param name="LadderQuestKeys">The keys of the ladder's quest rungs (the ladder runs those, the menu does not list them).</param>
-public sealed record JobMenuInput(AutopilotJob Job, int Level, long NextLevelXp, IReadOnlyList<Quest> Quests, QuestTimers Timers, DateTimeOffset Now, IReadOnlyCollection<string> LadderQuestKeys);
+/// <param name="Rules">The character's settings file in force, or null: a quest it says is <c>off</c> is refused (<see cref="AutopilotGroundRules.QuestOffToken"/>).</param>
+public sealed record JobMenuInput(AutopilotJob Job, int Level, long NextLevelXp, IReadOnlyList<Quest> Quests, QuestTimers Timers, DateTimeOffset Now, IReadOnlyCollection<string> LadderQuestKeys, AutopilotGroundRules? Rules = null);
 
 /// <summary>M6 6 MA: builds the job menu (L1, L2).</summary>
 public static class JobMenu
@@ -78,7 +79,7 @@ public static class JobMenu
     }
 
     /// <summary>
-    /// M6 6 FXM2 (6-M9): the one rule for a quest's refusal: the menu lists or refuses with it, and <see cref="AutopilotHostLogic.UseTask"/> (the chat, the option) judges with the same names. <c>not-due:&lt;UTC&gt;</c> is a refusal of the menu only: a task
+    /// M6 6 FXM2 (6-M9): the one rule for a quest's refusal (the settings file's <c>off</c> among them): the menu lists or refuses with it, and <see cref="AutopilotHostLogic.UseTask"/> (the chat, the option) judges with the same names. <c>not-due:&lt;UTC&gt;</c> is a refusal of the menu only: a task
     /// that is not due stops <c>task-done:quest:&lt;key&gt;:not-due</c> (the scenario's, ok).
     /// </summary>
     /// <param name="input">The menu's input.</param>
@@ -89,6 +90,11 @@ public static class JobMenu
         if (input.LadderQuestKeys.Contains(quest.Key))
         {
             return ("ladder-quest", xp);
+        }
+
+        if (input.Rules?.QuestRefusal(quest.Key, QuestTaker.Order, input.Level) is not null)
+        {
+            return (AutopilotGroundRules.QuestOffToken, xp); // the settings file's off: no menu row and no order
         }
 
         if (quest.Level is not { } level)

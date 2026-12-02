@@ -194,7 +194,9 @@ public sealed class FociComponentsTests
     public void The_account_formula_lines_never_join_the_spend_with_or_without_every_focus()
     {
         var held = new Dictionary<uint, int> { [20631] = 850, [688] = 20, [686] = 20, [377] = 30, [379] = 100 };
-        var ground = GroundCatalog.Get("tusker-abode");
+        var abode = GroundCatalog.Get("tusker-abode");
+        Assert.DoesNotContain(abode.Supplies.Stock, l => FociComponents.IsAccountOnly(l.Wcid)); // the profiles hold no such line since M6 D148 (the owner, 2026-12-01); one is added back here to prove the spend skips it
+        var ground = abode with { Supplies = abode.Supplies with { Stock = [.. abode.Supplies.Stock, new StockLine(1649, "Pink Taper", 2, 2, 2)] } };
 
         CoinFloat.Spend(ground, w => held.GetValueOrDefault(w), allFociHeld: true, out var withFoci, out _);
         CoinFloat.Spend(ground, w => held.GetValueOrDefault(w), allFociHeld: false, out var without, out _);

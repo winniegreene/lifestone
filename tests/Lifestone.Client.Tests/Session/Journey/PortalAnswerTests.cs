@@ -312,7 +312,7 @@ public sealed class PortalAnswerTests
     }
 
     /// <summary>
-    /// m6-race-lost-route, the named exception to report-only (the owner's ruling of 2026-11-22; sprint run 10 took the lost route again after each leave): under <c>--autopilot-rung-holds=report</c> a race lost on every admitted
+    /// m6-race-lost-route, the named exception to report-only (the owner's ruling of 2026-11-22; sprint run 10 took the lost route again after each leave): under the settings file's <c>gates = ignore</c> a race lost on every admitted
     /// route gives the crossing up for the run all the same, by name, and marks it as the exception. One lost route of two is no exception: the next way out takes the other. Before the ruling the second loss left the crossing
     /// open (<c>ReportOnly</c>, no abandon), so this fails without it.
     /// </summary>
@@ -335,7 +335,7 @@ public sealed class PortalAnswerTests
         Assert.StartsWith(giveUp, facts.AbandonedOverReportOf(Holding), StringComparison.Ordinal);
         var after = Assert.Single(decided.Lines, l => l.Text.StartsWith("race_lost_route: check after: ", StringComparison.Ordinal));
         Assert.True(after.Warn);
-        Assert.Contains("report only (--autopilot-rung-holds=report), but a race lost on every admitted route is its named exception", after.Text, StringComparison.Ordinal);
+        Assert.Contains("report only (the settings file's gates = ignore), but a race lost on every admitted route is its named exception", after.Text, StringComparison.Ordinal);
         Assert.Contains("the crossing to tusker-holding is given up for one buff cycle all the same, so the ladder's next way out holds it (approach-abandoned) and she hunts her current ground", after.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("TODO(", after.Text, StringComparison.Ordinal);
         Assert.Equal(2, facts.RaceLostOf(Holding).Count);

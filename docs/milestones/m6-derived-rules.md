@@ -23,7 +23,7 @@ should come from. Already derived (the pattern): the mana policy (`VitalsPolicy`
 | `supplies.burden_trip_percent` 150 / 90 | every profile | the climber's Strength 75 / BSD Mage's capacity | her live capacity and the trip's load |
 | `purse.coin` (30,000 to 73,000) | every profile | one restock from nothing at the keeps above | the derived keeps x the vendors' prices |
 | `loot` floors (min_payout 4,000, value a burden 60, max burden 150) | den, Holding | BSD Mage at 80 (D95, D96) | her capacity and the trip cadence |
-| `rung_gates` lines (Armor V and Protection V for the Cave, the Abode and the Quarters; VII, the buff bot's, for the Holding: D135) | ladder | the Crimsonback model (AX) at level 22 to 39; the study's safe levels under the bot (D135) | creature damage against what she holds: the gate shut while `FightLines` puts her retreat line over the drain line |
+| `ground_gates` lines (Armor V and Protection V for the Cave, the Abode and the Quarters; VII, the buff bot's, for the Holding: D135) | ladder | the Crimsonback model (AX) at level 22 to 39; the study's safe levels under the bot (D135) | creature damage against what she holds: the gate shut while `FightLines` puts her retreat line over the drain line |
 | ladder `vitals` (`drain_under 50`, `mana_loop_under 45`, `stamina_keep 80`, the drain gives) | ladder | the climber's measured fights | general rules (one each), kept |
 | ladder rung `health.pack 1` past the Cave | ladder | no survey (TODO(m6-pack-past-the-cave)) | the place's spawn survey: a fact |
 

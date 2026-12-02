@@ -97,15 +97,15 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
     public void An_id_cannot_name_a_path_or_a_device(string id, bool ok) => Assert.Equal(ok, SteerOrder.IsId(id));
 
     [Fact]
-    public void The_contract_names_34_kinds_in_four_classes_and_this_build_answers_the_probes_the_controls_the_command_orders_and_the_instructions()
+    public void The_contract_names_35_kinds_in_four_classes_and_this_build_answers_the_probes_the_controls_the_command_orders_and_the_instructions()
     {
         // M7 slice S3: instruct and queue_edit are jobs and policy a policy, never controls (the desk sends a control to its control branch, whose last arm leaves the game).
         // The owner's ruling of 2026-11-22 added exit, the owner's way out: one more kind (32 to 33), a job (10 to 11), built and a command order (taken in a watched run with the orders switch), never a control.
-        // The gear page's doll picture added doll_render, a probe (33 to 34, probes 3 to 4).
-        Assert.Equal(34, SteerKinds.All.Count);
-        Assert.Equal((4, 6, 13, 11), (Count(SteerClass.Probe), Count(SteerClass.Control), Count(SteerClass.Policy), Count(SteerClass.Job)));
-        Assert.Equal(["cancel", "capture", "command", "doll_render", "exit", "instruct", "leave", "ping", "policy", "queue_edit", "resume", "run_quest", "sheet", "start", "stop_here", "stop_home", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsBuilt).Order(StringComparer.Ordinal));
-        Assert.Equal(["command", "exit", "instruct", "policy", "queue_edit", "run_quest", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsCommand).Order(StringComparer.Ordinal));
+        // The gear page's doll picture added doll_render, a probe (33 to 34, probes 3 to 4). Her settings file's one line added settings, a policy and a command order (34 to 35, policies 13 to 14).
+        Assert.Equal(35, SteerKinds.All.Count);
+        Assert.Equal((4, 6, 14, 11), (Count(SteerClass.Probe), Count(SteerClass.Control), Count(SteerClass.Policy), Count(SteerClass.Job)));
+        Assert.Equal(["cancel", "capture", "command", "doll_render", "exit", "instruct", "leave", "ping", "policy", "queue_edit", "resume", "run_quest", "settings", "sheet", "start", "stop_here", "stop_home", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsBuilt).Order(StringComparer.Ordinal));
+        Assert.Equal(["command", "exit", "instruct", "policy", "queue_edit", "run_quest", "settings", "trip"], SteerKinds.All.Keys.Where(SteerKinds.IsCommand).Order(StringComparer.Ordinal));
         Assert.Equal((SteerClass.Job, SteerClass.Job, SteerClass.Policy, SteerClass.Job), (SteerKinds.All[SteerKinds.Instruct], SteerKinds.All[SteerKinds.QueueEdit], SteerKinds.All[SteerKinds.Policy], SteerKinds.All[SteerKinds.Exit]));
 
         static int Count(SteerClass c) => SteerKinds.All.Values.Count(v => v == c);
@@ -417,12 +417,13 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
         /// <param name="stats">The stats record handed to the first desk, as the host hands its own; null: none.</param>
         /// <param name="doll">The host's off-screen figure for <c>doll_render</c>; null: none.</param>
         /// <param name="dollUi">The game's paper doll and examination window the desk reads; null: none.</param>
-        public DeskRig(ITestOutputHelper output, Action<string>? press = null, string? overlayText = null, Action? withdraw = null, bool observeOnly = false, ISteerCamera? camera = null, bool orders = false, long boot = 0, bool deskRunner = true, IReadOnlyList<Quest>? trophies = null, Action<AutopilotRig.ApWorld>? setUp = null, FakeDisk? disk = null, DateTimeOffset? start = null, CommandRunner? runner = null, DeskHandover? handover = null, IReadOnlySet<string>? keep = null, OrderBookBinding? book = null, Func<ITestOutputHelper, AutopilotMoveOnLoopTests.Climb>? host = null, StatsRecord? stats = null, ISteerDoll? doll = null, ISteerDollUi? dollUi = null)
+        /// <param name="settings">Her settings file while she plays, as the play host hands it in the options; null: none read.</param>
+        public DeskRig(ITestOutputHelper output, Action<string>? press = null, string? overlayText = null, Action? withdraw = null, bool observeOnly = false, ISteerCamera? camera = null, bool orders = false, long boot = 0, bool deskRunner = true, IReadOnlyList<Quest>? trophies = null, Action<AutopilotRig.ApWorld>? setUp = null, FakeDisk? disk = null, DateTimeOffset? start = null, CommandRunner? runner = null, DeskHandover? handover = null, IReadOnlySet<string>? keep = null, OrderBookBinding? book = null, Func<ITestOutputHelper, AutopilotMoveOnLoopTests.Climb>? host = null, StatsRecord? stats = null, ISteerDoll? doll = null, ISteerDollUi? dollUi = null, AutopilotSettingsLive? settings = null)
         {
             Climb = host?.Invoke(output);
             World = Climb?.World ?? new AutopilotRig.ApWorld(AutopilotRig.Den, output);
             setUp?.Invoke(World);
-            var options = new AutopilotOptions();
+            var options = new AutopilotOptions { SettingsLive = settings };
             Logic = Climb?.Logic ?? new AutopilotHostLogic(
                 carry =>
                 {
@@ -693,7 +694,7 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
             n++;
         }
 
-        Assert.Equal(31, n); // 30 kinds that are not probes (M7 slice S3: instruct, queue_edit, policy and exit among them, refused here because the orders switch is off)
+        Assert.Equal(32, n); // 31 kinds that are not probes (M7 slice S3: instruct, queue_edit, policy and exit among them, and settings, refused here because the orders switch is off)
         Assert.Equal(AutopilotMode.Off, rig.Logic.Mode);
         Assert.Equal(sent, rig.View.ActionLog.Count);
         Assert.Contains("refused:observe-only", rig.Disk.Files[SteerSpool.EventsFile], StringComparison.Ordinal);

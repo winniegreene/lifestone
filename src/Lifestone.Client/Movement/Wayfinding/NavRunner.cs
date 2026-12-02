@@ -1052,6 +1052,7 @@ public sealed partial class NavRunner : IDisposable
         ResetDoorStep();
         _doorSteps = [];
         _lockAsked.Clear();
+        ResetLevers();
         _plannedJumps.Clear(); // M6 14 pits
         _jumpRun = null;
         ResetLegs();
@@ -1409,6 +1410,7 @@ public sealed partial class NavRunner : IDisposable
             CultureInfo.InvariantCulture,
             $"route_m={RouteMetres:0.0} run_s={seconds:0.0} speed_mps={(seconds > 0 ? RouteMetres / seconds : 0):0.00} plans={Plans} replans={Replans} rungs={Rungs} blocked={(State == NavRunState.Blocked ? 1 : 0)} corrections={corrections} where_max_m={where} turns={Turns} key_changes_per_min={KeyChangesPerMinute:0} creatures_max={CreaturesMax} creature_replans={CreatureReplans} creature_min_m={(CreatureMinMetres is { } m ? m.ToString("0.0", CultureInfo.InvariantCulture) : "none")}")
             + (Doors is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" door_steps={_doorSteps.Count} door_uses={DoorUses} doors_opened={DoorsOpened} doors_found_open={DoorsFoundOpen}"))
+            + (LeverTrips == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" lever_trips={LeverTrips} lever_uses={LeverUses} lever_doors_opened={LeverDoorsOpened}"))
             + (KeepOff is null ? string.Empty : float.IsInfinity(KeepOffNearestMetres) ? " keep_off_nearest_m=none" : string.Create(CultureInfo.InvariantCulture, $" keep_off_nearest_m={KeepOffNearestMetres:0.00}"))
             + (_keep?.Own is null || float.IsInfinity(OwnNearestMetres) ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" own_nearest_m={OwnNearestMetres:0.00}"))
             + (JumpsTaken == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" jumps={JumpsTaken} jumps_landed={JumpsLanded}"));
@@ -1454,6 +1456,11 @@ public sealed partial class NavRunner : IDisposable
             return;
         }
 
+        if (StepLeverUse(now))
+        {
+            return;
+        }
+
         // Arrival comes first: anywhere along the route.
         if (CheckArrival(position, here, now))
         {
@@ -1488,9 +1495,14 @@ public sealed partial class NavRunner : IDisposable
             return;
         }
 
-        if (_route is null && !PlanOrQueue(now, position, replan: _npcLaneWaited || _tilesWaitSince is not null, _npcLaneWaited ? "npc-in-lane" : _tilesWaitSince is not null ? "tiles" : "start"))
+        if (_route is null)
         {
-            return; // no plan, or (the thinking thread) a plan out there: taken up at the first step after it is back
+            var leverWhy = _leverPlanWhy;
+            _leverPlanWhy = null;
+            if (!PlanOrQueue(now, position, replan: _npcLaneWaited || _tilesWaitSince is not null || leverWhy is not null, _npcLaneWaited ? "npc-in-lane" : _tilesWaitSince is not null ? "tiles" : leverWhy ?? "start"))
+            {
+                return; // no plan, or (the thinking thread) a plan out there: taken up at the first step after it is back
+            }
         }
 
         if (_confirming && !StepConfirm(now, position))
@@ -1561,6 +1573,11 @@ public sealed partial class NavRunner : IDisposable
             {
                 return;
             }
+        }
+
+        if (BeginLeverTrip(now, here))
+        {
+            return; // the goal is the lever now: the next step plans the way to it
         }
 
         if (_doorSteps.Count > 0 && StepDoors(now, s))
@@ -1851,22 +1868,16 @@ public sealed partial class NavRunner : IDisposable
             Doors!.ReadLock(door.Guid);
         }
 
-        if (!door.Open && door.Unusable)
-        {
-            End(NavRunState.Blocked, DoorLeverReason(door.Guid, "the route crosses"), now);
-            return false;
-        }
-
-        return true;
+        return door.Open || !door.Unusable || NoteLeverDoor(door, "the route crosses", now);
     }
 
     /// <summary>
-    /// The named stop before a shut door the player cannot Use (<see cref="NavDoor.Unusable"/>): it opens only by a linked lever or switch, which the walk does not work
-    /// (<c>TODO(door-lever)</c>: Fort Tethana's gate door 0x72581042 and its lever 0x72581044, landblock_instance_link row 298488 of the pinned world SQL v0.9.296).
+    /// The named stop before a shut door the player cannot Use (<see cref="NavDoor.Unusable"/>) when the door feed knows no lever for it: the lever rule is off, or the door opens by something the
+    /// lever table leaves out (<c>TODO(door-lever)</c>; <see cref="DoorLevers"/>).
     /// </summary>
     private static string DoorLeverReason(uint guid, string where) => string.Create(
         CultureInfo.InvariantCulture,
-        $"door-lever: {where} the closed door 0x{guid:X8}, which cannot be used (its Usable is No: \"cannot be activated from here\"); it opens only by a linked lever or switch, TODO(door-lever)");
+        $"door-lever: {where} the closed door 0x{guid:X8}, which cannot be used (its Usable is No: \"cannot be activated from here\"); it opens only by a linked lever or switch, and the walk knows none for it (the lever rule is off, or the door is not in the lever table), TODO(door-lever)");
 
     private void NoteDoorSources(INavDoorFeed feed)
     {
@@ -2119,7 +2130,10 @@ public sealed partial class NavRunner : IDisposable
         if (door.Unusable)
         {
             // Check before the act: a Use the player cannot make is never sent (ACE would open the door on it, Door.cs:86-101 @95ef426d, which retail's player cannot do).
-            End(NavRunState.Blocked, DoorLeverReason(step.Guid, "stopped at"), now);
+            // Its lever, when the feed knows one, is worked from the next step (NavRunner.Levers.cs).
+            NoteLeverDoor(door, "stopped at", now);
+            ReleaseAll();
+            _lastProgressTime = now;
             return true;
         }
 
@@ -4549,6 +4563,11 @@ public sealed partial class NavRunner : IDisposable
 
     private NavRunState End(NavRunState state, string? why, double now)
     {
+        if (EndAtLever(state, ref why, now))
+        {
+            return State; // at the lever: the run goes on with the Use (NavRunner.Levers.cs)
+        }
+
         WatchLegHealth(now, atEnd: true); // a landing's health read still due is made now, before the run's last line
         if (state is not NavRunState.Arrived || Options.Stop || _goal?.IsObject == true)
         {

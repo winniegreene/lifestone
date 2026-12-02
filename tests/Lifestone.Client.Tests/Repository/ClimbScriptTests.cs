@@ -96,7 +96,7 @@ public sealed class ClimbScriptTests
         Assert.Equal(0, plain.ExitCode);
         Assert.DoesNotContain("--autopilot-ladder-quests", plain.Output, StringComparison.Ordinal); // the options' defaults: quests on, the bot on (its skill order at the creation)
         Assert.DoesNotContain("--autopilot-buff-bot", plain.Output, StringComparison.Ordinal);
-        Assert.Contains("quests=on buff_bot=on", plain.Output, StringComparison.Ordinal);
+        Assert.Contains("quests=the settings file buff_bot=on", plain.Output, StringComparison.Ordinal);
 
         var sprint = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-NoQuests", "-TargetLevel", "20");
         Assert.Equal(0, sprint.ExitCode);
@@ -109,7 +109,7 @@ public sealed class ClimbScriptTests
         Assert.Equal(0, alone.ExitCode);
         Assert.Contains("--scenario=climber-create --account=test --fresh-character --autopilot-buff-bot=off", alone.Output, StringComparison.Ordinal);
         Assert.Contains("--fight-loot=on --autopilot-buff-bot=off\"", alone.Output, StringComparison.Ordinal);
-        Assert.Contains("quests=on buff_bot=off (-NoBuffBot)", alone.Output, StringComparison.Ordinal);
+        Assert.Contains("quests=the settings file buff_bot=off (-NoBuffBot)", alone.Output, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -255,6 +255,50 @@ public sealed class ClimbScriptTests
         }
     }
 
+    /// <summary>
+    /// Qwinnie's settings file: the sprint's template is copied into her user data when she has none, a file she has is kept, and any other climber is left to the game; -PlanOnly says what it would write and writes nothing.
+    /// The user data is the climb's isolated folder on each system, as Dora's slot is read.
+    /// </summary>
+    [Fact]
+    public void Qwinnies_settings_file_is_written_from_the_sprint_template_only_when_she_has_none()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "lifestone-climb-settings-" + Guid.NewGuid().ToString("N"));
+        var template = RepositoryFiles.PathOf("tools", "templates", "Autopilot-Qwinnie.ini");
+        try
+        {
+            var result = Pwsh(
+                "-Command",
+                $"Import-Module '{Module}' -Force; "
+                + $"Write-Output ('PLAN=' + (Set-ClimbSettingsFile -UserData '{dir}' -Climber Qwinnie -Template '{template}' -PlanOnly)); "
+                + $"Write-Output ('PLANNED=' + (Test-Path '{dir}')); "
+                + $"Write-Output ('FIRST=' + (Set-ClimbSettingsFile -UserData '{dir}' -Climber Qwinnie -Template '{template}')); "
+                + $"Set-Content -LiteralPath (Join-Path '{dir}' 'Autopilot-Qwinnie.ini') -Value 'hers'; "
+                + $"Write-Output ('AGAIN=' + (Set-ClimbSettingsFile -UserData '{dir}' -Climber Qwinnie -Template '{template}')); "
+                + $"Write-Output ('KEPT=' + (Get-Content -LiteralPath (Join-Path '{dir}' 'Autopilot-Qwinnie.ini') -Raw).Trim()); "
+                + $"Write-Output ('WINNIE=' + (Set-ClimbSettingsFile -UserData '{dir}' -Climber Winnie -Template '{template}')); "
+                + "Write-Output ('WIN=' + (Get-ClimbUserDataFolder -RepoRoot 'R' -Platform windows)); "
+                + "Write-Output ('MAC=' + (Get-ClimbUserDataFolder -RepoRoot 'R' -Platform macos))");
+
+            Assert.Equal(0, result.ExitCode);
+            Assert.Contains("PLAN=settings file: would write", result.Output, StringComparison.Ordinal);
+            Assert.Contains("PLANNED=False", result.Output, StringComparison.Ordinal);
+            Assert.Contains("FIRST=settings file: written:", result.Output, StringComparison.Ordinal);
+            Assert.Contains("AGAIN=settings file: kept:", result.Output, StringComparison.Ordinal);
+            Assert.Contains("KEPT=hers", result.Output, StringComparison.Ordinal);
+            Assert.Contains("WINNIE=settings file: not-hers:", result.Output, StringComparison.Ordinal);
+            Assert.False(File.Exists(Path.Combine(dir, "Autopilot-Winnie.ini")));
+            Assert.Contains("WIN=" + Path.Combine("R", "cache", "godot", "roaming", "Godot", "app_userdata", "Lifestone"), result.Output, StringComparison.Ordinal);
+            Assert.Contains("MAC=" + Path.Combine("R", "cache", "godot", "home", "Library", "Application Support", "Godot", "app_userdata", "Lifestone"), result.Output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+
     [Fact]
     public void Step_three_is_refused_unless_the_two_earlier_lines_read_zero_and_the_sum_follows_the_logs()
     {
@@ -285,15 +329,20 @@ public sealed class ClimbScriptTests
     [Fact]
     public void M6_onscreen_start_one_window_prints_one_process_with_the_climber_start_and_the_level_up_arguments()
     {
-        var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-OneWindow", "-Climber", "Qwinnie", "-NoQuests", "-Minutes", "90", "-TargetLevel", "80");
+        var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-OneWindow", "-Climber", "Qwinnie", "-Minutes", "90", "-TargetLevel", "80", "-System", "pc");
 
         Assert.Equal(0, plan.ExitCode);
-        Assert.Contains("[climb] one window: pwsh -NoProfile -File tools/play.ps1 -Account qwinnie -Offscreen -IsolateUserData -KeepServer -NoBuild -TimeoutSeconds 8700 ", plan.Output, StringComparison.Ordinal); // the level up job's 6300 s and -HeadlessTimeoutSeconds' 2400
-        Assert.Contains("\"-GameArgs:--login-check=climber-start --video-pace=1.8 --autopilot-job=level-up --autopilot-start --autopilot-minutes=90 --autopilot-level=80 --max-fps=60 --mute --fight-loot=on --autopilot-climber=Qwinnie --autopilot-ladder-quests=off\"", plan.Output, StringComparison.Ordinal);
+        Assert.Contains("[climb] one window: pwsh -NoProfile -File tools/play.ps1 -Account qwinnie -Offscreen -IsolateUserData -KeepServer -NoBuild -TimeoutSeconds 8700 -Resolution 1920x1080 ", plan.Output, StringComparison.Ordinal); // the level up job's 6300 s and -HeadlessTimeoutSeconds' 2400; her template's pc_window
+        Assert.Contains("\"-GameArgs:--login-check=climber-start --video-pace=1.8 --autopilot-job=level-up --autopilot-start --autopilot-minutes=90 --autopilot-level=80 --max-fps=60 --mute --autopilot-climber=Qwinnie --ui-scale=1\"", plan.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("-Character Qwinnie", plan.Output, StringComparison.Ordinal); // the climber is created in the window
         Assert.DoesNotContain("[climb] step 1 create:", plan.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("--climber-start-wait-file", plan.Output, StringComparison.Ordinal); // no recording: nothing to wait for
         Assert.Contains("climber start: gate level_up=allowed", plan.Output, StringComparison.Ordinal);
+
+        // Qwinnie's quests are her settings file's (the owner, 2026-12-02): a quest option for her is refused by name, so it cannot override the file.
+        var refused = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-OneWindow", "-Climber", "Qwinnie", "-NoQuests", "-TargetLevel", "80");
+        Assert.Equal(1, refused.ExitCode);
+        Assert.Contains("[climb] REFUSED: Qwinnie's quests are her settings file's [Quests]", refused.Output, StringComparison.Ordinal);
 
         var recorded = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-OneWindow", "-Climber", "Qwinnie", "-Record", "-RecordDir", Path.Combine(Path.GetTempPath(), "lifestone-climb-onewindow-plan"), "-CreationPace", "2.5");
         Assert.Equal(0, recorded.ExitCode);
@@ -338,6 +387,87 @@ public sealed class ClimbScriptTests
         Assert.Contains("BAD=False the creation done line is not ok=true; no '[climber] verdict' line", result.Output, StringComparison.Ordinal);
         Assert.Contains("NOGATE=[]", result.Output, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// A climber's settings file decides her run's switches and window (docs/session.md section 220, "Read at the start"): with the file read, the level up job gets no --autopilot-level, --autopilot-minutes or
+    /// --fight-loot, and its window and --ui-scale are the file's for the system given by parameter; a launcher switch given wins and is noted; with no file, the command line is as before.
+    /// </summary>
+    [Fact]
+    public void The_settings_file_decides_the_switches_and_the_window_by_the_system_given()
+    {
+        var folder = Directory.CreateTempSubdirectory("lifestone-climb-settings-").FullName;
+        try
+        {
+            var file = Path.Combine(folder, "Autopilot-Qwinnie.ini");
+            File.WriteAllText(file, "[Settings]\ngates = check\nstop_at_level = none\nstop_after_minutes = 90 ; a comment\nloot = on\nbuff_bot = off\npick = file\n[Grounds]\ntusker-armory = 50-126\n[Display]\npc_window = 2560X1440\nmac_window = fullscreen\npc_ui_scale = 1\nmac_ui_scale = 2\ngraphics = high\n");
+            string Plan(string extra) => Pwsh("-Command",
+                $"Import-Module '{Module}' -Force -DisableNameChecking; Import-Module '{SettingsModule}' -Force -DisableNameChecking; $f = Read-AutopilotSettingsFile -Path '{file}'; " +
+                $"$c = Get-ClimbCommands -Minutes 0 -TargetLevel 10 -PlayTimeoutSeconds 100 -Climber Qwinnie -File $f {extra}; ($c.LevelUp -join ' '); 'CREATE ' + ($c.Create -join ' '); $c.Notes | ForEach-Object {{ 'NOTE ' + $_ }}").Output;
+
+            var pc = Plan("-System pc");
+            Assert.Contains("-TimeoutSeconds 100 -Resolution 2560x1440 -GameArgs:--autopilot-job=level-up --autopilot-start --max-fps=60 --mute --autopilot-climber=Qwinnie --ui-scale=1", pc, StringComparison.Ordinal);
+            Assert.DoesNotContain("--autopilot-level", pc, StringComparison.Ordinal);
+            Assert.DoesNotContain("--autopilot-minutes", pc, StringComparison.Ordinal);
+            Assert.DoesNotContain("--fight-loot", pc, StringComparison.Ordinal);
+            Assert.DoesNotContain("--autopilot-buff-bot", pc.Split("CREATE")[0], StringComparison.Ordinal); // the job's bot is the file's
+            Assert.Contains("CREATE run --disable-build-servers --no-build --project src/Lifestone.Headless -- --scenario=climber-create --account=qwinnie --fresh-character --autopilot-buff-bot=off", pc, StringComparison.Ordinal); // the creation's skill order follows the file's buff_bot
+            Assert.DoesNotContain("NOTE", pc, StringComparison.Ordinal);
+
+            var mac = Plan("-System mac");
+            Assert.Contains("-TimeoutSeconds 100 -FullScreen -GameArgs:", mac, StringComparison.Ordinal);
+            Assert.Contains("--ui-scale=2", mac, StringComparison.Ordinal);
+
+            var given = Plan("-System pc -Given TargetLevel,NoLoot -NoLoot -Resolution 1280x720 -UiScale 3 -Settings Qwinnie-trial");
+            Assert.Contains("-Resolution 1280x720 -GameArgs:--autopilot-job=level-up --autopilot-start --settings=Qwinnie-trial --autopilot-level=10 --max-fps=60", given, StringComparison.Ordinal);
+            Assert.Contains("--ui-scale=3", given, StringComparison.Ordinal);
+            Assert.DoesNotContain("--fight-loot", given, StringComparison.Ordinal); // -NoLoot: the option's own default, off
+            Assert.Contains("NOTE -TargetLevel overrides Autopilot-Qwinnie.ini's stop_at_level = none", given, StringComparison.Ordinal);
+            Assert.Contains("NOTE -NoLoot overrides Autopilot-Qwinnie.ini's loot = on", given, StringComparison.Ordinal);
+            Assert.Contains("NOTE the window: -Resolution 1280x720 overrides Autopilot-Qwinnie.ini's pc_window = 2560x1440", given, StringComparison.Ordinal);
+            Assert.Contains("NOTE the UI scale: -UiScale 3 overrides Autopilot-Qwinnie.ini's pc_ui_scale = 1", given, StringComparison.Ordinal);
+
+            // No file: the command line of before.
+            var none = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; (Get-ClimbCommands -Minutes 0 -TargetLevel 10 -PlayTimeoutSeconds 100 -Climber Qwinnie -System mac).LevelUp -join ' '").Output;
+            Assert.Contains("-TimeoutSeconds 100 -GameArgs:--autopilot-job=level-up --autopilot-start --autopilot-level=10 --max-fps=60 --mute --fight-loot=on --autopilot-climber=Qwinnie", none, StringComparison.Ordinal);
+            Assert.DoesNotContain("--ui-scale", none, StringComparison.Ordinal);
+
+            // A value the game would keep out leaves the launcher's own, noted; rule and screen are no UI scale (the owner, 2026-12-02).
+            File.WriteAllText(file, "[Display]\npc_window = big\npc_ui_scale = rule\n");
+            var bad = Plan("-System pc -SteerRun q");
+            Assert.Contains("-Resolution 1920x1080 -GameArgs:", bad, StringComparison.Ordinal);
+            Assert.DoesNotContain("--ui-scale", bad, StringComparison.Ordinal);
+            Assert.Contains("NOTE the window: Autopilot-Qwinnie.ini's pc_window = big is not WxH", bad, StringComparison.Ordinal);
+            Assert.Contains("NOTE the UI scale: Autopilot-Qwinnie.ini's pc_ui_scale = rule is not a whole number 1 to 16", bad, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("windows", "pc")]
+    [InlineData("linux", "pc")]
+    [InlineData("macos", "mac")]
+    public void The_system_s_display_values_are_chosen_by_the_platform_given(string platform, string system)
+    {
+        var read = Pwsh("-Command", $"Import-Module '{SettingsModule}' -Force -DisableNameChecking; Get-AutopilotSettingsSystem -Platform {platform}");
+        Assert.Equal(system, read.Output.Trim());
+    }
+
+    /// <summary>Qwinnie's plan reads her template when she has no file yet (the climb writes it first), so the template's switches and window decide; -RungHoldsReport is gone.</summary>
+    [Fact]
+    public void Qwinnie_s_plan_reads_the_template_and_rung_holds_report_is_gone()
+    {
+        var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-SkipCreate", "-Climber", "Qwinnie", "-System", "mac");
+        Assert.Equal(0, plan.ExitCode);
+        Assert.Contains("-FullScreen \"-GameArgs:--autopilot-job=level-up --autopilot-start --max-fps=60 --mute --autopilot-climber=Qwinnie --ui-scale=2\"", plan.Output, StringComparison.Ordinal);
+        Assert.Contains("loot=the settings file (on)", plan.Output, StringComparison.Ordinal);
+        var gone = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-RungHoldsReport");
+        Assert.NotEqual(0, gone.ExitCode);
+    }
+
+    private static readonly string SettingsModule = RepositoryFiles.PathOf("tools", "lib", "AutopilotSettings.psm1");
 
     private static (int ExitCode, string Output) Pwsh(params string[] arguments)
     {

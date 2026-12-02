@@ -200,6 +200,18 @@ public sealed partial class AutopilotScenario
                 continue;
             }
 
+            var picks = Picks(session.State.Self.Qualities.Level);
+            if (steps == task.ArmSteps && !picks.Names(task.Key))
+            {
+                // the settings file decides a new round: a round already armed or complete is finished whatever its word now
+                if (_killTaskNoted.Add(task.Key + ":not-picked:" + session.State.Self.Qualities.Level.ToString(CultureInfo.InvariantCulture)))
+                {
+                    _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: no arm: {picks.Refusal(task.Key)}");
+                }
+
+                continue;
+            }
+
             if (!AsideNow(task.Key) && _killTaskTries.GetValueOrDefault(task.Key) is var tries && tries >= KillTaskTriesARun)
             {
                 // the tries are spent: a failure like any other, set aside for one buff cycle; the count starts again when it is weighed again (AsideWatch)
@@ -224,7 +236,7 @@ public sealed partial class AutopilotScenario
                 continue;
             }
 
-            if (steps == task.ArmSteps && RungOwner.KillTaskRefusal(_ladder ??= LadderLoader.WarMage, task.Ground, session.State.Self.Qualities.Level, out _) is { } notYet)
+            if (steps == task.ArmSteps && RungOwner.KillTaskRefusal(_ladder ??= LadderLoader.WarMage, task.Ground, session.State.Self.Qualities.Level, out _, _options.GroundRules?.GatesIgnored == true) is { } notYet)
             {
                 // M6 sprint (live 2026-11-18 20:07 UTC: a level 6 climber went to Lin through the Town Network to arm the Tusker Guard task, whose ground she could not enter for decades of levels): the arm waits until the
                 // task's own ground would let her in, by the rule its hunt reads (RungOwner.KillTaskRefusal: the ladder, the profile, the entry portal's level range, the fight's ground rule)

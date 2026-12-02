@@ -53,7 +53,8 @@ public sealed class SoakWatchAndLogCopiesTests
             Assert.Matches(@"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", values[0]);
             Assert.Equal(["n/a", "n/a", "n/a"], values[13..16]); // the three folders are absent: n/a, not zero
             Assert.True(double.Parse(values[16], System.Globalization.CultureInfo.InvariantCulture) > 0, "the free disk of the repository's drive"); // always readable
-            Assert.Single(Regex.Matches(output, @"\[soak-watch\] "));
+            // One row line; an ALARM line is the script's own word on a live game that is up beside the test, not part of the row.
+            Assert.Single(Regex.Matches(output, @"^\[soak-watch\] (?!ALARM |the alarm pass)", RegexOptions.Multiline));
             Assert.Contains("db_mb=n/a", output, StringComparison.Ordinal);
 
             // A second run appends one row and no second header.

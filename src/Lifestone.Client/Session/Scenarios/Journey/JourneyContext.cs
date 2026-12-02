@@ -515,7 +515,7 @@ public sealed class JourneyFacts
     public bool EverySpellVilla { get; set; }
 
     /// <summary>
-    /// M6 holding at 60 (the owner, 2026-11-20: send her): true when the approach checks only report (<c>--autopilot-rung-holds=report</c>): the travel leg measures a crossing and logs it, but never gives it up
+    /// M6 holding at 60 (the owner, 2026-11-20: send her): true when the approach checks only report (<c>gates = ignore</c>): the travel leg measures a crossing and logs it, but never gives it up
     /// (<see cref="AbandonApproach"/>) or recalls her on its projection. The autopilot sets it; a plain journey keeps it off.
     /// </summary>
     public bool ApproachReportOnly { get; set; }
@@ -627,7 +627,7 @@ public sealed class JourneyFacts
     /// </summary>
     /// <param name="groundKey">The ground's key.</param>
     /// <param name="why">The retreat in words.</param>
-    /// <param name="reportOnly">True under <c>--autopilot-rung-holds=report</c>.</param>
+    /// <param name="reportOnly">True under <c>gates = ignore</c>.</param>
     public void SetAsideAfterRetreat(string groundKey, string why, bool reportOnly)
     {
         if (reportOnly)
@@ -667,14 +667,14 @@ public sealed class JourneyFacts
     private readonly Dictionary<string, string> _abandonedOverReport = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// m6-race-lost-route (the owner's ruling of 2026-11-22): why the crossing to <paramref name="groundKey"/> was given up under <c>--autopilot-rung-holds=report</c> by a race lost on every admitted route
+    /// m6-race-lost-route (the owner's ruling of 2026-11-22): why the crossing to <paramref name="groundKey"/> was given up under <c>gates = ignore</c> by a race lost on every admitted route
     /// (<see cref="AbandonApproachOverReport"/>), the named exception to report-only; null otherwise, and once the give-up has passed. The way out's report-only read lets this one hold stand.
     /// </summary>
     /// <param name="groundKey">The ground's key.</param>
     public string? AbandonedOverReportOf(string groundKey) => ApproachAbandonedOf(groundKey) is not null && _abandonedOverReport.TryGetValue(groundKey, out var why) ? why : null;
 
     /// <summary>
-    /// m6-race-lost-route (the owner's ruling of 2026-11-22): gives the crossing to <paramref name="groundKey"/> up as <see cref="AbandonApproach"/> does, under <c>--autopilot-rung-holds=report</c>, and names it as the
+    /// m6-race-lost-route (the owner's ruling of 2026-11-22): gives the crossing to <paramref name="groundKey"/> up as <see cref="AbandonApproach"/> does, under <c>gates = ignore</c>, and names it as the
     /// exception to report-only (<see cref="AbandonedOverReportOf"/>).
     /// </summary>
     /// <param name="groundKey">The ground's key.</param>

@@ -492,13 +492,16 @@ public sealed class RechargeLearnPlanTests
     }
 }
 
-/// <summary>M6 7 AN: every component of the new lines, on the account test's formula, is a stock line of the outskirts and the Lodge, or the level is dropped by name in the fight (LevelFloor).</summary>
+/// <summary>
+/// Every component the regeneration and sustain lines burn is a stock line of the outskirts and the Lodge. All seven are Life Magic, and a climber is made with the Foci of Verdancy (Life), so ACE casts them on the
+/// foci formula: their scarabs and Prismatic Tapers only (SpellFormula.GetCurrentFormula, SpellFormula.cs:385 @95ef426d). The account formula's herbs, powders and tapers are no longer stocked (M6 D148).
+/// </summary>
 public sealed class RechargeComponentTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
     [Theory]
     [InlineData("holtburg-outskirts")]
     [InlineData("tusker-lodge")]
-    public void Every_component_of_the_regeneration_and_sustain_lines_is_stocked(string ground)
+    public void Every_component_the_regeneration_and_sustain_lines_burn_on_the_foci_formula_is_stocked(string ground)
     {
         var table = SpellTableData.Load(fixture.Dats).Spells;
         var stock = GroundCatalog.Get(ground).Supplies.Stock.Select(s => s.Wcid).ToHashSet();
@@ -507,7 +510,7 @@ public sealed class RechargeComponentTests(DatSetFixture fixture) : IClassFixtur
         {
             foreach (var spell in ScrivenerCatalog.Default.LineSpells(line).Where(s => s.Level <= 4))
             {
-                foreach (var component in AccountFormula.Counts(table[spell.SpellId], false, "test").Keys)
+                foreach (var component in AccountFormula.Counts(table[spell.SpellId], holdsFocus: true, "test").Keys)
                 {
                     if (ComponentWeenies.TryGetByComponent(component, out var w) && !stock.Contains(w.Wcid))
                     {

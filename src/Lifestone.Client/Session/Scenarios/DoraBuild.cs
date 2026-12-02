@@ -425,7 +425,7 @@ public static class DoraBuild
 
     /// <summary>
     /// The ladder's ground for the build at <paramref name="level"/>, asked of the rung's one owner (<see cref="RungOwner.Decide"/>) for the character the build makes: the skills her credits train by the level, every spell
-    /// in her book and every buff line up (her own pass follows her spells), standing nowhere, with the gates read and not holding, as her runs read them (<c>--autopilot-rung-holds=report</c>, her launcher's and Qwinnie's sprint's): her level's band and the portals' own level limits decide.
+    /// in her book and every buff line up (her own pass follows her spells), standing nowhere, with the gates read and not holding, as her runs read them (<c>gates = ignore</c>, her launcher's and Qwinnie's sprint's): her level's band and the portals' own level limits decide.
     /// </summary>
     /// <param name="table">The dat's XpTable.</param>
     /// <param name="ladder">The ladder.</param>

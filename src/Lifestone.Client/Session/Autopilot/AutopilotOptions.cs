@@ -84,12 +84,29 @@ public sealed record AutopilotOptions
     public const string FinishOption = "--autopilot-finish";
 
     /// <summary>
-    /// M6 holding at 60 (the owner, 2026-11-20: the approach check does not seem correct; send her; the only thing that should stop her is her level): false (the default, <c>--autopilot-rung-holds=hold</c>): the rungs' gates, a
-    /// ground's approach checks and the vitae burn may hold a rung. True (<c>--autopilot-rung-holds=report</c>): they are read and logged only (<see cref="RungAsk.HoldsReportOnly"/>): the ladder's band and the portals' level limits
-    /// decide, and the travel leg never gives a crossing up or recalls her on its projection. Her buffs are still cast before every trip, the fights' own retreats are unchanged, and the grounds named by
-    /// <see cref="HoldGroundsOption"/> stay held.
+    /// Whether only her level holds a rung (the owner, 2026-11-20: the only thing that should stop her is her level): true when her settings file says <c>gates = ignore</c> (<see cref="WithSettings"/>; M6 D148, in place
+    /// of the removed <c>gates = ignore</c>). The rungs' gates, a ground's approach checks and the vitae burn are then read and logged only (<see cref="RungAsk.HoldsReportOnly"/>): the ladder's band and the
+    /// portals' level limits decide, and the travel leg never gives a crossing up or recalls her on its projection. Her buffs are still cast before every trip, the fights' own retreats are unchanged, and the grounds named by
+    /// <see cref="HoldGroundsOption"/> stay held. False with no file read.
     /// </summary>
     public bool RungHoldsReportOnly { get; init; }
+
+    /// <summary>
+    /// The grounds <see cref="HoldGroundsOption"/> names, or null when it is not given. Kept one release beside the settings file it hands over to (M6 D148): given, it overrides the file's words for the ladder this run
+    /// (<see cref="AutopilotGroundRules"/>).
+    /// </summary>
+    public IReadOnlyList<string>? HoldGrounds { get; init; }
+
+    /// <summary>
+    /// The character's settings file's rules, read once at the autopilot's start by a host with a store (docs/session.md section 220), or null: none read, the committed ladder and the command line decide as before. Every rung ask
+    /// carries it (<see cref="RungAsk.Grounds"/>). With <see cref="SettingsLive"/>, its rules in force, which change only at her safe point.
+    /// </summary>
+    public AutopilotGroundRules? GroundRules { get => SettingsLive?.Rules ?? _groundRules; init => _groundRules = value; }
+
+    private readonly AutopilotGroundRules? _groundRules;
+
+    /// <summary>The settings file while she plays (<see cref="AutopilotSettingsLive"/>): changed by the steer desk's <c>settings</c> order and read again at her safe point; null: the rules, if any, are fixed for the run.</summary>
+    public AutopilotSettingsLive? SettingsLive { get; init; }
 
     /// <summary>
     /// M6 villa (the owner, 2026-11-16: a house needs no account age): false (the default): the account may buy a villa at once (<see cref="Housing.VillaFacts.ClimberAccountOpensVillas"/>), as the server mod sets ACE's
@@ -151,6 +168,32 @@ public sealed record AutopilotOptions
     /// <summary>The quests the level up job runs: <see cref="LadderQuestSelection.Off"/> when <see cref="LadderQuests"/> is off, else <see cref="QuestSelection"/> or <see cref="LadderQuestSelection.On"/>.</summary>
     public LadderQuestSelection Quests => !LadderQuests ? LadderQuestSelection.Off : QuestSelection ?? LadderQuestSelection.On;
 
+    /// <summary>The option that names the quest selection, kept one release as an override of the settings file's <c>[Quests]</c>.</summary>
+    public const string LadderQuestsOption = "--autopilot-ladder-quests";
+
+    /// <summary>True when <see cref="LadderQuestsOption"/> was given (or a caller set the selection): it decides her own quest picks for the run, over the settings file.</summary>
+    public bool QuestsGiven { get; init; }
+
+    /// <summary>True when the settings file's <c>[Quests]</c> decides her own quest picks: a file is read and no quest selection was given (<see cref="QuestsGiven"/>, <see cref="LadderQuests"/> off, a selection).</summary>
+    public bool QuestsByFile => GroundRules is not null && !QuestsGiven && LadderQuests && QuestSelection is null;
+
+    /// <summary>The one answer to "may she run this quest by herself at <paramref name="level"/>?": the settings file's, or the selection's when it overrides the file or no file is read.</summary>
+    /// <param name="level">Her level.</param>
+    public AutopilotQuestPicks QuestPicks(int level) => QuestsByFile ? AutopilotQuestPicks.OfFile(GroundRules!, level) : AutopilotQuestPicks.OfSelection(Quests);
+
+    /// <summary>
+    /// These options with the settings file while she plays (<see cref="SettingsLive"/>). When the file decides her quest picks (<see cref="QuestsByFile"/>) and the run is the level up job's own loop, every kill task of the
+    /// catalog is carried (<see cref="KillTasks"/>, one object each for the process), and the file's word decides at each arm whether she starts a round.
+    /// </summary>
+    /// <param name="live">The settings file, or null when none was read.</param>
+    public AutopilotOptions WithSettings(AutopilotSettingsLive? live)
+    {
+        var o = this with { SettingsLive = live, RungHoldsReportOnly = live?.Rules.GatesIgnored ?? false };
+        return o.QuestsByFile && o.Job == AutopilotJob.LevelUp && o.Task.Kind == AutopilotTaskKind.Job && o.KillTasks.Count == 0
+            ? o with { KillTasks = [.. QuestCatalog.All.Where(AutopilotSettingsFile.IsKillTask).Select(q => new LadderKillTask(q))] }
+            : o;
+    }
+
     /// <summary>
     /// M6 14 guard task: the kill tasks the selection names (<see cref="LadderKillTask"/>: each selected quest with a kill step), one object each for the process (the options are parsed once and every run's options are copies, so every run
     /// shares what the server said of the counter). Empty by default: the ladder has never run a kill task unprompted.
@@ -179,6 +222,9 @@ public sealed record AutopilotOptions
     /// The ordered hunt of the process (<see cref="OrderLeases"/>). One object, as <see cref="ApproachHolds"/>: every run's options are copies, so the lease outlives the rung moves and the host's restarts it causes.
     /// </summary>
     public OrderLeases Leases { get; init; } = new();
+
+    /// <summary>The retreats taken from each ground in this process, for the settings file's <c>leave_after_retreats</c> (<see cref="GroundRetreats"/>). One object, as <see cref="Leases"/>.</summary>
+    public GroundRetreats Retreats { get; init; } = new();
 
     /// <summary>The wait of the first departure from town for the rating's start pick (<see cref="Rating.FirstPickGate"/>). One object, as <see cref="Leases"/>; unarmed it holds nothing.</summary>
     public Rating.FirstPickGate FirstPick { get; init; } = new();
@@ -466,21 +512,6 @@ public sealed record AutopilotOptions
                     }
 
                     break;
-                case RungHoldsOption:
-                    switch (argument.Value)
-                    {
-                        case "hold":
-                            o = o with { RungHoldsReportOnly = false };
-                            break;
-                        case "report":
-                            o = o with { RungHoldsReportOnly = true };
-                            break;
-                        default:
-                            errors.Add($"{argument.Name}: '{argument.Value}' is not hold or report");
-                            break;
-                    }
-
-                    break;
                 case "--autopilot-villa-account-age":
                     switch (argument.Value)
                     {
@@ -540,12 +571,13 @@ public sealed record AutopilotOptions
                     }
 
                     break;
-                case "--autopilot-ladder-quests":
+                case LadderQuestsOption:
                     if (LadderQuestSelection.Parse(argument.Value ?? string.Empty, QuestCatalog.All, out var selectionError) is { } selection)
                     {
                         // M6 14 guard task: on, off, or a selection of the quest catalog's keys; a kill task among them is one object for the process
                         o = o with
                         {
+                            QuestsGiven = true,
                             LadderQuests = !selection.IsOff,
                             QuestSelection = selection.IsOn || selection.IsOff ? null : selection,
                             KillTasks = selection.Keys is { } keys ? [.. QuestCatalog.All.Where(q => keys.Contains(q.Key, StringComparer.Ordinal) && q.Steps.Any(s => s.Kind == QuestStepKind.Kill)).Select(q => new LadderKillTask(q))] : [],
@@ -679,7 +711,7 @@ public sealed record AutopilotOptions
             o.ApproachHolds.NoteLaunch(key, $"held for the session by {HoldGroundsOption} (named at launch)"); // every way out reads it as a crossing given up, by name; no price and no report mode releases it
         }
 
-        return o with { Errors = errors };
+        return o with { Errors = errors, HoldGrounds = holdGrounds?.AsReadOnly() };
     }
 
     /// <summary>M6 item 14 (the owner, 2026-11-12): the den run's order, off by default (<c>--autopilot-den-run</c>): the task <see cref="AutopilotTask.DenRun"/> inside the level up job.</summary>
@@ -697,12 +729,15 @@ public sealed record AutopilotOptions
     /// <summary>
     /// M6 14 (live 2026-11-14 19:43: a death on the Tusker Armory's first visit, and the ladder at level 65 sends her back): grounds held for the session, named at launch (<c>--autopilot-hold-grounds=key[,key]</c>, default none). Each
     /// is noted in <see cref="ApproachHolds"/> as a crossing given up, so every way out holds it by name and the ladder hunts the rung before it or the rung's other ground. It is an order, not a judgement: it binds under
-    /// <c>--autopilot-rung-holds=report</c> too (<see cref="ApproachHolds.NoteLaunch"/>).
+    /// <c>gates = ignore</c> too (<see cref="ApproachHolds.NoteLaunch"/>). Kept one release beside the settings file (M6 D148): given, it overrides the file's words for the ladder this run.
     /// </summary>
     public const string HoldGroundsOption = "--autopilot-hold-grounds";
 
-    /// <summary>M6 holding at 60: whether anything but her level holds a rung (<c>--autopilot-rung-holds=hold|report</c>, default hold; <see cref="RungHoldsReportOnly"/>).</summary>
-    public const string RungHoldsOption = "--autopilot-rung-holds";
+    /// <summary>The option that picks which of the character's settings files is read (<see cref="AutopilotSettingsFile.NameFor"/>); the host reads it before these options are parsed.</summary>
+    public const string SettingsOption = "--settings";
+
+    /// <summary>The words that make <see cref="RungHoldsReportOnly"/> true, for the log: the settings file's.</summary>
+    public const string RungHoldsWords = "gates = ignore";
 
     /// <summary>The option that names <see cref="SelfBuffCutover"/>.</summary>
     public const string SelfBuffCutoverOption = "--autopilot-self-buff-cutover";

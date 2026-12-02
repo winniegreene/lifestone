@@ -105,6 +105,17 @@ public sealed partial class LogisticsCountersTests
 
     private static HuntingGround Ground(string key) => GroundCatalog.Get(key);
 
+    /// <summary>
+    /// <paramref name="key"/>'s ground with an account formula's line added back as it stood before M6 D148 (the owner, 2026-12-01, removed every such line from the profiles): the counters' own rule for one (suspended, never bought)
+    /// is still proved, for a profile that holds one.
+    /// </summary>
+    private static HuntingGround WithAccountLine(string key, uint wcid, string name, int keep, int tripUnder, int stopUnder)
+    {
+        var ground = Ground(key);
+        Assert.DoesNotContain(ground.Supplies.Stock, l => FociComponents.IsAccountOnly(l.Wcid));
+        return ground with { Supplies = ground.Supplies with { Stock = [.. ground.Supplies.Stock, new StockLine(wcid, name, keep, tripUnder, stopUnder)] } };
+    }
+
     /// <summary>The burden line the counters use: the loot section's load line (M5 7 F29, D96) when the profile names one, else the supplies' <c>burden_trip_percent</c>.</summary>
     private static int LoadLine(HuntingGround ground) => ground.Loot is { LoadLinePercent: > 0 } loot ? loot.LoadLinePercent : ground.Supplies.BurdenTripPercent;
 

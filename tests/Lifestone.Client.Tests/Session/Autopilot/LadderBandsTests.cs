@@ -245,13 +245,22 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
     }
 
     [Fact]
-    public void The_rung_holds_switch_reads_hold_and_report_and_refuses_anything_else()
+    public void The_rung_holds_are_report_only_under_the_files_gates_ignore_and_the_old_option_is_gone()
     {
         static AutopilotOptions Parse(params string[] args) => AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(args));
         Assert.False(Parse("--autopilot-job=level-up").RungHoldsReportOnly);
-        Assert.True(Parse("--autopilot-job=level-up", "--autopilot-rung-holds=report").RungHoldsReportOnly);
-        Assert.False(Parse("--autopilot-job=level-up", "--autopilot-rung-holds=hold").RungHoldsReportOnly);
-        Assert.Contains(Parse("--autopilot-job=level-up", "--autopilot-rung-holds=maybe").Errors, e => e.StartsWith("--autopilot-rung-holds: ", StringComparison.Ordinal));
+        Assert.False(Parse("--autopilot-job=level-up", "--autopilot-rung-holds=report").RungHoldsReportOnly); // removed: an unknown option reads nothing
+        Assert.False(Lifestone.Client.Options.OptionCatalog.Registry.IsKnown("--autopilot-rung-holds"));
+        static AutopilotSettingsLive Live(AutopilotGates gates)
+        {
+            var settings = new AutopilotSettings { Gates = gates };
+            var rules = AutopilotGroundRules.Of("Autopilot-Test.ini", settings, null, true, null);
+            return new AutopilotSettingsLive("Autopilot-Test.ini", () => null, _ => { }, new HashSet<string>(), s => rules, rules);
+        }
+
+        Assert.True(Parse("--autopilot-job=level-up").WithSettings(Live(AutopilotGates.Ignore)).RungHoldsReportOnly);
+        Assert.False(Parse("--autopilot-job=level-up").WithSettings(Live(AutopilotGates.Check)).RungHoldsReportOnly);
+        Assert.False(Parse("--autopilot-job=level-up").WithSettings(null).RungHoldsReportOnly);
     }
 
     [RequiresDatsFact]

@@ -98,6 +98,7 @@ public sealed class PinTakeOffSitesTests
         ("Contracts/IActionApi.cs", "ActionHandle Drop(", Send),
         ("Contracts/IActionApi.cs", "ActionHandle SplitTo3D(", Send),
         ("Autopilot/RecoveryTable.cs", "_pending = session.Actions.Drop(stone.Guid,", ReadsBoth), // the recovery's stone shed
+        ("Autopilot/AutopilotScenario.ItemDrops.cs", "session.Actions.Drop(g, ActionSource.Automation)", ReadsBoth), // the settings file's DROP words: a pinned piece or a kept weenie is refused by name (AutopilotItemDropRule)
         ("BuffBot/BotBrainScenario.cs", "session.Actions.SplitTo3D(step.Item,", OtherPath),
         ("Scenarios/FightScenario.LootRoom.cs", "_pending = session.Actions.Drop(loot.Guid,", Verdict), // the field's room: CantripRoom.SellLoot
         ("Scenarios/Journey/PathwardenStation.cs", "var drop = S.Actions.Drop(g, ActionSource.Host)", ReadsBoth), // ShedOne: the shed-first's and the shed's

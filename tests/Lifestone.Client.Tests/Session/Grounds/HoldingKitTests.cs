@@ -91,11 +91,12 @@ public sealed class HoldingKitTests(DatSetFixture fixture, ITestOutputHelper out
     }
 
     [Fact]
-    public void Levels_VI_and_VII_carry_the_foci_and_the_account_formula_and_each_component_is_bought()
+    public void Levels_VI_and_VII_carry_the_foci_formula_alone_and_each_component_is_bought()
     {
         var ground = Holding;
         Assert.Equal(Abode.Components.Where(c => c.SpellLevel == 6).OrderBy(c => c.Wcid), ground.Components.Where(c => c.SpellLevel == 6).OrderBy(c => c.Wcid));
-        Assert.Equal(new uint[] { 741, 762, 772, 790, 1643, 1647, 1649, 8897, 20631 }, ground.Components.Where(c => c.SpellLevel == 7).Select(c => c.Wcid).Order()); // Ilservian's Flame: foci and the account test's (the dats, 2026-11-14)
+        Assert.Equal(new uint[] { 8897, 20631 }, ground.Components.Where(c => c.SpellLevel == 7).Select(c => c.Wcid).Order()); // Ilservian's Flame on the foci formula: the Platinum Scarab and the Prismatic Taper; the account test's rows went with M6 D148 (the owner, 2026-12-01)
+        Assert.DoesNotContain(ground.Components, c => FociComponents.IsAccountOnly(c.Wcid));
         Assert.Equal(4, ground.Components.Single(c => c.SpellLevel == 7 && c.Wcid == 20631).PerCast);
         Assert.Equal(new[] { 6, 7 }, ground.Components.Select(c => c.SpellLevel).Distinct().Order());
         foreach (var c in ground.Components)

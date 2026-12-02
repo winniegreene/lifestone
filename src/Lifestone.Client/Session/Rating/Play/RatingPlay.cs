@@ -109,8 +109,11 @@ public sealed class RatingPlay
     /// <summary>True when the run was given a grounds folder (<see cref="GeneratedGrounds.Option"/>): without one only hand-written grounds are candidates.</summary>
     public bool GeneratedGiven { get; init; }
 
-    /// <summary>Why a ground may not be picked now, by its key (<see cref="GroundPickRule.Decide"/>'s <c>held</c>), read on the game thread when a pass starts; null: none is held.</summary>
-    public Func<string, string?>? Held { get; init; }
+    /// <summary>Why a ground may not be picked now, by its key and her level (<see cref="GroundPickRule.Decide"/>'s <c>held</c>), read on the game thread when a pass starts; null: none is held.</summary>
+    public Func<string, int, string?>? Held { get; init; }
+
+    /// <summary>Her settings file's <c>gates = ignore</c> (<see cref="GroundPickRule.Decide"/>'s <c>gatesIgnored</c>): no survive verdict and no portal limit passes a ground over.</summary>
+    public bool GatesIgnored { get; init; }
 
     private int _passes;
     private bool _again;
@@ -221,7 +224,7 @@ public sealed class RatingPlay
             var held = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var g in grounds)
             {
-                if (Held?.Invoke(g.Key) is { } why)
+                if (Held?.Invoke(g.Key, sheet.Level) is { } why)
                 {
                     held[g.Key] = why;
                 }
@@ -293,7 +296,7 @@ public sealed class RatingPlay
     private void Finish(Pass pass, RatingTables tables)
     {
         var started = _clock.GetTimestamp();
-        var (pick, rated, her) = Compute(_mode, pass.Sheet, pass.Body, pass.Today, pass.SettingOff, pass.ToldToSwitch, pass.Maps, tables, _embedded, GeneratedGiven, pass.Held);
+        var (pick, rated, her) = Compute(_mode, pass.Sheet, pass.Body, pass.Today, pass.SettingOff, pass.ToldToSwitch, pass.Maps, tables, _embedded, GeneratedGiven, pass.Held, GatesIgnored);
         pick = pick with { Cycle = pass.Cycle, Pass = pass.Number, Level = pass.Sheet.Level };
         var ms = _clock.GetElapsedTime(started).TotalMilliseconds;
         Last = pick;
@@ -315,15 +318,15 @@ public sealed class RatingPlay
     }
 
     /// <summary>Her numbers on every kind the maps place, each ground rated, and the pick. Reads nothing live.</summary>
-    public static (GroundPick Pick, IReadOnlyList<RatedGround> Rated, SpotHer Her) Compute(RatingPlayMode mode, HerSheet sheet, RatedBody body, string today, bool settingOff, bool toldToSwitch, IReadOnlyList<(HuntingGround Ground, GroundMapRead Map)> maps, RatingTables tables, IReadOnlySet<string> embedded, bool generatedGiven = true, IReadOnlyDictionary<string, string>? held = null)
+    public static (GroundPick Pick, IReadOnlyList<RatedGround> Rated, SpotHer Her) Compute(RatingPlayMode mode, HerSheet sheet, RatedBody body, string today, bool settingOff, bool toldToSwitch, IReadOnlyList<(HuntingGround Ground, GroundMapRead Map)> maps, RatingTables tables, IReadOnlySet<string> embedded, bool generatedGiven = true, IReadOnlyDictionary<string, string>? held = null, bool gatesIgnored = false)
     {
         ArgumentNullException.ThrowIfNull(maps);
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(embedded);
         var wcids = maps.Where(m => m.Map.Map is not null).SelectMany(m => m.Map.Map!.Slots.Select(s => s.Wcid)).Distinct().Order().ToArray();
-        var her = RatedSpotHer.Of(sheet, body, wcids, tables.Times, tables.Paces, tables.Tables, GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }) with { Pace = SpotPace.MeasuredLive };
+        var her = RatedSpotHer.Of(sheet, body, wcids, tables.Times, tables.Paces, tables.Tables, gatesIgnored ? GroundPickRule.IgnoredDeathBar : GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }) with { Pace = SpotPace.MeasuredLive };
         var rated = maps.Select(m => GroundPickRule.Rate(m.Ground, m.Map, her, !embedded.Contains(m.Ground.Key))).ToArray();
-        return (GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key)), rated, her);
+        return (GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key), gatesIgnored), rated, her);
     }
 
     /// <summary>Who she is beside her fight numbers, from the live state: her level, her Run and her War Magic's start level plus ranks (ACE's cast range reads it, <see cref="Scenarios.FightScenario.CastRange"/>).</summary>

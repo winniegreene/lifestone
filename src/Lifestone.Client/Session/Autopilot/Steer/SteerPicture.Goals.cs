@@ -18,7 +18,8 @@ namespace Lifestone.Client.Session.Autopilot.Steer;
 /// <param name="Running">The quest the Trip state runs now, or null.</param>
 /// <param name="Materials">The quest materials the storage rule keeps (<see cref="AutopilotScenario.QuestMaterialsKept"/>), or null before the scenario is made.</param>
 /// <param name="QuestOf">The run's key-to-quest read (an order's compiled errand first, then the catalog), or null for the catalog alone.</param>
-public sealed record SteerRun(int StopLevel, FinishGoals Finish, LadderQuestSelection Quests, IReadOnlySet<string> KillTasks, QuestRunningNow? Running, QuestMaterials? Materials, Func<string, Quest?>? QuestOf = null)
+/// <param name="PicksAt">The settings file's picks at a level when the file decides her quests (<see cref="AutopilotOptions.QuestsByFile"/>), else null: the selection decides.</param>
+public sealed record SteerRun(int StopLevel, FinishGoals Finish, LadderQuestSelection Quests, IReadOnlySet<string> KillTasks, QuestRunningNow? Running, QuestMaterials? Materials, Func<string, Quest?>? QuestOf = null, Func<int, AutopilotQuestPicks>? PicksAt = null)
 {
     /// <summary>The run's picture from its dial, or null with none.</summary>
     /// <param name="logic">The dial.</param>
@@ -31,14 +32,23 @@ public sealed record SteerRun(int StopLevel, FinishGoals Finish, LadderQuestSele
 
         var options = logic.Options;
         var scenario = logic.Scenario;
-        return new SteerRun(options.Level, options.Finish, options.Quests, options.KillTasks.Select(t => t.Key).ToHashSet(StringComparer.Ordinal), scenario?.QuestRunning, scenario?.QuestMaterialsKept, scenario is null ? null : scenario.QuestOf);
+        return new SteerRun(options.Level, options.Finish, options.Quests, options.KillTasks.Select(t => t.Key).ToHashSet(StringComparer.Ordinal), scenario?.QuestRunning, scenario?.QuestMaterialsKept, scenario is null ? null : scenario.QuestOf, options.QuestsByFile ? options.QuestPicks : null);
     }
 
-    /// <summary>True when this run's selection runs <paramref name="quest"/>: a kill task when the selection names it, any other quest when the selection allows it (<see cref="LadderQuestSelection.Allows"/>).</summary>
+    /// <summary>
+    /// True when this run runs <paramref name="quest"/> by herself at <paramref name="level"/>: by the settings file's word when it decides (<see cref="PicksAt"/>), else a kill task when the selection names it and any other quest when
+    /// the selection allows it (<see cref="LadderQuestSelection.Allows"/>).
+    /// </summary>
     /// <param name="quest">The quest.</param>
-    public bool Selects(Quest quest)
+    /// <param name="level">Her level.</param>
+    public bool Selects(Quest quest, int level = 0)
     {
         ArgumentNullException.ThrowIfNull(quest);
+        if (PicksAt is { } picks)
+        {
+            return picks(level).Selects(quest);
+        }
+
         return quest.Steps.Any(s => s.Kind == QuestStepKind.Kill) ? KillTasks.Contains(quest.Key) : Quests.Allows(quest.Key);
     }
 
@@ -118,7 +128,7 @@ public static partial class SteerPicture
             }
             else
             {
-                w.WriteBoolean("selected", run.Selects(quest));
+                w.WriteBoolean("selected", run.Selects(quest, AutopilotHostLogic.LevelOf(session)));
             }
 
             if (quest.Ladder is { } band)

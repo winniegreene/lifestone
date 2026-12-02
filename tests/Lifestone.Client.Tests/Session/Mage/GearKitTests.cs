@@ -99,8 +99,15 @@ public sealed class GearKitTests(DatSetFixture fixture, ITestOutputHelper output
         Assert.Equal(today, GearKit.CastBurns(den, spells, heroRing: false, Account, _ => true));
         Assert.Equal(today, GearKit.CastBurns(den, spells, heroRing: false, null, _ => false)); // no account name: the foci formula, as before
 
-        // A focus-less character: the first school's cast is read on the account formula (AccountFormula.Counts); the den's stock holds no such component, so the kit fails by name (a profile gap, never a silent guess).
-        var gap = Assert.Throws<InvalidOperationException>(() => GearKit.CastBurns(den, spells, heroRing: false, Account, _ => false));
+        // A focus-less character: the casts are read on the account formula (AccountFormula.Counts), and only its scarabs are burned: its coloured tapers, herbs, powders, potions and talismans are never bought
+        // (M6 D148, docs/autopilot-rules.md "Components: Prismatic Tapers and scarabs only"), so the kit holds none of them.
+        var focusLess = GearKit.CastBurns(den, spells, heroRing: false, Account, _ => false);
+        Assert.NotEmpty(focusLess);
+        Assert.All(focusLess, b => Assert.False(FociComponents.IsAccountOnly(b.Wcid), $"{b.Spell} burns {b.Name}, a component only the account formula names"));
+
+        // A stock with no scarab: the account formula's scarab is no stock line, so the kit fails by name (a profile gap, never a silent guess).
+        var noScarab = den with { Supplies = den.Supplies with { Stock = [.. den.Supplies.Stock.Where(l => l.Wcid == FociComponents.PrismaticTaperWcid)] } };
+        var gap = Assert.Throws<InvalidOperationException>(() => GearKit.CastBurns(noScarab, spells, heroRing: false, Account, _ => false));
         Assert.Contains("ground-plan-gap", gap.Message, StringComparison.Ordinal);
         Assert.Contains("the account's full formula (no focus of the school held)", gap.Message, StringComparison.Ordinal); // M6 6 MG (m6-kit-account-gap-text): the message names the formula that was read
         Assert.DoesNotContain("TODO(m6-kit-account-gap-text)", gap.Message, StringComparison.Ordinal);
@@ -113,7 +120,8 @@ public sealed class GearKitTests(DatSetFixture fixture, ITestOutputHelper output
         var den = Lifestone.Client.Session.Grounds.GroundCatalog.Get(FightOptions.DefaultGround);
         var held = GearKit.Build(spells, Account, ground: den, holdsFocus: _ => true); // every focus held: the foci formula, the kit as it is today
         Assert.Equal(KitFor(Account).Burden, held.Burden);
-        var gap = Assert.Throws<InvalidOperationException>(() => GearKit.Build(spells, Account, ground: den, holdsFocus: _ => false));
+        var noScarab = den with { Supplies = den.Supplies with { Stock = [.. den.Supplies.Stock.Where(l => l.Wcid == FociComponents.PrismaticTaperWcid)] } }; // the account formula's scarab is no stock line: its gap (the rest of that formula is never bought, M6 D148)
+        var gap = Assert.Throws<InvalidOperationException>(() => GearKit.Build(spells, Account, ground: noScarab, holdsFocus: _ => false));
         Assert.Contains("the account's full formula", gap.Message, StringComparison.Ordinal);
 
         var noFocus = den with { Supplies = den.Supplies with { Stock = [.. den.Supplies.Stock.Where(l => l.Wcid is 686)] } }; // a ground whose stock lacks the foci formula's lines: the foci formula's gap
@@ -269,7 +277,8 @@ public sealed class GearKitTests(DatSetFixture fixture, ITestOutputHelper output
 
     /// <summary>
     /// M6 7 AV (live, 2026-11-06: Lifestone Recall refused 0x0400): what Lifestone Recall (1635) casts in an account's formula (the tapers' colours depend on the account; the rest does not): Copper Scarab, Comfrey, Powdered Malachite, Turpeth, Rowan Talisman and three tapers. Comfrey and Powdered Malachite
-    /// are on no ground's stock line (the Holtburg outskirts' is read here), so a trip's restock cannot buy them: <c>TODO(m6-recall-components-stock)</c>, pinned so the day a line is added this test says so.
+    /// are on no ground's stock line (the Holtburg outskirts' is read here), so a trip's restock cannot buy them: <c>TODO(m6-recall-components-stock)</c>, pinned so the day a line is added this test says so. Since M6 D148 (the owner,
+    /// 2026-12-01) no profile stocks a component only the account formula names, so of the recall's formula only the Copper Scarab is a stock line: with the Foci of Artifice it is cast on the foci formula (SpellFormula.cs:385).
     /// </summary>
     [RequiresDatsFact]
     public void Lifestone_Recalls_components_and_the_two_the_outskirts_stock_lacks_M6_7_AV()
@@ -292,7 +301,8 @@ public sealed class GearKitTests(DatSetFixture fixture, ITestOutputHelper output
 
         output.WriteLine("Lifestone Recall casts: " + string.Join(", ", all) + "; not stock lines: " + string.Join(", ", lacking));
         Assert.Contains("Comfrey", all);
-        Assert.Equal(["Comfrey", "Powdered Malachite"], lacking.Order().ToArray());
+        Assert.Equal(all.Where(n => n != "Copper Scarab").Order().ToArray(), lacking.Order().ToArray());
+        Assert.Contains("Powdered Malachite", lacking);
     }
 
     /// <summary>M6 7 K: a component a stock line already holds adds no line; the slots of a cast multiply the casts; the stack caps the count; a spell the table lacks fails by name. No dats.</summary>

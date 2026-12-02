@@ -96,6 +96,7 @@ public sealed class AutopilotStopCatalogTests
         ("AutopilotHostLogic.cs|Stopped|scenario.StopName ?? \"stopped\"", Kind.Finish, "the host passes on the scenario's own stop, listed above"),
         ("AutopilotHostLogic.cs|Stopped|loop ? MoveOnLoopStop : \"failed:rung-restart-refused\"", Kind.CannotGoOn, "the move-on restart was refused or loops: the host has no run to start"),
         ("AutopilotHostLogic.cs|Stopped|HaltReason", Kind.Finish, "the operator's kill switch"),
+        ("AutopilotScenario.cs|Stop|ruled", Kind.Finish, "the stop rule's own stop; it is a failure only for restock-grant-failed:<line>, the end the owner's restock = grant asks when the item verb and its one recovery leave a line under its keep (docs/session.md section 220)"),
     ];
 
     [Fact]

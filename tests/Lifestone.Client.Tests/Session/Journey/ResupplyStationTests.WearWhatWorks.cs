@@ -68,7 +68,7 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
-    public void M6_16_E5e5_the_trip_takes_a_keeper_ACE_can_never_light_off_for_a_piece_that_works_keeps_it_through_the_sale_and_the_next_visit_does_not_put_it_back()
+    public void M6_16_E5e5_the_trip_takes_a_keeper_ACE_can_never_light_off_for_a_piece_that_works_keeps_it_through_the_sale_and_the_next_visit_does_not_put_it_back() => WithPackMemory(() =>
     {
         var (f, dead, working) = WearWhatWorksWorld();
         var inventory = f.Inventory;
@@ -108,12 +108,12 @@ public sealed partial class ResupplyStationTests
         Assert.True(inventory.Contains(dead) && inventory.Find(dead).Kind != InventoryPlaceKind.Equipped, lines);
         Assert.DoesNotContain(dead, Sold());
         Assert.DoesNotContain(f.Home.Vendor.H.Net.Of(FakeSendKind.DropItem), s => s.Guid == dead);
-    }
+    }); // the wear pick's review set is the process's (PackMemory.Shared): kept out of the other tests
 
-    private const byte MainSlotsAfterTheSort = 18;
+    private const byte MainSlotsAfterTheSort = 5; // the 5 items the sort leaves in the main pack (the outskirts' 6 stock lines go to the side packs; 18 before M6 D148 removed the account formula's lines)
 
     [Fact]
-    public void A_piece_the_wear_pick_chose_is_not_sold_when_the_full_pack_refused_the_swap_and_the_equip_pass_after_the_sale_wears_it()
+    public void A_piece_the_wear_pick_chose_is_not_sold_when_the_full_pack_refused_the_swap_and_the_equip_pass_after_the_sale_wears_it() => WithPackMemory(() =>
     {
         // Live fault: with no free main-pack slot the gear phase refused every replace ("nothing sent"), and the sale then offered the very pieces the pick had chosen.
         var (f, dead, working) = WearWhatWorksWorld();
@@ -124,7 +124,7 @@ public sealed partial class ResupplyStationTests
         vendor.H.R.Reducer.OnCreateObject(
             vendor.H.R.Context,
             basis with { Weenie = basis.Weenie with { Header = basis.Weenie.Header | WeenieHeaderFlags.ItemsCapacity, ItemsCapacity = MainSlotsAfterTheSort } },
-            isUpdate: false); // the visit's sort moves 34 of the 51 items into the side packs (13 stay for want of room there): what is left fills the main pack exactly
+            isUpdate: false); // what the visit's sort leaves in the main pack fills it exactly
         Assert.Equal(0, Lifestone.Client.Session.Quartermaster.PackView.MainPackFree(vendor.State));
         List<uint> Sold() => [.. vendor.H.Net.Of(FakeSendKind.Sell).SelectMany(s => s.Items ?? []).Select(i => i.item)];
 
@@ -138,5 +138,5 @@ public sealed partial class ResupplyStationTests
         Assert.True(working == f.Inventory.EquippedAt(HeadWear), lines); // the pass after the sale wore it
         Assert.Equal(1, run.EquipReplaced);
         Assert.True(f.Inventory.Contains(dead) && f.Inventory.Find(dead).Kind != InventoryPlaceKind.Equipped, lines); // the displaced piece is what is left in the pack
-    }
+    }); // the wear pick's review set is the process's (PackMemory.Shared): kept out of the other tests
 }

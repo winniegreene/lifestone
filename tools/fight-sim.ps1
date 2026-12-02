@@ -37,33 +37,35 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-Import-Module (Join-Path $PSScriptRoot 'lib\Toolchain.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force
 $DotnetRoot = Find-LifestoneDotnetRoot -DotnetRoot $DotnetRoot
+$dotnet = Join-Path $DotnetRoot (Get-LifestoneExe)
 
 # This process only (children inherit it); nothing persistent.
 $env:DOTNET_ROOT = $DotnetRoot
-$env:PATH = "$DotnetRoot;$env:PATH"
+$env:PATH = "$DotnetRoot$([IO.Path]::PathSeparator)$env:PATH"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 
+# Paths with forward slashes, which Windows and macOS both take.
 $checkout = Split-Path -Parent $PSScriptRoot
-$project = Join-Path $PSScriptRoot 'fight-sim\Lifestone.FightSim.csproj'
-$bin = Join-Path $checkout 'cache\fight-sim\bin'
+$project = Join-Path $PSScriptRoot 'fight-sim/Lifestone.FightSim.csproj'
+$bin = Join-Path $checkout 'cache/fight-sim/bin'
 $tool = Join-Path $bin 'Lifestone.FightSim.dll'
 
 # The tool's own sources, and the client's it calls (the in-fight policy plays Lifestone.Client's own rules: InFightRules.cs).
 $sources = @(Get-ChildItem (Join-Path $PSScriptRoot 'fight-sim') -File | Where-Object { $_.Extension -in '.cs', '.csproj' })
 foreach ($referenced in 'Lifestone.Client', 'Lifestone.Data', 'Lifestone.Net') {
-    $sources += Get-ChildItem (Join-Path $checkout "src\$referenced") -Recurse -File | Where-Object { $_.Extension -in '.cs', '.csproj', '.json' -and $_.FullName -notmatch '\\(bin|obj)\\' }
+    $sources += Get-ChildItem (Join-Path $checkout "src/$referenced") -Recurse -File | Where-Object { $_.Extension -in '.cs', '.csproj', '.json' -and $_.FullName -notmatch '[\/](bin|obj)[\/]' }
 }
 $newestSource = $sources | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
 if ($Rebuild -or -not (Test-Path $tool) -or (Get-Item $tool).LastWriteTimeUtc -lt $newestSource.LastWriteTimeUtc) {
-    $log = Join-Path $checkout 'cache\fight-sim\build.log'
+    $log = Join-Path $checkout 'cache/fight-sim/build.log'
     New-Item -ItemType Directory -Force (Split-Path -Parent $log) | Out-Null
-    & (Join-Path $DotnetRoot 'dotnet.exe') build $project --disable-build-servers -c Release -o $bin *> $log
+    & $dotnet build $project --disable-build-servers -c Release -o $bin *> $log
     if ($LASTEXITCODE -ne 0) {
         Get-Content $log -Tail 20 | Write-Host
         throw "fight-sim did not build (the log: $log)"
@@ -72,7 +74,7 @@ if ($Rebuild -or -not (Test-Path $tool) -or (Get-Item $tool).LastWriteTimeUtc -l
 
 Push-Location $checkout
 try {
-    & (Join-Path $DotnetRoot 'dotnet.exe') $tool @Arguments
+    & $dotnet $tool @Arguments
     exit $LASTEXITCODE
 }
 finally {

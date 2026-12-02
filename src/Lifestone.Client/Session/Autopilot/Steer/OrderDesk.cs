@@ -1024,6 +1024,9 @@ public sealed partial class OrderDesk
         /// <summary>A standing rule of the instructions (<see cref="SteerKinds.Policy"/>).</summary>
         Policy,
 
+        /// <summary>One line of her settings file (<see cref="SteerKinds.Settings"/>).</summary>
+        Settings,
+
         /// <summary>The owner's way out (<see cref="SteerKinds.Exit"/>): its own branch, never <see cref="Control"/>.</summary>
         Exit,
 
@@ -1047,6 +1050,7 @@ public sealed partial class OrderDesk
         SteerKinds.Instruct => DeskBranch.Instruct,
         SteerKinds.QueueEdit => DeskBranch.QueueEdit,
         SteerKinds.Policy => DeskBranch.Policy,
+        SteerKinds.Settings => DeskBranch.Settings,
         SteerKinds.Exit => DeskBranch.Exit,
         SteerKinds.Trip or SteerKinds.RunQuest or SteerKinds.Command => DeskBranch.Command,
         SteerKinds.Capture => DeskBranch.Capture,
@@ -1069,6 +1073,8 @@ public sealed partial class OrderDesk
                 return QueueEdit(order, session, logic, utc);
             case DeskBranch.Policy:
                 return PolicyOrder(order, session, logic, utc);
+            case DeskBranch.Settings:
+                return SettingsOrder(order, session, logic, utc);
             case DeskBranch.Exit:
                 return Exit(order, session, logic, utc);
             case DeskBranch.Command:
@@ -1158,7 +1164,7 @@ public sealed partial class OrderDesk
 
     /// <summary>One section's sheet, built fresh: a probe's with its <c>since</c>, <c>limit</c> and <c>guid</c>, a save's with none (the newest rows of <c>chat</c> and <c>actions</c>).</summary>
     private string BuildSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc, long? since = null, int? limit = null, uint? guid = null) =>
-        section == SteerPicture.RecentSection ? _history.Json(utc) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid));
+        section == SteerPicture.RecentSection ? _history.Json(utc) : section == SteerPicture.SettingsSection ? SteerPicture.SettingsSheet(logic.Options.SettingsLive) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid));
 
     private void SaveSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc) =>
         _spool.Post(new SteerWrite(SteerWriteKind.Replace, SheetPath(section), BuildSheet(section, session, logic, utc)));
@@ -1738,6 +1744,62 @@ public sealed partial class OrderDesk
         w.WriteNumber("edit_version", runner.MembershipVersion);
         w.WriteEndObject();
     });
+
+    /// <summary>
+    /// A <c>settings</c> order: one line of her settings file (<c>args.section</c>, <c>args.key</c>, <c>args.value</c>; an empty value takes the line out), the owner's alone (<c>owner-only</c>). It is written at once through
+    /// the file's own writer (<see cref="AutopilotSettingsLive.Set"/>): <c>done:written</c>, or <c>done:already</c> when the file says so already; a value the file would keep out is refused by name
+    /// (<c>settings:&lt;kind&gt;</c>) and nothing is written. Her next safe point reads the file again (the <c>settings</c> sheet's <c>read_revision</c> reaches the answer's <c>revision</c>). A run whose host read no file
+    /// refuses it <c>no-settings-file</c>.
+    /// </summary>
+    private SteerReport SettingsOrder(SteerOrder order, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc)
+    {
+        var section = order.ArgText("section");
+        var key = order.ArgText("key");
+        var value = order.ArgText("value");
+        if (section is null || key is null || (value is null && order.Args.ValueKind == JsonValueKind.Object && order.Args.TryGetProperty("value", out var given) && given.ValueKind != JsonValueKind.Null))
+        {
+            return Make(order, SteerState.Refused, "bad-args", "section and key are text, and value is text or absent (empty or absent takes the line out)", session, logic, utc);
+        }
+
+        if (order.By != OwnerBy)
+        {
+            _log.Warn(LogCategory, $"autopilot steer: refused:owner-only: {order.Id} settings [{section}] {key} by {order.By}: her settings file is the {OwnerBy} role's alone");
+            return Make(order, SteerState.Refused, "owner-only", $"her settings file is the {OwnerBy} role's alone; {order.By} may not change it; nothing was written", session, logic, utc);
+        }
+
+        if (logic.Options.SettingsLive is not { } live)
+        {
+            return Make(order, SteerState.Refused, "no-settings-file", "this run read no settings file (a host with no store for it), so none is written; nothing was done", session, logic, utc);
+        }
+
+        var set = live.Set(section, key, value, order.DryRun);
+        var evidence = SteerJson.Text(w =>
+        {
+            w.WriteStartObject();
+            w.WriteString("file", live.File);
+            w.WriteString("section", section);
+            w.WriteString("key", key);
+            w.WriteString("value", value ?? string.Empty);
+            w.WriteNumber("revision", set.Revision);
+            w.WriteNumber("read_revision", live.ReadRevision);
+            w.WriteEndObject();
+        });
+        if (set.Edit.Name is { } refused)
+        {
+            _log.Warn(LogCategory, $"autopilot steer: refused:{refused}: {order.Id} settings [{section}] {key} by {order.By}: {set.Edit.Detail}");
+            return Make(order, SteerState.Refused, refused, set.Edit.Detail + "; nothing was written", session, logic, utc, evidence);
+        }
+
+        if (order.DryRun)
+        {
+            return Make(order, SteerState.Checked, "dry-run", set.Edit.Detail + "; nothing was written", session, logic, utc, evidence);
+        }
+
+        _log.Info(LogCategory, $"autopilot steer: settings {order.Id} by {order.By}: {set.Edit.Detail} in {live.File}, revision {set.Revision}");
+        return set.Written
+            ? Make(order, SteerState.Done, "written", $"{set.Edit.Detail} in {live.File}: read again at her next safe point (the settings sheet's read_revision reaches {set.Revision.ToString(CultureInfo.InvariantCulture)})", session, logic, utc, evidence)
+            : Make(order, SteerState.Done, "already", $"{set.Edit.Detail} ({live.File})", session, logic, utc, evidence);
+    }
 
     /// <summary>
     /// A <c>policy</c> order: read by its body; the built default (<c>default ladder</c>) answers <c>done</c>, named <c>in-force</c>. A pin, unpin, keep or unkeep (docs/instructions.md section 4, "Pins and keeps") is the

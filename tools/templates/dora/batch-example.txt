@@ -1,0 +1,4 @@
+# A batch of Dora's tests (docs/session.md section 221): template | ground | minutes | overrides
+# The template is a file beside this list or in tools/templates/dora; the overrides are [Settings] and [Display] words of her settings file.
+level-89 | crater-caves | 20 | gates=ignore restock=grant leave_after_retreats=3 loot=on pick=report
+level-89 | tusker-quarters | 20 | gates=ignore restock=grant leave_after_retreats=3 loot=on pick=report

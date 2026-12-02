@@ -53,13 +53,43 @@
     <EmbeddedResource Include="Session\Travel\travel-routes.json" LogicalName="Lifestone.Client.Session.Travel.travel-routes.json" />
     <!-- M6 14 (m6-14-plaza): every placed portal of the world (the pinned world SQL), read by Session/Travel/WorldPortals.cs: the portals every walk keeps off, and the portal a teleport came from. -->
     <EmbeddedResource Include="Session\Travel\world-portals.json" LogicalName="Lifestone.Client.Session.Travel.world-portals.json" />
+    <!-- The spell components a first autopilot settings file drops (the world SQL), read by Session/Autopilot/AutopilotComponentDrops.cs. -->
+    <EmbeddedResource Include="Session\Autopilot\component-drops.json" LogicalName="Lifestone.Client.Session.Autopilot.component-drops.json" />
     <!-- M6 item 4 t4a (D26): the doors that open only by a linked lever, read by Session/Scenarios/Journey/TownNetworkTrip.cs. -->
     <EmbeddedResource Include="Session\Scenarios\Journey\lever-doors.json" LogicalName="Lifestone.Client.Session.Scenarios.Journey.lever-doors.json" />
+    <!-- The world's doors that open only by a linked lever (the pinned world SQL), read by Movement/Wayfinding/DoorLevers.cs. -->
+    <EmbeddedResource Include="Movement\Wayfinding\door-levers.json" LogicalName="Lifestone.Client.Movement.Wayfinding.door-levers.json" />
     <!-- M6 item 0 a2 (DoD 7, D26): the quest files, one JSON file per quest, read once by Session/Quests/QuestCatalog.cs. -->
     <EmbeddedResource Include="Session\Quests\quests\*.json" LogicalName="Lifestone.Client.Session.Quests.quests.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Session\Quests\lockpicks.json" LogicalName="Lifestone.Client.Session.Quests.lockpicks.json" />
     <EmbeddedResource Include="Session\Quests\downgrade-skills.json" LogicalName="Lifestone.Client.Session.Quests.downgrade-skills.json" />
   </ItemGroup>
+
+  <!--
+    The walk code a generated ground's proof was made by (docs/session.md section 217.4, "The walk code"): the sources a walk
+    proof runs. Each build hashes them into obj/walk-proof-code.txt, one "path=SHA-256" line a file, embedded for
+    Session/Grounds/GeneratedGrounds.cs (WalkCode), which writes the whole into every proof and refuses a proof made by
+    another. The list: the body, the planner, the tiles and the rig (Movement, Physics); the hop and the journeys' planner
+    the proof walks by (the named Journey files) and the travel file; the profile's room graph; the collision, the land,
+    the cells and the body's motion in Lifestone.Data; and the proofs themselves, which are tool tests. A file named here
+    that is gone fails the build.
+  -->
+  <ItemGroup>
+    <LifestoneWalkProofSource Include="Movement\**\*.cs;Movement\**\*.json;Physics\**\*.cs" />
+    <LifestoneWalkProofSource Include="Session\Travel\**\*.cs;Session\Travel\**\*.json" />
+    <LifestoneWalkProofSource Include="Session\Scenarios\Journey\AuthoredWaySource.cs;Session\Scenarios\Journey\JourneyLegPlanner.cs;Session\Scenarios\Journey\JourneyRunLeg.cs;Session\Scenarios\Journey\PortalHopLeg.cs;Session\Scenarios\Journey\RungChangeStation.cs;Session\Scenarios\Journey\RungRoute.cs;Session\Scenarios\Journey\TownNetworkTrip.cs;Session\Scenarios\Journey\TravelStations.cs;Session\Scenarios\Journey\lever-doors.json" />
+    <LifestoneWalkProofSource Include="Session\Grounds\GroundRooms.cs" />
+    <LifestoneWalkProofSource Include="..\Lifestone.Data\Physics\**\*.cs;..\Lifestone.Data\Terrain\**\*.cs;..\Lifestone.Data\World\**\*.cs;..\Lifestone.Data\Motion\**\*.cs;..\Lifestone.Data\Animation\**\*.cs" />
+    <LifestoneWalkProofSource Include="..\..\tests\Lifestone.Client.Tests\Session\Grounds\AutoGroundTests.cs;..\..\tests\Lifestone.Client.Tests\Session\Grounds\AutoPlaceToolTests.cs" />
+    <EmbeddedResource Include="$(BaseIntermediateOutputPath)walk-proof-code.txt" LogicalName="Lifestone.Client.Session.Grounds.walk-proof-code.txt" />
+  </ItemGroup>
+
+  <Target Name="LifestoneWalkProofCode" BeforeTargets="BeforeBuild">
+    <GetFileHash Files="@(LifestoneWalkProofSource)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_LifestoneWalkProofHashed" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(BaseIntermediateOutputPath)walk-proof-code.txt" Lines="@(_LifestoneWalkProofHashed->'%(Identity)=%(FileHash)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Lifestone.Client.Tests" />

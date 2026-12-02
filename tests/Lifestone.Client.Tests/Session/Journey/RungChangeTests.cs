@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Autopilot;
@@ -243,6 +244,34 @@ public sealed partial class RungChangeTests
         Assert.Equal(2, t.Events.Count(e => e == "use:" + Routes.Edge("network-to-refuge").Guid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)));
         Assert.Single(t.Lines("hop network-to-refuge: recovery=use-again"));
         Assert.Contains(t.Lines("rung_change_leg: "), l => l.Contains("n=2 kind=hop", StringComparison.Ordinal) && l.Contains("ok=no", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A portal a storey or more over her after the seek (<see cref="PortalUseReach"/>; the Crystal Mine Extreme entry stood 79.8 m over Dora, lifestone.log 2026-12-01T21:27:50Z): off, the two Uses go out and the hop ends
+    /// <c>no-teleport</c> as before; report, the same with one line an attempt; on, the hop ends by name before any Use of that portal.
+    /// </summary>
+    [Theory]
+    [InlineData(HopUseReachMode.Off, 2, 0, "fail=hop:network-to-refuge:no-teleport")]
+    [InlineData(HopUseReachMode.Report, 2, 2, "fail=hop:network-to-refuge:no-teleport")]
+    [InlineData(HopUseReachMode.On, 0, 0, "network-to-refuge:portal-off-her-level")]
+    public void A_portal_off_her_level_after_the_seek_ends_the_hop_by_name_only_when_the_option_is_on(HopUseReachMode mode, int uses, int reports, string fail)
+    {
+        var t = new RungRig(level: 10);
+        t.Portals(Routes, "holtburg-to-network", "network-to-refuge");
+        var portal = Routes.Edge("network-to-refuge");
+        t.Silent.Add(portal.Guid); // the server's walk-to-use never closes on a portal overhead: no teleport answers the Use
+        t.R.H.State.Objects.WalkAwareness.HopUseReach = mode;
+        t.Travel.EchoAt = r => r.Purpose == TravelPurpose.Seek && r.ObjectGuid == portal.Guid ? (portal.Cell, portal.Origin - new Vector3(0f, 0f, 79.8f)) : null;
+        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(Burrow));
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.True(run.VerdictFields().Contains(fail, StringComparison.Ordinal), run.VerdictFields() + " | " + string.Join(" | ", t.R.H.Log.Lines.TakeLast(12)));
+        Assert.Equal(uses, t.Events.Count(e => e == "use:" + portal.Guid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Equal(reports, t.Lines("hop network-to-refuge: hop-use-reach (report): ").Count);
+        if (mode == HopUseReachMode.On)
+        {
+            Assert.Contains(t.R.H.Log.Lines, l => l.Contains("stands 79.8 m over her", StringComparison.Ordinal));
+        }
     }
 
     [Fact]

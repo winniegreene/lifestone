@@ -65,7 +65,7 @@ The loopback tests and the live legs of `tools\smoke.ps1` play on the local back
 | `test-archer` | Holtburg Archer (level 55, Missile Weapons specialised, retail magic gear with the Serpent's Flight bow and Greater Frost Arrows, Creature, Item and Life Magic and Mana Conversion trained; hunts the low north forest) | the missile journey |
 | `qwinnie` | Qwinnie, a second climber, cheat-free like Winnie, in no gate's lane | the long climbs and M6's sprint |
 | `buffbot` | Koji the Enchanter, the real buff bot: a granted kit, its own windowless client, in no gate's lane | the buff bot at its post in Holtburg |
-| `dora` | Dora, the live test character: built to a level with grants and re-created when her build changes, in the Pathwarden set a climber starts in under her own buffs, her book holding every player spell, with no buff bot, in no gate's lane | the live proofs of M6 D146's changes, at 1920x1080, away from Qwinnie's ground and walk |
+| `dora` | Dora, the live test character: built to a level with grants and re-created when her build changes, in the Pathwarden set a climber starts in under her own buffs, her book holding every player spell, with no buff bot, in no gate's lane | the live proofs of M6 D146's changes, at 1920x1080; she may share Qwinnie's ground (the owner, 2026-12-02) |
 | `test-tools` | Lifestone Throwaway (its tests create, use, delete and purge it) and Lifestone Tools (its purge caller; created once, never levelled or reset) | the throwaway and the mod-verb classes (headless) |
 
 - **Journeys.** A journey is one character's whole day as a list of stations (`--scenario=journey --journey=<mage|melee|archer>`
@@ -293,7 +293,7 @@ Playing on the local server and the test loops, which need it (`--help` lists ev
 | `--autopilot-test-interrupt-at=S`, `--autopilot-test-handback-after=S` | The gate's scripted hand-off (M5 D58; typed since M5 D145): `/stop` typed in the chat at S seconds into the fight, then `/auto` the second value's seconds after it. Section 54 |
 | `--autopilot-job=den\|level-up`, `--autopilot-climber=NAME` | The autopilot's job (M6): `den` is M5's day in the den; `level-up` is the ladder's climb, played by a climber character |
 | `--autopilot-ladder-quests=on\|off\|KEY,...` | The level up job's quests: `on` (the default) runs every ladder errand and tusk turn-in, `off` none, and a list only the quests it names (a kill task runs only when named) |
-| `--autopilot-hold-grounds=KEY[,KEY]` | Grounds the level up job keeps out of for the session |
+| `--autopilot-hold-grounds=KEY[,KEY]` | Grounds the level up job keeps out of for the session; kept one release beside the settings file (M6 D148), whose words for the ladder it overrides for the run ([docs/session.md](session.md) section 220) |
 | `--autopilot-steer-dir=DIR`, `--autopilot-steer-orders` | The steer desk: a run folder through which `tools\order.ps1 -Run <run> <order>` reaches a running autopilot, as the chat's orders do |
 | `--walk-awareness=pinned\|own` | How far the automation's walks keep from a hostile creature: each creature's own noticing range (`own`, the default) or one pinned distance |
 | `--play-look-shots=DIR`, `--play-panel-shots=DIR` | Save review frames of held items, or of every panel page |

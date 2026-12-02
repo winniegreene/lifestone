@@ -83,25 +83,31 @@ public static class SteerKinds
     /// </summary>
     public const string Exit = "exit";
 
-    /// <summary>Every kind and its class (34: the contract's section 6 with <see cref="DollRender"/>, <see cref="Command"/>, and M7 slice S3's <see cref="Instruct"/>, <see cref="QueueEdit"/>, <see cref="Policy"/> and <see cref="Exit"/>).</summary>
+    /// <summary>
+    /// One line of her settings file (docs/session.md section 220, "Changed in play"): <c>args.section</c>, <c>args.key</c> and <c>args.value</c> (empty takes the line out), written through the file's own writer at once and
+    /// read again at her next safe point. The owner's alone (<c>owner-only</c>), as pins and keeps are.
+    /// </summary>
+    public const string Settings = "settings";
+
+    /// <summary>Every kind and its class (35: the contract's section 6 with <see cref="DollRender"/>, <see cref="Command"/>, M7 slice S3's <see cref="Instruct"/>, <see cref="QueueEdit"/>, <see cref="Policy"/> and <see cref="Exit"/>, and <see cref="Settings"/>).</summary>
     public static IReadOnlyDictionary<string, SteerClass> All { get; } = new Dictionary<string, SteerClass>(StringComparer.Ordinal)
     {
         [Ping] = SteerClass.Probe, [Sheet] = SteerClass.Probe, [Capture] = SteerClass.Probe, [DollRender] = SteerClass.Probe,
         [Start] = SteerClass.Control, [Resume] = SteerClass.Control, [StopHome] = SteerClass.Control, [StopHere] = SteerClass.Control, [Leave] = SteerClass.Control, [Cancel] = SteerClass.Control,
         ["hold_rung"] = SteerClass.Policy, ["release_rung"] = SteerClass.Policy, ["use_ground"] = SteerClass.Policy, ["release_ground"] = SteerClass.Policy, ["deny_spell"] = SteerClass.Policy, ["allow_spell"] = SteerClass.Policy,
         ["learn_spell"] = SteerClass.Policy, ["set_stock"] = SteerClass.Policy, ["set_opener"] = SteerClass.Policy, ["raise_plan"] = SteerClass.Policy, ["set_tuning"] = SteerClass.Policy, ["protect_item"] = SteerClass.Policy,
-        [Policy] = SteerClass.Policy,
+        [Policy] = SteerClass.Policy, [Settings] = SteerClass.Policy,
         [Trip] = SteerClass.Job, ["errand"] = SteerClass.Job, [RunQuest] = SteerClass.Job, ["buy_item"] = SteerClass.Job, ["equip"] = SteerClass.Job, ["save_set"] = SteerClass.Job, ["wear_set"] = SteerClass.Job,
         [Command] = SteerClass.Job, [Instruct] = SteerClass.Job, [QueueEdit] = SteerClass.Job, [Exit] = SteerClass.Job,
     };
 
     /// <summary>True for a kind this build answers.</summary>
     /// <param name="kind">The kind.</param>
-    public static bool IsBuilt(string kind) => kind is Ping or Sheet or Capture or DollRender or Start or Resume or StopHome or StopHere or Leave or Cancel or Trip or RunQuest or Command or Instruct or QueueEdit or Policy or Exit;
+    public static bool IsBuilt(string kind) => kind is Ping or Sheet or Capture or DollRender or Start or Resume or StopHome or StopHere or Leave or Cancel or Trip or RunQuest or Command or Instruct or QueueEdit or Policy or Exit or Settings;
 
     /// <summary>True for a kind the command runner answers (<c>--autopilot-steer-orders=on</c>; observe-only does not refuse them while it is on).</summary>
     /// <param name="kind">The kind.</param>
-    public static bool IsCommand(string kind) => kind is Trip or RunQuest or Command or Instruct or QueueEdit or Policy or Exit;
+    public static bool IsCommand(string kind) => kind is Trip or RunQuest or Command or Instruct or QueueEdit or Policy or Exit or Settings;
 }
 
 /// <summary>An order's guard: what must still be true when the desk reaches it, or it is refused by name.</summary>

@@ -128,7 +128,7 @@ public sealed partial class AutopilotScenario
         {
             foreach (var call in AutopilotQuestRule.LadderCalls(input, QuestsAside, _questHeldCycle, beforeOut: true))
             {
-                if (call.Runs && _options.Quests.Allows(call.Quest.Key) && ErrandRoll(call.Quest.Key)?.Wait is null && ErrandWield(call.Quest.Key) is null && ErrandStockOf(call.Quest.Key, state) is { } due)
+                if (call.Runs && Picks(input.Level).Allows(call.Quest.Key) && ErrandRoll(call.Quest.Key)?.Wait is null && ErrandWield(call.Quest.Key) is null && ErrandStockOf(call.Quest.Key, state) is { } due)
                 {
                     need = due;
                     break;

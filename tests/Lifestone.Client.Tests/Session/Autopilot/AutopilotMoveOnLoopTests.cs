@@ -307,7 +307,7 @@ public sealed class AutopilotMoveOnLoopTests(ITestOutputHelper output)
         Assert.Equal(Outskirts, AutopilotHostLogic.MoveOnGround(view, "rung-moved:burrow", out _, handOver: handOver with { GateStands = [stands[0]] })?.Key); // one line still not met: shut
         Assert.Null(handOver.StandsAt("Focus Self", 3)); // a line that stood at level II says nothing of level III
 
-        // The fresh sprint of 2026-11-24 (run-fresh/one-window.log 20:08:31 to 20:08:55 UTC): with --autopilot-rung-holds=report the fight's read reads the Burrow's gate shut and holds nothing (read_at=10), so its
+        // The fresh sprint of 2026-11-24 (run-fresh/one-window.log 20:08:31 to 20:08:55 UTC): with the gates report-only the fight's read reads the Burrow's gate shut and holds nothing (read_at=10), so its
         // move-on is due; the dial's move-on, given the same setting, takes the Burrow too, where without it the gate held her on the outskirts and the dial refused the move-on as a loop.
         Assert.Equal(Burrow, AutopilotHostLogic.MoveOnGround(view, "rung-moved:burrow", out _, holdsReportOnly: true)?.Key);
 

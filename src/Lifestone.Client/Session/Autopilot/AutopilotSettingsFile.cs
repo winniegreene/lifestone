@@ -1,0 +1,1703 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using Lifestone.Client.RetailUi.Core;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quests;
+
+namespace Lifestone.Client.Session.Autopilot;
+
+/// <summary>Whether the entry gates hold her (<c>gates</c>). The fights' own retreats stay either way.</summary>
+public enum AutopilotGates
+{
+    /// <summary>The entry gates are read and hold her (today's behaviour).</summary>
+    Check,
+
+    /// <summary>The entry gates (level bands, buffs, quests, the rating's survive verdict) do not hold her.</summary>
+    Ignore,
+}
+
+/// <summary>What she does when a supply runs low (<c>restock</c>).</summary>
+public enum AutopilotRestock
+{
+    /// <summary>A buy trip (today's behaviour).</summary>
+    Trip,
+
+    /// <summary>The server mod grants the supply; only for a character whose rules allow cheats.</summary>
+    Grant,
+
+    /// <summary>She stops.</summary>
+    Stop,
+}
+
+/// <summary>Who may send her to a ground (<c>[Grounds]</c>).</summary>
+public enum AutopilotGroundUse
+{
+    /// <summary>Nothing sends her there.</summary>
+    Never,
+
+    /// <summary>Only a hunt order from the keyboard or the MCP; the default of a ground not in the file.</summary>
+    Command,
+
+    /// <summary>The ladder or the rating may pick it when its gate allows; a ground given a level range is this between its levels (<see cref="AutopilotSettings.Ranges"/>).</summary>
+    Auto,
+}
+
+/// <summary>Whether she keeps an item (<c>[Items]</c>); an item not in the file is kept.</summary>
+public enum AutopilotItemKeep
+{
+    /// <summary>Kept.</summary>
+    Keep,
+
+    /// <summary>Dropped.</summary>
+    Drop,
+}
+
+/// <summary>Who may start a quest, a kill task or a trophy turn-in (<c>[Quests]</c>).</summary>
+public enum AutopilotQuestUse
+{
+    /// <summary>Nothing runs it: no pick of her own, no menu row, no order.</summary>
+    Off,
+
+    /// <summary>Only an order from the keyboard or the MCP; the first file's word for a kill task.</summary>
+    Command,
+
+    /// <summary>She may run it by herself whenever its own rules (its level band, its gate, its timer) allow; a quest given levels is this at those levels (<see cref="AutopilotSettings.QuestLevels"/>).</summary>
+    Auto,
+}
+
+/// <summary>A quest's levels in <c>[Quests]</c>, both ends inclusive: <c>65</c> is from 65 up (<see cref="To"/> null), <c>60-80</c> between the two. The quest is <c>auto</c> there and <c>command</c> elsewhere.</summary>
+public sealed record AutopilotQuestLevels(int From, int? To)
+{
+    /// <summary>True when <paramref name="level"/> is in the levels.</summary>
+    public bool Holds(int level) => level >= From && (To is not { } to || level <= to);
+
+    /// <inheritdoc/>
+    public override string ToString() => To is { } to ? string.Create(CultureInfo.InvariantCulture, $"{From}-{to}") : From.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>A ground's level range in <c>[Grounds]</c>, both ends inclusive: the ground is <c>auto</c> between them and <c>command</c> outside.</summary>
+public sealed record AutopilotLevelRange(int From, int To)
+{
+    /// <summary>True when <paramref name="level"/> is in the range.</summary>
+    public bool Holds(int level) => level >= From && level <= To;
+
+    /// <inheritdoc/>
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{From}-{To}");
+}
+
+/// <summary>
+/// A level band and its grounds, the first one then the alternates in order, both ends inclusive: the levels where the same grounds' ranges hold (<see cref="AutopilotSettings.Ladder"/>), or a line of an old <c>[Ladder]</c>
+/// section, read only to be turned into ranges (<see cref="AutopilotSettingsFile.ConvertLadder"/>).
+/// </summary>
+public sealed record AutopilotLadderBand(int From, int To, IReadOnlyList<string> Grounds)
+{
+    /// <summary>True when <paramref name="level"/> is in the band.</summary>
+    public bool Holds(int level) => level >= From && level <= To;
+
+    /// <summary>True when the two bands share a level.</summary>
+    public bool Overlaps(AutopilotLadderBand other) => other is not null && From <= other.To && other.From <= To;
+}
+
+/// <summary>The game's graphics at its start (<c>[Display] graphics</c>).</summary>
+public enum AutopilotGraphics
+{
+    /// <summary>The <c>[Render]</c> preferences are left as <c>UserPreferences.ini</c> has them.</summary>
+    Default,
+
+    /// <summary>The top texture detail, anisotropic filtering and the VeryHigh draw distance (<see cref="AutopilotDisplay.HighGraphics"/>).</summary>
+    High,
+}
+
+/// <summary>Who picks her ground among those the file allows (<c>pick</c>).</summary>
+public enum AutopilotPick
+{
+    /// <summary>The file's order: her main ground, then its alternates; the rating's own switch is off (<c>--rating-in-play=off</c>).</summary>
+    File,
+
+    /// <summary>The file's order, and the rating's would-switch lines are logged (<c>--rating-in-play=report</c>).</summary>
+    Report,
+
+    /// <summary>The rating may switch her among the grounds the file has <c>auto</c> at her level (<c>--rating-in-play=on</c>).</summary>
+    Rating,
+}
+
+/// <summary>The game window of one system (<c>pc_window</c>, <c>mac_window</c>): a size in pixels, or the whole screen at its own resolution (<see cref="FullScreen"/>).</summary>
+public sealed record AutopilotWindow(int Width, int Height)
+{
+    /// <summary>The smallest window: retail's 800x600.</summary>
+    public const int MinWidth = 800;
+
+    /// <summary>The smallest window's height.</summary>
+    public const int MinHeight = 600;
+
+    /// <summary>The largest side the file takes, Godot's texture limit.</summary>
+    public const int MaxSide = 16384;
+
+    /// <summary>The whole screen at its own resolution.</summary>
+    public static AutopilotWindow Full { get; } = new(0, 0);
+
+    /// <summary>True for <see cref="Full"/>.</summary>
+    public bool FullScreen => Width == 0 && Height == 0;
+
+    /// <summary>The file's text: <c>fullscreen</c> or <c>WxH</c>.</summary>
+    public override string ToString() => FullScreen ? AutopilotSettingsFile.FullScreenWord : string.Create(CultureInfo.InvariantCulture, $"{Width}x{Height}");
+}
+
+/// <summary>The values of a character's settings file (<see cref="AutopilotSettingsFile"/>, docs/session.md section 220). The defaults are today's behaviour; <c>[Display]</c>'s are the first file's.</summary>
+public sealed class AutopilotSettings
+{
+    /// <summary>The <c>stop_at_level</c> setting: the level the run stops at; null is none.</summary>
+    public int? StopAtLevel { get; set; }
+
+    /// <summary>The <c>stop_after_minutes</c> setting: the run's own time limit on the session clock; null is none.</summary>
+    public int? StopAfterMinutes { get; set; }
+
+    /// <summary>The <c>loot</c> setting: whether she loots her kills; off is <c>--fight-loot</c>'s default.</summary>
+    public bool Loot { get; set; }
+
+    /// <summary>The <c>buff_bot</c> setting: whether she stops at the buff bot at home; on is <c>--autopilot-buff-bot</c>'s default.</summary>
+    public bool BuffBot { get; set; } = true;
+
+    /// <summary>The <c>pick</c> setting: who picks her ground among those the file allows; <see cref="AutopilotPick.File"/> is <c>--rating-in-play</c>'s default, off.</summary>
+    public AutopilotPick Pick { get; set; } = AutopilotPick.File;
+
+    /// <summary>The quests the file gives the word <c>now</c>: run first, once, at the run's start; otherwise <c>command</c> (<see cref="Quests"/> holds them so).</summary>
+    public HashSet<string> QuestsNow { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The <c>pc_window</c> display value: the window on Windows and Linux.</summary>
+    public AutopilotWindow PcWindow { get; set; } = new(1920, 1080);
+
+    /// <summary>The <c>mac_window</c> display value: the window on macOS.</summary>
+    public AutopilotWindow MacWindow { get; set; } = AutopilotWindow.Full;
+
+    /// <summary>The <c>pc_ui_scale</c> display value, <c>--ui-scale</c> on Windows and Linux: 1 is what the 800x600 rule gives at 1920x1080.</summary>
+    public int PcUiScale { get; set; } = 1;
+
+    /// <summary>The <c>mac_ui_scale</c> display value, <c>--ui-scale</c> on macOS: 2 is a Retina screen's own scale (M6 D147).</summary>
+    public int MacUiScale { get; set; } = 2;
+
+    /// <summary>The <c>graphics</c> display value, both systems.</summary>
+    public AutopilotGraphics Graphics { get; set; } = AutopilotGraphics.High;
+
+    /// <summary>The <c>gates</c> setting.</summary>
+    public AutopilotGates Gates { get; set; } = AutopilotGates.Check;
+
+    /// <summary>The <c>restock</c> setting.</summary>
+    public AutopilotRestock Restock { get; set; } = AutopilotRestock.Trip;
+
+    /// <summary>The <c>leave_after_retreats</c> setting: she leaves a ground after this many retreats; 0 never.</summary>
+    public int LeaveAfterRetreats { get; set; }
+
+    /// <summary>The grounds named in the file by key, in file order; a ground given a level range is <see cref="AutopilotGroundUse.Auto"/> here and has its range in <see cref="Ranges"/>.</summary>
+    public OrderedDictionary<string, AutopilotGroundUse> Grounds { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The level ranges of the grounds given one, by key; a range holds only while its ground's word is <see cref="AutopilotGroundUse.Auto"/> (<see cref="RangeOf"/>).</summary>
+    public Dictionary<string, AutopilotLevelRange> Ranges { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The bands of an old <c>[Ladder]</c> section, kept only to be turned into ranges (<see cref="AutopilotSettingsFile.ConvertLadder"/>); empty for a file without one.</summary>
+    public List<AutopilotLadderBand> OldLadder { get; } = [];
+
+    /// <summary>
+    /// The bands the ranges make, in level order: each run of levels where the same grounds' ranges hold, those grounds in file order, the first her main ground and the rest its alternates. A level no range holds is in no
+    /// band.
+    /// </summary>
+    public IReadOnlyList<AutopilotLadderBand> Ladder
+    {
+        get
+        {
+            var ranged = Grounds.Keys.Select(k => (Key: k, Range: RangeOf(k))).Where(r => r.Range is not null).ToList();
+            var bands = new List<AutopilotLadderBand>();
+            if (ranged.Count == 0)
+            {
+                return bands;
+            }
+
+            var top = ranged.Max(r => r.Range!.To);
+            List<string>? open = null;
+            var from = 0;
+            for (var level = 1; level <= top + 1; level++)
+            {
+                var here = level > top ? [] : ranged.Where(r => r.Range!.Holds(level)).Select(r => r.Key).ToList();
+                if (open is not null && here.SequenceEqual(open, StringComparer.Ordinal))
+                {
+                    continue;
+                }
+
+                if (open is { Count: > 0 })
+                {
+                    bands.Add(new AutopilotLadderBand(from, level - 1, open.AsReadOnly()));
+                }
+
+                (open, from) = (here, level);
+            }
+
+            return bands;
+        }
+    }
+
+    /// <summary>The items named in the file by exact name, in file order.</summary>
+    public OrderedDictionary<string, AutopilotItemKeep> Items { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The ground's word; <see cref="AutopilotGroundUse.Command"/> for a ground not in the file. A ground given a range is <see cref="AutopilotGroundUse.Auto"/>; <see cref="GroundUseAt"/> reads its range.</summary>
+    public AutopilotGroundUse GroundUse(string key) => Grounds.TryGetValue(key, out var use) ? use : AutopilotGroundUse.Command;
+
+    /// <summary>The ground's word at <paramref name="level"/>: a range is <see cref="AutopilotGroundUse.Auto"/> between its levels and <see cref="AutopilotGroundUse.Command"/> outside them.</summary>
+    public AutopilotGroundUse GroundUseAt(string key, int level) => RangeOf(key) is { } range ? range.Holds(level) ? AutopilotGroundUse.Auto : AutopilotGroundUse.Command : GroundUse(key);
+
+    /// <summary>The ground's level range, or null when its word is not a range.</summary>
+    public AutopilotLevelRange? RangeOf(string key) => GroundUse(key) == AutopilotGroundUse.Auto && Ranges.TryGetValue(key, out var range) ? range : null;
+
+    /// <summary>Gives the ground the range <paramref name="from"/> to <paramref name="to"/>; a ground already in the file keeps its place.</summary>
+    public void SetRange(string key, int from, int to)
+    {
+        Grounds[key] = AutopilotGroundUse.Auto;
+        Ranges[key] = new AutopilotLevelRange(from, to);
+    }
+
+    /// <summary>Gives the ground a word and takes its range away.</summary>
+    public void SetWord(string key, AutopilotGroundUse use)
+    {
+        Grounds[key] = use;
+        Ranges.Remove(key);
+    }
+
+    /// <summary>The item's word by exact name; <see cref="AutopilotItemKeep.Keep"/> for an item not in the file.</summary>
+    public AutopilotItemKeep ItemKeep(string name) => Items.TryGetValue(name, out var keep) ? keep : AutopilotItemKeep.Keep;
+
+    /// <summary>The quests named in the file by key, in file order; a quest given levels is <see cref="AutopilotQuestUse.Auto"/> here and has them in <see cref="QuestLevels"/>.</summary>
+    public OrderedDictionary<string, AutopilotQuestUse> Quests { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The levels of the quests given them, by key; they hold only while the quest's word is <see cref="AutopilotQuestUse.Auto"/> (<see cref="QuestLevelsOf"/>).</summary>
+    public Dictionary<string, AutopilotQuestLevels> QuestLevels { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The quest's levels, or null when its word is not a level or a range.</summary>
+    public AutopilotQuestLevels? QuestLevelsOf(string key) => Quests.TryGetValue(key, out var use) && use == AutopilotQuestUse.Auto && QuestLevels.TryGetValue(key, out var levels) ? levels : null;
+
+    /// <summary>The quest's word at <paramref name="level"/>: its levels are <see cref="AutopilotQuestUse.Auto"/> there and <see cref="AutopilotQuestUse.Command"/> elsewhere; null for a quest not in the file.</summary>
+    public AutopilotQuestUse? QuestUseAt(string key, int level) =>
+        QuestLevelsOf(key) is { } levels ? levels.Holds(level) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command : Quests.TryGetValue(key, out var use) ? use : null;
+
+    /// <summary>Gives the quest a word and takes its levels away; a quest already in the file keeps its place.</summary>
+    public void SetQuestWord(string key, AutopilotQuestUse use)
+    {
+        Quests[key] = use;
+        QuestLevels.Remove(key);
+        QuestsNow.Remove(key);
+    }
+
+    /// <summary>Gives the quest the word <c>now</c>: run first, once, at the run's start, and <c>command</c> after it.</summary>
+    public void SetQuestNow(string key)
+    {
+        SetQuestWord(key, AutopilotQuestUse.Command);
+        QuestsNow.Add(key);
+    }
+
+    /// <summary>Gives the quest levels: <c>auto</c> there and <c>command</c> elsewhere.</summary>
+    public void SetQuestLevels(string key, AutopilotQuestLevels levels)
+    {
+        ArgumentNullException.ThrowIfNull(levels);
+        Quests[key] = AutopilotQuestUse.Auto;
+        QuestLevels[key] = levels;
+        QuestsNow.Remove(key);
+    }
+
+    /// <summary>Adds each quest not in <see cref="Quests"/> with its word, so the next save writes it; returns how many were added.</summary>
+    public int AddMissingQuests(IEnumerable<KeyValuePair<string, AutopilotQuestUse>> quests)
+    {
+        ArgumentNullException.ThrowIfNull(quests);
+        var added = 0;
+        foreach (var (key, use) in quests)
+        {
+            if (Quests.TryAdd(key, use))
+            {
+                added++;
+            }
+        }
+
+        return added;
+    }
+
+    /// <summary>The band that holds <paramref name="level"/>, or null.</summary>
+    public AutopilotLadderBand? BandFor(int level) => Ladder.FirstOrDefault(b => b.Holds(level));
+
+    /// <summary>Adds each key not in <see cref="Grounds"/> as <see cref="AutopilotGroundUse.Command"/>, so the next save writes it; returns how many were added.</summary>
+    public int AddMissingGrounds(IEnumerable<string> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        var added = 0;
+        foreach (var key in keys)
+        {
+            if (Grounds.TryAdd(key, AutopilotGroundUse.Command))
+            {
+                added++;
+            }
+        }
+
+        return added;
+    }
+}
+
+/// <summary>What is wrong with a line of the settings file.</summary>
+public enum AutopilotSettingsProblemKind
+{
+    /// <summary>Neither a comment, a <c>[Section]</c> nor a <c>key = value</c>.</summary>
+    NotALine,
+
+    /// <summary>A key before any section.</summary>
+    OutsideSection,
+
+    /// <summary>A section the file does not have, or a key under one.</summary>
+    UnknownSection,
+
+    /// <summary>A key of <c>[Settings]</c> the file does not have.</summary>
+    UnknownSetting,
+
+    /// <summary>A value that is not one of the words its key allows.</summary>
+    NotAWord,
+
+    /// <summary>A count that is not a whole number of 0 or more.</summary>
+    NotACount,
+
+    /// <summary>A key, or a ground in a band, that came earlier.</summary>
+    Duplicate,
+
+    /// <summary>A ground name with a character a ground's key never has (keys are lower-case words joined by '-').</summary>
+    BadGroundName,
+
+    /// <summary>A ground name no hunting ground has.</summary>
+    UnknownGround,
+
+    /// <summary>A level range, a quest's level, or an old band, that is not <c>from-to</c> with 1 &lt;= from &lt;= to (a quest's single level: 1 or more).</summary>
+    BadBand,
+
+    /// <summary>An old band that shares a level with an earlier one.</summary>
+    OverlappingBands,
+
+    /// <summary>An old band with no ground.</summary>
+    NoGround,
+
+    /// <summary>A quest name with a character a quest's key never has (keys are lower-case words joined by '-').</summary>
+    BadQuestName,
+
+    /// <summary>A quest name the file does not hold: not in the quest catalog, or a quest of the ladder's own first rungs, which stay as they are.</summary>
+    UnknownQuest,
+
+    /// <summary>A key or value an edit cannot write: empty, or holding a line break, or a value holding ';' or '#' (<see cref="AutopilotSettingsFile.Edit"/>).</summary>
+    BadText,
+}
+
+/// <summary>A line of the settings file kept out of the values.</summary>
+/// <param name="Line">The line number, from 1.</param>
+/// <param name="Kind">What is wrong.</param>
+/// <param name="Text">What is wrong, in words, with the line's text.</param>
+public sealed record AutopilotSettingsProblem(int Line, AutopilotSettingsProblemKind Kind, string Text)
+{
+    /// <inheritdoc/>
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"line {Line}: {Text}");
+}
+
+/// <summary>What <see cref="AutopilotSettingsFile.Edit"/> made: the new text, or the refusal's kind; and in words what changed or why not.</summary>
+/// <param name="Text">The file's new text; null when refused.</param>
+/// <param name="Refusal">The refusal's kind; null when the edit stands.</param>
+/// <param name="Detail">What changed, or why it was refused.</param>
+public sealed record AutopilotSettingsEdit(string? Text, AutopilotSettingsProblemKind? Refusal, string Detail)
+{
+    /// <summary>A refusal by name.</summary>
+    internal static AutopilotSettingsEdit Refused(AutopilotSettingsProblemKind kind, string detail) => new(null, kind, detail);
+
+    /// <summary>The refusal's name in a report: <c>settings:&lt;kind&gt;</c> in words joined by '-' (<c>settings:not-a-word</c>); null when the edit stands.</summary>
+    public string? Name => Refusal is { } kind ? "settings:" + string.Concat(kind.ToString().Select((c, i) => char.IsUpper(c) ? (i > 0 ? "-" : string.Empty) + char.ToLowerInvariant(c) : c.ToString())) : null;
+}
+
+/// <summary>A settings file read by <see cref="AutopilotSettingsFile.Parse"/>: the values, and every line kept out of them.</summary>
+public sealed record AutopilotSettingsRead(AutopilotSettings Settings, IReadOnlyList<AutopilotSettingsProblem> Problems);
+
+/// <summary>An old <c>[Ladder]</c> section turned into ground ranges (<see cref="AutopilotSettingsFile.ConvertLadder"/>).</summary>
+/// <param name="Text">The file's text without the section, the ranges in <c>[Grounds]</c>.</param>
+/// <param name="Notes">What was done, and each band or ground that did not convert as written, for the log.</param>
+public sealed record AutopilotLadderConversion(string Text, IReadOnlyList<string> Notes);
+
+/// <summary>
+/// A character's autopilot settings file, <c>Autopilot-&lt;character&gt;.ini</c>: where she hunts and what she carries, in words (docs/session.md section 220). Read and written as text; the host
+/// keeps the file. A line that cannot be read is kept out of the values and named with its line number. Writing keeps every line the owner wrote, changes only the values that differ, and adds new keys at
+/// their section's end.
+/// </summary>
+public static partial class AutopilotSettingsFile
+{
+    /// <summary>The sections, in the order a new file has them.</summary>
+    public static IReadOnlyList<string> Sections { get; } = ["Settings", "Grounds", "Items", "Quests", DisplaySection];
+
+    /// <summary>The section of the window, the UI scale and the graphics, read by the launchers before the game starts and, for the graphics, by the game at its start.</summary>
+    public const string DisplaySection = "Display";
+
+    /// <summary>The old section a file may still have: read once, its bands turned into ground ranges, and taken out (<see cref="ConvertLadder"/>).</summary>
+    public const string OldLadderSection = "Ladder";
+
+    /// <summary>The <c>gates</c> key.</summary>
+    public const string GatesKey = "gates";
+
+    /// <summary>The <c>restock</c> key.</summary>
+    public const string RestockKey = "restock";
+
+    /// <summary>The <c>leave_after_retreats</c> key.</summary>
+    public const string LeaveAfterRetreatsKey = "leave_after_retreats";
+
+    /// <summary>The <c>stop_at_level</c> key: <c>none</c> or a level; replaces <c>--autopilot-level</c>, which overrides it for one release.</summary>
+    public const string StopAtLevelKey = "stop_at_level";
+
+    /// <summary>The <c>stop_after_minutes</c> key: <c>none</c> or minutes; replaces <c>--autopilot-minutes</c>, which overrides it for one release.</summary>
+    public const string StopAfterMinutesKey = "stop_after_minutes";
+
+    /// <summary>The <c>loot</c> key: <c>on</c> or <c>off</c>; replaces <c>--fight-loot</c>, which overrides it for one release.</summary>
+    public const string LootKey = "loot";
+
+    /// <summary>The <c>buff_bot</c> key: <c>on</c> or <c>off</c>; replaces <c>--autopilot-buff-bot</c>, which overrides it for one release.</summary>
+    public const string BuffBotKey = "buff_bot";
+
+    /// <summary>The <c>pick</c> key: <c>file</c>, <c>report</c> or <c>rating</c>; replaces <c>--rating-in-play</c>, which overrides it for one release.</summary>
+    public const string PickKey = "pick";
+
+    /// <summary>The quest word that runs a quest first, once, at the run's start; replaces <c>--autopilot-start-quest</c>, which overrides it for one release.</summary>
+    public const string NowWord = "now";
+
+    /// <summary>The <c>[Settings]</c> keys, in the order a new file has them.</summary>
+    public static IReadOnlyList<string> SettingKeys { get; } = [GatesKey, RestockKey, LeaveAfterRetreatsKey, StopAtLevelKey, StopAfterMinutesKey, LootKey, BuffBotKey, PickKey];
+
+    /// <summary>The <c>pc_window</c> key.</summary>
+    public const string PcWindowKey = "pc_window";
+
+    /// <summary>The <c>mac_window</c> key.</summary>
+    public const string MacWindowKey = "mac_window";
+
+    /// <summary>The <c>pc_ui_scale</c> key.</summary>
+    public const string PcUiScaleKey = "pc_ui_scale";
+
+    /// <summary>The <c>mac_ui_scale</c> key.</summary>
+    public const string MacUiScaleKey = "mac_ui_scale";
+
+    /// <summary>The <c>graphics</c> key.</summary>
+    public const string GraphicsKey = "graphics";
+
+    /// <summary>The <c>[Display]</c> keys, in the order a new file has them.</summary>
+    public static IReadOnlyList<string> DisplayKeys { get; } = [PcWindowKey, MacWindowKey, PcUiScaleKey, MacUiScaleKey, GraphicsKey];
+
+    /// <summary>The word of no stop rule.</summary>
+    public const string NoneWord = "none";
+
+    /// <summary>The word of a window that fills the screen.</summary>
+    public const string FullScreenWord = "fullscreen";
+
+    /// <summary>The UI scale's top, <c>--ui-scale</c>'s (<c>OptionCatalog.RetailUi.cs</c>).</summary>
+    public const int MaxUiScale = 16;
+
+    /// <summary>The highest <c>stop_at_level</c>, ACE's level cap (<see cref="AutopilotOptions.MaxLevel"/>).</summary>
+    public const int MaxStopLevel = AutopilotOptions.MaxLevel;
+
+    /// <summary>The highest <c>stop_after_minutes</c>, <c>--autopilot-minutes</c>' (<see cref="AutopilotOptions.MaxMinutes"/>).</summary>
+    public const int MaxStopMinutes = (int)AutopilotOptions.MaxMinutes;
+
+    /// <summary>The text a new file starts from: the sections and what their words mean.</summary>
+    public const string Template =
+        "; Lifestone autopilot settings for one character: where she hunts and what she carries, in words.\r\n" +
+        "; A line the client cannot read is named in its log and left as it is; its setting keeps its default.\r\n" +
+        "\r\n" +
+        "[Settings]\r\n" +
+        "; gates: check | ignore. Only the entry gates (level bands, buffs, quests, the rating's survive verdict); the retreats in a fight always stay.\r\n" +
+        "; restock: trip | grant | stop. grant only for a character whose rules allow cheats.\r\n" +
+        "; leave_after_retreats: she leaves a ground after this many retreats; 0 = never give up.\r\n" +
+        "; stop_at_level: none | a level: the run stops when she reaches it. stop_after_minutes: none | minutes: the run's own time limit.\r\n" +
+        "; loot: on | off: whether she loots her kills. buff_bot: on | off: whether she stops at the buff bot at home.\r\n" +
+        "; pick: file | report | rating. file = her main ground then its alternates; report = the same, the rating's would-switch logged; rating = the rating may switch among the grounds auto at her level.\r\n" +
+        "; stop_at_level, stop_after_minutes, loot, buff_bot and pick are read when the game starts.\r\n" +
+        "\r\n" +
+        "[Grounds]\r\n" +
+        "; never | command | auto | from-to. command = only by a hunt order from the keyboard or the MCP; auto = the ladder or the rating may pick it if its gate allows.\r\n" +
+        "; from-to = auto at those levels and command outside them. Where several ranges hold a level, the first listed is her ground there and the rest its alternates in order.\r\n" +
+        "; A level no range holds keeps the built-in ladder's choice (the first levels' quests). A ground not listed is command, and is written here at the next save.\r\n" +
+        "\r\n" +
+        "[Items]\r\n" +
+        "; KEEP | DROP by exact item name; an item not listed is kept.\r\n" +
+        "\r\n" +
+        "[Quests]\r\n" +
+        "; off | command | auto | level | from-to, by the quest's key; a kill task or a trophy turn-in is a quest here. off = never run, not even by an order; command = only by an order from the keyboard or the MCP;\r\n" +
+        "; auto = she runs it by herself when its own rules (its level band, its gate, its timer) allow; level = auto from that level up; from-to = auto at those levels. Below or past them it is command.\r\n" +
+        "; now = run it first, once, at the run's start, then command.\r\n" +
+        "; The first levels' quests (the Training Academy, the Pathwarden chest) are the ladder's and are not listed. A quest not listed keeps the game's own word, and is written here at the next save.\r\n" +
+        "\r\n" +
+        "[Display]\r\n" +
+        "; Read when the game starts. pc_ = Windows and Linux, mac_ = macOS. window: WxH | fullscreen (the whole screen at its own resolution).\r\n" +
+        "; ui_scale: the UI's whole-number scale, 1 to 16 (1 = retail's pixel-for-pixel UI). graphics: high | default (high = top texture detail, anisotropic filtering, VeryHigh draw distance).\r\n";
+
+    /// <summary>The file's name for <paramref name="character"/>; a character a file name cannot hold becomes an underscore (<see cref="ScreenLayoutFile.FileNamePart"/>).</summary>
+    public static string FileName(string character) => $"Autopilot-{ScreenLayoutFile.FileNamePart(character)}.ini";
+
+    /// <summary>The option that picks which of the character's files is read: <c>--settings=&lt;name&gt;</c> reads <c>Autopilot-&lt;name&gt;.ini</c>.</summary>
+    public const string SettingsOption = AutopilotOptions.SettingsOption;
+
+    /// <summary>The name the file is read by: <see cref="SettingsOption"/>'s value when it is given and not empty, else the character's.</summary>
+    public static string NameFor(string character, IEnumerable<Options.CommandLineArgument> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return arguments.LastOrDefault(a => a.Name == SettingsOption) is { Value.Length: > 0 } given ? given.Value.Trim() : character;
+    }
+
+    /// <summary>
+    /// A character's first file, written from what the code does today so that creating it changes nothing: the grounds of the ladder's ground rungs and their alternates given the levels of the rungs that name them, in an
+    /// order that keeps every rung's own ground first and its alternates in order (a pending one, which has no profile, is left out); every other ground of <paramref name="groundKeys"/> <c>command</c>; the settings at their
+    /// defaults; <paramref name="dropItems"/> DROP; and each quest of <paramref name="quests"/> with its word.
+    /// </summary>
+    /// <param name="ladder">The committed ladder.</param>
+    /// <param name="groundKeys">The ground catalog's keys.</param>
+    /// <param name="dropItems">The items written DROP.</param>
+    /// <param name="quests">Each quest's first word (<see cref="QuestDefaults()"/>); null writes none.</param>
+    public static AutopilotSettings First(Ladder ladder, IEnumerable<string> groundKeys, IEnumerable<string> dropItems, IEnumerable<KeyValuePair<string, AutopilotQuestUse>>? quests = null)
+    {
+        ArgumentNullException.ThrowIfNull(ladder);
+        ArgumentNullException.ThrowIfNull(groundKeys);
+        ArgumentNullException.ThrowIfNull(dropItems);
+        var settings = new AutopilotSettings();
+        var bands = new List<AutopilotLadderBand>();
+        foreach (var rung in ladder.Rungs)
+        {
+            if (rung.Kind != LadderRungKind.Ground || rung.GroundKey is null || rung.Pending)
+            {
+                continue;
+            }
+
+            var grounds = new List<string> { rung.GroundKey };
+            grounds.AddRange(rung.Alternates.Where(a => !a.Pending && !grounds.Contains(a.GroundKey, StringComparer.Ordinal)).Select(a => a.GroundKey));
+            bands.Add(new AutopilotLadderBand(rung.Band.From, rung.Band.To, grounds.AsReadOnly()));
+        }
+
+        var notes = new List<string>();
+        foreach (var (ground, range) in RangesOf(bands, notes))
+        {
+            settings.SetRange(ground, range.From, range.To);
+        }
+
+        if (notes.Count > 0)
+        {
+            throw new InvalidOperationException($"the ladder {ladder.Key}'s rungs make no ground ranges as written: {string.Join("; ", notes)}");
+        }
+
+        settings.AddMissingGrounds(groundKeys);
+
+        foreach (var item in dropItems)
+        {
+            settings.Items[item] = AutopilotItemKeep.Drop;
+        }
+
+        if (quests is not null)
+        {
+            settings.AddMissingQuests(quests);
+        }
+
+        return settings;
+    }
+
+    /// <summary>The first file from the war mage's ladder, the ground catalog, <see cref="AutopilotComponentDrops"/> and <see cref="QuestDefaults()"/>.</summary>
+    public static AutopilotSettings First() => First(LadderLoader.WarMage, GroundCatalog.All.Select(g => g.Key), AutopilotComponentDrops.Names, QuestDefaults());
+
+    /// <summary>
+    /// Today's word of each quest the file holds (<see cref="QuestKeys"/>), in the catalog's order, as the level up job runs it with <c>--autopilot-ladder-quests</c> at its default: <c>auto</c> for a quest a rule of hers picks
+    /// (<see cref="PickedByHerself"/>: a ladder errand or a trophy turn-in, all of which the default runs when their own rules allow); <c>command</c> for a kill task, which has never run unprompted, and for an on-demand quest
+    /// (a skill downgrade, a stone, the full Academy route), which only an order runs.
+    /// </summary>
+    public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults() => QuestDefaults(QuestCatalog.All, LadderLoader.WarMage);
+
+    /// <summary><see cref="QuestDefaults()"/> over <paramref name="quests"/>, less the quest rungs of <paramref name="ladder"/>.</summary>
+    public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults(IEnumerable<Quest> quests, Ladder ladder)
+    {
+        ArgumentNullException.ThrowIfNull(quests);
+        ArgumentNullException.ThrowIfNull(ladder);
+        var rungs = LadderRungQuests(ladder);
+        return [.. quests.Where(q => !rungs.Contains(q.Key)).Select(q => KeyValuePair.Create(q.Key, PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command))];
+    }
+
+    /// <summary>The keys of the quests the file holds: the quest catalog less the ladder's quest rungs (the Training Academy and the Pathwarden chest, her first gear), which stay as they are.</summary>
+    public static IReadOnlySet<string> QuestKeys() => QuestDefaults().Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// True for a quest a rule of hers may pick with no order: a ladder errand (a ladder band, <see cref="AutopilotQuestRule.LadderCalls"/>) or a trophy turn-in (a hunt-until step on a ground,
+    /// <see cref="AutopilotQuestRule.Trophies"/>), never a kill task. A kill task is picked by herself only when the file says so (<see cref="LadderKillTask"/>).
+    /// </summary>
+    public static bool PickedByHerself(Quest quest) =>
+        quest is not null && !IsKillTask(quest) && (quest.Ladder is not null || quest.Steps.Any(s => s.Kind == QuestStepKind.HuntUntil && s.Ground is not null));
+
+    /// <summary>True for a kill task: a quest with a kill step (<see cref="LadderKillTask"/>).</summary>
+    public static bool IsKillTask(Quest quest) => quest is not null && quest.Steps.Any(s => s.Kind == QuestStepKind.Kill);
+
+    private static HashSet<string> LadderRungQuests(Ladder ladder) => ladder.Rungs.Where(r => r.Kind == LadderRungKind.Quest).SelectMany(r => r.QuestKeys).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The sprint's top level: a fresh climber's file ends its ranges here (<see cref="FirstTo"/>). M6's goal is level 126 (M6 D149, superseding the cap at 80), the committed ladder's top, so her ranges are the first
+    /// file's as they are.
+    /// </summary>
+    public const int SprintTopLevel = 126;
+
+    /// <summary>The file a fresh climber's launcher writes (<c>tools/templates/Autopilot-Qwinnie.ini</c>): <see cref="Sprint"/> over <see cref="Template"/>.</summary>
+    public static string SprintText() => Write(null, Sprint());
+
+    /// <summary>
+    /// Qwinnie's sprint file: <see cref="FirstTo"/> at <see cref="SprintTopLevel"/> with no level stop (M6 D149), looting on, and the owner's two quest lines: the Tusker Guard kill task <c>auto</c>, and the Atlan wand from <see cref="SprintWandLevel"/>. Every other
+    /// quest keeps today's word.
+    /// </summary>
+    public static AutopilotSettings Sprint()
+    {
+        var settings = FirstTo(SprintTopLevel);
+        settings.Loot = true;
+        settings.SetQuestWord(SprintKillTask, AutopilotQuestUse.Auto);
+        settings.SetQuestLevels(SprintWand, new AutopilotQuestLevels(SprintWandLevel, null));
+        return settings;
+    }
+
+    /// <summary>The kill task the owner set <c>auto</c> in Qwinnie's file.</summary>
+    public const string SprintKillTask = "tusker-guard-kill-task";
+
+    /// <summary>The Atlan wand's key (<see cref="FinishRule.WandKey"/>), from <see cref="SprintWandLevel"/> in Qwinnie's file.</summary>
+    public const string SprintWand = FinishRule.WandKey;
+
+    /// <summary>The owner's level for the Atlan wand in Qwinnie's file (M6 D148): <c>atlan-wand = 65</c>.</summary>
+    public const int SprintWandLevel = 65;
+
+    /// <summary>
+    /// <see cref="First()"/> with every range ending at <paramref name="topLevel"/> at the latest; a range that starts past it goes, its ground left <c>auto</c>. A level past the top is in no range, so the committed
+    /// ladder's rung stands for it (<see cref="AutopilotGroundRules"/>).
+    /// </summary>
+    public static AutopilotSettings FirstTo(int topLevel)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(topLevel, 1);
+        var settings = First();
+        foreach (var (key, range) in settings.Ranges.ToList())
+        {
+            if (range.From > topLevel)
+            {
+                settings.Ranges.Remove(key);
+            }
+            else if (range.To > topLevel)
+            {
+                settings.Ranges[key] = range with { To = topLevel };
+            }
+        }
+
+        return settings;
+    }
+
+    /// <summary>
+    /// An old file's <c>[Ladder]</c> section turned into ground ranges, or null when the text has none. Each ground an <c>auto</c> line names in the bands gets the levels of the bands that name it (one run of levels; a ground
+    /// named again past a gap keeps its first run), and the ranged grounds are written at <c>[Grounds]</c>' end in an order that keeps each band's own ground first and its alternates in order. A ground the bands name whose
+    /// word is <c>never</c> or <c>command</c> (or that is not in <c>[Grounds]</c>) keeps its word, as the band's ladder held it; a ground that has a range already keeps it. The section goes. Each change from what the bands
+    /// said is in the notes.
+    /// </summary>
+    /// <param name="text">The file's text.</param>
+    /// <param name="knownGrounds">The catalog's keys, as <see cref="Parse"/> takes them.</param>
+    /// <param name="file">The file's name, for the notes.</param>
+    public static AutopilotLadderConversion? ConvertLadder(string? text, IReadOnlySet<string>? knownGrounds, string file)
+    {
+        if (text is null || !Scan(text, null, []).Any(l => l.Header == OldLadderSection))
+        {
+            return null;
+        }
+
+        var settings = Parse(text, knownGrounds).Settings;
+        var notes = new List<string>();
+        var kept = new List<AutopilotLadderBand>();
+        foreach (var band in settings.OldLadder.OrderBy(b => b.From))
+        {
+            var grounds = new List<string>();
+            foreach (var g in band.Grounds)
+            {
+                if (settings.RangeOf(g) is { } had)
+                {
+                    notes.Add($"{g} has the range {had} in [Grounds] already: kept, and the band {BandKey(band.From, band.To)} does not change it");
+                }
+                else if (settings.GroundUse(g) is var use && use != AutopilotGroundUse.Auto)
+                {
+                    notes.Add($"{g} is {Word(use)} in [Grounds]: kept {Word(use)}, so the band {BandKey(band.From, band.To)} gives it no range (its ladder held it)");
+                }
+                else
+                {
+                    grounds.Add(g);
+                }
+            }
+
+            if (grounds.Count > 0)
+            {
+                kept.Add(band with { Grounds = grounds.AsReadOnly() });
+            }
+        }
+
+        var ranges = RangesOf(kept, notes);
+        foreach (var (ground, _) in ranges)
+        {
+            settings.Grounds.Remove(ground); // written again at [Grounds]' end, in the ranges' order
+        }
+
+        var without = Write(WithoutSection(text, OldLadderSection), settings);
+        foreach (var (ground, range) in ranges)
+        {
+            settings.SetRange(ground, range.From, range.To);
+        }
+
+        static string Line(AutopilotLadderBand b) => $"{BandKey(b.From, b.To)} = {string.Join(", ", b.Grounds)}";
+        var made = settings.Ladder;
+        if (!made.Select(Line).SequenceEqual(kept.Select(Line), StringComparer.Ordinal))
+        {
+            notes.Add($"the ranges make the bands {string.Join("; ", made.Select(Line))}, not the old section's as written ({string.Join("; ", kept.Select(Line))})");
+        }
+
+        notes.Insert(0, $"[Ladder] in {file} is read once and turned into ground ranges in [Grounds] ({(ranges.Count == 0 ? "none" : string.Join(", ", ranges.Select(r => $"{r.Ground} = {r.Range}")))}); the section is taken out of the file");
+        return new AutopilotLadderConversion(Write(without, settings), notes.AsReadOnly());
+    }
+
+    /// <summary>
+    /// The grounds of <paramref name="bands"/>, each with the levels of the bands that name it (its first run of levels; a later run is noted and left out), in an order that keeps every band's grounds in the band's order,
+    /// ties taken in the order the grounds are first named. Where the bands' orders cannot all be kept, the first named comes first, noted.
+    /// </summary>
+    private static List<(string Ground, AutopilotLevelRange Range)> RangesOf(IEnumerable<AutopilotLadderBand> bands, List<string> notes)
+    {
+        var firstSeen = new List<string>();
+        var spans = new Dictionary<string, AutopilotLevelRange>(StringComparer.Ordinal);
+        var after = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var band in bands.OrderBy(b => b.From))
+        {
+            for (var i = 0; i < band.Grounds.Count; i++)
+            {
+                var g = band.Grounds[i];
+                if (!spans.TryGetValue(g, out var span))
+                {
+                    firstSeen.Add(g);
+                    spans[g] = new AutopilotLevelRange(band.From, band.To);
+                    after[g] = new HashSet<string>(StringComparer.Ordinal);
+                }
+                else if (span.To + 1 == band.From)
+                {
+                    spans[g] = span with { To = band.To };
+                }
+                else
+                {
+                    notes.Add($"{g} is named again at {BandKey(band.From, band.To)} past a gap after {span}: a ground has one range, so it keeps {span}");
+                    continue;
+                }
+
+                for (var j = 0; j < i; j++)
+                {
+                    after[g].Add(band.Grounds[j]);
+                }
+            }
+        }
+
+        var order = new List<string>();
+        var left = new List<string>(firstSeen);
+        while (left.Count > 0)
+        {
+            var next = left.FirstOrDefault(g => after[g].All(order.Contains));
+            if (next is null)
+            {
+                next = left[0];
+                notes.Add($"the bands put {next} and {string.Join(", ", after[next].Where(a => !order.Contains(a)))} in more than one order: {next} is listed first, as first named");
+            }
+
+            order.Add(next);
+            left.Remove(next);
+        }
+
+        return [.. order.Select(g => (g, spans[g]))];
+    }
+
+    // The text without the section's header and every line up to the next header.
+    private static string WithoutSection(string text, string section)
+    {
+        var builder = new StringBuilder();
+        var inside = false;
+        foreach (var line in Scan(text, null, []))
+        {
+            if (line.Header is not null)
+            {
+                inside = line.Header == section;
+            }
+
+            if (!inside)
+            {
+                builder.Append(line.Content).Append(line.Ending);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// The text of the file with one line changed, through <see cref="Write"/>: <paramref name="value"/> for <paramref name="key"/> in <paramref name="section"/>, read by <see cref="Parse"/>'s rules, or with an empty value
+    /// the line taken out (a ground or an item; a setting always has a value). A value <see cref="Parse"/> would keep out is refused by name and nothing changes. A changed ground keeps its place, so the order of the
+    /// ranges stays.
+    /// </summary>
+    /// <param name="text">The file's text now (null: none yet).</param>
+    /// <param name="section">The section, as <see cref="Sections"/> names it (case-blind).</param>
+    /// <param name="key">A setting's key, a ground's key or an item's exact name.</param>
+    /// <param name="value">The word, the count or a ground's level range (<c>from-to</c>); empty or null takes the line out.</param>
+    /// <param name="knownGrounds">The catalog's keys: a ground it does not hold is refused.</param>
+    /// <param name="knownQuests">The quests the file holds (<see cref="QuestKeys"/>): another is refused; null refuses none.</param>
+    public static AutopilotSettingsEdit Edit(string? text, string section, string key, string? value, IReadOnlySet<string>? knownGrounds, IReadOnlySet<string>? knownQuests = null)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        ArgumentNullException.ThrowIfNull(key);
+        var name = Sections.FirstOrDefault(s => string.Equals(s, section.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (name is null)
+        {
+            return AutopilotSettingsEdit.Refused(AutopilotSettingsProblemKind.UnknownSection, $"no section [{section}] (the sections are {string.Join(", ", Sections.Select(s => $"[{s}]"))})");
+        }
+
+        value = value?.Trim() ?? string.Empty;
+        if (key.Trim().Length == 0 || key.Any(char.IsControl) || value.Any(char.IsControl) || value.IndexOfAny([';', '#']) >= 0)
+        {
+            return AutopilotSettingsEdit.Refused(AutopilotSettingsProblemKind.BadText, "a key is not empty, and neither a key nor a value holds a line break; a value holds no ';' or '#', which start a comment");
+        }
+
+        var read = Parse(text, knownGrounds, knownQuests);
+        var settings = read.Settings;
+        if (value.Length == 0)
+        {
+            if (Remove(settings, name, key.Trim()) is { } notRemoved)
+            {
+                return notRemoved;
+            }
+        }
+        else
+        {
+            var one = Parse($"[{name}]\n{key} = {value}\n", knownGrounds, knownQuests);
+            if (one.Problems.Count > 0)
+            {
+                var problem = one.Problems[0];
+                return AutopilotSettingsEdit.Refused(problem.Kind, problem.Text);
+            }
+
+            if (Apply(settings, name, key, one.Settings) is { } refused)
+            {
+                return refused;
+            }
+        }
+
+        string written;
+        try
+        {
+            written = Write(text, settings);
+        }
+        catch (ArgumentException e)
+        {
+            return AutopilotSettingsEdit.Refused(AutopilotSettingsProblemKind.BadText, e.Message);
+        }
+
+        return new AutopilotSettingsEdit(written, null, string.Equals(written, text, StringComparison.Ordinal) ? "the file already says so; nothing changed" : $"[{name}] {key.Trim()} {(value.Length == 0 ? "taken out" : "= " + value)}");
+    }
+
+    // The one value read from a line of its own laid over the file's values.
+    private static AutopilotSettingsEdit? Apply(AutopilotSettings settings, string section, string key, AutopilotSettings one)
+    {
+        switch (section)
+        {
+            case "Settings":
+            case DisplaySection:
+                // The line set one key; the others are at their defaults in it, so only that one is taken.
+                var normal = key.Trim().ToLowerInvariant();
+                Apply(settings, normal, SettingText(one, normal));
+                return null;
+            case "Grounds":
+                foreach (var (k, v) in one.Grounds)
+                {
+                    if (one.RangeOf(k) is { } range)
+                    {
+                        settings.SetRange(k, range.From, range.To);
+                    }
+                    else
+                    {
+                        settings.SetWord(k, v);
+                    }
+                }
+
+                return null;
+            case "Quests":
+                foreach (var (k, v) in one.Quests)
+                {
+                    if (one.QuestLevelsOf(k) is { } levels)
+                    {
+                        settings.SetQuestLevels(k, levels);
+                    }
+                    else if (one.QuestsNow.Contains(k))
+                    {
+                        settings.SetQuestNow(k);
+                    }
+                    else
+                    {
+                        settings.SetQuestWord(k, v);
+                    }
+                }
+
+                return null;
+            default:
+                foreach (var (k, v) in one.Items)
+                {
+                    settings.Items[k] = v;
+                }
+
+                return null;
+        }
+    }
+
+    private static AutopilotSettingsEdit? Remove(AutopilotSettings settings, string section, string key)
+    {
+        switch (section)
+        {
+            case "Settings":
+            case DisplaySection:
+                return AutopilotSettingsEdit.Refused(AutopilotSettingsProblemKind.NotAWord, $"a key of [{section}] is not taken out: {key} takes a value (the keys are {string.Join(", ", section == DisplaySection ? DisplayKeys : SettingKeys)})");
+            case "Grounds":
+                settings.Grounds.Remove(key.ToLowerInvariant());
+                settings.Ranges.Remove(key.ToLowerInvariant());
+                return null;
+            case "Quests":
+                settings.Quests.Remove(key.ToLowerInvariant());
+                settings.QuestLevels.Remove(key.ToLowerInvariant());
+                settings.QuestsNow.Remove(key.ToLowerInvariant());
+                return null;
+            default:
+                settings.Items.Remove(key);
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads <paramref name="text"/> (null or empty: every default). Section names, setting keys, ground names and words are read whatever their case; item names exactly. <c>;</c> and <c>#</c> start a
+    /// comment at the start of a line, and after a value or a section. When <paramref name="knownGrounds"/> is given, a ground it does not hold is a problem; when <paramref name="knownQuests"/> is given, a quest it does
+    /// not hold is.
+    /// </summary>
+    public static AutopilotSettingsRead Parse(string? text, IReadOnlySet<string>? knownGrounds = null, IReadOnlySet<string>? knownQuests = null)
+    {
+        var problems = new List<AutopilotSettingsProblem>();
+        var settings = new AutopilotSettings();
+        var lines = Scan(text ?? string.Empty, knownGrounds, problems, knownQuests);
+        foreach (var line in lines.Where(l => l.Good))
+        {
+            switch (line.Section)
+            {
+                case "Settings":
+                case DisplaySection:
+                    Apply(settings, line.Key!, line.Canonical!);
+                    break;
+                case "Grounds":
+                    if (line.Band is { } range)
+                    {
+                        settings.SetRange(line.Key!, range.From, range.To);
+                    }
+                    else
+                    {
+                        settings.SetWord(line.Key!, ParseWord<AutopilotGroundUse>(line.Canonical!)!.Value);
+                    }
+
+                    break;
+                case OldLadderSection:
+                    settings.OldLadder.Add(line.Band!);
+                    break;
+                case "Items":
+                    settings.Items[line.Key!] = ParseWord<AutopilotItemKeep>(line.Canonical!)!.Value;
+                    break;
+                case "Quests":
+                    if (line.QuestLevels is { } levels)
+                    {
+                        settings.SetQuestLevels(line.Key!, levels);
+                    }
+                    else if (line.Canonical == NowWord)
+                    {
+                        settings.SetQuestNow(line.Key!);
+                    }
+                    else
+                    {
+                        settings.SetQuestWord(line.Key!, ParseWord<AutopilotQuestUse>(line.Canonical!)!.Value);
+                    }
+
+                    break;
+            }
+        }
+
+        return new AutopilotSettingsRead(settings, problems.AsReadOnly());
+    }
+
+    /// <summary>
+    /// The text of <paramref name="settings"/> written over <paramref name="text"/> (null: <see cref="Template"/>): every line is kept but a good entry whose key the settings no longer hold; a good entry
+    /// whose value differs gets the new value and keeps its key, spacing and comment; a key with no good line is added at its section's end (a missing section at the file's end). A line with a problem is
+    /// left as it is. Unchanged settings give back the text unchanged.
+    /// </summary>
+    /// <exception cref="ArgumentException">A value the file cannot hold: a ground name that is not a key, an item name with '=', a line break or a leading '[', ';' or '#', a bad level range, or a negative
+    /// count.</exception>
+    public static string Write(string? text, AutopilotSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        Check(settings);
+        var lines = Scan(text ?? Template, null, []);
+        var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
+        var wanted = Wanted(settings);
+        var written = new HashSet<(string Section, string Key)>();
+        var output = new List<ScannedLine>();
+        foreach (var line in lines)
+        {
+            if (!line.Good)
+            {
+                output.Add(line);
+                continue;
+            }
+
+            var id = (line.Section!, line.Key!);
+            if (!wanted.TryGetValue(id, out var value))
+            {
+                continue; // the settings no longer hold the key
+            }
+
+            written.Add(id);
+            output.Add(value == line.Canonical ? line : line with { Content = line.Content[..line.ValueStart] + value + line.Content[(line.ValueStart + line.ValueLength)..], Canonical = value });
+        }
+
+        foreach (var section in Sections)
+        {
+            var missing = wanted.Where(w => w.Key.Section == section && !written.Contains(w.Key)).Select(w => $"{w.Key.Key} = {w.Value}").ToList();
+            if (missing.Count == 0)
+            {
+                continue;
+            }
+
+            var at = InsertAt(output, section);
+            if (at < 0)
+            {
+                if (output.Count > 0 && output[^1].Content.Trim().Length > 0)
+                {
+                    output.Add(Plain(string.Empty, newline));
+                }
+
+                output.Add(Plain($"[{section}]", newline));
+                at = output.Count;
+            }
+
+            output.InsertRange(at, missing.Select(m => Plain(m, newline)));
+        }
+
+        var builder = new StringBuilder();
+        for (var i = 0; i < output.Count; i++)
+        {
+            builder.Append(output[i].Content).Append(output[i].Ending.Length == 0 && i < output.Count - 1 ? newline : output[i].Ending);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// The text with every key of <paramref name="catalog"/> that <paramref name="settings"/> does not name added to <c>[Grounds]</c> as <c>command</c>, and every quest of <paramref name="quests"/> it does not name added to
+    /// <c>[Quests]</c> with today's word (and both to the values), or null when it names them all and nothing is written. The host calls it once at the start, after the first read: a ground the catalog gained since the file
+    /// was written (a generated ground supplied at the start), and a quest a file written before <c>[Quests]</c> lacks, are written at that save.
+    /// </summary>
+    /// <param name="text">The file's text.</param>
+    /// <param name="settings">The file's values; the grounds and quests added are added to them too.</param>
+    /// <param name="catalog">The ground catalog's keys.</param>
+    /// <param name="quests">Each quest the file holds with its first word (<see cref="QuestDefaults()"/>): one the values do not name is added with it; null adds none.</param>
+    public static string? WithCatalog(string? text, AutopilotSettings settings, IEnumerable<string> catalog, IEnumerable<KeyValuePair<string, AutopilotQuestUse>>? quests = null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var added = settings.AddMissingGrounds(catalog) + (quests is null ? 0 : settings.AddMissingQuests(quests));
+        return added == 0 ? null : Write(text, settings);
+    }
+
+    /// <summary>The canonical text of a word: KEEP and DROP upper-case, every other word lower-case.</summary>
+    public static string Word<T>(T value)
+        where T : struct, Enum => typeof(T) == typeof(AutopilotItemKeep) ? value.ToString().ToUpperInvariant() : value.ToString().ToLowerInvariant();
+
+    /// <summary>True when <paramref name="name"/> can be a ground's key: lower-case words of letters and digits joined by '-'.</summary>
+    public static bool IsGroundKey(string name) => name is not null && GroundKeyPattern().IsMatch(name);
+
+    [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
+    private static partial Regex GroundKeyPattern();
+
+    [GeneratedRegex(@"^([0-9]+)\s*-\s*([0-9]+)$")]
+    private static partial Regex BandPattern();
+
+    [GeneratedRegex(@"^[0-9]+$")]
+    private static partial Regex LevelPattern();
+
+    private static T? ParseWord<T>(string text)
+        where T : struct, Enum
+    {
+        foreach (var value in Enum.GetValues<T>())
+        {
+            if (string.Equals(Word(value), text, StringComparison.OrdinalIgnoreCase))
+            {
+                return value;
+            }
+        }
+
+        return null;
+    }
+
+    private static void Apply(AutopilotSettings settings, string key, string canonical)
+    {
+        switch (key)
+        {
+            case GatesKey:
+                settings.Gates = ParseWord<AutopilotGates>(canonical)!.Value;
+                break;
+            case RestockKey:
+                settings.Restock = ParseWord<AutopilotRestock>(canonical)!.Value;
+                break;
+            case LeaveAfterRetreatsKey:
+                settings.LeaveAfterRetreats = int.Parse(canonical, CultureInfo.InvariantCulture);
+                break;
+            case StopAtLevelKey:
+                settings.StopAtLevel = canonical == NoneWord ? null : int.Parse(canonical, CultureInfo.InvariantCulture);
+                break;
+            case StopAfterMinutesKey:
+                settings.StopAfterMinutes = canonical == NoneWord ? null : int.Parse(canonical, CultureInfo.InvariantCulture);
+                break;
+            case LootKey:
+                settings.Loot = canonical == "on";
+                break;
+            case BuffBotKey:
+                settings.BuffBot = canonical == "on";
+                break;
+            case PickKey:
+                settings.Pick = ParseWord<AutopilotPick>(canonical)!.Value;
+                break;
+            case PcWindowKey:
+                settings.PcWindow = ParseWindow(canonical)!;
+                break;
+            case MacWindowKey:
+                settings.MacWindow = ParseWindow(canonical)!;
+                break;
+            case PcUiScaleKey:
+                settings.PcUiScale = int.Parse(canonical, CultureInfo.InvariantCulture);
+                break;
+            case MacUiScaleKey:
+                settings.MacUiScale = int.Parse(canonical, CultureInfo.InvariantCulture);
+                break;
+            case GraphicsKey:
+                settings.Graphics = ParseWord<AutopilotGraphics>(canonical)!.Value;
+                break;
+        }
+    }
+
+    /// <summary>The file text of a <c>[Settings]</c> or <c>[Display]</c> key's value in <paramref name="settings"/>.</summary>
+    public static string SettingText(AutopilotSettings settings, string key)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        static string Number(int? n) => n is { } v ? v.ToString(CultureInfo.InvariantCulture) : NoneWord;
+        return key switch
+        {
+            GatesKey => Word(settings.Gates),
+            RestockKey => Word(settings.Restock),
+            LeaveAfterRetreatsKey => settings.LeaveAfterRetreats.ToString(CultureInfo.InvariantCulture),
+            StopAtLevelKey => Number(settings.StopAtLevel),
+            StopAfterMinutesKey => Number(settings.StopAfterMinutes),
+            LootKey => settings.Loot ? "on" : "off",
+            BuffBotKey => settings.BuffBot ? "on" : "off",
+            PickKey => Word(settings.Pick),
+            PcWindowKey => settings.PcWindow.ToString(),
+            MacWindowKey => settings.MacWindow.ToString(),
+            PcUiScaleKey => Number(settings.PcUiScale),
+            MacUiScaleKey => Number(settings.MacUiScale),
+            GraphicsKey => Word(settings.Graphics),
+            _ => throw new ArgumentException($"no key {key} in [Settings] or [{DisplaySection}]", nameof(key)),
+        };
+    }
+
+    private static string BandKey(int from, int to) => string.Create(CultureInfo.InvariantCulture, $"{from}-{to}");
+
+    private static Dictionary<(string Section, string Key), string> Wanted(AutopilotSettings settings)
+    {
+        var wanted = new Dictionary<(string, string), string>();
+        foreach (var key in SettingKeys)
+        {
+            wanted[("Settings", key)] = SettingText(settings, key);
+        }
+
+        foreach (var key in DisplayKeys)
+        {
+            wanted[(DisplaySection, key)] = SettingText(settings, key);
+        }
+
+        foreach (var (key, use) in settings.Grounds)
+        {
+            wanted[("Grounds", key)] = settings.RangeOf(key)?.ToString() ?? Word(use);
+        }
+
+        foreach (var (name, keep) in settings.Items)
+        {
+            wanted[("Items", name)] = Word(keep);
+        }
+
+        foreach (var (key, use) in settings.Quests)
+        {
+            wanted[("Quests", key)] = settings.QuestsNow.Contains(key) ? NowWord : settings.QuestLevelsOf(key)?.ToString() ?? Word(use);
+        }
+
+        return wanted;
+    }
+
+    private static void Check(AutopilotSettings settings)
+    {
+        if (settings.LeaveAfterRetreats < 0)
+        {
+            throw new ArgumentException($"{LeaveAfterRetreatsKey} is {settings.LeaveAfterRetreats}, not 0 or more", nameof(settings));
+        }
+
+        foreach (var key in SettingKeys.Concat(DisplayKeys))
+        {
+            var text = SettingText(settings, key);
+            if (ReadSetting(key, text).Canonical != text)
+            {
+                throw new ArgumentException($"{key} = {text} is not a value the file can hold", nameof(settings));
+            }
+        }
+
+        foreach (var key in settings.Grounds.Keys.Where(k => !IsGroundKey(k)))
+        {
+            throw new ArgumentException($"'{key}' is not a ground's key (lower-case words joined by '-')", nameof(settings));
+        }
+
+        foreach (var key in settings.Grounds.Keys)
+        {
+            if (settings.RangeOf(key) is { } range && (range.From < 1 || range.To < range.From))
+            {
+                throw new ArgumentException($"the range {range} of {key} is not 1 <= from <= to", nameof(settings));
+            }
+        }
+
+        foreach (var key in settings.Quests.Keys)
+        {
+            if (!IsGroundKey(key))
+            {
+                throw new ArgumentException($"'{key}' is not a quest's key (lower-case words joined by '-')", nameof(settings));
+            }
+
+            if (settings.QuestLevelsOf(key) is { } levels && (levels.From < 1 || levels.To < levels.From))
+            {
+                throw new ArgumentException($"the levels {levels} of {key} are not a level of 1 or more, nor from-to with 1 <= from <= to", nameof(settings));
+            }
+        }
+
+        foreach (var name in settings.Items.Keys)
+        {
+            if (name.Trim() != name || name.Length == 0 || name[0] is '[' or ';' or '#' || name.Contains('=', StringComparison.Ordinal) || name.Any(char.IsControl))
+            {
+                throw new ArgumentException($"the item name '{name}' cannot be a key of the file", nameof(settings));
+            }
+        }
+    }
+
+    // After the section's last entry, or after its header and the comments right below it; -1 when the file has no such section. The last of several same-named headers is used.
+    private static int InsertAt(List<ScannedLine> lines, string section)
+    {
+        var header = lines.FindLastIndex(l => l.Header == section);
+        if (header < 0)
+        {
+            return -1;
+        }
+
+        var end = header + 1;
+        while (end < lines.Count && lines[end].Header is null)
+        {
+            end++;
+        }
+
+        var lastEntry = lines.FindLastIndex(end - 1, end - header - 1, l => l.IsEntry);
+        if (lastEntry > header)
+        {
+            return lastEntry + 1;
+        }
+
+        var at = header + 1;
+        while (at < end && lines[at].IsComment)
+        {
+            at++;
+        }
+
+        return at;
+    }
+
+    private static ScannedLine Plain(string content, string ending) => new(content, ending);
+
+    private static List<ScannedLine> Scan(string text, IReadOnlySet<string>? knownGrounds, List<AutopilotSettingsProblem> problems, IReadOnlySet<string>? knownQuests = null)
+    {
+        var lines = new List<ScannedLine>();
+        var i = 0;
+        while (i < text.Length)
+        {
+            var n = text.IndexOf('\n', i);
+            if (n < 0)
+            {
+                lines.Add(new ScannedLine(text[i..], string.Empty));
+                break;
+            }
+
+            var end = n > i && text[n - 1] == '\r' ? n - 1 : n;
+            lines.Add(new ScannedLine(text[i..end], text[end..(n + 1)]));
+            i = n + 1;
+        }
+
+        string? section = null;
+        string? unknownSection = null;
+        var seen = new HashSet<(string, string)>();
+        var bands = new List<(AutopilotLadderBand Band, int Line)>();
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var number = index + 1;
+            var line = lines[index];
+            var trimmed = line.Content.Trim();
+            void Problem(AutopilotSettingsProblemKind kind, string what) => problems.Add(new AutopilotSettingsProblem(number, kind, $"{what}: '{trimmed}'"));
+            if (trimmed.Length == 0 || trimmed[0] is ';' or '#')
+            {
+                lines[index] = line with { IsComment = trimmed.Length > 0 };
+                continue;
+            }
+
+            if (trimmed[0] == '[')
+            {
+                var head = CutComment(trimmed).Trim();
+                var name = head.Length > 1 && head[^1] == ']' ? head[1..^1].Trim() : null;
+                var known = name is null ? null : Sections.Append(OldLadderSection).FirstOrDefault(s => string.Equals(s, name, StringComparison.OrdinalIgnoreCase));
+                section = known;
+                unknownSection = known is null ? name ?? trimmed : null;
+                lines[index] = line with { Header = known ?? string.Empty };
+                if (name is null)
+                {
+                    Problem(AutopilotSettingsProblemKind.NotALine, "a section's line is [Name]");
+                }
+                else if (known is null)
+                {
+                    Problem(AutopilotSettingsProblemKind.UnknownSection, $"no section [{name}] (the sections are {string.Join(", ", Sections.Select(s => $"[{s}]"))})");
+                }
+
+                continue;
+            }
+
+            var eq = line.Content.IndexOf('=', StringComparison.Ordinal);
+            var key = eq < 0 ? string.Empty : line.Content[..eq].Trim();
+            if (key.Length == 0)
+            {
+                Problem(AutopilotSettingsProblemKind.NotALine, "not a comment, a [Section] or a key = value line");
+                continue;
+            }
+
+            lines[index] = line = line with { IsEntry = true };
+            var rest = line.Content[(eq + 1)..];
+            var valueRegion = CutComment(rest);
+            var lead = valueRegion.Length - valueRegion.TrimStart().Length;
+            var value = valueRegion.Trim();
+            var valueStart = eq + 1 + lead;
+            if (section is null)
+            {
+                if (unknownSection is not null)
+                {
+                    Problem(AutopilotSettingsProblemKind.UnknownSection, $"a key under the unknown section {unknownSection}");
+                }
+                else
+                {
+                    Problem(AutopilotSettingsProblemKind.OutsideSection, "a key before any section");
+                }
+
+                continue;
+            }
+
+            string? normal = null;
+            string? canonical = null;
+            AutopilotLadderBand? band = null;
+            AutopilotQuestLevels? questLevels = null;
+            switch (section)
+            {
+                case "Settings":
+                case DisplaySection:
+                {
+                    normal = key.ToLowerInvariant();
+                    var keys = section == DisplaySection ? DisplayKeys : SettingKeys;
+                    if (!keys.Contains(normal))
+                    {
+                        Problem(AutopilotSettingsProblemKind.UnknownSetting, $"no {(section == DisplaySection ? "display key" : "setting")} '{key}' (the keys of [{section}] are {string.Join(", ", keys)})");
+                        continue;
+                    }
+
+                    var read = ReadSetting(normal, value);
+                    if (read.Canonical is null)
+                    {
+                        Problem(read.Kind, read.Why);
+                        continue;
+                    }
+
+                    canonical = read.Canonical;
+                    break;
+                }
+
+                case "Grounds":
+                {
+                    normal = key.ToLowerInvariant();
+                    if (!IsGroundKey(normal))
+                    {
+                        Problem(AutopilotSettingsProblemKind.BadGroundName, $"'{key}' is not a ground's name (lower-case words joined by '-')");
+                        continue;
+                    }
+
+                    var range = BandPattern().Match(value);
+                    if (range.Success)
+                    {
+                        if (!int.TryParse(range.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var low)
+                            || !int.TryParse(range.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var high) || low < 1 || high < low)
+                        {
+                            Problem(AutopilotSettingsProblemKind.BadBand, $"'{value}' is not a level range (from-to, 1 <= from <= to)");
+                            continue;
+                        }
+
+                        band = new AutopilotLadderBand(low, high, []);
+                        canonical = BandKey(low, high);
+                    }
+                    else
+                    {
+                        canonical = WordOrNull<AutopilotGroundUse>(value);
+                    }
+
+                    if (canonical is null)
+                    {
+                        Problem(AutopilotSettingsProblemKind.NotAWord, $"a ground is one of {Words(typeof(AutopilotGroundUse))} or a level range from-to");
+                        continue;
+                    }
+
+                    if (knownGrounds is not null && !knownGrounds.Contains(normal))
+                    {
+                        Problem(AutopilotSettingsProblemKind.UnknownGround, $"no hunting ground '{normal}'");
+                        continue;
+                    }
+
+                    break;
+                }
+
+                case OldLadderSection:
+                {
+                    var match = BandPattern().Match(key);
+                    if (!match.Success || !int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var from)
+                        || !int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var to) || from < 1 || to < from)
+                    {
+                        Problem(AutopilotSettingsProblemKind.BadBand, $"'{key}' is not a level band (from-to, 1 <= from <= to)");
+                        continue;
+                    }
+
+                    var grounds = value.Length == 0 ? [] : value.Split(',').Select(g => g.Trim().ToLowerInvariant()).ToList();
+                    if (grounds.Count == 0 || grounds.Any(g => g.Length == 0))
+                    {
+                        Problem(AutopilotSettingsProblemKind.NoGround, "a band names its grounds, comma-separated, none empty");
+                        continue;
+                    }
+
+                    if (grounds.FirstOrDefault(g => !IsGroundKey(g)) is { } badName)
+                    {
+                        Problem(AutopilotSettingsProblemKind.BadGroundName, $"'{badName}' is not a ground's name (lower-case words joined by '-')");
+                        continue;
+                    }
+
+                    if (grounds.GroupBy(g => g, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                    {
+                        Problem(AutopilotSettingsProblemKind.Duplicate, $"the band names '{twice.Key}' twice");
+                        continue;
+                    }
+
+                    if (knownGrounds is not null && grounds.FirstOrDefault(g => !knownGrounds.Contains(g)) is { } unknown)
+                    {
+                        Problem(AutopilotSettingsProblemKind.UnknownGround, $"no hunting ground '{unknown}'");
+                        continue;
+                    }
+
+                    band = new AutopilotLadderBand(from, to, grounds.AsReadOnly());
+                    if (bands.FirstOrDefault(b => b.Band.Overlaps(band)) is { Band: not null } other)
+                    {
+                        Problem(AutopilotSettingsProblemKind.OverlappingBands, $"the band {BandKey(from, to)} shares levels with {BandKey(other.Band.From, other.Band.To)} on line {other.Line}");
+                        continue;
+                    }
+
+                    bands.Add((band, number));
+                    normal = BandKey(from, to);
+                    canonical = string.Join(", ", grounds);
+                    break;
+                }
+
+                case "Quests":
+                {
+                    normal = key.ToLowerInvariant();
+                    if (!IsGroundKey(normal))
+                    {
+                        Problem(AutopilotSettingsProblemKind.BadQuestName, $"'{key}' is not a quest's name (lower-case words joined by '-')");
+                        continue;
+                    }
+
+                    var range = BandPattern().Match(value);
+                    if (range.Success || LevelPattern().IsMatch(value))
+                    {
+                        var lowRead = int.TryParse(range.Success ? range.Groups[1].Value : value, NumberStyles.None, CultureInfo.InvariantCulture, out var low);
+                        int? high = null;
+                        if (range.Success && int.TryParse(range.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var top))
+                        {
+                            high = top;
+                        }
+
+                        if (!lowRead || low < 1 || (range.Success && (high is null || high < low)))
+                        {
+                            Problem(AutopilotSettingsProblemKind.BadBand, $"'{value}' is not a level (1 or more) or a level range (from-to, 1 <= from <= to)");
+                            continue;
+                        }
+
+                        questLevels = new AutopilotQuestLevels(low, high);
+                        canonical = questLevels.ToString();
+                    }
+                    else if (string.Equals(value, NowWord, StringComparison.OrdinalIgnoreCase))
+                    {
+                        canonical = NowWord;
+                    }
+                    else
+                    {
+                        canonical = WordOrNull<AutopilotQuestUse>(value);
+                    }
+
+                    if (canonical is null)
+                    {
+                        Problem(AutopilotSettingsProblemKind.NotAWord, $"a quest is one of {Words(typeof(AutopilotQuestUse))} | {NowWord}, a level, or a level range from-to");
+                        continue;
+                    }
+
+                    if (knownQuests is not null && !knownQuests.Contains(normal))
+                    {
+                        Problem(AutopilotSettingsProblemKind.UnknownQuest, $"no quest '{normal}' in the file (the quest catalog's keys, less the first levels' quests, which are the ladder's)");
+                        continue;
+                    }
+
+                    break;
+                }
+
+                case "Items":
+                {
+                    normal = key;
+                    canonical = WordOrNull<AutopilotItemKeep>(value);
+                    if (canonical is null)
+                    {
+                        Problem(AutopilotSettingsProblemKind.NotAWord, $"an item is one of {Words(typeof(AutopilotItemKeep))}");
+                        continue;
+                    }
+
+                    break;
+                }
+            }
+
+            if (!seen.Add((section, normal!)))
+            {
+                Problem(AutopilotSettingsProblemKind.Duplicate, $"'{normal}' came earlier in [{section}]");
+                continue;
+            }
+
+            lines[index] = line with { Good = true, Section = section, Key = normal, Canonical = canonical, Band = band, QuestLevels = questLevels, ValueStart = valueStart, ValueLength = value.Length };
+        }
+
+        return lines;
+    }
+
+    // A [Settings] or [Display] key's value in its file text, or null with the problem's kind and words.
+    private static (string? Canonical, AutopilotSettingsProblemKind Kind, string Why) ReadSetting(string key, string value)
+    {
+        static (string?, AutopilotSettingsProblemKind, string) Count(string key, string value, int low, int high, bool none, string what)
+        {
+            if (none && string.Equals(value, NoneWord, StringComparison.OrdinalIgnoreCase))
+            {
+                return (NoneWord, default, string.Empty);
+            }
+
+            return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= low && n <= high
+                ? (n.ToString(CultureInfo.InvariantCulture), default, string.Empty)
+                : (null, AutopilotSettingsProblemKind.NotACount, string.Create(CultureInfo.InvariantCulture, $"{key} is {(none ? NoneWord + " or " : string.Empty)}{what}, a whole number {low} to {high}"));
+        }
+
+        (string?, AutopilotSettingsProblemKind, string) Pick<T>()
+            where T : struct, Enum => WordOrNull<T>(value) is { } word ? (word, default, string.Empty) : (null, AutopilotSettingsProblemKind.NotAWord, $"{key} is one of {Words(typeof(T))}");
+
+        switch (key)
+        {
+            case GatesKey:
+                return Pick<AutopilotGates>();
+            case RestockKey:
+                return Pick<AutopilotRestock>();
+            case LeaveAfterRetreatsKey:
+                return Count(key, value, 0, int.MaxValue, false, "a count");
+            case StopAtLevelKey:
+                return Count(key, value, 1, MaxStopLevel, true, "a level");
+            case StopAfterMinutesKey:
+                return Count(key, value, 1, MaxStopMinutes, true, "minutes");
+            case LootKey:
+            case BuffBotKey:
+                return value.ToLowerInvariant() is "on" or "off" ? (value.ToLowerInvariant(), default, string.Empty) : (null, AutopilotSettingsProblemKind.NotAWord, $"{key} is one of on | off");
+            case PickKey:
+                return Pick<AutopilotPick>();
+            case PcUiScaleKey:
+            case MacUiScaleKey:
+                return Count(key, value, 1, MaxUiScale, false, "the UI's scale");
+            case GraphicsKey:
+                return Pick<AutopilotGraphics>();
+            default:
+                return ParseWindow(value) is { } window
+                    ? (window.ToString(), default, string.Empty)
+                    : (null, AutopilotSettingsProblemKind.NotAWord, string.Create(CultureInfo.InvariantCulture, $"{key} is {FullScreenWord} or WxH, {AutopilotWindow.MinWidth}x{AutopilotWindow.MinHeight} to {AutopilotWindow.MaxSide}x{AutopilotWindow.MaxSide}"));
+        }
+    }
+
+    /// <summary>A window's file text, <c>fullscreen</c> or <c>WxH</c> (whatever its case, spaces allowed round the x), or null when it is neither or out of range.</summary>
+    public static AutopilotWindow? ParseWindow(string? text)
+    {
+        text = text?.Trim() ?? string.Empty;
+        if (string.Equals(text, FullScreenWord, StringComparison.OrdinalIgnoreCase))
+        {
+            return AutopilotWindow.Full;
+        }
+
+        var match = WindowPattern().Match(text);
+        return match.Success && int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var w) && int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var h)
+            && w >= AutopilotWindow.MinWidth && h >= AutopilotWindow.MinHeight && w <= AutopilotWindow.MaxSide && h <= AutopilotWindow.MaxSide
+            ? new AutopilotWindow(w, h)
+            : null;
+    }
+
+    [GeneratedRegex(@"^([0-9]+)\s*[xX]\s*([0-9]+)$")]
+    private static partial Regex WindowPattern();
+
+    private static string? WordOrNull<T>(string text)
+        where T : struct, Enum => ParseWord<T>(text) is { } value ? Word(value) : null;
+
+    private static string Words(Type type) => string.Join(" | ", Enum.GetValues(type).Cast<Enum>().Select(v => type == typeof(AutopilotItemKeep) ? v.ToString().ToUpperInvariant() : v.ToString().ToLowerInvariant()));
+
+    private static string CutComment(string text)
+    {
+        var cut = text.IndexOfAny([';', '#']);
+        return cut < 0 ? text : text[..cut];
+    }
+
+    // One line of the text: its content and its line ending, and what it was read as. Header: the known section's name, "" for an unknown one, null for a line that is not a header.
+    private sealed record ScannedLine(string Content, string Ending)
+    {
+        public string? Header { get; init; }
+
+        public bool IsComment { get; init; }
+
+        public bool IsEntry { get; init; }
+
+        public bool Good { get; init; }
+
+        public string? Section { get; init; }
+
+        public string? Key { get; init; }
+
+        public string? Canonical { get; init; }
+
+        public AutopilotLadderBand? Band { get; init; }
+
+        public AutopilotQuestLevels? QuestLevels { get; init; }
+
+        public int ValueStart { get; init; }
+
+        public int ValueLength { get; init; }
+    }
+}

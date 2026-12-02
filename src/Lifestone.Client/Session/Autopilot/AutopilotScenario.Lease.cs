@@ -93,7 +93,7 @@ public sealed partial class AutopilotScenario
         }
         else
         {
-            refused = RungOwner.OrderedHuntRefusal(ladder, ask.Ground, level, warnings, out gate, LadderQuestDone);
+            refused = RungOwner.OrderedHuntRefusal(ladder, ask.Ground, level, warnings, out gate, LadderQuestDone, _options.GroundRules);
         }
 
         if (refused is not null)

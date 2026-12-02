@@ -84,7 +84,8 @@ public static class GeneratedGrounds
     /// <param name="wayPassed">Whether the way's walk proof arrived on every leg; null when it has not run.</param>
     /// <param name="cacheKey">What the place was made from, by name.</param>
     /// <param name="lines">The walk's lines, for the reader.</param>
-    public static string PlaceProofJson(string key, string travelJson, IEnumerable<string> refusals, bool? wayPassed, IReadOnlyDictionary<string, string> cacheKey, IEnumerable<string> lines)
+    /// <param name="madeBy">The command that made the place, for a stale proof's refusal (<see cref="WalkCodeRefusal(JsonNode, string, bool)"/>); null: not known.</param>
+    public static string PlaceProofJson(string key, string travelJson, IEnumerable<string> refusals, bool? wayPassed, IReadOnlyDictionary<string, string> cacheKey, IEnumerable<string> lines, string? madeBy = null)
     {
         var all = refusals.ToList();
         if (wayPassed != true)
@@ -99,10 +100,67 @@ public static class GeneratedGrounds
             ["travel_sha256"] = Sha256(travelJson),
             ["refusals"] = new JsonArray([.. all.Select(r => (JsonNode)r)]),
             ["way_in_passed"] = wayPassed,
+            [WalkCodeField] = WalkCode,
+            [MadeByField] = madeBy,
             ["cache_key"] = new JsonObject(cacheKey.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))),
             ["lines"] = new JsonArray([.. lines.Select(l => (JsonNode)l)]),
         };
         return proof.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+    }
+
+    /// <summary>The proof's field that names the walk code it was made by (<see cref="WalkCode"/>).</summary>
+    public const string WalkCodeField = "walk_code";
+
+    /// <summary>The proof's field that holds the command that made it, when the command gave it (<c>tools\auto-ground.ps1</c>).</summary>
+    public const string MadeByField = "made_by";
+
+    private static readonly Lazy<IReadOnlyList<string>> WalkCodeLines = new(() =>
+    {
+        using var stream = typeof(GeneratedGrounds).Assembly.GetManifestResourceStream("Lifestone.Client.Session.Grounds.walk-proof-code.txt")
+            ?? throw new InvalidOperationException("the build embedded no walk-proof-code.txt (Lifestone.Client.csproj, the target LifestoneWalkProofCode)");
+        using var reader = new StreamReader(stream);
+        string[] lines = [.. reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => l.Replace('\\', '/')).Order(StringComparer.Ordinal)];
+        return lines.Length == 0 ? throw new InvalidOperationException("the build's walk-proof-code.txt names no file") : lines;
+    });
+
+    /// <summary>The sources of <see cref="WalkCode"/>, one <c>path=SHA-256</c> a file, the path from the client project's folder with forward slashes, in ordinal order.</summary>
+    internal static IReadOnlyList<string> WalkCodeFiles => WalkCodeLines.Value;
+
+    private static readonly Lazy<string> WalkCodeOfThisBuild = new(() => Sha256(string.Join("\n", WalkCodeFiles)));
+
+    /// <summary>
+    /// The walk code of this build (docs/session.md section 217.4, "The walk code"): the SHA-256 over the sources a walk proof runs, each by its path and its own SHA-256 as the build read them
+    /// (Lifestone.Client.csproj, <c>LifestoneWalkProofSource</c>). A proof holds the value of the build that walked it, and a build with another refuses the proof (<see cref="WalkCodeRefusal(JsonNode, string, bool)"/>).
+    /// </summary>
+    public static string WalkCode => WalkCodeOfThisBuild.Value;
+
+    /// <summary>The name a proof made by other walk code is refused by.</summary>
+    public const string StaleWalkProof = "stale-walk-proof";
+
+    /// <summary>
+    /// Why a proof made by other walk code than this build's may not be used, or null: a walk it passed may fail now, and a walk it failed may pass. The refusal says how to make the ground or place again: the proof's own
+    /// command when it holds one, else the command's shape.
+    /// </summary>
+    /// <param name="proof">The proof.</param>
+    /// <param name="key">The ground's or the place's key.</param>
+    /// <param name="place">The proof is a quest place's.</param>
+    internal static string? WalkCodeRefusal(JsonNode proof, string key, bool place) => WalkCodeRefusal(proof, key, place, WalkCode);
+
+    /// <summary><see cref="WalkCodeRefusal(JsonNode, string, bool)"/> against the walk code <paramref name="current"/>.</summary>
+    internal static string? WalkCodeRefusal(JsonNode proof, string key, bool place, string current)
+    {
+        var proved = proof[WalkCodeField]?.GetValue<string>();
+        if (proved == current)
+        {
+            return null;
+        }
+
+        var dungeon = key.Length > 5 && key[^5] == '-' && key[^4..].All(Uri.IsHexDigit) ? key[^4..].ToUpperInvariant() : "<its landblock>";
+        var again = proof[MadeByField]?.GetValue<string>()
+            ?? (place ? $"pwsh -File tools\\auto-ground.ps1 -Her <character> -Place {key} with the goals it was made with" : $"pwsh -File tools\\auto-ground.ps1 -Her <character> -Dungeon {dungeon} -Kit <the ground whose kit she carries>");
+        return proved is null
+            ? $"{StaleWalkProof}: the proof names no walk code (it was made before proofs recorded it; this build's is {current[..12]}): a walk it passed may fail now; make it again: {again}"
+            : $"{StaleWalkProof}: the proof was made by walk code {(proved.Length > 12 ? proved[..12] : proved)} and this build's is {current[..12]}: a walk it passed may fail now; make it again: {again}";
     }
 
     /// <summary>The cache key's entry that names the land graph a proof's walks were planned by: its file's <see cref="NavMap.TileVersion"/>. Absent: the attached tiles alone.</summary>
@@ -126,7 +184,7 @@ public static class GeneratedGrounds
     /// <summary><see cref="CheckPlace(string?, string?, int?)"/> against the host's land graph.</summary>
     internal static string? CheckPlace(string? travelJson, string? proofJson) => CheckPlace(travelJson, proofJson, LandGraph.Routes?.TileVersion);
 
-    /// <summary>Why a quest place's files may not be used, or null: no overlay, no proof, a proof for another text or of a ground, a refusal standing, or walks proved by a land graph the run does not have.</summary>
+    /// <summary>Why a quest place's files may not be used, or null: no overlay, no proof, a proof for another text or of a ground, a refusal standing, a proof made by other walk code, or walks proved by a land graph the run does not have.</summary>
     /// <param name="travelJson">The overlay's text.</param>
     /// <param name="proofJson">The proof's text.</param>
     /// <param name="landTileVersion">The tile version of the run's land graph; null: none.</param>
@@ -162,7 +220,10 @@ public static class GeneratedGrounds
             return "TODO(auto-ground-way-in-walk): the overlay's text is not the one its proof was made for";
         }
 
-        return proof["refusals"] is JsonArray { Count: > 0 } refusals ? string.Join("; ", refusals.Select(r => r!.GetValue<string>())) : LandGraphRefusal(proof, landTileVersion);
+        var stale = WalkCodeRefusal(proof, proof["key"]?.GetValue<string>() ?? "<key>", place: true);
+        return proof["refusals"] is JsonArray { Count: > 0 } refusals
+            ? string.Join("; ", refusals.Select(r => r!.GetValue<string>()).Concat(stale is null ? [] : [stale]))
+            : stale ?? LandGraphRefusal(proof, landTileVersion);
     }
     /// <summary>The SHA-256 of a profile's text, in hex: what a proof is made for.</summary>
     public static string Sha256(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.Replace("\r\n", "\n", StringComparison.Ordinal))));
@@ -175,7 +236,8 @@ public static class GeneratedGrounds
     /// <param name="wayInPassed">Whether the way in's walk proof arrived on every leg; null when it has not run.</param>
     /// <param name="cacheKey">What the ground was generated from (<c>AutoGround</c>'s key parts), by name.</param>
     /// <param name="lines">The walks' lines, for the reader.</param>
-    public static string ProofJson(string key, string profileJson, IEnumerable<string> refusals, bool? walkPassed, bool? wayInPassed, IReadOnlyDictionary<string, string> cacheKey, IEnumerable<string> lines)
+    /// <param name="madeBy">The command that made the ground, for a stale proof's refusal (<see cref="WalkCodeRefusal(JsonNode, string, bool)"/>); null: not known.</param>
+    public static string ProofJson(string key, string profileJson, IEnumerable<string> refusals, bool? walkPassed, bool? wayInPassed, IReadOnlyDictionary<string, string> cacheKey, IEnumerable<string> lines, string? madeBy = null)
     {
         var all = refusals.ToList();
         if (walkPassed != true)
@@ -195,6 +257,8 @@ public static class GeneratedGrounds
             ["refusals"] = new JsonArray([.. all.Select(r => (JsonNode)r)]),
             ["walk_passed"] = walkPassed,
             ["way_in_passed"] = wayInPassed,
+            [WalkCodeField] = WalkCode,
+            [MadeByField] = madeBy,
             ["cache_key"] = new JsonObject(cacheKey.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))),
             ["lines"] = new JsonArray([.. lines.Select(l => (JsonNode)l)]),
         };
@@ -242,7 +306,7 @@ public static class GeneratedGrounds
     /// <summary><see cref="Check(string, string, string?, int?, out HuntingGround?)"/> against the host's land graph.</summary>
     internal static string? Check(string key, string profileJson, string? proofJson, out HuntingGround? ground) => Check(key, profileJson, proofJson, LandGraph.Routes?.TileVersion, out ground);
 
-    /// <summary>Why a ground's files may not be used, or null: the proof is missing, is for another text, names a refusal, its walks went by a land graph the run does not have, or the profile does not load.</summary>
+    /// <summary>Why a ground's files may not be used, or null: the proof is missing, is for another text, names a refusal, was made by other walk code, its walks went by a land graph the run does not have, or the profile does not load.</summary>
     /// <param name="key">The ground's key.</param>
     /// <param name="profileJson">The profile's text.</param>
     /// <param name="proofJson">The proof's text.</param>
@@ -283,9 +347,15 @@ public static class GeneratedGrounds
             return "TODO(auto-ground-body-run): the profile's text is not the one its proof was made for";
         }
 
+        var stale = WalkCodeRefusal(proof, key, place: false);
         if (proof["refusals"] is JsonArray { Count: > 0 } refusals)
         {
-            return string.Join("; ", refusals.Select(r => r!.GetValue<string>()));
+            return string.Join("; ", refusals.Select(r => r!.GetValue<string>()).Concat(stale is null ? [] : [stale]));
+        }
+
+        if (stale is not null)
+        {
+            return stale;
         }
 
         if (walked && LandGraphRefusal(proof, landTileVersion) is { } land)

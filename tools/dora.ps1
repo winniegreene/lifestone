@@ -7,8 +7,8 @@
       1. builds her: the headless host's --scenario=dora-build grants a build file grown to -Level (re-creating her when she is not that build), runs her own buff pass and writes her sheets to cache\dora\sheet;
       2. runs one test in the game's window, with the view and the HUD of Qwinnie's watched run: -Hunt (the autopilot on a ground), -Walk (the way in to a ground), -QuestWalk (one quest's errand) or -Order (any line
          of docs\commands.md), given to her steer desk (cache\avatar\dora) once she is in the world; or -OwnMinutes, her own ladder with no order (the way to see her switch ground by herself, with -Rating on);
-      3. stops her through her stop file when the test's order has ended, or by name when Qwinnie comes within reach.
-    It refuses a ground Qwinnie's live status.json puts her on. Everything is logged under cache\dora\<tag>. It never starts or stops the backend, and nothing here visits the buff bot.
+      3. stops her through her stop file when the test's order has ended.
+    She may share Qwinnie's ground (the owner, 2026-12-02). Everything is logged under cache\dora\<tag>. It never starts or stops the backend, and nothing here visits the buff bot.
 
 .PARAMETER Level
     The level she is built to (1 to the war mage's ladder's top).
@@ -37,7 +37,7 @@
 .PARAMETER ServeMinutes
     Serve a model's orders through the MCP for this many minutes: no order is given; the model queues its own (a group
     of hunts ending with home), and the run goes on until the minutes are over or the stop file is written. Until its
-    first order is taken her own ladder plays, holding Qwinnie's grounds (--autopilot-hold-grounds). -Hunt and the
+    first order is taken her own ladder plays. -Hunt and the
     other tests are refused beside it.
 
 .PARAMETER OwnMinutes
@@ -55,11 +55,23 @@
     from the folder (--dora-grounds-dir).
 
 .PARAMETER FullScreen
-    Her window fills the screen at the screen's own resolution (tools\play.ps1 -FullScreen) in place of 1920x1080.
+    Her window fills the screen at the screen's own resolution (tools\play.ps1 -FullScreen). Without it, -Resolution or her settings file's pc_window or mac_window decides, else 1920x1080; given, it overrides the file, logged.
+
+.PARAMETER Resolution
+    Her window's size, WxH: overrides her settings file's window, logged. Not with -FullScreen.
+
+.PARAMETER UiScale
+    The retail UI's whole-number scale, 1 to 16 (--ui-scale): overrides her settings file's pc_ui_scale or mac_ui_scale, logged.
+
+.PARAMETER Settings
+    Which of her settings files the game reads (--settings=<name>: Autopilot-<name>.ini in her slot's user data; default Autopilot-Dora.ini).
+
+.PARAMETER System
+    Which system's [Display] values are read, pc or mac (default: the machine's own; for the tests).
 
 .PARAMETER Graphics
-    high: before the game starts, her UserPreferences.ini gets the top texture detail, anisotropic filtering and the VeryHigh draw distance (Get-DoraGraphics); the rest of the file is kept.
-    Default: her file as it is (retail's start values on a first run).
+    high: before the game starts, her UserPreferences.ini gets the top texture detail, anisotropic filtering and the VeryHigh draw distance (Get-DoraGraphics); the rest of the file is kept. A thin override of her settings
+    file's graphics, which the game applies at its start (graphics = high sets the same four values; graphics = default leaves the file, so these stand). Default: her settings file decides.
 
 .PARAMETER HuntMinutes
     The hunt's minutes of fight time (default 30).
@@ -75,14 +87,8 @@
 .PARAMETER BindSavedSeconds
     How long the build's check of her saved bind asks the shard again while ACE's save is not in (default 30).
 
-.PARAMETER KeepAwayMetres
-    How near Qwinnie may come on the land before Dora stops (default 192, one landblock's side; in a dungeon the rule is the same landblock).
-
 .PARAMETER Tag
     The run's folder name under cache\dora (default dora-<UTC time>). An existing folder is refused.
-
-.PARAMETER QwinnieStatus
-    Qwinnie's status.json (default cache\avatar\fresh\status.json, her sprint's desk).
 
 .PARAMETER Plan
     Prints the command lines and the refusals, and runs nothing.
@@ -102,6 +108,10 @@ param(
     [string] $Order = '',
     [switch] $Hop,
     [switch] $FullScreen,
+    [ValidatePattern('^(\d+x\d+)?$')] [string] $Resolution = '',
+    [ValidateRange(0, 16)] [int] $UiScale = 0,
+    [ValidatePattern('^([A-Za-z0-9][A-Za-z0-9_-]{0,63})?$')] [string] $Settings = '',
+    [ValidateSet('', 'pc', 'mac')] [string] $System = '',
     [ValidateSet('', 'high')] [string] $Graphics = '',
     [ValidateRange(1, 1440)] [int] $HuntMinutes = 30,
     [ValidateRange(0, 1440)] [int] $OwnMinutes = 0,
@@ -111,9 +121,7 @@ param(
     [ValidateRange(0, 604800)] [int] $TimeoutSeconds = 0,
     [ValidateRange(60, 7200)] [int] $BuildTimeoutSeconds = 1800,
     [ValidateRange(0, 600)] [int] $BindSavedSeconds = 30,
-    [ValidateRange(1, 100000)] [double] $KeepAwayMetres = 192,
     [ValidatePattern('^([A-Za-z0-9][A-Za-z0-9_.-]{0,63})?$')] [string] $Tag = '',
-    [string] $QwinnieStatus = '',
     [switch] $Plan
 )
 
@@ -123,6 +131,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $pwshExe = (Get-Process -Id $PID).Path
 Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/Dora.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/AutopilotSettings.psm1') -Force -DisableNameChecking
 # CLAUDE.md, "Machine safety": every dotnet process gets these, and the per-user SDK need not be on PATH.
 $env:DOTNET_ROOT = Find-LifestoneDotnetRoot
 $env:PATH = "$env:DOTNET_ROOT$([IO.Path]::PathSeparator)$env:PATH"
@@ -157,10 +166,20 @@ if ($GroundsDir) {
     if ($groundsFull -match '\s') { Stop-Dora "-GroundsDir: '$groundsFull' holds a space, and the game's arguments are split at spaces" }
 }
 $profilesDir = Join-Path $repoRoot 'src\Lifestone.Client\Session\Grounds\profiles'
-$commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions" -FullScreen:$FullScreen
+if ($Resolution -and $FullScreen) { Stop-Dora '-FullScreen draws at the screen''s own size: give it or -Resolution, not both' }
+# Her settings file (docs/session.md section 220) beside her UserPreferences.ini: its [Settings] and [Display] decide where no switch of this launcher was given.
+$settingsPath = Join-Path (Split-Path -Parent (Get-DoraPreferencesPath -RepoRoot $repoRoot)) "Autopilot-$(if ($Settings) { $Settings } else { 'Dora' }).ini"
+$settingsFile = Read-AutopilotSettingsFile -Path $settingsPath
+if ($Settings -and -not $settingsFile.Found) { Stop-Dora "-Settings $Settings`: no file $settingsPath (the game would write a first file in its place)" }
+$systemWord = if ($System) { $System } else { Get-AutopilotSettingsSystem }
+Write-Host "[dora] settings file: $settingsPath $(if ($settingsFile.Found) { "(its [Settings] and [Display] decide where no switch was given; system $systemWord)" } else { '(none yet: the launcher''s own switches; the game writes her first file)' })"
+$commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions" -FullScreen:$FullScreen `
+    -Resolution $Resolution -UiScale $UiScale -File $settingsFile -System $systemWord -Settings $Settings
+foreach ($note in $commands.Notes) { Write-Host "[dora] override: $note" }
+if ($Graphics -and $settingsFile.Found -and $settingsFile.Display.ContainsKey('graphics')) { Write-Host "[dora] override: -Graphics $Graphics overrides $(Split-Path -Leaf $settingsPath)'s graphics = $($settingsFile.Display['graphics'])" }
 $ground = [string]$commands.Ground
 
-# A ground must be one the game knows, a hand profile or a generated ground of -GroundsDir whose proof stands; its landblocks are read for Qwinnie's rule.
+# A ground must be one the game knows, a hand profile or a generated ground of -GroundsDir whose proof stands.
 $landblocks = @()
 if ($ground) {
     $known = Get-DoraGround -Key $ground -ProfilesDir $profilesDir -GroundsDir $groundsFull
@@ -170,35 +189,13 @@ if ($ground) {
     Write-Host "[dora] ground: $ground ($(if ($known.Generated) { "generated, from $groundsFull" } else { 'a hand profile' })), landblocks $(($landblocks | ForEach-Object { '0x{0:X4}' -f $_ }) -join ', ')"
 }
 
-# Qwinnie's ground: read her live picture, refuse hers.
-# Qwinnie's runs write their desk in the main checkout, so a launch from a worktree reads hers there.
-$qwinnieFile = if ($QwinnieStatus) { $QwinnieStatus } else { Join-Path $mainRoot 'cache/avatar/fresh/status.json' }
-$qwinnie = Get-DoraStatus $qwinnieFile
-$qwinnieLive = Test-DoraStatusLive $qwinnie ([datetime]::UtcNow)
-Write-Host "[dora] qwinnie: $(if ($qwinnieLive) { "live on ground '$(Get-DoraField $qwinnie 'place.ground_key')', landblock $(Get-DoraField $qwinnie 'place.landblock'), rung ground '$(Get-DoraField $qwinnie 'rung.ground')'" } else { 'no live picture (her status.json is absent, old, or out of the world): nothing of hers to keep off' })"
-# Her own switch (-Rating on) picks a ground by itself: Qwinnie's ground and her rung's ground are named never to be picked, so Dora cannot switch onto either, also while Qwinnie is at home.
-$never = @()
-if ($qwinnieLive) { $never = @(@((Get-DoraField $qwinnie 'place.ground_key'), (Get-DoraField $qwinnie 'rung.ground')) | Where-Object { $_ } | ForEach-Object { "$_" } | Sort-Object -Unique) }
-if ($never.Count -gt 0) {
-    $commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -PickNever $never -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions" -FullScreen:$FullScreen
-}
-Write-Host "[dora] her own switch never picks: $(if ($never.Count -gt 0) { $never -join ', ' } else { 'nothing named (no live picture of Qwinnie)' }); rating in play: $(if ($Rating) { $Rating } else { 'off' })"
-if ($Rating -eq 'on' -and -not $qwinnieLive) { Write-Host '[dora] note: with no live picture of Qwinnie no ground is named; the watch still stops Dora if Qwinnie comes within reach' }
-if ($tests.Count -gt 0) {
-    # Her two grounds' own landblocks: a generated ground and a hand profile of one dungeon have two keys.
-    $hers = @{}
-    foreach ($key in $never) { $theirs = Get-DoraGround -Key $key -ProfilesDir $profilesDir -GroundsDir $groundsFull; if ($theirs.Found) { $hers[$key] = @($theirs.Landblocks) } }
-    $refusal = Get-DoraGroundRefusal -Qwinnie $qwinnie -Ground $ground -Landblocks $landblocks -QwinnieGrounds $hers
-    if ($refusal) { Stop-Dora "Dora never runs on Qwinnie's ground or walk: $refusal" }
-    if (-not $ground -and $qwinnieLive) { Write-Host "[dora] TODO(dora-quest-walk-ground): a quest walk or a free order names no ground to check before launch; the watch still stops her if Qwinnie comes within reach" }
-}
+Write-Host "[dora] rating in play: $(if ($Rating) { $Rating } else { 'off' })"
 
 function Format-DoraLine([string[]] $Arguments) { return ($Arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ' }
 Write-Host "[dora] out: $outDir"
 Write-Host "[dora] step 1 build: dotnet $(Format-DoraLine $commands.Build)$(if ($SkipBuild) { '   (skipped)' })"
 Write-Host "[dora] step 2 game:  pwsh $(Format-DoraLine $commands.Game)$(if ($tests.Count -eq 0) { '   (skipped: no test)' })"
 Write-Host "[dora] step 2 order: $(if ($commands.OrderLine) { "tools\order.ps1 -Run dora $($commands.OrderLine)" } else { 'none' })"
-Write-Host "[dora] keep-away: same landblock, or $KeepAwayMetres m on the land"
 if ($Plan) { Write-Host '[dora] -Plan: nothing was started'; exit 0 }
 
 if (Test-Path -LiteralPath $outDir) { Stop-Dora "$outDir exists; pick another -Tag" }
@@ -290,8 +287,8 @@ while (-not $game.WaitForExit(2000)) {
     $dora = Get-DoraStatus $statusFile
     $live = (Test-DoraStatusLive $dora $now) -and ((Get-DoraField $dora 'character.name') -eq 'Dora')
     if (-not $stopped) {
-        $why = Get-DoraKeepAwayVerdict -Qwinnie (Get-DoraStatus $qwinnieFile) -Dora $dora -ReachMetres $KeepAwayMetres -Now $now
-        if (-not $why -and -not $orderGiven -and -not $live -and $gameClock.Elapsed.TotalSeconds -gt $inWorldSeconds) { $why = "no live picture of Dora in the world within $inWorldSeconds s: the order was not given" }
+        $why = ''
+        if (-not $orderGiven -and -not $live -and $gameClock.Elapsed.TotalSeconds -gt $inWorldSeconds) { $why = "no live picture of Dora in the world within $inWorldSeconds s: the order was not given" }
         if (-not $why -and -not $ServeMinutes -and $orderGiven -and $orderProcess -and $orderProcess.HasExited) { $why = "the test's order ended (order-console.txt)" }
         if (-not $why -and $serveSince -and ($now - $serveSince).TotalMinutes -ge $ServeMinutes) { $why = "her serve window of $ServeMinutes minutes is over" }
         if (-not $why -and $ownSince -and ($now - $ownSince).TotalMinutes -ge $OwnMinutes) { $why = "her own play's $OwnMinutes minutes are over" }
@@ -305,7 +302,7 @@ while (-not $game.WaitForExit(2000)) {
     if (-not $orderGiven -and -not $stopped -and $live -and $ServeMinutes) {
         $orderGiven = $true
         $serveSince = $now
-        Write-Dora "[dora] serve: no order is given; she takes the MCP's orders for $ServeMinutes minutes (from $([int]$gameClock.Elapsed.TotalSeconds) s after the game's start), her own ladder holding Qwinnie's grounds"
+        Write-Dora "[dora] serve: no order is given; she takes the MCP's orders for $ServeMinutes minutes (from $([int]$gameClock.Elapsed.TotalSeconds) s after the game's start)"
     }
     if (-not $orderGiven -and -not $stopped -and $live -and $OwnMinutes) {
         $orderGiven = $true

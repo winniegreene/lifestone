@@ -1385,7 +1385,7 @@ public sealed partial class AutopilotScenario
     internal RungChoice AskRung(IGameSessionView session, Ladder ladder, int level, string path, bool leaving = false, bool probe = false, bool fighting = false)
     {
         var buffs = GateBuffs(session);
-        var ask = new RungAsk(level, session.State.Self.Position?.CellId, session.State.Self.Qualities, GateKnows(session), buffs) { RunGround = _ground.Key, Leaving = leaving, MidRun = _ladderMidRun, QuestDone = LadderQuestDone, TrophyDue = key => TrophyJobDue(session, key), StandsByAnother = GateStandsNow(), Trial = _options.Trial, PlanWar = PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable), KillTask = SteeringKillTask(), Approach = leaving ? ground => ApproachForRung(session, ground, probe) : null, AheadHeld = _options.ApproachHolds.IsHeld, VitaeHeld = _options.RungHoldsReportOnly ? null : _options.ApproachHolds.Vitae.HeldWhy, HoldsReportOnly = _options.RungHoldsReportOnly, Ordered = _options.Leases.Steering }; // M6 sprint: the vitae burn's hold; M6 holding at 60: --autopilot-rung-holds=report reads and reports, never holds
+        var ask = new RungAsk(level, session.State.Self.Position?.CellId, session.State.Self.Qualities, GateKnows(session), buffs) { RunGround = _ground.Key, Leaving = leaving, MidRun = _ladderMidRun, QuestDone = LadderQuestDone, TrophyDue = key => TrophyJobDue(session, key), StandsByAnother = GateStandsNow(), Trial = _options.Trial, PlanWar = PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable), KillTask = SteeringKillTask(), Approach = leaving ? ground => ApproachForRung(session, ground, probe) : null, AheadHeld = _options.ApproachHolds.IsHeld, VitaeHeld = _options.RungHoldsReportOnly ? null : _options.ApproachHolds.Vitae.HeldWhy, HoldsReportOnly = _options.RungHoldsReportOnly, Ordered = _options.Leases.Steering, Grounds = _options.GroundRules }; // M6 sprint: the vitae burn's hold; M6 holding at 60: gates = ignore reads and reports, never holds
         var choice = RungOwner.Decide(ladder, ask);
         foreach (var opened in choice.ApproachOpened)
         {
@@ -1536,7 +1536,7 @@ public sealed partial class AutopilotScenario
     /// M6 holding at 60 (the owner, 2026-11-20: the approach check does not seem correct; send her): the way out's approach verdict for the rung owner: <see cref="ApproachNow"/>'s; or, when the approach checks only report
     /// (<see cref="AutopilotOptions.RungHoldsReportOnly"/>), judged and logged as ever, and a verdict that would have held is handed on as none, so no judged approach holds a ground (it is named once). An open verdict is handed on
     /// as it stands, so an alternate judged open may stand in a held rung's place, as the start and the move-on take it.
-    /// <para>Two holds bind all the same, each said once a ground: a ground held by <see cref="AutopilotOptions.HoldGroundsOption"/>, an order given at launch and not a judgement, which the start and the move-on read too
+    /// <para>Two holds bind all the same, each said once a ground: a ground held at launch (by <see cref="AutopilotOptions.HoldGroundsOption"/> or the settings file, <see cref="AutopilotGroundRules.NoteHolds"/>), an order given at launch and not a judgement, which the start and the move-on read too
     /// (<see cref="ApproachHolds.LaunchHeldOf"/>); and, by the owner's ruling of 2026-11-22 (m6-race-lost-route), a crossing given up this run because its race was lost on every admitted route
     /// (<see cref="JourneyFacts.AbandonApproachOverReport"/>, <see cref="RaceLostRoute"/>). Either holds the ground by name (<c>approach-abandoned</c>).</para>
     /// </summary>
@@ -1555,19 +1555,19 @@ public sealed partial class AutopilotScenario
         {
             if (!probe && _approachReported.Add(groundKey + "|launch"))
             {
-                _log.Info(LogCategory, $"ladder: approach check at the way out: report only ({AutopilotOptions.RungHoldsOption}=report), but {groundKey} is held by {AutopilotOptions.HoldGroundsOption}, an order given at launch and not a judgement: it holds ({Vitals.ApproachCost.AbandonedPrefix}), as the start and the move-on read it: {launch}");
+                _log.Info(LogCategory, $"ladder: approach check at the way out: report only (the settings file's {AutopilotOptions.RungHoldsWords}), but {groundKey} is held at launch, an order given at launch and not a judgement: it holds ({Vitals.ApproachCost.AbandonedPrefix}), as the start and the move-on read it: {launch}");
             }
         }
         else if (handed is { Holds: true })
         {
             if (!probe && _approachReported.Add(groundKey + "|over-report"))
             {
-                _log.Warn(LogCategory, $"ladder: approach check at the way out: report only ({AutopilotOptions.RungHoldsOption}=report), but {groundKey}'s crossing was given up this run by a race lost on every admitted route, the named exception to report-only (m6-race-lost-route, the owner's ruling of 2026-11-22): it holds ({Vitals.ApproachCost.AbandonedPrefix}), and she hunts her current ground: {over}");
+                _log.Warn(LogCategory, $"ladder: approach check at the way out: report only (the settings file's {AutopilotOptions.RungHoldsWords}), but {groundKey}'s crossing was given up this run by a race lost on every admitted route, the named exception to report-only (m6-race-lost-route, the owner's ruling of 2026-11-22): it holds ({Vitals.ApproachCost.AbandonedPrefix}), and she hunts her current ground: {over}");
             }
         }
         else if (!probe && verdict.Holds && _approachReported.Add(groundKey + "|" + verdict.Kind))
         {
-            _log.Info(LogCategory, $"ladder: approach check at the way out: report only ({AutopilotOptions.RungHoldsOption}=report): {groundKey} is not held, she goes: {verdict.Held}");
+            _log.Info(LogCategory, $"ladder: approach check at the way out: report only (the settings file's {AutopilotOptions.RungHoldsWords}): {groundKey} is not held, she goes: {verdict.Held}");
         }
 
         return handed;
@@ -1578,7 +1578,7 @@ public sealed partial class AutopilotScenario
     /// stands and one that holds as none, except a crossing given up over report-only (<paramref name="overReport"/>) or a ground held at launch (<paramref name="launchHeld"/>), which is handed on as it stands and holds.
     /// </summary>
     /// <param name="verdict">The approach verdict, or null.</param>
-    /// <param name="reportOnly">True under <c>--autopilot-rung-holds=report</c>.</param>
+    /// <param name="reportOnly">True under <c>gates = ignore</c>.</param>
     /// <param name="overReport">Why the crossing was given up over report-only (<see cref="JourneyFacts.AbandonedOverReportOf"/>, <see cref="ApproachHolds.OverReportOf"/>), or null.</param>
     /// <param name="launchHeld">Why the ground is held by <c>--autopilot-hold-grounds</c> (<see cref="ApproachHolds.LaunchHeldOf"/>), or null.</param>
     internal static Vitals.ApproachVerdict? ReportOnlyHands(Vitals.ApproachVerdict? verdict, bool reportOnly, string? overReport, string? launchHeld = null) =>
@@ -2181,16 +2181,16 @@ public sealed partial class AutopilotScenario
 
             want = [];
         }
-        else if (want.Count > 0 && !_options.Quests.IsOn)
+        else if (want.Count > 0 && !Picks().IsOn)
         {
             // M6 14 guard task: a selection wants only the trophies of the quests it names (tusks: the Guard Tusk on the Barracks); the rest are hunted plainly
             var named = AutopilotQuestRule.Trophies(_rung?.GroundKey, TrophyQuests ?? QuestCatalog.All).Where(t => want.Contains(t.Hunt.Item!.Wcid!.Value)).ToList();
-            foreach (var (quest, hunt) in named.Where(t => !_options.Quests.Allows(t.Quest.Key)))
+            foreach (var (quest, hunt) in named.Where(t => !Picks().Allows(t.Quest.Key)))
             {
                 QuestsOffSkips(quest.Key, $"the fight on {_rung?.GroundKey} does not want its trophy {hunt.Item!.Name} ({hunt.Item.Wcid})");
             }
 
-            want = [.. want.Where(w => named.Any(t => t.Hunt.Item!.Wcid == w && _options.Quests.Allows(t.Quest.Key)))];
+            want = [.. want.Where(w => named.Any(t => t.Hunt.Item!.Wcid == w && Picks().Allows(t.Quest.Key)))];
         }
 
         var packHold = _session is { } session && PackHoldOn(session); // M6 7 AY
@@ -2327,24 +2327,27 @@ public sealed partial class AutopilotScenario
     /// M6 item 14 S3 (the owner's sprint, 2026-11-11: quests are ignored when they slow her down): true when <c>--autopilot-ladder-quests</c> is off, so the caller runs no errand, wants no trophy and enters no rung for <paramref name="key"/>; each
     /// quest skipped is logged once a run, by name, with what was skipped first. False with the option on (the default): today's ladder. The ladder's quest rungs (the Training Academy and the Pathwarden chest) are not asked here: they stay in both settings.
     /// </summary>
-    /// <remarks>M6 14 guard task: with a selection (<c>--autopilot-ladder-quests=tusks,tusker-guard-kill-task</c>, <see cref="AutopilotOptions.Quests"/>) a quest it does not name is skipped the same way, by name, once a run.</remarks>
+    /// <remarks>
+    /// M6 14 guard task: with a selection (<c>--autopilot-ladder-quests=tusks,tusker-guard-kill-task</c>, <see cref="AutopilotOptions.Quests"/>) a quest it does not name is skipped the same way, by name, once a run. With the settings
+    /// file deciding (<see cref="AutopilotOptions.QuestsByFile"/>) a quest it does not let her pick is skipped by its refusal (<c>settings:off</c>, <c>settings:command</c>).
+    /// </remarks>
     private bool QuestsOffSkips(string key, string what)
     {
-        var quests = _options.Quests;
-        if (quests.Allows(key))
+        if (Picks().Refusal(key) is not { } refused)
         {
             return false;
         }
 
         if (_questsOffLogged.Add(key))
         {
-            _log.Info(LogCategory, quests.IsOff
-                ? $"autopilot quest: key={key}: skipped: --autopilot-ladder-quests=off (the sprint: no quest errand from home, no trophy want): {what}; logged once a run"
-                : $"autopilot quest: key={key}: skipped: --autopilot-ladder-quests={quests.Text} does not name it (the selection runs only its own quests): {what}; logged once a run");
+            _log.Info(LogCategory, $"autopilot quest: key={key}: skipped: {refused}: {what}; logged once a run");
         }
 
         return true;
     }
+
+    /// <summary>The one answer to "may she run this quest by herself?" at <paramref name="level"/>, else her level now (<see cref="AutopilotOptions.QuestPicks"/>).</summary>
+    private AutopilotQuestPicks Picks(int? level = null) => _options.QuestPicks(level ?? _session?.State.Self.Qualities.Level ?? 0);
 
     /// <summary>The quests the trophy errand reads (null: <see cref="QuestCatalog.All"/>); a test sets its own records.</summary>
     internal IReadOnlyList<Quest>? TrophyQuests { get; set; }
@@ -2452,7 +2455,7 @@ public sealed partial class AutopilotScenario
         }
         else if (!trophies)
         {
-            foreach (var waits in calls.Where(c => c.Runs && _options.Quests.Allows(c.Quest.Key)))
+            foreach (var waits in calls.Where(c => c.Runs && Picks(input.Level).Allows(c.Quest.Key)))
             {
                 if (_tuskWaitLogged.Add(waits.Quest.Key))
                 {
@@ -2480,12 +2483,12 @@ public sealed partial class AutopilotScenario
         }
 
         // M6 14 guard task: a selection runs only the quests it names; a turn-in it does not name is skipped by name and the trophy stays held
-        foreach (var skipped in calls.Where(c => c.Runs && !_options.Quests.Allows(c.Quest.Key)))
+        foreach (var skipped in calls.Where(c => c.Runs && !Picks(input.Level).Allows(c.Quest.Key)))
         {
             QuestsOffSkips(skipped.Quest.Key, $"its trophy is held and due, and the turn-in from={skipped.From} is not run (the trophy stays held)");
         }
 
-        calls = [.. calls.Where(c => _options.Quests.Allows(c.Quest.Key))];
+        calls = [.. calls.Where(c => Picks(input.Level).Allows(c.Quest.Key))];
         foreach (var decision in calls)
         {
             _log.Info(LogCategory, decision.Line);
@@ -2716,7 +2719,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private LadderErrandCall? ErrandBandClosing(TrophyQuestInput input) =>
         _options.LadderQuests
-            ? AutopilotQuestRule.LadderCalls(input, QuestsAside, _questHeldCycle).FirstOrDefault(c => c.Runs && _options.Quests.Allows(c.Quest.Key) && input.Level + 1 >= c.Quest.Ladder!.BeforeLevel)
+            ? AutopilotQuestRule.LadderCalls(input, QuestsAside, _questHeldCycle).FirstOrDefault(c => c.Runs && Picks(input.Level).Allows(c.Quest.Key) && input.Level + 1 >= c.Quest.Ladder!.BeforeLevel)
             : null;
 
     /// <summary>The ladder errands decided, one line each, a band passed with its quest undone named once a session (<c>TODO(m6-ladder-errand-missed)</c>: never run, the band is what guards a level-capped portal); the first that runs, or null.</summary>
@@ -2727,13 +2730,13 @@ public sealed partial class AutopilotScenario
     private LadderErrandCall? LadderErrandCalled(TrophyQuestInput input, IReadOnlySet<string>? startedThisRun = null, bool log = true, bool beforeOut = false)
     {
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, _questHeldCycle, beforeOut);
-        var calls = all.Where(c => _options.Quests.Allows(c.Quest.Key)).ToList();
+        var calls = all.Where(c => Picks(input.Level).Allows(c.Quest.Key)).ToList();
         if (!log)
         {
             return AutopilotQuestRule.FirstLadder(startedThisRun is null ? calls : [.. calls.Where(c => !startedThisRun.Contains(c.Quest.Key))]);
         }
 
-        foreach (var skipped in all.Where(c => c.Runs && !_options.Quests.Allows(c.Quest.Key)))
+        foreach (var skipped in all.Where(c => c.Runs && !Picks(input.Level).Allows(c.Quest.Key)))
         {
             QuestsOffSkips(skipped.Quest.Key, $"the ladder errand is due ({skipped.Quest.Ladder}) and is not run"); // M6 14 guard task: a selection runs only the errands it names
         }

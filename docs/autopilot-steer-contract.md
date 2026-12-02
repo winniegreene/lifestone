@@ -244,14 +244,14 @@ over the effective arguments, keeping `Job`, `Task` and `Buff`, or the fight and
 
 ## 6. The orders
 
-Thirty-four kinds: the 29 below, `command`, and M7 S3's `instruct`, `queue_edit`, `policy` (built for pins and keeps in S7) and `exit` (`docs/instructions.md` sections 3, 4 and 16; `docs/commands.md`). The MCP server exposes them through one `order` tool, so the tool list stays short.
+Thirty-five kinds: the 29 below, `command`, M7 S3's `instruct`, `queue_edit`, `policy` (built for pins and keeps in S7) and `exit` (`docs/instructions.md` sections 3, 4 and 16; `docs/commands.md`), and `settings` (one line of her settings file, [session.md](session.md) section 220). The MCP server exposes them through one `order` tool, so the tool list stays short.
 
 ### Probe: no effect on the game, answered in a frame
 
 | Kind | Args | Answer | Slice |
 |---|---|---|---|
 | `ping` | none | Report with the desk's state. Measures latency | 1 |
-| `sheet` | `section`: skills, attributes, spells, buffs, inventory, equipped, quests, queue, gear, spellbar, nearby, chat, actions, house, vendor, armour, doll, recent (`SteerPicture.Sections`: each answers with `section` alone), and examine, which needs `guid` (`SteerPicture.AllSections`); optional `since` (a running total: chat and actions give the entries from it on) and `limit` (rows, from 1); a second `nearby` within a second is `too-soon`. `armour` is what her armour does to her: each part of the body against each damage type, each worn piece and each carried armour, clothing or jewellery piece (the shape: [instructions.md](instructions.md) section 16, "2026-11-26, the armour sheet") | `sheets\<section>.json` . `doll` and `examine`: below, "The doll and examine sheets" | 1 (M7 S2: queue to vendor, since, limit; 2026-11-26: armour; gear page: doll, examine) |
+| `sheet` | `section`: skills, attributes, spells, buffs, inventory, equipped, quests, queue, gear, spellbar, nearby, chat, actions, house, vendor, armour, doll, recent (`SteerPicture.Sections`: each answers with `section` alone), examine, which needs `guid`, and settings, her settings file, which the timed save leaves out (`SteerPicture.AllSections`); optional `since` (a running total: chat and actions give the entries from it on) and `limit` (rows, from 1); a second `nearby` within a second is `too-soon`. `armour` is what her armour does to her: each part of the body against each damage type, each worn piece and each carried armour, clothing or jewellery piece (the shape: [instructions.md](instructions.md) section 16, "2026-11-26, the armour sheet") | `sheets\<section>.json` . `doll` and `examine`: below, "The doll and examine sheets" | 1 (M7 S2: queue to vendor, since, limit; 2026-11-26: armour; gear page: doll, examine) |
 | `capture` | `name` (a token) | `shots\<name>.png`, and its main-thread cost in the report | 2 |
 | `doll_render` | none, or `stance`: `combat` (the default) or `rest` | `shots\doll-<stance>.png`, her figure alone (below, "The doll picture"); refusals `bad-args`, `no-doll`, `busy`, `too-soon` (one every `OrderDesk.MinDollSeconds`, 10 s), `no-stance`, `no-figure` | gear page |
 
@@ -300,6 +300,7 @@ rule would live in the MCP server's roles.
 | `raise_plan` | `shares`, `credit_order` | Changes the XP spend | `bad-shares` | 6 |
 | `set_tuning` | `key`, `value` | One allowed option, inside its own bounds | `not-tunable`, `out-of-bounds` | 6 |
 | `protect_item` | `guid` | Superseded by the `policy` order `keep` (docs/instructions.md section 16, S7). Was: never sold | `not-held` | 7 |
+| `settings` | `section`, `key`, `value` (empty takes the line out) | One line of her settings file, written at once through the file's own writer and read again at her next safe point; the owner's alone, a command order ([session.md](session.md) section 220, "Changed in play") | `owner-only`, `no-settings-file`, `settings:<kind>` | settings file |
 
 - `hunt` steers the rung choice to its ground until its end, then back by her own rung. `RungOwner.Decide` refuses it only for a fact (her level unread, no profile, the entry portal's level range, a dungeon with no entry portal, a ground the fight cannot walk, a quest rung whose quests are not done); she fights by her own rung's plan, and a shut gate or a level outside the ground's band is a warning in the item's report (the owner's ruling 5). A fact that refuses it at a later read ends it, at the next lull when she is fighting; an end already met wins over the fact (docs/instructions.md section 16, S6 items 5 and 9).
 - The ladder's only live alternates today are `tusker-cavern` (cave), `tusker-habitat` (abode), `tusker-temple-fort-tethana` and `tusker-barracks` (quarters), and

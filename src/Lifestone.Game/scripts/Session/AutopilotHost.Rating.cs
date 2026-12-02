@@ -41,20 +41,21 @@ public sealed partial class AutopilotHost
                     _thinking.Run, (name, work) => LowPriorityWork.Run<object?>(name, () => { work(); return null; }), () => _thinking.Computing, TimeProvider.System)
                 {
                     GeneratedGiven = _hostOptions.GroundsDirectory is { Length: > 0 },
-                    Held = key => options.Never.Contains(key) ? $"named by {RatingPlayOptions.NeverName}"
-                        : _jobOptions?.ApproachHolds is not { } holds ? null
-                        : holds.AbandonedOf(key) ?? (holds.IsHeld(key) ? "held this session (a way out's approach hold, or a ground held at launch)" : holds.Vitae.HeldWhy(key)),
+                    GatesIgnored = _jobOptions?.GroundRules?.GatesIgnored == true,
+                    Held = (key, level) => _jobOptions?.GroundRules?.Refusal(key, GroundTaker.Rating, level)
+                        ?? (_jobOptions?.ApproachHolds is not { } holds ? null
+                        : holds.AbandonedOf(key) ?? (holds.IsHeld(key) ? "held this session (a way out's approach hold, or a ground held at launch)" : holds.Vitae.HeldWhy(key))),
                 };
                 if (_jobOptions is { } job)
                 {
-                    _ratedSwitch = new RatedSwitch(options.Mode, job.Leases, GodotLogSink.Instance);
+                    _ratedSwitch = new RatedSwitch(options.Mode, job.Leases, GodotLogSink.Instance) { GatesIgnored = job.GroundRules?.GatesIgnored == true };
                     if (options.Mode == RatingPlayMode.On && job is { Job: AutopilotJob.LevelUp, Task.Kind: Lifestone.Client.Session.Contracts.AutopilotTaskKind.Job })
                     {
                         job.FirstPick.Arm(GodotLogSink.Instance, _rating.AskStart); // her own ladder's first departure from town waits for the start pick
                     }
                 }
 
-                Log.Info(LogCategory, $"autopilot: the rating in play is {options.Mode.ToString().ToLowerInvariant()}: the grounds are rated at the run's start and at each buff cycle off the game thread (rating-pick lines); the maps are kept in {ProjectSettings.GlobalizePath("user://rating/maps")}; {(options.Mode == RatingPlayMode.On ? "she switches ground by herself at a departure from town (rating-switch lines), and her first departure waits for the start pick" : "nothing she does changes")}; generated grounds: {(_hostOptions.GroundsDirectory is { Length: > 0 } given ? "from " + given : "none given: only hand-written grounds are candidates")}; never picked: {(options.Never.Count == 0 ? "none" : string.Join(",", options.Never.Order(StringComparer.Ordinal)))}");
+                Log.Info(LogCategory, $"autopilot: the rating in play is {options.Mode.ToString().ToLowerInvariant()}: the grounds are rated at the run's start and at each buff cycle off the game thread (rating-pick lines); the maps are kept in {ProjectSettings.GlobalizePath("user://rating/maps")}; {(options.Mode == RatingPlayMode.On ? "she switches ground by herself at a departure from town (rating-switch lines), and her first departure waits for the start pick" : "nothing she does changes")}; generated grounds: {(_hostOptions.GroundsDirectory is { Length: > 0 } given ? "from " + given : "none given: only hand-written grounds are candidates")}; never picked: {(_jobOptions?.GroundRules is { } read ? $"every ground that is not auto at her level in {read.File}" : "none named (no settings file read)")}");
             }
         }
 

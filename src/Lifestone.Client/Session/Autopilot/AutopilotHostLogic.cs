@@ -164,7 +164,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     {
         ArgumentNullException.ThrowIfNull(view);
         var read = options is { BuffBot: true, Job: AutopilotJob.LevelUp } && RungGateRule.Due(LadderLoader.WarMage, LevelOf(view)) ? StartRead(view, log, options.BuffBotProfile) : null; // a level with no gate in its band asks none: nothing to read
-        return Asked(view, null, "start", out why, log, start: read, trial: options is { Job: AutopilotJob.LevelUp } ? options.Trial : null, killTask: options is { Job: AutopilotJob.LevelUp } ? options.KillTasks.FirstOrDefault(t => t.Steers) : null, holds: options?.ApproachHolds, ordered: options is { Job: AutopilotJob.LevelUp } ? options.Leases.Steering : null, holdsReportOnly: options?.RungHoldsReportOnly ?? false); // M6 item 14: a trial's rules are read at the start, its gate at the run's way out; M6 14 guard task: an armed kill task likewise
+        return Asked(view, null, "start", out why, log, start: read, trial: options is { Job: AutopilotJob.LevelUp } ? options.Trial : null, killTask: options is { Job: AutopilotJob.LevelUp } ? options.KillTasks.FirstOrDefault(t => t.Steers) : null, holds: options?.ApproachHolds, ordered: options is { Job: AutopilotJob.LevelUp } ? options.Leases.Steering : null, holdsReportOnly: options?.RungHoldsReportOnly ?? false, grounds: options?.GroundRules); // M6 item 14: a trial's rules are read at the start, its gate at the run's way out; M6 14 guard task: an armed kill task likewise
     }
 
     /// <summary>
@@ -257,7 +257,8 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     /// <param name="holds">M6 14: the rungs held by their approach this process (<see cref="AutopilotOptions.ApproachHolds"/>), or null: none; a held rung is not taken ahead of its band.</param>
     /// <param name="leases">The process's ordered hunt (<see cref="AutopilotOptions.Leases"/>), or null: while it steers, its ground is the next run's, and once it ended her own rung's is.</param>
     /// <param name="holdsReportOnly">The run's <see cref="AutopilotOptions.RungHoldsReportOnly"/>: the same holds setting the run's own reads were given, so the move-on reads the gates as the run did.</param>
-    public static HuntingGround? MoveOnGround(IGameSessionView view, string? stop, out string why, ILogSink? log = null, AutopilotHandOver? handOver = null, LadderTrial? trial = null, IReadOnlyList<LadderKillTask>? killTasks = null, ApproachHolds? holds = null, OrderLeases? leases = null, bool holdsReportOnly = false)
+    /// <param name="grounds">The run's settings file's rules (<see cref="AutopilotOptions.GroundRules"/>), or null: none read.</param>
+    public static HuntingGround? MoveOnGround(IGameSessionView view, string? stop, out string why, ILogSink? log = null, AutopilotHandOver? handOver = null, LadderTrial? trial = null, IReadOnlyList<LadderKillTask>? killTasks = null, ApproachHolds? holds = null, OrderLeases? leases = null, bool holdsReportOnly = false, AutopilotGroundRules? grounds = null)
     {
         ArgumentNullException.ThrowIfNull(view);
         Func<string, int, string?>? stands = null;
@@ -276,7 +277,8 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
             }
         }
 
-        return Asked(view, RungOwner.NamedRung(LadderLoader.WarMage, stop), "move-on", out why, log, stands, trial: trial, killTask: killTasks?.FirstOrDefault(t => t.Steers), holds: holds, namedGround: RungOwner.NamedGround(LadderLoader.WarMage, stop), ordered: leases?.Steering, holdsReportOnly: holdsReportOnly);
+        var ladder = grounds?.Ladder ?? LadderLoader.WarMage;
+        return Asked(view, RungOwner.NamedRung(ladder, stop), "move-on", out why, log, stands, trial: trial, killTask: killTasks?.FirstOrDefault(t => t.Steers), holds: holds, namedGround: RungOwner.NamedGround(ladder, stop), ordered: leases?.Steering, holdsReportOnly: holdsReportOnly, grounds: grounds);
     }
 
     /// <summary>Lifestone's own: the seconds a hand-over's read of the named rung's gate is used by the move-on (it is taken in the frame of the stop; a read older than this is no read of now).</summary>
@@ -299,7 +301,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     {
         var stop = _scenario?.StopName;
         var left = _handOver?.Ground;
-        var ground = MoveOnGround(view, stop, out why, _log, _handOver, _options.Job == AutopilotJob.LevelUp ? _options.Trial : null, _options.Job == AutopilotJob.LevelUp ? _options.KillTasks : null, holds: _options.ApproachHolds, leases: _options.Job == AutopilotJob.LevelUp ? _options.Leases : null, holdsReportOnly: _options.RungHoldsReportOnly);
+        var ground = MoveOnGround(view, stop, out why, _log, _handOver, _options.Job == AutopilotJob.LevelUp ? _options.Trial : null, _options.Job == AutopilotJob.LevelUp ? _options.KillTasks : null, holds: _options.ApproachHolds, leases: _options.Job == AutopilotJob.LevelUp ? _options.Leases : null, holdsReportOnly: _options.RungHoldsReportOnly, grounds: _options.GroundRules);
         if (ground is null || left is null || !string.Equals(ground.Key, left, StringComparison.Ordinal))
         {
             return ground;
@@ -309,10 +311,10 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         return null;
     }
 
-    private static HuntingGround? Asked(IGameSessionView view, string? named, string path, out string why, ILogSink? log, Func<string, int, string?>? stands = null, GateStartRead? start = null, LadderTrial? trial = null, LadderKillTask? killTask = null, ApproachHolds? holds = null, string? namedGround = null, OrderedHunt? ordered = null, bool holdsReportOnly = false)
+    private static HuntingGround? Asked(IGameSessionView view, string? named, string path, out string why, ILogSink? log, Func<string, int, string?>? stands = null, GateStartRead? start = null, LadderTrial? trial = null, LadderKillTask? killTask = null, ApproachHolds? holds = null, string? namedGround = null, OrderedHunt? ordered = null, bool holdsReportOnly = false, AutopilotGroundRules? grounds = null)
     {
         ArgumentNullException.ThrowIfNull(view);
-        var ask = new RungAsk(LevelOf(view), view.State.Self.Position?.CellId, view.State.Self.Qualities, AutopilotScenario.GateKnows(view), null, named) { StandsByAnother = stands, StartRead = start, Trial = trial, PlanWar = SpellPlan.PlanWarOf(view.XpTable), KillTask = killTask, AheadHeld = holds is null ? null : holds.IsHeld, VitaeHeld = holds is null || holdsReportOnly ? null : holds.Vitae.HeldWhy, HoldsReportOnly = holdsReportOnly, NamedGround = namedGround, Ordered = ordered }; // M6 sprint: the vitae burn's hold
+        var ask = new RungAsk(LevelOf(view), view.State.Self.Position?.CellId, view.State.Self.Qualities, AutopilotScenario.GateKnows(view), null, named) { StandsByAnother = stands, StartRead = start, Trial = trial, PlanWar = SpellPlan.PlanWarOf(view.XpTable), KillTask = killTask, AheadHeld = holds is null ? null : holds.IsHeld, VitaeHeld = holds is null || holdsReportOnly ? null : holds.Vitae.HeldWhy, HoldsReportOnly = holdsReportOnly, NamedGround = namedGround, Ordered = ordered, Grounds = grounds }; // M6 sprint: the vitae burn's hold
         var choice = RungOwner.Decide(LadderLoader.WarMage, ask);
         trial?.Note(choice.Trial, ask.Level, path, log ?? NullLogSink.Instance); // M6 item 14: the trial's start or its refusal, by name
         if (start is not null && log is not null)
@@ -534,12 +536,23 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     public Func<JobMenuInput?>? MenuInput { get; set; }
 
     /// <summary>
-    /// M6 6 FXM2 (6-M9): a quest task refused by the menu's rule (<c>ladder-quest</c>, <c>no-level</c>, <c>level-out-of-band</c>, <c>done-once</c>), one rule for the menu, the chat and the option; <c>not-due</c> is not refused here (the
+    /// M6 6 FXM2 (6-M9): a quest task refused by the settings file's <c>off</c> or by the menu's rule (<c>ladder-quest</c>, <c>no-level</c>, <c>level-out-of-band</c>, <c>done-once</c>), one rule for the menu, the chat and the option; <c>not-due</c> is not refused here (the
     /// scenario stops <c>task-done:quest:&lt;key&gt;:not-due</c>, ok). Null when the task is not a quest, nothing is given to judge by, or the quest is allowed.
     /// </summary>
     private string? QuestRefusal(AutopilotTask task)
     {
-        if (task.Kind != AutopilotTaskKind.Quest || MenuInput?.Invoke() is not { } input)
+        if (task.Kind != AutopilotTaskKind.Quest)
+        {
+            return null;
+        }
+
+        var input = MenuInput?.Invoke();
+        if (_options.GroundRules?.QuestRefusal(task.QuestKey!, QuestTaker.Order, input?.Level ?? 0) is { } off)
+        {
+            return off; // the settings file's off refuses every order, with or without the menu's input
+        }
+
+        if (input is null)
         {
             return null;
         }

@@ -22,8 +22,24 @@
     the dungeon-fit run's key, the maps' key, her level and a hash of the generator's sources. Pass the folder above
     the ground's to the game as --autopilot-grounds-dir.
 
+    Each proof names the walk code that made it (a hash of the sources its walks run, set at the build). A game built
+    from other walk code refuses the proof by name (stale-walk-proof) and says this command again: run it from the
+    checkout the game is built from, or re-prove it (-Reprove).
+
+    With -Reprove, only the walk proofs run again (docs/session.md section 217.4, "Re-proving"): each ground of the folder
+    whose proof is stale is walked on this checkout's walk code and its <ground key>.proof.json written again. The
+    profile, the ranking, the overlay and the picture are not made again, and nothing but the proofs is written.
+
 .PARAMETER Her
-    The character, as tools\dungeon-fit.ps1 -Her names her.
+    The character, as tools\dungeon-fit.ps1 -Her names her. Not with -Reprove.
+
+.PARAMETER Reprove
+    In place of -Dungeon, -Place and -Join: a folder of generated grounds (cache\auto-ground\<character>\<cache key>, or
+    one ground's folder). Each ground whose proof was made by other walk code, whose profile is the text its proof was
+    made for and whose overlay stands beside it is walked again, and its proof written with this checkout's walk code,
+    the generation's refusals and what the walks did now. A ground whose profile changed is not walked: the line names
+    the command that makes it again. One line a ground (stale or not, whether it stands now, the seconds) and a summary.
+    The land graph is -LandGraph, or else the one the proofs' own commands name when they all name one.
 
 .PARAMETER Dungeon
     For a ground: the dungeon: its map key (colossus-foundry-portal-5457) or its landblock (5457 or 0x5457).
@@ -77,6 +93,12 @@
 .PARAMETER To
     With -Join: the join's end, "0xCELL@x,y,z", in the place it leads to: the point the hop walks to.
 
+.PARAMETER LandGraph
+    The world routes file the walks plan by (the world walk's graph verb; docs/wayfinding.md, "The land graph"), as a run's
+    --autopilot-land-graph: a walk whose way round leaves the tiles round her then arrives, and a run uses the proof only
+    with the same option. The way in's search reads it too: a surface walk the land joins no way on foot for is taken out
+    before any walk proof (docs/session.md section 217.1).
+
 .EXAMPLE
     pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Dungeon 5457 -Kit tusker-armory
 
@@ -87,7 +109,8 @@
     pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Join join-foundry-crater -From "0xB4EE001A@92.422,45.823,47.192" -To "0xB9F0001A@88.75,44.66,93.68" -LandGraph cache\world-walk\lady-graph\world-routes.bin
 #>
 param(
-    [Parameter(Mandatory)][string]$Her,
+    [string]$Her,
+    [string]$Reprove,
     [string]$Dungeon,
     [string]$Place,
     [string]$Landblock,
@@ -127,6 +150,50 @@ $checkout = Split-Path -Parent $PSScriptRoot
 $common = (& git -C $checkout rev-parse --path-format=absolute --git-common-dir).Trim()
 $main = Split-Path -Parent $common
 function Say([string]$text) { Write-Host "[auto-ground] $text" }
+
+if ($Reprove) {
+    # --- Re-prove: the walk proofs alone, on the grounds already made ----------------------------------------------------
+    foreach ($other in 'Her', 'Dungeon', 'Place', 'Join', 'Kit', 'Level', 'Rating') { if ($PSBoundParameters.ContainsKey($other)) { throw "-Reprove takes no -${other}: the grounds' own proofs say what they were made from" } }
+    if (-not (Test-Path $Reprove -PathType Container)) { throw "-Reprove: no folder '$Reprove'" }
+    $folder = (Resolve-Path $Reprove).Path
+    if (-not $LandGraph) {
+        # The land graph the proofs' own commands named, when they all name one (a proof records only its tile version).
+        $named = @(Get-ChildItem $folder -Recurse -Filter '*.proof.json' | ForEach-Object { (Get-Content $_.FullName -Raw | ConvertFrom-Json).made_by } |
+                Where-Object { $_ -match '-LandGraph ("[^"]+"|\S+)' } | ForEach-Object { ([regex]::Match($_, '-LandGraph ("[^"]+"|\S+)')).Groups[1].Value.Trim('"') } | Sort-Object -Unique)
+        if ($named.Count -eq 1) { $LandGraph = $named[0]; Say "the land graph the proofs' commands name: $LandGraph" }
+        elseif ($named.Count -gt 1) { Say "the proofs' commands name $($named.Count) land graphs ($($named -join ', ')): pass -LandGraph; a ground whose walks went by one is not re-proved without it" }
+    }
+    if ($LandGraph) {
+        $landFile = if ([System.IO.Path]::IsPathRooted($LandGraph)) { $LandGraph } else { Join-Path $main $LandGraph }
+        if (-not (Test-Path $landFile -PathType Leaf)) { throw "-LandGraph: no file '$LandGraph': build it with the world walk's graph verb (docs/world-walk.md)" }
+        $env:LIFESTONE_AUTO_GROUND_LAND_GRAPH = (Resolve-Path $landFile).Path
+    }
+    else { $env:LIFESTONE_AUTO_GROUND_LAND_GRAPH = '' }
+    $env:LIFESTONE_AUTO_GROUND_REPROVE = $folder
+    $env:LIFESTONE_AUTO_GROUND_REFUSED = ''  # a re-prove hands no refused walk to a generator
+    $env:LIFESTONE_AUTO_GROUND = ''
+    $env:LIFESTONE_AUTO_GROUND_COMMAND = ''
+    $tests = Join-Path $checkout 'tests\Lifestone.Client.Tests\Lifestone.Client.Tests.csproj'
+    Say "re-proving the grounds under $folder"
+    Say 'building the tool'
+    & $dotnet build $tests --disable-build-servers -v q | Where-Object { $_ -match ' error |Build succeeded' } | ForEach-Object { Say $_ }
+    if ($LASTEXITCODE -ne 0) { throw 'the build failed' }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    & $dotnet test $tests --disable-build-servers --no-build --filter 'FullyQualifiedName~AutoGroundWalkTests.Reprove_the_grounds_of_the_named_folder' --logger 'console;verbosity=detailed' |
+        Where-Object { $_ -match '^\s*reprove: |Failed!|Error Message|Skipped ' } | ForEach-Object { Say ($_.Trim() -replace '^reprove: ', '') }
+    $failed = $LASTEXITCODE
+    Say ("the re-prove took {0:0} s, the tool's start included" -f $clock.Elapsed.TotalSeconds)
+    if ($failed -ne 0) { throw "the re-prove did not finish (dotnet test's exit code $failed)" }
+    return
+}
+if (-not $Her) { throw 'name -Her (the character), or -Reprove (a folder of grounds made already)' }
+
+# This command as it was given: each proof keeps it, and a proof refused as stale says it (docs/session.md section 217.4).
+$given = foreach ($p in $PSBoundParameters.GetEnumerator() | Where-Object Key -ne 'DotnetRoot' | Sort-Object Key) {
+    if ($p.Value -is [switch]) { if ($p.Value) { "-$($p.Key)" } }
+    else { "-$($p.Key) " + ((@($p.Value) | ForEach-Object { if ("$_" -match '[\s,;@]') { "`"$_`"" } else { "$_" } }) -join ',') }
+}
+$env:LIFESTONE_AUTO_GROUND_COMMAND = "pwsh -File tools\auto-ground.ps1 $($given -join ' ')"
 
 # The land graph the walk proofs plan by, as --autopilot-land-graph gives it to a run; the proof's loader refuses a stale one by name.
 if ($LandGraph) {

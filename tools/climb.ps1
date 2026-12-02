@@ -73,9 +73,20 @@
     rung before it. For a ground found unsafe live until its cause is fixed (the Tusker Armory after the death of 2026-11-14). Since M6 barracks and armory (the owner's decision, 2026-11-21) the Tusker
     Armory is the rung from level 50: holding tusker-armory keeps her on the Barracks from 50 on; tusker-holding is the Armory's alternate (docs\session.md section 125).
 
-.PARAMETER RungHoldsReport
-    Passes --autopilot-rung-holds=report to the level up job (M6 holding at 60, the owner 2026-11-20: the only thing that should stop her is her level; default hold): the rungs' gates, the grounds' approach checks and the vitae
-    burn are read and logged but hold nothing, and a crossing is never given up on its projection; the ladder's band and the portals' level limits decide. -HoldGrounds still holds the grounds it names.
+.PARAMETER Settings
+    Which of the climber's settings files the level up job reads (--settings=<name>: Autopilot-<name>.ini in her user data; default her own, Autopilot-<climber>.ini). A file of that name must be there already.
+
+.PARAMETER Resolution
+    The game window's size, WxH: overrides the settings file's pc_window or mac_window, logged. Not with -FullScreen.
+
+.PARAMETER FullScreen
+    The game window fills the screen at its own resolution: overrides the settings file's window, logged.
+
+.PARAMETER UiScale
+    The retail UI's whole-number scale, 1 to 16 (--ui-scale): overrides the settings file's pc_ui_scale or mac_ui_scale, logged.
+
+.PARAMETER System
+    Which system's [Display] values are read, pc or mac (default: the machine's own; for the tests).
 
 .PARAMETER NoVilla
     Passes --autopilot-villa=off to the level up job (M6 villa, default on): no writ stones, lockpick, purchase, storage or rent steps at the town trips. For a character
@@ -165,7 +176,6 @@ param(
     [ValidatePattern('^(none|all|(wand|villa|turn-ins)(,(wand|villa|turn-ins))*)$')]
     [string] $Finish = 'none',
     [string] $LandGraph = '',
-    [switch] $RungHoldsReport,
     [switch] $DenRun,
     [switch] $DenRunRehearse,
     [switch] $PlanOnly,
@@ -179,7 +189,16 @@ param(
     [switch] $NoOrders,
     [switch] $OneWindow,
     [ValidateRange(0.0, 10.0)]
-    [double] $CreationPace = 1.8
+    [double] $CreationPace = 1.8,
+    [ValidatePattern('^([A-Za-z0-9][A-Za-z0-9_-]{0,63})?$')]
+    [string] $Settings = '',
+    [ValidatePattern('^(\d+x\d+)?$')]
+    [string] $Resolution = '',
+    [switch] $FullScreen,
+    [ValidateRange(0, 16)]
+    [int] $UiScale = 0,
+    [ValidateSet('', 'pc', 'mac')]
+    [string] $System = ''
 )
 
 Set-StrictMode -Version Latest
@@ -188,10 +207,13 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $pwshExe = (Get-Process -Id $PID).Path
 Import-Module (Join-Path $PSScriptRoot 'lib/Climb.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $PSScriptRoot 'lib/AutopilotSettings.psm1') -Force -DisableNameChecking
 $timeoutMinutes = if ($Minutes -gt 0) { $Minutes } else { 10080 }   # no time rule: the game's timeout is --autopilot-minutes' maximum, a week
 $playTimeout = $timeoutMinutes * 60 + 900   # the stop rule fires at a safe point; the rest is the walk home and the log off
 $minutesText = if ($Minutes -gt 0) { "$Minutes" } else { 'none' }
 if ($Quests -and $NoQuests) { Write-Host '[climb] REFUSED: -Quests is a selection and -NoQuests the sprint: give one of them'; exit 1 }
+# Qwinnie's quests are her settings file's [Quests] (the owner, 2026-12-02, M6 D148): an option here would override the file for the run.
+if ($Climber -eq 'Qwinnie' -and ($NoQuests -or $Quests)) { Write-Host "[climb] REFUSED: Qwinnie's quests are her settings file's [Quests]: drop -NoQuests and -Quests (set a quest's line with the MCP's set_setting, or edit Autopilot-Qwinnie.ini)"; exit 1 }
 foreach ($questKey in @($Quests -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
     # An on-demand quest (its file trains a skill for the order, needs_skill) is never the ladder's: the selection cannot run it, so naming it there is refused (docs/autopilot-rules.md, 'Lady Aerfalle on demand').
     $questFile = Join-Path $repoRoot "src\Lifestone.Client\Session\Quests\quests\$questKey.json"
@@ -201,7 +223,25 @@ if (-not $Record -and ($RecordDir -or $PSBoundParameters.ContainsKey('RecordSegm
 if ($OneWindow -and $SkipCreate) { Write-Host '[climb] REFUSED: -OneWindow is the whole run from the climber''s re-creation; -SkipCreate resumes an existing climber: give one of them'; exit 1 }
 if (-not $OneWindow -and $PSBoundParameters.ContainsKey('CreationPace')) { Write-Host '[climb] REFUSED: -CreationPace is read only with -OneWindow'; exit 1 }
 $oneWindowTimeout = $playTimeout + $HeadlessTimeoutSeconds   # -OneWindow: the creation and the start-up journey run before the level up job in the same process
-$commands = Get-ClimbCommands -Minutes $Minutes -TargetLevel $TargetLevel -PlayTimeoutSeconds $playTimeout -NoLoot:$NoLoot -NoQuests:$NoQuests -Quests $Quests -NoBuffBot:$NoBuffBot -Climber $Climber -SteerRun $SteerRun -NoOrders:$NoOrders -Record:$Record -DenRun:$DenRun -DenRunRehearse:$DenRunRehearse
+$settingsTemplate = Join-Path (Join-Path $PSScriptRoot 'templates') "Autopilot-$Climber.ini"
+if ($Resolution -and $FullScreen) { Write-Host '[climb] REFUSED: -FullScreen draws at the screen''s own size: give it or -Resolution, not both'; exit 1 }
+# The climber's settings file (docs/session.md section 220): Qwinnie's, or the one -Settings names, decides the run's switches and her window; a file not written yet is read from the template that will be copied.
+# Winnie's file is the game's own first file, written in the run, so her switches stay the launcher's (the game logs that they override her file).
+$settingsFile = $null
+if ($Climber -eq 'Qwinnie' -or $Settings) {
+    $settingsName = if ($Settings) { $Settings } else { $Climber }
+    $settingsPath = Join-Path (Get-ClimbUserDataFolder -RepoRoot $repoRoot) "Autopilot-$settingsName.ini"
+    if (Test-Path -LiteralPath $settingsPath) { $settingsFile = Read-AutopilotSettingsFile -Path $settingsPath }
+    elseif (-not $Settings -and (Test-Path -LiteralPath $settingsTemplate)) { $settingsFile = Read-AutopilotSettingsFile -Path $settingsTemplate; $settingsFile.Path = $settingsPath }
+    elseif ($Settings) { Write-Host "[climb] REFUSED: -Settings $Settings`: no file $settingsPath (the game would write a first file in its place)"; exit 1 }
+}
+$systemWord = if ($System) { $System } else { Get-AutopilotSettingsSystem }
+$given = @(foreach ($name in 'TargetLevel', 'Minutes', 'NoLoot', 'NoBuffBot') { if ($PSBoundParameters.ContainsKey($name)) { $name } })
+$commands = Get-ClimbCommands -Minutes $Minutes -TargetLevel $TargetLevel -PlayTimeoutSeconds $playTimeout -NoLoot:$NoLoot -NoQuests:$NoQuests -Quests $Quests -NoBuffBot:$NoBuffBot -Climber $Climber -SteerRun $SteerRun -NoOrders:$NoOrders -Record:$Record -DenRun:$DenRun -DenRunRehearse:$DenRunRehearse `
+    -File $settingsFile -System $systemWord -Given $given -Resolution $Resolution -FullScreen:$FullScreen -UiScale $UiScale -Settings $Settings
+$fileDecides = { param([string] $Key) Test-AutopilotSettingDecides -File $settingsFile -Key $Key }
+if ($settingsFile) { Write-Host "[climb] settings file: $($settingsFile.Path)$(if (-not (Test-Path -LiteralPath $settingsFile.Path)) { ' (from the template, written before the run)' }): its [Settings] and [Display] decide where no switch was given; system $systemWord" }
+foreach ($note in $commands.Notes) { Write-Host "[climb] override: $note" }
 
 function ConvertTo-ClimbArgumentString([string[]] $Arguments) {
     # One command-line string: an argument with a space is double-quoted (none holds a quote).
@@ -223,16 +263,6 @@ if ($HoldGrounds) {
     if ($DenRun -or $DenRunRehearse) { Write-Host '[climb] REFUSED: -HoldGrounds is the level up job''s own loop; the den run is a task of its own'; exit 1 }
     $commands = Add-ClimbHoldGrounds -Commands $commands -HoldGrounds $HoldGrounds
     Write-Host "[climb] hold: grounds=$HoldGrounds (-HoldGrounds: every way out holds them by name for the session)"
-}
-if ($RungHoldsReport) {
-    if ($DenRun -or $DenRunRehearse) { Write-Host '[climb] REFUSED: -RungHoldsReport is the level up job''s own loop; the den run is a task of its own'; exit 1 }
-    $levelUp = @($commands.LevelUp)
-    $at = -1
-    for ($i = 0; $i -lt $levelUp.Count; $i++) { if ($levelUp[$i] -like '-GameArgs:*') { $at = $i } }
-    if ($at -lt 0) { Write-Host '[climb] REFUSED: the level up command has no -GameArgs: to add --autopilot-rung-holds=report to'; exit 1 }
-    $levelUp[$at] += ' --autopilot-rung-holds=report'
-    $commands.LevelUp = $levelUp
-    Write-Host '[climb] rung holds: report only (-RungHoldsReport: gates, approach checks and the vitae burn are logged, never a hold; her level decides)'
 }
 if ($NoVilla) {
     if ($DenRun -or $DenRunRehearse) { Write-Host '[climb] REFUSED: -NoVilla is the level up job''s own loop; the den run is a task of its own'; exit 1 }
@@ -310,8 +340,12 @@ if ($OneWindow) {
 }
 
 if ($PlanOnly) {
-    Write-Host "[climb] plan: character $Climber, minutes=$minutesText target_level=$TargetLevel loot=$(if ($NoLoot) { 'off (-NoLoot)' } else { 'on' }) quests=$(if ($NoQuests) { 'off (-NoQuests, the sprint)' } elseif ($Quests) { "$Quests (-Quests, the selection)" } else { 'on' }) buff_bot=$(if ($NoBuffBot) { 'off (-NoBuffBot)' } else { 'on' })$(if ($DenRun) { ' den_run=on (-DenRun: the order; the level rule is not read)' })$(if ($SkipCreate) { ', steps 1-2 skipped (-SkipCreate)' })"
+    $levelText = if ((& $fileDecides 'stop_at_level') -and -not $PSBoundParameters.ContainsKey('TargetLevel')) { "the settings file ($($settingsFile.Settings['stop_at_level']))" } else { "$TargetLevel" }
+    $minutesPlan = if ((& $fileDecides 'stop_after_minutes') -and -not $PSBoundParameters.ContainsKey('Minutes')) { "the settings file ($($settingsFile.Settings['stop_after_minutes']))" } else { $minutesText }
+    $lootText = if ((& $fileDecides 'loot') -and -not $NoLoot) { "the settings file ($($settingsFile.Settings['loot']))" } elseif ($NoLoot) { 'off (-NoLoot)' } else { 'on' }
+    Write-Host "[climb] plan: character $Climber, minutes=$minutesPlan target_level=$levelText loot=$lootText quests=$(if ($NoQuests) { 'off (-NoQuests, the sprint)' } elseif ($Quests) { "$Quests (-Quests, the selection)" } else { 'the settings file' }) buff_bot=$(if ($NoBuffBot) { 'off (-NoBuffBot)' } else { 'on' })$(if ($DenRun) { ' den_run=on (-DenRun: the order; the level rule is not read)' })$(if ($SkipCreate) { ', steps 1-2 skipped (-SkipCreate)' })"
     if (-not $NoBuild) { Write-Host '[climb] build: dotnet build Lifestone.slnx --disable-build-servers -nologo' }
+    Write-Host "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -PlanOnly)"
     if ($OneWindow) {
         Write-Host "[climb] one window: pwsh $(ConvertTo-ClimbArgumentString $commands.OneWindow)"
         Write-Host "[climb] one window: the creation through the retail screens (pace $($CreationPace.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)) s), the start-up journey, the game's gate, then the level up job, in one process (hard stop $oneWindowTimeout s)"
@@ -372,7 +406,7 @@ $runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot
 Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib/LifestoneServer.psm1') -Force -DisableNameChecking
 $state = Get-LsBackendState (Get-LsConfig)
 if (-not ([bool]$state.Ace -and [bool]$state.ModReady)) { Stop-Climb 'the backend is not up with the Lifestone mod ready; the lead starts it (this script never starts or stops it)' }
-Write-Climb "[climb] start out=$OutDir minutes=$minutesText target_level=$TargetLevel skip_create=$([bool]$SkipCreate) one_window=$([bool]$OneWindow) quests=$(if ($NoQuests) { 'off' } elseif ($Quests) { $Quests } else { 'on' }) buff_bot=$(if ($NoBuffBot) { 'off' } else { 'on' })"
+Write-Climb "[climb] start out=$OutDir minutes=$minutesText target_level=$TargetLevel skip_create=$([bool]$SkipCreate) one_window=$([bool]$OneWindow) quests=$(if ($NoQuests) { 'off' } elseif ($Quests) { $Quests } else { 'the settings file' }) buff_bot=$(if ($NoBuffBot) { 'off' } else { 'on' })"
 if ($SteerRun) {
     # The clean way to end a watched run early: the game looks for this file every 5 s. One left from an earlier run would end this one at once.
     $stopFile = Join-Path $repoRoot "cache/avatar/$SteerRun/stop"
@@ -447,6 +481,9 @@ function Read-ClimbLog {
     }
     return $text
 }
+
+# Qwinnie's settings file: the sprint's ladder to 80 when her user data has none (docs/session.md section 220); the game writes any other climber's first file itself.
+Write-Climb "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate)"
 
 $total = [Diagnostics.Stopwatch]::StartNew()
 $create = $null; $journey = $null; $levelUp = $null; $failed = $false

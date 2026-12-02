@@ -137,6 +137,20 @@ public sealed class AutopilotFxm2Tests(ITestOutputHelper output)
         Assert.Contains(w.Lines, l => l.Contains("autopilot task: quest:tusk-female refused (by chat): level-out-of-band", StringComparison.Ordinal));
     }
 
+    /// <summary>The settings file's <c>off</c> refuses an order by name, with the menu's input or without it; <c>command</c> lets the order through (docs/session.md section 220, "Quests").</summary>
+    [Fact]
+    public void An_order_for_a_quest_the_settings_file_says_is_off_is_refused_by_name()
+    {
+        var w = World();
+        static AutopilotOptions With(string word) => new() { GroundRules = AutopilotGroundRules.Of("Autopilot-Test.ini", AutopilotSettingsFile.Parse($"[Quests]\n{Key} = {word}\n").Settings) };
+
+        Assert.StartsWith("settings:off: tusk-female is off in Autopilot-Test.ini", Logic(w, With("off"), Input(Banded())).UseTask(QuestTask, AutopilotHostLogic.TaskByChat), StringComparison.Ordinal);
+        Assert.StartsWith("settings:off: ", Logic(w, With("off"), null).UseTask(QuestTask, "order"), StringComparison.Ordinal);
+        Assert.Null(Logic(w, With("command"), Input(Banded())).UseTask(QuestTask, AutopilotHostLogic.TaskByMenu));
+        Assert.Null(Logic(w, With("70"), Input(Banded())).UseTask(QuestTask, AutopilotHostLogic.TaskByMenu)); // below its levels it is command: an order still runs it
+        Assert.Contains(w.Lines, l => l.Contains("autopilot task: quest:tusk-female refused (by chat): settings:off: ", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void The_option_task_is_judged_at_the_start_and_a_refused_one_starts_nothing()
     {

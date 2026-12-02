@@ -76,6 +76,7 @@ public sealed class HubFirstPlanDatTests(DatSetFixture fixture, ITestOutputHelpe
     /// (measured 2026-11-16: the runner's first step 83 to 116 ms), which is the runner's, not the planner's (<c>TODO(m6-runner-sweep-rooms-frame)</c>).
     /// </summary>
     [RequiresDatsFact]
+    [Trait("Tier", "Timing")] // a wall-clock step budget: it failed under the machine's load beside live runs and passed alone, run after run (2026-12-01)
     public void The_Facility_Hub_leg_works_its_rooms_out_on_a_worker_and_holds_no_frame() => LegHoldsNoFrame(FacilityDrop, "hub-abode", judgeRunnerStep: false);
 
     /// <summary>The live leg (0x00070143 to the Uziz portal's front), run as the Godot host runs it: the 7.6 s and 4.5 s the live leg held the game's frames are spent on a worker, and no step takes over <see cref="StepBudgetMilliseconds"/>.</summary>

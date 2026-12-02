@@ -175,7 +175,7 @@ public sealed partial class NavRunner
     /// </summary>
     private bool TryHandOver(double now, in CellFrame position, NavPoint here)
     {
-        if (UseTarget is not { } use || _rung != Rung.None || _jumpRun is not null || _confirmer is null || _rooms is not { } rooms || LandDefs.IsOutdoorCell(position.CellId) || LandDefs.IsOutdoorCell(use.At.CellId)
+        if (UseTarget is not { } use || _lever is { Phase: not LeverPhase.Through } || _rung != Rung.None || _jumpRun is not null || _confirmer is null || _rooms is not { } rooms || LandDefs.IsOutdoorCell(position.CellId) || LandDefs.IsOutdoorCell(use.At.CellId)
             || (position.CellId >> 16) != (use.At.CellId >> 16) || (!float.IsNaN(_handOverCheckedAt.X) && Vector2.Distance(_handOverCheckedAt, here.Global) < UseHandOver.CheckEveryMetres))
         {
             return false;

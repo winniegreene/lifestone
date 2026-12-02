@@ -353,8 +353,14 @@ public sealed class LadderTests
         Assert.Equal("$.rungs[7].band.to", Assert.Throws<LadderException>(() => Parse(shortTop)).JsonPath); // M6 14: eight rungs, the Holding last
 
         var moveOn = Copy();
-        Node(moveOn, "rungs[1].move_on")["level"] = 17; // one past the band's end (15, so 16 is the most) is over (M6 7 AK: the outskirts are the rung with the band 5-15)
+        Node(moveOn, "rungs[1].move_on")["level"] = 10; // the move-on level is not written: it is one past the band (docs/session.md section 220)
         Assert.Equal("$.rungs[1].move_on.level", Assert.Throws<LadderException>(() => Parse(moveOn)).JsonPath);
+        var ladder = LadderLoader.WarMage;
+        Assert.All(ladder.Rungs, r => Assert.Equal(r == ladder.Rungs[^1] ? ladder.TopLevel : r.Band.To + 1, r.MoveOn.Level));
+
+        var twoGates = Copy();
+        ((System.Text.Json.Nodes.JsonArray)twoGates["ground_gates"]![1]!["grounds"]!).Add("tusker-retreat"); // the Burrow's gate holds it already
+        Assert.Equal("$.ground_gates[1].grounds", Assert.Throws<LadderException>(() => Parse(twoGates)).JsonPath);
     }
 
     [Fact]

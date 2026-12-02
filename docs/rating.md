@@ -1462,7 +1462,8 @@ A run the host builds after a move counts its buff cycles from 0 again; the rati
 - A candidate is a rated ground that is open to her level and that she survives: the ranking scores only spots and
   rounds whose packs she survives at the death bar, judged strict (section 4). A generated ground is a candidate only
   when the run was given a grounds folder (`--autopilot-grounds-dir`). A ground that is held is passed over by name:
-  set aside for a buff cycle, held at launch, under the vitae hold, or named by `--rating-pick-never`.
+  set aside for a buff cycle, held at launch, under the vitae hold, or not `auto` in her settings file
+  ([session.md](session.md) section 220).
 - **report** changes nothing she does.
 
 **Her own switch** (`RatedSwitch`, with **on**; the owner's rulings of 2026-11-30 in
@@ -1477,7 +1478,7 @@ A run the host builds after a move counts its buff cycles from 0 again; the rati
    and the travel and the ground's load are the hunt order's.
 3. **The holds bind it.** A shut gate at the take refuses it (`refused:gate-shut:<rung>`). At the way out a shut
    gate, a held approach (a ground set aside among them) or the vitae hold refuses it, and her own choice stands
-   (`RungOwner.SelfSwitchHeldBy`). Under `--autopilot-rung-holds=report` a gate holds it no more than her own rung.
+   (`RungOwner.SelfSwitchHeldBy`). Under the settings file's `gates = ignore` a gate holds it no more than her own rung.
 4. **Each later buff cycle weighs it again.** While the ground is still the pick by the margin over her own ground,
    she stays. When it is not, the lease's end is asked when she is next in town (`done:hunt:<ground>:rating`), and she
    sets off for her own ground. A death, or a hold, ends it as it ends an ordered hunt, and the ground is not
@@ -1499,8 +1500,7 @@ Quarters: it pays 28 % more experience an hour than the Armory at her level."
 `TODO(rating-switch-live)`: the switch is proved by scripted tests only; no live run has taken one yet. The start
 pick and its wait are proved the same way.
 
-On Dora: `pwsh -File tools\dora.ps1 -SkipBuild -OwnMinutes <n> -Rating on` plays her own ladder with no order, and
-names Qwinnie's ground and her rung's ground with `--rating-pick-never` from her live `status.json`
+On Dora: `pwsh -File tools\dora.ps1 -SkipBuild -OwnMinutes <n> -Rating on` plays her own ladder with no order
 ([session.md](session.md) section 219).
 
 - `TODO(rating-live-quests)` and `TODO(rating-live-jump)`: her portal quests and her Jump are not read from the live

@@ -41,7 +41,7 @@ public sealed record LadderBand(int From, int To)
 
 /// <summary>
 /// The move-on rule (TODO(m6-ladder-move-on): the values are the optimizer seat's plan data, m6-plan.md §2.1). <see cref="Level"/> is the level at which the character leaves
-/// the rung for the next one (the last rung's is the ladder's top level: the climb ends). The floor and the ceiling are the rung's health check: a rung that makes fewer kills an hour
+/// the rung for the next one: one past the band's last level, the ladder's top level for the last rung (the climb ends); the file does not write it, since the bands are the settings file's ground ranges laid over the rungs. The floor and the ceiling are the rung's health check: a rung that makes fewer kills an hour
 /// than the floor, or spends more casts a kill than the ceiling, is not paying as the plan models it; what the job then does is the <c>level up</c> job's and the optimizer's.
 /// A quest rung has neither (null).
 /// </summary>
@@ -164,11 +164,17 @@ public sealed record ScrollGoal(string Line, int Level);
 /// <param name="Highest">True: the highest level she can reach, at least <paramref name="Level"/>.</param>
 public sealed record GateLine(string Line, int Level, bool Highest);
 
-/// <summary>What must hold before a rung.</summary>
+/// <summary>What must hold before a rung: the gate of the rung's own ground (<see cref="GroundGate"/>, <see cref="Ladder.Gates"/>).</summary>
 /// <param name="Rung">The rung's key.</param>
 /// <param name="Skills">The skills that must be trained.</param>
 /// <param name="Lines">The lines that must stand on her.</param>
 public sealed record RungGate(string Rung, IReadOnlyList<uint> Skills, IReadOnlyList<GateLine> Lines);
+
+/// <summary>What must hold before she hunts one of <paramref name="Grounds"/> as a rung's own ground (<c>ground_gates</c>; docs/session.md section 220, "Gates on the grounds").</summary>
+/// <param name="Grounds">The grounds' keys; a ground has at most one gate.</param>
+/// <param name="Skills">The skills that must be trained.</param>
+/// <param name="Lines">The lines that must stand on her.</param>
+public sealed record GroundGate(IReadOnlyList<string> Grounds, IReadOnlyList<uint> Skills, IReadOnlyList<GateLine> Lines);
 
 /// <summary>The fight's vitals rules that hold on every ground of the ladder: data, each with its source sentence in the file).</summary>
 /// <param name="DrainUnderPercent"><c>drain_under_percent</c>: at or below this health share she drains (the model's sweep at a pack of five: 30% 43, 40% 39, 50% 35, 60% 44 percent deaths).</param>
@@ -236,12 +242,13 @@ public sealed class Ladder
     /// <summary>The spell ids of <see cref="FirstScrolls"/> are the catalog's; a goal names its line and level.</summary>
     internal const string FirstScrollsField = "first_scrolls";
 
-    internal Ladder(string key, string name, int topLevel, double planCastChance, IReadOnlyList<LadderRung> rungs, IReadOnlyDictionary<string, string> sources, double healthHits = 0, int healthPayPercent = 0, double planBuffChance = 0, IReadOnlyList<ScrollGoal>? firstScrolls = null, IReadOnlyList<RungGate>? gates = null, LadderVitals? vitals = null, LadderCorpseCoin? corpseCoin = null, LadderBigPack? bigPack = null, Mage.StatCap? statCap = null, LadderSurvival? survival = null)
+    internal Ladder(string key, string name, int topLevel, double planCastChance, IReadOnlyList<LadderRung> rungs, IReadOnlyDictionary<string, string> sources, double healthHits = 0, int healthPayPercent = 0, double planBuffChance = 0, IReadOnlyList<ScrollGoal>? firstScrolls = null, IReadOnlyList<GroundGate>? groundGates = null, LadderVitals? vitals = null, LadderCorpseCoin? corpseCoin = null, LadderBigPack? bigPack = null, Mage.StatCap? statCap = null, LadderSurvival? survival = null)
     {
         Survival = survival ?? LadderSurvival.Off;
         CorpseCoin = corpseCoin ?? new LadderCorpseCoin(false, 1);
         BigPack = bigPack ?? new LadderBigPack(int.MaxValue, 0, int.MaxValue, 1);
-        Gates = gates ?? [];
+        GroundGates = groundGates ?? [];
+        Gates = RungGates(rungs, GroundGates);
         Vitals = vitals ?? new LadderVitals(50, 30, 50, 30);
         PlanBuffChance = planBuffChance > 0 ? planBuffChance : planCastChance;
         FirstScrolls = firstScrolls ?? [];
@@ -292,7 +299,11 @@ public sealed class Ladder
 
     /// <summary>A test's copy with another <see cref="CorpseCoin"/>: what the rule does on a server that keeps the coin on the corpse.</summary>
     /// <param name="coin">The values.</param>
-    internal Ladder WithCorpseCoin(LadderCorpseCoin coin) => new(Key, Name, TopLevel, PlanCastChance, Rungs, Sources, HealthHits, HealthPayPercent, PlanBuffChance, FirstScrolls, Gates, Vitals, coin, BigPack, StatCap) { VitalsPolicy = VitalsPolicy, CasterScore = CasterScore, WearScore = WearScore };
+    internal Ladder WithCorpseCoin(LadderCorpseCoin coin) => new(Key, Name, TopLevel, PlanCastChance, Rungs, Sources, HealthHits, HealthPayPercent, PlanBuffChance, FirstScrolls, GroundGates, Vitals, coin, BigPack, StatCap) { VitalsPolicy = VitalsPolicy, CasterScore = CasterScore, WearScore = WearScore };
+
+    /// <summary>A copy with other rungs and every other value the same: a settings file's ground ranges laid over the rungs' grounds (<c>Autopilot.AutopilotGroundRules</c>). Each rung's gate is its new own ground's.</summary>
+    /// <param name="rungs">The rungs, with the same keys and bands as <see cref="Rungs"/>.</param>
+    internal Ladder WithRungs(IReadOnlyList<LadderRung> rungs) => new(Key, Name, TopLevel, PlanCastChance, rungs, Sources, HealthHits, HealthPayPercent, PlanBuffChance, FirstScrolls, GroundGates, Vitals, CorpseCoin, BigPack, StatCap, Survival) { VitalsPolicy = VitalsPolicy, CasterScore = CasterScore, WearScore = WearScore };
 
     /// <summary>The big pack rule (<see cref="LadderBigPack"/>).</summary>
     public LadderBigPack BigPack { get; }
@@ -300,8 +311,24 @@ public sealed class Ladder
     /// <summary>The fight's vitals rules on every ground (<see cref="LadderVitals"/>).</summary>
     public LadderVitals Vitals { get; }
 
-    /// <summary>What must hold before each gated rung, in climbing order; the move-on level alone does not send her (<see cref="Mage.RungGateRule"/>).</summary>
+    /// <summary>
+    /// What must hold before each gated rung, in climbing order; the move-on level alone does not send her (<see cref="Mage.RungGateRule"/>). A rung's gate is the gate of its own ground (<see cref="GroundGates"/>); a rung whose own
+    /// ground has none, a quest rung and a pending rung have none.
+    /// </summary>
     public IReadOnlyList<RungGate> Gates { get; }
+
+    /// <summary>The gates on the grounds (<c>ground_gates</c>), in the file's order.</summary>
+    public IReadOnlyList<GroundGate> GroundGates { get; }
+
+    /// <summary>The gate on <paramref name="ground"/>, or null when it has none.</summary>
+    /// <param name="ground">The ground's key.</param>
+    public GroundGate? GateOfGround(string ground) => GroundGates.FirstOrDefault(g => g.Grounds.Contains(ground, StringComparer.Ordinal));
+
+    private static RungGate[] RungGates(IReadOnlyList<LadderRung> rungs, IReadOnlyList<GroundGate> gates) =>
+        [.. rungs.Where(r => r.Kind == LadderRungKind.Ground && !r.Pending && r.GroundKey is not null)
+            .Select(r => (Rung: r, Gate: gates.FirstOrDefault(g => g.Grounds.Contains(r.GroundKey!, StringComparer.Ordinal))))
+            .Where(p => p.Gate is not null)
+            .Select(p => new RungGate(p.Rung.Key, p.Gate!.Skills, p.Gate.Lines))];
 
     /// <summary>The gate of the rung <paramref name="rung"/>, or null when it has none.</summary>
     /// <param name="rung">The rung's key.</param>

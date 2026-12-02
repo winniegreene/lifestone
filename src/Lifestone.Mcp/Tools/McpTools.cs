@@ -146,6 +146,7 @@ public sealed partial class McpTools
             new("events", "The desk's event stream (state changes, levels, deaths, retreats, trips, spends, orders, notices) after a cursor. Pass the cursor you got back to read only what is new.", Schema(("cursor", Text("From an earlier answer; omit for the newest events."), false), ("kinds", Array("Only these event kinds."), false), ("limit", Integer("At most 200; default 50."), false)), true, (a, _) => Task.FromResult(Events(a))),
             new("log", "The game's own log. mode=read: lines from a line or a time. mode=search: lines matching text, category or level. mode=digest: counts by level and category and the last warnings. Times are UTC ISO-8601.", Schema(("mode", Enum(["read", "search", "digest"]), true), ("from_line", Integer("First line (0-based)."), false), ("from_utc", Text("First time."), false), ("to_utc", Text("Last time (search)."), false), ("count", Integer("Lines to read, at most 200."), false), ("text", Text("Text to find, case-blind (search)."), false), ("category", Text("A log category such as autopilot, fight, journey (search)."), false), ("level", Enum(["INFO", "WARN", "ERROR"]), false), ("limit", Integer("Matches, at most 50."), false)), true, (a, _) => Task.FromResult(Log(a))),
             new("catalog", "The game's own lists, to name things exactly: " + string.Join(", ", Catalog.Kinds) + ". With key: one card. With query: a filtered list.", Schema(("kind", Enum(Catalog.Kinds), true), ("key", Text("One entry's key."), false), ("query", Text("Filter on key and name."), false), ("page", Integer("Page, from 1."), false)), true, (a, _) => Task.FromResult(CatalogAnswer(a))),
+            SettingsTool(),
             StatsTool(),
             CareerTool(),
             StorageTool(),
@@ -164,6 +165,7 @@ public sealed partial class McpTools
             tools.Add(ExitTool()); // the owner's way out (M7 slice S3, the owner's ruling of 2026-11-22): no other role lists it
             tools.Add(StorageOrderTool()); // retrieve, discard and release over both stores: the owner's, like pins
             tools.Add(DollRenderTool()); // the gear page's picture of her figure: the owner's
+            tools.Add(SetSettingTool()); // one line of her settings file: the owner's, like pins and keeps
         }
 
         if (_bot is not null)

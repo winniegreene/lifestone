@@ -29,6 +29,7 @@ public sealed class AutopilotJobSource : IAutopilotJobSource
     private readonly Func<DateTimeOffset> _now;
     private readonly IReadOnlyCollection<string> _ladderKeys;
     private readonly ILogSink _log;
+    private readonly Func<AutopilotGroundRules?>? _rules;
     private JobList? _list;
     private string? _summary;
     private AutopilotTask? _task;
@@ -44,8 +45,10 @@ public sealed class AutopilotJobSource : IAutopilotJobSource
     /// <param name="now">Now (UTC: the session clock).</param>
     /// <param name="ladderQuestKeys">The ladder's quest-rung keys (<see cref="LadderQuestKeys"/>).</param>
     /// <param name="log">The run's log.</param>
-    public AutopilotJobSource(AutopilotJob job, Func<AutopilotTask> current, Func<int> level, Func<int, long?> nextLevelXp, IReadOnlyList<Quest> quests, Func<QuestTimers> timers, Func<DateTimeOffset> now, IReadOnlyCollection<string> ladderQuestKeys, ILogSink log)
+    /// <param name="rules">The character's settings file in force, or null: none read (<see cref="JobMenuInput.Rules"/>).</param>
+    public AutopilotJobSource(AutopilotJob job, Func<AutopilotTask> current, Func<int> level, Func<int, long?> nextLevelXp, IReadOnlyList<Quest> quests, Func<QuestTimers> timers, Func<DateTimeOffset> now, IReadOnlyCollection<string> ladderQuestKeys, ILogSink log, Func<AutopilotGroundRules?>? rules = null)
     {
+        _rules = rules;
         _job = job;
         _current = current ?? throw new ArgumentNullException(nameof(current));
         _level = level ?? throw new ArgumentNullException(nameof(level));
@@ -81,7 +84,8 @@ public sealed class AutopilotJobSource : IAutopilotJobSource
             timers,
             () => session()?.Clock.Time.GetUtcNow() ?? time.GetUtcNow(),
             LadderQuestKeys(LadderLoader.WarMage),
-            log);
+            log,
+            () => logic.Options.GroundRules);
     }
 
     /// <summary>The experience from <paramref name="level"/> to the next by the XpTable's character level list (cumulative: the next entry less this one), or null without a table, below level 1 or at the table's cap.</summary>
@@ -141,7 +145,7 @@ public sealed class AutopilotJobSource : IAutopilotJobSource
         return level < 1 ? null : Input(level, _nextLevelXp(level));
     }
 
-    private JobMenuInput Input(int level, long? next) => new(_job, level, next ?? 0, _quests, _timers(), _now(), _ladderKeys);
+    private JobMenuInput Input(int level, long? next) => new(_job, level, next ?? 0, _quests, _timers(), _now(), _ladderKeys, _rules?.Invoke());
 
     /// <summary>
     /// Rebuilds the rows from the reads now: a change of the rows (the level, the experience, a timer that came due or was set, the catalog) logs the summary and the rows' lines; a change of the rows or of the task raises

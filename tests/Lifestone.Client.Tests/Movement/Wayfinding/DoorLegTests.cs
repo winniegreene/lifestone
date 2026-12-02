@@ -516,6 +516,45 @@ internal sealed class ScriptedDoors : INavDoorFeed
         return null;
     }
 
+    /// <summary>The levers of each door that has any (<see cref="INavDoorFeed.LeversOf"/>); a Use of one opens its door as a Use of the door does.</summary>
+    public Dictionary<uint, NavLever[]> Levers { get; } = [];
+
+    /// <summary>What <see cref="INavDoorFeed.LeverGap"/> answers: her body's gap to any lever, or null for a feed that cannot measure it.</summary>
+    public float? LeverGapMetres { get; set; }
+
+    /// <summary>How many Uses of a lever the server drops before one acts.</summary>
+    public int LeverUsesDropped { get; set; }
+
+    /// <summary>The levers Used, in order.</summary>
+    public List<uint> LeversUsed { get; } = [];
+
+    /// <inheritdoc/>
+    public IReadOnlyList<NavLever> LeversOf(uint door) => Levers.TryGetValue(door, out var levers) ? levers : [];
+
+    /// <inheritdoc/>
+    public float? LeverGap(uint lever) => LeverGapMetres;
+
+    /// <inheritdoc/>
+    public ActionHandle? UseLever(uint lever)
+    {
+        LeversUsed.Add(lever);
+        if (LeversUsed.Count <= LeverUsesDropped)
+        {
+            return null;
+        }
+
+        foreach (var (door, levers) in Levers)
+        {
+            var state = _doors[door];
+            if (levers.Any(l => l.Guid == lever) && !state.Door.Open && !NeverOpens && double.IsNaN(state.OpensAt))
+            {
+                state.OpensAt = Now + OpenDelaySeconds;
+            }
+        }
+
+        return null;
+    }
+
     /// <inheritdoc/>
     public void ReadLock(uint guid)
     {

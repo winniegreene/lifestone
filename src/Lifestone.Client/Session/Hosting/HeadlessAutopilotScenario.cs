@@ -191,6 +191,7 @@ public sealed class HeadlessAutopilotScenario : IScenario, IDisposable
                 JourneyScenario.BindPitLog(log); // M6 4 R2: TODO(m6-abode-pits) reaches the run's log file
                 var keeper = JourneyStations.CreateKeeper(plan, session, spells, arguments, log, kitAccount); // M6 1 w: the keeper's floors read the login name
                 var context = JourneyScenario.NewContext(plan, log, spells, keeper, dats, host, dungeon: JourneyLimits.FightOf(arguments).GroundProfile, questStore: questStore); // --fight-ground: a bad key is the station factory's error and keeps the default
+                log.Info("autopilot", AutopilotGroundRules.NoStoreLine); // the headless host has no store for the character's settings file
                 // M5 4 h3: the checkpoint store and the reconnect (a dropped session re-enters the character; the session is the host's GameSession).
                 Autopilot = new AutopilotScenario(options, JourneyStations.Create(plan, arguments, dats, kitAccount), context, checkpoints, session is GameSession game ? new GameSessionAutopilotSession(game, plan.Character) : null);
             }

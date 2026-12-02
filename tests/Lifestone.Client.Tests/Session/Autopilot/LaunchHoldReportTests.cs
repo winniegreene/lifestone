@@ -10,7 +10,7 @@ using Xunit;
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>
-/// Live 2026-12-01 15:09:22, Dora at level 89: launched with <c>--autopilot-hold-grounds=tusker-armory</c> and <c>--autopilot-rung-holds=report</c>, the dial put her on the Armory's alternate, the Holding. Her way out read the
+/// Live 2026-12-01 15:09:22, Dora at level 89: launched with <c>--autopilot-hold-grounds=tusker-armory</c> and <c>gates = ignore</c>, the dial put her on the Armory's alternate, the Holding. Her way out read the
 /// launch hold as a judged hold that report mode turns into report-only, chose the Armory and stopped <c>rung-moved:armory</c>; the dial, which reads the launch hold whatever the mode, kept her on the Holding, and the host stopped
 /// <c>failed:move-on-loop</c>. Proved here, with the way out's report-only read as the run makes it (<see cref="AutopilotScenario.ReportOnlyHands"/> over the process's holds): a launch hold binds at the way out under report mode,
 /// so the way out and the dial both keep her on the Holding; without it report mode still lets her go to the Armory.
@@ -25,8 +25,8 @@ public sealed class LaunchHoldReportTests
 
     private static AutopilotOptions Launched(bool holdArmory)
     {
-        string[] args = holdArmory ? ["--autopilot-rung-holds=report", "--autopilot-hold-grounds=" + Armory] : ["--autopilot-rung-holds=report"];
-        var o = AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(args));
+        string[] args = holdArmory ? ["--autopilot-hold-grounds=" + Armory] : [];
+        var o = AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(args)) with { RungHoldsReportOnly = true }; // the file's gates = ignore
         Assert.Empty(o.Errors);
         Assert.True(o.RungHoldsReportOnly);
         return o;

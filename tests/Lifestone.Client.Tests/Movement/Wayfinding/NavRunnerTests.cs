@@ -891,6 +891,74 @@ public sealed class NavRunnerTests(ITestOutputHelper output)
         Assert.Empty(pulled.Used);
     }
 
+    /// <summary>
+    /// The lever step's rule, one row a case (docs/wayfinding.md, "Lever doors"): a shut door that cannot be Used and has a lever sends the walk to the lever, which is Used once she stands within its
+    /// use radius, and the walk goes on through the open door. The door itself is never Used. Each way the step fails ends the run by name.
+    /// </summary>
+    /// <param name="what">The case.</param>
+    /// <param name="state">How the run ends.</param>
+    /// <param name="reason">What the failure reason holds (null: none).</param>
+    /// <param name="trips">Walks to a lever.</param>
+    /// <param name="leverUses">Uses of the lever.</param>
+    [Theory]
+    [InlineData("lever-opens", NavRunState.Arrived, null, 1, 1)]
+    [InlineData("door-open", NavRunState.Arrived, null, 0, 0)]
+    [InlineData("no-lever", NavRunState.Blocked, "door-lever: the route crosses the closed door 0x7A000001", 0, 0)]
+    [InlineData("first-use-dropped", NavRunState.Arrived, null, 1, 2)]
+    [InlineData("never-opens", NavRunState.Blocked, NavRunner.LeverNoOpenFailure + ": door 0x7A000001 did not open within 5.0 s of each of 2 Uses of its lever 0x7A000002", 1, 2)]
+    [InlineData("beyond-use-radius", NavRunState.Blocked, NavRunner.LeverUnreachableFailure + ": where the way to lever 0x7A000002 ends she stands 4.00 m from it", 1, 0)]
+    [InlineData("lever-beyond-the-door", NavRunState.Blocked, NavRunner.LeverUnreachableFailure + ": the walk to lever 0x7A000002, which opens the shut door 0x7A000001, ended Blocked: the way to the lever crosses the shut door 0x7A000001 it opens", 1, 0)]
+    [InlineData("shuts-again", NavRunState.Blocked, NavRunner.LeverShutAgainFailure + ": stopped at door 0x7A000001, which its lever 0x7A000002 opened and which shut again before she was through", 1, 1)]
+    public void A_shut_door_that_cannot_be_used_is_opened_by_its_lever_or_the_walk_stops_by_name(string what, NavRunState state, string? reason, int trips, int leverUses)
+    {
+        var rig = new S5Rig(50f, 50f, heading: 0f);
+        var doors = DoorAhead(rig, open: what == "door-open", unusable: true);
+        var block = MovementTestKit.Block.LandBlockId;
+        if (what != "no-lever")
+        {
+            // On her side of the door, 0.5 m off her line; beyond the door for the case that names it. The use radius is the big lever's (weenie 2609, PropertyFloat 54 = 2.5, door-levers.json).
+            var leverY = what == "lever-beyond-the-door" ? DoorY + 7f : DoorY - 5f;
+            doors.Levers[0x7A000001] = [new NavLever(0x7A000002, new CellFrame((block & 0xFFFF0000u) | 0x13, new AcFrame(new Vector3(50.5f, leverY, 0f), Quaternion.Identity)), 2.5f)];
+        }
+
+        doors.NeverOpens = what == "never-opens";
+        doors.LeverUsesDropped = what == "first-use-dropped" ? 1 : 0;
+        doors.LeverGapMetres = what == "beyond-use-radius" ? 4f : 1f;
+        if (what == "shuts-again")
+        {
+            (doors.CloseWhen, doors.MaxCloses) = ((_, now) => now >= doors.OpenedAt + 0.5, 1);
+        }
+
+        using var runner = new NavRunner(rig.H.Api.Move, rig.Body, rig.Paths) { Doors = doors };
+        runner.Start(S5Rig.To(50f, 80f), rig.Body.Now);
+
+        Assert.Equal(state, RunDoors(rig, runner, doors, 60));
+        if (reason is null)
+        {
+            Assert.Null(runner.FailureReason);
+            Assert.InRange(rig.Body.Xy.Y, 79f, 81f);
+        }
+        else
+        {
+            Assert.Contains(reason, runner.FailureReason, StringComparison.Ordinal);
+            Assert.True(rig.Body.Xy.Y < DoorY, $"she stopped before the door, at y {rig.Body.Xy.Y}");
+        }
+
+        Assert.Empty(doors.Used); // the door itself is never Used
+        Assert.Equal(trips, runner.LeverTrips);
+        Assert.Equal(leverUses, doors.LeversUsed.Count);
+        Assert.Equal(leverUses, runner.LeverUses);
+        Assert.Equal(what is "lever-opens" or "first-use-dropped" or "shuts-again" ? 1 : 0, runner.LeverDoorsOpened);
+        if (trips > 0)
+        {
+            Assert.Contains($"lever_trips={trips} lever_uses={leverUses}", runner.VerdictFields(), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.DoesNotContain("lever_trips", runner.VerdictFields(), StringComparison.Ordinal);
+        }
+    }
+
     /// <summary>A path source that answers a Found path of <c>count</c> waypoints: 0 (empty), or 1 (the goal alone, the snapped start and goal).</summary>
     private sealed class OneWaypointPaths(int count) : INavPathSource
     {

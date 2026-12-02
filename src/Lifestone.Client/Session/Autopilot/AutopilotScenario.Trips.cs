@@ -181,6 +181,13 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
+        if (RestockInPlace(session, verdict))
+        {
+            return _stopAsked is { } asked && asked.StartsWith(AutopilotRestockRule.StopPrefix, StringComparison.Ordinal)
+                ? Stop(asked, ok: true, $"{why}: restock = stop in her settings file: {verdict.Reason}")
+                : null; // a grant in place: the way out goes on while it runs
+        }
+
         if (!restockable && TripHeldBy(session, verdict, 0, inFight: false) is { } held)
         {
             _log.Info(LogCategory, $"autopilot way out: check before: the counters call a trip ({verdict.Reason}) and {held} holds it, as it would in the fight: the way out goes on (m6-trip-before-way-out)");

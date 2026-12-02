@@ -46,7 +46,8 @@ A section with several subjects is listed under each.
 - **Portals and travel (the travel file, hops, ties, recalls, the rung change):** 25, 74, 75, 76, 77, 78, 96, 104, 151
 - **Fights on a travel leg: the run past, chasers, the lost route, the wake reach, the line before a bolt:** 85, 123, 151, 196, 200, 215
 - **Characters and builds (the mage, the fighters, the level-80 mage, the climber):** 29, 34, 40, 42, 56, 59, 63
-- **Dora, the live test character (her build, her launcher, Qwinnie's ground):** 219
+- **Dora, the live test character (her build, her launcher, her batches and their measure):** 219, 221
+- **A character's autopilot settings file (grounds, the ladder, items, gates, restock):** 220
 - **The level-up spend: experience, skill credits, the health floor:** 29, 61, 67, 90, 131, 201
 - **The spell plan, scrolls and learning:** 66, 68, 70, 78, 91, 194
 - **Buffs (the buff leg, the bar, the pass, the armour lines, the home pass):** 30, 53, 56, 72, 107, 114, 142, 144, 196, 201
@@ -4007,7 +4008,7 @@ The grounds' open TODO names are placed in `docs/milestones/m6-plan.md` section 
 
 **The Cave of Alabree (M6 5 Q6b; D54).** `profiles/cave-of-alabree.json`, drafted at lean 0.3 (220 of 286 cells walkable, 66 floorless, no pocket) on landblock 0x0162. The arrival is 0x016201D1 (60, -10, 12); the entry is portal 4937 (guid 0x7A7B3007 in 0xA7B30100, two landblocks west of Holtburg; MinLevel 1, MaxLevel 20, PortalBitmask 1, tieable); the exit 4938 "Surface" (to 0xA7B3001E) has a no-go cell. Targets: Blood Shreth 4110 (level 8, the Kill Task's creature), Hunter Shreth 4111 (level 15), their young 26684 (level 7) and 26687 (level 11). The 17 plus 1 placed slots hang on the Linkable Newbie Monster Generator 0x70162016 (delay 90 s, tick 60 s), which the draft drops (`TODO(ground-draft-link-generator)`). The Cheap Alu. Warrior Generator 4009 makes a Womble (a container); the Armory Door 5030 is no obstacle to the draft's walk. Resistances: fire 0.5, cold 1.0, acid 1.0 (0.42 on the Hunters), lightning 0.6 and 0.5, so fire halves the damage (`TODO(m6-alabree-element)`). The kit, stock and vendors are the Lodge's (`TODO(m6-alabree-supplies)`), the plan is Flame Bolt II (1-15) and III (16-20), and the profile has no loot section. Walked share: 220 of the 220 floored cells, all 16 tour cells reached. The young are listed as targets; the Kill Task counts only the Blood Shreths (`TODO(m6-alabree-young)`).
 
-**The Tusker Retreat.** `profiles/tusker-retreat.json` is the ground of the ladder's 10-14 rung, the Burrow its alternate; the rung keeps its key `burrow` (rung_gates, `FociPlan.GateRung`, the rung owner's names and the checkpoints read it). Drafted at lean 0.3 on landblock 0x5C49 (169 of 180 floored cells walkable, the same at leans 0 to 0.9; 72 floorless; 4 storeys, z 12, 6, 0 and -6). The arrival is 0x5C490138 (89.8, -116.4, 0); the entry is portal 22694 (guid 0x7F97E000 in 0xF97E0035, MinLevel 5, PortalBitmask 0x31, not tieable); the exit 22695 "Surface" in 0x5C490100 (to 0xF97E0035) is the no-go cell. One generator (wcid 7932, 240 s delay, 60 s tick) holds 71 slots: 30 Male Tusker 11, 11 Female Tusker 236, 23 Tusker Kin 22510 (a caster of level-I bolts: kill-first) and 7 Tusker Kin 22509; the Kin are Humans whose FriendType is Tusker, so a woken Kin alerts the tuskers near it. 58 slots are hunted: 2 stand in the exit's cell, 11 in pocket cells no walk reaches (a ring of eight Female Tuskers at z 6 round the open shaft over the Kin room 0x0126, and three ledges over the z -6 rooms; `TODO(m6-retreat-pockets)`, DenRoomGraphTests' `FarHalf`), and 5 under the hunt's keep-out of the Kin rooms 0x0126 and 0x012B, whose alert sets reach 11 to 14 with the ring (the ground's mean is 6.9 by ACE's AlertFriendly with the cells' visible lists; the four z 12 corners wake 6 or 7 Male Tuskers). Every way in from the arrival passes cells the ring sees, so the first walk wakes it by sight; whether its Females come down (no EdgeSlide in their PhysicsState 0x408) is `TODO(m6-retreat-balcony)`, read live. No cell near the arrival is quiet (it sees two tuskers), so the profile has no `corpse_fetch`. The kit, shops, plan and stock are the Burrow's; `retreat_health_percent` is 0 (below Lifestone Recall the way out walks through the Kin rooms). The routes (section 74): by the Refuge from 10, 921.5 m straight with 13 via points (the via run walks 1,115 m, out 0 cells noticed and 0 in a disc, back 1 and 2: `IslandDangerRunDatTests`), and from 15 by the hub's Lodge portal, 200.5 m from its drop (8 via points, 352 m walked). The rung's health is the Male Tusker's (hit 36) in a pack of 7, want 288, which no level's pay limit reaches. The Female Tusk's trophy job (`RungOwner`'s) reads a rung's live alternates, so it still pulls the Burrow's carriers: the job plays the rung on the Burrow (`AutopilotScenario.DecideOnGround`), its move stops `rung-moved:burrow@tusker-burrow`, and the host's restart, which has no quest timers, builds that ground (`RungOwner.NamedGround`, `RungAsk.NamedGround`); a stop without the mark is the rung's own ground, as before. Not yet confirmed live (`TODO(m6-retreat-live)`: the kill rate, the supplies' burn, the pack that reaches her, the gate's lines).
+**The Tusker Retreat.** `profiles/tusker-retreat.json` is the ground of the ladder's 10-14 rung, the Burrow its alternate; the rung keeps its key `burrow` (its gate, `FociPlan.GateRung`, the rung owner's names and the checkpoints read it). Drafted at lean 0.3 on landblock 0x5C49 (169 of 180 floored cells walkable, the same at leans 0 to 0.9; 72 floorless; 4 storeys, z 12, 6, 0 and -6). The arrival is 0x5C490138 (89.8, -116.4, 0); the entry is portal 22694 (guid 0x7F97E000 in 0xF97E0035, MinLevel 5, PortalBitmask 0x31, not tieable); the exit 22695 "Surface" in 0x5C490100 (to 0xF97E0035) is the no-go cell. One generator (wcid 7932, 240 s delay, 60 s tick) holds 71 slots: 30 Male Tusker 11, 11 Female Tusker 236, 23 Tusker Kin 22510 (a caster of level-I bolts: kill-first) and 7 Tusker Kin 22509; the Kin are Humans whose FriendType is Tusker, so a woken Kin alerts the tuskers near it. 58 slots are hunted: 2 stand in the exit's cell, 11 in pocket cells no walk reaches (a ring of eight Female Tuskers at z 6 round the open shaft over the Kin room 0x0126, and three ledges over the z -6 rooms; `TODO(m6-retreat-pockets)`, DenRoomGraphTests' `FarHalf`), and 5 under the hunt's keep-out of the Kin rooms 0x0126 and 0x012B, whose alert sets reach 11 to 14 with the ring (the ground's mean is 6.9 by ACE's AlertFriendly with the cells' visible lists; the four z 12 corners wake 6 or 7 Male Tuskers). Every way in from the arrival passes cells the ring sees, so the first walk wakes it by sight; whether its Females come down (no EdgeSlide in their PhysicsState 0x408) is `TODO(m6-retreat-balcony)`, read live. No cell near the arrival is quiet (it sees two tuskers), so the profile has no `corpse_fetch`. The kit, shops, plan and stock are the Burrow's; `retreat_health_percent` is 0 (below Lifestone Recall the way out walks through the Kin rooms). The routes (section 74): by the Refuge from 10, 921.5 m straight with 13 via points (the via run walks 1,115 m, out 0 cells noticed and 0 in a disc, back 1 and 2: `IslandDangerRunDatTests`), and from 15 by the hub's Lodge portal, 200.5 m from its drop (8 via points, 352 m walked). The rung's health is the Male Tusker's (hit 36) in a pack of 7, want 288, which no level's pay limit reaches. The Female Tusk's trophy job (`RungOwner`'s) reads a rung's live alternates, so it still pulls the Burrow's carriers: the job plays the rung on the Burrow (`AutopilotScenario.DecideOnGround`), its move stops `rung-moved:burrow@tusker-burrow`, and the host's restart, which has no quest timers, builds that ground (`RungOwner.NamedGround`, `RungAsk.NamedGround`); a stop without the mark is the rung's own ground, as before. Not yet confirmed live (`TODO(m6-retreat-live)`: the kill rate, the supplies' burn, the pack that reaches her, the gate's lines).
 
 ## 74. The travel file (travel-routes.json, TravelRoutes.cs)
 
@@ -4039,7 +4040,7 @@ The grounds' open TODO names are placed in `docs/milestones/m6-plan.md` section 
 
 **The hop leg** (`PortalHopLeg`, `TravelLeg.HopThrough`; run as its own leg so that a station sees its failure). Check: present, standing in the portal's From place, the level inside the portal's gate, else `gate:<edge>:<level><<min>`, before any walk. Act: on foot to the front point, 3 m in front of the portal, with `WalkToPoint` (`TravelPurpose.Cell`), over the hub's rooms indoors; the portal by its guid, else its weenie nearest its origin; `Seek` within 2 m; peace; `Use`. Check: a teleport began, present, in the destination landblock, else `hop:<edge>:no-teleport`, `:not-present` or `:wrong-landblock`. One named recovery, `recovery=use-again` (after ACE's 0x04A7, 4 s first). The server's level refusal is read by its code or text (WeenieError 0x04AB, "You are not powerful enough to interact with that portal!", and 0x04AC above MaxLevel: ACE `Portal.CheckUseRequirements`, WorldObjects/Portal.cs:166-176 @95ef426d) and is never retried. A portal that takes the body on touch during the walk (`OnCollideObject`, Portal.cs:103-106) is `taken=yes`, and no Use is sent. A walk to the front point, or a seek, that the server ends by a teleport (`travel:run:moved`, or any teleport seen during the walk) is checked at once: present in the edge's destination landblock is the hop taken on touch (`taken=touch`, logged, no Use, the check after as for a Use); present elsewhere is the named failure `hop:<edge>:moved-elsewhere:<landblock>`, and a teleport is never answered by a front-wall recovery (ACE Portal.OnCollideObject @95ef426d). The destination check is the landblock only: an arrival radius needs the edge's destination origin on `RungPortal`, not built. Section 151 adds the rules for ACE's ITeleported answer (WeenieError 0x003C) after a Use and for a teleport before the Use.
 
-**The front point** is 3 m from the portal on the side it faces (`PortalFacing.Forward`: local +Y turned by the rotation, retail's forward axis, `CellFrame.HeadingDegrees`). The facing side is not the approach side: over the 42 distinct route transitions the facing is opposite the approach in 30, so every portal edge and route entry carries its rotation. Without a facing the front is the approach-side point. The hop logs `hop <edge>: front point <cell> (<x>, <y>) front=facing|approach`. When the walk to a facing front fails (a front inside a wall of a Network room), the hop walks once to the approach-side point, logged `front=approach recovery=front-wall`; when that walk fails too, the hop fails `<key>:front-wall` with both walks' failures (`HopOutcome.FrontWall`). Nothing else is retried. Indoors the point is planned in the room that holds it: 3 m from a Town Network portal it is out of the portal's alcove, so it moves to the nearest point a room holds within 3 m (`front-room`, logged with the metres moved). That point never stands inside the reach the walk keeps the hop's own portal off by, its touch and her stop (`TravelLeg.FrontKeepMetres`, 2.84 m at the default 0.5 m tolerance, the same `PortalKeepOff.OwnReach` the runner refuses a goal by), since the runner would refuse it before a step. A facing point in no room goes to the approach side at once (`front=facing in-no-room`); a recovery's point in no room fails by name before a walk (`front-in-no-room`). In the Town Network the approach side of most portals is such a point: the alcove holds no point outside the reach (`PortalFrontKeepOffDatTests` counts every hop front of the travel file). The facing side's front point is used only when it is on the walker's side of the portal's plane: when the start lies past the portal from it (the dot of the start-minus-origin and the facing is negative), the approach side is walked first, logged `front=approach why=facing-past-portal`. Every hop of the travel file is walked on the dats from every start of its place by `TownNetworkWalkDatTests` (the Neydisa rows stay pinned by `TODO(m6-neydisa-network-front)`). An indoor portal with no facing is walked to itself (`front=portal`, section 97).
+**The front point** is 3 m from the portal on the side it faces (`PortalFacing.Forward`: local +Y turned by the rotation, retail's forward axis, `CellFrame.HeadingDegrees`). The facing side is not the approach side: over the 42 distinct route transitions the facing is opposite the approach in 30, so every portal edge and route entry carries its rotation. An edge's facing may be null in the file (`TravelRoutes.Parse`). Without a facing the front is the approach-side point outdoors, and indoors the portal itself (`TravelLeg.FirstFront`), moved like any indoor front into a room clear of the portal's reach. The hop logs `hop <edge>: front point <cell> (<x>, <y>) front=facing|approach`. When the walk to a facing front fails (a front inside a wall of a Network room), the hop walks once to the approach-side point, logged `front=approach recovery=front-wall`; when that walk fails too, the hop fails `<key>:front-wall` with both walks' failures (`HopOutcome.FrontWall`). Nothing else is retried. Indoors the point is planned in the room that holds it: 3 m from a Town Network portal it is out of the portal's alcove, so it moves to the nearest point a room holds within 3 m (`front-room`, logged with the metres moved). That point never stands inside the reach the walk keeps the hop's own portal off by, its touch and her stop (`TravelLeg.FrontKeepMetres`, 2.84 m at the default 0.5 m tolerance, the same `PortalKeepOff.OwnReach` the runner refuses a goal by), since the runner would refuse it before a step. A facing point in no room goes to the approach side at once (`front=facing in-no-room`); a recovery's point in no room fails by name before a walk (`front-in-no-room`). In the Town Network the approach side of most portals is such a point: the alcove holds no point outside the reach (`PortalFrontKeepOffDatTests` counts every hop front of the travel file). The facing side's front point is used only when it is on the walker's side of the portal's plane: when the start lies past the portal from it (the dot of the start-minus-origin and the facing is negative), the approach side is walked first, logged `front=approach why=facing-past-portal`. Every hop of the travel file is walked on the dats from every start of its place by `TownNetworkWalkDatTests` (the Neydisa rows stay pinned by `TODO(m6-neydisa-network-front)`). An indoor portal with no facing is walked to itself (`front=portal`, section 97).
 
 **The gem** (`TravelGem`, the file's `gems`): when a hop into the island fails by name and the Aphus Lassel Portal Gem is held, the gem replaces the hops from here up to and including the one into the island (Use; arrival in 0xF682; `gem=used`), and the legs go on from its drop. A gate refusal is not replaced (F2, 4-R6).
 
@@ -4075,7 +4076,7 @@ The grounds' open TODO names are placed in `docs/milestones/m6-plan.md` section 
 
 **The choice** (`TownNetworkTrip.Choose`, `Session/Scenarios/Journey/TownNetworkTrip.cs`, pure). The candidates are every catalog place of every scrivener who sells the scroll (or the scarab), the towns by name. A candidate is admitted when its town is a travel place (the place holding his landblock, else the place named as the town; else `off-network`); the travel file leads there from the home lifestone's place, reached directly or by the start's way home up to the Network (else `no-route`), every portal's gate passing (else the gate's refusal); the town has its own way back (`no-way-back`); the way home is Lifestone Recall when the book holds it, else the portals, which lead to the travel file's start (`no-way-home` for a ground whose home is another town); and no walk of the trip passes a lever-only door (`lever-door:<key>`: the vendor, a portal out, or, home by portals, the way back's first portal). The first admitted is chosen and the plan's line names it with every refusal and every other admitted town (`learn: plan: ... off-home (...): by the Town Network to Dryreach (travel=town-network), <price> pyreals at <scrivener> (<guid>); chose ...`). For the climber: V at Dryreach (its Master Scriveners of War and Life walk whole from the drop; the Master of Creature Magic needs a catalog stop), VI at Stonehold (Fort Tethana's three Grand Masters stand behind its lever gate; Stonehold's Grand Master of War walks whole).
 
-**The lever-only doors** (`lever-doors.json`, `LeverDoors`, `TODO(door-lever)`). A door that opens only by its linked lever. The only one known is Fort Tethana's gate: door 0x72581042 (weenie 2179, at (173.712, 83.9432) in 0x2581), lever 0x72581044 (weenie 2609; landblock_instance_link 298488). Each door lists the instances a walk from the town's Network drop reaches only through it (the three Grand Master Scriveners, the town's Portal to Town Network); `TownNetworkTripDatTests` proves each finds no path from the drop. No trip plans a walk to them: `TODO(door-lever)` is the stop (use the lever, then the door, is not built).
+**The lever-only doors** (`lever-doors.json`, `LeverDoors`, `TODO(door-lever)`). A door that opens only by its linked lever. The only one known is Fort Tethana's gate: door 0x72581042 (weenie 2179, at (173.712, 83.9432) in 0x2581), lever 0x72581044 (weenie 2609; landblock_instance_link 298488). Each door lists the instances a walk from the town's Network drop reaches only through it (the three Grand Master Scriveners, the town's Portal to Town Network); `TownNetworkTripDatTests` proves each finds no path from the drop. No trip plans a walk to them: `TODO(door-lever)` is the stop. The walk's lever step (docs/wayfinding.md, "Lever doors"; the world's table is `door-levers.json`) does not change that: the gate's lever stands inside the walls, so a walk from the drop cannot work it.
 
 **The learn trip** (`ResupplyRun.TownLearnTrip`). After the home walk's reads, one town a trip (a line of another town waits for the next, logged). Check, act, check: before, the coin covers the scrolls at the catalog's price (else `purse-short`, nothing remembered) and the body stands in the first portal's place (else the walk to the home lifestone's point, then the check again); the hops, each a `PortalHopLeg` with its `learn_trip_hop:` line; at each scrivener the resupply's own walk (`Meet`: the goal-tile horizon, the NPC bodies), his shop open, the scroll bought (`BuyLine`: `scrolls_bought=`); the reads (`learned=`); then home by Lifestone Recall (`TravelPurpose.Home`), else the rung change's `direction=home` by portals, and the check after (present in the home's landblock, or the travel file's start), off the lifestone. A hop, walk or shop that fails refuses the trip's lines by name (`LearnReason.TownTrip`, `town-trip`) for the session (no loop), and the way home still runs; a failed way home fails the resupply by name. One line: `learn_trip: town= vendors= spells= hops= travel=town-network bought= learned= home= ok= reason=`.
 
@@ -4496,7 +4497,7 @@ The keep-off failure also names the walk's own portal when the plan passes insid
 
 ## 106. The gates and the one owner of the rung (`RungGateRule`, `RungOwner`)
 
-**The ladder file's gates.** `rung_gates` in `ladder/war-mage.json` lists the gates that chain, one for each rung from `burrow` to `armory`; the rungs' bands are the same file's. A gate is conditions, not a level: level, skills trained, scrolls learned at the gate's level or higher, those lines up on every worn piece, the bootstrap. `RungGateRule` reads them: `BookKnows` (the book holds n or any higher level), `LineOf` (a line's name resolves by the profile's name or the dat's, "Bludgeon Protection Self" and "Bludgeoning Protection Self"; any other name throws `TODO(rung-gate-line)`), `Walk` (the chain), `AtStart` (a restart counts the lines "up" as not met, by name, except the gate of the rung she stands on), `Standing` (the foci's own condition). On a gate's own ground that gate is not read. Each read gate's conditions are logged as `ladder: gate <rung>: level <n>: ...` when the level or a condition's read changes; a count of seconds left on a standing line is not a change (`AutopilotScenario.GateLogKey`), so a buff's countdown does not log the line again.
+**The ladder file's gates.** `ground_gates` in `ladder/war-mage.json` lists the gates that chain, each on the grounds of the rung it was written for, one for each rung from `burrow` to `armory`; a rung's gate is its own ground's (`Ladder.Gates`; section 220, "Gates on the grounds"), and the rungs' bands are the same file's. A gate is conditions, not a level: level, skills trained, scrolls learned at the gate's level or higher, those lines up on every worn piece, the bootstrap. `RungGateRule` reads them: `BookKnows` (the book holds n or any higher level), `LineOf` (a line's name resolves by the profile's name or the dat's, "Bludgeon Protection Self" and "Bludgeoning Protection Self"; any other name throws `TODO(rung-gate-line)`), `Walk` (the chain), `AtStart` (a restart counts the lines "up" as not met, by name, except the gate of the rung she stands on), `Standing` (the foci's own condition). On a gate's own ground that gate is not read. Each read gate's conditions are logged as `ladder: gate <rung>: level <n>: ...` when the level or a condition's read changes; a count of seconds left on a standing line is not a change (`AutopilotScenario.GateLogKey`), so a buff's countdown does not log the line again.
 
 **One owner.** `RungOwner.Decide` takes a `RungAsk` (who asks: the start, the move-on, the cycle's check, the fight's read, the way out, a corpse run; `TrophyDue` for the tusk job) and answers a rung and a reason: `band`, `gate-held:<rung>`, `gate-open:<rung>`, `stands-on:<ground>`, `stop-named:<rung>`, `job:tusk-female`, `quests-done`. Unknown buffs never open a gate. One line: `ladder: rung: asked by <path>: ...`. A run's own gate is read each time she leaves for the ground (`ladder: way out:`); a shut gate stops `rung-moved:<lower>`, ok, no walk. A repository test holds that nothing else picks a rung. `GroundOf`, `CorpseRun` and `CorpseRunAnswer` (AY) answer a corpse run: a shut gate means no fetch.
 
@@ -6020,7 +6021,7 @@ The cases are in `FightScenarioTests`, `OwnBoltAimTests`, `SpellProjectileWeenie
 - **Check before.** The route under way is read from `JourneyFacts.RouteOut`, which the station sets at each plan out and clears at a plan home. None known is the loud `TODO(m6-race-lost-route-unknown)`, and nothing is remembered.
 - **Act.** The route is remembered as lost for the run, and as failed. The next rung change plans the ground's next admitted route first (`TravelRoutes.FirstAdmitted`'s `avoid`). For the Holding at 60 that is `by-refuge`.
 
-- **Check after.** The choice the next way out makes is read now, from home, at her level, with the entry's gate. Another route is named. With every admitted route lost this run, the ground's crossing is given up for one buff cycle (section 213.4) (`JourneyFacts.AbandonApproach`). The ladder's next way out then holds it by name (`approach-abandoned:`), and the rung stays where it was. Under `--autopilot-rung-holds=report` the crossing is given up all the same, as that option's one named exception (section 196.2). Lines: `race_lost_route: check before: ...`, `act: ...`, `check after: ...`.
+- **Check after.** The choice the next way out makes is read now, from home, at her level, with the entry's gate. Another route is named. With every admitted route lost this run, the ground's crossing is given up for one buff cycle (section 213.4) (`JourneyFacts.AbandonApproach`). The ladder's next way out then holds it by name (`approach-abandoned:`), and the rung stays where it was. Under the settings file's `gates = ignore` the crossing is given up all the same, as that option's one named exception (section 196.2). Lines: `race_lost_route: check before: ...`, `act: ...`, `check after: ...`.
 
 ### 151.5 The Facility Hub's way to the Tusker Cave (`m6-hop-own-portal-named`)
 
@@ -7003,7 +7004,7 @@ The world walk's rooms (77 landblocks, 60,788 legs) are 60,671 clean under the d
 - The burrow gate wants Impenetrability III and Bludgeon Bane III learned. Both scrolls are Value 20 (weenies 2843 and 2793, `weenie_properties_int` type 19) and sell at 1,000 pyreals, as Lifestone Recall's Value 20 does. The level IV scrolls are Value 100 (2844, 2794) and sell at 5,000 pyreals. The fresh climber's purse of 2,051 to 2,231 pyreals paid both level III scrolls and no level IV one.
 - The account formula's backups stand at keep 2, trip 2, stop 2 on the tusker grounds (`tusker-burrow.json`, `sources.supplies`). One burn of a Red Taper leaves 1, under the stop line.
 - Holtburg's Archmage Cindrue (weenie 2304) lists Stibnite (`weenie_properties_create_list` row 21016, `destination_Type` 4; Stibnite Value 5). The profiles' `sells` lists carry 57 of her wares, and not Stibnite.
-- `--autopilot-rung-holds` defaults to `hold`. The sprint runs pass `report`.
+- The settings file's `gates = ignore` makes them report-only (section 220; it replaced `--autopilot-rung-holds=report`, which the sprint runs passed).
 - Every request to the rung's owner carries the setting (`RungAsk.HoldsReportOnly`): the run's own reads, the dial's start and move-on (`AutopilotHostLogic.StartGround`, `MoveOnGround`), and the death handler's corpse run. They all read the gates the same way, so the move-on goes where the fight's read sent her (`OneRungAskTests`).
 
 **The rules.**
@@ -7243,7 +7244,7 @@ leave.
 
 ### 196.2 A lost route under report-only rung checks (`m6-race-lost-route`; amends section 151.4)
 
-This amends section 151.4. With every admitted route of a ground lost this run, the crossing is given up for one buff cycle (section 213.4). Under `--autopilot-rung-holds=report`, which the sprints run with, it is given up all the same: a race lost on every admitted route is the named exception to report-only.
+This amends section 151.4. With every admitted route of a ground lost this run, the crossing is given up for one buff cycle (section 213.4). Under the settings file's `gates = ignore`, which the sprints run with, it is given up all the same: a race lost on every admitted route is the named exception to report-only.
 
 **The rule** (the named exception to report-only):
 
@@ -7253,7 +7254,7 @@ This amends section 151.4. With every admitted route of a ground lost this run, 
   (`JourneyFacts.AbandonApproachOverReport`, `AbandonedOverReportOf`; kept for the host's restarts in `ApproachHolds.NoteOverReport`). The outcome
   is `GivenUpOverReport`.
 
-- **Check after:** the run's facts are read back. Held: `race_lost_route: check after: report only (--autopilot-rung-holds=report), but a race lost
+- **Check after:** the run's facts are read back. Held: `race_lost_route: check after: report only (the settings file's gates = ignore), but a race lost
   on every admitted route is its named exception (the owner's ruling of 2026-11-22): the crossing to <ground> is given up for one buff cycle all the
   same, so the ladder's next way out holds it (approach-abandoned) and she hunts her current ground; ...`. Not held: the loud
   `TODO(m6-race-lost-report-exception)` in the same line.
@@ -7262,7 +7263,7 @@ This amends section 151.4. With every admitted route of a ground lost this run, 
   exception (the crossing's measure never gives up under report-only). An open verdict is handed on as it stands, so an alternate judged open
   can stand in a held rung's place, as the dial's start and move-on take it.
 - **A ground held at launch binds too.** `--autopilot-hold-grounds` is an order from whoever started the game, not a judgement
-  (`ApproachHolds.NoteLaunch`, `LaunchHeldOf`). The dial's start and move-on read it whatever `--autopilot-rung-holds` says, so the way out
+  (`ApproachHolds.NoteLaunch`, `LaunchHeldOf`). The dial's start and move-on read it whatever the settings file's `gates` says, so the way out
   hands its abandoned crossing on as it stands and holds by name under report-only as well; one INFO line says so once a ground. Otherwise the
   run would leave for the held ground (`rung-moved`) and the dial would keep her where she was (`failed:move-on-loop`).
 
@@ -8331,7 +8332,7 @@ would do without it. Then its own rules weigh it again as if fresh.
   - a compiled order errand is never set aside (decision E14);
   - a band that has passed stays not run (`TODO(m6-ladder-errand-missed)`);
   - a ground held at launch (`-HoldGrounds`, `ApproachHolds.NoteLaunch`: a give-up with no end) is a safety hold on a
-    ground, not an objective, and stands for the process, under `--autopilot-rung-holds=report` too (section 196.2);
+    ground, not an objective, and stands for the process, under the settings file's `gates = ignore` too (section 196.2);
   - the bounded tries inside one objective stay: an errand's walk tries (`LadderErrandWalkTries`), a kill task's
     tries, the hold for the rest of a cycle of a hunt that gained (`held-this-cycle`).
 - **The stations' give-ups run on the same rule** (`AutopilotScenario.StationAsideWatch`, each tick). They keep their
@@ -8649,14 +8650,14 @@ It is built offline by `tools\auto-ground.ps1` (217.5). A run hunts a generated 
 | `avoid_regions` | one box for each hot spot and each lever nothing links to (a trap's switch) in a walkable cell: the object's footprint (`DatSpotWorld.FootprintOf`), her body's 0.48 m and 0.4 m to spare, rounded up to 0.1 m, and 2 m in z (the Barracks' rule, tusker-armory.json `avoid_regions`). Boxes nearer than her width and the spare (1.36 m) are one wall | the map's `objects`, the dats |
 | `targets` | every kind the slots hold, its health, Magic Defense, experience and drain resistance by reference to the bestiary (`from_bestiary`). A kind is a target when the simulator has numbers for it and she wins against one alone within the run's bar; else it is avoided. A creature whose emote is an exit is avoided | the world SQL, `Bestiary.TableFactsOf`, the run's `kills.json` |
 | `level_band` | the targets' levels (`GroundDraft.LevelBandOf`) | the roles above |
-| `portal`, `entry`, `exit` | the draft's, for the placed portal her way in ends at: its place, its front point 3 m along its facing, its level limits, and no tie record when its PortalBitmask carries NoRecall. An indoor entry's front stays only where a body stands (a room holds it unmoved and a floor lies within the step-up under it and a body's radius to each side), else it is the same point on the portal's other side (`AutoGround.StandingEntryFront`): the entrance caves' portals face their room's back wall, so the facing side's point lies past it, where the rung change's run to the front is refused (Desert Mine 0xA0790102: the facing front at y 150.6, the floor ending at y 149.0). Neither side standing is `TODO(auto-ground-entry-front)` | the world SQL, the dats |
+| `portal`, `entry`, `exit` | the draft's, for the placed portal her way in ends at: its place, its front point 3 m along its facing, its level limits, and no tie record when its PortalBitmask carries NoRecall. An indoor entry's front stays only where a body stands (a room holds it unmoved and a floor lies within the step-up under it and a body's radius to each side), else it is the same point on the portal's other side (`AutoGround.StandingEntryFront`): the entrance caves' portals face their room's back wall, so the facing side's point lies past it, where the rung change's run to the front is refused (Desert Mine 0xA0790102: the facing front at y 150.6, the floor ending at y 149.0). Neither side standing is `TODO(auto-ground-entry-front)`. An outdoor entry's front stays only where its node of the landblock's nav tile is open, because the planner refuses a point goal on a blocked node; else it is the portal's other side, then turned round the portal 15 degrees at a time, the first whose node is open (`AutoGround.StandingOutdoorEntryFront`): the Blighted Desolation Moarsman Tunnels portal 0x741DD002 stands in the water 3 m east of a building and faces it, so the facing front (67, 60) lies under the building's footprint and the front is (73, 60). An outdoor entry with no open node within the hop's 2 m use range is refused, `TODO(auto-ground-entry-off-the-land)` | the world SQL, the dats |
 | `hold_spots` | the ranking's best spot for her, when its cell is on a storey and not no-go; else none, and the ground walks its tour | the run's `spots/best-spots.json` |
 | `tour` | `GroundDraft.FirstTour` over the target slots in walkable cells outside the no-go set and outside the cells cut for their packs (below); with a kept jump, each next cell is the nearest by the walk (`GroundTour.RoomMetres`), else by the straight line | the draft |
 | the pack cut | `AutoGround.PackCuts`: every place of a tour cell the map holds is scored by the ranking's own rules (`SpotRanking.Score`). The cell is cut when the creatures that notice her standing there are a pack she is not judged to survive, when her walk in meets one, when a bolt at a target in a clear line brings one (the ranking scores such a place nothing: docs/dungeon-maps.md, "Every shot in line"), or when the map holds no place in the room. The ranked hold spot is judged the same way, and dropped when it fails. Each cut is a line of the ground's `.txt` with its reason, and a row of its `.cuts.json`, which the ground's picture draws | the run's map, `kills.json`, `packs.json` |
-| the way in | `AutoGround.WayIn`: a chain of placed portals from the home lifestone to the arrival. A walk between two hops is taken on the surface, a building's indoor cell included, and inside one landblock when an end is in a dungeon. With the dats an indoor cell is surface when the cell portals join it to a door of a building of its landblock's dat record (`BuildingCells`, `LandblockStatics.Buildings`), and a dungeon's cell is not, even on a landblock with a building (0xB5F0); without them a landblock is surface when a portal or a portal's destination stands outdoors in it. Either way an indoor cell is a building's only when its rooms, joined by their portals, reach a way out a standing human fits through (`AutoGroundHost.ReachesOutside`, `RoomGraph.ExitsToOutside`); else it is a dungeon's own room, and a walk to it is a walk inside that dungeon (0x23840100, 'Ancient Lighthouse Portal': four cells, and no human fits through their one portal outside). A portal her level or her quests do not pass is not taken (Portal.cs:166-172, 246-255 @95ef426d). Three ways are looked for, and the first found is the way in. **1. The short chain:** every surface walk at most 400 m (`WayInWalkCapMetres`, a search setting); fewest portals first, then the fewest that are not already edges of the travel file, then the fewest metres. **2. The travel file's own:** the first ground of the file, in key order, with a route whose run ends at an entry portal she passes (the same guid, weenie, landblock and point to the centimetre; no name is compared). Its routes are taken in the file's order: each route with such a run that her level passes, and a route with no leg (the recall to a tie) when the entry can be tied, so that the profile's `portal` section names it. **3. The long chain:** every surface walk at most 3,500 m (`WayInRunCapMetres`, a search setting: the longest run of a hand route is 3,450.5 m, travel-routes.json, tusker-temple-20-40, by-neydisa-castle); the fewest metres walked first, then the fewest portals, then the fewest that are not edges of the travel file. Every metre between two hops counts, a walk inside a dungeon's too (its straight line, as a surface walk's): it is ground the walk proof must cross and creatures stand on, underground as much as outdoors, and a portal costs her nothing. **Through another dungeon:** either chain may walk inside a dungeon in a landblock where the travel file has no place (the town network and the hubs are places): a crossing (`AutoHop.Crossing`), so a dungeon reached only through others is generated, for questing. A chain's crossings are judged once the search takes them, on the dungeon-fit run's own map that holds both ends of the walk (a map whose arrival is in the landblock, or one of several parts with a part there), by the ranking's rules for her walk in (`SpotRanking.Crossing`: the ways she can take, a jump her flight clears, a drop that does not kill her, the pack where each way puts her, and the pack where she lands when the map read one there: its arrival's or an inner portal's destination's). A crossing she is not judged to survive is taken out and the search runs again, so the way goes round it; with no way round the refusal names it (`TODO(auto-ground-crossing-pack)`). A crossing no map judges (no map holds both ends, the map's ways do not join them, she lands where the map read no pack, or no run was read) is taken, and its note says why (`TODO(auto-ground-approach-dungeon)`). A walk in the dungeon's own rooms, entered by another of its portals (its arrival's landblock, or a part of its own map), is judged the same and is no other dungeon. The walk to a quest place's goal (`AutoGround.WayTo`) ends there and is no crossing. The short chain stays first so that a way the hand routes already use is not traded for one a few metres shorter through portals nobody has walked. A chain is a hint until the walk proof has walked it (217.4) | `MapWorld.Portals`, `TravelRoutes`, the dats |
+| the way in | `AutoGround.WayIn`: a chain of placed portals from the home lifestone to the arrival. A walk between two hops is taken on the surface, a building's indoor cell included, and inside one landblock when an end is in a dungeon. With the dats an indoor cell is surface when the cell portals join it to a door of a building of its landblock's dat record (`BuildingCells`, `LandblockStatics.Buildings`), and a dungeon's cell is not, even on a landblock with a building (0xB5F0); without them a landblock is surface when a portal or a portal's destination stands outdoors in it. Either way an indoor cell is a building's only when its rooms, joined by their portals, reach a way out a standing human fits through (`AutoGroundHost.ReachesOutside`, `RoomGraph.ExitsToOutside`); else it is a dungeon's own room, and a walk to it is a walk inside that dungeon (0x23840100, 'Ancient Lighthouse Portal': four cells, and no human fits through their one portal outside). A portal her level or her quests do not pass is not taken (Portal.cs:166-172, 246-255 @95ef426d). Three ways are looked for, and the first found is the way in. **1. The short chain:** every surface walk at most 400 m (`WayInWalkCapMetres`, a search setting); fewest portals first, then the fewest that are not already edges of the travel file, then the fewest metres. **2. The travel file's own:** the first ground of the file, in key order, with a route whose run ends at an entry portal she passes (the same guid, weenie, landblock and point to the centimetre; no name is compared). Its routes are taken in the file's order: each route with such a run that her level passes, and a route with no leg (the recall to a tie) when the entry can be tied, so that the profile's `portal` section names it. **3. The long chain:** every surface walk at most 3,500 m (`WayInRunCapMetres`, a search setting: the longest run of a hand route is 3,450.5 m, travel-routes.json, tusker-temple-20-40, by-neydisa-castle); the fewest metres walked first, then the fewest portals, then the fewest that are not edges of the travel file. Every metre between two hops counts, a walk inside a dungeon's too (its straight line, as a surface walk's): it is ground the walk proof must cross and creatures stand on, underground as much as outdoors, and a portal costs her nothing. **Through another dungeon:** either chain may walk inside a dungeon in a landblock where the travel file has no place (the town network and the hubs are places): a crossing (`AutoHop.Crossing`), so a dungeon reached only through others is generated, for questing. A chain's crossings are judged once the search takes them, on the dungeon-fit run's own map that holds both ends of the walk (a map whose arrival is in the landblock, or one of several parts with a part there), by the ranking's rules for her walk in (`SpotRanking.Crossing`: the ways she can take, a jump her flight clears, a drop that does not kill her, the pack where each way puts her, and the pack where she lands when the map read one there: its arrival's or an inner portal's destination's). A crossing she is not judged to survive is taken out and the search runs again, so the way goes round it; with no way round the refusal names it (`TODO(auto-ground-crossing-pack)`). A crossing no map judges (no map holds both ends, the map's ways do not join them, she lands where the map read no pack, or no run was read) is taken, and its note says why (`TODO(auto-ground-approach-dungeon)`). A walk in the dungeon's own rooms, entered by another of its portals (its arrival's landblock, or a part of its own map), is judged the same and is no other dungeon. The walk to a quest place's goal (`AutoGround.WayTo`) ends there and is no crossing. The short chain stays first so that a way the hand routes already use is not traded for one a few metres shorter through portals nobody has walked. **By the land graph:** with `-LandGraph` (217.8, "The land graph") a found chain's surface walks are judged before any proof: a walk whose two ends the land graph joins no way on foot between (`AutoGroundHost.LandRefuses`: each end's component by its node's region on the landblock's tile, as the planner reads it; an end in a room, on a blocked node, or on a tile whose regions are not the file's is not judged) is taken out and the search runs again, `TODO(auto-ground-way-in-land)`. The drop of the Jahannan Vault's Surface Portal, 0x92D30009 at z 642.9, and the Anadil Portal 228 m from it at z 320.8 are such a walk. A chain is a hint until the walk proof has walked it (217.4) | `MapWorld.Portals`, `TravelRoutes`, the dats |
 | the next-best chain | a walk between two portals that the walk proof refuses is named by its two guids and handed back to the search (`refusedWalks`), which takes no chain with it. `tools\auto-ground.ps1` generates and proves again, at most `-WayInChains` chains in all (default 3: each is a whole generation and proof) | the walk proof |
 | the way in's cost | `AutoGround.WayInNotes`, written to the ground's `.txt`: each walk's metres and the landblocks under its straight line, and whether the entry can be tied, with its PortalBitmask (a tie and a recall are refused on NoRecall 0x20: `Portal.NoTie`, Portal_Properties.cs:14-16, `HandleCastSpell_PortalLink` and `HandleCastSpell_PortalRecall`, WorldObject_Magic.cs @95ef426d). A tieable entry needs its run once: the rung change ties it on the first run and recalls to it after when her book holds Primary Portal Tie and Primary Portal Recall (`RungRoute`), so the run stays the ground's only route and no route with no leg is written. The `.txt` also says which tie and recall spells her sheet holds. ACE keeps two portal ties (`LinkedPortalOneDID`, `LinkedPortalTwoDID`); the journeys use the primary alone | `MapPortal.Bitmask`, the run's `sheet.json` |
-| the travel overlay | `AutoGround.TravelOverlay`: the way in as the travel file writes a route. A hop that is an edge of the file between the same two places is named by its key; any other becomes a new edge, with the row's facing and the weenie's PortalBitmask (`MapPortal.Facing`, `Bitmask`; 0x01 Unrestricted when the weenie has none, Portal_Properties.cs:10 @95ef426d; the file takes every flag of ACE's PortalBitmask, 0 to 0x3FF, `TravelEdge.BitmaskAllFlags`, since world rows carry NoVitae 0x100 and NoNewAccounts 0x200); the last hop is the route's run to the entry. An edge's portal stands in a landblock of the place the edge leaves (`TravelRoutes.Parse`), so a hop's drop is the file's place of its landblock or a new place of that landblock, and, when the next portal stands in a landblock that place does not hold, a new place of the two landblocks. A route taken from the travel file is written as the file holds it (its key, start, steps, run and via points), and its run's source and its note name the route and the ground it was taken from |
+| the travel overlay | `AutoGround.TravelOverlay`: the way in as the travel file writes a route. A hop that is an edge of the file between the same two places is named by its key; any other becomes a new edge, with the row's facing (null for an indoor portal where a body stands at neither front point of the hop, `AutoGround.NoFrontStands`: the facing side's and the one toward her start are both in no room within the hop's snap. The hop then walks to the portal itself, the hop's rule for an indoor portal with no facing (`TravelLeg.FirstFront`). The Olthoi Tunnel 0x77F8F014 and the Lower Corridor 0x75E4506D stand in dead-end rooms shorter than 3 m, entered from another side than the straight line to her) and the weenie's PortalBitmask (`MapPortal.Facing`, `Bitmask`; 0x01 Unrestricted when the weenie has none, Portal_Properties.cs:10 @95ef426d; the file takes every flag of ACE's PortalBitmask, 0 to 0x3FF, `TravelEdge.BitmaskAllFlags`, since world rows carry NoVitae 0x100 and NoNewAccounts 0x200); the last hop is the route's run to the entry. An edge's portal stands in a landblock of the place the edge leaves (`TravelRoutes.Parse`), so a hop's drop is the file's place of its landblock or a new place of that landblock, and, when the next portal stands in a landblock that place does not hold, a new place of the two landblocks. A route taken from the travel file is written as the file holds it (its key, start, steps, run and via points), and its run's source and its note name the route and the ground it was taken from |
 | the way home | Lifestone Recall when her sheet's `spells` hold it (spell 1635, `RecallHome.LifestoneRecallSpell`), as the rung change goes home (`RungRoute`: the recall when it is known and castable, else the exit and the file's way home). ACE casts it from anywhere: `HandleCastSpell_PortalRecall` refuses it only with no lifestone linked, for an Olthoi player and under the PK timer, and reads no portal's NoRecall for it (WorldObject_Magic.cs @95ef426d). The `.txt` says `home by Lifestone Recall (spell 1635, in her book)`. Without the spell the way home is the file's own from where the exit puts her | the run's `sheet.json`, `TravelRoutes.WayHomeFrom` |
 | the way out | the map's exit portals; the profile's `exit` is the one nearest the arrival | the map |
 | `reached_through` | written only when the way in crosses another dungeon: each crossing's landblock, the map it was judged on, its straight metres and whether it was judged (`AutoRoute.Crossings`). It means "reached through other dungeons: for questing, not picked for levelling by default". The loader reads it (`HuntingGround.ReachedThrough`); no rule reads it yet, and the ladder is unchanged | the way in |
@@ -8690,16 +8691,18 @@ A refusal keeps the profile from being used. A note is a limit that does not.
 | `TODO(taper-line-player-setting)` | the taper line's keeps are the owner's two figures in the code; they are to be a setting of the player's | not built |
 | `TODO(auto-ground-kit-bot)` | the bot's spells were not read from the SpellTable: her standing against the cut-over is not said | note |
 | `TODO(auto-ground-entry)`, `TODO(auto-ground-way-in)` | no placed portal leads in, no chain of portals she passes reaches one with walks of at most 3,500 m outside the walks the walk proof refused, and no route of the travel file runs to an entry she passes; or the travel overlay is missing or does not merge. A dungeon entered only by a spell cast on her (Portal Sending) or by a portal no landblock row places has no chain | refusal |
-| `TODO(auto-ground-entry-front)` | an indoor entry portal where a body stands at neither side's front point (`AutoGround.StandingEntryFront`): the draft's front is kept, and the walk proof walks the rung change's run to it | note |
+| `TODO(auto-ground-entry-front)` | an indoor entry portal where a body stands at neither side's front point (`AutoGround.StandingEntryFront`), or an outdoor one where the tile blocks every point round it (`AutoGround.StandingOutdoorEntryFront`): the draft's front is kept, and the walk proof walks the rung change's run to it | note |
+| `TODO(auto-ground-entry-off-the-land)` | an outdoor entry portal with no open node of its landblock's nav tile within the hop's use range (2 m, `DenTravelStation.PortalRangeMetres`): it stands on a building or a static, and no walk the planner makes reaches it. The Tainted Grotto portal 0x7BE69004 stands on a platform 2 m over the land, 5.2 m from the nearest open node; a bare body runs up the platform from its south side (`AutoGroundWalkTests.A_bare_body_runs_forward_from_the_named_place`), and no leg walks a building's outside. A portal within 2 m of its landblock's edge is not judged. The same name refuses a portal whose open nodes within the range all lie more than a storey (3 m, `PortalKeepOff.StoreyMetres`) under or over it (`PortalUseReach`; [wayfinding.md](wayfinding.md), "A portal off her level"): the Crystal Mine Extreme portal 0x775D7007 stands at z 308.9 over open land at z 229.0, one of six portals in the air that a body reaches from the top, where Access to Crystal Mines puts it. No way in goes through a portal to a drop and down from there | refusal |
 | `TODO(auto-ground-way-in-start)` | the way in's first portal stands outside the landblocks of the travel file's start place: a route's first edge leaves its start place, and the overlay adds no landblock to a place of the file | refusal |
 | `TODO(auto-ground-approach-dungeon)` | a walk of the way in through another dungeon that no map judged: no map of the run holds both its ends, the map's ways do not join them, she lands where the map read no pack, or no run was read. The note names the landblock, the map, the metres and why | note |
 | `TODO(auto-ground-crossing-pack)` | a walk through another dungeon she is not judged to survive (`SpotRanking.Crossing`): the search goes round it, and the note names it; with no way round, it is named inside the `TODO(auto-ground-way-in)` refusal | note; refusal when no way goes round |
+| `TODO(auto-ground-way-in-land)` | a surface walk of a chain whose ends the land graph joins no way on foot between (217.1, the way in): the search goes round it. With every chain so refused it is part of the way in's refusal | note |
 | `TODO(auto-ground-approach)` | the danger of the way in: a long chain, or a run of the travel file over 400 m, crosses creatures nobody judged. The note gives the metres and the landblocks | note |
 | `TODO(auto-ground-recall-ready)` | whether a lifestone is linked and the pack holds the recall's components: a sheet tells neither, and the run reads both before it casts (`RecallReadiness`) | note |
 | `TODO(auto-ground-way-in-tie)` | a way in that is only the recall to a tie she holds (the Aluvian den's `recall-or-tie`): a route with no leg names no portal, so it is matched to no dungeon by itself, and no walk proves the tie can be made. Named inside the `TODO(auto-ground-way-in)` refusal | refusal |
 | `TODO(auto-ground-way-home)` | her book holds no Lifestone Recall, and the exit puts her where the travel file has no way home she passes | refusal |
 | `TODO(auto-ground-way-in-walk)` | the way in's walk proof has not run, or a leg did not arrive (217.4) | refusal |
-| `TODO(auto-ground-way-in-doors)` | the way in's walks meet no server object: a door on the way is not in the rig's world | note |
+| `TODO(auto-ground-way-in-doors)` | the way in's walks meet only the doors a lever opens, which stand shut in the rig's world; a door she could Use, and every other server object, is not there | note |
 | `TODO(auto-ground-leg-packs)` | the packs a leg between two tour stops walks past are judged only on the ranking's walk in | note |
 | `TODO(auto-ground-pack-cut)` | no map or no fight numbers were read, so no cell was judged by its packs | note |
 | `TODO(auto-ground-shot-restraint)` | a profile cannot tell the fight to leave one creature in line alone, so a place with one unsafe shot is cut whole | the cut itself |
@@ -8747,20 +8750,43 @@ The kit sections are not compared: no kit is given, so each generated profile is
 `AutoGroundWalkTests` (Tool) is the hand profiles' body run for a generated ground. Both proofs are on the dats' collision at Run 230, with no server.
 
 - **The dungeon.** A body runs from the arrival to the hold spot's room and back, then the tour's legs in order, over the profile's own room graph. A leg the collision refuses names the cell where the body stopped. That cell is closed (no-go, out of the tour) and the whole walk is run again, at most five times. When every leg arrives, the profile with its closed cells replaces the generated one, and its sources name them.
-- **The way in.** On the offline walk rig (`OfflineWalkRig`) with the journeys' own planner (`JourneyLegPlanner`): from the start's lifestone to each portal of the route in turn, each leg starting where the portal before it puts her, the last to the entry portal. No server object stands in the rig's world (`TODO(auto-ground-way-in-doors)`).
-  - Each portal is walked as the live hop walks it (`TravelLeg.HopThrough`): from beyond 8 m (`HopNearMetres`) to its front point (`TravelLeg.HopFront`, an indoor point moved into its room by `FrontRoomIn`) keeping off every portal, this one as its own (`FrontWalkKeep`), with the hop's one recovery to the other side; then the seek, the portal as an object goal within its use range (2 m, `DenTravelStation.PortalRangeMetres`), keeping off the others. Each leg keeps clear of the portals near its line as a journey's leg does (`OfflineWalkRequest.JourneyKeepOff`, `JourneyRunLeg.LegKeepOffOf`), and starts where the body stopped. The entry is reached as the rung change reaches it (`RungRoute.Out`, `RungChangeStation`'s run leg): the run to the profile's entry front keeping off the other portals, ended by the entry's touch on the way (`taken=touch`), else the entry's hop from the front. A portal's touch is the body within 1.837 m of it across (`PortalKeepOff.TouchMetres`, the portal's sphere and her body) and on its storey: the rig holds no portal object (`OfflineWalkRequest.TouchAt`). No leg goes to the portal's own origin, which the tile blocks where the portal stands on a building or a static (Tainted Grotto 0xBE69002A, Cataracts of Sabella 0x32DE0033): the range reaches it, as the live hop's does. The server's walk-to-use (the hop's hand-over) is not in the rig: her own steering walks to the range.
+- **The way in.** On the offline walk rig (`OfflineWalkRig`) with the journeys' own planner (`JourneyLegPlanner`): from the start's lifestone to each portal of the route in turn, each leg starting where the portal before it puts her, the last to the entry portal. The doors that only a lever opens stand shut in the rig's world (`OfflineWalkRequest.LeverDoors`, docs/wayfinding.md "Lever doors"): a leg that crosses one works its lever as the live walk does, or fails by name. No other server object stands there (`TODO(auto-ground-way-in-doors)`).
+  - Each portal is walked as the live hop walks it (`TravelLeg.HopThrough`): from beyond 8 m (`HopNearMetres`) to its front point (`TravelLeg.HopFront`, an indoor point moved into its room by `FrontRoomIn`) keeping off every portal, this one as its own (`FrontWalkKeep`), with the hop's one recovery to the other side; then the seek, the portal as an object goal within its use range (2 m, `DenTravelStation.PortalRangeMetres`), keeping off the others. Each leg keeps clear of the portals near its line as a journey's leg does (`OfflineWalkRequest.JourneyKeepOff`, `JourneyRunLeg.LegKeepOffOf`), and starts where the body stopped. The entry is reached as the rung change reaches it (`RungRoute.Out`, `RungChangeStation`'s run leg): the run to the profile's entry front keeping off the other portals, ended by the entry's touch on the way (`taken=touch`), else the entry's hop from the front. A portal's touch is the body within 1.837 m of it across (`PortalKeepOff.TouchMetres`, the portal's sphere and her body) and on its storey: the rig holds no portal object (`OfflineWalkRequest.TouchAt`). No leg goes to the portal's own origin, which the tile blocks where the portal stands on a building or a static (Cataracts of Sabella 0x32DE0033): the range reaches it, as the live hop's does. Where the range reaches no open node, or none within a storey of the portal's height, the ground is refused at its generation (`TODO(auto-ground-entry-off-the-land)`, 217.2: Tainted Grotto 0xBE69002A, Crystal Mine Extreme 0x775D7007). The server's walk-to-use (the hop's hand-over) is not in the rig: her own steering walks to the range, and the rig's arrival, like the live seek's, is measured in the plane. Whether the server then takes the Use is not shown by the rig; the height rule stands in for it.
   - Every route of the ground with a run is walked, and the proof passes only when every leg of every one arrives. A route that starts at another place than the file's start begins where the file's first edge into that place puts her; with no such edge it is not walked, and the proof fails.
   - An edge's walk in and walk out (`TravelEdge.WalkIn`, `WalkOut`) are legs, as the hop walks them (`PortalHopLeg`): the first point of the walk in by the planner, the rest as the file's way (`AuthoredWaySource`), then the portal; after the drop, each point of the walk out in turn.
   - A run's via points are legs when her level is under theirs, as the rung change walks them (`RungRoute`).
   - A route with no leg has nothing to walk and proves nothing: a ground is never proved by it alone.
   - A route's walk ends at its first leg that does not arrive: the legs after it would start where the body never came. When that leg is a walk between two portals of a searched chain, the walk is written to the file the command names (`LIFESTONE_AUTO_GROUND_REFUSED`), and the command generates and proves again with the next-best chain (217.1).
-  - The planner is the journeys' own, which knows the land only by the tiles round the body. Water and slopes a body cannot cross are found by the walk, not by the search.
+  - The planner is the journeys' own, which knows the land only by the tiles round the body. Without the land graph, water and slopes a body cannot cross are found by the walk, not by the search, and a way round that leaves the attached tiles is `no-path`: the run from the East Morntide Villas Portal's drop 0x6FAF0025 to the Olthoi Horde Nest's front ends so 629.8 m short after 2,207.8 m, and with `-LandGraph` the entry takes the body after 3,788.8 m.
   - A walk through another dungeon is a leg like any other, walked on that dungeon's rooms in the rig's world. Like every leg it meets no creature: its packs are judged before the proof, on the map (217.1, the way in), not by it.
   - A long way in costs the proof seconds. Measured over 20 dungeons (the command's logs under `cache/auto-ground/batch-way-in-long/`): a chain's legs took 4.2 to 12.6 s of the machine's time, the longest leg arrived being 1,244.8 m; the short chain to the Colossus Foundry, three legs, took 6.8 s. The command's whole walk-proof step, the dungeon's walk included, took 7 to 29 s. What a refused chain costs is the next one: another generation (23 to 66 s) and another proof.
 
+**A refused leg, looked at.** Five tools of `AutoGroundWalkTests` (Tier=Tool), each switched by its variable and writing no file:
+- `LIFESTONE_AUTO_GROUND_REWALK=folder[,skip[,log]]`: walks the way in of a ground already made again and prints each leg; `skip` legs are taken as walked, and `log` prints the runner's log.
+- `LIFESTONE_AUTO_GROUND_TILE=landblock,x,y,radius`: prints the nav tile round a point, node by node, with what stands there and the doorway lanes.
+- `LIFESTONE_AUTO_GROUND_ROOMS=landblock,first,last[,lean]`: prints a landblock's rooms, each portal with why a body does not pass it, and the exits to outside.
+- `LIFESTONE_AUTO_GROUND_PROBE=cell,x,y,z,turn,seconds`: a bare body run forward, with only the collision.
+- `LIFESTONE_AUTO_GROUND_LAND_WALK=fromCell,x,y,z,toCell,x,y,z` with `LIFESTONE_AUTO_GROUND_LAND_GRAPH=file`: prints each end's component of the land graph and whether the land joins them, as the chain search judges a surface walk.
+
+**The walk code.** A proof names the walk code that made it (`walk_code`), and a build with other walk code refuses the proof by name (`stale-walk-proof`, `GeneratedGrounds.WalkCodeRefusal`): a walk it passed may fail now. The Blighted Desolation Moarsman Tunnels ground of 2026-11-27 passed by a walk to its portal's own origin and failed live on 2026-12-01 at `goal-blocked`, after the walk had changed.
+
+- **What it is.** `GeneratedGrounds.WalkCode` is the SHA-256 over the sources a walk proof runs, each by its path and its own SHA-256. The client's build hashes them (`Lifestone.Client.csproj`, the items `LifestoneWalkProofSource` and the target `LifestoneWalkProofCode`) into an embedded list, so a running game knows the walk code it was built from, and the tools write the walk code of the build that walked.
+- **The sources**, chosen as what a proof's walk executes: the body, the planner, the tiles, the keep-off rules and the rig (`Movement/`, `Physics/` of the client, their data files included); the hop, the journeys' planner and the rung change's run that the proof walks by (`PortalHopLeg.cs`, `JourneyLegPlanner.cs`, `JourneyRunLeg.cs`, `RungRoute.cs`, `RungChangeStation.cs`, `TravelStations.cs`, `AuthoredWaySource.cs`, `TownNetworkTrip.cs` and its `lever-doors.json`); the travel file and the world's portals (`Session/Travel/`); the profile's room graph (`GroundRooms.cs`); the collision, the land, the cells and the body's motion and animation in `Lifestone.Data` (`Physics/`, `Terrain/`, `World/`, `Motion/`, `Animation/`); and the proofs themselves (`AutoGroundTests.cs`, `AutoPlaceToolTests.cs`). The fight's and the creatures' code is left out: no creature stands in a proof's world. A source named there that is gone fails the build.
+- **What is not in it:** the dats, the dat reader package and the profile loader (`GroundCatalog`). The profile's own text is covered by the proof's `profile_sha256`.
+- **A stale ground** is refused with the command that makes it again: the proof's own (`made_by`, which `tools\auto-ground.ps1` gives), else the command's shape. The command is run from the checkout the game is built from, since each checkout's build has its own walk code. A proof made before the field names no walk code and is stale. A refusal already standing is said first. A stale ground is usually re-proved instead (below).
+- **The key is unchanged.** The cache key holds the generator's sources (`AutoGroundHost.KeyOf`), so a ground made again after a change to the walk alone goes to the same folder and replaces the stale one.
+
+**Re-proving.** `pwsh -File tools\auto-ground.ps1 -Reprove <folder>` runs the walk proofs alone on the grounds already made, so a change to the walk does not cost a generation per ground. The folder is a ground's own, a cache key's (`cache/auto-ground/<character>/<cache key>`) or any folder above them; every folder below it that holds `<name>.json` and `<name>.proof.json` is a ground. The tool is `AutoGroundWalkTests.Reprove_the_grounds_of_the_named_folder` (Tier=Tool, `LIFESTONE_AUTO_GROUND_REPROVE`), and the rules are `AutoGroundReprove.One`'s:
+
+- **Walked again** only when the proof is stale, the profile's text is the one it was made for (`profile_sha256`), the overlay stands beside it, and the re-prove has a land graph exactly when the proof's walks went by one (`cache_key.land_graph`). The land graph is `-LandGraph`, or else the one the proofs' own commands name when they all name one.
+- **The walks** are the walk proof's own, in its order: the dungeon's walk once, then the way in when it arrived. A dungeon leg that does not arrive closes no cell, since that would change the profile: the ground is written refused, and making it again closes the cells. A way-in walk that does not arrive is written to no refused-walks file.
+- **What is written** is `<key>.proof.json` alone: this build's walk code, the generation's refusals as they stood, one refusal for each walk proof that does not pass now, the new walks' lines, and the proof's own `made_by`, so a later stale refusal still names the command that makes the ground. The profile, the ranking, the overlay, `<key>.walk.txt` and the picture are left as they were.
+- **Not walked**, the proof is left as it is and the line says why: a proof of this build's walk code (`not stale`), a profile whose text changed or a missing overlay (with the proof's `made_by` to make it again), or a land graph that does not match.
+- **The report** is one line a ground (stale or current, re-proved and standing or refused with its reasons, or why it was not walked, and its seconds) and a summary of the counts and the seconds in all. Coral Caves 0x0033, a standing ground with its way in, took 12.5 s to re-prove and 17 s with the tool's start (`-Reprove` on a copy of its folder, 2026-12-01); its proof came back with the same refusals and verdicts.
+
 The dungeon's proof is part of the formula. The maps close a way a body is stopped on both ways (docs/dungeon-maps.md, "A way is confirmed by a body"), and leave open the ways their check is unsure of (`TODO(maps-way-physics)`, docs/dungeon-maps.md "Open"); the proof's run settles those on the legs it walks.
 
-**The proof file**, `<key>.proof.json`, is what lets a ground be used. It holds the SHA-256 of the profile's text, every refusal standing (the generator's, the overlay's, and one for each walk proof that has not passed), and the key's parts. `GeneratedGrounds.Check` takes a ground only when the proof is for the profile's exact text and names no refusal, and the catalog's own loader reads the profile.
+**The proof file**, `<key>.proof.json`, is what lets a ground be used. It holds the SHA-256 of the profile's text, every refusal standing (the generator's, the overlay's, and one for each walk proof that has not passed), the walk code and the command that made it, and the key's parts. `GeneratedGrounds.Check` takes a ground only when the proof is for the profile's exact text, names no refusal and was made by this build's walk code, and the catalog's own loader reads the profile.
 
 ### 217.5 A generated file, its key and its command
 
@@ -8784,6 +8810,7 @@ pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Dungeon 5457 -Kit tusker-armory
 - `-Kit`: the ground whose kit sections she carries; its element and its Prismatic Taper line are then worked out for the dungeon (217.1). Without it the ground is refused with `TODO(auto-ground-kit)`.
 - `-HomeLandblock`: her home lifestone's landblock, default 0xA9B4 (Holtburg).
 - `-WayInChains`: the most chains of portals tried for the way in, default 3 (217.1, "the next-best chain").
+- `-Reprove <folder>`, in place of the others: re-proves the grounds already made in the folder (217.4, "Re-proving"); it takes no `-Her`, `-Dungeon` or `-Kit`.
 
 It runs the generator, then the walk proofs, then the picture, at BelowNormal, offline, and prints the folder and either the option to pass to the game or the refusals. Beside the profile it writes `<key>.travel.json`, `<key>.proof.json`, `<key>.txt` (what was derived, every cut and note), `<key>.cuts.json` (the cuts as data), `<key>.walk.txt` (every leg) and `<key>.svg`.
 
@@ -8793,7 +8820,7 @@ It runs the generator, then the walk proofs, then the picture, at BelowNormal, o
 
 - **The option.** `--autopilot-grounds-dir=DIR` names the folder above the grounds' folders (`cache/auto-ground/<character>/<cache key>`); several folders are joined by `;` (the grounds' and the quest places' `cache/auto-ground/places`, 217.8). A folder with no `<key>.json` is read as a quest place. The game reads each ground's three files and hands the texts to `GeneratedGrounds.Supply` in the first line of `Main._Ready` (`GeneratedGroundsHost.Supply`): the client library reads no file itself. A folder that is not there throws.
 - **Supplied first, or the read fails.** The grounds and the travel routes are read once. A first read on a command line that carries the option, before anything was supplied, throws by name (`GeneratedGrounds.LateRead`), and so does every read after it; a supply after the first read throws too. A run asked to hunt generated grounds therefore never plays on without them.
-- **What is taken.** `GeneratedGrounds.ReadFiles` takes a ground when its proof stands (217.4) and its travel overlay merges into the travel file and still reads as one (`MergeTravel`, `TravelRoutes.Parse`). `GroundCatalog.All` then holds it beside the embedded profiles, and `TravelRoutes.Default` holds its route.
+- **What is taken.** `GeneratedGrounds.ReadFiles` takes a ground when its proof stands (217.4: its text, no refusal, this build's walk code; a stale one stands again once re-proved by the checkout the game is built from) and its travel overlay merges into the travel file and still reads as one (`MergeTravel`, `TravelRoutes.Parse`). `GroundCatalog.All` then holds it beside the embedded profiles, and `TravelRoutes.Default` holds its route.
 - **The hand file wins.** A generated ground whose key an embedded profile holds is refused, and the overlay adds no place, edge or way home under a key the travel file already has.
 - **A refused ground is refused by name.** A hunt order for it answers `generated: <key> is a generated ground that may not be hunted yet: <the reasons>` (`RungOwner.OrderedHuntRefusal`) in place of `unknown`. The host logs every ground read, taken and refused at its start.
 - **The headless host refuses the option by name** (`TODO(auto-ground-load-headless)`, exit code for bad arguments): it supplies no generated ground. Dora's build reads one ground's profile for her hop through its own `--dora-grounds-dir` (section 219), which supplies nothing to the catalogue.
@@ -8809,13 +8836,14 @@ The ranking now answers each of the three gaps this run showed. The rules and th
 - **Her seconds between kills** (docs/dungeon-fit.md, "Between kills"): of the live 14.35 s a kill, 3.13 s are spent where she stands on loot and 1.54 s on the tour's walks. A hold spot keeps all but the walks. The other 2.85 s over the model are the kill itself: the live fight opens with a vulnerability, and the simulator's kill is bolts only (`TODO(fight-sim-opener)`).
 - **Every shot in line** (docs/dungeon-maps.md, "Every shot in line"): a place where one shot at a target in line brings a pack she is not judged to survive scores nothing. The Foundry's spot 0x5457017C of the newer run below, with 4 such shots of 15 in line, is no longer ranked: its best is 0x545701B1 at 18,075,000 XP an hour, and its round pays 35,475,000.
 
-**The Colossus Foundry (0x5457)**, generated for Qwinnie at level 68 by the command above from her newest run, `cache/dungeon-fit/runs/Qwinnie/2411e05658aa/level-68` (finished 2026-11-27 03:41:16Z), with the Armory's kit. Its proof stands, so a run may hunt it; it has not been run live.
+**The Colossus Foundry (0x5457)**, generated for Qwinnie at level 68 by the command above from her newest run, `cache/dungeon-fit/runs/Qwinnie/2411e05658aa/level-68` (finished 2026-11-27 03:41:16Z), with the Armory's kit. Its proof stood when it was made, before the walk proof placed the lever doors, and its way in does not stand (below); it has not been hunted live.
 
 - **Two runs four minutes apart rank it differently.** The 03:37Z run (`12ecaa18340e`) puts its best spot at 0x545701ED, 59,953,510 XP an hour from 4 Bronze Statues of a Shadow. The 03:41Z run puts it at 0x5457017C, 43,650,000 from 5 Shadows, 2 Virindi and 2 Grievvers (each run's `fit.tsv`). Her bolts are the same in both. The later sheet no longer holds Major Piercing Ward, so the Grievver and the Shadow take more from her a kill, and a pack on the walk to the first run's spot went from 1.0% of fights not won to 4.0%, over the bar (docs/session-log.md section 217 has each number). A ground is therefore good for the sheet it was made for: the cache key holds the run's key for that reason.
 - **The dungeon:** 3 target kinds (Bronze Statue of a Grievver 115, of a Shadow 160, of a Virindi 100), 424 walkable cells in 5 storeys, two generators (0x7545701C: delay 180 s; 0x7545701D: delay 60 s; tick 60 s), two avoid boxes round its Hot Air hot spots, no jump, no plate.
 - **The packs.** Of the 45 cells with a target slot, 35 are cut: 29 because her walk in meets a pack over the bar (for example a Grievver, a Shadow and two Virindi, not won in 4.0% of fights), 1 for the pack that notices her standing there (0x545702AB, Virindi of generator 0x7545701C), and 5 for a shot that brings one. The tour keeps 10 cells. The ranked hold spot 0x5457017C is dropped: 4 of the 15 creatures in a clear line (1 Grievver, 2 Virindi, 1 Shadow) are such shots. So the ground has no hold spot and walks a short tour.
 - **The way in** is the travel file's own route to Fort Tethana and one run: Holtburg's lifestone to the Portal to Town Network, the Town Network to its Fort Tethana Portal, and from the drop 0x2681001D to the Colossus Foundry Portal (0x72581031, weenie 19715) in the indoor cell 0x2581016A. No new place or edge is written. The chain by Kara has as many portals and is 54 m shorter by the straight lines, and needs an edge the file does not have. No hop has a level limit or a quest. The entry cannot be tied (PortalBitmask 0x31, NoRecall).
-- **The way in, walked:** 84.6 m in 9.0 s, 67.0 m in 8.8 s and 209.4 m in 23.7 s, every leg arrived with no recovery and no route refusal, the body ending in 0x2581016A, 0.5 m from the portal. The drop stands on the plateau at z 240 and the portal at z 214.8: over the 209 m the ground falls 20 m to a building of two rooms whose cells sit at z 220, and the portal stands 5.2 m under that in its own room.
+- **The way in does not stand.** Fort Tethana's gate 0x72581042 stands shut on the last run, and only its lever 0x72581044 opens it, from inside the walls (docs/wayfinding.md, "Lever doors"). Live, Dora's walk from the drop ended pressed on the gate three times (2026-12-01 19:50 UTC). The walk proof passed because its world held no door; with the lever doors in it, the leg from 0x2681001D ends `door-lever-unreachable` at its first plan (`LeverDoorWalkDatTests`), so a proof made now fails `TODO(auto-ground-way-in-walk)`. The Foundry needs a way in that does not pass the gate.
+- **The way in, as walked before the doors were placed:** 84.6 m in 9.0 s, 67.0 m in 8.8 s and 209.4 m in 23.7 s, every leg arrived with no recovery and no route refusal, the body ending in 0x2581016A, 0.5 m from the portal. The drop stands on the plateau at z 240 and the portal at z 214.8: over the 209 m the ground falls 20 m to a building of two rooms whose cells sit at z 220, and the portal stands 5.2 m under that in its own room.
 - **The way out:** two Portals to Fort Tethana (0x7545701E in 0x545701C7, 20 m from the arrival; 0x75457035 in 0x5457030B), both to 0x2681001D, where the way in's last run starts and the travel file's way home `fort-tethana` begins.
 - **The dungeon's walk proof:** the first round stopped 6 of 10 legs at one place. The room graph joins 0x54570197 to 0x54570198 by a doorway 5.3 m wide, and the dats' collision has a wall there: a bare body run south from (110, -110, 0) stops at y -114.13 at five places across the opening (`A_bare_body_runs_forward_from_the_named_place`). With 0x54570197 closed, the tour's 10 legs, 836.6 m, all arrived.
 
@@ -8927,15 +8955,541 @@ pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Join join-aerlinthe-landing-crate
 | `-QuestWalk <quest>` | `quest <quest>`, with the run's quest selection set to that quest |
 | `-Order "<line>"` | the line as given ([commands.md](commands.md)) |
 
-- **The window** is Qwinnie's watched run's (`Get-ClimbCommands` with `-SteerRun`), on screen (`tools\play.ps1 -OnScreen`: some window managers keep `-Offscreen`'s far-off position, so it is not given): 1920x1080, the level up job, `--max-fps=60 --mute --fight-loot=on`, the steer desk open for looking and for command orders. Hers differ where the ruling says: `--autopilot-climber=Dora`, her own desk (`cache/avatar/dora`), her own user data (`tools\play.ps1 -UserDataSlot dora`, so her log file and checkpoint are not Qwinnie's), `--autopilot-buff-bot=off`, the villa off and the ladder's quests off. As Qwinnie's sprint, `--autopilot-rung-holds=report`: the rungs' gates are read and logged and do not hold her, so the ladder gives her level's own rung and a hunt order does not wait behind a gate. No recording.
+- **The window** is Qwinnie's watched run's (`Get-ClimbCommands` with `-SteerRun`), on screen (`tools\play.ps1 -OnScreen`: some window managers keep `-Offscreen`'s far-off position, so it is not given): her settings file's `pc_window` or `mac_window` and `--ui-scale` from its `pc_ui_scale` or `mac_ui_scale` (section 220, "Read at the start"), else 1920x1080; the level up job, `--max-fps=60 --mute`, `--fight-loot=on` unless her file's `loot` decides, the steer desk open for looking and for command orders. Hers differ where the ruling says: `--autopilot-climber=Dora`, her own desk (`cache/avatar/dora`), her own user data (`tools\play.ps1 -UserDataSlot dora`, so her log file and checkpoint are not Qwinnie's), `--autopilot-buff-bot=off` (her build's rule, whatever her file says), the villa off and the ladder's quests off. Her gates are her file's `gates`: with `ignore` the rungs' gates are read and logged and do not hold her, so the ladder gives her level's own rung and a hunt order does not wait behind a gate (`--autopilot-rung-holds=report`, which did this, is removed). `-Settings <name>` passes `--settings`. No recording.
 - **The order** is given by `tools\order.ps1` once her desk's `status.json` shows her in the world, at most 300 s after the game's start. When the order ends, the launcher writes her stop file and she goes home.
-- **`-FullScreen`** gives her window the whole screen at the screen's own resolution in place of 1920x1080 (`tools\play.ps1 -FullScreen`, Godot's `--fullscreen`; on macOS too, since the project keeps Godot's HiDPI default). **`-Graphics high`** sets the `[Render]` keys of her `UserPreferences.ini` before the game starts (`Get-DoraGraphics`: VeryHigh landscape and environment texture detail, anisotropic filtering, the VeryHigh draw distance), keeps the rest of the file, and reads the keys back. Her file is in her slot's user data (`Get-DoraPreferencesPath`: the slot's APPDATA on Windows, its HOME's `Library/Application Support` on macOS).
+- **`-FullScreen`** gives her window the whole screen at the screen's own resolution (`tools\play.ps1 -FullScreen`, Godot's `--fullscreen`; on macOS too, since the project keeps Godot's HiDPI default), and `-Resolution WxH` a size; either overrides her settings file's window, and `-UiScale n` its UI scale, each logged. **`-Graphics high`** is a thin override of her file's `graphics`, which the game applies at its start (section 220): it sets the `[Render]` keys of her `UserPreferences.ini` before the game starts (`Get-DoraGraphics`: VeryHigh landscape and environment texture detail, anisotropic filtering, the VeryHigh draw distance, the four `AutopilotDisplay.HighGraphics` sets), keeps the rest of the file, and reads the keys back; a file that says `default` leaves them, and one that says `high` sets the same. Her preferences and her settings file are in her slot's user data (`Get-DoraPreferencesPath`: the slot's APPDATA on Windows, its HOME's `Library/Application Support` on macOS).
 - **`-Hop`** (with `-Hunt` or `-Walk`) passes `--dora-hop` to the build, so the test starts at the ground's arrival and does not depend on the walk in. With `-GroundsDir` the build also gets the folder as `--dora-grounds-dir`, so the ground may be a generated one. The game then takes the hunt order where she stands (section 54, "A start on the order's ground").
 - **Her bind as saved.** After the build's log off the launcher reads her lifestone rows from the shard, one read-only SELECT of `biota_properties_position` (position type 4, Sanctuary, and 15, LinkedLifestone), asked again for at most `-BindSavedSeconds` while ACE's save is not in. `Get-DoraBindVerdict` checks them against the verdict line: `bound=yes` needs row 4 in the landblock of `bound_at`, `tied=yes` needs row 15 there, and `-Hop` needs `tied=yes`. Anything else fails the run by name before the game starts.
 - **A generated ground** (217.6). With `-GroundsDir <folder>` (the folder `tools\auto-ground.ps1` names, `cache/auto-ground/<character>/<cache key>`, under this checkout or the main one) `-Hunt` and `-Walk` may name a ground of that folder, and the game gets the folder's full path as `--autopilot-grounds-dir`. A hand profile of the key wins, as in the game. The launcher reads the ground's `<key>\<key>.json` for its landblocks and its `<key>.proof.json` (`Get-DoraGround`), and refuses by name a key that is in neither place, a ground with no proof, a proof made for another text and a proof with a refusal standing: the game takes no such ground, so the order would be refused in the world. The land graph's version stays the game's own check.
-- **Qwinnie's ground under another key.** A generated ground and a hand profile of one dungeon have two keys, so the launcher also reads the landblocks of Qwinnie's ground and of her rung's ground (a hand profile, or a generated ground of `-GroundsDir`) and refuses a ground that shares one.
-- **Qwinnie's ground.** Before launch the launcher reads Qwinnie's live `status.json` (`cache\avatar\fresh`, or `-QwinnieStatus`) and refuses a ground she stands on (`place.ground_key`), the ground of her rung (`rung.ground`) and a ground one of whose landblocks she stands in (`place.landblock`). A picture older than 60 s, or of a character out of the world, is not live and refuses nothing. During the run it reads both pictures every 2 s and writes Dora's stop file, by name, when Qwinnie is in Dora's landblock or, both outdoors, within `-KeepAwayMetres` on the land (default 192 m, one landblock's side: the launcher's choice, not a game fact). Two cases do not stop her (the owner, 2026-11-30; `Get-DoraKeepAwayVerdict`): either of them at home (`place.class` `home`: they share a home town), and an indoor place while neither of them is on a ground (`place.class` `ground`), such as the Town Network's hub both pass through. A quest walk or a free order names no ground to check before launch (`TODO(dora-quest-walk-ground)`); the watch still applies. Her own switch of ground (`-Rating on`, with `-OwnMinutes` for her own ladder with no order; [rating.md](rating.md), "In play") is kept off the same two grounds: the launcher passes Qwinnie's `place.ground_key` and `rung.ground` as `--rating-pick-never`, read once at launch, so the switch never picks either, also while Qwinnie is at home.
+- **Qwinnie's ground.** Dora may share it (the owner, 2026-12-02; M6 D148 supersedes D146's keep-away): the launcher neither refuses a ground of Qwinnie's nor stops Dora when Qwinnie comes near, and passes no ground of hers to the game. With `-Rating on` (and `-OwnMinutes` for her own ladder with no order; [rating.md](rating.md), "In play") her own switch takes only the grounds that are `auto` in her settings file (section 220).
 - **The log.** Everything goes to `cache\dora\<tag>` (an existing tag is refused): `dora.log`, the build's and the game's consoles, the order's report, her sheets, her desk's picture, events and outbox, and the game's own log files. `-Plan` prints the command lines and the refusals and starts nothing.
 - **The game's hard stop** (`-TimeoutSeconds`) defaults to four times the hunt's fight minutes plus half an hour, 9,000 s for the default 30 minutes: the launcher's choice, not a game fact, made after a level 30 hunt that rested and rebuffed for about twenty minutes was cut at 1,680 of its 1,800 fight seconds by the earlier fixed 3,600 s (2026-11-30). A value given on the command line wins.
 
+**Batches.** `tools\dora-batch.ps1` runs her tests from a list, one after another, through this launcher, and `tools\dora-measure.ps1` measures each run (section 221).
+
 Not seen live yet: the build, the hop (to a hand or a generated ground) and a test's start. Open: `TODO(dora-build-knows)` (the build is grown as if every buff level were in her book, as the dungeon fit's tests grow one), her vitals are not refilled after her buff pass, so a test may start with her mana low and she rests first; `TODO(dora-hop-quest)` (a quest walk has no one start to hop to).
+
+## 220. A character's autopilot settings file (`AutopilotSettingsFile`, `AutopilotSettingsHost`, `AutopilotGroundRules`, `AutopilotSettingsPlay`, `AutopilotSettingsLive`, `AutopilotDisplay`, `tools/lib/AutopilotSettings.psm1`, `AutopilotSettingsFileTests`, `AutopilotGroundRulesTests`, `AutopilotSettingsPlayTests`, `AutopilotSettingsRunTests`, `AutopilotSettingsEditTests`, `AutopilotQuestPicks`, `AutopilotSettingsQuestsTests`, `AutopilotSettingsDisplayTests`)
+
+One file per character holds where she hunts, what she carries and which quests she runs, in words (M6 D148; the rulings are in
+[autopilot-rules.md](autopilot-rules.md), "Her settings file"). It is named `Autopilot-<character>.ini` and lives in
+the store that holds `UserPreferences.ini` (the Godot user data, or memory for the checks and review frames). A
+character's name is cleaned for a file name as the layout file's is (`ScreenLayoutFile.FileNamePart`). In play its
+`[Grounds]`, each ground by a word or a level range, decide where she hunts ("In play" below), its `[Settings]` act as
+"The settings in play" below says, its `[Items]` drop what she carries ("Items in play" below), and its `[Quests]` decide which
+quests, kill tasks and trophy turn-ins she runs by herself or by an order ("Quests in play" below). Its run switches in
+`[Settings]` and its `[Display]` are read when the game starts ("Read at the start" below). `--settings=<name>` reads
+`Autopilot-<name>.ini` in the same store in place of the character's own (`AutopilotSettingsFile.NameFor`); a file of
+that name not there yet is written as a first file.
+
+```ini
+[Settings]
+gates = check            ; check | ignore
+restock = trip           ; trip | grant | stop
+leave_after_retreats = 0 ; 0 = never give up
+stop_at_level = none     ; none | a level
+stop_after_minutes = none ; none | minutes
+loot = off               ; on | off
+buff_bot = on            ; on | off
+pick = file              ; file | report | rating
+
+[Grounds]                ; never | command | auto | from-to
+tusker-armory = 50-126
+tusker-holding = 50-126  ; listed second: the Armory's alternate
+
+[Items]                  ; KEEP | DROP by exact item name; no entry = KEEP
+Some Junk Item = DROP
+
+[Quests]                 ; off | command | auto | level | from-to; no entry = the first file's word
+tusker-guard-kill-task = auto
+atlan-wand = 65          ; auto from level 65 up, command below
+
+[Display]                ; read by the launchers and, for graphics, the game at its start
+pc_window = 1920x1080    ; WxH | fullscreen, Windows and Linux
+mac_window = fullscreen
+pc_ui_scale = 1          ; --ui-scale, 1 to 16
+mac_ui_scale = 2
+graphics = high          ; high | default
+```
+
+**Reading** (`AutopilotSettingsFile.Parse`, pure). Blank lines and lines starting with `;` or `#` are comments, and
+`;` or `#` also starts a comment after a section's name or a value (an item's name may hold `#`). Section names,
+setting keys, ground names and words are read whatever their case; an item's name is matched exactly. The values:
+
+| Section | Key | Value |
+|---|---|---|
+| `[Settings]` | `gates` | `check` \| `ignore` |
+| | `restock` | `trip` \| `grant` \| `stop` |
+| | `leave_after_retreats` | a whole number, 0 or more |
+| | `stop_at_level` | `none` \| a level, 1 to 275 |
+| | `stop_after_minutes` | `none` \| minutes, 1 to 10080 |
+| | `loot`, `buff_bot` | `on` \| `off` |
+| | `pick` | `file` \| `report` \| `rating` |
+| `[Grounds]` | a ground's key | `never` \| `command` \| `auto` \| `from-to`, a level range, 1 <= from <= to |
+| `[Items]` | an item's exact name | `KEEP` \| `DROP` |
+| `[Quests]` | a quest's catalog key (a kill task or a trophy turn-in is a quest) | `off` \| `command` \| `auto` \| `now` \| a level `n`, 1 or more \| `from-to`, 1 <= from <= to |
+| `[Display]` | `pc_window`, `mac_window` | `WxH`, 800x600 to 16384x16384 \| `fullscreen` |
+| | `pc_ui_scale`, `mac_ui_scale` | a whole number, 1 to 16 (`rule` and `screen` are no values: the owner, 2026-12-02) |
+| | `graphics` | `high` \| `default` |
+
+A ground not in the file is `command`, an item not in it is `KEEP`, and a quest not in it has its first-file word (below). A line that cannot be read is kept out of the
+values and named in `Problems` with its line number and kind (`AutopilotSettingsProblemKind`): not a line of the file,
+a key outside any section, an unknown section (and each key under it), an unknown setting, a word not allowed, a count
+that is not a whole number, a key or a band's ground given twice, a ground name with a character a key never has, a
+ground the catalog does not hold (when the caller passes the catalog's keys), and a malformed level range; a quest name
+with a character a key never has, a quest the file does not hold (when the caller passes `AutopilotSettingsFile.QuestKeys`: the catalog less
+the ladder's quest rungs, `academy-skip` and `pathwarden`), and a malformed quest level or range; in an old
+`[Ladder]` section, a malformed band, a band that shares a level with an earlier one, and a band with no ground. Nothing is guessed: the setting keeps its default, and the first
+good line of a key wins.
+
+**Writing** (`AutopilotSettingsFile.Write`, pure) takes the file's text and the values. Every line the owner wrote
+stays in place, the bad ones as written. A good line whose value changed gets the new value and keeps its key's
+spelling, its spacing and its comment; a good line whose key the values no longer hold goes. A key with no good line is
+added at its section's end: after the section's last entry, else under the comments below its header. A missing
+section is added at the file's end. Unchanged values give the text back unchanged. A value the file cannot hold (a
+ground name that is not a key, an item name with `=` or a line break or a leading `[`, `;` or `#`, a bad level range,
+a negative count) throws by name.
+
+**The first file** (`AutopilotSettingsFile.First`) is written from what the code does today, so creating it changes
+nothing in play:
+
+- `[Settings]` at today's behaviour: `gates = check`, `restock = trip`, `leave_after_retreats = 0`, and the switches at
+  their options' defaults: `stop_at_level = none`, `stop_after_minutes = none`, `loot = off` (`--fight-loot`'s default),
+  `buff_bot = on`, `pick = file` (`--rating-in-play=off`).
+- `[Display]`, the owner's (2026-12-02): `pc_window = 1920x1080`, `mac_window = fullscreen`, `pc_ui_scale = 1` (what the
+  800x600 rule gives at 1920x1080), `mac_ui_scale = 2` (a Retina screen's own scale, D147), `graphics = high`.
+- `[Grounds]`: each ground of the war mage's ladder with the levels of the rungs that name it, as its own ground or an
+  alternate (the Quarters `40-126`, an alternate of the Barracks and the Armory), listed first in an order that keeps
+  every rung's own ground first and its alternates in order; then every other ground of `GroundCatalog.All` as
+  `command`. A pending alternate, which has no profile, is left out, and so is the first rung, which is quests, not a
+  ground.
+- `[Items]`: every spell component but scarabs and Prismatic Tapers as `DROP` (`AutopilotComponentDrops`,
+  `Session/Autopilot/component-drops.json`, 151 names: the 152 the SELECT lists less Chorizite, with the read-only SELECT that listed them in its `sources`).
+- `[Quests]` (`AutopilotSettingsFile.QuestDefaults`): every quest of the catalog but the ladder's quest rungs, in the catalog's order, at
+  what `--autopilot-ladder-quests` at its default does: `auto` for a quest a rule of hers picks (`PickedByHerself`: a ladder band, or a
+  hunt-until step on a ground, the trophy turn-ins), `command` for a kill task (none has run unprompted) and for an on-demand quest (the
+  skill downgrades, the stones, the full Academy route), which only an order runs.
+
+The new file starts from `AutopilotSettingsFile.Template`, the three sections with a note on their words.
+
+**Ranges, not bands** (M6 D148, the owner, 2026-12-02). A ground's level range is `auto` between its levels and
+`command` outside them (`AutopilotSettings.GroundUseAt`). Where several grounds' ranges hold a level, the first in the
+file's order is her ground there and the rest its alternates in order. The levels where the same grounds' ranges hold
+make one band (`AutopilotSettings.Ladder`), and the bands are laid over the committed ladder's rungs ("In play"). A
+ground whose word is not `auto` has no range, so it drops out where its range was.
+
+**An old `[Ladder]` section** (`AutopilotSettingsFile.ConvertLadder`). The file had one before the ranges. The host's
+`Load` reads it once: each ground an `auto` line names in the bands gets the levels of the bands that name it (one run
+of levels; a ground named again past a gap keeps its first), the ranged grounds are written at `[Grounds]`' end in an
+order that keeps each band's own ground first and its alternates in order, and the section is taken out. A ground the
+bands name that is `never` or `command` keeps its word and gets no range, as the band's ladder held it. The file is
+written back at once, and a note at WARN names the ranges and each ground or band that did not convert as written. An
+edit to the section is refused (`settings:unknown-section`).
+
+**The host** (`Lifestone.Game.Preferences.AutopilotSettingsHost`). `Load` reads the file through the store, or writes
+the first file when there is none, turns an old `[Ladder]` section into ranges (above), and logs each line kept out at
+WARN with its number. `Save` adds every ground of the
+catalog that the values do not name as `command`, and every quest they do not name at its first-file word
+(`AutopilotSettingsFile.WithCatalog`), then writes over the file's current text. `Rules` calls it once at the start,
+after the first read, when the catalog holds a ground the file lacks (a generated ground supplied with
+`--autopilot-grounds-dir`) or a quest is missing (a file written before `[Quests]`, such as a climber's file copied
+before it); nothing else saves, and nothing saves in a fight.
+
+**A fresh climber's file** (`AutopilotSettingsFile.FirstTo`, `SprintText`; `tools/templates/Autopilot-Qwinnie.ini`).
+Qwinnie's sprint climbs to level 126 (M6 D149, superseding the cap at 80; `AutopilotSettingsFile.SprintTopLevel`), the
+committed ladder's top, so her ranges are the first file's (the Armory's own rung is 50-126) and `FirstTo` cuts nothing.
+`FirstTo` and the ranged ladder's one allowed cut stay, for a file whose ranges end inside a rung. Every other ground is
+`command`, the settings are today's but `loot = on` (the climb launcher's sprint value) and `stop_at_level = none` (D149),
+`buff_bot = on` (the sprint's), `[Display]` is the first file's, and `[Items]` is the drop list. Its `[Quests]` are the
+first file's with the owner's two lines (2026-12-02, `AutopilotSettingsFile.Sprint`): `tusker-guard-kill-task = auto`
+and `atlan-wand = 65`. The template is `SprintText()` as committed text: `AutopilotGroundRulesTests` holds the two equal (on a mismatch
+it writes the expected text under `cache\autopilot-settings\`), reads it with no problem, and checks the rung owner's
+choice and reasons at every level 1 to 126 against the committed ladder's. `tools\climb.ps1 -Climber Qwinnie` copies it
+into her user data (`Set-ClimbSettingsFile`, in the climb's isolated user data, `Get-ClimbUserDataFolder`) when she
+has no file, and keeps a file she has; `-PlanOnly` says what it would write. Winnie and every other character get the
+game's own first file.
+
+Chorizite is kept (the owner, 2026-12-01): ACE's foci formula keeps component 111 for a spell whose formula holds it
+(`SpellFormula.GetFociFormula`), so it is not in the drop list.
+
+**Read at the start** (`AutopilotDisplay`, `AutopilotSettingsHost.Start`; `AutopilotSettingsDisplayTests`). The play host
+reads the file before anything reads the run's switches (`AutopilotHost.Install`).
+
+- **The switches.** `stop_at_level`, `stop_after_minutes`, `loot`, `buff_bot` and `pick` replace `--autopilot-level`,
+  `--autopilot-minutes`, `--fight-loot`, `--autopilot-buff-bot` and `--rating-in-play` (`pick`: `file` is off, `report`
+  report, `rating` on). `AutopilotDisplay.Switches` adds each option not given to the run's arguments with the file's
+  value (`none` is 0), so every reader of the options (the autopilot's, the fight's, the rating's) reads the file. Each
+  option is kept one release as an override: given, it wins for the run and a start note at WARN says it "overrides the
+  settings file". A quest whose word is `now` is added as `--autopilot-start-quest` (the first in the file's order;
+  the others are named and stay `command`), only in the level up job's own loop; `now` is `command` in every other
+  read, and `--autopilot-start-quest` given overrides it. They are read at the start only: a `set_setting` change acts
+  at her next start.
+- **The gates.** `gates = ignore` also makes the rung holds report-only (`AutopilotOptions.RungHoldsReportOnly`, set by
+  `WithSettings`): the rungs' gates, the grounds' approach checks and the vitae burn are read and logged and hold
+  nothing, as the removed `--autopilot-rung-holds=report` did. A crossing given up by a race lost on every route stays
+  given up. It is read at the start.
+- **The graphics** (`AutopilotDisplay.ApplyGraphics`). `graphics = high` sets `Render.LandscapeTextureDetail` and
+  `Render.EnvironmentTextureDetail` to VeryHigh, `Render.TextureFiltering` to Anisotropic and
+  `Render.LandscapeDrawDistance` to VeryHigh through the game's own preferences (each change raises their change event,
+  so the game applies it as the Config tab would), saves `UserPreferences.ini` and logs each value set; every other line
+  of the file is kept. `default` sets nothing. A memory store (the checks and the review frames) sets none, so those runs
+  keep their own view.
+- **The window and the UI scale** must be set when the game process starts, so the launchers read them
+  (`tools/lib/AutopilotSettings.psm1`, the one PowerShell reader of `[Settings]` and `[Display]`; the game's reader
+  judges the file): `Read-AutopilotSettingsFile`, `Get-AutopilotSettingsSystem` (`mac` on macOS, `pc` on Windows and
+  Linux) and `Get-AutopilotDisplayPlan`, which gives `-FullScreen` or `-Resolution WxH` and `--ui-scale=<n>`. A launcher's
+  `-FullScreen`, `-Resolution` or `-UiScale` wins and is logged as an override; a value the reader cannot take leaves the
+  launcher's own, noted.
+- **The climb launcher** (`tools\climb.ps1`, `Get-ClimbCommands -File`) reads Qwinnie's file, or her template when she
+  has none yet (it is copied before the run), or the file `-Settings` names. A `[Settings]` key the file holds is not
+  passed as an option unless the launcher's own switch was given (`-TargetLevel`, `-Minutes`, `-NoLoot`, `-NoBuffBot`),
+  which is passed and logged; the creation's skill order follows the file's `buff_bot`. A recording stays at 1920x1080.
+  Winnie's file is the game's own first file, written in the run, so her switches stay the launcher's (the game logs
+  that they override her file). `-RungHoldsReport` is removed.
+- **Dora's launcher** (section 219) reads her file beside her `UserPreferences.ini`: its `loot` and `pick` decide unless
+  `-Rating` is given, its `[Display]` her window and scale. The buff bot stays off whatever her file says: no buff bot is
+  her build's rule. Her first file is the game's (`loot = off`, `gates = check`), so with no line changed she does not
+  loot, and her gates hold.
+
+**In play** (`AutopilotGroundRules`). The play host (`AutopilotHost.Install`) reads the file once, for the character
+the autopilot plays (`AutopilotHostLogic.RequiredCharacter`), through the store `RetailUiSetup` makes
+(`AutopilotSettingsHost.Rules`), and puts the rules on the options (`AutopilotOptions.GroundRules`). Each line kept
+out of the file and each note below is logged at WARN once. A host with no store (the headless host, and the play host
+with no retail UI) reads no file, says so in one line (`AutopilotGroundRules.NoStoreLine`), and plays by the committed
+ladder and the command line as before.
+
+- **One owner of "may she go there?"** `AutopilotGroundRules.Refusal(ground, taker)` answers for the ladder (a rung,
+  an alternate, the move-on, a trophy job's rung), the rating's own switch, and an order (a hunt order from the
+  keyboard or the MCP, a kill task, a trial). `never` refuses all three, `command` the ladder and the rating, `auto`
+  none. A range is `auto` for the ladder, which puts the ground only where the ranges and the rungs say; for the
+  rating's switch it is `command` outside its levels, read at her level (`RatingPlay.Held`, `RungOwner` for her own
+  switch); an order is never refused by it. A refusal names the word and the file (`settings:never: ...`, `settings:command: ...`). A key with no profile
+  is refused by its own rules, not the file's.
+- **The ladder.** At the start every ground the committed or ranged ladder names (its own ground or a live alternate)
+  that the ladder may not take is held for the process as `--autopilot-hold-grounds` held one
+  (`AutopilotGroundRules.NoteHolds`, `ApproachHolds.NoteLaunch`): the start, every check and the way out hold it by name
+  (`approach-abandoned:<rung>`) and hunt the rung's next alternate or the rung below (section 213.4's holds).
+- **An order** on a `never` ground is refused where orders are refused, by name (`RungOwner.OrderedHuntRefusal`, at its
+  taking and at every ask); so are a kill task's and a trial's ground (`RungOwner.Decide`). Her own switch
+  (`OrderedHunt.Self`) is refused on a ground that is not `auto`, and the rating's pick passes such a ground over by
+  name (`RatingPlay.Held`; [rating.md](rating.md), "In play").
+- **The ranges over the rungs** (`AutopilotGroundRules.Ladder`, laid over the committed ladder by `RungAsk.Grounds` in
+  `RungOwner.Decide` and `CorpseRun`, and the run's ladder). Rungs are built from the ranges inside the code, for now:
+  each band the ranges make replaces the ground and alternates of each ground rung it holds whole, the first ground the
+  rung's own and the rest its alternates in order. The rung keeps the committed ladder's key, band, move-on, bolt plan
+  and target margin, and its gate is its new own ground's ("Gates on the grounds" below), so `RungOwner.Decide`, the
+  move-on, the refusals, the corpse run and the rating's switch read it as before. A level no range holds keeps the
+  committed rung, so the first levels' quest rung stays as it is; so does a pending rung. A band is refused by name,
+  and the committed rungs stand for its levels, when it names a ground the catalog does not hold or when it cuts a
+  rung: it must start at a rung's first level and end at a rung's last (or past the top), since a rung is keyed and
+  held whole. One cut stands: the highest band ending inside a rung whose own grounds it names in the rung's order, as
+  Qwinnie's ranges end at 80 inside the Armory's rung (50 to 126). It changes nothing there, and past it the committed
+  rung stands.
+- **The move-on level is the band's.** `ladder/war-mage.json` no longer writes a rung's `move_on.level`: it is one past
+  the band's last level, the top level for the last rung (`LadderLoader`). The rung's `kills_an_hour_floor` and
+  `casts_a_kill_ceiling` stay only as `ApproachCost.RungRate`'s input; the ladder line reports them and nothing acts on
+  them (`TODO(rating-rung-rate)`: replaced by the rating, then deleted).
+- **Gates on the grounds** (`ground_gates` in `ladder/war-mage.json`, `GroundGate`, `Ladder.GateOfGround`). Each gate
+  (skills trained, buff lines at levels) names the grounds it protects: the grounds of the rung it was written for, its
+  own and its alternates. A ground has at most one gate. A rung's gate is its own ground's (`Ladder.Gates`, derived from
+  the rungs), read where the rung's gate always was (`RungGateRule`, `RungOwner`, `OrderGate`), so the committed
+  ladder's rungs keep their gates and a range that makes another ground a rung's own carries that ground's gate. The
+  Quarters and the Temple of Fort Tethana, alternates of both the Barracks and the Armory, carry the Armory's gate, the
+  later one, which holds every line of the Barracks' at its level or more (D135). The table lives in the ladder file
+  because the ladder loader already reads the gates' shape and `RungGateRule` reads them with the ladder; a ground
+  profile carries none, and a generated ground has none. `gates = ignore` still turns them off. The settings file holds
+  no gate.
+- **The first file gives today's choices.** Every ladder ground has its rungs' levels and the bands the ranges make
+  are the rungs', so the ranged ladder is the committed ladder itself, nothing is held, and the rung owner's choice and reasons are the same at every
+  level 1 to 126 (`AutopilotGroundRulesTests`).
+- **The two options it replaced** (M6 D148). `--autopilot-hold-grounds` is kept one release, as an override that wins
+  for the run and logs "overrides the settings file": it replaces the file's words for the ladder, and the rating and
+  an order still read the file. `tools\climb.ps1 -HoldGrounds` still passes it. `--rating-pick-never` is removed: only
+  Dora's launcher passed it, for Qwinnie's grounds, and Dora may share them now (section 219).
+
+**Quests in play** (`AutopilotGroundRules.QuestRefusal`, `AutopilotQuestPicks`, `AutopilotOptions.QuestPicks`;
+`AutopilotSettingsQuestsTests`). One owner answers "may this quest start?" for her own pick (`QuestTaker.Self`) and for
+an order (`QuestTaker.Order`), at her level:
+
+- `off` refuses both (`settings:off: ...`): the menu lists it refused (`JobMenu.Judge`, token `settings:off`), and the
+  dial's task (`AutopilotHostLogic.UseTask`: the menu, the chat, the MCP and desk orders, `--autopilot-task quest:KEY`),
+  the start quest and a compiled quest order (`StartQuestRefusal`) refuse it by name.
+- `command`, and a level or range outside its levels, refuses her own pick (`settings:command: ...`); an order runs it.
+- `auto` refuses no one; the quest's own rules (its ladder band, its level gate, its timer, the kill task's ground and
+  rate) still decide when.
+
+Her own picks read it through `AutopilotQuestPicks` at her level now: the ladder errands (`LadderErrandCalled`,
+`ErrandBandClosing`, the errand stock), the trophy turn-ins and the fight's want (`QuestErrand`, `LadderFightSpec`),
+the trophy job's rung, the finish goals' wand and turn-ins, and the ladder jobs' needs. A quest she skips is named once
+a run (`autopilot quest: key=<key>: skipped: settings:command: ...`). What she keeps materials and spends toward a
+wield for (`Keeps`) counts a quest with levels at every level, since she climbs into them. A kill task: when the file
+decides, the level up job's own loop carries every kill task of the catalog (`AutopilotOptions.WithSettings`), and the
+word decides each new round at its arm (`KillTaskErrand`: `no arm: settings:command: ...`); a round already armed or
+complete is finished whatever the word now.
+
+`--autopilot-ladder-quests` is kept one release as an override (`AutopilotOptions.QuestsGiven`): given, it decides her
+own picks for the run as before, the file's kill tasks are not carried, and a start note at WARN says it "overrides the
+settings file"; an order still reads the file's `off`. It stays because the launchers pass it: `tools\climb.ps1
+-NoQuests` and `-Quests`, and Dora's launcher always (`off`, or her quest walk's one quest). With no file read (the
+headless host), the selection decides as before. Trials are grounds (`--autopilot-trial-ground`), so a trial's word is
+its ground's in `[Grounds]`, not a quest's.
+
+**The settings in play.** Each word that is not today's behaviour is said once at the start at WARN with what it does
+(`AutopilotGroundRules.Notes`).
+
+- **`gates = ignore`** turns off the entry gates only (`AutopilotGroundRules.GatesIgnored`, read through
+  `RungAsk.Grounds`):
+  - the rungs' gates (skills and buff lines, the gate on the rung's own ground, `ground_gates` in
+    `ladder/war-mage.json`) are read and reported and hold
+    nothing (`RungOwner.DecideOwn`, as the settings file's `gates = ignore` does for them);
+  - a gate read shut at the way out to a trial's or a kill task's ground refuses neither, and holds her own switch no
+    more than an order (`RungOwner.Trial`, `KillTask`, `Ordered`);
+  - an entry portal's level limits are not read before she sets off: the rung's outdoor fallback
+    (`RungOwner.EntryFallback`), an alternate's (`AlternateRefusal`), a trial's (`TrialRefusal`), a kill task's
+    (`KillTaskRefusal`) and an order's (`OrderedHuntRefusal`) portal check. The server still enforces a portal's
+    limits, and a route the travel file has no admitted way along still fails the journey by its route's name;
+  - the rating's pick takes a ground whatever its survive verdict and its portal's limits: the sums are made at
+    `GroundPickRule.IgnoredDeathBar` (1.0, every pack scored) and a shut portal passes no ground over
+    (`GroundPickRule.Decide`, `RatingPlay.GatesIgnored`); the switch's line says `survives=not-judged`.
+
+  What stays: a ground's `never` word, the rung's band and its quest rungs, the gate ahead of the band (a rung taken
+  early is never taken on a gate she does not meet), the approach and vitae holds, and in a fight every retreat, the
+  losing race, the emergency heal and the way out (the owner, 2026-12-01: keep retreats). The start line is
+  `AutopilotGroundRules.GatesIgnoredLine`; the screen says it once a process (`AutopilotPlain.GatesIgnored`).
+- **`restock`** over a counters' verdict for a stock line under its trip or stop line (`AutopilotRestockRule.Decide`,
+  `AutopilotScenario.RestockInPlace`), read where a trip would be called for it: the fight's counted check, the way
+  out's check before (`TripBeforeWayOut`), the audit's kit trip and a quest fight's check (`SubFightTripDue`). Any
+  other verdict (the burden, a sale, a scroll, a focus, the hour) is the trip as before. `trip` is today's trip.
+  `stop` ends the run by name, `restock-stop:<line>`, made at the next stop rule's safe point (at once from the audit
+  or the way out), ok. `grant` tops the line up in place: `RestockGrant` reads the count, asks the server mod's item
+  verb for the shortfall to the line's keep (`PlayerTools.SpawnItem`, as Dora's build spawns its supplies), and reads
+  the count again each frame until it reaches the keep. An ask refused, failed or not at the keep within
+  `RestockGrant.WaitSeconds` (10 s) gets one recovery, the shortfall asked again; a second ends the run by name,
+  `restock-grant-failed:<line>`, not ok. One grant runs at a time. `grant` is refused by name and played as `trip`
+  for a cheat-free character (`CharacterPolicy.CheatFree`): in the rules at the start
+  (`AutopilotRestockRule.GrantRefusedLine`) and again on the live character before each act. Dora's policy
+  (`TestClimber`) allows it; a climber such as Qwinnie never may.
+- **`leave_after_retreats = N`.** Each retreat from a ground (`retreat: taken from`, a retreat for mana aside) is
+  counted for the process (`AutopilotOptions.Retreats`, `GroundRetreats`). At the Nth from one ground she gives it
+  up for the session (`AutopilotScenario.RetreatCountsTowardLeave`): an ordered hunt's lease on it ends by name
+  (`left-after-retreats`, "left <ground> after N retreats"), and the ground is held as a launch hold is
+  (`ApproachHolds.NoteLaunch`), so every way out holds it and the rung's next allowed alternate or the rung below
+  takes over. 0 gives nothing up.
+- **The player's sentences** are in `AutopilotPlain.Settings.cs`: the gates' start, a ground given up, a stop for a
+  supply, a supply topped up, a top-up that did not arrive, an item dropped, an item that would not drop, components
+  kept for a missing focus.
+
+**Items in play** (`AutopilotItemDropRule`, `ItemDropRun`, `AutopilotScenario.ItemDrops.cs`, `AutopilotItemDropsTests`).
+At the known state's safe point (the one an order is taken at: present, the audit done, no trip, death or spend in
+flight, at home or on the ground, no hostile in reach; never mid-cast, since no station runs there) the pack is read,
+at most once every 10 s (`ItemDropReadSeconds`), and every item the file marks `DROP` that no guard keeps is dropped
+where she stands (GameAction 0x001B DropItem, `IActionApi.Drop`), one at a time:
+
+- **Check, act, check** (`ItemDropRun`): the item is read in her packs (gone already: left as `not-held`, nothing
+  sent), the drop is sent, and the item is read gone. A drop refused, failed, unanswered after 10 s or still held 2 s
+  after its answer gets one recovery, the drop sent again; a second leaves it in her packs by name (`drop-refused`,
+  a WARN and the screen's line), and the next item goes on. A hostile in reach ends the run; the rest wait for the
+  next safe point. Each drop is logged with its name, count and guid (`items: '<name>' x<n> 0x<guid>: ...`) and said
+  on the screen.
+- **The guards** (`AutopilotItemDropRule.Judge`). A `DROP` word is refused, by name in a WARN once a run, on an item
+  she wears or wields (`worn`), a focus (`focus`), a scarab (`scarab`), a Prismatic Taper (`prismatic-taper`), or a
+  stock or town stock line of the ground she hunts (`stock-line`): each is something a cast or the town trip needs.
+  So is a piece the owner pinned (`pinned`) and an item whose kind the owner kept (`kept`), the pins and keeps of the
+  steer desk and the MCP ([instructions.md](instructions.md) section 4): read in the plan, and read again at the check
+  before each drop, since a pin or a keep may come while the drops run.
+- **A spell component** (the component map, or a name of `component-drops.json`) is kept while a school she casts
+  lacks its focus: for each school of her book whose focus she does not hold, the account's full formula of that
+  school's spells (`AccountFormula.Counts`) names the components kept (`focus-missing`; the WARN and the screen's
+  line name the school), since ACE casts the foci formula only with the focus (`SpellFormula.cs` 385). Every other
+  component is dropped. While her spellbook is unread, or a school lacks its focus and the account's name is not
+  known, every component is kept (`components-unread`).
+
+**No component buying** (the owner, 2026-12-01). No hand ground profile has a stock line or a component row of a
+component only the account's formula names (a coloured taper, a herb, a powder, a potion or a talisman,
+`FociComponents.IsAccountOnly`): they were removed from every profile that held them, each profile's `sources`
+saying why, and the Holtburg Outskirts' rows are the foci formula's (its scarab and 1 to 3 Prismatic Tapers). The
+generator copies none from its kit (`AutoGround`, with a note when it leaves one out), and the kit list of a school
+without its focus holds only that formula's scarabs (`GearKit.CastBurns`). The counters never bought such a line
+before (`LogisticsCounters.IsSuspended`).
+
+**Changed in play** (`AutopilotSettingsLive`, `OrderDesk` `settings`, `SteerPicture.SettingsSheet`; the MCP's
+`settings` and `set_setting`, [instructions.md](instructions.md) section 7). The play host hands the file to the
+options as a holder (`AutopilotOptions.SettingsLive`); `AutopilotOptions.GroundRules` reads its rules in force.
+
+- **One line at a time.** `AutopilotSettingsFile.Edit` reads one `key = value` by `Parse`'s own rules, lays it over the
+  file's values and writes them through `Write`, so every other line stays as written. An empty value takes a ground
+  or an item out; a setting is never taken out. A changed ground keeps its place, so the order of the ranges stays; the
+  old `Ladder` section is refused (`settings:unknown-section`). A value `Parse` would keep out is refused by its kind, `settings:<kind>` (`settings:not-a-word`,
+  `settings:bad-band` for a bad level range, `settings:bad-text` for a line break or a `;` or `#` in a value), and nothing is written.
+- **The desk's `settings` order** (a policy kind and a command order, so a watched run takes it with
+  `--autopilot-steer-orders`; [autopilot-steer-contract.md](autopilot-steer-contract.md) section 6) is the owner
+  role's alone, as pins and keeps are (`owner-only`). It writes the file at once through the store
+  (`AutopilotSettingsLive.Set`): `done:written` with the file's new `revision`, `done:already` when the file says so
+  already, `checked:dry-run`, or `no-settings-file` from a host that read none.
+- **Read again at her safe point.** The rules in force do not change at the write. At the known state
+  (`AutopilotScenario.ReadSettings`, beside the pins' read; never in a fight) a revision she has not read makes her read
+  the file again (`TakeChange`): each line kept out and each note at WARN, the new rules in force, the run's ladder
+  their ranges', and the ladder grounds they no longer allow held for the process as at the start. A hold noted earlier
+  in the process stays: a ground made `auto` again is free at the next start. The rating's switch reads the rules in
+  force; the `gates` word it carries is the start's.
+- **The `settings` sheet** (`SteerPicture.SettingsSection`, in `AllSections` and out of the timed save) is the file
+  read now: `file`, `revision`, `read_revision` (a change is in force once it reaches the change's revision), the
+  settings, each ground's word or level range, the bands the ranges make (`ladder`), each item's word, each quest's word in force (`quests`), and
+  `problems`.
+- **The MCP reaches the file only through the desk.** It reads the run folder (`cache/avatar/<run>`) and never the
+  game's user data, so `settings` is a sheet probe and `set_setting` (the owner's role only) a `settings` order; it
+  reads the line first with `Edit` and the catalog left to the game, which holds the generated grounds.
+
+## 221. Dora's batches and their measure (`tools/dora-batch.ps1`, `tools/lib/DoraBatch.psm1`, `tools/dora-measure.ps1`, `tools/lib/DoraMeasure.psm1`, `tools/dora-lists.ps1`, `tools/lib/DoraLists.psm1`, `tools/dora-join.ps1`, `tools/lib/DoraJoin.psm1`, `DoraBatchScriptTests`, `DoraListsScriptTests`)
+
+Dora's tests run in batches from files, on any machine with its own local server, Windows or macOS (pwsh, forward
+slashes, `Get-DoraPreferencesPath`). A test is a template (her build), a settings file (where she hunts and how) and a
+ground (the owner, 2026-12-02). A trial is only a settings file: the test's ground ranged over her level, every other
+ground `command`, `stop_after_minutes` a safety cap above the test's minutes. The hunt order ends the trial, with no
+return to a ladder.
+
+**The template** (`Read-DoraTemplate`; `tools/templates/dora/`). Her build file (section 219's `--dora-build`, the dungeon
+fit's format) with her level:
+
+```json
+{ "name": "the model climber as created, at level 89", "level": 89 }
+```
+
+`level` is 1 to the war mage's ladder's `top_level`. `start`, when given, names the six attributes and the file is
+passed as `-Build` (the build's reader, `BuildGrowth.Parse`, judges the values and ignores `level`); with none she is
+`DoraBuild.Default` and no `-Build` is passed. Her skills, spells, outfit, kit and supplies come from the build and the
+hop ground, as section 219 says. She is re-created only when she is not the template's build: the runner never passes
+`-Fresh`, so a found Dora that matches is only checked.
+
+**The list** (`Read-DoraBatchList`). One test a line, `template | ground | minutes | overrides`; blank lines and lines
+starting with `#` or `;` are comments:
+
+```text
+level-89 | crater-caves | 20 | gates=ignore restock=grant leave_after_retreats=3 loot=on pick=report
+level-89 | tusker-quarters | 20
+```
+
+- `template`: a file beside the list (with or without `.json`), else a name in `tools/templates/dora`.
+- `ground`: a ground's key (a generated one with `-GroundsDir`); `tools/dora.ps1` refuses one the game does not hold.
+- `minutes`: 1 to 1440, the hunt order's minutes; the file's `stop_after_minutes` is the cap over them (below).
+- `overrides`: `key=value` words of `[Settings]` (`gates`, `restock`, `leave_after_retreats`, `stop_at_level`, `loot`,
+  `buff_bot`, `pick`) or `[Display]` (`pc_window`, `mac_window`, `pc_ui_scale`, `mac_ui_scale`, `graphics`), each with a
+  word section 220 allows. `stop_after_minutes` is the minutes column, not an override.
+
+Every bad line is named with its number, and a list with any is refused whole. A test's id is its place and its
+ground (`01-crater-caves`), cut so `Dora-<id>` fits a settings name.
+
+**The settings file** (`New-DoraTrialSettingsText`). Before its test the runner writes `Autopilot-Dora-<id>.ini` into
+her user data (and a copy into the test's folder) and passes `-Settings Dora-<id>`. It is her base file
+(`Autopilot-Dora.ini`, or `-Base`; with neither, `tools/templates/Autopilot-Qwinnie.ini`, named in the log) with every
+`[Grounds]` line `command` but the test's ground, which gets the band of the ladder rung that holds the template's
+level (`Get-DoraLadderRange`, from `ladder/war-mage.json`: a range must start and end on a rung's levels, or the game
+refuses the band; section 220, "The ranges over the rungs"), `stop_after_minutes` at minutes x 3 + 30
+(`Get-DoraStopAfterMinutes`), and the overrides. That stop is only a safety cap: the hunt order's minutes are fight
+minutes, and the session clock also counts her build, the walk in, her rests and her trips, so a stop at the hunt's
+minutes would end the trial before its order does. The order ends the test.
+Every other line stays as written; a key or a section the base lacks is added.
+
+**The runner** (`tools/dora-batch.ps1 -List <file> [-Out <folder>] [-Base <file>] [-GroundsDir <folder>] [-FullScreen]
+[-Graphics high] [-NoMeasure] [-Plan]`). Each test is `tools/dora.ps1 -Level <template's> [-Build <template>] -Hunt
+<ground> -HuntMinutes <minutes> -Hop -Settings Dora-<id> -Tag b<batch>-<id>-<start>`, with the runner's window
+switches; its console goes to `<Out>/<id>/<tag>.console.txt` and is echoed. The out folder defaults to
+`cache/dora-batch/<list name>`; `-Plan` prints each test's settings lines and command and starts nothing.
+
+- **Resume** (`Sync-DoraBatchProgress`, `Invoke-DoraBatch`). `<Out>/progress.json` holds each test's status (`pending`,
+  `running`, `done`, `cancelled`, `failed`), its start and end times, its starts, its run tags and why; it is written
+  whole after every change (to a new file, then moved over the old). A start runs, in the list's order, every test
+  not `done` or `failed`. A test left `running` (a reboot, a closed lid) runs again once from its start with a new
+  tag, never counted half-done; found `running` a second time it is `failed` by name. A test whose line changed after
+  it started, or one the list no longer holds, is refused by name: a changed batch takes a new `-Out`.
+- **Cancel** (`Wait-DoraBatchChild`). Ctrl-C (read as a key, so the launcher in the same console does not get it), or a
+  file named `cancel` in the out folder, writes Dora's stop file (`cache/avatar/dora/stop`) and keeps it written while
+  the launcher runs, since the launcher clears a stale one before her game starts. She goes home at her next safe point
+  and logs off, the launcher returns, the test is `cancelled` and the batch stops (exit code 2); a cancel during the
+  build waits for the build to end. A second Ctrl-C kills the launcher and what it started at once. A cancelled test
+  runs again at the next start; the cancel file is removed then. Nothing finished is lost.
+- **The server** (`Get-LsBackendState`, as the launchers read it) is checked before each test. Down, the runner says
+  which part (`ACE is not running`, the mod not ready, no backend set up), leaves the test pending and exits (exit code
+  3). It never starts or stops the server.
+- **After each test** that is `done` or `failed` with a run folder, the runner calls the measure tool.
+
+**The measure** (`tools/dora-measure.ps1 -Run <cache/dora/<tag>> -Out <folder> [-NoSim]`). It appends the run's rows to
+`grounds.csv`, `kinds.csv` and `retreats.csv` (a header first when a file is new; a file with another header is refused),
+and each trip from the ground and each retreat to `notes.md`. A run whose tag is in `grounds.csv` already is not
+measured again. The hunt's window in the game log is its first `lease-armed:` or `lease on:` line to its last `lease
+end:` line. The columns and their sources (the Mac prompt's step 6, `cache/m6/one-rfw/dora-tester/PROMPT.md`):
+
+| File | Column | Source |
+|---|---|---|
+| grounds | `rated_xp_h`, `your_rated_xp_h` | the first and the last `rating-pick: ground=<ground> xp_h=` line of the run |
+| | `kills`, `fight_s`, `ended`, `why_ended` | the last `[order]` line of `order-console.txt`: its state, its name after `hunt:<ground>:`, its `kills=` and `fight_s=` |
+| | `wall_s` | that line's time less the order's first `running:lease-armed` line's |
+| | `xp_gained`, `damage_taken` | the sums over the window's `station den-fight ended` lines |
+| | `live_xp_h_fight`, `live_xp_h_wall`, `live_dmg_s` | xp over fight_s and over wall_s, an hour; damage over fight_s |
+| | `deaths`, `retreats` | the window's `autopilot death: a death the autopilot did not script` and `retreat: taken from` / `retreat: taken for mana from` lines |
+| | `town_trips` | each entry into the trip state in the window (`autopilot trip: station <name> starts` after another state's station) |
+| kinds | `kind`, `kills`, `live_casts_a_kill` | the window's `kill N: casts=C (<death message>)` and `kill N: <death message>` lines; the kind is the longest creature name the log quotes as `'<name>' 0x<guid>` that the message holds; C averaged over the kills that carry it |
+| | `on_her_max` | the most `<n> attacker(s)` (the losing race's words) read in the 30 s before each of the kind's kills; 0 when no attack on her was measured. Casts a kill counts only her casts at the creature that died, so it means most where this is 0 or 1 |
+| | `sim_casts_a_kill`, `sim_s_a_kill` | for 3 or more kills, `tools/fight-sim.ps1 matchup "<kind>" --her Dora`: the row of the client's war pick (`her bolt here:`), else the table's first |
+| | `sim_xp_h_1`, `sim_death_1_pct` | the same, the `ALL IN WITH HER HEALS` table's `1 on her` row: killing alone, not a ground's rate |
+| retreats | `time_utc`, `what`, `health_at`, `incoming_s`, `heal_s` | the retreat or death line (its why's first word, `her health`, `the incoming`, `the heal she can sustain`), the maximum from the last `health h/m` in the 30 s before |
+| | `attackers` | the line's `<n> attacker(s)` and the creatures quoted as `'<name>' 0x<guid>` in the 30 s before, by distinct guid |
+| | `sim_pack_death_pct`, `sim_pack_fight_s` | when the named creatures add up to the count on her: `matchup --pack "<wcid>x<n>,..." --her Dora`, the `WITH HER HEALS` row `<n> at once` (`dies`, `s to clear`) |
+
+A name that fits several weenies takes the one placed in the landblock she started in (`she stands in its landblock
+0x....`): one read-only SELECT of `weenie_Class_Id, COUNT(*)` on `ace_world.landblock_instance` for that landblock
+and those ids, through the backend's `mariadb-ace.cnf`; the most placed wins, and none placed is written as not
+simulated with the ids. Every column the simulator cannot give says why in `source`, and `-NoSim` runs none. The
+simulator runs below normal priority.
+
+**The tests** (`DoraBatchScriptTests`, no backend, no game): the list's tests and each bad line, the template, a
+test's settings file, a test left running run again, a second interruption failed by name, a changed list refused,
+a cancel file with a stand-in launcher, a server down, `-Plan` and a bad list, and the measure on a synthetic run
+with stand-ins of the simulator's tables and the SELECT.
+
+**The lists** (`tools/dora-lists.ps1 -Machine pc|mac -Levels 40,60,80,100[,120] -Out <folder> [-RankingRoot <folder>]
+[-GroundsDir <folder>]`, `DoraLists.psm1`). The owner's rulings of 2026-12-02: her templates at levels 40, 60, 80, 100
+and 120 (`tools/templates/dora/level-<N>.json`, the model climber's default build); each test hunts 20 minutes with
+`gates=ignore restock=grant leave_after_retreats=3 loot=on pick=file` (`-Minutes` and `-Overrides` change them); two
+machines, each with its own server.
+
+- **The PC** runs the generated dungeons, which need its cache. For each level the newest ranking under the ranking
+  root (default `cache/dungeon-fit/runs/Dora` of the main checkout; `<run key>/level-<N>/fit.md` by its write time) is
+  read: its table "The N best of the M dungeons she can run", in order (`Read-DoraFitRanking`). The grounds folder is
+  the one under `-GroundsDir` (default `cache/auto-ground/Dora`; or one cache key's folder) whose proofs' `cache_key`
+  name that level and that run (`Find-DoraGroundsFolder`; section 217.5). Each dungeon maps by its landblock to the one
+  ground `auto-*-<landblock>` there: the map key can differ from the report's name (Black Death Catacombs Portal, 0x5E45,
+  is `auto-upper-corridor-5e45`). The first `-Take` (15) whose proof stands are the list `pc-level-<N>.txt`. A proof
+  stands when it is for the profile's text and names no refusal (`Get-DoraGround`) and was made by this checkout's
+  walk code (`Get-DoraWalkCode`, the build's own hash of the `LifestoneWalkProofSource` files; the test holds it to
+  `GeneratedGrounds.WalkCode`). The land graph's version and the catalog's reading of the profile stay the game's
+  checks. A dungeon passed over is named in the list's comments with why; a level with no ranking, or with no grounds
+  made from it, is named and skipped (exit code 1). The list's comments name the ranking, the grounds folder and the
+  runner's command, which takes that folder as `-GroundsDir`.
+- **The Mac** runs the hand grounds: committed profiles, nothing generated. For each level every ground and alternate of
+  a rung of `ladder/war-mage.json` whose band holds the level, with a profile in `Session/Grounds/profiles/` and not
+  pending, in the ladder's order, is the list `mac-level-<N>.txt`. On this ladder that is the Barracks' rung at 40
+  (`tusker-barracks`, `tusker-quarters`, `tusker-temple-fort-tethana`) and the Armory's from 50 to 126 (`tusker-armory`,
+  `tusker-holding`, `tusker-quarters`, `tusker-temple-fort-tethana`, `black-spawn-den-aluvian`).
+
+Each list is read back by the runner's own reader (`Read-DoraBatchList`) before the tool says it is written. The first
+nights run 40 to 100; 120's lists are made but run once those come back clean.
+
+**The join** (`tools/dora-join.ps1 -In <folder>,<folder> -Out <folder>`, `DoraJoin.psm1`). It joins several batches'
+`grounds.csv`, `kinds.csv` and `retreats.csv` under the one header they share; a batch whose header differs is refused
+by name. Its `misses.md` holds:
+
+- each kind with at least 20 kills (rows of one batch, ground, kind and crowd summed, their figures weighted by the
+  kills) whose live seconds a kill differ from the simulator's by more than 10 % of live, or live damage taken a second
+  by more than 15 %: the bar of m6-plan.md D146, ruling 8 ([rating.md](rating.md), section 8). One at a time
+  (`on_her_max` 0 or 1) and packs (2 or more) are apart. The bar reads `live_s_a_kill` against `sim_s_a_kill` and
+  `live_dmg_s` against `sim_dmg_s_1`. The measure writes only `sim_s_a_kill` so far, so on its files the bar's kinds are
+  listed as not judged and `TODO(dora-measure-kind-bar)` names the missing columns;
+- each retreat whose pack the simulator gives under 5 % deaths (`sim_pack_death_pct`): a pack rated safe that she left;
+- the files a batch lacked.
+
+Not seen live yet: a batch, its resume after a reboot, Ctrl-C beside her game (the cancel file is the dependable
+way), and the measure on a real run. `tools/fight-sim.ps1` builds its paths with forward slashes and the platform's
+`dotnet` name and PATH separator, so the simulator's columns can be filled on macOS; it has not run on the Mac yet.
+Open: the measure's kinds have no live seconds a kill or damage a second (`TODO(dora-measure-kind-bar)`); `fight-sim
+rate-check --live-run` reads both from a run's log (rating.md, "L5").

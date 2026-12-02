@@ -5,8 +5,8 @@ Lifestone is a faithful, single-player Asheron's Call. It is a Godot 4.7 (.NET, 
 - talks the AC protocol to a bundled ACE server on localhost;
 - plays the game by itself: the automation is part of the client.
 
-The milestone under way is **M6, "the level ladder"**: a fresh mage that climbs from level 1 to 80 on its own over
-varied grounds, cheat-free. M1 to M5 are complete. The road from 80 to 126 is M7's.
+The milestone under way is **M6, "the level ladder"**: a fresh mage that climbs from level 1 to 126 on its own over
+varied grounds, cheat-free (M6 D149). M1 to M5 are complete.
 
 ## What to read
 
@@ -137,7 +137,8 @@ Every brief cites this section instead of restating it. All of these are in forc
     runs them.
 - **Live runs:** never stop, pause, kill or restart a live run (a climb, a sprint, a soak, the buff bot) without the
   owner's go-ahead in chat, even when it is stuck. Report what happened, and write the fix in a worktree. Dora's runs
-  are the one exception (Accounts, below).
+  are one exception (Accounts, below). The buff bot is the other: the lead may stop it to rebuild the main checkout and
+  starts it again at once (the owner, 2026-12-02), saying so in chat.
   - Every build, test and simulator run starts at BelowNormal priority, beside a live run or not:
     `pwsh -NoProfile -Command "(Get-Process -Id $PID).PriorityClass = 'BelowNormal'; dotnet test ..."`. Test hosts
     also lower themselves and keep to cores 16 to 31 (`tests/Shared/TestHostLimits.cs`). While iterating, run the
@@ -166,9 +167,7 @@ Every brief cites this section instead of restating it. All of these are in forc
     - **Her build:** every player spell, each spell a scroll in the world teaches (her skill decides what she can
       cast; no spell is held back by her level), the
       Pathwarden set a climber starts in for armour, under her own buffs, and no buff bot. She fights real spawns only, by the player's rules.
-    - **Beside Qwinnie:** she may run while Qwinnie's run goes, never on Qwinnie's ground or walk. Her launcher
-      stops her when Qwinnie comes within reach, but not while either of them is at home, nor at a shared indoor
-      transit point while neither of them is on a ground.
+    - **Beside Qwinnie:** she may run while Qwinnie's run goes, and may share her ground (the owner, 2026-12-02).
   - **Free to level or purge:** only `Lifestone Throwaway` (on `test-tools`) and `Dora`. `Lifestone Tools` (on
     `test-tools`) is the Throwaway's purge caller: created once when absent, never levelled or reset.
   - A new test character or account is the owner's decision.
@@ -184,8 +183,10 @@ Every brief cites this section instead of restating it. All of these are in forc
 - **Checks:**
   - No silent retries. A judged verdict field reads what it names on screen or in the state. A new judge is
     report-only in its first gate.
-  - A change proved on Dora (M6 D146) lands with its option off by default. Her run with the option on and report-only
-    is its judge's first gate; then she runs it acting, and only her proof flips the default.
+  - New behaviour or policy (a new rule of play, a new judge) lands with its option off by default. Her run with the
+    option on and report-only is its judge's first gate; then she runs it acting, and only her proof flips the default.
+  - A bug fix whose cause is proved (a log line, an ACE function, an offline walk or a test that fails before and passes
+    after) lands on by default, and one Dora run afterwards confirms it (the owner, 2026-12-02).
   - No test depends on luck, and every wait is bounded and named.
   - No stand-in or tool-spawned creature in any test, check or stand-in world. Fights, loot and heals are proved live
     against real spawns, or by scripted tests that draw nothing.

@@ -71,8 +71,11 @@ public static partial class SteerPicture
     /// </summary>
     public static IReadOnlyList<string> Sections { get; } = ["skills", "attributes", "spells", "buffs", "inventory", "equipped", "quests", QueueSection, "gear", "spellbar", "nearby", "chat", "actions", "house", "vendor", ArmourSection, DollSection, RecentSection];
 
-    /// <summary>Every section a <c>sheet</c> order may name: <see cref="Sections"/> and <see cref="ExamineSection"/>, which refuses an order with no <c>guid</c> (<c>no-guid</c>).</summary>
-    public static IReadOnlyList<string> AllSections { get; } = [.. Sections, ExamineSection];
+    /// <summary>
+    /// Every section a <c>sheet</c> order may name: <see cref="Sections"/>, <see cref="ExamineSection"/>, which refuses an order with no <c>guid</c> (<c>no-guid</c>), and <see cref="SettingsSection"/>, her settings file, which the
+    /// timed save leaves out.
+    /// </summary>
+    public static IReadOnlyList<string> AllSections { get; } = [.. Sections, ExamineSection, SettingsSection];
 
     /// <summary>The section the desk answers from its own history (<see cref="SteerHistory"/>): the last 15 minutes of game stats.</summary>
     public const string RecentSection = "recent";

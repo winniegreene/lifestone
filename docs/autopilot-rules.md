@@ -499,12 +499,93 @@ on them with `--rating-in-play=on` ([rating.md](rating.md), "In play").
   back to her own ground at a departure from town when it is not.
 - **The standing holds bind her own switch** (the owner, 2026-11-30): a ground whose ladder gate is shut (M6 D93), a
   ground set aside for a buff cycle, and a ground the launch holds are never switched to. Where the gates are read
-  and reported only (`--autopilot-rung-holds=report`), they hold her switch no more than her own rung.
+  and reported only (the settings file's `gates = ignore`), they hold her switch no more than her own rung.
 - **An order outranks her own pick.** A `hunt` order takes the place of her switch, and still sends her whatever the
   rating says ("An order may risk her").
 - **The pick's sums are made at her buff cycle,** on her live sheet, never on the render thread. The run's start in
   town is such a moment (the owner, 2026-11-30): her first departure waits for that pick, for a bounded time
   ([rating.md](rating.md), "The start pick").
+
+## Her settings file
+
+The owner's rulings of 2026-12-01 (M6 D148). The file is [session.md](session.md) section 220. In play its grounds'
+words and level ranges decide where she hunts, its settings act as below, its items' DROP words drop what she
+carries, and its quests' words decide which quests she runs by herself or by an order.
+
+- **One file per character, in words.** Where she hunts and what she carries are set in her own
+  `Autopilot-<character>.ini`, by words, never by numbers but for a count. A line the client cannot read is named in
+  its log with its number and kept out; its setting keeps its default.
+- **Three words for a ground, or a level range.** `never`: nothing sends her there. `command`: only a hunt order, from
+  the keyboard or the MCP. `auto`: the ladder or the rating may pick it if its gate allows. **A ground not in the file
+  is `command`**, and it is written into the file at the next save.
+- **Ground ranges replace the ladder's bands** (the owner, 2026-12-02). A ground's value may be a level range
+  `<from>-<to>`: `auto` between those levels and `command` outside them. Where several grounds' ranges cover a level,
+  the first in the file's order is her ground there and the rest are its alternates in order. A level no range covers
+  keeps the built-in ladder's choice (levels 1 to 4 are the quests). The file has no `[Ladder]` section any more: a file
+  that still has one is read once, its bands turned into ground ranges, and written back without it, with a note in the
+  log.
+- **Rungs leave the file.** For now the code builds its rungs from the ranges, each keyed as the built-in rung of those
+  levels, so everything that reads rungs works as before. The move-on level is the range's end.
+- **Gates belong to the grounds they protect** (the owner, 2026-12-02). Each rung's gate (skills trained, buff lines)
+  is on its grounds, and a rung's gate is its own ground's. `gates = ignore` still turns them off. Nothing in the file
+  holds a gate.
+- **The rating's own switch takes only `auto` grounds.** It follows the default `command`: a ground she was not given
+  to roam is reached only by an order.
+- **Items are KEEP or DROP by exact name; an item not in the file is kept.** A DROP item is dropped where she
+  stands at her next safe point (no enemy in reach, never mid-cast or mid-trip), checked before and after, with one
+  retry, then named and left. A DROP word is refused, by name, on anything she wears or wields, a focus, a scarab, a
+  Prismatic Taper, a supply line of the ground she hunts, a piece the owner pinned, or an item whose kind the owner
+  kept.
+- **Every spell component but scarabs and Prismatic Tapers is dropped.** While she holds a focus of each school she
+  casts she never needs one: ACE casts the foci formula then (`SpellFormula.cs` `GetCurrentFormula`, line 385). The
+  grounds' stock lines that bought them (the account formula's lines, at every level) are removed. A component is
+  kept only while she lacks the focus of a school she casts, and then only those that school's spells burn. Chorizite is kept (the owner, 2026-12-01):
+  ACE's foci formula keeps it for a spell whose formula holds it.
+- **`gates = ignore` turns off the entry gates only:** the rungs' gates (skills and buffs), a portal's level limits
+  as she reads them before setting off, and the rating's survive verdict. A `never` ground stays refused. The retreats
+  in a fight always stay, with the losing race, the emergency heal and the way out (the owner, 2026-12-01).
+- **`restock`: `trip`, `grant` or `stop`,** for a supply under its trip line. `trip` goes to town. `stop` ends the
+  run by name. `grant` tops the supply up where she stands through the server mod, checked before and after, with
+  one retry, then a stop by name. `grant` is only for a character whose rules allow cheats, such as Dora; for any
+  other it is refused by name and she goes to town.
+- **`leave_after_retreats = N`:** after N retreats from one ground in a session she gives it up for that session: an
+  order to hunt there ends, and her ladder skips it for the rung's next ground or the rung below. 0 means she never
+  gives up (today's behaviour).
+- **Qwinnie's ladder runs to 126** (M6 D149): her first file is the committed ladder's ground ranges to 126, with no
+  level stop and looting on, written by her climb launcher when she has none.
+- **A ground new to the catalog is written as `command`** at the start's save; nothing is saved in a fight.
+- **Quests by word or by level** (the owner, 2026-12-02). Each quest, kill task or trophy turn-in has one line in `[Quests]`, by its key:
+  `off`: nothing runs it, not her own pick, not a menu row, not an order. `command`: only an order from the keyboard or the MCP. `auto`:
+  she runs it by herself whenever its own rules (its level band, its gate, its timer) allow. A level (`atlan-wand = 65`): `auto` from that
+  level up; a range `<from>-<to>`: `auto` between them; `command` outside them. A new file keeps today's play: the ladder errands and the
+  trophy turn-ins `auto`, the kill tasks and the on-demand quests `command`. The first levels' quests (the Training Academy, the
+  Pathwarden chest) are the ladder's, not the file's. A trial is a ground, so its ground's word decides it. Qwinnie's file has
+  `tusker-guard-kill-task = auto` and `atlan-wand = 65`. A kill task round she has started is finished whatever its word now.
+- **The owner changes the file in play, one line at a time** (the MCP's `set_setting`, the owner's role only). The
+  line is written at once; she reads the file again at her next safe point, never in a fight.
+- **The run's switches are hers too** (the owner, 2026-12-02). `stop_at_level` (`none` or a level) and
+  `stop_after_minutes` (`none` or minutes) end the run; `loot` (`on` or `off`) is whether she loots; `buff_bot` (`on` or
+  `off`) is whether she stops at the buff bot at home; `pick` decides who picks her ground among those the file allows:
+  `file` (her main ground, then its alternates), `report` (the same, with the rating's would-switch logged) or `rating`
+  (the rating may switch her among the grounds `auto` at her level). A new file keeps today's play: no stop, no loot,
+  the buff bot, `file`. They are read when the game starts.
+- **`now` runs a quest first** (the owner, 2026-12-02): a quest whose word is `now` is run once at the run's start, then
+  it is `command`.
+- **`gates = ignore` is the report mode too** (the owner, 2026-12-02): the rungs' gates, the grounds' approach checks and
+  the vitae burn are read and logged and hold nothing.
+- **Her window, her UI scale and her graphics are in `[Display]`** (the owner, 2026-12-02), one value per system:
+  `pc_window` and `mac_window` (`WxH` or `fullscreen`), `pc_ui_scale` and `mac_ui_scale` (a whole number: 1 is what the
+  800x600 rule gives at 1920x1080, 2 a Retina screen's own scale), and `graphics` (`high` or `default`) for both. A new
+  file: 1920x1080 on a PC, the whole screen on a Mac, scales 1 and 2, `high`. The launchers set the window and the
+  scale as the game starts; the game sets the graphics through its own preferences. A launcher's own switch wins for
+  that run and is logged.
+- **Another file by name** (the owner, 2026-12-02): `--settings=<name>` (the launchers' `-Settings`) reads
+  `Autopilot-<name>.ini` in place of her own.
+- **The file replaces these options:** `--rating-pick-never` and `--autopilot-hold-grounds` hand over to the ground's
+  word, `--autopilot-ladder-quests` and `--autopilot-start-quest` to the quest's, `--autopilot-level`,
+  `--autopilot-minutes`, `--fight-loot`, `--autopilot-buff-bot` and `--rating-in-play` to the switches, and
+  `--autopilot-rung-holds` to `gates`. `--rating-pick-never` and `--autopilot-rung-holds` are gone; the others are kept
+  one release as overrides that win for the run when given and are logged (an order still reads a quest's `off`).
 
 ## Moving
 

@@ -286,9 +286,9 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.Equal("auto-made: generated, and the run was given no grounds folder", Assert.Single(none.PassedOver));
 
         // a ground set aside for a buff cycle, held at launch or named never to be picked is passed over, and the next best is weighed
-        var held = GroundPickRule.Decide(RatingPlayMode.On, "known", rated, true, false, true, key => key == "auto-made" ? "a test's retreat" : key == "hand" ? "named by --rating-pick-never" : null);
+        var held = GroundPickRule.Decide(RatingPlayMode.On, "known", rated, true, false, true, key => key == "auto-made" ? "a test's retreat" : key == "hand" ? "settings:command: a test's file" : null);
         Assert.Equal(("known", false, "today-is-the-best-rated", "no"), (held.Best!.Key, held.Wants, held.Why, held.Acts));
-        Assert.Equal(["hand: held: named by --rating-pick-never", "auto-made: held: a test's retreat"], held.PassedOver);
+        Assert.Equal(["hand: held: settings:command: a test's file", "auto-made: held: a test's retreat"], held.PassedOver);
         Assert.Equal("no-ground-rated", GroundPickRule.Decide(RatingPlayMode.Report, "known", [Ground("known", null)], true, true).Why);
 
         RatingPlayOptions Parse(params string[] args) => RatingPlayOptions.FromArguments(CommandLineArgument.ParseAll(args));
@@ -297,9 +297,6 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.Equal(RatingPlayMode.On, Parse("--rating-in-play=on").Mode);
         Assert.Single(Parse("--rating-in-play=yes").Errors);
         Assert.Contains(OptionCatalog.RatingPlay().Options, o => o.Name == RatingPlayOptions.Name);
-        Assert.Contains(OptionCatalog.RatingPlay().Options, o => o.Name == RatingPlayOptions.NeverName);
-        Assert.Empty(Parse("--rating-in-play=on").Never);
-        Assert.Equal(["a-ground", "b-ground"], Parse("--rating-pick-never=b-ground, a-ground", "--rating-pick-never=a-ground").Never.Order(StringComparer.Ordinal));
     }
 
     /// <summary>Ruling 6 on synthetic kinds: with slack in the respawn cycle every kind she wins adds experience; once the kills fill the cycle, the kind with the poorest experience a second is dropped while that raises the hour.</summary>

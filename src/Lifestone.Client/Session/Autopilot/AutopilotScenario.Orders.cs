@@ -493,6 +493,11 @@ public sealed partial class AutopilotScenario
             return ScenarioStatus.Running; // the lease's end waits out the move-on run's first second here
         }
 
+        if (ItemDropsAtKnownState(session) is { } dropping)
+        {
+            return dropping; // her settings file's DROP words, one item at a time (AutopilotScenario.ItemDrops.cs)
+        }
+
         WayOutPotionAtStart(session, place == AutopilotPlace.Home); // the way out's start buy (AutopilotScenario.WayOutPotion.cs): an order it asks is taken below
         if (_order is not { State: ScenarioOrderState.Waiting } order)
         {

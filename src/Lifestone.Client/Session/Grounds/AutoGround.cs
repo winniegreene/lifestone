@@ -85,6 +85,9 @@ public sealed record AutoRoute(IReadOnlyList<AutoHop> Hops, string? Refusal, IRe
 
     /// <summary>The walks through other dungeons the search judged she does not survive, each a line naming the walk and why; the chain goes round them.</summary>
     public IReadOnlyList<string> CrossingsRefused { get; init; } = [];
+
+    /// <summary>The surface walks the land graph joins no way for, each a line naming the walk and why; the chain goes round them.</summary>
+    public IReadOnlyList<string> LandRefused { get; init; } = [];
 }
 
 /// <summary>What a generated ground is built from.</summary>
@@ -99,6 +102,9 @@ public sealed record AutoGroundInputs(string Key, LandblockCellSet All, DraftCel
 
     /// <summary>The cells of a landblock by a cell of it, for an entry portal that stands indoors (<see cref="AutoGround.StandingEntryFront"/>), or null: the draft's front is kept.</summary>
     public Func<uint, LandblockCellSet>? CellsOf { get; init; }
+
+    /// <summary>The nav tile of a landblock by its id, for an entry portal that stands outdoors (<see cref="AutoGround.StandingOutdoorEntryFront"/>), or null: the draft's front is kept.</summary>
+    public Func<uint, Lifestone.Client.Movement.Wayfinding.NavTile?>? TileOf { get; init; }
 
     /// <summary>The pits a running jump crosses (<c>PitFinder</c>, each with a flight it needs), empty for none.</summary>
     public IReadOnlyList<PitJump> Jumps { get; init; } = [];
@@ -250,9 +256,17 @@ public static class AutoGround
         {
             refusals.Add("TODO(auto-ground-entry): the entry portal has no placed instance in the draft's town half (GroundDraft.World with the home landblock)");
         }
-        else if (root["entry"] is JsonObject entrySection && inputs.CellsOf is { } cellsOf)
+        else if (root["entry"] is JsonObject entrySection)
         {
-            StandingEntryFront(entrySection, cellsOf, notes);
+            if (inputs.CellsOf is { } cellsOf)
+            {
+                StandingEntryFront(entrySection, cellsOf, notes);
+            }
+
+            if (inputs.TileOf is { } tileOf)
+            {
+                StandingOutdoorEntryFront(entrySection, tileOf, notes, refusals);
+            }
         }
 
         if (root["portal"] is JsonValue portalMarker && portalMarker.GetValueKind() == JsonValueKind.String)
@@ -602,6 +616,29 @@ public static class AutoGround
                 refusals.Add($"TODO(auto-ground-kit): the kit has no {section}");
             }
         }
+
+        var dropped = DropAccountOnly(root["supplies"]?["stock"] as JsonArray) + DropAccountOnly(root["components"] as JsonArray);
+        if (dropped > 0)
+        {
+            notes.Add($"kit: {dropped} account formula line(s) and row(s) of the kit are not copied: with a school's focus ACE casts the foci formula (SpellFormula.cs:385, GetCurrentFormula), and she buys only Prismatic Tapers and scarabs (the owner, 2026-12-01, M6 D148)");
+        }
+    }
+
+    /// <summary>Removes every line of <paramref name="lines"/> whose weenie is the account formula's alone (<see cref="Mage.FociComponents.IsAccountOnly"/>), and returns how many went.</summary>
+    private static int DropAccountOnly(JsonArray? lines)
+    {
+        if (lines is null)
+        {
+            return 0;
+        }
+
+        var gone = lines.Where(l => Mage.FociComponents.IsAccountOnly(l!["wcid"]!.GetValue<uint>())).ToArray();
+        foreach (var line in gone)
+        {
+            lines.Remove(line);
+        }
+
+        return gone.Length;
     }
 
     /// <summary>
@@ -622,7 +659,7 @@ public static class AutoGround
 
         var copied = new List<string>
         {
-            "home", "vendors", "the plan's level bands", "the account formula's component rows", "every stock line but the Prismatic Taper's (the scarabs, the drinks, the account formula's lines)",
+            "home", "vendors", "the plan's level bands", "every stock line but the Prismatic Taper's (the scarabs and the drinks)",
             "burden_trip_percent", "the purse's notes", "town_stock", "fight (its pull_aggro_metres is a fact of the kit ground's creatures)", "loot", "learn", "wants_known",
         };
         // The profile's coin is only what a build grants (GearKit.KitPlan.For), and a climber is never granted anything; at run time her purse is her coin and the face of her trade notes (LogisticsCounters).
@@ -701,18 +738,13 @@ public static class AutoGround
                 {
                     break;
                 }
-
-                foreach (var row in (root["components"] as JsonArray ?? []).Where(c => c!["spell_level"]!.GetValue<int>() == level && Mage.FociComponents.IsAccountOnly(c["wcid"]!.GetValue<uint>())))
-                {
-                    rows.Add(row!.DeepClone());
-                }
             }
 
             if (gap is null)
             {
                 var same = JsonNode.DeepEquals(rows, root["components"]);
                 root["components"] = rows;
-                sources["components"] = $"the foci formula's rows are derived (GearKit.FociFormulaCounts over the dats' formula of {family} at each level the plan names: the level's scarab and the Prismatic Tapers){(same ? ", and are the copied ones" : string.Empty)}; the account formula's rows beside them are copied, a backup no cast burns while she holds the school's focus (FociComponents): {inputs.KitSource}";
+                sources["components"] = $"the foci formula's rows are derived (GearKit.FociFormulaCounts over the dats' formula of {family} at each level the plan names: the level's scarab and the Prismatic Tapers){(same ? ", and are the copied ones" : string.Empty)}; the account formula's rows are not copied (she buys only Prismatic Tapers and scarabs): {inputs.KitSource}";
             }
             else
             {
@@ -906,7 +938,9 @@ public static class AutoGround
     /// <param name="refusals">Receives the named reasons the overlay cannot be used.</param>
     /// <param name="knowsLifestoneRecall">Her book holds Lifestone Recall (spell 1635, <c>RecallHome.LifestoneRecallSpell</c>): a missing way home by portals is then a note.</param>
     /// <param name="notes">Receives how she goes home and what a sheet cannot tell about it. Null: not wanted.</param>
-    public static JsonObject TravelOverlay(string key, AutoRoute route, TravelRoutes known, uint? exitDestination, int level, ICollection<string> refusals, bool knowsLifestoneRecall = false, ICollection<string>? notes = null)
+    /// <param name="cellsOf">The cells of a landblock by a cell of it, for an indoor portal with no front point a body stands at (<see cref="NoFrontStands"/>): its edge's facing is null. Null: every edge has the row's facing.</param>
+    public static JsonObject TravelOverlay(string key, AutoRoute route, TravelRoutes known, uint? exitDestination, int level, ICollection<string> refusals, bool knowsLifestoneRecall = false, ICollection<string>? notes = null,
+        Func<uint, LandblockCellSet>? cellsOf = null)
     {
         ArgumentNullException.ThrowIfNull(route);
         ArgumentNullException.ThrowIfNull(known);
@@ -1001,13 +1035,23 @@ public static class AutoGround
             var edgeKey = edge?.Key ?? $"auto-{DungeonSplit.Slug(p.Name)}-{p.Guid:x8}{(plain ? string.Empty : $"-{here}-{to}")}";
             if (edge is null && !edges.Any(e => e!["key"]!.GetValue<string>() == edgeKey))
             {
-                edges.Add(new JsonObject
+                // An indoor portal with no front point a body stands at is walked to itself and taken by touch, the hop's rule for a portal with no facing (TravelLeg.FirstFront).
+                var forward = new PortalFacing(facing.W, facing.X, facing.Y, facing.Z).Forward;
+                var past = cellsOf is not null && forward is { } f && !Outdoor(p.Cell) && NoFrontStands(p.Name, p.Cell, p.Point, f, hop.From, hop.FromPoint, cellsOf(p.Cell));
+                var edgeNode = new JsonObject
                 {
                     ["key"] = edgeKey, ["name"] = p.Name, ["from"] = here, ["to"] = to, ["wcid"] = p.Wcid, ["guid"] = Hex(p.Guid), ["cell"] = Hex(p.Cell),
                     ["origin"] = Point(p.Point), ["facing"] = Facing(facing), ["dest_cell"] = Hex(p.Destination), ["dest_origin"] = Point(p.DestinationPoint), ["min_level"] = p.MinLevel, ["max_level"] = p.MaxLevel is > 0 ? p.MaxLevel : null,
                     ["bitmask"] = p.Bitmask ?? 1, // no PortalBitmask row: ACE reads Unrestricted, 0x01 (Portal_Properties.cs:10, ACE.Entity/Enum/PortalBitmask.cs:10 @95ef426d)
-                    ["source"] = $"AutoGround.TravelOverlay from MapWorld.Portals: landblock_instance guid {Hex(p.Guid)} (weenie_Class_Id {p.Wcid}, {p.Name}): cell, origin and facing; weenie_properties_position object_Id {p.Wcid} position_Type 2: destination; weenie_properties_int types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit)",
-                });
+                    ["source"] = $"AutoGround.TravelOverlay from MapWorld.Portals: landblock_instance guid {Hex(p.Guid)} (weenie_Class_Id {p.Wcid}, {p.Name}): cell, origin and facing; weenie_properties_position object_Id {p.Wcid} position_Type 2: destination; weenie_properties_int types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit)"
+                        + (past ? string.Create(CultureInfo.InvariantCulture, $"; the facing is null: a body stands at neither front point, 3 m along the row's facing (w {facing.W:0.######}, z {facing.Z:0.######}) nor 3 m toward her start in {Hex(hop.From)}, so the hop walks to the portal itself and is taken by touch (AutoGround.NoFrontStands)") : string.Empty),
+                };
+                if (past)
+                {
+                    edgeNode["facing"] = null;
+                }
+
+                edges.Add(edgeNode);
             }
 
             steps.Add(new JsonObject { ["edge"] = edgeKey, ["walk_m"] = hop.WalkMetres });
@@ -1146,6 +1190,142 @@ public static class AutoGround
     }
 
     /// <summary>
+    /// True when a body stands at neither front point of an indoor portal's hop: the facing side's (<c>TravelLeg.FrontOf</c>, 3 m along the facing) and the approach side's (3 m toward where she starts the walk, in a straight
+    /// line) are both in no room of the landblock within the hop's snap, clear of the portal's own reach (<c>TravelLeg.FrontRoomIn</c>). The hop then fails by name before a step (<c>front-in-no-room</c>, <c>front-wall</c>).
+    /// It happens where the portal stands in a dead-end room shorter than the front's 3 m and the rooms come in from another side than the straight line to her: the Olthoi Tunnel portal 0x77F8F014 at (83.92, 21.12) faces
+    /// north in 0x7F8F0123, entered from the south, with her start to the north-east; the Lower Corridor portal 0x75E4506D at (134.25, -129.88) faces west in 0x5E450101, entered from the east, with her start to the west.
+    /// Not retail: Lifestone's own.
+    /// </summary>
+    /// <param name="name">The portal's name.</param>
+    /// <param name="cell">Its cell.</param>
+    /// <param name="origin">Its point, landblock-local.</param>
+    /// <param name="forward">The unit vector it faces (<see cref="PortalFacing.Forward"/>).</param>
+    /// <param name="fromCell">The cell she starts the walk in.</param>
+    /// <param name="from">Her start, in that cell's landblock.</param>
+    /// <param name="cells">The cells of the portal's landblock.</param>
+    internal static bool NoFrontStands(string name, uint cell, Vector3 origin, Vector2 forward, uint fromCell, Vector3 from, LandblockCellSet cells)
+    {
+        var portal = new Lifestone.Client.Session.Scenarios.Journey.RungPortal("front", name, 0, 0, cell, origin, 0, null, null, [], forward);
+        var start = new Lifestone.Data.World.CellFrame(fromCell, new Lifestone.Data.Animation.AcFrame(from, Quaternion.Identity));
+        foreach (var side in new[] { portal, portal with { Facing = null } })
+        {
+            var (frontCell, at, _) = Lifestone.Client.Session.Scenarios.Journey.TravelLeg.FrontOf(side, cell, start);
+            if (Lifestone.Client.Session.Scenarios.Journey.TravelLeg.FrontRoomIn(cells, frontCell, at, origin) is not null)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The step the outdoor entry front is turned round its portal by, in degrees (<see cref="StandingOutdoorEntryFront"/>), as the hop turns its own (<c>TravelLeg.FrontTurnDegrees</c>). Not retail: Lifestone's own.</summary>
+    private const float EntryFrontTurnDegrees = 15f;
+
+    /// <summary>
+    /// The entry's front where a walk can end, for an entry portal outdoors. The draft's front is 3 m along the portal's facing (<see cref="GroundDraft.FrontOf"/>), and the planner refuses a point goal on a node the tile blocks
+    /// (<c>goal-blocked</c>): the Blighted Desolation Moarsman Tunnels portal 0x741DD002 stands in the water 3 m east of a building and faces it, so its front (67, 60) lies under the building's footprint. The front stays when its
+    /// node of the landblock's tile is open. Else it is the same distance on the portal's other side, then turned round the portal <see cref="EntryFrontTurnDegrees"/> at a time either way from the facing side, the first whose node
+    /// is open; with none the draft's stays, named (<c>TODO(auto-ground-entry-front)</c>).
+    /// When no open node lies within the hop's use range of the portal (<c>DenTravelStation.PortalRangeMetres</c>, the seek's object goal), no walk the planner makes reaches it, and the ground is refused by name
+    /// (<c>TODO(auto-ground-entry-off-the-land)</c>): the Tainted Grotto portal 0x7BE69004 stands on a platform 2 m over the land, 5.2 m from the nearest open node. The same name refuses a portal whose open nodes in range all lie
+    /// a storey or more under or over it (<c>PortalUseReach</c>): the Crystal Mine Extreme portal 0x775D7007 stands 79.9 m over the land, with open land under it. Not retail: Lifestone's own.
+    /// </summary>
+    internal static void StandingOutdoorEntryFront(JsonObject entry, Func<uint, Lifestone.Client.Movement.Wayfinding.NavTile?> tileOf, List<string> notes, List<string> refusals)
+    {
+        var cell = Convert.ToUInt32(entry["front_cell"]!.GetValue<string>(), 16);
+        var portalCell = Convert.ToUInt32(entry["cell"]!.GetValue<string>(), 16);
+        if (!Outdoor(cell) || !Outdoor(portalCell) || tileOf(cell & 0xFFFF0000u) is not { } tile)
+        {
+            return;
+        }
+
+        static Vector3 P(JsonNode n) => new((float)n["x"]!.GetValue<double>(), (float)n["y"]!.GetValue<double>(), (float)n["z"]!.GetValue<double>());
+        var front = P(entry["front_point"]!);
+        var origin = P(entry["origin"]!);
+        bool Open(float x, float y)
+        {
+            var (nx, ny) = Lifestone.Client.Movement.Wayfinding.NavTile.NodeAt(new Vector2(x, y));
+            return x >= 0f && y >= 0f && Lifestone.Client.Movement.Wayfinding.NavTile.InBounds(nx, ny) && tile.IsWalkable(nx, ny);
+        }
+
+        // The seek's rule (PathPlanner's object goal): an open node whose centre lies within the range of the portal.
+        var range = (float)Lifestone.Client.Session.Scenarios.Journey.DenTravelStation.PortalRangeMetres;
+        var (ox, oy) = Lifestone.Client.Movement.Wayfinding.NavTile.NodeAt(new Vector2(origin.X, origin.Y));
+        var (nearest, nearestOnLevel, landZ) = (float.MaxValue, float.MaxValue, float.NaN);
+        for (var y = oy - 12; y <= oy + 12; y++)
+        {
+            for (var x = ox - 12; x <= ox + 12; x++)
+            {
+                if (!Lifestone.Client.Movement.Wayfinding.NavTile.InBounds(x, y) || !tile.IsWalkable(x, y))
+                {
+                    continue;
+                }
+
+                var apart = Vector2.Distance(Lifestone.Client.Movement.Wayfinding.NavTile.NodeCentre(x, y), new Vector2(origin.X, origin.Y));
+                var z = tile.NodePoint(x, y).Z;
+                if (apart < nearest)
+                {
+                    (nearest, landZ) = (apart, z);
+                }
+
+                if (!Lifestone.Client.Movement.Wayfinding.PortalUseReach.OffHerLevel(z, origin.Z))
+                {
+                    nearestOnLevel = MathF.Min(nearestOnLevel, apart);
+                }
+            }
+        }
+
+        var size = Lifestone.Client.Movement.Wayfinding.NavTile.Size;
+        var byTheEdge = origin.X < range || origin.Y < range || origin.X > size - range || origin.Y > size - range; // the next landblock's nodes are in range, and this tile does not hold them
+        if (nearest > range && !byTheEdge)
+        {
+            refusals.Add(string.Create(CultureInfo.InvariantCulture, $"TODO(auto-ground-entry-off-the-land): the entry portal at ({origin.X:0.###}, {origin.Y:0.###}, {origin.Z:0.###}) in {Hex(portalCell)} stands {(nearest == float.MaxValue ? "over 12" : nearest.ToString("0.0", CultureInfo.InvariantCulture))} m from the nearest node of the landblock's tile a walk plans on (a building's or a static's footprint), outside the hop's use range of {range:0.#} m: no walk the planner makes reaches it"));
+            return;
+        }
+
+        // The nodes in range are open, and all of them a storey or more under or over the portal: a portal in the air, or on a top the tile does not block. The land is one surface, so the next landblock's nodes are no nearer in height.
+        if (nearest <= range && nearestOnLevel > range)
+        {
+            var over = Lifestone.Client.Movement.Wayfinding.PortalUseReach.Over(landZ, origin.Z);
+            refusals.Add(string.Create(CultureInfo.InvariantCulture, $"TODO(auto-ground-entry-off-the-land): the entry portal at ({origin.X:0.###}, {origin.Y:0.###}, {origin.Z:0.###}) in {Hex(portalCell)} stands {MathF.Abs(over):0.0} m {(over > 0f ? "over" : "under")} the land a walk plans on (the nearest open node of the landblock's tile, {nearest:0.0} m from it, is at z {landZ:0.0}), and no open node within the hop's use range of {range:0.#} m is within {Lifestone.Client.Movement.Wayfinding.PortalKeepOff.StoreyMetres:0.#} m of its height: the server counts the height in its use reach (ACE Position.CylinderDistance), so no walk on the land reaches it"));
+            return;
+        }
+
+        if (Open(front.X, front.Y))
+        {
+            return;
+        }
+
+        var first = MathF.Atan2(front.Y - origin.Y, front.X - origin.X);
+        var metres = Vector2.Distance(new Vector2(front.X, front.Y), new Vector2(origin.X, origin.Y));
+        var turns = new List<float> { 180f };
+        for (var k = 1; k * EntryFrontTurnDegrees < 180f; k++)
+        {
+            turns.Add(k * EntryFrontTurnDegrees);
+            turns.Add(-k * EntryFrontTurnDegrees);
+        }
+
+        foreach (var turn in turns)
+        {
+            var a = first + (turn * MathF.PI / 180f);
+            var p = new Vector3(origin.X + (metres * MathF.Cos(a)), origin.Y + (metres * MathF.Sin(a)), front.Z);
+            if (!Open(p.X, p.Y))
+            {
+                continue;
+            }
+
+            var held = GroundDraft.OutdoorCell(cell & 0xFFFF0000u, p);
+            entry["front_cell"] = Hex(held);
+            entry["front_point"] = new JsonObject { ["x"] = Math.Round(p.X, 3), ["y"] = Math.Round(p.Y, 3), ["z"] = Math.Round(p.Z, 3) };
+            entry["source"] = entry["source"]!.GetValue<string>() + string.Create(CultureInfo.InvariantCulture, $"; the front is turned {turn:0} degrees round the portal, ({p.X:0.###}, {p.Y:0.###}, {p.Z:0.###}) in {Hex(held)}: the tile blocks the node of the facing side's ({front.X:0.###}, {front.Y:0.###}), and a walk ends on no blocked node (AutoGround.StandingOutdoorEntryFront)");
+            return;
+        }
+
+        notes.Add(string.Create(CultureInfo.InvariantCulture, $"TODO(auto-ground-entry-front): the tile blocks every point {metres:0.#} m round the entry portal at ({origin.X:0.###}, {origin.Y:0.###}) in {Hex(portalCell)}; the draft's front is kept"));
+    }
+
+    /// <summary>
     /// The way in: a chain of placed portals from a start to a portal whose destination is the dungeon's arrival. A walk between two hops is taken on the surface (a building's indoor cell on a surface landblock counts), and within one
     /// landblock when an end is in a dungeon. A portal her level or her quests do not pass is not taken. Three ways are looked for, in this order, and the first found is the way in:
     /// <list type="number">
@@ -1172,8 +1352,10 @@ public static class AutoGround
     /// <param name="crossing">Judges a walk through another dungeon (the hop, its <see cref="AutoHop.Crossing"/> with the landblock and metres): the map's walk by the ranking's rules, or why it is not judged. Null: every crossing is unjudged.</param>
     /// <param name="reachesOutside">True for an indoor cell whose rooms, joined by their portals, reach a way out a standing human fits through: a building's, or a cave mouth's. An indoor cell for which it is false is a dungeon's own room, though it stand in a
     /// surface landblock (0x23840100, 'Ancient Lighthouse Portal': four cells, and no human fits through their one portal outside), so a walk to it is no surface walk. Null: every indoor cell of a surface landblock is a building's.</param>
+    /// <param name="landRefuses">Why the land joins no way on foot for a chain's surface walk (the land graph's components of its two ends, docs/wayfinding.md, "The land graph"), or null when it joins one or cannot say. A walk it refuses is
+    /// taken out and the chain searched again (<c>TODO(auto-ground-way-in-land)</c>), as a crossing she does not survive is. Null: no walk is judged by the land.</param>
     public static AutoRoute WayIn(IReadOnlyList<MapPortal> portals, uint startCell, Vector3 startPoint, uint arrival, int level, IReadOnlySet<string> quests, IReadOnlySet<uint>? proven = null, TravelRoutes? known = null, Func<uint, bool>? surface = null,
-        IReadOnlySet<(uint From, uint To)>? refusedWalks = null, Func<AutoHop, AutoCrossing>? crossing = null, Func<uint, bool>? reachesOutside = null)
+        IReadOnlySet<(uint From, uint To)>? refusedWalks = null, Func<AutoHop, AutoCrossing>? crossing = null, Func<uint, bool>? reachesOutside = null, Func<AutoHop, string?>? landRefuses = null)
     {
         ArgumentNullException.ThrowIfNull(portals);
         ArgumentNullException.ThrowIfNull(quests);
@@ -1232,6 +1414,7 @@ public static class AutoGround
         var judged = new Dictionary<(uint From, uint To), AutoCrossing>();
         var unsafeWalks = new HashSet<(uint From, uint To)>();
         var refusedLines = new List<string>();
+        var landLines = new List<string>();
 
         // Dijkstra over where a hop puts her. The cost is (portals taken, portals new to the travel file, metres walked), compared in that order for the short chain and metres first for the long one.
         var open = portals.Where(Passes).ToArray();
@@ -1307,12 +1490,20 @@ public static class AutoGround
                 var refused = false;
                 for (var i = 0; i < hops.Count && !refused; i++)
                 {
+                    var walk = (hops[i].FromPortal, hops[i].Portal.Guid);
+                    if (!hops[i].InDungeon && landRefuses?.Invoke(hops[i]) is { } unjoined)
+                    {
+                        unsafeWalks.Add(walk);
+                        landLines.Add($"TODO(auto-ground-way-in-land): the walk of {N(hops[i].WalkMetres)} m (straight) on the surface from {Hex(hops[i].From)} to '{hops[i].Portal.Name}' {Hex(hops[i].Portal.Guid)}: {unjoined}");
+                        refused = true;
+                        continue;
+                    }
+
                     if (hops[i].Crossing is null)
                     {
                         continue;
                     }
 
-                    var walk = (hops[i].FromPortal, hops[i].Portal.Guid);
                     if (!judged.TryGetValue(walk, out var verdict))
                     {
                         judged[walk] = verdict = crossing?.Invoke(hops[i]) ?? hops[i].Crossing! with { Why = "no map and no fight numbers were given to judge it" };
@@ -1332,7 +1523,7 @@ public static class AutoGround
 
                 if (!refused)
                 {
-                    return found with { Hops = hops, CrossingsRefused = [.. refusedLines] };
+                    return found with { Hops = hops, CrossingsRefused = [.. refusedLines], LandRefused = [.. landLines] };
                 }
             }
 
@@ -1376,7 +1567,7 @@ public static class AutoGround
             return far;
         }
 
-        refusal += $", and none with walks of at most {N(WayInRunCapMetres)} m{(refusedWalks is { Count: > 0 } ? $" outside the {refusedWalks.Count} walk(s) the walk proof refused" : string.Empty)}{(refusedLines.Count > 0 ? $" and the {refusedLines.Count} walk(s) through other dungeons she is not judged to survive ({string.Join("; ", refusedLines)})" : string.Empty)}";
+        refusal += $", and none with walks of at most {N(WayInRunCapMetres)} m{(refusedWalks is { Count: > 0 } ? $" outside the {refusedWalks.Count} walk(s) the walk proof refused" : string.Empty)}{(refusedLines.Count > 0 ? $" and the {refusedLines.Count} walk(s) through other dungeons she is not judged to survive ({string.Join("; ", refusedLines)})" : string.Empty)}{(landLines.Count > 0 ? $" and the {landLines.Count} surface walk(s) the land graph joins no way for ({string.Join("; ", landLines)})" : string.Empty)}";
         return new AutoRoute([], known is null
             ? refusal
             : $"{refusal}; and no route of {TravelRoutes.FileName} that her level passes runs to an entry portal she passes ({tried}). TODO(auto-ground-way-in-tie): a route of the file with no leg, the recall to a tie she holds, names no portal, so it is matched to no dungeon, and no walk proves that the tie can be made", shut);
@@ -1458,6 +1649,7 @@ public static class AutoGround
         }
 
         notes.AddRange(route.CrossingsRefused.Select(r => $"{r}; the way in goes round it"));
+        notes.AddRange(route.LandRefused.Select(r => $"{r}; the way in goes round it"));
         if (route.Crossings.Count > 0)
         {
             notes.Add($"the way in is reached through {route.Crossings.Select(c => c.Landblock).Distinct().Count()} other dungeon(s) ({string.Join(", ", route.Crossings.Select(c => $"0x{c.Landblock:X4}").Distinct())}): the profile's reached_through says so: a ground for questing, not one to pick for levelling by default. Nothing reads the field yet");

@@ -331,14 +331,13 @@ public sealed class GearKit
     /// <param name="heroRing">True only for the hero mage's gear station: the cast spells also hold
     /// <see cref="KitFightSpells"/> (Cassius' Ring of Fire).</param>
     /// <param name="ground">The ground whose supplies the kit is (the fight's <c>--fight-ground</c>); null: the default ground (<see cref="FightOptions.DefaultGround"/>).</param>
-    /// <param name="holdsFocus">Whether the character holds the school's focus; given, a school without one burns the
-    /// account's full formula (<see cref="AccountFormula"/>, hashed from <paramref name="accountName"/>), so a climber
-    /// with no focus (Winnie on the account <c>test</c>) is kitted with those components. The Client callers that can
+    /// <param name="holdsFocus">Whether the character holds the school's focus; given, a school without one is read on the
+    /// account's full formula (<see cref="AccountFormula"/>, hashed from <paramref name="accountName"/>), of which only the
+    /// scarabs are kitted: the rest is never bought (<see cref="CastBurns"/>). The Client callers that can
     /// see the character pass it (the heal station's gear, <c>HealStations.cs</c>; the journey's gear station,
     /// <c>JourneyStations.cs</c>, whose kit lists the four foci itself); the legs (<c>BuffLegRunner</c>,
     /// <c>FightLegRunner</c>, <c>DeathLegRunner</c>), <c>GearScenario</c>, <see cref="KitPlan"/> and the play-checks
-    /// stay on the foci formula by design (the den's mage holds every focus; the ladder's dungeon profiles carry both
-    /// formulas' lines). Null: the foci formula for every school.</param>
+    /// stay on the foci formula by design (the den's mage holds every focus). Null: the foci formula for every school.</param>
     /// <param name="stockOnly">True for a Throwaway loopback's grant on a ground with no vendor kit (the Burrow, the
     /// Cave of Alabree; <c>TODO(m6-loopback-burrow-kit)</c> closed): the kit is the default ground's vendor wand (ACE's
     /// magic mode needs a wielded caster), the four foci and the stock lines, with no robe; false (every play caller):
@@ -613,8 +612,10 @@ public sealed class GearKit
     /// <param name="ground">The ground.</param>
     /// <param name="spells">The SpellTable's spells.</param>
     /// <param name="heroRing">True: the Ring of Fire is cast.</param>
-    /// <param name="accountName">The account whose full formula a school without its focus burns (with
-    /// <paramref name="holdsFocus"/>); null: the foci formula for every school.</param>
+    /// <param name="accountName">The account whose full formula a school without its focus is read on (with
+    /// <paramref name="holdsFocus"/>): its scarabs are burned, and its coloured tapers, herbs, powders, potions and
+    /// talismans are left out, since she never buys them (docs/autopilot-rules.md, "Components: Prismatic Tapers and
+    /// scarabs only"); null: the foci formula for every school.</param>
     /// <param name="holdsFocus">Whether the character holds the school's focus; null: the foci formula for every
     /// school.</param>
     /// <param name="keepers">False (a stock-only plan of a low rung): the den's kit keepers (Adja's Intervention) are
@@ -692,6 +693,11 @@ public sealed class GearKit
                 if (ground.Supplies.StockOf(weenie.Wcid) is null && ground.TownStockOf(weenie.Wcid) is not null)
                 {
                     continue; // M6 item 14 (m6-goldscarab): bought in another town on the way out, never a stock line of the kit
+                }
+
+                if (useAccount && FociComponents.IsAccountOnly(weenie.Wcid))
+                {
+                    continue; // never bought (docs/autopilot-rules.md, "Components: Prismatic Tapers and scarabs only"; M6 D148): the school goes uncast until its focus is bought, so the kit holds none
                 }
 
                 var stock = ground.Supplies.StockOf(weenie.Wcid)

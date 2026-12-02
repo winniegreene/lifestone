@@ -213,22 +213,45 @@ function Format-ClimbVerdict {
 }
 
 function Get-ClimbCommands {
-    <# The three command lines as argument arrays: Create and Journey are dotnet's; LevelUp is pwsh's (tools\play.ps1). $PlayTimeoutSeconds is play.ps1's hard stop. #>
-    param([int] $Minutes, [int] $TargetLevel, [int] $PlayTimeoutSeconds, [switch] $NoLoot, [switch] $NoQuests, [string] $Quests = '', [switch] $NoBuffBot, [switch] $DenRun, [switch] $DenRunRehearse, [string] $Climber = 'Winnie', [string] $SteerRun = '', [switch] $NoOrders, [switch] $Record)
+    <#
+      The three command lines as argument arrays: Create and Journey are dotnet's; LevelUp is pwsh's (tools\play.ps1). $PlayTimeoutSeconds is play.ps1's hard stop. Notes holds a line for each launcher switch that
+      overrides the settings file. -File is the climber's settings file as Read-AutopilotSettingsFile read it (tools\lib\AutopilotSettings.psm1), or $null: a key the file holds decides, so its option is not passed,
+      unless the switch was given (-Given names the switches given: TargetLevel, Minutes, NoLoot, NoBuffBot), which is passed and noted. -System picks the file's [Display] values (pc or mac). -Settings passes --settings.
+    #>
+    param([int] $Minutes, [int] $TargetLevel, [int] $PlayTimeoutSeconds, [switch] $NoLoot, [switch] $NoQuests, [string] $Quests = '', [switch] $NoBuffBot, [switch] $DenRun, [switch] $DenRunRehearse, [string] $Climber = 'Winnie', [string] $SteerRun = '', [switch] $NoOrders, [switch] $Record,
+        $File = $null, [string] $System = 'pc', [string[]] $Given = @(), [string] $Resolution = '', [switch] $FullScreen, [int] $UiScale = 0, [string] $Settings = '')
     $model = $Climber -eq 'Qwinnie'
     $account = if ($model) { 'qwinnie' } else { 'test' }
     $journey = if ($model) { 'qwinnie' } else { 'climber' }
     $headless = @('run', '--disable-build-servers', '--no-build', '--project', 'src/Lifestone.Headless', '--')
-    $minutesArg = if ($Minutes -gt 0) { " --autopilot-minutes=$Minutes" } else { '' }   # 0: no time rule (the option's own default)
-    $gameArgs = "--autopilot-job=level-up --autopilot-start$minutesArg --autopilot-level=$TargetLevel --max-fps=60 --mute"
+    $notes = @()
+    $fileName = if ($File -and $File.Path) { Split-Path -Leaf $File.Path } else { '' }
+    # A switch the file decides is passed only when the launcher's own switch was given; then it overrides the file, and the game logs that too.
+    $decides = {
+        param([string] $Key, [string] $Switch, [string] $Option)
+        if (-not (Test-AutopilotSettingDecides -File $File -Key $Key)) { return $true }
+        if ($Given -contains $Switch) { $script:climbNotes += "-$Switch overrides $fileName's $Key = $($File.Settings[$Key]) for the run"; return $true }
+        return $false
+    }
+    $script:climbNotes = @()
+    $gameArgs = '--autopilot-job=level-up --autopilot-start'
+    if ($Settings) { $gameArgs += " --settings=$Settings" }
+    if (& $decides 'stop_after_minutes' 'Minutes' '--autopilot-minutes') { if ($Minutes -gt 0) { $gameArgs += " --autopilot-minutes=$Minutes" } }   # 0: no time rule (the option's own default)
+    if (& $decides 'stop_at_level' 'TargetLevel' '--autopilot-level') { $gameArgs += " --autopilot-level=$TargetLevel" }
+    $gameArgs += ' --max-fps=60 --mute'
     # M6 item 2: the climber loots (the equip pass and the gear floor run on loot trips: the resupply's Gear follows --fight-loot); -NoLoot (tools\climb.ps1) leaves it at the option's default, off.
-    if (-not $NoLoot) { $gameArgs += ' --fight-loot=on' }
+    if ((& $decides 'loot' 'NoLoot' '--fight-loot') -and -not $NoLoot) { $gameArgs += ' --fight-loot=on' }
     if ($model) { $gameArgs += " --autopilot-climber=$Climber" }
     # The watched run: the desk opens for looking (its controls refused), it takes the command orders (tools\order.ps1: trip, rebuff, quest <key>, ladder, ...; -NoOrders turns them off), and the screenshots are retail's native size.
     if ($SteerRun) { $gameArgs += " --autopilot-steer-dir=cache/avatar/$SteerRun --autopilot-steer-observe --autopilot-stop-file=cache/avatar/$SteerRun/stop" }
     if ($SteerRun -and -not $NoOrders) { $gameArgs += ' --autopilot-steer-orders' }
-    # A watched or recorded run plays at 1920x1080: the video's chat and timer are laid out for 1080. Any other run keeps the checks' 800x600.
-    $size = if ($SteerRun -or $Record) { @('-Resolution', '1920x1080') } else { @() }
+    # A watched or recorded run plays at 1920x1080: the video's chat and timer are laid out for 1080. Any other run keeps the checks' 800x600. A climber's settings file's [Display] decides over both, and a recording
+    # stays at 1920x1080 whatever the file says (its layout is for 1080). -Resolution, -FullScreen and -UiScale win over the file.
+    $defaultSize = if ($SteerRun -or $Record) { @('-Resolution', '1920x1080') } else { @() }
+    $display = Get-AutopilotDisplayPlan -File $File -System $System -Resolution $(if ($Record -and -not $Resolution -and -not $FullScreen) { '1920x1080' } else { $Resolution }) -FullScreen:$FullScreen -UiScale $UiScale -DefaultWindow $defaultSize
+    $size = @($display.Window | Where-Object { $_ })
+    $script:climbNotes += @($display.Notes)
+    if ($null -ne $display.UiScale) { $gameArgs += " --ui-scale=$($display.UiScale)" }
     # M6 item 14 S3: the sprint (-NoQuests: no quest errand from home, no trophy want; the Academy and the Pathwarden chest of step 2 stay) and the buff bot's option. The bot is on by default in both the creation
     # (its skill order: Life Magic, Item Enchantment, Mana Conversion, Creature Enchantment) and the level up job; -NoBuffBot passes --autopilot-buff-bot=off to both, so the character is created and trained in the order of before.
     if ($NoQuests) { $gameArgs += ' --autopilot-ladder-quests=off' }
@@ -238,15 +261,18 @@ function Get-ClimbCommands {
         if ($Quests -notmatch '^[a-z0-9]+(-[a-z0-9]+)*(,[a-z0-9]+(-[a-z0-9]+)*)*$') { throw "-Quests: '$Quests' is not a list of quest keys (lower-case words joined by '-', the keys by ',', as tusks,tusker-guard-kill-task)" }
         $gameArgs += " --autopilot-ladder-quests=$Quests"
     }
-    if ($NoBuffBot) { $gameArgs += ' --autopilot-buff-bot=off' }
+    # The buff bot: the file's buff_bot decides the job's; the creation (its skill order) follows the same word.
+    $botOff = $NoBuffBot -or ((Test-AutopilotSettingDecides -File $File -Key 'buff_bot') -and $File.Settings['buff_bot'] -eq 'off')
+    if ((& $decides 'buff_bot' 'NoBuffBot' '--autopilot-buff-bot') -and $NoBuffBot) { $gameArgs += ' --autopilot-buff-bot=off' }
     # M6 item 14 (the owner, 2026-11-12): the den run's order, off by default: the level up job does the trip home, the buff bot, her own pass and one run to the Black Spawn Den's entrance, ties there and stops
     # (den-run:tied, or the failure's name). The level stop rule is not read while the order stands.
     if ($DenRun) { $gameArgs += ' --autopilot-den-run' }
     # The den run's rehearsal: the order with its road cut short of the Desert March Portal at Danby's Outpost, then home (den-run:rehearsed).
     if ($DenRunRehearse) { $gameArgs += ' --autopilot-den-run-rehearse' }
     $createArgs = @('--scenario=climber-create', "--account=$account", '--fresh-character')
-    if ($NoBuffBot) { $createArgs += '--autopilot-buff-bot=off' }
+    if ($botOff) { $createArgs += '--autopilot-buff-bot=off' }
     return @{
+        Notes   = @($script:climbNotes)
         Create  = $headless + $createArgs
         Journey = $headless + @('--scenario=journey', "--journey=$journey", "--account=$account")
         LevelUp = @('-NoProfile', '-File', 'tools/play.ps1', '-Account', $account, '-Character', $Climber, '-Offscreen', '-IsolateUserData', '-KeepServer', '-NoBuild', '-TimeoutSeconds', "$PlayTimeoutSeconds") + $size + @("-GameArgs:$gameArgs")
@@ -305,4 +331,38 @@ function Add-ClimbHoldGrounds {
     return $Commands
 }
 
-Export-ModuleMember -Function Get-ClimbLine, ConvertFrom-ClimbFields, Get-ClimbCount, Get-ClimbCreateVerdict, Get-ClimbJourneyVerdict, Test-ClimbMayLevelUp, Get-ClimbGameGate, ConvertTo-ClimbOneWindowCommand, Get-ClimbLevelUpVerdict, Format-ClimbVerdict, Get-ClimbCommands, Add-ClimbTrial, Add-ClimbHoldGrounds, Add-ClimbStartQuest
+function Get-ClimbUserDataFolder {
+    <#
+      The game's user data in the climb's isolated run (tools\godot.ps1 -IsolateUserData with no slot): where UserPreferences.ini and the character's Autopilot-<character>.ini live. Windows keeps it under the run's
+      APPDATA (cache\godot\roaming), macOS under its HOME (Library/Application Support), Linux under its HOME (.local/share), as Get-DoraPreferencesPath reads Dora's slot.
+    #>
+    param([string] $RepoRoot, [string] $Platform = '')
+    $root = Join-Path (Join-Path $RepoRoot 'cache') 'godot'
+    $os = if ($Platform) { $Platform } elseif ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
+    $base = switch ($os) {
+        'windows' { Join-Path (Join-Path $root 'roaming') 'Godot' }
+        'macos' { [IO.Path]::Combine($root, 'home', 'Library', 'Application Support', 'Godot') }
+        default { [IO.Path]::Combine($root, 'home', '.local', 'share', 'godot') }
+    }
+    return [IO.Path]::Combine($base, 'app_userdata', 'Lifestone')
+}
+
+function Set-ClimbSettingsFile {
+    <#
+      Qwinnie's settings file (docs/session.md section 220, "A fresh climber's file"): when her user data holds no Autopilot-Qwinnie.ini, the sprint's template (tools\templates\Autopilot-Qwinnie.ini, the ladder to 80)
+      is copied there; a file she has is kept as it is. Any other climber is left to the game, which writes its first file itself. Returns one line for the climb's log: written, kept or not-hers.
+    #>
+    param([string] $UserData, [string] $Climber, [string] $Template, [switch] $PlanOnly)
+    if ($Climber -ne 'Qwinnie') { return "settings file: not-hers: $Climber's first file is the game's (the committed ladder)" }
+    $file = Join-Path $UserData "Autopilot-$Climber.ini"
+    if (Test-Path -LiteralPath $file) { return "settings file: kept: $file is hers already" }
+    if (-not (Test-Path -LiteralPath $Template)) { throw "the sprint's settings template is missing: $Template" }
+    if ($PlanOnly) { return "settings file: would write $file from $Template (the ladder to 126, M6 D149)" }
+    New-Item -ItemType Directory -Force -Path $UserData | Out-Null
+    Copy-Item -LiteralPath $Template -Destination $file
+    return "settings file: written: $file from $Template (the ladder to 126, M6 D149)"
+}
+
+Import-Module (Join-Path $PSScriptRoot 'AutopilotSettings.psm1') -DisableNameChecking
+
+Export-ModuleMember -Function Get-ClimbUserDataFolder, Set-ClimbSettingsFile, Get-ClimbLine, ConvertFrom-ClimbFields, Get-ClimbCount, Get-ClimbCreateVerdict, Get-ClimbJourneyVerdict, Test-ClimbMayLevelUp, Get-ClimbGameGate, ConvertTo-ClimbOneWindowCommand, Get-ClimbLevelUpVerdict, Format-ClimbVerdict, Get-ClimbCommands, Add-ClimbTrial, Add-ClimbHoldGrounds, Add-ClimbStartQuest

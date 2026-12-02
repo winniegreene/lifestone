@@ -71,7 +71,7 @@ public sealed class ApproachHolds
 
     /// <summary>
     /// A ground held for the process by <c>--autopilot-hold-grounds</c>: noted as a crossing given up with no end (<see cref="NoteAbandoned"/>), and marked as an order of whoever started the game, not a judgement, so it binds at
-    /// every way out under <c>--autopilot-rung-holds=report</c> too (<see cref="LaunchHeldOf"/>).
+    /// every way out under <c>gates = ignore</c> too (<see cref="LaunchHeldOf"/>).
     /// </summary>
     /// <param name="groundKey">The ground held.</param>
     /// <param name="why">The hold in words.</param>
@@ -88,7 +88,7 @@ public sealed class ApproachHolds
     private readonly ConcurrentDictionary<string, string> _overReport = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// m6-race-lost-route (the owner's ruling of 2026-11-22): a crossing given up under <c>--autopilot-rung-holds=report</c> by a race lost on every admitted route (<see cref="Scenarios.Journey.JourneyFacts.AbandonApproachOverReport"/>),
+    /// m6-race-lost-route (the owner's ruling of 2026-11-22): a crossing given up under <c>gates = ignore</c> by a race lost on every admitted route (<see cref="Scenarios.Journey.JourneyFacts.AbandonApproachOverReport"/>),
     /// the named exception to report-only, kept as long as <see cref="NoteAbandoned"/> keeps the crossing (the host's restarts begin with new journey facts).
     /// </summary>
     /// <param name="groundKey">The ground whose crossing was given up.</param>

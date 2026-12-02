@@ -128,6 +128,7 @@ public sealed class HeadlessClimbScenario : IScenario, IDisposable
         }
 
         _tick = tick;
+        log.Info("autopilot", AutopilotGroundRules.NoStoreLine); // the headless host has no store for the character's settings file
         Logic = new AutopilotHostLogic(_kits.Create, log, options); // the level up job's ground is the rung's, known once the character is in the world (the first step gives it)
         Rungs = new AutopilotRungKits(Logic, options, _kits, log);
         Logic.MoveOn = Rungs.MoveOnNext;

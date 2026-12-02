@@ -21,13 +21,7 @@ public sealed record RatingPlayOptions(RatingPlayMode Mode)
 {
     public const string Name = "--rating-in-play";
 
-    /// <summary><c>--rating-pick-never=&lt;keys&gt;</c>: grounds her own switch never picks, whatever they are rated.</summary>
-    public const string NeverName = "--rating-pick-never";
-
     public const string ErrorPrefix = "bad rating option: ";
-
-    /// <summary>The grounds' keys of <see cref="NeverName"/>.</summary>
-    public IReadOnlySet<string> Never { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
     public IReadOnlyList<string> Errors { get; init; } = [];
 
@@ -36,15 +30,8 @@ public sealed record RatingPlayOptions(RatingPlayMode Mode)
         ArgumentNullException.ThrowIfNull(args);
         var mode = RatingPlayMode.Off;
         var errors = new List<string>();
-        var never = new HashSet<string>(StringComparer.Ordinal);
         foreach (var argument in args)
         {
-            if (argument.Name == NeverName)
-            {
-                never.UnionWith((argument.Value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-                continue;
-            }
-
             if (argument.Name != Name)
             {
                 continue;
@@ -67,6 +54,6 @@ public sealed record RatingPlayOptions(RatingPlayMode Mode)
             }
         }
 
-        return new RatingPlayOptions(mode) { Errors = errors, Never = never };
+        return new RatingPlayOptions(mode) { Errors = errors };
     }
 }

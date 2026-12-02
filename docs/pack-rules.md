@@ -293,8 +293,10 @@ Silver Peas are sold.
 rules step down a line's levels when a higher one cannot be cast (`LevelFloor`, the buff bootstrap's levels II and
 III). Her book holds Flame Bolt I and Heal Self II, so the Lead Scarab stays: one slot.
 
-**The account-formula backup.** This is the profiles' keep-2 lines and the long-run branch's every-colour backup.
-While every focus is held, it is not kept:
+**The account-formula backup.** The profiles held it as keep-2 lines (and the long-run branch as an every-colour
+backup) until the owner's ruling of 2026-12-01 (M6 D148) removed every such line from the hand profiles; the generator
+copies none and her settings file drops what she holds ([session.md](session.md) section 220, "Items in play"). For
+a profile that still names one, while every focus is held it is not kept:
 
 - `LogisticsCounters.IsSuspended` takes the lines' stop, trip and buy away, and the buy list, the startup audit and
   the status line skip them.

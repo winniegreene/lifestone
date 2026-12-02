@@ -513,6 +513,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     {
         _handOverGiven = handOver;
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _ladder = options.GroundRules?.Ladder; // the settings file's bands over the committed ladder; null: the committed ladder, read when first wanted
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _fightLine.Times = Vitals.CreatureAttackTimes.For(context.Dats); // M6 14 attack timing: the lines read each creature's own attack timing from the dats
@@ -806,6 +807,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         BindTrips(session); // M6 16 E5d: the session's one set of logistics counters, once a session (AutopilotScenario.Trips.cs)
         BindChests(session); // a new read model (a reconnect) carries the chests' last views (AutopilotScenario.Villa.cs)
         _clock = session.Clock.Now;
+        RestockGrantFrame(session); // restock = grant in her settings file: a top-up in place runs whatever the state (AutopilotScenario.Settings.cs)
+        if (_options.GroundRules?.TellGatesOnce() == true)
+        {
+            _story.Add(_clock, AutopilotPlain.GatesIgnored); // the host logged the reads it skips at the start (AutopilotGroundRules.GatesIgnoredLine)
+        }
+
         AsideSeated();
         AsideWatch(); // a set-aside whose buff cycle has passed is weighed again
         StationAsideWatch();
@@ -1018,6 +1025,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ScenarioStatus KnownState(IGameSessionView session)
     {
         ReadPolicy(session, "known state"); // the pins and keeps, before every guard: the start audit's trip is judged with them (AutopilotScenario.Policy.cs)
+        ReadSettings(); // her settings file again when the steer desk changed it (AutopilotScenario.Settings.cs); never in a fight
         if (_deathSeen)
         {
             return UnscriptedDeath();
@@ -2101,6 +2109,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                         _log.Warn(LogCategory, StartupAudit.Line("floor", floorNote, "none"));
                     }
 
+                    if (kit.TripDue && !audit.TripTried && audit.Attacker is null && kit.FloorShort is null && RestockInPlace(session, kit.Verdict))
+                    {
+                        audit.TripTried = true; // restock = stop or grant in her settings file: the audit's trip is not made
+                        if (_stopAsked is { } restockStop && restockStop.StartsWith(AutopilotRestockRule.StopPrefix, StringComparison.Ordinal))
+                        {
+                            return Stop(restockStop, ok: true, "audit: restock = stop in her settings file: " + kit.Verdict.Reason);
+                        }
+
+                        audit.Kit = "grant";
+                    }
+
                     if (kit.TripDue && !audit.TripTried && audit.Attacker is null)
                     {
                         audit.TripTried = true;
@@ -2682,6 +2701,10 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 _tripCadence = true; // forced: the station's own counters call no trip for a focus the purse may not pay before the sale
                 reason = FightStopReason.LogisticsTrip;
             }
+            else if (verdict.Kind != LogisticsKind.Unread && RestockInPlace(session, verdict))
+            {
+                // restock = stop or grant in her settings file: no trip; a stop is asked by name and made at the next frame's stop rule, a grant runs in place
+            }
             else if ((verdict.IsStop || verdict.IsUnderStop) && _rung is not null && !verdict.Carried && _counters.FirstCarriedShort() < 0 && !_tripLoop.Holding(_tally.Kills + kills))
             {
                 // M6 7 lead (the rehearsal's stop at level 7, 2 Iron Scarabs): a line a home vendor sells under its stop line is what a trip restocks, as the station has read it since M5 7's audit; the run stops only when the trip cannot help.
@@ -3199,7 +3222,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (reason == FightStopReason.StopRule)
         {
-            return Stop(_stopAsked ?? StopDue() ?? "stop-rule", ok: true, "the fight stopped for the stop rule");
+            var ruled = _stopAsked ?? StopDue() ?? "stop-rule";
+            return Stop(ruled, ok: !ruled.StartsWith(AutopilotRestockRule.GrantFailedPrefix, StringComparison.Ordinal), "the fight stopped for the stop rule");
         }
 
         if (reason == FightStopReason.TestDeath)
