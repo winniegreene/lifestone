@@ -1217,7 +1217,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
     }
 
-    /// <summary>Where <paramref name="state"/> puts the player: dead (health known and 0), in the ground (its landblocks), home (the ground's home landblock or the journey's Holtburg), else elsewhere.</summary>
+    /// <summary>Where <paramref name="state"/> puts the player: dead (health known and 0), in the ground (its landblocks), home (the ground's home landblock or place, or the journey's Holtburg), else elsewhere.</summary>
     /// <param name="state">The session's state.</param>
     /// <param name="ground">The ground.</param>
     public static AutopilotPlace Classify(GameState state, HuntingGround ground)
@@ -1242,7 +1242,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         // M6 8 (the long round): the travel file's home place counts too, as the rung change's own rule does (AutopilotTravelRule.Input): the Redoubt's Surface portal lands in 0xAAB1, a landblock of that place, and a route that ended "home" there was stopped as lost.
         var routes = TravelRoutes.Default;
-        return at.CellId >> 16 == ground.Home.LifestoneCell >> 16 || JourneyGrounds.At(StationWhere.Holtburg, at) || routes.PlaceAt((ushort)(at.CellId >> 16))?.Key == routes.StartPlace ? AutopilotPlace.Home : AutopilotPlace.Elsewhere;
+        // A town of the ground's home lifestone's place counts as well (Fort Tethana's shops in 0x2481 for the Tusker Temple, whose lifestone stands in 0x2780).
+        var place = routes.PlaceAt((ushort)(at.CellId >> 16))?.Key;
+        return at.CellId >> 16 == ground.Home.LifestoneCell >> 16 || JourneyGrounds.At(StationWhere.Holtburg, at) || place == routes.StartPlace || (place is not null && place == RungRoute.HomePlaceOf(ground, routes)) ? AutopilotPlace.Home : AutopilotPlace.Elsewhere;
     }
 
     // ------------------------------------------------------------------------------------------------ the station runs
@@ -2064,7 +2066,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                     var missing = KitMissingText(kit);
                     var topUp = TopUpRead(state, audit); // M6 sprint (m6-session-top-up, section 191): check before: the session's first audit reads how long her stock lasts
                     TopUpCheckAfter(audit, TripReader); // the pass after the top-up's trip: each short line against its target
-                    if (kit.CarriedShort.Count > 0)
+                    var startGrant = GrantAtStart(session, kit, topUp); // restock = grant: the start's short lines are topped up in place and a burden calls no trip; null otherwise (AutopilotScenario.Settings.cs)
+                    var tripDue = startGrant?.TripDue ?? kit.TripDue;
+                    if (kit.CarriedShort.Count > 0 && startGrant is null)
                     {
                         var carriedStop = "logistics-stop:" + JourneyVerdict.Token(kit.Verdict.Trigger);
                         if (BuyTripCallFor(state, audit, carriedStop, kit.CarriedShort) is { } buyTrip)
@@ -2109,7 +2113,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                         _log.Warn(LogCategory, StartupAudit.Line("floor", floorNote, "none"));
                     }
 
-                    if (kit.TripDue && !audit.TripTried && audit.Attacker is null && kit.FloorShort is null && RestockInPlace(session, kit.Verdict))
+                    if (startGrant is null && kit.TripDue && !audit.TripTried && audit.Attacker is null && kit.FloorShort is null && RestockInPlace(session, kit.Verdict))
                     {
                         audit.TripTried = true; // restock = stop or grant in her settings file: the audit's trip is not made
                         if (_stopAsked is { } restockStop && restockStop.StartsWith(AutopilotRestockRule.StopPrefix, StringComparison.Ordinal))
@@ -2120,12 +2124,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                         audit.Kit = "grant";
                     }
 
-                    if (kit.TripDue && !audit.TripTried && audit.Attacker is null)
+                    if (tripDue && !audit.TripTried && audit.Attacker is null)
                     {
                         audit.TripTried = true;
                         audit.Kit = "trip";
-                        var stockDue = kit.Short.Count + kit.Low.Count > 0 || kit.Verdict.IsTrip;
-                        var what = kit.Short.Count + kit.Low.Count > 0 ? string.Join(',', kit.Short.Concat(kit.Low)) : kit.Verdict.Reason;
+                        var stockDue = startGrant is null ? kit.Short.Count + kit.Low.Count > 0 || kit.Verdict.IsTrip : startGrant.Trip is not null;
+                        var what = startGrant is null && kit.Short.Count + kit.Low.Count > 0 ? string.Join(',', kit.Short.Concat(kit.Low)) : kit.Verdict.Reason;
                         if (kit.FloorShort is { } floorShort)
                         {
                             // M6 2 e: the trip buys the floor only on a loot trip (ResupplyOptions Gear = --fight-loot, slice b): with loot off the trip buys the stock and the floor stays short, said after it (below), never silent.
@@ -2141,21 +2145,28 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                         return BeginRun(AutopilotState.Trip, TripSpec(forced: kit.FloorShort is not null && !stockDue), "audit: supplies short (" + what + ")");
                     }
 
-                    if (kit.TripDue && audit.Attacker is not null)
+                    if (tripDue && audit.Attacker is not null)
                     {
                         audit.Kit = "trip-deferred";
                         _log.Info(LogCategory, StartupAudit.Line("kit", $"a trip is due: {string.Join(',', kit.Short.Concat(kit.Low))} {kit.Verdict.Reason}{missing}", "deferred: a hostile is on it: the fight fights back first (D88) and its counters call the trip"));
                         audit.Note("a supply trip waits until the fight is clear");
                     }
-                    else if (kit.TripDue)
+                    else if (tripDue)
                     {
                         audit.Kit = "gap";
                         // M6 6 MF (m5-audit-restock, closed as designed): the audit makes one trip; what is still short after it is handed to the fight's counters by design (their trip line calls the next trip, their stop line stops the run by name)
                         _log.Warn(LogCategory, StartupAudit.Line("kit", $"still short after the audit's trip: {string.Join(',', kit.Short.Concat(kit.Low))} {kit.Verdict.Reason}{(kit.FloorShort is null ? string.Empty : "; " + kit.FloorShort + " (the floor is bought only on a loot trip: --fight-loot=on; TODO(m6-floor-needs-loot) when loot is off)")}{missing}", "none: the designed hand-off to the counters: the audit makes one trip, and the fight's counters judge what is still short (their trip line calls the next trip, their stop line stops the run by name)"));
                     }
+                    else if (startGrant is { Grants.Count: > 0 } granting)
+                    {
+                        audit.Kit = "grant";
+                        var what = string.Join(',', granting.Grants.Select(g => string.Create(CultureInfo.InvariantCulture, $"{g.Line.Name} {g.Held}->{g.Target}")));
+                        _log.Info(LogCategory, StartupAudit.Line("kit", $"short at the start: {what}{missing}", "topped up in place (restock = grant): no trip"));
+                        HandOverKitLine($"stale: {what}: topped up in place");
+                    }
                     else
                     {
-                        if (TopUpTrip(audit, topUp) is { } topUpTrip)
+                        if (startGrant is null && TopUpTrip(audit, topUp) is { } topUpTrip)
                         {
                             return topUpTrip; // M6 sprint (m6-session-top-up): act: a line under its target at the session's start; KitDone stays false, so the pass after the trip reads the pack again (check after)
                         }

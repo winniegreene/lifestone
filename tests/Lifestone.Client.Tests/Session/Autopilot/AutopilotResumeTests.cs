@@ -603,7 +603,7 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
 
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.Equal("watchdog:buff", autopilot.StopName);
-        Assert.Equal(key == Den ? ["bind", "buff", "buff", "buff"] : ["bind", "buff", "recall-home", "buff", "recall-home", "buff"], Kinds(w)); // M5 7: the start-up audit binds at home first // two recoveries, then the stop; M6 7 BC: at the travel file's home (the Den's Holtburg) a recovery runs no recall home, the known state classifies; the Temple's own home town is a place elsewhere for the rule
+        Assert.Equal(["bind", "buff", "buff", "buff"], Kinds(w)); // M5 7: the start-up audit binds at home first // two recoveries, then the stop; M6 7 BC: at home (the Den's Holtburg, the Temple's own Fort Tethana) a recovery runs no recall home, the known state classifies
         Assert.Equal(3, w.Lines.Count(l => l.StartsWith("watchdog: buff over 15 s", StringComparison.Ordinal)));
         Assert.StartsWith("autopilot done ok=no cycles=0 stop=watchdog:buff ", autopilot.Lines[^1], StringComparison.Ordinal);
         Assert.Equal(("watchdog:buff", false), (Stored(store).Stop, Stored(store).Completed));
@@ -1113,8 +1113,8 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
         var autopilot = w.Autopilot(new AutopilotOptions());
         Assert.Equal(ScenarioStatus.Failed, w.Run(autopilot));
         Assert.Equal("failed:buff:scripted:_no", autopilot.StopName);
-        Assert.Equal(key == Den ? ["bind", "buff", "buff", "buff"] : ["bind", "buff", "recall-home", "buff", "recall-home", "buff"], Kinds(w)); // M5 7: the start-up audit binds at home first // two recoveries (the budget), then the stop; M6 7 BC: no recall home from home (the Den)
-        Assert.Equal(key == Den ? 1 : 2, w.Lines.Count(l => l.StartsWith("autopilot recovery after buff:", StringComparison.Ordinal))); // the Den's second recovery is the repeated failure's settle-step (RepeatedFailure), the same cell now
+        Assert.Equal(["bind", "buff", "buff", "buff"], Kinds(w)); // M5 7: the start-up audit binds at home first // two recoveries (the budget), then the stop; M6 7 BC: no recall home from home (the Den's Holtburg, the Temple's Fort Tethana)
+        Assert.Equal(1, w.Lines.Count(l => l.StartsWith("autopilot recovery after buff:", StringComparison.Ordinal))); // the second recovery is the repeated failure's settle-step (RepeatedFailure), the same cell now
         Assert.StartsWith("autopilot done ok=no cycles=0 stop=failed:buff:scripted:_no ", autopilot.Lines[^1], StringComparison.Ordinal);
 
         // M5 7 G2 (edge audit 12h): a failure text that merely contains "kit" is recovered like any station failure (the budget, then the stop by name)
@@ -1123,8 +1123,8 @@ public sealed class AutopilotResumeTests(ITestOutputHelper output)
         var kit = k.Autopilot(new AutopilotOptions());
         Assert.Equal(ScenarioStatus.Failed, k.Run(kit));
         Assert.StartsWith("failed:buff:kit:", kit.StopName, StringComparison.Ordinal);
-        Assert.Equal(key == Den ? ["bind", "buff", "buff", "buff"] : ["bind", "buff", "recall-home", "buff", "recall-home", "buff"], Kinds(k)); // M5 7: the start-up audit binds at home first; M6 7 BC: no recall home from home (the Den)
-        Assert.Equal(key == Den ? 1 : 2, k.Lines.Count(l => l.StartsWith("autopilot recovery after buff:", StringComparison.Ordinal)));
+        Assert.Equal(["bind", "buff", "buff", "buff"], Kinds(k)); // M5 7: the start-up audit binds at home first; M6 7 BC: no recall home from home
+        Assert.Equal(1, k.Lines.Count(l => l.StartsWith("autopilot recovery after buff:", StringComparison.Ordinal)));
 
         // the third death in a trip, the owner's stop: no recovery either
         var c = new ApWorld(key, output, atHome: false);

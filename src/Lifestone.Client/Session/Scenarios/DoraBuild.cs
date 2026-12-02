@@ -14,7 +14,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <param name="Wcid">The weenie class id.</param>
 /// <param name="Count">How many she holds (a stack's count for a stackable).</param>
 /// <param name="What">Its name and the rule that asks for it, for the log.</param>
-/// <param name="Supply">True for a stock or town stock line: its count is capped by her pack budget (<see cref="DoraSnapshot.Caps"/>).</param>
+/// <param name="Supply">True for a stock or town stock line: its count is capped by her supply fit (<see cref="DoraSnapshot.Caps"/>).</param>
 public sealed record DoraGrant(uint Wcid, int Count, string What, bool Supply = false);
 
 /// <summary>Dora's build (docs/session.md section 219): a build file grown to a level, with the supplies of the ladder's ground for that level.</summary>
@@ -74,7 +74,7 @@ public readonly record struct DoraHeld(uint Guid, uint Wcid, int Stack, uint Val
 /// <param name="SpellsKnown">The spells in her book.</param>
 /// <param name="Held">Everything she holds.</param>
 /// <param name="Caps">
-/// Per supply ware, the count her pack budget leaves it at (<see cref="DoraBuild.SupplyCaps"/>: the town trip's own budget under the loot's load line); null until it has been read, which the step asks for by
+/// Per supply ware, the count her supply fit leaves it at under the ground's burden line (<see cref="DoraBuild.SupplyCaps"/>); null until it has been read, which the step asks for by
 /// <see cref="DoraStepKind.Budget"/> once everything before her supplies is held.
 /// </param>
 /// <param name="InAcademy">True while the server still holds her as inside the Training Academy (ACE's RecallsDisabled, set at creation): no recall works until she has left by its exit.</param>
@@ -82,7 +82,32 @@ public readonly record struct DoraHeld(uint Guid, uint Wcid, int Stack, uint Val
 /// <param name="ForeignSpells">The spells in her book that are none of <see cref="DoraBuildPlan.Spells"/>: a spell cannot be taken out of a book, so one of them means another Dora.</param>
 /// <param name="ForeignSpell">One of them, for the log; 0 when there is none.</param>
 /// <param name="Bound">True once this run bound her at her home town's lifestone (the client cannot read ACE's Sanctuary, so a build binds her each time).</param>
-public sealed record DoraSnapshot(int Level, long TotalXp, long AvailableXp, int Credits, IReadOnlyDictionary<uint, uint> Start, IReadOnlyDictionary<(MageStatKind Kind, uint Id), DoraStat> Stats, IReadOnlyList<uint> SpellsWanted, int SpellsKnown, IReadOnlyList<DoraHeld> Held, IReadOnlyDictionary<uint, int>? Caps = null, bool InAcademy = false, bool Bound = true, IReadOnlySet<uint>? OutfitLeft = null, int ForeignSpells = 0, uint ForeignSpell = 0);
+/// <param name="KitBlocked">The ground's worn kit lines her outfit blocks, by weenie, each with the worn piece that blocks it (<see cref="DoraBuild.KitBlocked"/>): not granted.</param>
+/// <param name="Clear">
+/// What her pack clear removes before her supply fit (<see cref="DoraBuild.ClearOf"/>, the lines that go), in order; null until her pack has been read by the pack rules, which the step asks for by <see cref="DoraStepKind.Sort"/>.
+/// </param>
+public sealed record DoraSnapshot(int Level, long TotalXp, long AvailableXp, int Credits, IReadOnlyDictionary<uint, uint> Start, IReadOnlyDictionary<(MageStatKind Kind, uint Id), DoraStat> Stats, IReadOnlyList<uint> SpellsWanted, int SpellsKnown, IReadOnlyList<DoraHeld> Held, IReadOnlyDictionary<uint, int>? Caps = null, bool InAcademy = false, bool Bound = true, IReadOnlySet<uint>? OutfitLeft = null, int ForeignSpells = 0, uint ForeignSpell = 0, IReadOnlyDictionary<uint, string>? KitBlocked = null, IReadOnlyList<DoraClearLine>? Clear = null);
+
+/// <summary>One item of her main pack or side packs as her pack clear reads it.</summary>
+/// <param name="Guid">The item.</param>
+/// <param name="Wcid">Its weenie.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Stack">Its stack.</param>
+/// <param name="Burden">Its burden as the server sent it (the whole stack's).</param>
+/// <param name="Attuned">True when its appraisal reads it attuned: ACE refuses its drop (<c>Player.HandleActionDropItem</c>, Player_Inventory.cs:1389-1393 @95ef426d).</param>
+/// <param name="Answer">The pack rules' whole answer on it (<see cref="Quartermaster.SaleVerdict.Of"/>), as the town trip's sale and drop passes ask it.</param>
+public sealed record DoraPackItem(uint Guid, uint Wcid, string Name, int Stack, int Burden, bool Attuned, Quartermaster.SaleAnswer Answer);
+
+/// <summary>What her pack clear says of one item: whether it goes, the rule that says so, and why.</summary>
+/// <param name="Item">The item.</param>
+/// <param name="Goes">True when the clear drops it.</param>
+/// <param name="Rule">The pack rule's name, or <see cref="DoraBuild.BuildLineRule"/> or <see cref="DoraBuild.KitUnwearableRule"/>.</param>
+/// <param name="Why">The reason in one line.</param>
+public sealed record DoraClearLine(DoraPackItem Item, bool Goes, string Rule, string Why)
+{
+    /// <summary>The line for the log: <c>'Academy Coat' x1 0x80000012 (burden 600): gear-loot</c>.</summary>
+    public string Text => string.Create(CultureInfo.InvariantCulture, $"'{Item.Name}' x{Item.Stack} 0x{Item.Guid:X8} (burden {Item.Burden}): {Rule}");
+}
 
 /// <summary>What Dora's build does next.</summary>
 public enum DoraStepKind
@@ -108,8 +133,20 @@ public enum DoraStepKind
     /// <summary>Put the outfit piece <see cref="DoraStep.Item"/> on, by the one wear routine (what is in its way comes off first).</summary>
     Wear,
 
-    /// <summary>Read her pack budget, so each supply line is capped as her own town trip would cap its buy; nothing is sent.</summary>
+    /// <summary>Read her pack by the pack rules before her supply fit (<see cref="DoraBuild.ClearOf"/>): what they would not keep is cleared; nothing is sent.</summary>
+    Sort,
+
+    /// <summary>Drop <see cref="DoraStep.Item"/> (weenie <see cref="DoraStep.Id"/>) at her feet: the pack rules would not keep it, so her supply fit does not carry it.</summary>
+    Clear,
+
+    /// <summary>Read her supply fit, so each supply line is capped as the run's start under <c>restock = grant</c> caps it; nothing is sent.</summary>
     Budget,
+
+    /// <summary>
+    /// Take <see cref="DoraStep.Amount"/> of the supply ware <see cref="DoraStep.Id"/> off her stack <see cref="DoraStep.Item"/> onto the ground: she holds more of the line than her supply fit's target. The whole stack is dropped when
+    /// it is not larger than the amount, else the amount is split off it.
+    /// </summary>
+    Trim,
 
     /// <summary>Ask the mod's <c>item</c> verb for the weenie <see cref="DoraStep.Id"/>, a stack of <see cref="DoraStep.Amount"/>.</summary>
     Spawn,
@@ -168,9 +205,15 @@ public enum DoraTieKind
 /// <param name="Why">The reason, for the log.</param>
 public readonly record struct DoraTie(DoraTieKind Kind, string Why);
 
+/// <summary>Whether her Primary Portal Tie is cast before the hop (<see cref="DoraBuild.PortalTieOf"/>).</summary>
+/// <param name="Portal">The portal to tie, or null when none is tied.</param>
+/// <param name="Why">The reason, for the log.</param>
+/// <param name="Refused">True when the ground has a tie and she cannot make it: the hop is refused by name.</param>
+public readonly record struct DoraPortalTiePlan(GroundPortal? Portal, string Why, bool Refused = false);
+
 /// <summary>
 /// Dora's build, one step at a time from what she holds now (check, act, check; docs/session.md section 219). Each step is asked only while still needed, so a whole build is only verified and a half-made one gets the
-/// rest, in order: the Academy's exit, the experience of her level, the skills her credits train, the raises, her spells, her outfit held and worn, her items, her caster in hand, her bind at home. Nothing she holds can be lowered, so a stat, a level or a starting attribute that is
+/// rest, in order: the Academy's exit, the experience of her level, the skills her credits train, the raises, her spells, her outfit held and worn, her items (her pack cleared before her supplies), her caster in hand, her bind at home. Nothing she holds can be lowered, so a stat, a level or a starting attribute that is
 /// not the build's asks for her re-creation. Pure, so <c>DoraBuildStepsTests</c> runs it.
 /// </summary>
 public static class DoraBuildSteps
@@ -265,7 +308,7 @@ public static class DoraBuildSteps
             return new(DoraStepKind.Learn, string.Create(c, $"learn {chunk.Length} of the {her.SpellsWanted.Count} player spell(s) her book lacks ({her.SpellsKnown} known)"), Spells: chunk);
         }
 
-        // Her outfit before her supplies, so the pack budget weighs it as held, and before her buff pass, so her armour lines land on it.
+        // Her outfit before her supplies, so the supply fit weighs it as held, and before her buff pass, so her armour lines land on it.
         foreach (var piece in plan.Outfit)
         {
             var held = her.Held.FirstOrDefault(h => h.Wcid == piece.Wcid);
@@ -280,11 +323,39 @@ public static class DoraBuildSteps
             }
         }
 
+        var trimRead = false;
         foreach (var grant in plan.Items)
         {
+            if (her.KitBlocked?.ContainsKey(grant.Wcid) == true)
+            {
+                continue; // a worn kit piece her outfit blocks is never worn, so it is not granted
+            }
+
             if (grant.Supply && her.Caps is null)
             {
-                return new(DoraStepKind.Budget, "read her pack budget before her supplies: each line is capped as her own town trip caps a buy");
+                // Her pack is cleared of what the pack rules would not keep first, so the fit reads the pack she plays with.
+                if (her.Clear is null)
+                {
+                    return new(DoraStepKind.Sort, "read her pack by the pack rules before her supply fit: what they would not keep is cleared");
+                }
+
+                if (her.Clear.Count > 0)
+                {
+                    var go = her.Clear[0];
+                    return new(DoraStepKind.Clear, "clear " + go.Text, Id: go.Item.Wcid, Item: go.Item.Guid);
+                }
+
+                return new(DoraStepKind.Budget, "read her supply fit before her supplies: each line is capped under the ground's burden line");
+            }
+
+            if (grant.Supply && !trimRead)
+            {
+                // What she holds over a fit's target goes before any line is topped up: the fit planned her without it (StockFitLine.Trims).
+                trimRead = true;
+                if (TrimStep(plan, her) is { } trim)
+                {
+                    return trim;
+                }
             }
 
             // A supply line stands at the budget's count for it; a ware the budget does not cut keeps its keep.
@@ -295,7 +366,7 @@ public static class DoraBuildSteps
                 // One request makes one stack: never more than the weenie's MaxStackSize, read from a stack of it she holds (with none held yet the mod's own clamp sizes the first).
                 var most = her.Held.Where(h => h.Wcid == grant.Wcid && h.MaxStack > 0).Select(h => h.MaxStack).FirstOrDefault();
                 var ask = most > 0 ? Math.Min(count - held, most) : count - held;
-                var capped = count < grant.Count ? string.Create(c, $" (its keep {grant.Count}, capped by her pack budget)") : string.Empty;
+                var capped = count < grant.Count ? string.Create(c, $" (its keep {grant.Count}, capped by her supply fit)") : string.Empty;
                 return new(DoraStepKind.Spawn, string.Create(c, $"item {grant.Wcid} ({grant.What}): holds {held} of {count}{capped}, asks {ask}"), ask, Id: grant.Wcid);
             }
         }
@@ -320,6 +391,48 @@ public static class DoraBuildSteps
         }
 
         return new(DoraStepKind.Done, string.Create(c, $"the build is whole: level {plan.Level}, {plan.Raises.Count} raises at their ranks, {her.SpellsKnown} spells, {plan.Items.Count} item lines"));
+    }
+
+    /// <summary>
+    /// The first supply line she holds over its fit's target (<see cref="DoraSnapshot.Caps"/>), as one trim: a whole stack in her packs not larger than what is over, the largest such, else the amount split off her smallest
+    /// stack. Null when every supply line with a target is at it or under it. A line the fit does not size is never trimmed.
+    /// </summary>
+    /// <param name="plan">The build.</param>
+    /// <param name="her">Dora as she is now, with her caps read.</param>
+    public static DoraStep? TrimStep(DoraBuildPlan plan, DoraSnapshot her)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(her);
+        if (her.Caps is null)
+        {
+            return null;
+        }
+
+        var c = CultureInfo.InvariantCulture;
+        foreach (var grant in plan.Items)
+        {
+            if (!grant.Supply || !her.Caps.TryGetValue(grant.Wcid, out var cap))
+            {
+                continue;
+            }
+
+            var target = Math.Min(grant.Count, cap);
+            var stacks = her.Held.Where(h => h.Wcid == grant.Wcid && h.Location == 0).ToList();
+            var held = stacks.Sum(h => h.Stack);
+            if (held <= target || stacks.Count == 0)
+            {
+                continue;
+            }
+
+            var over = held - target;
+            var whole = stacks.Where(h => h.Stack <= over).OrderByDescending(h => h.Stack).ThenBy(h => h.Guid).FirstOrDefault();
+            var stack = whole.Guid != 0 ? whole : stacks.OrderBy(h => h.Stack).ThenBy(h => h.Guid).First();
+            var amount = whole.Guid != 0 ? whole.Stack : over;
+            var how = whole.Guid != 0 ? string.Create(c, $"drops the stack 0x{stack.Guid:X8} of {stack.Stack}") : string.Create(c, $"splits {amount} off the stack 0x{stack.Guid:X8} of {stack.Stack} onto the ground");
+            return new(DoraStepKind.Trim, string.Create(c, $"trim item {grant.Wcid} ({grant.What}): holds {held}, her supply fit's target {target}: {how}"), amount, Id: grant.Wcid, Item: stack.Guid);
+        }
+
+        return null;
     }
 
     /// <summary>What on her is not the build's and cannot be changed (nothing is ever lowered), or null when she can still become it.</summary>
@@ -412,7 +525,7 @@ public static class DoraBuild
         }
 
         // The Strength floor, by the climber's rule (StrengthFloor.Want): the smallest base Strength that carries her burden under the ground's trip line. The climber reads her burden live; hers is her kit at its keeps
-        // (PackBudgetRule.UnitBurdenOf; a ware it does not know weighs 0 here, and her starting outfit is not counted). The planner holds the floor to the owner's cap, and her pack budget caps what is left over.
+        // (PackBudgetRule.UnitBurdenOf; a ware it does not know weighs 0 here, and her starting outfit is not counted). The planner holds the floor to the owner's cap, and her supply fit caps what is left over.
         var items = Items(ground, catalog, creation, level, table, out var caster);
         var kitBurden = items.Sum(i => (long)i.Count * PackBudgetRule.UnitBurdenOf(i.Wcid, ground));
         var strengthWant = Math.Max((int)build.Start[MageTemplate.Strength], StrengthFloor.Want(checked((int)kitBurden), 0, StrengthFloor.LinePercent(ground.Supplies.BurdenTripPercent)));
@@ -448,7 +561,7 @@ public static class DoraBuild
     /// <summary>
     /// Her items, by the kit rules of <paramref name="ground"/>: the caster the gear floor buys there (<see cref="GearFloor.CheapestCaster"/>: the cheapest one a vendor of the ground's home town sells, what a climber of
     /// her level buys), the foci of her trained schools the catalog's scriveners sell (the War and Life foci are in her starter pack, <see cref="CharacterPolicy.StarterFoci"/>), every stock line at its keep (components,
-    /// Prismatic Tapers), every town stock line at its keep (the drinks), the ground's purse coin and the ground's own kit, if it has one. Her armour is her outfit (<see cref="DoraBuildPlan.Outfit"/>), plus a kit's worn lines. The stock lines are supplies: the scenario caps each by her pack budget (<see cref="SupplyCaps"/>).
+    /// Prismatic Tapers), every town stock line at its keep (the drinks), the ground's purse coin and the ground's own kit, if it has one. Her armour is her outfit (<see cref="DoraBuildPlan.Outfit"/>), plus a kit's worn lines. The stock lines are supplies: the scenario caps each by her supply fit (<see cref="SupplyCaps"/>).
     /// </summary>
     private static List<DoraGrant> Items(HuntingGround ground, ScrivenerCatalog catalog, MageTemplate.ClimberCreationPlan creation, int level, XpTableData table, out uint caster)
     {
@@ -488,7 +601,8 @@ public static class DoraBuild
             }
         }
 
-        // A ground with a kit (a den's robe, its wand, its packs) has its gear stage verify the kit in her pack and put it on, and play grants none of it (GearScenario.NoGrant): the build does.
+        // A ground with a kit (a den's robe, its wand, its packs) has its gear stage verify the kit in her pack and put it on, and play grants none of it (GearScenario.NoGrant): the build does. A worn line her outfit
+        // blocks is skipped at the grant (DoraSnapshot.KitBlocked).
         foreach (var line in ground.Supplies.Kit)
         {
             Add(line.Wcid, line.Count, $"{line.Name}: the kit of '{ground.Key}' ({line.Slot})", supply: false);
@@ -511,20 +625,244 @@ public static class DoraBuild
     }
 
     /// <summary>
-    /// Her supplies' caps: the budget a session's first town visit plans for the ground (<see cref="PackBudgetRead.Plan"/>, <see cref="PackBudgetRule.Plan"/>), read on her live state with no measure of her use, which is
-    /// what the visit itself passes before its first measure (<see cref="PackRoomMemory.Measure"/> is null then): the verdict is <see cref="PackBudgetVerdict.Unmeasured"/> and nothing is cut, so every line stands at its keep.
-    /// The game's start-of-run check wants exactly that (<see cref="SupplyTopUp.Read"/>: with no measure each line's target is its keep); a cut here sent her to town at once (live, the Mac, 2026-12-02 17:12:39 UTC:
-    /// "Copper Scarab 18&lt;20"). Null when her Strength or her burden is not read.
+    /// Her supplies' caps: the supply fit under the ground's burden line (<see cref="PackBudgetRead.Fit"/>, <see cref="StockFitRule"/>), the rule the run's start applies under <c>restock = grant</c>
+    /// (<see cref="AutopilotRestockRule.AtStart"/>), so what the build gives and what the run tops up agree. Each line stands at its keep where the line allows it, else is cut, each cut line still one over its trip line; the fit
+    /// reads her base Strength, so it is the same after her buff pass. Every line at its keep started her over the line on tusker-temple-fort-tethana (live 2026-12-02 19:08:35 UTC, "burden 93% over the line 90%"), and
+    /// the start audit sent her to town. Null when her Strength or her burden is not read.
     /// </summary>
     /// <param name="state">The session's read model.</param>
     /// <param name="ground">The ground whose lines are her supplies.</param>
-    /// <param name="budget">The budget, for the log.</param>
-    public static IReadOnlyDictionary<uint, int>? SupplyCaps(GameState state, HuntingGround ground, out PackBudget? budget)
+    /// <param name="counters">The ground's counters, checked on <paramref name="state"/>.</param>
+    /// <param name="fit">The fit, for the log.</param>
+    /// <param name="trims">
+    /// Her supply lines' weenies (<see cref="DoraGrant.Supply"/>): what she holds of one over its target is trimmed after the fit (<see cref="DoraStepKind.Trim"/>), so the fit plans what she will hold, not the count held as a floor.
+    /// Live 2026-12-02 20:30:43 UTC on tusker-temple-fort-tethana the fit after her buff pass's needs read "5449 just clear of their trip lines; planned 10007" (Over) because the supplies granted to the first fit's targets
+    /// were each its floor; with them trimmed it is the first fit's 1424 again.
+    /// </param>
+    public static IReadOnlyDictionary<uint, int>? SupplyCaps(GameState state, HuntingGround ground, LogisticsCounters counters, out StockFit? fit, IReadOnlySet<uint>? trims = null)
     {
-        ArgumentNullException.ThrowIfNull(state);
+        fit = PackBudgetRead.Fit(state, ground, counters, StockFitRule.GameSlowsPercent, trims is null ? null : trims.Contains); // her runs are restock = grant: the start says a burden over the sale line and calls no trip
+        if (fit is null)
+        {
+            return null;
+        }
+
+        var caps = new Dictionary<uint, int>();
+        for (var i = 0; i < fit.Lines.Count; i++)
+        {
+            caps[fit.Lines[i].Wcid] = fit.Targets[i];
+        }
+
+        return caps;
+    }
+
+    /// <summary>The rule name of her pack clear's keep for a line of her build (<see cref="BuildLines"/>).</summary>
+    public const string BuildLineRule = "build-line";
+
+    /// <summary>The rule name of her pack clear's drop of a worn kit piece her outfit blocks (<see cref="KitBlocked"/>).</summary>
+    public const string KitUnwearableRule = "kit-unwearable";
+
+    /// <summary>
+    /// The weenies her pack clear never removes: every line of her build (the caster, the foci, the kit, the purse, every supply line and every buff-pass need, <see cref="DoraBuildPlan.Items"/>; her outfit; her caster), and every
+    /// stock, town stock and kit line, coin and purse note of <paramref name="ground"/>, whatever their count. The build would grant a removed one back.
+    /// </summary>
+    /// <param name="plan">The build, with any buff-pass needs merged (<see cref="WithNeeds"/>).</param>
+    /// <param name="ground">The ground of her supplies.</param>
+    public static HashSet<uint> BuildLines(DoraBuildPlan plan, HuntingGround ground)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(ground);
-        budget = PackBudgetRead.Plan(state, ground, null, static _ => false, 0, null, false, out _);
-        return budget?.Cuts.ToDictionary(c => c.Line.Wcid, c => c.Target);
+        var lines = new HashSet<uint>(plan.Items.Select(i => i.Wcid).Concat(plan.Outfit.Select(o => o.Wcid))) { GearKit.PyrealWcid };
+        if (plan.CasterWcid != 0)
+        {
+            lines.Add(plan.CasterWcid);
+        }
+
+        lines.UnionWith(ground.Supplies.Stock.Select(l => l.Wcid));
+        lines.UnionWith(ground.TownStock.Select(l => l.Wcid));
+        lines.UnionWith(ground.Supplies.Kit.Select(l => l.Wcid));
+        lines.UnionWith(ground.Supplies.Purse.Notes.Select(n => n.Wcid));
+        return lines;
+    }
+
+    /// <summary>
+    /// The worn kit lines of <paramref name="ground"/> her outfit blocks, each with the name of the piece in the way: the climber's wear rule (<see cref="PathwardenWear.Plan"/>, the one the step <see cref="DoraStepKind.Wear"/>
+    /// reads) names a worn piece that does not come off (the Pathwarden set's own, or a pinned one) over the kit piece's parts. Such a piece is never worn, so it is not granted, and a copy she holds goes with her pack clear.
+    /// On tusker-temple-fort-tethana the Dho War Master Robe (5910, ClothingPriority 0x13F00 and burden 200 by a read-only SELECT of <c>ace_world.weenie_properties_int</c> types 4 and 5) lies under the Pathwarden Robe
+    /// (40439, 0x17F00), which does not come off. A kit piece she wears, and one whose coverage and places are not known, are not blocked.
+    /// </summary>
+    /// <param name="ground">The ground.</param>
+    /// <param name="worn">What she wears now (<see cref="PathwardenWear.WornOf"/>).</param>
+    /// <param name="outfit">Her outfit's weenies: the pieces that do not come off.</param>
+    /// <param name="held">A held copy of a weenie: its guid, its ClothingPriority and its ValidLocations; null when she holds none.</param>
+    /// <param name="pinned">True for a pinned worn piece, or null: none.</param>
+    public static Dictionary<uint, string> KitBlocked(HuntingGround ground, IReadOnlyCollection<PathwardenWear.WornPiece> worn, ISet<uint> outfit, Func<uint, (uint Guid, uint Coverage, uint Valid)?> held, Func<uint, bool>? pinned = null)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(worn);
+        ArgumentNullException.ThrowIfNull(outfit);
+        ArgumentNullException.ThrowIfNull(held);
+        var blocked = new Dictionary<uint, string>();
+        foreach (var line in ground.Supplies.Kit.Where(k => k.Slot == KitSlot.Worn))
+        {
+            if (worn.Any(w => w.Wcid == line.Wcid))
+            {
+                continue;
+            }
+
+            // A held copy's own header, else the supply table's places and the floor's robe coverage (GearFloor.RobeCoverage: the supply table keeps no ClothingPriority).
+            var (guid, coverage, valid) = held(line.Wcid) ?? (0u, GearFloor.RobeCoverage(line.Wcid), (uint)(GearKit.FloorWeenieOf(line.Wcid)?.ValidLocations ?? 0));
+            if (coverage == 0 && valid == 0)
+            {
+                continue;
+            }
+
+            if (PathwardenWear.Plan(guid, worn, coverage, valid, outfit, pinned).Blocker is { } blocker)
+            {
+                blocked[line.Wcid] = string.Create(CultureInfo.InvariantCulture, $"{line.Name} ({line.Wcid}), the kit's worn piece of '{ground.Key}': {blocker.Name} (wcid {blocker.Wcid}) covers its parts and does not come off");
+            }
+        }
+
+        return blocked;
+    }
+
+    /// <summary>
+    /// Her pack clear (the owner's ruling of 2026-12-02: the build makes her, so it gives her what each next step needs, and a pack of unused starter items is not hers to carry): each item of her main pack and side packs, in
+    /// order, goes when the pack rules' whole answer on it is sell or drop (<see cref="Quartermaster.SaleVerdict.Of"/>, as the town trip's sale and drop passes ask it); a worn kit piece her outfit blocks goes too
+    /// (<paramref name="kitBlocked"/>) unless it is attuned, pinned or kept by a standing keep. A line of her build stays (<paramref name="buildLines"/>), and so does everything the rules keep. The worn and wielded pieces are not in her packs, so they are
+    /// never read here. Live 2026-12-02 20:03:00 UTC on tusker-temple-fort-tethana at level 40 the supply fit failed with 5373 burden held outside her supplies, mostly starter items she never uses.
+    /// </summary>
+    /// <param name="pack">Her pack's items.</param>
+    /// <param name="buildLines">The weenies of her build (<see cref="BuildLines"/>).</param>
+    /// <param name="kitBlocked">The worn kit lines her outfit blocks (<see cref="KitBlocked"/>).</param>
+    public static List<DoraClearLine> ClearOf(IEnumerable<DoraPackItem> pack, IReadOnlySet<uint> buildLines, IReadOnlyDictionary<uint, string> kitBlocked)
+    {
+        ArgumentNullException.ThrowIfNull(pack);
+        ArgumentNullException.ThrowIfNull(buildLines);
+        ArgumentNullException.ThrowIfNull(kitBlocked);
+        var lines = new List<DoraClearLine>();
+        foreach (var item in pack)
+        {
+            if (kitBlocked.TryGetValue(item.Wcid, out var blocked))
+            {
+                lines.Add(item.Attuned
+                    ? new DoraClearLine(item, false, "attuned-no-drop", "attuned: ACE refuses its drop (Player_Inventory.cs:1389-1393 @95ef426d)")
+                    : item.Answer.Step == Quartermaster.SaleStep.OrderKept
+                        ? new DoraClearLine(item, false, item.Answer.Rule, item.Answer.Detail ?? item.Answer.Verdict.Why) // a pin or a standing keep holds it
+                        : new DoraClearLine(item, true, KitUnwearableRule, blocked));
+            }
+            else if (buildLines.Contains(item.Wcid))
+            {
+                lines.Add(new DoraClearLine(item, false, BuildLineRule, "a line of her build: the build would grant it back"));
+            }
+            else
+            {
+                lines.Add(new DoraClearLine(item, item.Answer.Action is PackAction.Sell or PackAction.Drop, item.Answer.Rule, item.Answer.Detail ?? item.Answer.Verdict.Why));
+            }
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// The components her own buff pass found the pack short of (<see cref="ComponentNeeds"/>, noted by <c>BuffCycle</c> when it skips a level for want of one), each with the count the game's own rule keeps: a component no
+    /// stock line of <paramref name="ground"/> carries at <see cref="ComponentNeeds.WantOf"/> (<see cref="ComponentNeeds.PassesKept"/> passes of the lines that burn it, the shopping list's count); one a stock line carries
+    /// at that line as the counters raise it (<c>LogisticsCounters.ApplyNeeds</c>: its trip line to one pass, its keep to that and the want). Live 2026-12-02 on tusker-temple-fort-tethana, whose list holds Pyreal, Platinum
+    /// and Copper Scarabs: her level-40 pass logged "level IV needs Silver Scarab 688, which the pack does not hold" and "level V needs Gold Scarab 687" and fell to level III.
+    /// </summary>
+    /// <param name="needs">What the pass noted.</param>
+    /// <param name="ground">The ground of her supplies.</param>
+    public static List<DoraGrant> NeedGrants(ComponentNeeds needs, HuntingGround ground)
+    {
+        ArgumentNullException.ThrowIfNull(needs);
+        ArgumentNullException.ThrowIfNull(ground);
+        var c = CultureInfo.InvariantCulture;
+        var grants = new List<DoraGrant>();
+        foreach (var wcid in needs.Wcids.Order())
+        {
+            var want = needs.WantOf(wcid);
+            var pass = needs.PassOf(wcid);
+            if (want <= 0)
+            {
+                continue;
+            }
+
+            var name = needs.NameOf(wcid);
+            if (ground.Supplies.Stock.FirstOrDefault(l => l.Wcid == wcid) is { } line && !ground.IsCarried(wcid))
+            {
+                var trip = Math.Max(line.TripUnder, pass);
+                var keep = Math.Max(line.Keep, trip + want);
+                grants.Add(new DoraGrant(wcid, keep, string.Create(c, $"{name}: her buff pass's need, {pass} a pass: the stock line raised as the counters raise it, its trip line {trip} and {ComponentNeeds.PassesKept} passes over it")));
+            }
+            else
+            {
+                grants.Add(new DoraGrant(wcid, want, string.Create(c, $"{name}: her buff pass's need, {pass} a pass: {ComponentNeeds.PassesKept} passes of the lines that burn it (no stock line of '{ground.Key}' carries it)")));
+            }
+        }
+
+        return grants;
+    }
+
+    /// <summary>
+    /// <paramref name="items"/> with <paramref name="needs"/> placed before the first supply line, so the supply fit after them weighs them as held: a need for a ware already among the items takes that line's place, at the
+    /// higher count and no longer capped by the fit.
+    /// </summary>
+    /// <param name="items">The plan's items.</param>
+    /// <param name="needs">The buff pass's needs (<see cref="NeedGrants"/>).</param>
+    public static List<DoraGrant> WithNeeds(IReadOnlyList<DoraGrant> items, IReadOnlyList<DoraGrant> needs)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(needs);
+        var merged = needs.Select(n => items.FirstOrDefault(i => i.Wcid == n.Wcid) is { } had && had.Count > n.Count ? n with { Count = had.Count } : n).ToList();
+        var rest = items.Where(i => needs.All(n => n.Wcid != i.Wcid)).ToList();
+        var at = rest.FindIndex(i => i.Supply);
+        rest.InsertRange(at < 0 ? rest.Count : at, merged);
+        return rest;
+    }
+
+    /// <summary>What her pass noted, in words, with what she holds of each: <c>Gold Scarab 687 (one pass 3, two 6; holds 6)</c>.</summary>
+    /// <param name="needs">What the pass noted.</param>
+    /// <param name="held">The count she holds of a ware.</param>
+    public static string NeedsText(ComponentNeeds needs, Func<uint, int> held)
+    {
+        ArgumentNullException.ThrowIfNull(needs);
+        ArgumentNullException.ThrowIfNull(held);
+        return string.Join("; ", needs.Wcids.Order().Select(w => string.Create(CultureInfo.InvariantCulture, $"{needs.NameOf(w)} {w} (one pass {needs.PassOf(w)}, two {needs.WantOf(w)}; holds {held(w)})")));
+    }
+
+    /// <summary>
+    /// The build's start guard (<c>DoraBuildScenario</c>, after its last grants): the run's own start under <c>restock = grant</c> (<see cref="AutopilotRestockRule.AtStart"/>) read on her as she is handed off. A start that
+    /// would still make a trip fails the build by name, and so does a start refused grant; a burden over the counters' sale line is named in the note, as the run says it with no trip. Null when the run would start where she stands; <paramref name="note"/> then names any
+    /// line the run would top up in place.
+    /// </summary>
+    /// <param name="groundKey">The ground, for the words.</param>
+    /// <param name="start">The run's start read on her, or null when grant is refused for her.</param>
+    /// <param name="note">The lines the run tops up in place at its start, or null when none.</param>
+    public static string? StartFault(string groundKey, RestockStart? start, out string? note)
+    {
+        note = null;
+        if (start is null)
+        {
+            return $"the game's start check on {groundKey}: restock = grant is refused for her (her policy is cheat-free), so a short line would send her to town";
+        }
+
+        if (start.TripDue)
+        {
+            return $"the game's start check on {groundKey} would still send her to town: {start.FloorShort ?? start.Trip}";
+        }
+
+        if (start.Grants.Count > 0)
+        {
+            note = string.Join("; ", start.Grants.Select(g => string.Create(CultureInfo.InvariantCulture, $"{g.Line.Name} {g.Held} -> {g.Target} ({g.Why})")));
+        }
+
+        if (start.Burden is { } burden)
+        {
+            // Under grant the run's start says a burden over the counters' sale line and calls no trip; the supply fit holds her under the line where the game slows her (StockFitRule.GameSlowsPercent).
+            note = (note is null ? string.Empty : note + "; ") + "over the counters' sale line, said at the start with no trip: " + burden;
+        }
+
+        return null;
     }
 
     /// <summary>The quest file her outfit is read from: the Pathwarden quest's (<c>quests/pathwarden.json</c>, the file the climber's Pathwarden station plays).</summary>
@@ -611,6 +949,125 @@ public static class DoraBuild
     public static string? TieFault(DoraTie tie, string? hop) =>
         hop is not null && tie.Kind is DoraTieKind.Unlinked or DoraTieKind.Skipped
             ? $"tie: {tie.Why}; the hop to '{hop}' is refused: she would stand there with no Lifestone Recall home"
+            : null;
+
+    /// <summary>How long the portal object is looked for after the place beside it, in seconds (the build's first tie's own wait, <see cref="PortalTieLeg.FindSeconds"/>).</summary>
+    public const double PortalFindSeconds = PortalTieLeg.FindSeconds;
+
+    /// <summary>
+    /// Whether the build ties her Primary Portal Recall before the hop. The run's way back in after a recall home is the ground's Primary Portal Recall, tried once while the tie is unknown (<see cref="AutopilotTravelRule.Out"/>), and
+    /// ACE sends no portal-tie property at login, so only a tie the build makes is used. Untied, the way in is the walk from the home town (live 2026-12-02 20:54:44 UTC on tusker-temple-fort-tethana, "den-travel was refused untied",
+    /// then 20:59:54 UTC an Olthoi Warrior killed her on that walk). The portal is the profile's (<see cref="HuntingGround.Portal"/>: its guid, weenie, tie point and spells), the one the run's recall reads.
+    /// None for no hop, an outdoor ground, a profile with no portal, an entry that cannot be tied (NoRecall) or a book without the tie or the recall. A level the entry's gate refuses is refused here by name:
+    /// ACE's tie reads the portal's use requirements and refuses with YouCannotLinkToThatPortal (<c>WorldObject_Magic.cs</c>:1004-1012 @95ef426d).
+    /// </summary>
+    /// <param name="hop">The hop's ground, or null.</param>
+    /// <param name="knowsTie">Her book holds the portal's tie spell.</param>
+    /// <param name="knowsRecall">Her book holds the portal's recall spell.</param>
+    /// <param name="level">Her level.</param>
+    public static DoraPortalTiePlan PortalTieOf(HuntingGround? hop, bool knowsTie, bool knowsRecall, int level)
+    {
+        if (hop is null)
+        {
+            return new(null, "no hop is asked for, so no portal is tied");
+        }
+
+        if (hop.Kind == GroundKind.Outdoor)
+        {
+            return new(null, $"'{hop.Key}' is an outdoor ground: the run walks to its first cell and casts no portal recall for it");
+        }
+
+        if (hop.Portal is not { } portal)
+        {
+            return new(null, $"the profile of '{hop.Key}' names no portal: the run casts no Primary Portal Recall for it");
+        }
+
+        if (hop.Entry is { Tieable: false })
+        {
+            return new(null, $"the entry portal of '{hop.Key}' cannot be tied (NoRecall): the run takes its route");
+        }
+
+        if (!knowsTie || !knowsRecall)
+        {
+            return new(null, string.Create(CultureInfo.InvariantCulture, $"her book holds no {(knowsTie ? "Primary Portal Recall " + portal.RecallSpell : "Primary Portal Tie " + portal.TieSpell)}, so no portal is tied"));
+        }
+
+        if (RungRoute.GateRefusal("entry:" + hop.Key, level, hop.Entry?.MinLevel, hop.Entry?.MaxLevel) is { } gate)
+        {
+            return new(null, $"the entry portal of '{hop.Key}' refuses her level ({gate}), and ACE refuses a tie to a portal she may not use", true);
+        }
+
+        return new(portal, string.Create(CultureInfo.InvariantCulture, $"tie Primary Portal Recall to the portal of '{hop.Key}' (guid 0x{portal.Guid:X8}, weenie {portal.Wcid}) from its tie point, cell 0x{portal.FrontCell:X8}"));
+    }
+
+    /// <summary>
+    /// The next step of her Primary Portal Tie, cast at the portal from its tie point after the place there, with ACE's line that it linked (<see cref="PortalTieLeg.LinkedText"/>). Her mana is filled by the server mod as the Lifestone
+    /// Tie's is (<see cref="TieNext"/>). A cast that ends with no line within <see cref="TieLineSeconds"/> is cast once more as the one recovery, then the tie fails by name.
+    /// </summary>
+    /// <param name="portal">The portal from the profile.</param>
+    /// <param name="found">The portal's object near her, or 0.</param>
+    /// <param name="sinceArrived">The seconds since she stood at the tie point after the place.</param>
+    /// <param name="mana">Her mana, or null when it is not read.</param>
+    /// <param name="need">The tie's mana (<c>GearCasts.ManaCeiling</c>).</param>
+    /// <param name="cast">The last cast: null before the first, then how it stands.</param>
+    /// <param name="linked">ACE's line was read since the first cast began.</param>
+    /// <param name="casts">The casts started so far.</param>
+    /// <param name="fills">The server mod's vitals fills asked for the tie so far.</param>
+    /// <param name="sinceFill">The seconds since the last fill was confirmed.</param>
+    /// <param name="endedSeconds">The seconds since the last cast ended.</param>
+    public static DoraTie PortalTieNext(GroundPortal portal, uint found, double sinceArrived, uint? mana, uint need, Casting.CastEnd? cast, bool linked, int casts, int fills, double sinceFill, double endedSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(portal);
+        var c = CultureInfo.InvariantCulture;
+        if (linked)
+        {
+            return new(DoraTieKind.Tied, "ACE said the portal tie linked");
+        }
+
+        if (cast == Casting.CastEnd.Running)
+        {
+            return new(DoraTieKind.Wait, "the portal tie's cast is in flight");
+        }
+
+        if (cast is { } ended && endedSeconds < TieLineSeconds)
+        {
+            return new(DoraTieKind.Wait, string.Create(c, $"the portal tie's cast ended {ended}: ACE's line is waited for, up to {TieLineSeconds:0} s"));
+        }
+
+        if (cast is { } last && casts >= 2)
+        {
+            return new(DoraTieKind.Unlinked, string.Create(c, $"the portal tie's cast and its one recovery ended (the last {last}) and ACE did not say \"{PortalTieLeg.LinkedText}\" within {TieLineSeconds:0} s"));
+        }
+
+        if (found == 0)
+        {
+            return sinceArrived < PortalFindSeconds
+                ? new(DoraTieKind.Wait, string.Create(c, $"the portal (guid 0x{portal.Guid:X8}, weenie {portal.Wcid}) is waited for, up to {PortalFindSeconds:0} s after the place"))
+                : new(DoraTieKind.Unlinked, string.Create(c, $"no portal of weenie {portal.Wcid} is near her within {PortalFindSeconds:0} s of the place at its tie point"));
+        }
+
+        if (mana is { } held && held < need)
+        {
+            return fills switch
+            {
+                0 => new(DoraTieKind.Fill, string.Create(c, $"her mana {held} is under the portal tie's {need}: the server mod fills her vitals")),
+                _ when sinceFill < TieFillSeconds => new(DoraTieKind.Wait, string.Create(c, $"her mana {held} is under the portal tie's {need} after the fill: its read is waited for, up to {TieFillSeconds:0} s")),
+                1 => new(DoraTieKind.Fill, string.Create(c, $"her mana {held} is still under the portal tie's {need} {TieFillSeconds:0} s after the fill: the server mod is asked once more")),
+                _ => new(DoraTieKind.Unlinked, string.Create(c, $"her mana {held} did not reach the portal tie's {need} after the server mod's fill and its one recovery")),
+            };
+        }
+
+        return cast is { } before
+            ? new(DoraTieKind.Cast, string.Create(c, $"recovery: the portal tie's cast ended {before} and ACE did not say \"{PortalTieLeg.LinkedText}\" within {TieLineSeconds:0} s: cast Primary Portal Tie {portal.TieSpell} at the portal 0x{found:X8} once more"))
+            : new(DoraTieKind.Cast, string.Create(c, $"cast Primary Portal Tie {portal.TieSpell} at the portal 0x{found:X8}"));
+    }
+
+    /// <summary>Why a portal tie's end fails the build, or null: a hop on a tie that did not link would leave her with no way back into the ground but the walk.</summary>
+    /// <param name="tie">The portal tie's last step.</param>
+    /// <param name="hop">The hop's ground key.</param>
+    public static string? PortalTieFault(DoraTie tie, string hop) =>
+        tie.Kind == DoraTieKind.Unlinked
+            ? $"portal tie: {tie.Why}; the hop to '{hop}' is refused: after a recall home her way back in would be the walk from her home town"
             : null;
 
     /// <summary>

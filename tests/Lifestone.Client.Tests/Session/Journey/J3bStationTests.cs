@@ -1,6 +1,7 @@
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Fighter;
@@ -465,6 +466,28 @@ public sealed class J3bStationTests(DatSetFixture fixture) : IClassFixture<DatSe
         var (again, _) = t.RunStation(new RecallHomeStation(), ctx);
         Assert.True(again.Ok, again.Failure);
         Assert.Equal(2, ctx.Facts.Recalls);
+    }
+
+    [Theory]
+    [InlineData("tusker-temple-fort-tethana", 0x27800006u, true)]
+    [InlineData(FightOptions.DefaultGround, J3bRig.HoltburgCell, true)]
+    [InlineData(FightOptions.DefaultGround, 0x27800006u, false)]
+    public void A_recall_home_judges_its_arrival_at_the_grounds_home_lifestone_where_the_bind_tied_her(string ground, uint lands, bool ok)
+    {
+        // Live, 2026-12-02 19:11:03 to 19:11:30 UTC (Dora on tusker-temple-fort-tethana, bound and tied at Fort Tethana's lifestone 0x27800006): the recall landed at home three times and
+        // failed each time "present in landblock 0x2780, not the lifestone's 0xA9B4": the station judged every arrival against Holtburg. A Holtburg-home ground keeps its check.
+        var t = new J3bRig { RecallCell = lands };
+        var ctx = t.Context(dungeon: GroundCatalog.Get(ground));
+        var (run, status) = t.RunStation(new RecallHomeStation(), ctx);
+
+        Assert.Equal(ok ? ScenarioStatus.Succeeded : ScenarioStatus.Failed, status);
+        Assert.Equal(ok, run.Ok);
+        Assert.Equal(lands >> 16, t.R.H.State.Self.Position!.Value.CellId >> 16);
+        Assert.Equal(ok ? 1 : 0, ctx.Facts.Recalls);
+        if (!ok)
+        {
+            Assert.Contains($"present in landblock 0x{lands >> 16:X4}, not the lifestone's 0x{ctx.Dungeon.Home.LifestoneCell >> 16:X4}", run.Failure, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

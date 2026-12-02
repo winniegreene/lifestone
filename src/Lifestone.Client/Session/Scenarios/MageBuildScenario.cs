@@ -1304,7 +1304,7 @@ public sealed class PortalTieLeg : ScriptLeg
     /// <summary>The leg's name.</summary>
     public const string LegName = "portal-tie";
 
-    /// <summary>The text ACE sends when Primary Portal Tie linked (<c>WorldObject_Magic.cs</c>:1105-1175 at 95ef426d, as the den-travel station reads it).</summary>
+    /// <summary>The text ACE sends when Primary Portal Tie linked (<c>WorldObject_Magic.cs</c>:1028 @95ef426d, "You have successfully linked with the portal."; the den-travel station reads the same words).</summary>
     public const string LinkedText = "linked with the portal";
 
     /// <summary>Seconds the portal is looked for after the place.</summary>

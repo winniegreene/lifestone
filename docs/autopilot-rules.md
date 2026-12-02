@@ -547,7 +547,10 @@ carries, and its quests' words decide which quests she runs by herself or by an 
 - **`restock`: `trip`, `grant` or `stop`,** for a supply under its trip line. `trip` goes to town. `stop` ends the
   run by name. `grant` tops the supply up where she stands through the server mod, checked before and after, with
   one retry, then a stop by name. `grant` is only for a character whose rules allow cheats, such as Dora; for any
-  other it is refused by name and she goes to town.
+  other it is refused by name and she goes to town. Under `grant` a run never opens with a town trip for her
+  supplies: what is short at the start is topped up where she stands, and her build stocks her under her burden line
+  with the components her own buffs need, so nothing sends her to town before the test begins (the owner,
+  2026-12-02; docs/session.md sections 219 and 220).
 - **`leave_after_retreats = N`:** after N retreats from one ground in a session she gives it up for that session: an
   order to hunt there ends, and her ladder skips it for the rung's next ground or the rung below. 0 means she never
   gives up (today's behaviour).

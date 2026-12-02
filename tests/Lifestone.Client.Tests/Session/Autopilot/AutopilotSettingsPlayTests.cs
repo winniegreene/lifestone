@@ -215,6 +215,84 @@ public sealed class AutopilotSettingsPlayTests
         Assert.Equal(end == RestockGrantState.Failed ? "restock-grant-failed:Prismatic_Taper" : null, grant.Stop);
     }
 
+    [Fact]
+    public void A_grant_to_a_target_under_the_keep_asks_the_shortfall_to_the_target()
+    {
+        var grant = new RestockGrant(Tapers, 200);
+        var asked = 0;
+        var line = grant.Step(0, 40, n =>
+        {
+            asked = n;
+            return new ActionHandle(1, ActionKind.ToolItem, ActionSource.Test, "ToolItem", 0);
+        });
+
+        Assert.Equal(160, asked);
+        Assert.Equal("restock: grant: check before: Prismatic Taper reads 40 of its target (keep 300, cut under the burden line) 200: asks 160 of item 20631", line);
+        grant.Step(1, 200, static _ => throw new InvalidOperationException("no second ask"));
+        Assert.Equal(RestockGrantState.Done, grant.State);
+    }
+
+    // ---- the start under restock = grant ----
+
+    private static readonly StockLine Copper = new(686, "Copper Scarab", 20, 5, 2);
+    private static readonly StockLine Silver = new(688, "Silver Scarab", 20, 10, 10); // carried: no home vendor sells it
+
+    /// <summary>The counters' lines as the start reads them: the tapers, the copper and the carried silver at the counts given.</summary>
+    private static RestockStartLine[] StartLines(int tapers, int copper = 20, int silver = 20, bool suspended = false) =>
+    [
+        new(Tapers, tapers, Tapers.StopUnder, Tapers.TripUnder, false, false, suspended),
+        new(Copper, copper, Copper.StopUnder, Copper.TripUnder, false, false, false),
+        new(Silver, silver, Silver.StopUnder, Silver.TripUnder, true, false, false),
+    ];
+
+    /// <summary>A fit that cuts the tapers to 220 and the copper to 18.</summary>
+    private static readonly StockFit Fit = new(
+        StockFitVerdict.Cut, 3000, 90, 2700, 1000, 3000, 1000,
+        [new(Tapers.Wcid, Tapers.Name, 0, 300, 100, 6), new(Copper.Wcid, Copper.Name, 0, 20, 5, 4), new(Silver.Wcid, Silver.Name, 0, 20, 10, 4)], [220, 18, 20]);
+
+    private static LogisticsVerdict Low(StockLine line, int held) => new(LogisticsKind.Trip, LogisticsCause.StockLow, line, held, line.TripUnder, 0, 0);
+
+    /// <summary>What the start does in each case: the grants (<c>name held->target</c>), and the burden said (<c>burden=</c>) or the trip still made (<c>trip=</c>).</summary>
+    public static TheoryData<string, AutopilotRestock, bool, RestockStartLine[], LogisticsVerdict, TopUpLine[], string?, bool, string[]?, string?> StartTable => new()
+    {
+        { "trip in the file: the audit as always", AutopilotRestock.Trip, false, StartLines(40), Low(Tapers, 40), [], null, true, null, null },
+        { "grant for a cheat-free character: the audit as always", AutopilotRestock.Grant, true, StartLines(40), Low(Tapers, 40), [], null, true, null, null },
+        { "all at their keeps: nothing", AutopilotRestock.Grant, false, StartLines(300), LogisticsVerdict.AllWell, [], null, true, [], null },
+        { "a line under its trip line: to its keep with no fit read", AutopilotRestock.Grant, false, StartLines(40), Low(Tapers, 40), [], null, false, ["Prismatic Taper 40->300"], null },
+        { "a line under its trip line: to its fit", AutopilotRestock.Grant, false, StartLines(40), Low(Tapers, 40), [], null, true, ["Prismatic Taper 40->220"], null },
+        { "a carried line under its stop line: granted, no buy-trip", AutopilotRestock.Grant, false, StartLines(300, silver: 4), LogisticsVerdict.AllWell, [], null, true, ["Silver Scarab 4->20"], null },
+        { "a suspended line calls nothing", AutopilotRestock.Grant, false, StartLines(40, suspended: true), LogisticsVerdict.AllWell, [], null, true, [], null },
+        { "the session's top-up over the trip line: to its target", AutopilotRestock.Grant, false, StartLines(300, copper: 17), LogisticsVerdict.AllWell, [new(Copper, 17, 20, "its keep")], null, false, ["Copper Scarab 17->20"], null },
+        { "the session's top-up: to its target cut to its fit", AutopilotRestock.Grant, false, StartLines(300, copper: 17), LogisticsVerdict.AllWell, [new(Copper, 17, 20, "its keep")], null, true, ["Copper Scarab 17->18"], null },
+        { "the session's top-up at its fit already: nothing", AutopilotRestock.Grant, false, StartLines(300, copper: 19), LogisticsVerdict.AllWell, [new(Copper, 19, 20, "its keep")], null, true, [], null },
+        { "the burden over the line: said, no trip", AutopilotRestock.Grant, false, StartLines(300), new(LogisticsKind.Trip, LogisticsCause.Burden, null, 0, 0, 93, 90), [], null, true, [], "burden=burden 93% over the line 90%" },
+        { "a trip that is no supply's stays a trip", AutopilotRestock.Grant, false, StartLines(300), new(LogisticsKind.Trip, LogisticsCause.Slots, null, 1, 3, 0, 0), [], null, true, [], "trip=1 free slot(s), under the floor 3" },
+        { "a short gear floor stays a trip", AutopilotRestock.Grant, false, StartLines(300), LogisticsVerdict.AllWell, [], "gear floor: 1 caster(s) held, 2 wanted", true, [], null },
+    };
+
+    [Theory]
+    [MemberData(nameof(StartTable))]
+    public void The_start_under_grant_tops_up_in_place_says_the_burden_and_keeps_only_the_trips_that_are_no_supplys(
+        string name, AutopilotRestock word, bool cheatFree, RestockStartLine[] lines, LogisticsVerdict verdict, TopUpLine[] topUp, string? floorShort, bool fitted, string[]? grants, string? said)
+    {
+        var burden = said?.StartsWith("burden=", StringComparison.Ordinal) == true ? said["burden=".Length..] : null;
+        var trip = said?.StartsWith("trip=", StringComparison.Ordinal) == true ? said["trip=".Length..] : null;
+        var start = AutopilotRestockRule.AtStart(word, cheatFree, verdict, lines, topUp, floorShort, fitted ? Fit : null);
+        if (grants is null)
+        {
+            Assert.True(start is null, name); // the audit's own path, untouched
+            return;
+        }
+
+        Assert.NotNull(start);
+        Assert.True(grants.SequenceEqual(start.Grants.Select(g => $"{g.Line.Name} {g.Held}->{g.Target}")), name);
+        Assert.Equal(burden, start.Burden);
+        Assert.Equal(trip, start.Trip);
+        Assert.Equal(trip is not null || floorShort is not null, start.TripDue);
+        Assert.All(start.Grants, g => Assert.True(g.Target > Math.Max(g.Line.TripUnder, g.Line.StopUnder), $"{g.Line.Name} is granted clear of its line"));
+        Assert.All(start.Grants, g => Assert.StartsWith($"restock: at the start: {g.Line.Name} {g.Held} is ", AutopilotRestockRule.StartGrantLine(g), StringComparison.Ordinal));
+    }
+
     // ---- leave after retreats ----
 
     [Theory]

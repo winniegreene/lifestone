@@ -48,7 +48,7 @@ public sealed record TravelDecision(TravelWay Way, string Reason, string? Route 
 /// unknown, with a tieable entry (or none) and the recall spell in the book (or the book unread), tries the recall by <c>den-travel</c> (M5's rule: unknown is a recall tried, ACE's answer decides; its 0x04A3 sets the tie untied and the rule is read
 /// again); otherwise <see cref="RungRoute.Decide"/> plans: a plan with legs (the travel file's route has steps or a run: the island grounds, the Temples untied) or with a named stop (a gate, <c>TODO(m6-ground-route)</c>) runs <c>rung-change</c>,
 /// which names its own failure (<c>fail=</c>); a plan with neither is the ground's own station (<c>den-travel</c>), unless the tie is known untied: then no route reaches the portal and the run stops by the named gap.</para>
-/// <para><b>Home</b> (<see cref="Home"/>): at home already (M6 7 BC), <see cref="TravelWay.AtHome"/>, no station; else Lifestone Recall when the book holds it (or is unread: no absence is guessed); else, when <see cref="RungRoute.Decide"/> finds a way home by portals from where the body stands (the island, a hub, a stop
+/// <para><b>Home</b> (<see cref="Home"/>): at home already (M6 7 BC: the travel file's start place, or the place of the ground's own home lifestone, <see cref="RungRoute.HomePlaceOf"/>), <see cref="TravelWay.AtHome"/>, no station; else Lifestone Recall when the book holds it (or is unread: no absence is guessed); else, when <see cref="RungRoute.Decide"/> finds a way home by portals from where the body stands (the island, a hub, a stop
 /// town, a routed ground's exit), <c>rung-change</c> direction=home; else the recall as before (its refusal names itself).</para>
 /// No ground, town or gate fact lives here (D26): each comes from the profile, the travel file or the spellbook.
 /// </summary>
@@ -160,6 +160,12 @@ public static class AutopilotTravelRule
         {
             // M6 7 BC (live, gate A climb 19: a bind that had taken, standing at Holtburg's lifestone, recovered by a recall home that was refused): a body at home needs no way home, and never recalls from it.
             return new(TravelWay.AtHome, string.Create(CultureInfo.InvariantCulture, $"the body stands at home ({input.Place}): no way home is run, the known state classifies where she stands"));
+        }
+
+        if (input.Where == RungWhere.Elsewhere && string.Equals(input.Place, RungRoute.HomePlaceOf(input.Ground, routes), StringComparison.Ordinal))
+        {
+            // A ground whose home is not the travel file's start (the Tusker Temple's Fort Tethana): she stands in the town she is bound and tied in, so she is home too.
+            return new(TravelWay.AtHome, string.Create(CultureInfo.InvariantCulture, $"the body stands in {input.Place}, {input.Ground.Key}'s home ({input.Ground.Home.Town}): no way home is run, the known state classifies where she stands"));
         }
 
         // M6 7 lead (2026-11-06, live): a body where the way home is a walk (an outdoor ground hunted from home, the outskirts) goes on foot: the recall spends mana and a component for nothing, and a missing component stopped the run 180 m from the town.

@@ -1,4 +1,5 @@
 using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Mage;
@@ -131,9 +132,9 @@ public sealed class DoraBuildStepsTests
     public void A_supply_line_waits_for_her_pack_budget_is_capped_by_it_and_is_asked_a_stack_at_a_time()
     {
         var plan = Plan with { Items = [new DoraGrant(Wand, 1, "a wand"), new DoraGrant(Taper, 850, "Prismatic Taper", Supply: true), new DoraGrant(688, 20, "Silver Scarab", Supply: true)] };
-        var held = Named("learned") with { Held = [new DoraHeld(0x80000002, Wand, 1, Held, 0), new DoraHeld(0x80000003, Taper, 50, 0, 0, MaxStack: 100)] };
+        var held = Named("learned") with { Held = [new DoraHeld(0x80000002, Wand, 1, Held, 0), new DoraHeld(0x80000003, Taper, 50, 0, 0, MaxStack: 100)], Clear = [] };
 
-        // Everything before her supplies is held and the budget is not read: nothing is asked of the server yet.
+        // Everything before her supplies is held, her pack is cleared and the budget is not read: nothing is asked of the server yet.
         Assert.Equal(DoraStepKind.Budget, DoraBuildSteps.Next(plan, Xp, held).Kind);
         Assert.Equal(DoraStepKind.Spawn, DoraBuildSteps.Next(plan, Xp, Named("learned") with { Caps = new Dictionary<uint, int>() }).Kind); // the wand is no supply: it never waits for the budget
 
@@ -141,7 +142,7 @@ public sealed class DoraBuildStepsTests
         var capped = held with { Caps = new Dictionary<uint, int> { [Taper] = 400 } };
         var step = DoraBuildSteps.Next(plan, Xp, capped);
         Assert.Equal((DoraStepKind.Spawn, Taper, 100L), (step.Kind, step.Id, step.Amount));
-        Assert.Contains("holds 50 of 400 (its keep 850, capped by her pack budget), asks 100", step.Label, StringComparison.Ordinal);
+        Assert.Contains("holds 50 of 400 (its keep 850, capped by her supply fit), asks 100", step.Label, StringComparison.Ordinal);
 
         // At the cap the line is done; a ware the budget does not cut keeps its keep; a cap over the keep never raises it.
         var atCap = capped with { Held = [capped.Held[0], capped.Held[1] with { Stack = 400 }] };
@@ -214,6 +215,59 @@ public sealed class DoraBuildStepsTests
         Assert.Contains(why, step.Label, StringComparison.Ordinal);
     }
 
+    private const string Temple = "tusker-temple-fort-tethana";
+
+    /// <summary>
+    /// Her buff pass's needs (<see cref="DoraBuild.NeedGrants"/>), counted as the game's rule counts them (<see cref="ComponentNeeds.PassesKept"/> passes): a component the ground's list lacks (the Silver and Gold Scarabs on
+    /// the Temple, live 2026-12-02) at the shopping list's want; one the list carries (the Copper Scarab) at its line raised as the counters raise it. They go before her supplies, so the fit after them weighs them as held.
+    /// </summary>
+    [Fact]
+    public void The_components_her_pass_lacked_are_granted_by_the_games_own_count_before_her_supplies()
+    {
+        var ground = Lifestone.Client.Session.Grounds.GroundCatalog.Get(Temple);
+        var needs = new ComponentNeeds();
+        needs.Note(688, "Silver Scarab", "Focus Self", 1);
+        needs.Note(688, "Silver Scarab", "Willpower Self", 1);
+        needs.Note(687, "Gold Scarab", "Focus Self", 1);
+        needs.Note(686, "Copper Scarab", "Creature Enchantment Mastery Self", 30);
+        var copper = ground.Supplies.Stock.First(l => l.Wcid == 686);
+
+        var grants = DoraBuild.NeedGrants(needs, ground);
+
+        Assert.Equal([(686u, Math.Max(copper.Keep, Math.Max(copper.TripUnder, 30) + 60)), (687u, 2), (688u, 4)], grants.Select(g => (g.Wcid, g.Count)));
+        Assert.All(grants, g => Assert.False(g.Supply));
+        Assert.Contains("no stock line of 'tusker-temple-fort-tethana' carries it", grants.Single(g => g.Wcid == 688).What, StringComparison.Ordinal);
+
+        DoraGrant[] items = [new(Wand, 1, "a wand"), new(GearKit.PyrealWcid, 500, "coin"), new(Taper, 1000, "Prismatic Taper", true), new(686, copper.Keep, "Copper Scarab", true)];
+        var merged = DoraBuild.WithNeeds(items, grants);
+        Assert.Equal([Wand, GearKit.PyrealWcid, 686u, 687u, 688u, Taper], merged.Select(i => i.Wcid));
+        Assert.Equal(grants[0].Count, merged.Single(i => i.Wcid == 686).Count); // the copper's line takes the need's count, uncapped
+        Assert.EndsWith("; Silver Scarab 688 (one pass 2, two 4; holds 3)", DoraBuild.NeedsText(needs, w => w == 688 ? 3 : 0), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The build's start guard over the run's own start under grant (<see cref="DoraBuild.StartFault"/>): a trip still made and grant refused fail by name; grants in place are named; a burden over the counters' sale line is
+    /// named and does not fail, since the run's start under grant says it and calls no trip, and the fit holds her under the line where the game slows her (live 2026-12-02 20:23:25 UTC: 8998 planned against the 90% line 8775,
+    /// 92% of her 9750, where ACE's GetBurdenMod is still 1.0).
+    /// </summary>
+    [Fact]
+    public void The_build_fails_by_name_when_the_runs_start_would_still_go_to_town()
+    {
+        var line = new Lifestone.Client.Session.Grounds.StockLine(686, "Copper Scarab", 20, 5, 2);
+        RestockStart Start(string? burden = null, string? trip = null, string? floor = null, RestockStartGrant[]? grants = null) => new(grants ?? [], burden, trip, floor);
+
+        Assert.Contains("restock = grant is refused for her", DoraBuild.StartFault(Temple, null, out _), StringComparison.Ordinal);
+        Assert.Equal("the game's start check on tusker-temple-fort-tethana would still send her to town: 1 free slot(s), under the floor 3", DoraBuild.StartFault(Temple, Start(trip: "1 free slot(s), under the floor 3"), out _));
+        Assert.Contains("would still send her to town: gear floor", DoraBuild.StartFault(Temple, Start(floor: "gear floor: 1 caster(s) held, 2 wanted"), out _), StringComparison.Ordinal);
+        Assert.Null(DoraBuild.StartFault(Temple, Start(burden: "burden 92% over the line 90%"), out var over));
+        Assert.Equal("over the counters' sale line, said at the start with no trip: burden 92% over the line 90%", over);
+        Assert.Equal(100, StockFitRule.GameSlowsPercent);
+        Assert.Null(DoraBuild.StartFault(Temple, Start(grants: [new RestockStartGrant(line, 19, 20, "under the session's start target 20")]), out var note));
+        Assert.Equal("Copper Scarab 19 -> 20 (under the session's start target 20)", note);
+        Assert.Null(DoraBuild.StartFault(Temple, Start(), out var none));
+        Assert.Null(none);
+    }
+
     /// <summary>
     /// The build's second grant pass runs after her buff pass, and her play earns experience (live 2026-12-02 18:01:35 UTC: 20,502,939 after the pass, the build's 20,502,261), so that pass reads the experience as hers:
     /// the first pass's own check still re-creates an old copy that is above the build.
@@ -265,6 +319,87 @@ public sealed class DoraBuildStepsTests
         var plan = Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberFor("dora");
         Assert.Equal(("Dora", "dora"), (plan.Character, plan.Account));
     }
+
+    /// <summary>
+    /// Whether the build ties her Primary Portal Recall before the hop (<see cref="DoraBuild.PortalTieOf"/>), on the hand profile of tusker-temple-fort-tethana and that profile changed one fact at a time: the portal and its
+    /// tie point are the profile's (guid 0x72A80000, tie point cell 0x2A800013; its entry admits level 40 and up).
+    /// </summary>
+    [Theory]
+    [InlineData("tethana", true, true, 40, "tie", "tie Primary Portal Recall to the portal of 'tusker-temple-fort-tethana'")]
+    [InlineData("no-hop", true, true, 40, "skip", "no hop is asked for")]
+    [InlineData("outdoor", true, true, 40, "skip", "an outdoor ground")]
+    [InlineData("no-portal", true, true, 40, "skip", "names no portal")]
+    [InlineData("untieable", true, true, 40, "skip", "cannot be tied (NoRecall)")]
+    [InlineData("tethana", false, true, 40, "skip", "her book holds no Primary Portal Tie 47")]
+    [InlineData("tethana", true, false, 40, "skip", "her book holds no Primary Portal Recall 48")]
+    [InlineData("tethana", true, true, 39, "refuse", "refuses her level (gate:entry:tusker-temple-fort-tethana:39<40)")] // ACE's tie reads the portal's use requirements
+    public void The_hop_ties_her_portal_recall_only_where_the_runs_way_in_has_a_portal_tie(string given, bool knowsTie, bool knowsRecall, int level, string outcome, string why)
+    {
+        var tethana = Lifestone.Client.Session.Grounds.GroundCatalog.Get("tusker-temple-fort-tethana");
+        var hop = given switch
+        {
+            "no-hop" => null,
+            "outdoor" => tethana with { Kind = Lifestone.Client.Session.Grounds.GroundKind.Outdoor },
+            "no-portal" => tethana with { Portal = null },
+            "untieable" => tethana with { Entry = tethana.Entry! with { Tieable = false } },
+            _ => tethana,
+        };
+
+        var plan = DoraBuild.PortalTieOf(hop, knowsTie, knowsRecall, level);
+
+        Assert.Contains(why, plan.Why, StringComparison.Ordinal);
+        Assert.Equal(outcome == "refuse", plan.Refused);
+        Assert.Equal(outcome == "tie", plan.Portal is not null);
+        if (plan.Portal is { } portal)
+        {
+            Assert.Equal(0x72A80000u, portal.Guid);
+            Assert.Equal(0x2A800013u, portal.FrontCell);
+            Assert.Equal(47u, portal.TieSpell);
+        }
+    }
+
+    /// <summary>
+    /// Her Primary Portal Tie one step at a time (<see cref="DoraBuild.PortalTieNext"/>): the portal waited for after the place, her mana filled by the mod as the Lifestone Tie's is, the cast at the portal, ACE's line,
+    /// and one cast more as the one recovery. The portal's guid, the mana and the tie's cost (50 here) are test arguments.
+    /// </summary>
+    [Theory]
+    [InlineData(0u, 1, 300, null, false, 0, 0, 0, 0, DoraTieKind.Wait)] // the portal not yet in sight after the place
+    [InlineData(0u, 12, 300, null, false, 0, 0, 0, 0, DoraTieKind.Unlinked)] // not in sight within its bound
+    [InlineData(0x72A80000u, 1, 17, null, false, 0, 0, 0, 0, DoraTieKind.Fill)] // her mana under the tie's: the server fills it
+    [InlineData(0x72A80000u, 1, 17, null, false, 0, 1, 29, 0, DoraTieKind.Wait)] // the fill's read is waited for
+    [InlineData(0x72A80000u, 1, 17, null, false, 0, 1, 30, 0, DoraTieKind.Fill)] // its one recovery
+    [InlineData(0x72A80000u, 1, 17, null, false, 0, 2, 30, 0, DoraTieKind.Unlinked)] // then a stop by name
+    [InlineData(0x72A80000u, 1, 300, null, false, 0, 0, 0, 0, DoraTieKind.Cast)]
+    [InlineData(0x72A80000u, 1, null, null, false, 0, 0, 0, 0, DoraTieKind.Cast)] // mana not read: the cast's own refusal names it
+    [InlineData(0x72A80000u, 1, 10, CastEnd.Running, false, 1, 0, 0, 0, DoraTieKind.Wait)] // in flight: the mana it spent is no shortfall
+    [InlineData(0x72A80000u, 1, 10, CastEnd.Unproven, false, 1, 0, 0, 4.9, DoraTieKind.Wait)] // sent: ACE's line is waited for
+    [InlineData(0x72A80000u, 1, 10, CastEnd.Unproven, true, 1, 0, 0, 1, DoraTieKind.Tied)]
+    [InlineData(0x72A80000u, 1, 10, CastEnd.Running, true, 1, 0, 0, 0, DoraTieKind.Tied)] // the line comes before the cast's own end
+    [InlineData(0x72A80000u, 1, 300, CastEnd.Unproven, false, 1, 0, 0, 5, DoraTieKind.Cast)] // no line within its bound: the one recovery
+    [InlineData(0x72A80000u, 1, 10, CastEnd.Fizzled, false, 1, 0, 0, 5, DoraTieKind.Fill)] // the recovery fills her mana first
+    [InlineData(0x72A80000u, 1, 300, CastEnd.Unproven, false, 2, 0, 0, 5, DoraTieKind.Unlinked)] // the recovery ended with no line: a stop by name
+    [InlineData(0x72A80000u, 1, 300, CastEnd.Unproven, true, 2, 0, 0, 9, DoraTieKind.Tied)] // a line read late still counts
+    public void The_portal_tie_waits_for_the_portal_fills_her_mana_casts_and_ends_on_ACEs_line_with_one_recovery(uint found, double sinceArrived, int? mana, CastEnd? cast, bool linked, int casts, int fills, double sinceFill, double ended, DoraTieKind kind)
+    {
+        var portal = Lifestone.Client.Session.Grounds.GroundCatalog.Get("tusker-temple-fort-tethana").Portal!;
+
+        var step = DoraBuild.PortalTieNext(portal, found, sinceArrived, mana is { } m ? (uint)m : null, 50, cast, linked, casts, fills, sinceFill, ended);
+
+        Assert.Equal(kind, step.Kind);
+        Assert.False(string.IsNullOrWhiteSpace(step.Why));
+        Assert.True(kind != DoraTieKind.Cast || step.Why.StartsWith(cast is null ? "cast Primary Portal Tie 47" : "recovery:", StringComparison.Ordinal), step.Why);
+    }
+
+    [Theory]
+    [InlineData(DoraTieKind.Unlinked, true)] // after a recall home she would walk back in
+    [InlineData(DoraTieKind.Tied, false)]
+    public void A_portal_tie_that_did_not_link_fails_the_hop(DoraTieKind kind, bool fails)
+    {
+        var fault = DoraBuild.PortalTieFault(new DoraTie(kind, "why"), "tusker-temple-fort-tethana");
+
+        Assert.Equal(fails, fault is not null);
+        Assert.True(fault is null || (fault.StartsWith("portal tie: why", StringComparison.Ordinal) && fault.Contains("'tusker-temple-fort-tethana'", StringComparison.Ordinal)), fault);
+    }
 }
 
 /// <summary>Her plan on the retail XpTable and creation, with the ladder's ground for the level (skipped without the dats).</summary>
@@ -309,7 +444,7 @@ public sealed class DoraBuildDatTests(Lifestone.Data.Tests.DatSetFixture fixture
         Assert.DoesNotContain(plan.Items, i => i.Supply && i.Wcid == GearKit.PyrealWcid);
 
         // Her Strength floor (StrengthFloor.Want over her kit's burden, held to the planner's cap), and what her own trip's budget (PackBudgetRule.Plan) then leaves each line at, worked here on her base
-        // Strength with nothing held but her kit's caster, foci and coin at their known burdens: the live read (DoraBuild.SupplyCaps) adds her starting outfit and her Strength as buffed.
+        // Strength with nothing held but her kit's caster, foci and coin at their known burdens: the live read (DoraBuild.SupplyCaps, the supply fit) adds her starting outfit.
         var strength = (int)DoraBuild.Default.Start[MageTemplate.Strength] + (plan.Raises.FirstOrDefault(r => r.Kind == MageStatKind.Attribute && r.Id == MageTemplate.Strength)?.Ranks ?? 0);
         var capacity = Lifestone.Data.Motion.EncumbranceSystem.EncumbranceCapacity(strength, 0);
         var fixedBurden = plan.Items.Where(i => !i.Supply).Sum(i => (long)i.Count * PackBudgetRule.UnitBurdenOf(i.Wcid, ground));

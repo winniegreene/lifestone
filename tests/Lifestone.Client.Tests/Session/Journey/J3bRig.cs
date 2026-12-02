@@ -130,6 +130,9 @@ internal sealed class J3bRig
     /// </summary>
     public bool RecallIntoLifestone { get; set; }
 
+    /// <summary>The cell Lifestone Recall lands in: the lifestone the character is tied to (Holtburg's by default; Fort Tethana's 0x27800006 for a character the Tusker Temple's bind tied there).</summary>
+    public uint RecallCell { get; set; } = HoltburgCell;
+
     /// <summary>The Holtburg lifestone <see cref="RecallIntoLifestone"/> creates.</summary>
     public const uint HoltburgLifestoneGuid = 0x7A9B4050;
 
@@ -386,7 +389,7 @@ internal sealed class J3bRig
                             R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { Name = "Life Stone", ObjectDescriptionFlags = WorldObjectTable.LifestoneFlag, WeenieClassId = 509 } }, isUpdate: false);
                         }
 
-                        Teleport(HoltburgCell);
+                        Teleport(RecallCell);
                     });
                 }
             }

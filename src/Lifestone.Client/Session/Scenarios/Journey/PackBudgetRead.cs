@@ -147,6 +147,52 @@ internal static class PackBudgetRead
         return PackBudgetRule.Plan(load.Capacity, MageLootThresholds.LoadLineOf(ground), load.Burden, saleBurden, lines, measure, ditch, counters?.KeptPotionAside == true ? 0 : Vitals.ManaWayOut.KeptManaPotions(state), errand);
     }
 
+    /// <summary>
+    /// The supplies' fit under the counters' burden line (<see cref="StockFitRule.Plan"/>), read on the live state, or null when her Strength or her burden is not read. The lines are the counters' stock lines, each at the
+    /// higher of the counters' keep and the profile's (a spare stands one burn over its line in the counters, at the profile's keep in the start's top-up, <see cref="SupplyTopUp"/>) with the counters' own trip and stop lines, then
+    /// the town stock lines. The burden line is the counters' (<see cref="LogisticsCounters.BurdenTripPercent"/>). The capacity is her base Strength's (<see cref="LootContext.CapacityOf"/>, unbuffed), so the fit is the same before
+    /// and after her buff pass and holds when her Strength lines lapse.
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="ground">The ground.</param>
+    /// <param name="counters">The ground's counters, checked on this state (<see cref="LogisticsCounters.Check"/>).</param>
+    /// <param name="linePercent">The burden line to fit under, or null for the counters' (<see cref="StockFitRule.GameSlowsPercent"/> for a start under <c>restock = grant</c>).</param>
+    /// <param name="trims">True for a ware whose count over its target is taken away after the fit (<see cref="StockFitLine.Trims"/>); null: none is.</param>
+    public static StockFit? Fit(GameState state, HuntingGround ground, LogisticsCounters counters, int? linePercent = null, Func<uint, bool>? trims = null)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(counters);
+        var capacity = LootContext.CapacityOf(state, buffed: false);
+        if (!state.Self.Qualities.TryGetAttributeLevels(1, out _, out _) || capacity <= 0 || state.Self.Inventory.Burden is not { } burden)
+        {
+            return null;
+        }
+
+        var scratch = new List<uint>();
+        var lines = new List<StockFitLine>();
+        var seen = new HashSet<uint>();
+        for (var i = 0; i < counters.LineCount; i++)
+        {
+            var line = counters.LineAt(i);
+            if (seen.Add(line.Wcid))
+            {
+                var keep = Math.Max(line.Keep, counters.ProfileLineAt(i).Keep);
+                lines.Add(new StockFitLine(line.Wcid, line.Name, GearInventory.CountOf(state, scratch, line.Wcid), keep, Math.Max(counters.TripUnderOf(i), counters.StopUnderOf(i)), UnitOf(state, ground, line.Wcid), trims?.Invoke(line.Wcid) == true));
+            }
+        }
+
+        foreach (var town in ground.TownStock)
+        {
+            if (seen.Add(town.Wcid))
+            {
+                lines.Add(new StockFitLine(town.Wcid, town.Name, GearInventory.CountOf(state, scratch, town.Wcid), town.Keep, town.TripUnder, town.Burden > 0 ? town.Burden : UnitOf(state, ground, town.Wcid), trims?.Invoke(town.Wcid) == true));
+            }
+        }
+
+        return StockFitRule.Plan(capacity, linePercent ?? counters.BurdenTripPercent, burden, lines);
+    }
+
     /// <summary>The drinks of a cut still over its cut keep when <paramref name="held"/> are held: the cut's count to sell, never more than what is held over the keep.</summary>
     /// <param name="cut">The cut.</param>
     /// <param name="held">The count held now.</param>

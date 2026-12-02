@@ -938,6 +938,28 @@ public sealed class GearScenarioTests(DatSetFixture fixture) : IClassFixture<Dat
         Assert.Contains(rig.Log.Lines, l => l.Contains("grant-only (D146): weenie 691 granted 10: held 0 before, 10 now (read from the pack)", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A kit robe she does not hold, while a worn piece covers her chest, is covered by the gear floor's robe rule (<c>StartupAudit.FloorCovers</c>), the start audit's own reading: the play gear stage neither fails on it nor
+    /// wears it (live 2026-12-02 20:45:17 UTC: the Tusker Temple's Dho War Master Robe under the worn Pathwarden Robe failed the buff state with "is not in the pack and play grants nothing").
+    /// </summary>
+    [Fact]
+    public void The_no_grant_mode_passes_a_kit_robe_the_worn_chest_piece_covers_and_wears_only_what_it_holds()
+    {
+        using var rig = new Rig();
+        Assert.Equal(ScenarioStatus.Succeeded, rig.Run(new GearScenario(GearKit.Of([Wand(), .. GearKit.Armour.Select(Armour)]), rig.Log, endSession: false, cast: false)));
+        var robe = GearKit.FloorWeenieOf(5910)!;
+        var kit = GearKit.Of([Wand(), new GearItem(robe.Wcid, robe.Name, GearKind.Armour, robe.WeenieType, robe.ItemType, robe.ValidLocations, 1, null, robe.UnitBurden)]);
+        var mark = rig.Session.Tools.Verbs.Counts;
+
+        var play = new GearScenario(kit, rig.Log, endSession: false, cast: false) { NoGrant = true };
+
+        Assert.Equal(ScenarioStatus.Succeeded, rig.Run(play));
+        Assert.Null(play.Failure);
+        Assert.Equal(default, rig.Session.Tools.Verbs.Counts.Since(mark));
+        Assert.DoesNotContain(play.SentWields, w => w.Contains(robe.Name, StringComparison.Ordinal));
+        Assert.Contains(rig.Log.Lines, l => l.Contains("Dho War Master Robe (weenie 5910) is not in the pack: covered by the gear floor's robe rule", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void The_no_grant_mode_with_a_kit_item_missing_fails_naming_it_and_sends_no_spawn_while_a_short_component_is_only_a_warning_M5_3_c1()
     {

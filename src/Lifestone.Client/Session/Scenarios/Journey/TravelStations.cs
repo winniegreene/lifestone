@@ -1079,7 +1079,7 @@ public sealed class DenTravelStation : IStation
 }
 
 /// <summary>
-/// <c>recall-home</c> (M4 P5b J3b, D38): Lifestone Recall to the lifestone the character is tied to, through <see cref="RecallHome"/> (P5a C1c: the fighters over their <see cref="CasterSwap"/> via <see cref="RecallHome.ForCharacter"/>, the mage alone).
+/// <c>recall-home</c> (M4 P5b J3b, D38): Lifestone Recall to the lifestone the character is tied to, the ground's home (<see cref="GroundHome.LifestoneCell"/>, where the bind ties her), through <see cref="RecallHome"/> (P5a C1c: the fighters over their <see cref="CasterSwap"/> via <see cref="RecallHome.ForCharacter"/>, the mage alone).
 /// A recall that arrives adds to <see cref="JourneyFacts.Recalls"/> and says the lifestone is tied (<see cref="JourneyFacts.LifestoneTied"/> true); a refusal 0x049E (YouMustLinkToLifestoneToRecall) says it is not (false) and fails the station, named.
 /// Fields are RecallHome's own: <c>recalls= recall_s= recall_fizzles=</c> (and <c>recall_why=</c> on a failure), then <c>stepped_off=yes|no</c>.
 /// <para><b>Off the lifestone</b> (M4 4.2 FS, live gate round 1; M5 item 5 l1): the recall arrives at the tied lifestone's own position (ACE WorldObject_Magic.cs 1087-1095
@@ -1181,7 +1181,8 @@ public sealed class RecallHomeStation : IStation
             }
 
             Stage = "recall";
-            _recall = JourneyTravel.RecallFor(S, Context.Character, Context.Log); // M6 7 K: a character with the recall in its book, named or not
+            // The recall lands at the lifestone the bind station tied her at, the ground's home (Fort Tethana's 0x2780 for the Tusker Temple), never Holtburg by default.
+            _recall = JourneyTravel.RecallFor(S, Context.Character, Context.Log, HomeLifestone.Cell >> 16); // M6 7 K: a character with the recall in its book, named or not
             Require(_recall is not null, $"recall-home: {Context.Character} has no way home (its spellbook holds no Lifestone Recall)");
             try
             {

@@ -552,11 +552,19 @@ public static class RungRoute
         if (input.Where == RungWhere.Elsewhere && route.Start == routes.StartPlace && input.Place != route.Start)
         {
             var joins = input.FailedRoutes is { Count: > 0 }; // only after a route failed this run (the fallback): a station started elsewhere still goes home first
-            if (joins && StepDroppingIn(route, input.Place) is var standing and >= 0)
+            var atGroundHome = string.Equals(input.Place, HomePlaceOf(g, routes), StringComparison.Ordinal); // her home is the ground's town, not the travel file's start: going "home first" would leave it
+            var standing = atGroundHome ? StepIntoHome(route, input.Place) : joins ? StepDroppingIn(route, input.Place) : -1;
+            if (standing >= 0)
             {
-                // M6 7 M: the body already stands where a step of the route drops (a hop of the failed route that dropped it in the Network): the route goes on from there, no walk home.
+                // M6 7 M: the body already stands where a step of the route drops (a hop of the failed route that dropped it in the Network, or the ground's own home town): the route goes on from there, no walk home.
                 firstStep = standing + 1;
-                why.Add($"joins route {route.Key} where step {route.Steps[standing].Edge.Key} drops ({input.Place})");
+                why.Add(atGroundHome && !joins ? $"stands in {input.Place}, {g.Key}'s home, where step {route.Steps[standing].Edge.Key} of route {route.Key} drops: the route goes on from there" : $"joins route {route.Key} where step {route.Steps[standing].Edge.Key} drops ({input.Place})");
+            }
+            else if (atGroundHome)
+            {
+                // No profile has this today: her home town is on no step of a route that starts in the travel file's start place, so neither "home first" nor the route reaches her.
+                var stop = $"TODO(m6-home-town-route): route {route.Key} starts in {routes.StartPlace} and no step of it drops in {input.Place}, {g.Key}'s home";
+                return new(RungDirection.Out, g.Key, NoRoute, [], TiedOf(input), gem, "pass", stop, stop);
             }
             else
             {
@@ -642,6 +650,23 @@ public static class RungRoute
         return -1;
     }
 
+    /// <summary>
+    /// The index of the last step of <paramref name="route"/> whose edge drops in <paramref name="place"/>, the ground's home town, or -1. The last step counts here: the run after it is planned from where the body stands
+    /// (the Temple's route drops in Fort Tethana and runs to the portal).
+    /// </summary>
+    private static int StepIntoHome(TravelRoute route, string place)
+    {
+        for (var i = route.Steps.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(route.Steps[i].Edge.To, place, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
     /// <summary>The refusal's name for a level no route admits: the most permissive route's first portal that refuses it (or the entry's gate), and its bound.</summary>
     private static (string Name, int Bound) Refusal(IReadOnlyList<TravelRoute> routes, int level, HuntingGround ground)
     {
@@ -670,10 +695,17 @@ public static class RungRoute
             return new(RungDirection.Home, g.Key, Here, [], tied, gem, "pass", null, $"the body already stands in {routes.StartPlace}: no travel");
         }
 
+        var homePlace = HomePlaceOf(g, routes);
+        if (input.Where == RungWhere.Elsewhere && string.Equals(input.Place, homePlace, StringComparison.Ordinal))
+        {
+            return new(RungDirection.Home, g.Key, Here, [], tied, gem, "pass", null, $"the body already stands in {homePlace}, {g.Key}'s home ({g.Home.Town}): no travel");
+        }
+
         if (input.KnowsLifestoneRecall)
         {
-            var start = routes.StartLifestone.Cell >> 16;
-            return new(RungDirection.Home, g.Key, LifestoneRecallRoute, [new RungLeg(RungLegKind.LifestoneRecall, "lifestone-recall", Spell: Fighter.RecallHome.LifestoneRecallSpell, Cell: start << 16)], tied, gem, "pass", null, $"the spellbook holds Lifestone Recall: home to {routes.StartPlace}'s lifestone (landblock 0x{start:X4})");
+            // The recall lands at the lifestone the bind tied her at, the ground's home; the travel file's start lifestone is only Holtburg's.
+            var home = g.Home.LifestoneCell >> 16;
+            return new(RungDirection.Home, g.Key, LifestoneRecallRoute, [new RungLeg(RungLegKind.LifestoneRecall, "lifestone-recall", Spell: Fighter.RecallHome.LifestoneRecallSpell, Cell: home << 16)], tied, gem, "pass", null, $"the spellbook holds Lifestone Recall: home to {g.Home.Town}'s lifestone (landblock 0x{home:X4})");
         }
 
         var legs = new List<RungLeg>();
@@ -734,6 +766,20 @@ public static class RungRoute
 
         why.Add($"the way home {way.WayHome.Key} from {place} by portals");
         return new(RungDirection.Home, g.Key, way.WayHome.Key, legs, tied, gem, "pass", null, string.Join("; ", why));
+    }
+
+    /// <summary>
+    /// The travel place that holds <paramref name="ground"/>'s home lifestone, or that landblock in hex when no place holds it. The bind ties her there, so her Lifestone Recall lands there: Fort Tethana for the
+    /// Tusker Temple, Holtburg (the travel file's start place) for every other ground.
+    /// </summary>
+    /// <param name="ground">The ground.</param>
+    /// <param name="routes">The travel file.</param>
+    public static string HomePlaceOf(HuntingGround ground, TravelRoutes routes)
+    {
+        ArgumentNullException.ThrowIfNull(ground);
+        ArgumentNullException.ThrowIfNull(routes);
+        var landblock = Hex(ground.Home.LifestoneCell >> 16);
+        return routes.PlaceOf(landblock)?.Key ?? landblock;
     }
 
     /// <summary>A landblock in the travel file's hex form (<c>0xF682</c>).</summary>

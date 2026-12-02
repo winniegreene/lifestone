@@ -158,7 +158,7 @@ public sealed partial class RungChangeTests
     [Fact]
     public void Home_is_Lifestone_Recall_at_16_and_portals_below()
     {
-        var at16 = RungRoute.Decide(Input(Burrow, 16, RungWhere.Elsewhere, "island", recall: true, direction: RungDirection.Home), Routes);
+        var at16 = RungRoute.Decide(Input(HoltburgBurrow, 16, RungWhere.Elsewhere, "island", recall: true, direction: RungDirection.Home), Routes); // the recall lands at the ground's home lifestone, Holtburg's for the Burrow
         Assert.Equal(RungRoute.LifestoneRecallRoute, at16.RouteKey);
         var leg = Assert.Single(at16.Legs);
         Assert.Equal(1635u, leg.Spell);
@@ -2522,8 +2522,9 @@ public sealed partial class RungChangeTests
     [Fact]
     public void A_way_home_whose_first_portal_is_behind_a_lever_door_is_refused_by_name()
     {
-        // 4-R8: Fort Tethana's way home starts at its Network portal, behind the lever gate (lever-doors.json), as TownNetworkTrip refuses it.
-        var input = Input(Temple40, 45, RungWhere.Elsewhere, "fort-tethana", direction: RungDirection.Home);
+        // 4-R8: Fort Tethana's way home starts at its Network portal, behind the lever gate (lever-doors.json), as TownNetworkTrip refuses it. A ground hunted from Holtburg: the Temple's own home is Fort Tethana, where it needs no way home.
+        Assert.Empty(RungRoute.Decide(Input(Temple40, 45, RungWhere.Elsewhere, "fort-tethana", direction: RungDirection.Home), Routes).Legs);
+        var input = Input(Temple40 with { Home = GroundCatalog.Get(FightOptions.DefaultGround).Home }, 45, RungWhere.Elsewhere, "fort-tethana", direction: RungDirection.Home);
         var refused = RungRoute.Decide(input, Routes);
         Assert.StartsWith("TODO(door-lever)", refused.Stop, StringComparison.Ordinal);
         Assert.Contains("lever-door:", refused.Stop, StringComparison.Ordinal);

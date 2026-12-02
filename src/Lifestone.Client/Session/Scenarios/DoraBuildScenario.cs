@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Navigation;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Autopilot.Steer;
@@ -24,7 +25,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// (<see cref="DoraBuildSteps.Next"/>: check, act, check), runs her own buff pass, fills her vitals, optionally places her at a ground's arrival, hands her sheets to the host and logs off. Anything but a confirmed outcome fails the run
 /// by the step's name; a step the read model still asks for after <see cref="SettleSeconds"/> fails by name.
 /// </summary>
-public sealed class DoraBuildScenario : IScenario
+public sealed partial class DoraBuildScenario : IScenario
 {
     /// <summary>The scenario's token.</summary>
     public const string ScenarioName = "dora-build";
@@ -38,13 +39,19 @@ public sealed class DoraBuildScenario : IScenario
     /// <summary>How far a lifestone is looked for round her after the place beside it, in metres (the bind station's own reach, <c>TravelStations</c>).</summary>
     public const float LifestoneMetres = 150f;
 
+    /// <summary>How long her pack clear waits for an item's appraisal after its identify, in seconds: the town trip's drop pass's own wait (<c>ResupplyRun.DropAppraisalSeconds</c>).</summary>
+    public const double ClearAppraisalSeconds = 3;
+
+    /// <summary>How long her pack clear reads the pack for a dropped item to be gone after the drop's outcome, in seconds: the town trip's drop pass's own check after.</summary>
+    public const double ClearGoneSeconds = 2;
+
     /// <summary>The limit on her buff pass, in seconds on the session clock: the ladder's own limit on one pass's mana wait (<c>LadderVitals.BuffPassWaitSeconds</c>'s default, 900 s).</summary>
     public const double BuffSeconds = 900;
 
     /// <summary>The sheets handed to the host at the end: what the rating and the simulator's checks read of her (<see cref="SteerPicture.Sheet"/>, the desk's own sections).</summary>
     public static IReadOnlyList<string> SheetSections { get; } = ["skills", "attributes", "spells", "buffs", SteerPicture.ArmourSection, "equipped", "inventory"];
 
-    private readonly DoraBuildPlan _plan;
+    private DoraBuildPlan _plan;
     private readonly XpTableData _xp;
     private readonly CharacterCreateIntent _intent;
     private readonly IReadOnlyDictionary<uint, SpellInfo> _spells;
@@ -64,7 +71,26 @@ public sealed class DoraBuildScenario : IScenario
     private string _buffPhase = "make";
     private BuffResult? _buffs;
     private IReadOnlyDictionary<uint, int>? _caps;
+    private List<DoraClearLine>? _clear; // the lines her pack clear still drops; null until her pack is read by the pack rules
+    private DoraClearLine? _clearing;
+    private readonly HashSet<uint> _clearTried = []; // each item the clear takes once: one asked again means its drop did not take
+    private string _clearPhase = "check";
+    private int _clearDrops;
+    private int _clearIdentifies;
+    private double _clearAt;
+    private string _clearOutcome = "none";
+    private DoraStep? _trim; // the trim under way
+    private string? _trimLast; // the last trim's line: the same one asked again means it took nothing
+    private int _trimBefore;
+    private int _trimActs;
+    private double _trimAt;
+    private string _trimOutcome = "none";
+    private readonly List<uint> _trimScratch = [];
     private bool _afterBuffs; // the buff pass has ended: the grant steps run once more, then the start check, her vitals and the hop
+    private ComponentNeeds? _passNeeds; // what the pass running now found the pack short of
+    private int _buffRound; // 0 before her pass, 1 after it, 2 after the pass again for the components it lacked
+    private bool _passAgain; // the first pass noted a need: once its components are granted, the pass runs again
+    private bool _tieDone;
     private readonly HashSet<uint> _outfitLeft = [];
     private IEnumerator<ActionHandle?>? _wear;
     private ActionHandle? _wearHandle;
@@ -152,13 +178,13 @@ public sealed class DoraBuildScenario : IScenario
     /// <summary>The steps sent, in order.</summary>
     public IReadOnlyList<string> Sent => _sent;
 
-    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, her Lifestone Tie, and her vitals at the hand-off (<c>full</c> as read, <c>filled</c> by the mod's <c>vitals</c>, <c>none</c> before the step).</summary>
+    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, her Lifestone Tie, her Primary Portal Tie before a hop, and her vitals at the hand-off (<c>full</c> as read, <c>filled</c> by the mod's <c>vitals</c>, <c>none</c> before the step).</summary>
     public string VerdictFields(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={_tied} hop={_hop?.Key ?? "none"} vitals={_vitals}");
+            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={_tied} ptied={_ptied} hop={_hop?.Key ?? "none"} vitals={_vitals}");
     }
 
     /// <inheritdoc/>
@@ -230,8 +256,17 @@ public sealed class DoraBuildScenario : IScenario
             case "wear":
                 return Wearing(session);
 
+            case "clear":
+                return Clearing(session, now);
+
+            case "trim":
+                return Trimming(session, now);
+
             case "bind":
                 return Bind(session);
+
+            case "portal-tie":
+                return PortalTie(session, now);
 
             case "recreate-logoff":
                 if (!Settled(out var left))
@@ -399,11 +434,22 @@ public sealed class DoraBuildScenario : IScenario
         var next = DoraBuildSteps.Next(_plan, _xp, Read(session.State), _afterBuffs);
         switch (next.Kind)
         {
+            case DoraStepKind.Done when _afterBuffs && _passAgain:
+                // Check, act, check: the components the first pass lacked are granted (the grant steps above); the pass runs once more, and a level it still skips fails the build by name.
+                _passAgain = false;
+                _rebuff = null;
+                _log.Info(DoraBuild.LogCategory, "buffs: the components her pass lacked are granted: her pass runs once more");
+                return Go(session, "buffs");
+            case DoraStepKind.Done when _afterBuffs && !_ptieDone:
+                return StartPortalTie(session);
             case DoraStepKind.Done when _afterBuffs:
-                // Her buff pass burns components; the grant steps above have put every line back at its keep. The game's start check then reads her as the hand-off leaves her.
-                if (StartCheckShort(session.State) is { } shortOf)
+                // Her buff pass burns components; the grant steps above have put every line back at its fit. The run's own start then reads her as the hand-off leaves her.
+                switch (StartCheck(session.State))
                 {
-                    return Fail(shortOf);
+                    case null:
+                        return Waiting(session, "the pack's list or a held item's description has not arrived for the start check");
+                    case { Length: > 0 } fault:
+                        return Fail(fault);
                 }
 
                 return Go(session, "vitals");
@@ -412,8 +458,14 @@ public sealed class DoraBuildScenario : IScenario
                 return Go(session, "buffs");
             case DoraStepKind.Fault:
                 return Fail(next.Label);
+            case DoraStepKind.Sort:
+                return Sort(session);
+            case DoraStepKind.Clear:
+                return Clear(session, next);
             case DoraStepKind.Budget:
                 return Budget(session);
+            case DoraStepKind.Trim:
+                return Trim(session, next);
             case DoraStepKind.Wear:
                 return Wear(session, next);
             case DoraStepKind.LeaveAcademy:
@@ -431,10 +483,13 @@ public sealed class DoraBuildScenario : IScenario
                 _delete = true;
                 _last = null;
                 _caps = null;
+                _clear = null;
+                _trimLast = null;
                 _outfitLeft.Clear();
                 (_exitPlaced, _tokenAsked, _tokenGiven, _bindPlaced, _bound, _bindMark) = (false, false, false, false, false, -1);
                 (_academyLandblock, _xpAtGive, _bindTransit, _bindTransitSince, _bindAtStone) = (0, 0, false, null, false);
                 (_tie, _tieEnd, _tieMark, _tieFill, _tieFills, _tied, _tieLogged) = (null, null, -1, null, 0, "no", null);
+                ResetPortalTie();
                 _pending = session.Actions.LogOff(ActionSource.Host);
                 return Go(session, "recreate-logoff");
         }
@@ -841,44 +896,62 @@ public sealed class DoraBuildScenario : IScenario
     }
 
     /// <summary>
-    /// The game's own start-of-run supply check, run on her as built, before the hand-off: the trip desk's reading of the ground, its counts filled as the audit fills them (<see cref="LogisticsCounters.Check"/>), then
-    /// <see cref="SupplyTopUp.Read"/> as a fresh session reads it. A line it finds short would send her to town at the run's start, so the build fails by name instead: what the build gives and what the game checks are one
-    /// rule. Null when nothing is short (logged).
+    /// The run's own start under <c>restock = grant</c>, read on her as built before the hand-off (<see cref="AutopilotRestockRule.AtStart"/>): the kit check's reading of the ground (<see cref="StartupAudit.ReadKit"/>, as the
+    /// session's first audit reads it, with loot on), the session's top-up as a fresh session reads it (<see cref="SupplyTopUp.Read"/>) and the supply fit (<see cref="PackBudgetRead.Fit"/>). A start that would still go to
+    /// town fails the build by name, and the fit is read at the line where the game slows her (<see cref="StockFitRule.GameSlowsPercent"/>) (<see cref="DoraBuild.StartFault"/>): what the build gives and what the run checks are one rule. Empty when the run would start where she stands
+    /// (logged, with any line it tops up in place); null while the pack is not read.
     /// </summary>
-    private string? StartCheckShort(GameState state)
+    private string? StartCheck(GameState state)
     {
         var counters = TripDesk.For(state).Reading(_ground);
-        counters.Check(state);
-        var reading = SupplyTopUp.Read(counters, new PackRoomMemory(), _ground.Key);
-        if (reading.Short.Count == 0)
+        var kit = StartupAudit.ReadKit(state, _ground, counters, lootOn: true, saleMade: false);
+        if (kit.Unread)
         {
-            _log.Info(DoraBuild.LogCategory, $"start check: nothing short on {_ground.Key} ({reading.Source})");
             return null;
         }
 
-        return $"the game's start check on {_ground.Key} would send her to town: {string.Join("; ", reading.Short.Select(s => s.Text))}";
+        var topUp = SupplyTopUp.Read(counters, new PackRoomMemory(), _ground.Key);
+        var fit = PackBudgetRead.Fit(state, _ground, counters, StockFitRule.GameSlowsPercent);
+        var start = AutopilotRestockRule.AtStart(AutopilotRestock.Grant, CharacterPolicy.For(state.Self.Name).CheatFree, kit.Verdict, AutopilotRestockRule.StartLines(counters), topUp.Short, kit.FloorShort, fit);
+        if (DoraBuild.StartFault(_ground.Key, start, out var note) is { } fault)
+        {
+            return fault;
+        }
+
+        _log.Info(DoraBuild.LogCategory, $"start check on {_ground.Key}: no trip and under the burden line ({kit.Verdict.Reason}; {fit?.Summary() ?? "the supply fit is not read"}){(note is null ? string.Empty : "; the run tops up in place at its start: " + note)}");
+        return string.Empty;
     }
 
-    /// <summary>Reads her pack budget once, before her supplies, and logs its numbers and every cap; the next read of her carries the caps.</summary>
+    /// <summary>
+    /// Reads her supply fit once before her supplies (<see cref="DoraBuild.SupplyCaps"/>), and again after each buff pass, and logs its numbers and every cut; the next read of her carries the caps. Supplies that do not fit under
+    /// the burden line even with each line just clear of its trip line fail the build by name: she would start over the line.
+    /// </summary>
     private ScenarioStatus Budget(IGameSessionView session)
     {
-        _caps = DoraBuild.SupplyCaps(session.State, _ground, out var budget);
-        if (_caps is null || budget is null)
+        var state = session.State;
+        var counters = TripDesk.For(state).Reading(_ground);
+        if (counters.Check(state).Kind == LogisticsKind.Unread)
+        {
+            return Waiting(session, "the pack's list or a held item's description has not arrived, so her supply fit cannot be read");
+        }
+
+        _caps = DoraBuild.SupplyCaps(state, _ground, counters, out var fit, _plan.Items.Where(i => i.Supply).Select(i => i.Wcid).ToHashSet()); // what she holds over a target is trimmed after it
+        if (_caps is null || fit is null)
         {
             _caps = null;
-            return Waiting(session, "her Strength or her burden is not read, so her pack budget cannot be planned");
+            return Waiting(session, "her Strength or her burden is not read, so her supply fit cannot be planned");
         }
 
         _wait.Reset();
-        _log.Info(DoraBuild.LogCategory, string.Create(
-            CultureInfo.InvariantCulture,
-            $"pack budget ({budget.Verdict}): capacity {budget.Capacity}, the loot's load line {budget.LoadLinePercent}% = {budget.Line}, she holds {budget.Burden} ({budget.Fixed} of it no supply), so her supplies may weigh {budget.Budget}; at their keeps {budget.AtTop}, at their needs {budget.AtLow}, planned {budget.Planned}"));
-        foreach (var cut in budget.Cuts.Where(x => x.Target < x.Line.Keep))
+        _log.Info(DoraBuild.LogCategory, fit.Summary());
+        foreach (var cut in fit.CutLines())
         {
-            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"pack budget: {cut.Line.Name} ({cut.Line.Wcid}) capped {cut.Line.Keep} -> {cut.Target} (held {cut.Line.Held}, its line {cut.Line.Floor}, burden {cut.Line.Unit} each): the budget's {budget.Verdict} verdict under the load line"));
+            _log.Info(DoraBuild.LogCategory, "supply fit: cut " + cut);
         }
 
-        return ScenarioStatus.Running;
+        return fit.Verdict == StockFitVerdict.Over
+            ? Fail($"supply fit: her supplies do not fit under the burden line on {_ground.Key} even with each line just clear of its trip line ({fit.Summary()})")
+            : ScenarioStatus.Running;
     }
 
     /// <summary>
@@ -892,7 +965,8 @@ public sealed class DoraBuildScenario : IScenario
     {
         if (_rebuff is null)
         {
-            _rebuff = new RebuffHostLogic(_buff with { Auto = true, DriverUnattended = true }, _log) { StandDownWhile = static () => true };
+            _passNeeds = new ComponentNeeds(); // the pass names each level it skips for want of a component (BuffCycle.NoteComponent)
+            _rebuff = new RebuffHostLogic(_buff with { Auto = true, DriverUnattended = true, ComponentNeeds = _passNeeds }, _log) { StandDownWhile = static () => true };
             _rebuff.SetSpells(_spells);
             _buffPhase = "make";
         }
@@ -961,10 +1035,12 @@ public sealed class DoraBuildScenario : IScenario
                 return ScenarioStatus.Running;
 
             case "tie":
-                if (Tie(session, now) is { } tying)
+                if (!_tieDone && Tie(session, now) is { } tying)
                 {
                     return tying; // still in the magic mode of her pass, beside the lifestone she bound at
                 }
+
+                _tieDone = true; // the pass again casts no second tie
 
                 _pending = session.Actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Host);
                 _buffPhase = "peace";
@@ -981,7 +1057,25 @@ public sealed class DoraBuildScenario : IScenario
 
             _buffs = result;
             _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"buffs: her own pass ended: {result.Active}/{result.Wanted} lines active, levels {result.Levels}, misses {(result.Misses.Count > 0 ? string.Join(", ", result.MissDetails) : "none")}"));
-            _afterBuffs = true; // the grant steps once more: what the pass burned is put back at each line's keep, then the start check, her vitals, then the hop
+            var noted = _passNeeds!;
+            var scratch = new List<uint>();
+            if (++_buffRound > 1 && noted.Count > 0)
+            {
+                return Fail("buffs: her pass again still skips a level for want of a component after the grant: " + DoraBuild.NeedsText(noted, w => GearInventory.CountOf(session.State, scratch, w)));
+            }
+
+            if (noted.Count > 0)
+            {
+                var needs = DoraBuild.NeedGrants(noted, _ground);
+                _log.Warn(DoraBuild.LogCategory, "buffs: her pass skipped a level for want of a component: " + DoraBuild.NeedsText(noted, w => GearInventory.CountOf(session.State, scratch, w)) + "; granted: " + string.Join("; ", needs.Select(n => string.Create(CultureInfo.InvariantCulture, $"{n.Count} x {n.Wcid} ({n.What})"))));
+                _plan = _plan with { Items = DoraBuild.WithNeeds(_plan.Items, needs) };
+                _passAgain = true;
+            }
+
+            _afterBuffs = true; // the grant steps once more: the needs, then her pack read again, then what the pass burned put back at each line's fit (read again), then the pass again or the start check, her vitals, then the hop
+            _caps = null;
+            _clear = null;
+            _trimLast = null;
             return Go(session, "kit");
         }
 
@@ -1134,7 +1228,278 @@ public sealed class DoraBuildScenario : IScenario
 
         var mine = _plan.Spells.ToHashSet();
         var foreign = state.Self.Spellbook.Spells.Keys.Where(id => !mine.Contains(id)).ToArray();
-        return new DoraSnapshot(q.Level, q.TotalExperience, q.AvailableExperience, q.AvailableSkillCredits, start, stats, [.. _plan.Spells.Where(id => !state.Self.Spellbook.Knows(id))], state.Self.Spellbook.Count, held, _caps, InAcademy(state), _bound, _outfitLeft, foreign.Length, foreign.Length > 0 ? foreign.Min() : 0);
+        return new DoraSnapshot(q.Level, q.TotalExperience, q.AvailableExperience, q.AvailableSkillCredits, start, stats, [.. _plan.Spells.Where(id => !state.Self.Spellbook.Knows(id))], state.Self.Spellbook.Count, held, _caps, InAcademy(state), _bound, _outfitLeft, foreign.Length, foreign.Length > 0 ? foreign.Min() : 0, KitBlocked(state), _clear);
+    }
+
+    /// <summary>The ground's worn kit lines her outfit blocks as she stands (<see cref="DoraBuild.KitBlocked"/>).</summary>
+    private Dictionary<uint, string> KitBlocked(GameState state)
+    {
+        if (!_ground.Supplies.Kit.Any(k => k.Slot == KitSlot.Worn))
+        {
+            return [];
+        }
+
+        (uint, uint, uint)? Held(uint wcid)
+        {
+            var guid = HeldGuidOf(state, wcid);
+            return guid != 0 && state.Objects.TryGet(guid, out var o) ? (guid, o.Weenie.Priority ?? 0, o.Weenie.ValidLocations ?? 0) : null;
+        }
+
+        return DoraBuild.KitBlocked(_ground, PathwardenWear.WornOf(state), _plan.Outfit.Select(p => p.Wcid).ToHashSet(), Held, Wardrobe.For(state).IsPinned);
+    }
+
+    /// <summary>Her pack read by the pack rules (<see cref="DoraBuild.ClearOf"/>): the town trip's whole answer on each item (<see cref="SaleVerdict.Of"/> over <see cref="SaleContext.For"/>), her build's lines kept.</summary>
+    private List<DoraClearLine> ClearLines(GameState state)
+    {
+        var book = SaleContext.For(state, _ground, TestAccounts.DoraCharacter, _spells);
+        var pack = SaleVerdict.Read(state).Select(p => new DoraPackItem(
+            p.Guid,
+            p.Item.Weenie.WeenieClassId,
+            p.Item.Name,
+            p.Item.Weenie.StackSize is { } stack and > 0 ? stack : 1,
+            (int)(p.Item.Weenie.Burden ?? 0),
+            GearScore.Attuned(state.Appraisals.TryGet(p.Guid, out var appraisal) ? appraisal : null),
+            SaleVerdict.Of(p.Guid, p.Item, p.InSidePack, book)));
+        return DoraBuild.ClearOf(pack, DoraBuild.BuildLines(_plan, _ground), KitBlocked(state));
+    }
+
+    /// <summary>
+    /// Reads her pack by the pack rules before her supply fit, and logs each item that goes with its rule and burden, then what stays: the next read of her carries what goes (<see cref="DoraSnapshot.Clear"/>).
+    /// </summary>
+    private ScenarioStatus Sort(IGameSessionView session)
+    {
+        var state = session.State;
+        var inv = state.Self.Inventory;
+        if (inv.Pack.Concat(inv.SidePacks.SelectMany(p => inv.ItemsIn(p.Guid))).Any(e => !state.Objects.TryGet(e.Guid, out _)))
+        {
+            return Waiting(session, "a held item's description has not arrived, so her pack cannot be read by the pack rules");
+        }
+
+        var lines = ClearLines(state);
+        _clear = [.. lines.Where(l => l.Goes)];
+        _wait.Reset();
+        foreach (var (_, why) in KitBlocked(state))
+        {
+            _log.Info(DoraBuild.LogCategory, "kit: not granted: " + why);
+        }
+
+        foreach (var go in _clear)
+        {
+            _log.Info(DoraBuild.LogCategory, "clear: goes: " + go.Text + ": " + go.Why);
+        }
+
+        var stays = lines.Where(l => !l.Goes).ToList();
+        _log.Info(DoraBuild.LogCategory, string.Create(
+            CultureInfo.InvariantCulture,
+            $"clear: {_clear.Count} item(s) go, burden {_clear.Sum(l => l.Item.Burden)}; {stays.Count} stay, burden {stays.Sum(l => l.Item.Burden)}: {(stays.Count == 0 ? "none" : string.Join("; ", stays.Select(l => l.Text)))}"));
+        return ScenarioStatus.Running;
+    }
+
+    /// <summary>One item of her pack clear: the clear stage takes it (<see cref="Clearing"/>).</summary>
+    private ScenarioStatus Clear(IGameSessionView session, DoraStep step)
+    {
+        if (!_clearTried.Add(step.Item))
+        {
+            return Fail("clear: the pack rules still ask to clear an item this clear already took: " + step.Label);
+        }
+
+        _clearing = _clear!.First(l => l.Item.Guid == step.Item);
+        (_clearPhase, _clearDrops, _clearIdentifies, _clearOutcome) = ("check", 0, 0, "none");
+        _sent.Add(step.Label);
+        _log.Info(DoraBuild.LogCategory, step.Label);
+        return Go(session, "clear");
+    }
+
+    /// <summary>
+    /// One item of her pack clear, check, act, check, as the town trip's drop pass: check before (still in her pack; appraised, since ACE refuses the drop of an attuned item and only the appraisal reads it: an item with
+    /// none is identified, once more as the one recovery, then the clear fails by name; with it the rules are asked again), act (the drop: ACE puts it at her feet, where it rots), check after (gone from her pack within
+    /// <see cref="ClearGoneSeconds"/>; still held, it is dropped once more as the one recovery, then the clear fails by name). Her pack is then read again.
+    /// </summary>
+    private ScenarioStatus Clearing(IGameSessionView session, double now)
+    {
+        if (_pending is { } handle)
+        {
+            if (handle.Outcome is not { } outcome)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _pending = null;
+            _clearOutcome = outcome.Kind + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")");
+            _clearAt = now;
+        }
+
+        var state = session.State;
+        var line = _clearing!;
+        var item = line.Item;
+        var what = string.Create(CultureInfo.InvariantCulture, $"'{item.Name}' 0x{item.Guid:X8}");
+        if (_clearPhase == "check")
+        {
+            if (!state.Self.Inventory.Contains(item.Guid) || state.Self.Inventory.TryGetEquipped(item.Guid, out _))
+            {
+                _log.Info(DoraBuild.LogCategory, $"clear: {what} is no longer in her pack: not dropped");
+                return Cleared(session);
+            }
+
+            if (!state.Appraisals.TryGet(item.Guid, out _))
+            {
+                if (_clearIdentifies > 0 && now - _clearAt < ClearAppraisalSeconds)
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                if (_clearIdentifies >= 2)
+                {
+                    return Fail(string.Create(CultureInfo.InvariantCulture, $"clear: {what} has no appraisal {ClearAppraisalSeconds:0} s after its identify and its one recovery (last {_clearOutcome}): ACE refuses the drop of an attuned item, which only the appraisal reads"));
+                }
+
+                if (_clearIdentifies++ == 0)
+                {
+                    _log.Info(DoraBuild.LogCategory, $"clear: check before the drop: {what} has no appraisal, and ACE refuses the drop of an attuned item, which only the appraisal reads: it is identified first");
+                }
+                else
+                {
+                    _log.Warn(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"clear: recovery: {what} has no appraisal {ClearAppraisalSeconds:0} s after its identify ({_clearOutcome}): identified once more"));
+                }
+
+                _clearAt = now;
+                _pending = session.Actions.Identify(item.Guid, ActionSource.Host);
+                return ScenarioStatus.Running;
+            }
+
+            if (ClearLines(state).FirstOrDefault(l => l.Item.Guid == item.Guid) is not { Goes: true } again)
+            {
+                _log.Info(DoraBuild.LogCategory, $"clear: {what}: the rules asked again with its appraisal keep it: not dropped");
+                return Cleared(session);
+            }
+
+            _clearing = line = again;
+            _clearPhase = "drop";
+        }
+
+        if (_clearPhase == "drop")
+        {
+            _clearDrops++;
+            _clearPhase = "dropping";
+            _clearAt = now;
+            _pending = session.Actions.Drop(item.Guid, ActionSource.Host);
+            return ScenarioStatus.Running;
+        }
+
+        if (!state.Self.Inventory.Contains(item.Guid))
+        {
+            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"clear: dropped {line.Text} ({_clearOutcome}); check after: gone from her pack"));
+            return Cleared(session);
+        }
+
+        if (now - _clearAt < ClearGoneSeconds)
+        {
+            return ScenarioStatus.Running;
+        }
+
+        if (_clearDrops < 2)
+        {
+            _log.Warn(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"clear: recovery: {what} is still in her pack {ClearGoneSeconds:0} s after the drop ({_clearOutcome}): dropped once more"));
+            _clearPhase = "drop";
+            return ScenarioStatus.Running;
+        }
+
+        return Fail(string.Create(CultureInfo.InvariantCulture, $"clear: {what} is still in her pack after the drop and its one recovery ({_clearOutcome}): {line.Rule} would not keep it"));
+    }
+
+    /// <summary>One trim of a supply line she holds over her fit's target: the trim stage takes it (<see cref="Trimming"/>).</summary>
+    private ScenarioStatus Trim(IGameSessionView session, DoraStep step)
+    {
+        if (string.Equals(_trimLast, step.Label, StringComparison.Ordinal))
+        {
+            return Fail("trim: her pack still asks the same trim after it was made: " + step.Label);
+        }
+
+        _trimLast = step.Label;
+        _trim = step;
+        (_trimActs, _trimOutcome) = (0, "none");
+        _trimBefore = GearInventory.CountOf(session.State, _trimScratch, step.Id);
+        _sent.Add(step.Label);
+        _log.Info(DoraBuild.LogCategory, step.Label);
+        return Go(session, "trim");
+    }
+
+    /// <summary>
+    /// One trim, check, act, check: check before (the stack still in her pack; no pin or standing keep holds it or its ware, else the build fails by name, since it would ask the same trim again), act (a stack not larger
+    /// than the amount is dropped, else the amount is split off it onto the ground: <see cref="IActionApi.SplitTo3D"/>), check after (her count of the ware down by the amount within <see cref="ClearGoneSeconds"/> of the outcome;
+    /// unchanged, the act is sent once more as the one recovery, then the build fails by name). Her pack is then read again.
+    /// </summary>
+    private ScenarioStatus Trimming(IGameSessionView session, double now)
+    {
+        if (_pending is { } handle)
+        {
+            if (handle.Outcome is not { } outcome)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            _pending = null;
+            _trimOutcome = outcome.Kind + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")");
+            _trimAt = now;
+        }
+
+        var state = session.State;
+        var step = _trim!;
+        var count = GearInventory.CountOf(state, _trimScratch, step.Id);
+        var target = _trimBefore - (int)step.Amount;
+        if (_trimActs > 0)
+        {
+            if (count <= target)
+            {
+                _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"trim: item {step.Id}: {_trimBefore} -> {count} ({_trimOutcome}); check after: down by {_trimBefore - count}"));
+                return Go(session, "kit");
+            }
+
+            if (now - _trimAt < ClearGoneSeconds)
+            {
+                return ScenarioStatus.Running;
+            }
+
+            if (count < _trimBefore)
+            {
+                _log.Warn(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"trim: item {step.Id}: {_trimBefore} -> {count}, short of {target} ({_trimOutcome}): her pack is read again"));
+                return Go(session, "kit");
+            }
+
+            if (_trimActs >= 2)
+            {
+                return Fail(string.Create(CultureInfo.InvariantCulture, $"trim: item {step.Id} still {count} after the trim and its one recovery ({_trimOutcome}): {step.Label}"));
+            }
+
+            _log.Warn(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"trim: recovery: item {step.Id} still {count} {ClearGoneSeconds:0} s after the trim ({_trimOutcome}): sent once more"));
+        }
+
+        if (!state.Self.Inventory.Contains(step.Item) || !state.Objects.TryGet(step.Item, out var stack))
+        {
+            _log.Info(DoraBuild.LogCategory, string.Create(CultureInfo.InvariantCulture, $"trim: the stack 0x{step.Item:X8} is no longer in her pack: her pack is read again"));
+            return Go(session, "kit");
+        }
+
+        if (Wardrobe.For(state).IsPinned(step.Item) || OrderKeeps.For(state).ReasonOf(step.Id) is not null)
+        {
+            return Fail(string.Create(CultureInfo.InvariantCulture, $"trim: a pin or a standing keep holds item {step.Id} (0x{step.Item:X8}): the build does not trim it, and her supply fit planned it trimmed"));
+        }
+
+        _trimActs++;
+        _trimAt = now;
+        var size = stack.Weenie.StackSize is { } st and > 0 ? st : 1;
+        _pending = size <= step.Amount
+            ? session.Actions.Drop(step.Item, ActionSource.Host)
+            : session.Actions.SplitTo3D(step.Item, checked((int)step.Amount), ActionSource.Host);
+        return ScenarioStatus.Running;
+    }
+
+    /// <summary>One item of the clear is done: her pack is read by the rules again before the next.</summary>
+    private ScenarioStatus Cleared(IGameSessionView session)
+    {
+        _clearing = null;
+        _clear = null;
+        return Go(session, "kit");
     }
 
     private bool Settled(out ActionOutcome outcome)

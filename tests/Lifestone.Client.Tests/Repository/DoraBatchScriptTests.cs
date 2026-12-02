@@ -285,7 +285,15 @@ public sealed class DoraBatchScriptTests : IDisposable
         Write("run/order-console.txt", """
             [order] o-1 'hunt crater-caves minutes 20' for Dora (0x50000001) dropped at 18:34:00 UTC
             [order] 2026-12-01T18:34:21Z running:lease-armed:crater-caves level=89 ground=crater-caves: the lease is armed
-            [order] 2026-12-01T18:55:29Z done:hunt:crater-caves:minutes level=89 ground=crater-caves: the end is met (kills=6, fight_s=1200)
+            [order] 2026-12-01T18:55:20Z running:lease-on:crater-caves level=89 ground=crater-caves: fight 1191 s of 1200 s from the first kill; kills 6 and fight 1191 s on crater-caves
+            [order] 2026-12-01T18:55:29Z done:hunt:crater-caves:minutes level=89 ground=crater-caves: fight 1200 s of 1200 s from the first kill
+            """);
+        // The slot's rotated log holds the run before this one: none of its lines is this run's.
+        Write("run/game-logs/lifestone.1.log", """
+            2026-12-01T18:10:00.000Z INFO  [autopilot] order o-0: lease-armed:crater-caves
+            2026-12-01T18:12:00.000Z INFO  [fight] kill 1: casts=9 (Electricity tears Stone Golem apart!)
+            2026-12-01T18:29:00.000Z INFO  [autopilot] autopilot fight: station den-fight ended done ok=yes: kills=1 xp_gained=999999 damage_taken=999
+            2026-12-01T18:29:00.000Z INFO  [autopilot] order o-0: lease end: done:hunt:crater-caves:minutes: fight 1140 s (kills=1, fight_s=1140)
             """);
         Write("run/game-logs/lifestone.log", """
             2026-12-01T18:34:00.000Z INFO  [rating] rating-pick: ground=crater-caves xp_h=5000000 open=yes generated=no why=x
@@ -307,7 +315,9 @@ public sealed class DoraBatchScriptTests : IDisposable
             2026-12-01T18:40:00.000Z INFO  [autopilot] autopilot trip: station buy starts
             2026-12-01T18:42:00.000Z INFO  [autopilot] autopilot fight: station den-fight starts
             2026-12-01T18:43:01.000Z INFO  [autopilot] autopilot fight: station den-fight ended done ok=yes: kills=1 xp_gained=30000 damage_taken=10
-            2026-12-01T18:55:29.000Z INFO  [autopilot] order o-1: lease end: done: minutes (kills=6, fight_s=1200)
+            2026-12-01T18:55:29.000Z INFO  [autopilot] autopilot order: o-1 hunt crater-caves: lease end: done:hunt:crater-caves:minutes: fight 1200 s of 1200 s from the first kill (kills=6, fight_s=1200)
+            2026-12-01T18:55:29.009Z INFO  [autopilot] autopilot fight: station den-fight ended Succeeded ok=yes: kills=0 xp_gained=20000 damage_taken=6
+            2026-12-01T18:55:29.015Z INFO  [autopilot] autopilot state fight -> known-state (cycle 2): the ordered hunt's lease ended at the lull or its bound
             2026-12-01T18:56:00.000Z INFO  [fight] kill 9: casts=1 (Electricity tears Stone Golem apart!)
             """);
         Write("sim-golem.txt", """
@@ -332,8 +342,9 @@ public sealed class DoraBatchScriptTests : IDisposable
             $"Add-DoraCsvRows -Path '{folder}/kinds.csv' -Header (Get-DoraMeasureHeaders).Kinds -Rows @(Get-DoraKindRows -Run $r -Sim $sim -PlacedOf $placed); (Get-Content -LiteralPath '{folder}/kinds.csv' -TotalCount 1)");
 
         Assert.Equal(0, run.ExitCode);
-        // kills 6 and fight_s 1200 from the order; xp and damage the two fights' sums (150000 + 30000, 90 + 10); wall 18:34:21 to 18:55:29; one retreat, one trip, no death.
-        Assert.Contains("GROUND crater-caves,5000000,5000000,6,180000,1200,1268,540000,511041,100,0.08,0,1,1,done,minutes,\"tag run;", run.Output, StringComparison.Ordinal);
+        // kills 6 and fight_s 1200 from the game log's lease-end line (live 2026-12-02 18:38:12 UTC: the order's lines say "kills 50" with no '='); xp and damage the three fights' sums, the last
+        // closing 9 ms after the lease's end (150000 + 30000 + 20000, 90 + 10 + 6); the rotated log's run (xp 999999) is not this run's; wall 18:34:21 to 18:55:29; one retreat, one trip, no death.
+        Assert.Contains("GROUND crater-caves,5000000,5000000,6,200000,1200,1268,600000,567823,106,0.09,0,1,1,done,minutes,\"tag run;", run.Output, StringComparison.Ordinal);
         // Stone Golem: kills 1, 4, 6 (kill 9 is after the lease's end), casts (2 + 2 + 4) / 3; two attackers read before kill 6; the war pick's row, not the first.
         Assert.Contains("KIND crater-caves,Stone Golem (111),3,2.67,2.01,6.8,15.64,0.5,2,", run.Output, StringComparison.Ordinal);
         // Grey Wisp: three kills, the one with no casts= counted as a kill only; the name fits 222 and 333, and the SELECT places 333 in 0x019A.

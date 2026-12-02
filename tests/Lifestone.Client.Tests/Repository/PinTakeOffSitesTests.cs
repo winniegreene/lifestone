@@ -109,6 +109,9 @@ public sealed class PinTakeOffSitesTests
         ("Scenarios/Journey/ResupplyStation.PackSwap.cs", "var drop = S.Actions.Drop(sack.Guid,", ReadsBoth), // ShedSack: the emptied Sack no buyer took; a pinned or kept Sack is never parted with
         ("Scenarios/Journey/ResupplyStation.PackRules.cs", "var discard = S.Actions.Drop(guid, ActionSource.Automation)", ReadsBoth), // DropDiscards: the owner's discard list; a pin or a keep holds the piece
         ("Quartermaster/CarriedDrop.cs", "var drop = session.Actions.Drop(guid, ActionSource.Automation)", ReadsBoth), // the owner's discard of a piece she carries; a pin or a keep holds the piece
+        ("Scenarios/DoraBuildScenario.cs", "_pending = session.Actions.Drop(item.Guid,", Verdict), // her pack clear (DoraBuild.ClearOf): the verdict's sell and drop rows, and a blocked kit piece the order-protected row does not hold
+        ("Scenarios/DoraBuildScenario.cs", "? session.Actions.Drop(step.Item,", ReadsBoth), // her supply trim: a whole stack over the fit's target; a pin or a keep fails the build by name
+        ("Scenarios/DoraBuildScenario.cs", ": session.Actions.SplitTo3D(step.Item,", ReadsBoth), // her supply trim: the amount over the fit's target split off a stack
     ];
 
     [Fact]

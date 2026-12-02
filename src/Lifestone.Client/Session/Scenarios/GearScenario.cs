@@ -620,6 +620,12 @@ public sealed class GearScenario : IScenario
                     _log.Warn(LogCategory, $"gear: {item.Name} (weenie {item.Wcid.ToString(CultureInfo.InvariantCulture)}) is held {have.ToString(CultureInfo.InvariantCulture)} of {item.Stack.ToString(CultureInfo.InvariantCulture)} and play grants nothing (M5 DoD 6): the resupply buys it");
                 }
             }
+            else if (have == 0 && item.Kind == GearKind.Armour && Autopilot.StartupAudit.FloorCovers(state, item.Wcid) is { } covers)
+            {
+                // The start audit's kit check reads the same cover (live 2026-12-02 20:45:17 UTC: the Tusker Temple's Dho War Master Robe under the worn Pathwarden Robe, which does not come off): not worn, not failed.
+                _gear.Remove(item);
+                _log.Info(LogCategory, $"gear: {item.Name} (weenie {item.Wcid.ToString(CultureInfo.InvariantCulture)}) is not in the pack: {covers}; it is not worn here");
+            }
             else if (have == 0)
             {
                 missing ??= $"gear: {item.Name} is not in the pack and play grants nothing (M5 DoD 6)";

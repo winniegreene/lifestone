@@ -31,6 +31,7 @@ public sealed class AutopilotRungTravelTests(ITestOutputHelper output)
         Portal = null,
         Entry = new GroundEntry(22663, 0x7F981000, 0xF9810040, new Vector3(176.323f, 186.044f, 12.5f), 0xF9810040, new Vector3(176.3f, 183.0f, 12.5f), null, null, false),
         Exit = new GroundExitSection(GroundExitKind.Portal, 22664, 0x57480100, new Vector3(119.843f, -134.228f, -29.995f), 0xF9820039, null),
+        Home = GroundCatalog.Get(Den).Home, // the Burrow is hunted from Holtburg (its profile's home), not from the Temple's Fort Tethana
     };
 
     private static RungRouteInput In(HuntingGround g, int level, PortalTie tie = PortalTie.Unknown, RungWhere where = RungWhere.Home, string place = "holtburg", bool lifestoneRecall = false, bool portalRecall = false, bool portalTie = false) =>
@@ -105,6 +106,43 @@ public sealed class AutopilotRungTravelTests(ITestOutputHelper output)
         var nowhere = AutopilotTravelRule.Home(Home("0x1234", recall: false), bookRead: true, Routes);
         Assert.Equal(TravelWay.Recall, nowhere.Way);
         Assert.Contains("TODO(m6-way-home)", nowhere.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_ground_whose_home_is_fort_tethana_is_home_there_recalls_there_and_goes_out_from_there()
+    {
+        // Live, 2026-12-02 19:10:52 UTC (Dora on the Temple, bound and tied at Fort Tethana): the recovery read "direction=home way=recall-home place=fort-tethana where=elsewhere" in her own town, and the way home's recall was
+        // judged against Holtburg's lifestone. Her home is the ground's (the bind ties her there), not the travel file's start.
+        Assert.Equal("fort-tethana", RungRoute.HomePlaceOf(Temple40, Routes));
+        Assert.Equal("holtburg", RungRoute.HomePlaceOf(Burrow, Routes));
+
+        static RungRouteInput Home(HuntingGround g, string place) => In(g, 40, where: RungWhere.Elsewhere, place: place, lifestoneRecall: true) with { Direction = RungDirection.Home };
+
+        // The rule home: in her home town she is at home; a Holtburg-home ground in Fort Tethana still recalls (unchanged).
+        var atHome = AutopilotTravelRule.Home(Home(Temple40, "fort-tethana"), bookRead: true, Routes);
+        Assert.Equal(TravelWay.AtHome, atHome.Way);
+        Assert.Contains("Fort Tethana", atHome.Reason, StringComparison.Ordinal);
+        Assert.Equal(TravelWay.Recall, AutopilotTravelRule.Home(Home(Burrow, "fort-tethana"), bookRead: true, Routes).Way);
+
+        // The rung change home: no travel from her own town; from elsewhere the recall leg lands at the ground's home lifestone (0x2780 for the Temple, 0xA9B4 for a Holtburg ground).
+        Assert.Empty(RungRoute.Decide(Home(Temple40, "fort-tethana"), Routes).Legs);
+        foreach (var (g, landblock) in new[] { (Temple40, 0x2780u), (Burrow, 0xA9B4u), (GroundCatalog.Get(Den), 0xA9B4u) })
+        {
+            var recall = Assert.Single(RungRoute.Decide(Home(g, "0x1234"), Routes).Legs);
+            Assert.Equal(RungLegKind.LifestoneRecall, recall.Kind);
+            Assert.Equal(landblock, recall.Cell >> 16);
+        }
+
+        // The way out untied from her own town: the route goes on from its step that drops in Fort Tethana, with no recall "home first" and no hop from Holtburg.
+        var fromHome = RungRoute.Decide(In(Temple40, 45, PortalTie.Untied, where: RungWhere.Elsewhere, place: "fort-tethana", lifestoneRecall: true, portalRecall: true, portalTie: true), Routes);
+        Assert.Null(fromHome.Stop);
+        Assert.DoesNotContain(fromHome.Legs, l => l.Kind == RungLegKind.LifestoneRecall);
+        Assert.DoesNotContain(fromHome.Legs, l => l.Kind == RungLegKind.Hop);
+        Assert.Contains("fort-tethana", fromHome.Why, StringComparison.Ordinal);
+
+        // From Holtburg the same route is walked whole, as before.
+        var fromHoltburg = RungRoute.Decide(In(Temple40, 45, PortalTie.Untied, lifestoneRecall: true, portalRecall: true, portalTie: true), Routes);
+        Assert.Equal(["holtburg-to-network", "network-to-fort-tethana"], fromHoltburg.Legs.Where(l => l.Kind == RungLegKind.Hop).Select(l => l.Label));
     }
 
     // ------------------------------------------------------------------------------------------------ the tie memory

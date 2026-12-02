@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -60,7 +61,7 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        if (_restockGrant is { State: RestockGrantState.Waiting or RestockGrantState.Ready })
+        if (_restockGrant is { State: RestockGrantState.Waiting or RestockGrantState.Ready } || _restockQueue.Count > 0)
         {
             return true; // one grant at a time: the counters ask again after it
         }
@@ -87,6 +88,11 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private void RestockGrantFrame(IGameSessionView session)
     {
+        if (_restockGrant is null or { State: RestockGrantState.Done } && _restockQueue.Count > 0)
+        {
+            _restockGrant = _restockQueue.Dequeue(); // the start's next line (GrantAtStart): one grant at a time
+        }
+
         if (_restockGrant is not { } grant || grant.State is RestockGrantState.Done or RestockGrantState.Failed)
         {
             return;
@@ -104,9 +110,46 @@ public sealed partial class AutopilotScenario
         }
         else if (grant.State == RestockGrantState.Failed)
         {
+            _restockQueue.Clear(); // the run stops by the grant's name
             _stopAsked ??= grant.Stop;
             _story.Add(_clock, AutopilotPlain.RestockGrantFailed(grant.Line.Name));
         }
+    }
+
+    private readonly Queue<RestockGrant> _restockQueue = new();
+
+    /// <summary>
+    /// The start audit's supplies under <c>restock = grant</c> (<see cref="AutopilotRestockRule.AtStart"/>, the character's policy read again live), or null for any other word and for a cheat-free character, whose audit runs as it
+    /// always has. Each line it names is topped up in place, one grant at a time (<see cref="RestockGrantFrame"/>), and a burden over the line is said and calls no trip.
+    /// </summary>
+    private RestockStart? GrantAtStart(IGameSessionView session, KitReading kit, TopUpReading topUp)
+    {
+        if (_options.GroundRules is not { Restock: AutopilotRestock.Grant } rules)
+        {
+            return null; // a cheat-free character's rules already read grant as trip (AutopilotGroundRules.Restock)
+        }
+
+        var state = session.State;
+        var counters = TripReader;
+        var start = AutopilotRestockRule.AtStart(rules.Restock, CharacterPolicy.For(state.Self.Name).CheatFree, kit.Verdict, AutopilotRestockRule.StartLines(counters), topUp.Applies ? topUp.Short : [], kit.FloorShort, PackBudgetRead.Fit(state, _ground, counters, StockFitRule.GameSlowsPercent));
+        if (start is null)
+        {
+            return null;
+        }
+
+        foreach (var g in start.Grants)
+        {
+            _log.Warn(LogCategory, AutopilotRestockRule.StartGrantLine(g));
+            _restockQueue.Enqueue(new RestockGrant(g.Line, g.Target));
+        }
+
+        if (start.Burden is { } burden)
+        {
+            _log.Warn(LogCategory, StartupAudit.Line("kit", $"{burden} at the start", "none: restock = grant makes no trip at the start: her supplies are sized under the line (StockFitRule), and the fight's counters judge the burden as mid-hunt"));
+        }
+
+        RestockGrantFrame(session);
+        return start;
     }
 
     /// <summary>

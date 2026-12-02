@@ -380,6 +380,28 @@ public sealed class StartupAudit
     }
 
     /// <summary>
+    /// The gear floor's own cover of a kit line she does not hold, or null: a caster line while she holds the floor's casters, a robe line while a worn piece covers her chest. The start audit's kit check
+    /// (<see cref="FloorRoute"/>) and the play gear stage (<c>GearScenario</c> under no grant) read this one rule.
+    /// </summary>
+    /// <param name="state">The session's state.</param>
+    /// <param name="wcid">The kit line's weenie.</param>
+    internal static string? FloorCovers(GameState state, uint wcid)
+    {
+        if (CasterManaRule.ChargeMana.ContainsKey(wcid) || !GearFloor.IsFloorWare(wcid) || GearKit.FloorWeenieOf(wcid) is not { } ware)
+        {
+            return null;
+        }
+
+        if ((ware.ItemType & SelfEquipJudge.CasterType) != 0)
+        {
+            var held = GearFloor.CastersHeld(state);
+            return held >= GearFloor.CastersWanted ? string.Create(CultureInfo.InvariantCulture, $"covered by the gear floor's casters ({held} held, {GearFloor.CastersWanted} wanted)") : null;
+        }
+
+        return GearFloor.ChestPiece(SelfEquipJudge.Worn(state)) is { } chest ? $"covered by the gear floor's robe rule (the worn '{chest.Name}' covers the chest)" : null;
+    }
+
+    /// <summary>
     /// M6 6 MF (<c>m5-audit-kit-restock</c>): the gear floor's word on a kit line of weenie <paramref name="wcid"/>, or null when the floor does not buy that kind (a glove, a pack, a focus: <see cref="GearFloor.IsFloorWare"/> is false). A caster:
     /// covered when <see cref="GearFloor.CastersWanted"/> casters are held, else the floor's caster lines (<see cref="GearFloor.Plan"/>); a robe: covered when a worn piece covers the chest (<see cref="GearFloor.ChestPiece"/>), else the floor's
     /// robe line. A line the floor cannot buy says why (the floor level, the stop, the note). A read: nothing is bought here; a loot trip buys the floor (the resupply's <c>PlanFloor</c>).
@@ -397,20 +419,14 @@ public sealed class StartupAudit
             return null;
         }
 
-        var caster = (ware.ItemType & SelfEquipJudge.CasterType) != 0;
-        var worn = SelfEquipJudge.Worn(state);
-        var held = GearFloor.CastersHeld(state);
-        if (caster && held >= GearFloor.CastersWanted)
+        if (FloorCovers(state, wcid) is { } covers)
         {
             covered = true;
-            return string.Create(CultureInfo.InvariantCulture, $"covered by the gear floor's casters ({held} held, {GearFloor.CastersWanted} wanted)");
+            return covers;
         }
 
-        if (!caster && GearFloor.ChestPiece(worn) is { } chest)
-        {
-            covered = true;
-            return $"covered by the gear floor's robe rule (the worn '{chest.Name}' covers the chest)";
-        }
+        var caster = (ware.ItemType & SelfEquipJudge.CasterType) != 0;
+        var worn = SelfEquipJudge.Worn(state);
 
         var floorLevel = GearFloor.FloorLevel(LadderLoader.WarMage);
         var level = state.Self.Qualities.Level;

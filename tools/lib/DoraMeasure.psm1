@@ -69,12 +69,19 @@ function Read-DoraRun {
     $orders = @(Read-DoraOrderLines @(Get-Content -LiteralPath (Join-Path $Run 'order-console.txt') -ErrorAction SilentlyContinue))
     $files = @(Get-ChildItem -LiteralPath (Join-Path $Run 'game-logs') -Filter 'lifestone*.log' -File -ErrorAction SilentlyContinue | Sort-Object Name)
     $game = @(Read-DoraGameLog @($files | ForEach-Object { Get-Content -LiteralPath $_.FullName }))
-    $info = @{ Tag = $tag; Ground = $ground; Orders = $orders; Game = $game; From = $null; To = $null; Landblock = '' }
+    # The slot's log rotates, so game-logs also holds the run before this one (lifestone.1.log): only the lines from this run's start on are its own.
+    $begun = if ($start -match '^(\S+Z) \[dora\] start') { ConvertFrom-DoraTime $Matches[1] } else { $null }
+    if ($null -ne $begun) { $game = @($game | Where-Object { $_.At -ge $begun }) }
+    $info = @{ Tag = $tag; Ground = $ground; Orders = $orders; Game = $game; From = $null; To = $null; Landblock = ''; LeaseEnd = '' }
     if ($game.Count -eq 0) { return $info }
     $armed = @($game | Where-Object { $_.Text -match 'lease-armed:|lease on:' })
     $ended = @($game | Where-Object { $_.Text -match 'lease end:' })
     $info.From = if ($armed.Count -gt 0) { $armed[0].At } else { $game[0].At }
     $info.To = if ($ended.Count -gt 0) { $ended[-1].At } else { $game[-1].At }
+    # The fight's own closing line (its xp_gained and damage_taken) is written just after the lease's end, before the fight state is left: the window runs to that state change.
+    $left = @($game | Where-Object { $_.At -ge $info.To -and $_.Text -match '^autopilot state fight -> ' }) | Select-Object -First 1
+    if ($ended.Count -gt 0 -and $left) { $info.To = $left.At }
+    $info.LeaseEnd = if ($ended.Count -gt 0) { $ended[-1].Text } else { '' }
     $place = @($game | Where-Object { $_.Text -match 'stands in its landblock 0x([0-9A-Fa-f]{4})' } | Select-Object -First 1)
     if ($place.Count -gt 0 -and $place[0].Text -match 'stands in its landblock 0x([0-9A-Fa-f]{4})') { $info.Landblock = $Matches[1].ToUpperInvariant() }
     return $info
@@ -120,11 +127,13 @@ function Get-DoraGroundRow {
     if ($last -and $last.State -ne 'running') {
         $row.ended = $last.State
         $row.why_ended = if ($last.Name -match "^hunt:$([regex]::Escape($Run.Ground)):(.+)$") { $Matches[1] } else { $last.Name }
-        if ($last.Detail -match 'kills=(\d+)') { $row.kills = $Matches[1] }
-        if ($last.Detail -match 'fight_s=(\d+(?:\.\d+)?)') { $row.fight_s = $Matches[1]; $fight = [double]$Matches[1] }
+        # The counts are the game log's lease-end line's ('lease end: done:hunt:<ground>:minutes: ... (kills=50, fight_s=1259)'); the order's own lines word them without '='.
+        $counted = if ($Run.LeaseEnd) { $Run.LeaseEnd } else { $last.Detail }
+        if ($counted -match 'kills=(\d+)') { $row.kills = $Matches[1] }
+        if ($counted -match 'fight_s=(\d+(?:\.\d+)?)') { $row.fight_s = $Matches[1]; $fight = [double]$Matches[1] }
     }
     else { $row.ended = 'none'; $row.why_ended = 'the order has no end in order-console.txt' }
-    $armedOrder = @($Run.Orders | Where-Object { $_.State -eq 'running' -and $_.Name -like 'lease-armed:*' }) | Select-Object -First 1
+    $armedOrder = @($Run.Orders | Where-Object { $_.State -eq 'running' -and ($_.Name -like 'lease-armed:*' -or $_.Name -like 'lease-on:*') }) | Select-Object -First 1 # live order-console.txt writes only 'running:lease-on:' (2026-12-02)
     $wall = $null
     if ($armedOrder -and $last -and $null -ne $armedOrder.At -and $null -ne $last.At) { $wall = ($last.At - $armedOrder.At).TotalSeconds }
     if ($null -ne $wall) { $row.wall_s = Format-DoraNumber $wall }
@@ -137,7 +146,7 @@ function Get-DoraGroundRow {
         if ($l.Text -match '^autopilot (\S+): station \S+ starts') { if ($Matches[1] -eq 'trip' -and $state -ne 'trip') { $trips++ }; $state = $Matches[1] }
     }
     $row.town_trips = "$trips"
-    $row.source = "tag $($Run.Tag); order-console.txt's last [order] line (kills, fight_s, the end), its lease-armed line to its last (wall_s); game-logs: den-fight ended lines (xp_gained, damage_taken), 'autopilot death: a death the autopilot did not script', 'retreat: taken', trip-state station starts, rating-pick: ground= lines; hunt $(if ($Run.From) { $Run.From.ToString('HH:mm:ss', $script:Invariant) }) to $(if ($Run.To) { $Run.To.ToString('HH:mm:ss', $script:Invariant) }) UTC"
+    $row.source = "tag $($Run.Tag); order-console.txt's last [order] line (the end), the game log's lease-end line (kills, fight_s), its lease-armed line to its last (wall_s); game-logs: den-fight ended lines (xp_gained, damage_taken), 'autopilot death: a death the autopilot did not script', 'retreat: taken', trip-state station starts, rating-pick: ground= lines; hunt $(if ($Run.From) { $Run.From.ToString('HH:mm:ss', $script:Invariant) }) to $(if ($Run.To) { $Run.To.ToString('HH:mm:ss', $script:Invariant) }) UTC"
     return $row
 }
 
