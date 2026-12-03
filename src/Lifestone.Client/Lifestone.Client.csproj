@@ -78,7 +78,7 @@
     <LifestoneWalkProofSource Include="Movement\**\*.cs;Movement\**\*.json;Physics\**\*.cs" />
     <LifestoneWalkProofSource Include="Session\Travel\**\*.cs;Session\Travel\**\*.json" />
     <LifestoneWalkProofSource Include="Session\Scenarios\Journey\AuthoredWaySource.cs;Session\Scenarios\Journey\JourneyLegPlanner.cs;Session\Scenarios\Journey\JourneyRunLeg.cs;Session\Scenarios\Journey\PortalHopLeg.cs;Session\Scenarios\Journey\RungChangeStation.cs;Session\Scenarios\Journey\RungRoute.cs;Session\Scenarios\Journey\TownNetworkTrip.cs;Session\Scenarios\Journey\TravelStations.cs;Session\Scenarios\Journey\lever-doors.json" />
-    <LifestoneWalkProofSource Include="Session\Grounds\GroundRooms.cs" />
+    <LifestoneWalkProofSource Include="Session\Grounds\GroundRooms.cs;Session\Grounds\WorldSqlDump.cs;Session\Grounds\Maps\MapWorld.cs" />
     <LifestoneWalkProofSource Include="..\Lifestone.Data\Physics\**\*.cs;..\Lifestone.Data\Terrain\**\*.cs;..\Lifestone.Data\World\**\*.cs;..\Lifestone.Data\Motion\**\*.cs;..\Lifestone.Data\Animation\**\*.cs" />
     <LifestoneWalkProofSource Include="..\..\tests\Lifestone.Client.Tests\Session\Grounds\AutoGroundTests.cs;..\..\tests\Lifestone.Client.Tests\Session\Grounds\AutoPlaceToolTests.cs" />
     <EmbeddedResource Include="$(BaseIntermediateOutputPath)walk-proof-code.txt" LogicalName="Lifestone.Client.Session.Grounds.walk-proof-code.txt" />

@@ -34,7 +34,12 @@ internal sealed class SpellTableHost
     private sealed class SetsBox
     {
         public volatile IReadOnlyDictionary<uint, IReadOnlyDictionary<uint, IReadOnlyList<uint>>>? Value;
+
+        public volatile SpellComponentTableData? Components;
     }
+
+    /// <summary>The SpellComponentTable (0x0E00000F, the scarabs' and talismans' gestures a cast's plan reads), or null before the load or without one.</summary>
+    internal SpellComponentTableData? Components => _spells is null ? null : _sets.Components;
 
     /// <summary>Completes when the worker has finished (loaded or failed; never faults).</summary>
     internal Task Loaded { get; }
@@ -55,6 +60,15 @@ internal sealed class SpellTableHost
             {
                 var table = SpellTableData.Load(dats);
                 sets.Value = table.SpellSets; // M5 7 D137: the equipment sets the examine window's set details read (published with the spells)
+                try
+                {
+                    sets.Components = SpellComponentTableData.Load(dats);
+                }
+                catch (Exception e) when (e is InvalidDataException or IOException or KeyNotFoundException)
+                {
+                    log.Warn(SessionLog.Category, "TODO(race-busy-hands-no-components): the SpellComponentTable could not be read, so a cast in flight is not timed by ACE's plan: " + e.GetType().Name + ": " + e.Message);
+                }
+
                 return table.Spells;
             },
             LoadProjectileSetups,

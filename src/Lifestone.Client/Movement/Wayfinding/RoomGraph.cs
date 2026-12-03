@@ -470,13 +470,22 @@ public sealed class RoomGraph
             return walk;
         }
 
+        return AskLegs().Count > 0 ? Search(fromCell, from, toCell, to, ignoreCreature, legs: true) : null;
+    }
+
+    /// <summary>
+    /// <see cref="Legs"/>, asking <see cref="LegSource"/> first when the graph holds none yet (once). For a plan that found no walk: the room graph's own, and the indoor-outdoor source's from the land
+    /// (legs whose <see cref="PilotLeg.FromCell"/> is an outdoor cell, which no search of the rooms starts from).
+    /// </summary>
+    public IReadOnlyList<PilotLeg> AskLegs()
+    {
         if (_legs.Count == 0 && LegSource is { } source)
         {
             LegSource = null;
             _legs = source() ?? [];
         }
 
-        return _legs.Count > 0 ? Search(fromCell, from, toCell, to, ignoreCreature, legs: true) : null;
+        return _legs;
     }
 
     private CellRoute? Search(uint fromCell, Vector3 from, uint toCell, Vector3 to, uint ignoreCreature, bool legs)

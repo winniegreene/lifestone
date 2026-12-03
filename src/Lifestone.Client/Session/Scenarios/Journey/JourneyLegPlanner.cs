@@ -429,6 +429,121 @@ public sealed class JourneyLegPlanner
         return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the dungeon's legs of 0x{landblock:X4} at her Run {run} and Jump {jump}, taken only when no walk reaches the goal");
     }
 
+    /// <summary>
+    /// Whether a walk is given its goal building's legs (docs/wayfinding.md, "Jump and drop legs"): with <c>--building-legs</c> on, a goal in a building's rooms (<paramref name="goalBuilding"/>, not a hunting ground's), from the land
+    /// (any landblock's) or from a room of the same building. With the reason, for the leg's log line.
+    /// </summary>
+    /// <param name="on">The option (<see cref="WalkAwareness.BuildingLegs"/>).</param>
+    /// <param name="fromCell">The body's cell.</param>
+    /// <param name="toCell">The goal's cell.</param>
+    /// <param name="huntingGround">Either end is in a hunting ground's rooms, which plan over the ground's own graph.</param>
+    /// <param name="goalBuilding">The rooms of the building that holds the goal's cell (<see cref="Grounds.BuildingCells.BuildingOf"/>); empty when none does.</param>
+    public static (bool Give, string Why) BuildingLegsFor(bool on, uint fromCell, uint toCell, bool huntingGround, IReadOnlySet<uint> goalBuilding)
+    {
+        ArgumentNullException.ThrowIfNull(goalBuilding);
+        return !on ? (false, "the option is off (--building-legs)")
+            : huntingGround ? (false, "a hunting ground's walk plans over the ground's own graph")
+            : !LandDefs.IsEnvCell(toCell) || !goalBuilding.Contains(toCell) ? (false, "the goal is in no building's rooms")
+            : LandDefs.IsOutdoorCell(fromCell) ? (true, "from the land into a building's rooms")
+            : goalBuilding.Contains(fromCell) ? (true, "within one building's rooms")
+            : (false, "the start is in another building's or a dungeon's rooms");
+    }
+
+    /// <summary>
+    /// Gives a walk to a building's room its building's legs (<see cref="BuildingLegsFor"/>; docs/wayfinding.md, "Jump and drop legs"): its room graph is given a <see cref="RoomGraph.LegSource"/>, asked at the first plan that finds
+    /// no walk, of the ways in from the land through the building's openings and those between its rooms, each proved by her body at her Run and Jump now (buffs counted) in a world of the landblock with the server objects that stand
+    /// there now (<see cref="Grounds.Maps.DungeonLegs.ForBuilding"/>). The line for the leg's log, or null when the walk takes none.
+    /// </summary>
+    /// <param name="source">The leg's path source (<see cref="SourceFor(uint, uint, NavMap?, out string)"/>).</param>
+    /// <param name="fromCell">The body's cell.</param>
+    /// <param name="toCell">The goal's cell.</param>
+    /// <param name="session">The session (the option, her skills, the objects that stand).</param>
+    /// <param name="log">The log, for the legs' line when they are worked out.</param>
+    /// <param name="category">The log category.</param>
+    public string? GiveBuildingLegs(INavPathSource source, uint fromCell, uint toCell, IGameSessionView session, ILogSink log, string category)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var objects = session.State.Objects;
+        return GiveBuildingLegs(source, fromCell, toCell, objects.WalkAwareness.BuildingLegs, () => HerSkills(session, log), () => StandingObjects(objects, (ushort)(toCell >> 16)), log, category);
+    }
+
+    /// <summary><see cref="GiveBuildingLegs(INavPathSource, uint, uint, IGameSessionView, ILogSink, string)"/> with the option, her Run and Jump and the objects that stand given (read only when the walk is one that takes legs).</summary>
+    /// <param name="source">The leg's path source.</param>
+    /// <param name="fromCell">The body's cell.</param>
+    /// <param name="toCell">The goal's cell.</param>
+    /// <param name="on">The option (<see cref="WalkAwareness.BuildingLegs"/>).</param>
+    /// <param name="her">Her Run and Jump, buffs counted.</param>
+    /// <param name="objects">The server objects that stand in the goal's landblock now.</param>
+    /// <param name="log">The log, for the legs' line when they are worked out.</param>
+    /// <param name="category">The log category.</param>
+    public string? GiveBuildingLegs(INavPathSource source, uint fromCell, uint toCell, bool on, Func<(int Run, int Jump)> her, Func<IReadOnlyList<OfflineObject>> objects, ILogSink log, string category)
+    {
+        ArgumentNullException.ThrowIfNull(her);
+        ArgumentNullException.ThrowIfNull(objects);
+        ArgumentNullException.ThrowIfNull(log);
+        if (!on || _dats is not { } dats || source is not IndoorOutdoorPathSource { StartRooms: null } indoors || !LandDefs.IsEnvCell(toCell))
+        {
+            return null;
+        }
+
+        var building = Grounds.BuildingCells.BuildingOf(dats, toCell);
+        var hunting = (JourneyGrounds.DungeonOf(toCell, _ground) ?? JourneyGrounds.DungeonOf(fromCell, _ground)) is not null;
+        if (!BuildingLegsFor(on, fromCell, toCell, hunting, building).Give)
+        {
+            return null;
+        }
+
+        var (run, jump) = her();
+        if (run <= 0 || jump <= 0)
+        {
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"TODO(dungeon-legs-skills): her Run ({run}) and Jump ({jump}) are not read yet, so the building's legs are not given to this walk");
+        }
+
+        var standing = objects(); // the object table is the game thread's: read now, worked out later on the thread that plans
+        var legs = _dungeonLegs ??= new Grounds.Maps.DungeonLegs(dats, _structures);
+        var landblock = (ushort)(toCell >> 16);
+        indoors.Rooms.LegSource = () =>
+        {
+            try
+            {
+                var found = legs.ForBuilding(landblock, building, run, jump, standing, out var line);
+                log.Info(category, "building legs: worked out for a walk no walk reaches", new LogField("legs", found.Count), new LogField("how", line));
+                return found;
+            }
+            catch (InvalidOperationException e)
+            {
+                log.Error(category, "building legs: none given", new LogField("why", e.Message));
+                return [];
+            }
+        };
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the building's legs of 0x{landblock:X4} (its rooms from 0x{building.Min():X8}, {building.Count} of them; {standing.Count} server objects standing) at her Run {run} and Jump {jump}, taken only when no walk reaches the goal");
+    }
+
+    /// <summary>
+    /// The server objects that stand in <paramref name="landblock"/> as the object table holds them now, for a building's legs' proofs: each placed object with a Setup that is neither a creature (ItemType 0x10) nor a player
+    /// (ObjectDescriptionFlags 0x8), which move. The physics host leaves out what has no collision.
+    /// </summary>
+    /// <param name="objects">The session's object table.</param>
+    /// <param name="landblock">The landblock's high word.</param>
+    public static IReadOnlyList<OfflineObject> StandingObjects(WorldObjectTable objects, ushort landblock)
+    {
+        ArgumentNullException.ThrowIfNull(objects);
+        var standing = new List<OfflineObject>();
+        foreach (var o in objects.All)
+        {
+            if (o.IsSelf || o.Parent is not null || o.Position is not { CellId: not 0 } at || at.CellId >> 16 != landblock || o.Physics.SetupId is not { } setup
+                || (o.ItemType & 0x10) != 0 || (o.DescriptionFlags & Physics.ServerObjectPhysicsHost.PlayerFlag) != 0)
+            {
+                continue;
+            }
+
+            standing.Add(new OfflineObject(new Physics.ServerObjectDescription(o.Guid, setup, o.Physics.Scale ?? 1f, (uint)o.State, IsCreature: false, IsSelf: false, o.DescriptionFlags), at.Normalized()));
+        }
+
+        standing.Sort((a, b) => a.Description.Guid.CompareTo(b.Description.Guid));
+        return standing;
+    }
+
     /// <summary>True when a finished run counts as the leg's arrival: arrived, or arrived without a sight line the request does not need.</summary>
     /// <param name="state">The run's end.</param>
     /// <param name="request">The request.</param>

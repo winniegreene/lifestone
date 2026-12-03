@@ -401,7 +401,8 @@ public sealed class IndoorOutdoorPathSource : INavPathSource, INavCellAvoider, I
         var result = IndoorOutdoorRoute.Plan(_outdoor.Planner, rooms, NavMap.FromCellFrame(from), toCell, goal.Point.Local, scars);
         if (result.Status is not (IndoorOutdoorStatus.Found or IndoorOutdoorStatus.Horizon) || result.Outdoor?.Route is null)
         {
-            return NavPath.Fail(result.Reason ?? "indoor-outdoor-" + result.Status.ToString().ToLowerInvariant());
+            // No walk reaches the goal's room from the land: a leg in from the land, when the rooms were given legs (docs/wayfinding.md, "Jump and drop legs").
+            return PlanByLandLeg(from, goal, toCell, scars) ?? NavPath.Fail(result.Reason ?? "indoor-outdoor-" + result.Status.ToString().ToLowerInvariant());
         }
 
         var points = new List<NavWaypoint>();
@@ -423,6 +424,68 @@ public sealed class IndoorOutdoorPathSource : INavPathSource, INavCellAvoider, I
         }
 
         return new NavPath(NavPathStatus.Found, points, null, result.CellsEntered);
+    }
+
+    /// <summary>
+    /// A walk from the land to <paramref name="toCell"/> that no walk reaches (docs/wayfinding.md, "Jump and drop legs"): of the rooms' legs that start on the land (<see cref="RoomGraph.AskLegs"/>, an outdoor
+    /// <see cref="PilotLeg.FromCell"/>) and are not refused, the cheapest whole walk: the outdoor planner's route to the leg's start, the leg, then the rooms from where it lands to the goal. Null when the rooms hold no
+    /// such leg or none gives a whole walk. Not retail: Lifestone's own.
+    /// </summary>
+    private NavPath? PlanByLandLeg(in CellFrame from, NavGoal goal, uint toCell, NavScars scars)
+    {
+        var rooms = _rooms.Graph;
+        NavPath? best = null;
+        var bestScore = float.MaxValue;
+        foreach (var leg in rooms.AskLegs())
+        {
+            var last = leg.Last();
+            if (!LandDefs.IsOutdoorCell(leg.FromCell) || rooms.RefusedLegs.Contains(leg.Name) || rooms.Cells.GetCell(last.ToCell) is null)
+            {
+                continue;
+            }
+
+            var outdoor = _outdoor.Planner.Plan(NavMap.FromCellFrame(from), NavGoal.ToPoint(new NavPoint(leg.FromCell & 0xFFFF0000u, leg.Start)), scars);
+            if (outdoor.Status != NavStatus.Found || outdoor.Route is null || rooms.Plan(last.ToCell, last.Landing, toCell, goal.Point.Local, goal.Guid ?? 0) is not { } inside)
+            {
+                continue;
+            }
+
+            var points = new List<NavWaypoint>();
+            var vertices = outdoor.Route.Vertices;
+            for (var i = 0; i < vertices.Count - 1; i++)
+            {
+                points.Add(new NavWaypoint(NavMap.ToCellFrame(vertices[i]), Doorway: false));
+            }
+
+            points.Add(new NavWaypoint(new CellFrame(leg.FromCell, new AcFrame(leg.Start, Quaternion.Identity)), Doorway: false) { Leg = leg });
+            var landing = points.Count;
+            points.Add(new NavWaypoint(new CellFrame(last.ToCell, new AcFrame(last.Landing, Quaternion.Identity)), Doorway: false));
+            points.AddRange(inside.Waypoints.Select(w => new NavWaypoint(w, Doorway: true)));
+            foreach (var jump in inside.Jumps)
+            {
+                points[landing + jump.TakeOff + 1] = points[landing + jump.TakeOff + 1] with { Jump = jump.Jump };
+            }
+
+            foreach (var then in inside.Legs)
+            {
+                points[landing + then.Start + 1] = points[landing + then.Start + 1] with { Leg = then.Leg };
+            }
+
+            points.Add(new NavWaypoint(new CellFrame(toCell, new AcFrame(goal.Point.Local, Quaternion.Identity)), Doorway: false));
+            var score = outdoor.Route.ArcLength;
+            for (var i = vertices.Count - 1; i < points.Count - 1; i++)
+            {
+                score += Vector3.Distance(points[i].At.Origin, points[i + 1].At.Origin);
+            }
+
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = new NavPath(NavPathStatus.Found, points, null, inside.Cells);
+            }
+        }
+
+        return best;
     }
 
     /// <summary>

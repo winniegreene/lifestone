@@ -376,7 +376,8 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
         {
             var why = "the authored way of " + request.Way?.Count + " points (M6 8 B1)";
             source = request.Way is { Count: > 0 } way ? new AuthoredWaySource(way) : planner.SourceFor(from.CellId, JourneyLegPlanner.GoalCellOf(goal), body.Map, out why);
-            var legs = planner.GiveDungeonLegs(source, from.CellId, JourneyLegPlanner.GoalCellOf(goal), session, log, body.LogCategory);
+            var legs = planner.GiveDungeonLegs(source, from.CellId, JourneyLegPlanner.GoalCellOf(goal), session, log, body.LogCategory)
+                ?? planner.GiveBuildingLegs(source, from.CellId, JourneyLegPlanner.GoalCellOf(goal), session, log, body.LogCategory);
             log.Info(body.LogCategory, "the leg's path source", new LogField("leg", name), new LogField("from", $"0x{from.CellId:X8}"),
                 new LogField("to", $"0x{JourneyLegPlanner.GoalCellOf(goal):X8}"), new LogField("rooms", source is INavRoomSource r ? $"0x{r.Rooms.LandblockId >> 16:X4}" : null), new LogField("why", why), new LogField("legs", legs));
         }

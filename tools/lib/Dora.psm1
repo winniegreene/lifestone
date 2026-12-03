@@ -99,6 +99,7 @@ function Get-DoraCommands {
       The run's command lines as argument arrays: Build is dotnet's (the headless host's --scenario=dora-build; with -Hop and -GroundsDir it is given the folder as --dora-grounds-dir), Game is pwsh's (tools\play.ps1), Order is the line tools\order.ps1 gives her desk.
       The game's window, view and HUD are Qwinnie's watched run's (tools\lib\Climb.psm1, Get-ClimbCommands with -SteerRun): 1920x1080, the level up job, the steer desk open for looking and for
       command orders. Hers differ only in her own account, name, desk folder and user data, and no buff bot.
+      -LandGraph is passed to the game as --autopilot-land-graph: a generated ground whose walks were proved on the land graph is refused by a game without it (GeneratedGrounds.LandGraphRefusal).
       -File is her settings file as Read-AutopilotSettingsFile read it (tools\lib\AutopilotSettings.psm1), or $null: a [Settings] key it holds decides, so the option is not passed (loot, pick), unless her launcher's
       switch was given (-Rating), which is passed and noted. Her window and UI scale are its [Display] values for -System, unless -FullScreen, -Resolution or -UiScale is given. The buff bot stays off whatever the file says:
       no buff bot is her build's rule (CLAUDE.md, Accounts). Notes holds each override.
@@ -106,7 +107,7 @@ function Get-DoraCommands {
     param(
         [int] $Level, [string] $Build = '', [switch] $Fresh, [string] $Hunt = '', [string] $Walk = '', [string] $QuestWalk = '', [string] $Order = '', [switch] $Hop,
         [int] $HuntMinutes = 30, [int] $TimeoutSeconds = 3600, [string] $SessionsDir = 'cache/dora/sessions',
-        [string] $Rating = '', [string] $GroundsDir = '', [switch] $FullScreen, [string] $Resolution = '', [int] $UiScale = 0, $File = $null, [string] $System = 'pc', [string] $Settings = '')
+        [string] $Rating = '', [string] $GroundsDir = '', [string] $LandGraph = '', [switch] $FullScreen, [string] $Resolution = '', [int] $UiScale = 0, $File = $null, [string] $System = 'pc', [string] $Settings = '')
     $ground = if ($Hunt) { $Hunt } else { $Walk }
     $buildLine = @('run', '--disable-build-servers', '--no-build', '--project', 'src/Lifestone.Headless', '--', '--scenario=dora-build', '--account=dora', "--dora-level=$Level", "--record-session=$SessionsDir")
     if ($Build) { $buildLine += "--dora-build=$Build" }
@@ -136,6 +137,7 @@ function Get-DoraCommands {
         if (Test-AutopilotSettingDecides -File $File -Key 'pick') { $notes += "-Rating $Rating overrides $fileName's pick = $($File.Settings['pick']) (--rating-in-play is passed)" }
     }
     if ($GroundsDir) { $gameArgs += " --autopilot-grounds-dir=$GroundsDir" }
+    if ($LandGraph) { $gameArgs += " --autopilot-land-graph=$LandGraph" }
     # The window and the UI scale: her file's [Display] for the system, else 1920x1080 as Qwinnie's; -FullScreen, -Resolution and -UiScale win.
     $display = Get-AutopilotDisplayPlan -File $File -System $System -Resolution $Resolution -FullScreen:$FullScreen -UiScale $UiScale -DefaultWindow @('-Resolution', '1920x1080')
     $size = @($display.Window | Where-Object { $_ })

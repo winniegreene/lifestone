@@ -25,6 +25,46 @@ public sealed class BuildingCells(DatSet dats)
         return cells.Contains(cell);
     }
 
+    /// <summary>
+    /// The rooms of the building that holds <paramref name="cell"/>: the indoor cells the cell portals join to that building's doors (<see cref="LandblockStatics.Buildings"/>), the doors' own cells included; empty when no
+    /// building's rooms hold it. 0x64D5's building 0x01002A1B (the Mammet Foundry Portal's at Stonehold) holds 0x64D50130 to 0x64D50132.
+    /// </summary>
+    /// <param name="dats">The dats.</param>
+    /// <param name="cell">An indoor cell.</param>
+    public static HashSet<uint> BuildingOf(DatSet dats, uint cell)
+    {
+        ArgumentNullException.ThrowIfNull(dats);
+        var coord = new LandblockCoord((byte)(cell >> 24), (byte)((cell >> 16) & 0xFF));
+        if (LandblockStatics.Read(dats, coord) is not { Buildings.Count: > 0 } statics)
+        {
+            return [];
+        }
+
+        var adjacency = LandblockCellSet.Load(new CellStructureLibrary(dats), coord).PortalAdjacency();
+        foreach (var building in statics.Buildings)
+        {
+            var joined = new HashSet<uint>();
+            var open = new Queue<uint>(building.Portals.Select(p => p.OtherCellId));
+            while (open.TryDequeue(out var at))
+            {
+                if (joined.Add(at))
+                {
+                    foreach (var next in adjacency.GetValueOrDefault(at) ?? [])
+                    {
+                        open.Enqueue(next);
+                    }
+                }
+            }
+
+            if (joined.Contains(cell))
+            {
+                return joined;
+            }
+        }
+
+        return [];
+    }
+
     /// <summary>The indoor cells of <paramref name="landblock"/> joined to a building's door, the doors' own cells included.</summary>
     public static HashSet<uint> Read(DatSet dats, uint landblock)
     {

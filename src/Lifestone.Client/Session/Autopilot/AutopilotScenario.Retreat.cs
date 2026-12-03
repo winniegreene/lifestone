@@ -314,7 +314,8 @@ public sealed partial class AutopilotScenario
 
         var read = watch.Read(_clock);
         var biggest = Math.Max(read.BiggestHit, watch.LargestOfAttack(_clock));
-        if (read.PerSecond <= 0 || health > biggest + (read.PerSecond * (RecallWayOut.Seconds + MeasuredHeals.DrainSecondsSeed[^1])))
+        var busy = guard.HandsBusy(session, _clock, out _); // a cast in flight comes before the recall: ACE gives a non-PK player no way to cancel it (Player_Magic.cs DoCastSpell_Inner)
+        if (read.PerSecond <= 0 || health > biggest + (read.PerSecond * (RecallWayOut.Seconds + busy + MeasuredHeals.DrainSecondsSeed[^1])))
         {
             held = true;
             return false; // the incoming cannot make the race lost before the next cast: no pick is read

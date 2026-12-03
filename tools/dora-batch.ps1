@@ -24,6 +24,9 @@
 .PARAMETER GroundsDir
     A folder of generated grounds, passed to tools/dora.ps1 -GroundsDir.
 
+.PARAMETER LandGraph
+    Passed to tools/dora.ps1 -LandGraph: the grounds of -GroundsDir whose walks were proved on the land graph need it.
+
 .PARAMETER FullScreen
     Passed to tools/dora.ps1.
 
@@ -45,6 +48,7 @@ param(
     [string] $Out = '',
     [string] $Base = '',
     [string] $GroundsDir = '',
+    [string] $LandGraph = '',
     [switch] $FullScreen,
     [ValidateSet('', 'high')] [string] $Graphics = '',
     [switch] $NoMeasure,
@@ -102,6 +106,7 @@ function Get-TestCommand($Test, $Row) {
     $line = @('-NoProfile', '-File', (Join-Path $repoRoot 'tools/dora.ps1'), '-Level', "$($Test.TemplateRead.Level)", '-Hunt', $Test.Ground, '-HuntMinutes', "$($Test.Minutes)", '-Hop', '-Settings', "Dora-$($Test.Id)", '-Tag', $Row.tag)
     if ($Test.TemplateRead.HasStart) { $line += '-Build', $Test.TemplateRead.Path }
     if ($GroundsDir) { $line += '-GroundsDir', $GroundsDir }
+    if ($LandGraph) { $line += '-LandGraph', $LandGraph }
     if ($FullScreen) { $line += '-FullScreen' }
     if ($Graphics) { $line += '-Graphics', $Graphics }
     return $line

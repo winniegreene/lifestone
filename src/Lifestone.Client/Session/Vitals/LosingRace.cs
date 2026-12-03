@@ -43,7 +43,7 @@ public readonly record struct RaceAttacker(uint Guid, string Name, double Health
 /// <param name="BiggestHit">The largest hit measured while the attack lasts (a critical can land in the way out).</param>
 /// <param name="HealPerSecond">The health a second the best heal she could cast gives her, measured where it can be (<see cref="MeasuredHeals"/>): its landing chance times its heal over its cast seconds.</param>
 /// <param name="NextCastSeconds">The seconds of the heal she would cast next: the way out starts after it.</param>
-/// <param name="WayOutSeconds">The seconds the way out needs (<see cref="RecallWayOut.Seconds"/>).</param>
+/// <param name="WayOutSeconds">The seconds the way out needs: <see cref="RecallWayOut.Seconds"/>, and <see cref="LosingRaceInput.BusySeconds"/> before it while a cast is in flight.</param>
 public readonly record struct LosingRaceInput(uint Health, double IncomingPerSecond, double BiggestHit, double HealPerSecond, double NextCastSeconds, double WayOutSeconds)
 {
     /// <summary>Her health's measured change a second over the last seconds, heals and drains in it (<see cref="HealthTrend"/>), or null when not measured: the two rates decide then.</summary>
@@ -87,6 +87,15 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
 
     /// <summary>The attackers on her one by one, for the kills about to land (the owner's ruling of 2026-11-24); empty when not read.</summary>
     public ReadOnlyMemory<RaceAttacker> Each { get; init; }
+
+    /// <summary>
+    /// The seconds her hands stay on a cast in flight before the recall can be cast (<see cref="Actions.ActionApi.CastHandsNow"/>), already in <see cref="WayOutSeconds"/>; 0 with none. ACE gives a non-PK player no way to cancel a cast
+    /// once sent (<c>Player.DoCastSpell_Inner</c>, Player_Magic.cs @95ef426d).
+    /// </summary>
+    public double BusySeconds { get; init; }
+
+    /// <summary>The cast in flight and where its seconds came from, for the words; null with none.</summary>
+    public string? BusyWhy { get; init; }
 }
 
 /// <summary>What <see cref="LosingRace.Decide"/> answers.</summary>
@@ -340,8 +349,13 @@ public static class LosingRace
             : string.Create(c, $"{i.Attackers} attacker(s) with {i.AttackersHealth:0} health left at her {i.KillPerSecond:0.#} damage a second: killed in {killed}{(string.IsNullOrEmpty(i.KillDetail) ? string.Empty : " (" + i.KillDetail + ")")}");
         var live = double.IsPositiveInfinity(a.LiveSeconds) ? "no incoming" : string.Create(c, $"{a.LiveSeconds:0.0} s");
         var left = double.IsPositiveInfinity(a.SecondsLeft) ? "no incoming" : string.Create(c, $"{a.SecondsLeft:0.0} s");
-        return string.Create(c, $"{Verdict(in a)}: {trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.Words}) need{(a.Losing && a.DeathRisk ? ": a death risk (a heal that does not land leaves her under the way out's need)" : string.Empty)}{HeldWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
+        return string.Create(c, $"{Verdict(in a)}: {trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.Words}{BusyWords(in i)}) need{(a.Losing && a.DeathRisk ? ": a death risk (a heal that does not land leaves her under the way out's need)" : string.Empty)}{HeldWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
     }
+
+    /// <summary>The cast in flight's clause of the way out (empty with none).</summary>
+    private static string BusyWords(in LosingRaceInput i) => i.BusySeconds > 0
+        ? string.Create(CultureInfo.InvariantCulture, $", after a wait of {i.BusySeconds:0.##} s for the cast in flight ({i.BusyWhy ?? "its length not said"}), which ACE gives a non-PK player no way to cancel (Player_Magic.cs DoCastSpell_Inner)")
+        : string.Empty;
 
     /// <summary>M6 the race against the kills: the net loss's clause, both times (empty when nothing is lost a second).</summary>
     private static string NetWords(in LosingRaceInput i, in LosingRaceAnswer a, string killed)

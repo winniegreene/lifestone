@@ -57,7 +57,7 @@ public sealed partial class DatSpotWorld
     /// The jumps up and across from <paramref name="roomId"/>'s floor (docs/dungeon-maps.md, "Jumps up and across"), worked out once a room: toward each room across a gap the room does not walk to (a cell with no floor beside it, or
     /// a doorway the room graph does not walk, and the rooms past that cell), a running jump from a run-up and a standing long jump from a few places back from the take-off (its floor's edge nearest the aim, or points across its
     /// opening), each planned on the ghost of the reach body (<see cref="ReachBodyRunSkill"/>) by <see cref="PilotLegs.Prove"/>, which tries the bars itself. The first that comes to rest in a room the first does not walk to, and
-    /// walks from beside its start too (<see cref="Robust"/>), is a way; one a pair of rooms. A landing on a ledge above that room's floor (a window's sill) is a way only when the hop off it lands on the floor
+    /// walks from beside its start too (<see cref="Robust(Block, PilotLeg, Vector3)"/>), is a way; one a pair of rooms. A landing on a ledge above that room's floor (a window's sill) is a way only when the hop off it lands on the floor
     /// (<see cref="MapWay.Ledge"/>).
     /// </summary>
     private IReadOnlyList<MapWay> JumpsFrom(Block block, uint roomId)
@@ -96,12 +96,16 @@ public sealed partial class DatSpotWorld
     public const float BesideStartMetres = PilotLegs.ApproachMetres;
 
     /// <summary>Whether <paramref name="leg"/> walks from its start and from <see cref="BesideStartMetres"/> ahead of it, behind it and to either side (<paramref name="along"/> its heading).</summary>
-    private bool Robust(Block block, PilotLeg leg, Vector3 along)
+    private bool Robust(Block block, PilotLeg leg, Vector3 along) => Robust(leg, new Vector2(along.X, along.Y), l => Prove(block, l));
+
+    /// <summary><see cref="Robust(Block, PilotLeg, Vector3)"/> by <paramref name="prove"/>: whether <paramref name="leg"/> walks from its start and from <see cref="BesideStartMetres"/> ahead of it, behind it and to either side.</summary>
+    private static bool Robust(PilotLeg leg, Vector2 along, Func<PilotLeg, LegProof> prove)
     {
+        var ahead = new Vector3(along, 0f);
         var aside = new Vector3(-along.Y, along.X, 0f);
-        foreach (var offset in (ReadOnlySpan<Vector3>)[Vector3.Zero, along, -along, aside, -aside])
+        foreach (var offset in (ReadOnlySpan<Vector3>)[Vector3.Zero, ahead, -ahead, aside, -aside])
         {
-            if (!Prove(block, leg with { Start = leg.Start + (offset * BesideStartMetres) }).Walked)
+            if (!prove(leg with { Start = leg.Start + (offset * BesideStartMetres) }).Walked)
             {
                 return false;
             }

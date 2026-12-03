@@ -34,14 +34,20 @@ public sealed record OfflineWalkRequest(string Name, CellFrame Start, NavGoal Go
     /// <summary>Makes the path source over the walk's map (null: the outdoor planner).</summary>
     public Func<NavMap, INavPathSource>? PathSource { get; init; }
 
-    /// <summary>Server objects standing in the walk's world, made through the live game's own host (null: none). One in a landblock the walk has not attached waits, and is not met.</summary>
+    /// <summary>Server objects standing in the walk's world, made through the live game's own host (null: none). One in a landblock the walk has not attached waits until it attaches.</summary>
     public IReadOnlyList<OfflineObject>? Objects { get; init; }
 
     /// <summary>
-    /// The door-lever table whose doors stand shut in the walk's world (null: none, and the walk goes through where one stands). The doors of the landblocks round the start and the goal are placed,
-    /// and the walk works their levers by the live rule (<see cref="OfflineLeverDoors"/>; docs/wayfinding.md, "Lever doors").
+    /// The door-lever table (null: none). Without <see cref="Placed"/> its doors of the landblocks round the start and the goal stand shut in the walk's world; with it, a placed door the table holds is
+    /// worked by its levers. The walk works the levers by the live rule (<see cref="OfflineDoors"/>; docs/wayfinding.md, "Lever doors").
     /// </summary>
     public DoorLevers? LeverDoors { get; init; }
+
+    /// <summary>
+    /// The objects the server places on a landblock that stand in a walk's world (<see cref="PlacedObjects"/>; the pinned world SQL's, <c>MapWorld.Placed</c>), or null for none. Those of the landblocks round
+    /// the start, the goal and the body as it walks stand there; a door is worked as ACE works it (<see cref="OfflineDoors"/>). Creatures and portals are not among them.
+    /// </summary>
+    public Func<ushort, IReadOnlyList<PlacedObject>>? Placed { get; init; }
 
     /// <summary>The world's land as a whole, for far goals (null: the walk knows only the attached tiles).</summary>
     public WorldRoutes? Routes { get; init; }
@@ -121,8 +127,23 @@ public sealed record OfflineWalkResult
     /// <summary>Where the body stood at the end (default when it never started): the next leg of a journey starts there.</summary>
     public CellFrame End { get; init; }
 
-    /// <summary>Lever doors that stood shut in the walk's world (<see cref="OfflineWalkRequest.LeverDoors"/>).</summary>
+    /// <summary>Doors placed in the walk's world that a lever of the table opens (<see cref="OfflineWalkRequest.LeverDoors"/>).</summary>
     public int LeverDoorsPlaced { get; init; }
+
+    /// <summary>The server's objects placed in the walk's world, doors included (<see cref="OfflineWalkRequest.Placed"/>).</summary>
+    public int ObjectsPlaced { get; init; }
+
+    /// <summary>Doors placed in the walk's world.</summary>
+    public int DoorsPlaced { get; init; }
+
+    /// <summary>The doors the walk Used, in order.</summary>
+    public IReadOnlyList<uint> DoorsUsed { get; init; } = [];
+
+    /// <summary>Doors the runner saw open after its Use.</summary>
+    public int DoorsOpened { get; init; }
+
+    /// <summary>Uses of a door from beyond its use radius (<see cref="OfflineDoors.UsesBeyondReach"/>).</summary>
+    public int DoorUsesBeyondReach { get; init; }
 
     /// <summary>Walks the runner began to a lever.</summary>
     public int LeverTrips { get; init; }
@@ -227,11 +248,44 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
             }
         }
 
-        OfflineLeverDoors? leverDoors = null;
-        if (request.LeverDoors is { } table)
+        OfflineDoors? doors = null;
+        var placedIn = new HashSet<ushort>();
+        var placed = 0;
+        void PlaceAround(uint cell)
+        {
+            foreach (var landblock in Around(cell))
+            {
+                if (request.Placed is not { } source || !placedIn.Add(landblock))
+                {
+                    continue;
+                }
+
+                foreach (var o in source(landblock))
+                {
+                    placed++;
+                    if (o.Door is not null)
+                    {
+                        doors!.Place(o);
+                    }
+                    else
+                    {
+                        host!.Create(o.Description, o.At);
+                    }
+                }
+            }
+        }
+
+        if (request.LeverDoors is not null || request.Placed is not null)
         {
             host ??= new ServerObjectPhysicsHost(world, dats, geometry, log);
-            leverDoors = new OfflineLeverDoors(table, Around(request.Start.CellId).Concat(Around(request.Goal.CellId ?? request.Goal.Point.LandblockId)), host, dats, walker.Physics, () => walker.Position);
+            doors = new OfflineDoors(request.LeverDoors ?? DoorLevers.None, host, dats, walker.Physics, () => walker.Position);
+            if (request.Placed is null)
+            {
+                doors.PlaceLevered(Around(request.Start.CellId).Concat(Around(request.Goal.CellId ?? request.Goal.Point.LandblockId)));
+            }
+
+            PlaceAround(request.Start.CellId);
+            PlaceAround(request.Goal.CellId ?? request.Goal.Point.LandblockId);
         }
 
         // A start in the air falls before the walk plans, as the body does once the server places it: the Aerlinthe Reservoir Portal's destination 0x02EE03D2 (80, -110, 6) lies in the floorless shaft cell 0x02EE04D5, 24 m over the
@@ -258,7 +312,7 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
             runner.KeepOff = keep.Near(NavMap.FromCellFrame(request.Start).Global, request.Goal.Point.Global, Session.Scenarios.Journey.JourneyRunLeg.KeepOffReachMetres); // as JourneyRunLeg sets it
         }
 
-        runner.Doors = leverDoors;
+        runner.Doors = doors;
         runner.Start(request.Goal, now);
 
         var rungsAt = new List<string>();
@@ -277,18 +331,23 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
             if (now >= nextFollow)
             {
                 nextFollow = now + FollowSeconds;
+                PlaceAround(walker.Position.CellId);
                 streamer.FollowRoute(runner, walker.Position);
                 stalled = !Settle(streamer);
             }
 
             streamer.Pump();
             walker.Controller.Tick(now);
-            if (leverDoors is not null)
+            if (host is not null)
             {
-                // The doors of a landblock attached since the last frame enter the world, and a door's reset shuts it (the live game's host does both each frame).
-                leverDoors.Now = now;
-                leverDoors.Tick();
-                host!.Tick();
+                // The objects of a landblock attached since the last frame enter the world, and a door's reset acts (the live game's host does both each frame).
+                if (doors is not null)
+                {
+                    doors.Now = now;
+                    doors.Tick();
+                }
+
+                host.Tick();
                 walker.ReplaceAfterObjectsEntered(host.Stats);
             }
 
@@ -336,10 +395,15 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
             EndCellId = walker.Position.CellId,
             End = walker.Position,
             Touched = touched,
-            LeverDoorsPlaced = leverDoors?.Placed ?? 0,
+            LeverDoorsPlaced = doors?.LeverDoorsPlaced ?? 0,
             LeverTrips = runner.LeverTrips,
-            LeversUsed = leverDoors is null ? [] : [.. leverDoors.Used],
+            LeversUsed = doors is null ? [] : [.. doors.Used],
             LeverDoorsOpened = runner.LeverDoorsOpened,
+            ObjectsPlaced = placed,
+            DoorsPlaced = doors?.Placed ?? 0,
+            DoorsUsed = doors is null ? [] : [.. doors.DoorsUsed],
+            DoorsOpened = runner.DoorsOpened,
+            DoorUsesBeyondReach = doors?.UsesBeyondReach ?? 0,
         };
     }
 

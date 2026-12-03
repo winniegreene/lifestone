@@ -110,6 +110,12 @@ public sealed record SessionOptions
     public bool LeverDoors { get; init; } = true;
 
     /// <summary>
+    /// <c>--building-legs[=on|off]</c> (default off; docs/wayfinding.md, "Jump and drop legs"): a walk to a building's room that no walk reaches, from the land or from the building's rooms, is given the jumps
+    /// and drops her body makes into and through that building, server objects standing where they stand. Off: such a walk takes none.
+    /// </summary>
+    public bool BuildingLegs { get; init; }
+
+    /// <summary>
     /// <c>--hop-use-reach=off|report|on</c> (default on; docs/wayfinding.md, "A portal off her level"): what a hop does when, after its seek, the portal stands more than a storey over or under her
     /// (<see cref="Movement.Wayfinding.PortalUseReach"/>). report: the line is logged and the Use is sent. on: the hop ends by name before the Use.
     /// </summary>
@@ -196,6 +202,9 @@ public sealed record SessionOptions
                     break;
                 case "--lever-doors":
                     o = o with { LeverDoors = OptionValues.Switch(argument, errors, o.LeverDoors) };
+                    break;
+                case "--building-legs":
+                    o = o with { BuildingLegs = OptionValues.Switch(argument, errors, o.BuildingLegs) };
                     break;
                 case "--hop-use-reach":
                     o = o with { HopUseReach = OptionValues.Choice(argument, errors, o.HopUseReach, ("off", Movement.Wayfinding.HopUseReachMode.Off), ("report", Movement.Wayfinding.HopUseReachMode.Report), ("on", Movement.Wayfinding.HopUseReachMode.On)) };

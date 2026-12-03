@@ -29,6 +29,29 @@ public sealed class CastAnswerMeasure
         _bySpell[spellId] = (count + 1, Math.Max(longest, seconds));
     }
 
+    /// <summary>
+    /// Notes one cast of <paramref name="spellId"/> that ACE ran through to its UseDone 0 <paramref name="seconds"/> after its send: the seconds her hands were committed to it (the turn, the wind-up, the gesture and the recoil,
+    /// <c>Player.FinishCast</c>, Player_Magic.cs @95ef426d).
+    /// </summary>
+    /// <param name="spellId">The spell.</param>
+    /// <param name="seconds">The seconds from the send to ACE's UseDone.</param>
+    public void NoteFreed(uint spellId, double seconds)
+    {
+        if (double.IsNaN(seconds) || seconds < 0)
+        {
+            return;
+        }
+
+        var (count, sum) = _freed.TryGetValue(spellId, out var known) ? known : (0, 0.0);
+        _freed[spellId] = (count + 1, sum + seconds);
+    }
+
+    /// <summary>The casts of <paramref name="spellId"/> measured from the send to ACE's UseDone (<see cref="NoteFreed"/>), and their mean (0 when none).</summary>
+    /// <param name="spellId">The spell.</param>
+    public (int Count, double Mean) FreedOf(uint spellId) => _freed.TryGetValue(spellId, out var known) && known.Count > 0 ? (known.Count, known.Sum / known.Count) : (0, 0.0);
+
+    private readonly Dictionary<uint, (int Count, double Sum)> _freed = [];
+
     /// <summary>The answers of <paramref name="spellId"/> measured, and the longest of them (0 when none).</summary>
     /// <param name="spellId">The spell.</param>
     public (int Count, double Longest) Of(uint spellId) => _bySpell.TryGetValue(spellId, out var known) ? known : (0, 0.0);

@@ -2,6 +2,7 @@ using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Physics;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Physics.Geometry;
@@ -26,6 +27,9 @@ public sealed class MapWayLegs(DatSet dats, PhysicsGeometryLibrary geometry, Dat
 {
     private readonly Dictionary<ushort, LandblockCollision> _collisions = [];
     private readonly Dictionary<(MapWay Way, Vector2? Facing), LegProof?> _proofs = [];
+
+    /// <summary>The server objects that stand in each proof's world (a pedestal in a building's doorway), or none: a dungeon's ways are proved on the dats alone.</summary>
+    public IReadOnlyList<OfflineObject> Objects { get; init; } = [];
 
     /// <summary>A running jump up a wall or across a shaft from a room's floor (docs/dungeon-maps.md, "Jumps up and across").</summary>
     public const string RunningJumpKind = "running-jump";
@@ -91,7 +95,7 @@ public sealed class MapWayLegs(DatSet dats, PhysicsGeometryLibrary geometry, Dat
                 _collisions[landblock] = blocks = collision(new LandblockCoord((byte)(landblock >> 8), (byte)(landblock & 0xFF)));
             }
 
-            proof = ProveFresh(dats, geometry, animations, blocks, new OfflinePlayerWeenie(runSkill, jumpSkill), leg);
+            proof = ProveFresh(dats, geometry, animations, blocks, new OfflinePlayerWeenie(runSkill, jumpSkill), leg, Objects);
         }
 
         _proofs[(way, facing)] = proof;
@@ -108,10 +112,20 @@ public sealed class MapWayLegs(DatSet dats, PhysicsGeometryLibrary geometry, Dat
     /// <param name="collision">The leg's landblock's collision.</param>
     /// <param name="weenie">The body's weenie.</param>
     /// <param name="leg">The leg.</param>
-    public static LegProof ProveFresh(DatSet dats, PhysicsGeometryLibrary geometry, DatAnimationSource animations, LandblockCollision collision, IPhysicsWeenie weenie, PilotLeg leg)
+    /// <param name="objects">The server objects that stand in the world, or null for none.</param>
+    public static LegProof ProveFresh(DatSet dats, PhysicsGeometryLibrary geometry, DatAnimationSource animations, LandblockCollision collision, IPhysicsWeenie weenie, PilotLeg leg, IReadOnlyList<OfflineObject>? objects = null)
     {
         var physics = new PhysicsWorld();
         physics.Attach(collision);
+        if (objects is { Count: > 0 })
+        {
+            var host = new ServerObjectPhysicsHost(physics, dats, geometry);
+            foreach (var o in objects)
+            {
+                host.Create(o.Description, o.Position);
+            }
+        }
+
         var walker = OfflineWalker.Create(dats, physics, NullLogSink.Instance, weenie, geometry, animations);
         physics.UseTime(0.0);
         var clock = 0.0;

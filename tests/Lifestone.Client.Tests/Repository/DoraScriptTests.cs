@@ -163,6 +163,15 @@ public sealed class DoraScriptTests : IDisposable
         var hand = Pwsh("-File", Script, "-Plan", "-Level", "89", "-Hunt", "tusker-barracks", "-GroundsDir", grounds);
         Assert.Contains("ground: tusker-barracks (a hand profile)", hand.Output, StringComparison.Ordinal);
         Assert.Contains(" --autopilot-grounds-dir=" + grounds, hand.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("--autopilot-land-graph", plan.Output, StringComparison.Ordinal);
+
+        // Grounds proved on the land graph are refused by a game without it (GeneratedGrounds.LandGraphRefusal): -LandGraph hands the game its full path.
+        var graph = Path.Combine(_folder, "world-routes.bin");
+        File.WriteAllBytes(graph, [0]);
+        var withGraph = Pwsh("-File", Script, "-Plan", "-Level", "89", "-Hunt", "auto-test-dungeon-0abc", "-GroundsDir", grounds, "-LandGraph", graph, "-Tag", "t3");
+        Assert.Equal(0, withGraph.ExitCode);
+        Assert.Contains(" --autopilot-land-graph=" + graph, withGraph.Output, StringComparison.Ordinal);
+        Assert.Contains("-LandGraph: no file", Pwsh("-File", Script, "-Plan", "-Level", "89", "-Hunt", "tusker-barracks", "-LandGraph", Path.Combine(_folder, "absent.bin")).Output, StringComparison.Ordinal);
     }
 
     [Fact]

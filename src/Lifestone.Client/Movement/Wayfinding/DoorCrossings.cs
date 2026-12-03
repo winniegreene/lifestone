@@ -147,7 +147,8 @@ public interface INavDoorFeed
 /// <remarks>
 /// <para><b>The doorway.</b> The candidates of a landblock are the outdoor tile's doorway lanes (<see cref="NavTile.DoorwayLanes"/>), the room graph's outside doorways
 /// (<see cref="RoomGraph.ExitsToOutside"/>) and the room-to-room portals a standing human fits through (<see cref="CellRoutePlanner.Fits"/>). A door belongs to the nearest
-/// candidate sill (3D) within the door's own extent, <see cref="NavDoor.Radius"/> (D46: no town constant); a door with no sill that near is not on any route and is left out.</para>
+/// candidate sill (3D) within the door's own extent, <see cref="NavDoor.Radius"/> (D46: no town constant). An outdoor door with no sill that near is its own doorway when she can Use it (or with the lever
+/// rule when she cannot: <see cref="Map(IReadOnlyList{NavDoor}, RoomGraph?, NavMap?, bool)"/>); any other is not on any route and is left out.</para>
 /// <para><b>The crossing.</b> A path crosses a doorway where a segment of it passes through the plane of the sill (perpendicular to the doorway's outward direction) within the
 /// door's extent of the sill's centre. The route's arc length there is the step's <see cref="DoorStep.CrossArc"/>.</para>
 /// <para><b>Locked.</b> ACE does not send the lock in the CreateObject (<c>WorldObject_Networking.cs:845-892</c> sets no door-lock bit); the client knows it only from a public
@@ -235,7 +236,7 @@ public static class DoorCrossings
     /// <summary>The doorway of each door on the path source's landblocks (see the class remarks); doors with none are left out.</summary>
     /// <param name="doors">The doors.</param>
     /// <param name="paths">The run's path source.</param>
-    /// <param name="gates">True to give an unusable outdoor door with no doorway near it a crossing of its own (<see cref="Map(IReadOnlyList{NavDoor}, RoomGraph?, NavMap?, bool)"/>).</param>
+    /// <param name="gates">True to give an outdoor door that cannot be Used and has no doorway near it a crossing of its own, as one that can be Used always has (<see cref="Map(IReadOnlyList{NavDoor}, RoomGraph?, NavMap?, bool)"/>).</param>
     public static IReadOnlyList<DoorCrossing> Map(IReadOnlyList<NavDoor> doors, INavPathSource paths, bool gates = false)
     {
         ArgumentNullException.ThrowIfNull(paths);
@@ -247,9 +248,11 @@ public static class DoorCrossings
     /// <param name="rooms">The landblock's room graph, or null.</param>
     /// <param name="map">The nav map holding the landblock's tile, or null.</param>
     /// <param name="gates">
-    /// True to give a door that stands outdoors, cannot be Used and has no doorway within its extent a crossing of its own: its place as the sill and its heading (the frame's +Y, as <see cref="Behind"/>
-    /// reads a door's front) as the way through. Fort Tethana's gate 0x72581042 stands in a gap of the fort's wall that is no building's doorway, so no lane and no room portal is near it, and a walk
-    /// through the gap met it with no door step (live 2026-12-01 19:50:16 UTC, lifestone.log: "the body touched an object ... object=0x72581042", door_steps=0).
+    /// True to give a door that cannot be Used the crossing of its own that a door she can Use always gets when it stands outdoors with no doorway within its extent: its place as the sill and its heading
+    /// (the frame's +Y, as <see cref="Behind"/> reads a door's front) as the way through. Fort Tethana's gate 0x72581042 stands in a gap of the fort's wall that is no building's doorway, so no lane and no
+    /// room portal is near it, and a walk through the gap met it with no door step (live 2026-12-01 19:50:16 UTC, lifestone.log: "the body touched an object ... object=0x72581042", door_steps=0).
+    /// Stonehold's Pedestal Weak Spot 0x764D5029 (wcid 16919, a Door she can Use) stands 1.37 m in front of the sill of the doorway into 0x64D50131, beyond its own extent of 1.149 m (Setup 0x02000D55's
+    /// selection sphere), and a walk to the Mammet Foundry Portal pressed on it with no door step (live 2026-12-03 13:27:16 UTC, game-lifestone.1.log: "object=0x764D5029", door_steps=0).
     /// </param>
     public static IReadOnlyList<DoorCrossing> Map(IReadOnlyList<NavDoor> doors, RoomGraph? rooms, NavMap? map, bool gates = false)
     {
@@ -291,7 +294,7 @@ public static class DoorCrossings
             {
                 found.Add(new DoorCrossing(door, landblock, pick.CellId, pick.Sill, pick.Outward, pick.Lane, bestDistance));
             }
-            else if (gates && door.Unusable && LandDefs.IsOutdoorCell(door.At.CellId))
+            else if ((gates || !door.Unusable) && LandDefs.IsOutdoorCell(door.At.CellId))
             {
                 var heading = Vector3.Transform(Vector3.UnitY, door.At.Frame.Orientation);
                 var flat = new Vector2(heading.X, heading.Y);
@@ -534,7 +537,7 @@ public sealed class SessionDoorFeed(IGameSessionView session, ILogSink? log = nu
     private bool LeverRule => session.State.Objects.WalkAwareness.LeverDoors;
 
     /// <inheritdoc/>
-    /// <remarks>With the lever rule, an unusable outdoor door with no doorway near it has a crossing of its own (<see cref="DoorCrossings.Map(IReadOnlyList{NavDoor}, INavPathSource, bool)"/>).</remarks>
+    /// <remarks>An outdoor door with no doorway near it has a crossing of its own when she can Use it, and with the lever rule when she cannot (<see cref="DoorCrossings.Map(IReadOnlyList{NavDoor}, INavPathSource, bool)"/>).</remarks>
     public IReadOnlyList<DoorCrossing> Crossings(IReadOnlyList<NavDoor> doors, INavPathSource paths) => DoorCrossings.Map(doors, paths, gates: LeverRule);
 
     /// <inheritdoc/>

@@ -50,6 +50,10 @@
     A folder of generated grounds, as tools\auto-ground.ps1 names it (cache/auto-ground/<character>/<cache key>), under this checkout or the main one. The game gets its full path as
     --autopilot-grounds-dir, and -Hunt and -Walk may then name a ground of it whose proof stands. Default none: only hand-written grounds.
 
+.PARAMETER LandGraph
+    The world routes file the game's walks plan on (--autopilot-land-graph), under this checkout or the main one; the game gets its full path. Grounds whose walks were proved on the land graph
+    (toolsuto-ground.ps1 -LandGraph) need it: the game refuses them without it. Default none.
+
 .PARAMETER Hop
     With -Hunt or -Walk: the build places her at the ground's arrival (the server mod's place verb), so the test starts there. With -GroundsDir the ground may be a generated one: the build reads it
     from the folder (--dora-grounds-dir).
@@ -118,6 +122,7 @@ param(
     [ValidateRange(0, 1440)] [int] $ServeMinutes = 0,
     [ValidateSet('', 'report', 'on')] [string] $Rating = '',
     [ValidatePattern('^[A-Za-z0-9_./\\:~\-]*$')] [string] $GroundsDir = '',
+    [ValidatePattern('^[A-Za-z0-9_./\\:~\-]*$')] [string] $LandGraph = '',
     [ValidateRange(0, 604800)] [int] $TimeoutSeconds = 0,
     [ValidateRange(60, 7200)] [int] $BuildTimeoutSeconds = 1800,
     [ValidateRange(0, 600)] [int] $BindSavedSeconds = 30,
@@ -165,6 +170,13 @@ if ($GroundsDir) {
     if (-not $groundsFull) { Stop-Dora "-GroundsDir: no folder $GroundsDir (a folder of generated grounds, as tools\auto-ground.ps1 names it: cache/auto-ground/<character>/<cache key>)" }
     if ($groundsFull -match '\s') { Stop-Dora "-GroundsDir: '$groundsFull' holds a space, and the game's arguments are split at spaces" }
 }
+$landGraphFull = ''
+if ($LandGraph) {
+    $tried = @(if ([IO.Path]::IsPathRooted($LandGraph)) { $LandGraph } else { (Join-Path $repoRoot $LandGraph), (Join-Path $mainRoot $LandGraph) })
+    $landGraphFull = [string](@($tried | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | ForEach-Object { [IO.Path]::GetFullPath($_) }) | Select-Object -First 1)
+    if (-not $landGraphFull) { Stop-Dora "-LandGraph: no file $LandGraph (the world routes file the world walk's graph verb writes)" }
+    if ($landGraphFull -match '\s') { Stop-Dora "-LandGraph: '$landGraphFull' holds a space, and the game's arguments are split at spaces" }
+}
 $profilesDir = Join-Path $repoRoot 'src\Lifestone.Client\Session\Grounds\profiles'
 if ($Resolution -and $FullScreen) { Stop-Dora '-FullScreen draws at the screen''s own size: give it or -Resolution, not both' }
 # Her settings file (docs/session.md section 220) beside her UserPreferences.ini: its [Settings] and [Display] decide where no switch of this launcher was given.
@@ -173,7 +185,7 @@ $settingsFile = Read-AutopilotSettingsFile -Path $settingsPath
 if ($Settings -and -not $settingsFile.Found) { Stop-Dora "-Settings $Settings`: no file $settingsPath (the game would write a first file in its place)" }
 $systemWord = if ($System) { $System } else { Get-AutopilotSettingsSystem }
 Write-Host "[dora] settings file: $settingsPath $(if ($settingsFile.Found) { "(its [Settings] and [Display] decide where no switch was given; system $systemWord)" } else { '(none yet: the launcher''s own switches; the game writes her first file)' })"
-$commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions" -FullScreen:$FullScreen `
+$commands = Get-DoraCommands -Rating $Rating -GroundsDir $groundsFull -LandGraph $landGraphFull -Level $Level -Build $Build -Fresh:$Fresh -Hunt $Hunt -Walk $Walk -QuestWalk $QuestWalk -Order $Order -Hop:$Hop -HuntMinutes $HuntMinutes -TimeoutSeconds $TimeoutSeconds -SessionsDir "cache/dora/$Tag/sessions" -FullScreen:$FullScreen `
     -Resolution $Resolution -UiScale $UiScale -File $settingsFile -System $systemWord -Settings $Settings
 foreach ($note in $commands.Notes) { Write-Host "[dora] override: $note" }
 if ($Graphics -and $settingsFile.Found -and $settingsFile.Display.ContainsKey('graphics')) { Write-Host "[dora] override: -Graphics $Graphics overrides $(Split-Path -Leaf $settingsPath)'s graphics = $($settingsFile.Display['graphics'])" }

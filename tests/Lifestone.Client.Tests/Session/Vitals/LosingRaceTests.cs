@@ -1256,7 +1256,106 @@ public sealed class LosingRaceTests
         }
     }
 
-    // ------------------------------------------------------------------------------------------------ the rig
+    // ------------------------------------------------------------------------------------------------ the way out waits for the cast in flight (live 2026-12-02 21:50:02 to 21:50:08 UTC, Dora at Fort Tethana's Tusker Temple)
+
+    /// <summary>
+    /// The death's cast: Drain Stamina Other V went out at 21:50:02.361 plus its 0.147 s hands wait, the race read lost at 21:50:04.016, and ACE ended the cast at 21:50:06.461 (action #186, "the server ended the cast"); the recall
+    /// waited 2.40 s for it and she died at 21:50:08.818 inside the recall's delay. ACE gives a non-PK player no way to cancel a sent cast (Player_Magic.cs DoCastSpell_Inner). Her side as the log reads it: health 165 of 196, the largest
+    /// hit 13, the heal she can sustain 18.8 a second, the next heal 1.6 s, her health falling 7 a second, the kill side not read. The log's derived incoming at the read, 49.7 a second, reads lost even with free hands, so the
+    /// incoming here is 22 a second: under it the race is held with free hands (her health after a largest hit lasts 6.91 s, over the next heal and the way out's 6.05 s), and it is lost once the busy seconds come first. 1.87 s is ACE's
+    /// plan of the cast, 3.38 s (<c>tools\fight-sim.ps1 cast "Drain Stamina Other V" --her Dora</c>: windup 1.838, gesture 0.479, return to ready 1.067), less the 1.51 s since its send at the read; 2.45 s is what was left live
+    /// (21:50:04.016 to 21:50:06.461).
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, false, "outlasts")]
+    [InlineData(1.87, true, "lost")]
+    [InlineData(2.45, true, "lost")]
+    public void The_way_out_waits_for_the_cast_in_flight_and_a_held_race_is_lost_once_it_counts(double busy, bool lost, string verdict)
+    {
+        var input = new LosingRaceInput(165, 22, 13, 18.8, 1.6, RecallWayOut.Seconds + busy)
+        {
+            TrendPerSecond = -7,
+            IncomingAllPerSecond = 22,
+            KillUnknown = "no attacker read on her",
+            BusySeconds = busy,
+            BusyWhy = busy > 0 ? "Drain Stamina Other V sent 1.51 s ago, timed by ACE's plan of it" : null,
+        };
+
+        var answer = LosingRace.Decide(in input);
+        Assert.Equal(lost, answer.Lost);
+        Assert.Equal(lost, answer.DeathRisk); // after a largest hit she lasts 152 / 22 = 6.91 s, against 1.6 + 4.45 + the busy seconds
+        Assert.Equal(verdict, LosingRace.Verdict(in answer));
+        Assert.Equal(1.6 + RecallWayOut.Seconds + busy, answer.SecondsNeeded, 6);
+        var words = LosingRace.Words(in input, in answer);
+        if (busy > 0)
+        {
+            Assert.Contains(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"after a wait of {busy:0.##} s for the cast in flight (Drain Stamina Other V sent 1.51 s ago, timed by ACE's plan of it), which ACE gives a non-PK player no way to cancel (Player_Magic.cs DoCastSpell_Inner)"), words, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.DoesNotContain("cast in flight", words, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void The_guard_s_way_out_counts_the_seconds_a_cast_in_flight_holds_her_hands_and_none_once_ACE_ended_it()
+    {
+        var (rig, watch) = Shape(health: 165);
+        using (watch)
+        {
+            rig.R.CombatModeIs(CombatModes.Magic);
+            var guard = new AutopilotVitalsGuard(rig.Caster.Table, rig.Fight.GroundProfile, new AutopilotOptions(), 0.9, watch, rig.Log);
+            var heal = VitalsMeans.HealSelf[0];
+
+            // one cast of it measured: sent, and ended by ACE's UseDone 3.38 s later
+            var first = rig.R.Api.Cast(heal, ActionSource.Automation);
+            rig.R.Tick();
+            Assert.Equal(0.0, guard.HandsBusy(rig.View, rig.Now, out _), 6); // in flight but its length not known yet: her drawn links only, none without the dats
+            Assert.Contains(rig.Log.Lines, l => l.Contains("TODO(race-busy-hands-unknown)", StringComparison.Ordinal));
+            rig.R.Tick(3.38);
+            rig.R.UseDone();
+            rig.R.Tick();
+            Assert.True(first.IsCompleted);
+            Assert.Equal((1, 3.38), (rig.R.Api.CastAnswers.FreedOf(heal).Count, Math.Round(rig.R.Api.CastAnswers.FreedOf(heal).Mean, 6)));
+
+            // the next one, 1.51 s after its send: 1.87 s of hands come before the recall
+            rig.R.Api.Cast(heal, ActionSource.Automation);
+            rig.R.Tick();
+            rig.R.Tick(1.51);
+            Assert.True(guard.Race(rig.View, rig.Now, out var during, out var answer));
+            Assert.Equal(1.87, during.BusySeconds, 6);
+            Assert.Equal(RecallWayOut.Seconds + 1.87, during.WayOutSeconds, 6);
+            Assert.StartsWith("Heal Self I sent 1.51 s ago, timed by its 1 cast(s) measured this session, 3.38 s from the send to ACE's end", during.BusyWhy, StringComparison.Ordinal);
+            Assert.Contains("for the cast in flight", LosingRace.Words(in during, in answer), StringComparison.Ordinal);
+
+            // ACE ends it: the way out is the recall's alone
+            rig.R.UseDone();
+            rig.R.Tick();
+            Assert.True(guard.Race(rig.View, rig.Now, out var after, out _));
+            Assert.Equal(0.0, after.BusySeconds);
+            Assert.Null(after.BusyWhy);
+            Assert.Equal(RecallWayOut.Seconds, after.WayOutSeconds, 6);
+            Assert.Single(rig.Log.Lines, l => l.Contains("TODO(race-busy-hands-unknown)", StringComparison.Ordinal)); // said once a spell
+        }
+    }
+
+    [Fact]
+    public void A_busy_refusal_is_no_measured_cast_and_nothing_out_holds_no_hands()
+    {
+        var r = new WorldActionRig();
+        r.CombatModeIs(CombatModes.Magic);
+        r.Spells(WorldActionRig.Spell(103, DatReaderWriter.Enums.SpellType.Boost, Lifestone.Data.Magic.SpellFlags.Beneficial)); // no proof on the wire: only its UseDone ends it
+        Assert.Equal(default, r.Api.CastHandsNow(null));
+
+        var refused = r.Api.Cast(103, ActionSource.Automation);
+        r.Tick();
+        r.Tick(0.2);
+        r.UseDone(0x001D); // ACE's YoureTooBusy: the cast never ran
+        r.Tick();
+        Assert.True(refused.IsCompleted);
+        Assert.Equal((0, 0.0), r.Api.CastAnswers.FreedOf(103));
+        Assert.Equal(default, r.Api.CastHandsNow(null));
+    }
 
     private static (FightManaTests.Rig Rig, HostileWatch Watch) Shape(uint health)
     {

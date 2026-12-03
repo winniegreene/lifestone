@@ -84,6 +84,12 @@ public sealed class WalkAwareness
     public bool LeverDoors { get; set; } = true;
 
     /// <summary>
+    /// Whether a walk to a building's room that no walk reaches is given the jumps and drops her body makes into and through that building (<c>--building-legs</c>; the session's bootstrap sets it;
+    /// docs/wayfinding.md, "Jump and drop legs"). Off by default: such a walk takes none.
+    /// </summary>
+    public bool BuildingLegs { get; set; }
+
+    /// <summary>
     /// What a hop does with a portal that stands off her level after its seek (<c>--hop-use-reach</c>; the session's bootstrap sets it; docs/wayfinding.md, "A portal off her level"). Off by default:
     /// the Use is sent whatever the height.
     /// </summary>

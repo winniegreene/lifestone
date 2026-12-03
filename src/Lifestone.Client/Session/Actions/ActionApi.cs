@@ -450,6 +450,99 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
     /// </summary>
     internal bool HandsAwaitReady() => _hands?.AwaitsReady == true;
 
+    /// <summary>The SpellComponentTable a cast's plan reads (<see cref="CastHandsNow"/>); the host sets it from the dats. Null: a cast in flight is not timed by ACE's plan.</summary>
+    internal Func<Lifestone.Data.Magic.SpellComponentTableData?>? SpellComponentsLookup { get; set; }
+
+    private readonly Dictionary<uint, double> _planSeconds = [];
+    private readonly HashSet<uint> _castHandsTold = [];
+
+    /// <summary>
+    /// Her hands committed to the cast the server was sent and has not ended with its UseDone. ACE gives a non-PK player no way to cancel it: the wind-up's move check fires only for a PK (<c>Player.DoCastSpell_Inner</c>,
+    /// Player_Magic.cs @95ef426d), and <c>FinishCast</c> keeps her busy through the recoil. The seconds left are the cast's length less the seconds since its send, never under her drawn links (<see cref="HandsBusySeconds"/>).
+    /// The length is the spell's measured send-to-UseDone mean this session (<see cref="Casting.CastAnswerMeasure.FreedOf"/>), else ACE's plan of it (<see cref="Rating.HerTables.ServerCastSeconds"/>: the wind-up, the gesture and the
+    /// return to Ready, the turn to the target not counted). With neither, only the drawn links count, and <c>TODO(race-busy-hands-unknown)</c> logs once a spell. Default when no such cast is out.
+    /// </summary>
+    /// <param name="accountName">Her account, whose name orders her formula's tapers (<c>SpellFormula.GetPlayerFormula</c>), or null.</param>
+    internal CastHands CastHandsNow(string? accountName)
+    {
+        var cast = UnendedCast();
+        if (cast?.Handle.SentAt is not { } sent)
+        {
+            return default;
+        }
+
+        var spell = cast.SpellId;
+        var since = Math.Max(0, Clock.Now - sent);
+        var links = HandsBusySeconds();
+        var (count, mean) = CastAnswers.FreedOf(spell);
+        if (count > 0)
+        {
+            return new CastHands(spell, since, Math.Max(links, mean - since), string.Create(CultureInfo.InvariantCulture, $"its {count} cast(s) measured this session, {mean:0.00} s from the send to ACE's end"));
+        }
+
+        if (PlanSeconds(spell, accountName) is { } plan)
+        {
+            return new CastHands(spell, since, Math.Max(links, plan - since), string.Create(CultureInfo.InvariantCulture, $"ACE's plan of it, {plan:0.00} s (the wind-up, the gesture and the return to Ready; the turn to the target not counted)"));
+        }
+
+        if (_castHandsTold.Add(spell))
+        {
+            Log.Warn(SessionLog.Category, string.Create(CultureInfo.InvariantCulture, $"TODO(race-busy-hands-unknown): the cast of spell {spell} in flight has no measured length and no plan (no SpellTable, SpellComponentTable or motion table at hand): only her drawn links, {links:0.00} s, count"));
+        }
+
+        return new CastHands(spell, since, links, string.Create(CultureInfo.InvariantCulture, $"her drawn links only, {links:0.00} s: its length is not known (TODO(race-busy-hands-unknown))"));
+    }
+
+    // The cast sent and not yet ended by ACE: in flight, or settled and holding the Magic lane until its UseDone. Index loops: the race reads it every pick.
+    private CastTracker? UnendedCast()
+    {
+        for (var i = 0; i < _inFlight.Count; i++)
+        {
+            if (_inFlight[i] is CastTracker { State: TrackerState.InFlight, HoldsLane: true } c && c.Handle.SentAt is not null)
+            {
+                return c;
+            }
+        }
+
+        for (var i = 0; i < _laneHolds.Count; i++)
+        {
+            if (_laneHolds[i] is CastTracker { HoldsLane: true } c && c.Handle.SentAt is not null)
+            {
+                return c;
+            }
+        }
+
+        return null;
+    }
+
+    // ACE's plan of one cast of the spell (HerTables.ServerCastSeconds), once a spell; null while her motion table is still loading or a table is missing. Her table and its
+    // animations are already in the source's cache once the hands mirror is made (LoadHands), so no decode runs here.
+    private double? PlanSeconds(uint spell, string? accountName)
+    {
+        if (_planSeconds.TryGetValue(spell, out var known))
+        {
+            return double.IsNaN(known) ? null : known;
+        }
+
+        if (_hands is null || _handsLoad is not { IsCompletedSuccessfully: true } load || load.Result.Table is not { } table || Animations is not { } animations
+            || SpellComponentsLookup?.Invoke() is not { } components || FindSpell(spell) is not { } info)
+        {
+            return null;
+        }
+
+        try
+        {
+            known = Rating.HerTables.ServerCastSeconds(info, components, table, animations, accountName ?? string.Empty);
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or KeyNotFoundException or InvalidDataException)
+        {
+            known = double.NaN; // a spell no player casts (no gesture in her motion table): the unknown's TODO names it
+        }
+
+        _planSeconds[spell] = known;
+        return double.IsNaN(known) ? null : known;
+    }
+
     // Keeps her mirrored sequence on her current motion table: when the table is first known or changes, it is decoded on a worker with every animation it plays
     // (HandsLoading), and the mirror is made, settled in her last known motion, at the first tick after; it is stepped to now each tick. Until then no cast waits.
     private void UpdateHands(double now)
@@ -2549,6 +2642,7 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
             if (_laneHolds[i].HoldsLane && _laneHolds[i].OnUseDone(in e)) // M6 14: a hold that ended (a closed container's) takes no UseDone
             {
                 _laneHolds[i].UseDoneTaken = true;
+                NoteFreed(_laneHolds[i], in e, now);
                 return;
             }
         }
@@ -2561,8 +2655,18 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
             if (tracker.State == TrackerState.InFlight && (tracker.Resolution is null || tracker.HoldsLane) && tracker.OnUseDone(in e))
             {
                 tracker.UseDoneTaken = true;
+                NoteFreed(tracker, in e, now);
                 return;
             }
+        }
+    }
+
+    // A cast ACE ran to its end (UseDone 0): her hands were on it from the send to now (CastHandsNow's measured length).
+    private void NoteFreed(ActionTracker tracker, in UseDone e, double now)
+    {
+        if (tracker is CastTracker cast && e.WeenieError == 0 && cast.Handle.SentAt is { } sent)
+        {
+            CastAnswers.NoteFreed(cast.SpellId, now - sent);
         }
     }
 

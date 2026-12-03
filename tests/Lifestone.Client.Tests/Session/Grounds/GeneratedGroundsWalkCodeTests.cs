@@ -86,7 +86,7 @@ public sealed class GeneratedGroundsWalkCodeTests
         foreach (var named in new[]
         {
             "Movement/Wayfinding/OfflineWalkRig.cs", "Movement/Wayfinding/NavRunner.cs", "Movement/Wayfinding/PathPlanner.cs", "Movement/Wayfinding/NavTileBuilder.cs", "Movement/Wayfinding/door-levers.json",
-            "Physics/ServerObjectPhysicsHost.cs", "Session/Scenarios/Journey/PortalHopLeg.cs", "Session/Scenarios/Journey/JourneyLegPlanner.cs", "Session/Travel/travel-routes.json", "Session/Grounds/GroundRooms.cs",
+            "Physics/ServerObjectPhysicsHost.cs", "Session/Scenarios/Journey/PortalHopLeg.cs", "Session/Scenarios/Journey/JourneyLegPlanner.cs", "Session/Travel/travel-routes.json", "Session/Grounds/GroundRooms.cs", "Session/Grounds/Maps/MapWorld.cs",
             "../Lifestone.Data/Physics/Objects/PhysicsObj.cs", "../Lifestone.Data/World/Cells/LandblockCellSet.cs", "../../tests/Lifestone.Client.Tests/Session/Grounds/AutoGroundTests.cs",
             "../../tests/Lifestone.Client.Tests/Session/Grounds/AutoPlaceToolTests.cs",
         })

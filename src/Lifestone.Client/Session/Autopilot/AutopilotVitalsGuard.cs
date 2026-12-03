@@ -184,7 +184,35 @@ internal sealed partial class AutopilotVitalsGuard
     public void RaceTaken(double clock)
     {
         RaceLost = false;
-        _holdOffUntil = Math.Max(_holdOffUntil, clock + HoldOffSeconds);
+        _holdOffUntil = Math.Max(_holdOffUntil, HoldOffEnd(clock));
+    }
+
+    /// <summary>The hold off's end from <paramref name="clock"/>: <see cref="HoldOffSeconds"/> after her hands are free of the cast in flight the last race read (<see cref="HandsBusy"/>), as the recall cannot be cast before.</summary>
+    private double HoldOffEnd(double clock) => Math.Max(clock, _handsFreeAt) + HoldOffSeconds;
+
+    private double _handsFreeAt = double.NegativeInfinity;
+
+    /// <summary>
+    /// The seconds her hands stay on a cast in flight (<see cref="ActionApi.CastHandsNow"/>), which ACE gives a non-PK player no way to cancel (<c>Player.DoCastSpell_Inner</c>, Player_Magic.cs @95ef426d): the way out cannot start
+    /// before. 0 with none, or on a view without the Action API.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="clock">The session clock.</param>
+    /// <param name="why">The cast and where its seconds came from, or null with none.</param>
+    public double HandsBusy(IGameSessionView session, double clock, out string? why)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        why = null;
+        _handsFreeAt = clock;
+        if (session.Actions is not ActionApi api || api.CastHandsNow(_accountName) is not { Seconds: > 0 } hands)
+        {
+            return 0;
+        }
+
+        var name = _spells.TryGetValue(hands.SpellId, out var info) ? info.Name : "spell " + hands.SpellId.ToString(CultureInfo.InvariantCulture);
+        why = string.Create(CultureInfo.InvariantCulture, $"{name} sent {hands.SinceSend:0.00} s ago, timed by {hands.Source}");
+        _handsFreeAt = clock + hands.Seconds;
+        return hands.Seconds;
     }
 
     /// <summary>
@@ -195,9 +223,9 @@ internal sealed partial class AutopilotVitalsGuard
     /// <param name="why">Why, for the line.</param>
     public void HoldOff(double clock, string why)
     {
-        _holdOffUntil = Math.Max(_holdOffUntil, clock + HoldOffSeconds);
+        _holdOffUntil = Math.Max(_holdOffUntil, HoldOffEnd(clock));
         _holdOffLogged = true;
-        _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: holds off for {HoldOffSeconds:0.##} s: {why}: no heal starts while Lifestone Recall is cast and ACE's recall delay runs (M6 14 the losing race)"));
+        _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: holds off for {_holdOffUntil - clock:0.##} s: {why}: no heal starts while her hands finish the cast in flight, Lifestone Recall is cast and ACE's recall delay runs (M6 14 the losing race)"));
     }
 
     /// <summary>True while a hold off stands (<see cref="HoldOff"/>, <see cref="RaceTaken"/>).</summary>
@@ -301,8 +329,11 @@ internal sealed partial class AutopilotVitalsGuard
         ShadowAttackers(session, clock, attackers); // M6 16 E2b: the threat board is asked the same beside it (report-only)
         double? trend = _trend.TryRead(clock, out var slope, out _) ? slope : null;
         var killUnknown = attackers == 0 ? "no attacker read on her" : unknown;
-        return new LosingRaceInput(health, incoming, biggest, Math.Max(heal, _aBestSustained), next, RecallWayOut.Seconds)
+        var busy = HandsBusy(session, clock, out var busyWhy);
+        return new LosingRaceInput(health, incoming, biggest, Math.Max(heal, _aBestSustained), next, RecallWayOut.Seconds + busy)
         {
+            BusySeconds = busy,
+            BusyWhy = busyWhy,
             TrendPerSecond = trend,
             IncomingAllPerSecond = _watch.AverageOfAll(clock),
             IncomingWhy = why,
@@ -1049,9 +1080,9 @@ internal sealed partial class AutopilotVitalsGuard
 
         _raceLogged = string.Empty;
         (RaceLost, RaceWhy, Holding) = (true, words, false);
-        _holdOffUntil = clock + HoldOffSeconds;
+        _holdOffUntil = HoldOffEnd(clock);
         _holdOffLogged = true;
-        _log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: the race is lost at health {health}/{max}: {words}: the hold is released and the leave is asked: {road}; no heal starts for {HoldOffSeconds:0.##} s (M6 14 the losing race)"));
+        _log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: the race is lost at health {health}/{max}: {words}: the hold is released and the leave is asked: {road}; no heal starts for {_holdOffUntil - clock:0.##} s (M6 14 the losing race)"));
         return true;
     }
 

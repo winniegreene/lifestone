@@ -1,11 +1,16 @@
+using System.Collections.Concurrent;
 using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Data.Animation;
+using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Grounds.Maps;
 
 /// <summary>
 /// The pinned world SQL as the dungeon maps read it (M7 head start, docs/dungeon-maps.md): every placed portal with its destination, and per landblock the generators, slots and creatures
 /// <see cref="GroundDraft"/>'s world half finds (<see cref="Draft"/>). Two streaming passes over the dump's zip, read-only, no database: the first keeps the tables a draft reads, with every landblock_instance row in a
-/// room; the second, the placed portals outside rooms (the weenie table comes after the instances in the dump, so the first pass cannot know them). Thread-safe once read.
+/// room; the second, the placed portals and the objects that stand in a walk's world (<see cref="Placed"/>) outside rooms (the weenie table comes after the instances in the dump, so the first pass cannot know them).
+/// Thread-safe once read.
 /// </summary>
 internal sealed class MapWorld
 {
@@ -21,13 +26,19 @@ internal sealed class MapWorld
     private readonly string[] _instanceColumns;
     private readonly Dictionary<ushort, List<object?[]>> _rows;
 
-    private MapWorld(string source, IReadOnlyDictionary<string, SqlTable> shared, string[] instanceColumns, Dictionary<ushort, List<object?[]>> rows, IReadOnlyList<MapPortal> portals)
+    private readonly Dictionary<ushort, List<object?[]>> _outside;
+    private readonly IReadOnlyDictionary<uint, Standing> _standing;
+    private readonly ConcurrentDictionary<ushort, IReadOnlyList<PlacedObject>> _placed = new();
+
+    private MapWorld(string source, IReadOnlyDictionary<string, SqlTable> shared, string[] instanceColumns, Dictionary<ushort, List<object?[]>> rows, IReadOnlyList<MapPortal> portals, Dictionary<ushort, List<object?[]>> outside, IReadOnlyDictionary<uint, Standing> standing)
     {
         Source = source;
         _shared = shared;
         _instanceColumns = instanceColumns;
         _rows = rows;
         Portals = portals;
+        _outside = outside;
+        _standing = standing;
     }
 
     /// <summary>The dump's file name.</summary>
@@ -52,35 +63,30 @@ internal sealed class MapWorld
         {
             [Instances] = r => DungeonSplit.IsRoom((uint)r.L("obj_Cell_Id")),
             ["weenie_properties_string"] = r => r.L("type") is GroundDraft.NameProperty or QuestRestrictionProperty,
-            ["weenie_properties_float"] = r => r.L("type") is GroundDraft.RegenerationIntervalProperty or GroundDraft.SellPriceProperty or DefaultScaleProperty,
+            ["weenie_properties_float"] = r => r.L("type") is GroundDraft.RegenerationIntervalProperty or GroundDraft.SellPriceProperty or DefaultScaleProperty or PlacedObjects.ResetIntervalProperty or PlacedObjects.UseRadiusProperty,
             ["weenie_properties_d_i_d"] = r => r.L("type") is SetupProperty or LinkedPortalOneProperty or LinkedPortalTwoProperty,
+            ["weenie_properties_bool"] = r => PlacedBools.Contains((int)r.L("type")),
             ["spell"] = r => DungeonSplit.IsRoom((uint)r.L("position_Obj_Cell_ID")),
             ["weenie_properties_emote"] = _ => true,
         };
         wanted.Remove("weenie_properties_create_list");
+        var draftInts = wanted["weenie_properties_int"];
+        wanted["weenie_properties_int"] = r => draftInts(r) || r.L("type") is PlacedObjects.PhysicsStateProperty or PlacedObjects.ItemUseableProperty;
         var tables = WorldSqlDump.ReadZip(zip, wanted);
 
         IEnumerable<SqlRow> Rows(string table) => tables.TryGetValue(table, out var t) ? t.View() : [];
         var portalWeenies = Rows("weenie").Where(r => r.L("type") == PortalType).Select(r => (uint)r.L("class_Id")).ToHashSet();
+        var standing = StandingOf(Rows);
         zip.Position = 0;
         var outside = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>(StringComparer.Ordinal)
         {
-            [Instances] = r => !DungeonSplit.IsRoom((uint)r.L("obj_Cell_Id")) && portalWeenies.Contains((uint)r.L("weenie_Class_Id")),
+            [Instances] = r => !DungeonSplit.IsRoom((uint)r.L("obj_Cell_Id")) && (portalWeenies.Contains((uint)r.L("weenie_Class_Id")) || standing.ContainsKey((uint)r.L("weenie_Class_Id"))),
         });
 
         var instances = tables.TryGetValue(Instances, out var inst) ? inst : null;
         var columns = instances?.Columns ?? (outside.TryGetValue(Instances, out var o) ? o.Columns : []);
-        var rows = new Dictionary<ushort, List<object?[]>>();
-        foreach (var row in instances?.View() ?? [])
-        {
-            var block = (ushort)((uint)row.L("obj_Cell_Id") >> 16);
-            if (!rows.TryGetValue(block, out var list))
-            {
-                rows[block] = list = [];
-            }
-
-            list.Add(row.Values);
-        }
+        var rows = ByLandblock(instances?.View() ?? []);
+        var outsideRows = ByLandblock((outside.TryGetValue(Instances, out var placed) ? placed.View() : []).Where(r => standing.ContainsKey((uint)r.L("weenie_Class_Id"))));
 
         var names = Rows("weenie_properties_string").Where(r => r.L("type") == GroundDraft.NameProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.First().S("value") ?? "(no name)");
         var quests = Rows("weenie_properties_string").Where(r => r.L("type") == QuestRestrictionProperty).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.First().S("value"));
@@ -131,8 +137,94 @@ internal sealed class MapWorld
                     SummonedBy = [.. g.Select(r => (uint)r.L("object_Id")).Distinct().Order()],
                 };
             });
-        return new MapWorld(source, tables, columns, rows, [.. portals.OrderBy(p => p.Guid)]) { Summoned = [.. summoned.Concat(CastArrivals(Rows)).OrderBy(p => p.Wcid).ThenBy(p => p.Spell)] };
+        return new MapWorld(source, tables, columns, rows, [.. portals.OrderBy(p => p.Guid)], outsideRows, standing) { Summoned = [.. summoned.Concat(CastArrivals(Rows)).OrderBy(p => p.Wcid).ThenBy(p => p.Spell)] };
     }
+
+    private static Dictionary<ushort, List<object?[]>> ByLandblock(IEnumerable<SqlRow> rows)
+    {
+        var by = new Dictionary<ushort, List<object?[]>>();
+        foreach (var row in rows)
+        {
+            var block = (ushort)((uint)row.L("obj_Cell_Id") >> 16);
+            if (!by.TryGetValue(block, out var list))
+            {
+                by[block] = list = [];
+            }
+
+            list.Add(row.Values);
+        }
+
+        return by;
+    }
+
+    /// <summary>The PropertyBools a placed object is read with (<see cref="PlacedObjects.BoolsRead"/>).</summary>
+    private static readonly HashSet<int> PlacedBools = [.. PlacedObjects.BoolsRead];
+
+    /// <summary>A weenie class whose placed rows stand in a walk's world: how ACE makes it (<see cref="PlacedObjects"/>).</summary>
+    private sealed record Standing(string Name, uint Setup, float Scale, uint State, PlacedDoor? Door);
+
+    /// <summary>Every weenie class that stands in a walk's world (<see cref="PlacedObjects.Stands"/>), with how ACE makes it.</summary>
+    private static Dictionary<uint, Standing> StandingOf(Func<string, IEnumerable<SqlRow>> rows)
+    {
+        Dictionary<uint, Dictionary<int, T>> By<T>(string table, Func<SqlRow, T> value) =>
+            rows(table).GroupBy(r => (uint)r.L("object_Id")).ToDictionary(g => g.Key, g => g.GroupBy(r => (int)r.L("type")).ToDictionary(t => t.Key, t => value(t.First())));
+        var bools = By("weenie_properties_bool", r => Truth(r.Raw("value")));
+        var ints = By("weenie_properties_int", r => (int)r.L("value"));
+        var floats = By("weenie_properties_float", r => (float)r.F("value"));
+        var setups = By("weenie_properties_d_i_d", r => (uint)r.L("value"));
+        var names = By("weenie_properties_string", r => r.S("value"));
+        var standing = new Dictionary<uint, Standing>();
+        foreach (var w in rows("weenie"))
+        {
+            var wcid = (uint)w.L("class_Id");
+            var type = (int)w.L("type");
+            var b = bools.GetValueOrDefault(wcid);
+            bool? Bool(int id) => b is not null && b.TryGetValue(id, out var v) ? v : null;
+            int? Int(int id) => ints.TryGetValue(wcid, out var i) && i.TryGetValue(id, out var v) ? v : null;
+            float? Float(int id) => floats.TryGetValue(wcid, out var f) && f.TryGetValue(id, out var v) ? v : null;
+            var door = type == PlacedObjects.DoorType;
+            var state = PlacedObjects.StateOf(Int(PlacedObjects.PhysicsStateProperty), Bool, door);
+            if (PlacedObjects.Stands(type, state))
+            {
+                standing[wcid] = new Standing(
+                    names.TryGetValue(wcid, out var n) && n.TryGetValue(GroundDraft.NameProperty, out var name) && name is not null ? name : "(no name)",
+                    setups.TryGetValue(wcid, out var d) && d.TryGetValue(SetupProperty, out var setup) ? setup : 0,
+                    Float(DefaultScaleProperty) ?? 1f,
+                    state,
+                    door ? PlacedObjects.DoorOf(Bool, Int(PlacedObjects.ItemUseableProperty), Float(PlacedObjects.ResetIntervalProperty), Float(PlacedObjects.UseRadiusProperty)) : null);
+            }
+        }
+
+        return standing;
+    }
+
+    /// <summary>A PropertyBool's value as the dump writes it: a one-character string, 0x01 or NUL.</summary>
+    private static bool? Truth(object? value) => value switch { string s => s.Length > 0 && s[0] != '\0', long l => l != 0, _ => null };
+
+    /// <summary>
+    /// The objects ACE places on <paramref name="landblock"/> that stand in a walk's world (<see cref="PlacedObjects.Stands"/>): its rows in rooms and outdoors, each with how ACE makes its weenie. An outdoor row's
+    /// cell is the one its origin lies in (<see cref="GroundDraft.OutdoorCell"/>). Read once per landblock.
+    /// </summary>
+    /// <param name="landblock">The landblock's high word.</param>
+    public IReadOnlyList<PlacedObject> Placed(ushort landblock) => _placed.GetOrAdd(landblock, block =>
+    {
+        var table = new SqlTable(Instances, _instanceColumns);
+        var objects = new List<PlacedObject>();
+        foreach (var values in _rows.GetValueOrDefault(block, []).Concat(_outside.GetValueOrDefault(block, [])))
+        {
+            var row = new SqlRow(table, values);
+            if (!_standing.TryGetValue((uint)row.L("weenie_Class_Id"), out var kind))
+            {
+                continue;
+            }
+
+            var at = OriginOf(row);
+            var turn = Quaternion.Normalize(new Quaternion((float)row.F("angles_X"), (float)row.F("angles_Y"), (float)row.F("angles_Z"), (float)row.F("angles_W", 1)));
+            objects.Add(new PlacedObject((uint)row.L("guid"), (uint)row.L("weenie_Class_Id"), kind.Name, new CellFrame(GroundDraft.OutdoorCell((uint)row.L("obj_Cell_Id"), at), new AcFrame(at, turn)), kind.Setup, kind.Scale, kind.State, kind.Door));
+        }
+
+        return [.. objects.OrderBy(o => o.Guid)];
+    });
 
     /// <summary>
     /// The ways in an NPC casts on her: each spell whose spell table row puts her in a room (its position), cast by a CastSpell or CastSpellInstant emote action (ACE <c>EmoteManager.ExecuteEmote</c>), with the weenies whose

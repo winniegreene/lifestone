@@ -253,6 +253,7 @@ public sealed class GameSession : IGameSessionView, Lifestone.Client.RetailUi.Pa
         _spellHost = host;
         _actions.SpellLookup = host.Find;
         _actions.ProjectileSetupLookup = host.ProjectileSetup;
+        _actions.SpellComponentsLookup = () => host.Components;
         var motions = new Lifestone.Data.Animation.DatAnimationSource(dats);
         _actions.MotionTableLookup = motions.GetMotionTable;
         _actions.Animations = motions;

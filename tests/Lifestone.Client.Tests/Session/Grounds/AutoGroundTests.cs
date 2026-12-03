@@ -1230,7 +1230,7 @@ public sealed class AutoGroundRunTests(DatSetFixture dats, MapWorldFixture sql, 
 /// <see cref="RoundsAtMost"/> times. When every leg arrives, the profile with its closed cells replaces the one <see cref="AutoGroundRunTests"/> wrote under <c>cache/auto-ground/</c>, and <c>&lt;key&gt;.walk.txt</c> beside it holds
 /// every leg. A tool: <c>Tier=Tool</c>, skipped without the command's variable.
 /// </summary>
-public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper output) : IClassFixture<DatSetFixture>
+public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql, ITestOutputHelper output) : IClassFixture<DatSetFixture>, IClassFixture<MapWorldFixture>
 {
     private const int RunSkill = 230, RoundsAtMost = 5;
 
@@ -1238,6 +1238,13 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
 
     /// <summary>The key <see cref="AutoGround.TravelOverlay"/> gives a searched chain's route.</summary>
     private const string GeneratedRouteKey = "auto-way-in";
+
+    /// <summary>What a way's walk line says stands in the walk's world.</summary>
+    private const string WorldNote = "the server's placed objects stand in the walk's world, its doors worked as ACE works them; no creature does, and nothing a generator spawns (TODO(auto-ground-way-in-spawned))";
+
+    /// <summary>The server's placed objects of a landblock that stand in a way's walks (<see cref="MapWorld.Placed"/>); without the pinned world SQL a walk fails by name.</summary>
+    private Func<ushort, IReadOnlyList<PlacedObject>> Placed =>
+        (sql.World ?? throw new InvalidOperationException($"the way's walks stand the server's placed objects, read from the pinned world SQL, which is not on disk ({Mage.RequiresPinnedWorldSqlFactAttribute.ZipRelativePath})")).Placed;
 
     [AutoGroundFact]
     [Trait("Tier", "Tool")]
@@ -1305,9 +1312,9 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
     /// <summary>
     /// The way in's walks on the dats, by the journeys' own planner (<see cref="JourneyLegPlanner"/>) on the offline walk rig: from the start's lifestone to each portal of the route in turn, each leg starting where the
     /// portal before it puts her, and the last to the entry portal. Every route of the ground with a run is walked: a route that starts at the file's start from the lifestone, another from where the file's first edge into its start
-    /// puts her. An edge's walk in and walk out are legs, and a run's via points are when <paramref name="level"/> is under their level, as the hop and the rung change walk them. A route with no leg (the recall to a tie) has nothing to walk and proves nothing. The doors that only a lever opens stand shut in
-    /// the rig's world (<see cref="OfflineWalkRequest.LeverDoors"/>): a leg that crosses one works its lever as the live walk does, or fails by name. No other server object stands there, so a door she
-    /// could Use is not met (<c>TODO(auto-ground-way-in-doors)</c>). True when every leg of every route arrived and one route at least was walked.
+    /// puts her. An edge's walk in and walk out are legs, and a run's via points are when <paramref name="level"/> is under their level, as the hop and the rung change walk them. A route with no leg (the recall to a tie) has nothing to walk and proves nothing. The server's placed objects stand in
+    /// the rig's world (<see cref="OfflineWalkRequest.Placed"/>): a leg that crosses a door Uses it, or works its lever, as the live walk does, or fails by name. No creature stands there, and nothing a
+    /// generator spawns (<c>TODO(auto-ground-way-in-spawned)</c>). True when every leg of every route arrived and one route at least was walked.
     /// </summary>
     private bool WayInWalks(string key, HuntingGround ground, string overlayJson, int level, List<string> lines, int skip = 0, ILogSink? log = null)
     {
@@ -1380,7 +1387,7 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
 
             walked++;
             ok &= arrivedAll;
-            lines.Add(string.Create(CultureInfo.InvariantCulture, $"way in: route '{route.Key}' from {route.Start}: {legs} of {goals.Count} leg(s) walked in {wallSeconds:0.0} s of the machine's time, {(arrivedAll ? "every leg arrived" : "the last did not arrive and the rest were not walked")}, Run {RunSkill}; the lever doors stand shut in the walk's world and no other server object does (TODO(auto-ground-way-in-doors))"));
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"way in: route '{route.Key}' from {route.Start}: {legs} of {goals.Count} leg(s) walked in {wallSeconds:0.0} s of the machine's time, {(arrivedAll ? "every leg arrived" : "the last did not arrive and the rest were not walked")}, Run {RunSkill}; {WorldNote}"));
             if (DungeonSplit.IsRoom(run.EntryCell))
             {
                 // What the entry portal stands in: the rooms joined to its cell, by the height of their floors.
@@ -1556,9 +1563,10 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
                     KeepOff = keep,
                     TouchAt = touch,
                     LeverDoors = DoorLevers.Default,
+                    Placed = Placed,
                 });
                 var arrived = walk.Touched || walk.State == NavRunState.Arrived || (walk.State == NavRunState.ArrivedWithoutSight && !navGoal.NeedSight);
-                lines.Add(string.Create(CultureInfo.InvariantCulture, $"way in: {label}: 0x{start.CellId:X8} ({start.Frame.Origin.X:0.#}, {start.Frame.Origin.Y:0.#}, {start.Frame.Origin.Z:0.#}) -> '{name}' in 0x{cell:X8} ({point.X:0.#}, {point.Y:0.#}, {point.Z:0.#}): {(walk.Touched ? "Touched the portal" : arrived ? "Arrived" : walk.State?.ToString() ?? "not started")} in {walk.SimSeconds:0.0} s, walked {walk.WalkedMetres:0.0} m, route {walk.RouteMetres:0.0} m, {walk.LeftMetres:0.0} m left, rungs {walk.Rungs}, refusals {walk.ConfirmFailures}, body in 0x{walk.EndCellId:X8}{(walk.Reason is { } reason ? " -- " + reason : string.Empty)}{(walk.RefusedWhy.Count > 0 ? " -- " + walk.RefusedWhy[0] : string.Empty)}"));
+                lines.Add(string.Create(CultureInfo.InvariantCulture, $"way in: {label}: 0x{start.CellId:X8} ({start.Frame.Origin.X:0.#}, {start.Frame.Origin.Y:0.#}, {start.Frame.Origin.Z:0.#}) -> '{name}' in 0x{cell:X8} ({point.X:0.#}, {point.Y:0.#}, {point.Z:0.#}): {(walk.Touched ? "Touched the portal" : arrived ? "Arrived" : walk.State?.ToString() ?? "not started")} in {walk.SimSeconds:0.0} s, walked {walk.WalkedMetres:0.0} m, route {walk.RouteMetres:0.0} m, {walk.LeftMetres:0.0} m left, rungs {walk.Rungs}, refusals {walk.ConfirmFailures}, {walk.ObjectsPlaced} placed object(s){(walk.DoorsUsed.Count > 0 ? $", door(s) used {string.Join(" ", walk.DoorsUsed.Distinct().Select(g => $"0x{g:X8}"))}, {walk.DoorsOpened} opened{(walk.DoorUsesBeyondReach > 0 ? $", {walk.DoorUsesBeyondReach} from beyond the use radius" : string.Empty)}" : string.Empty)}, body in 0x{walk.EndCellId:X8}{(walk.Reason is { } reason ? " -- " + reason : string.Empty)}{(walk.RefusedWhy.Count > 0 ? " -- " + walk.RefusedWhy[0] : string.Empty)}"));
                 wallSeconds += walk.WallMilliseconds / 1000;
                 failed = arrived ? null : walk.Reason ?? walk.State?.ToString() ?? "not started";
                 touchedLast = walk.Touched;
@@ -1729,7 +1737,7 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, ITestOutputHelper ou
                     var geometry = new PhysicsGeometryLibrary(dats.Dats);
                     var rig = new OfflineWalkRig(dats.Dats, geometry, new DatAnimationSource(dats.Dats), new LandblockCollisionBuilder(dats.Dats, geometry).Build, NullLogSink.Instance);
                     var (arrived, walked, wall) = WalkGoals(rig, new CellFrame(OutdoorCellOf(startCell, startPoint), new AcFrame(startPoint, Quaternion.Identity)), legs, $"place '{key}'", lines, refuses: true);
-                    lines.Add(string.Create(CultureInfo.InvariantCulture, $"place '{key}': {walked} of {legs.Count} leg(s) walked in {wall:0.0} s of the machine's time, {(arrived ? "every leg arrived" : "the last did not arrive and the rest were not walked")}, Run {RunSkill}; the lever doors stand shut in the walk's world and no other server object does (TODO(auto-ground-way-in-doors))"));
+                    lines.Add(string.Create(CultureInfo.InvariantCulture, $"place '{key}': {walked} of {legs.Count} leg(s) walked in {wall:0.0} s of the machine's time, {(arrived ? "every leg arrived" : "the last did not arrive and the rest were not walked")}, Run {RunSkill}; {WorldNote}"));
                     passed = arrived;
                 }
             }
@@ -2016,6 +2024,10 @@ internal sealed class AutoGroundReproveFactAttribute : FactAttribute
         else if (!Lifestone.Data.Dat.DatSet.Exists())
         {
             Skip = "the re-prove command needs the retail dats";
+        }
+        else if (PinnedWorldSql.Zip() is null)
+        {
+            Skip = "the re-prove command needs the pinned world SQL dump under server/runtime/downloads of the main checkout: the way's walks stand the server's placed objects";
         }
     }
 }

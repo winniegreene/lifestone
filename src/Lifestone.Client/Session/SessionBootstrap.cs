@@ -186,6 +186,7 @@ public static class SessionBootstrap
             session.State.Objects.WalkAwareness.GhostPilot = options.Pilot; // --pilot (on by default)
             session.State.Objects.WalkAwareness.GhostPilotDoors = options.PilotDoors; // --pilot-doors (on by default)
             session.State.Objects.WalkAwareness.LeverDoors = options.LeverDoors; // --lever-doors (off by default)
+            session.State.Objects.WalkAwareness.BuildingLegs = options.BuildingLegs; // --building-legs (off by default)
             session.State.Objects.WalkAwareness.HopUseReach = options.HopUseReach; // --hop-use-reach (off by default)
             log.Info(
                 SessionLog.Category,
